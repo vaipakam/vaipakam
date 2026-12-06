@@ -1,0 +1,2795 @@
+{
+  "model": "change-of-unit",
+  "name": "a change of unit",
+  "source": "docs/CanonicalSpec/price.md line 2616",
+  "start": "Not proposed",
+  "ends": [
+    "Applied, rate checked",
+    "Cancelled or lapsed"
+  ],
+  "states": [
+    "Not proposed",
+    "Waiting",
+    "Applied, rate unchecked",
+    "Applied, a correction waiting",
+    "Applied, rate checked",
+    "Cancelled or lapsed"
+  ],
+  "rows": [
+    {
+      "row": "not-proposed.propose",
+      "from": "Not proposed",
+      "step": "Propose",
+      "to": "Waiting"
+    },
+    {
+      "row": "waiting.apply-with-the-rate-checked",
+      "from": "Waiting",
+      "step": "Apply, with the rate checked",
+      "to": "Applied, rate checked"
+    },
+    {
+      "row": "waiting.apply-with-a-rate-nothing-can-check",
+      "from": "Waiting",
+      "step": "Apply, with a rate nothing can check",
+      "to": "Applied, rate unchecked"
+    },
+    {
+      "row": "waiting.cancel-or-the-latest-time-passes",
+      "from": "Waiting",
+      "step": "Cancel, or the latest time passes",
+      "to": "Cancelled or lapsed"
+    },
+    {
+      "row": "applied-rate-unchecked.propose-a-correction",
+      "from": "Applied, rate unchecked",
+      "step": "Propose a correction",
+      "to": "Applied, a correction waiting"
+    },
+    {
+      "row": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+      "from": "Applied, a correction waiting",
+      "step": "Carry out the correction, after the full wait",
+      "to": "Applied, rate unchecked"
+    },
+    {
+      "row": "applied-a-correction-waiting.cancel-the-correction",
+      "from": "Applied, a correction waiting",
+      "step": "Cancel the correction",
+      "to": "Applied, rate unchecked"
+    }
+  ],
+  "routes": 2,
+  "paths": [
+    {
+      "id": "model:change-of-unit step not-proposed.propose",
+      "kind": "step",
+      "key": "not-proposed.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit step waiting.apply-with-the-rate-checked",
+      "kind": "step",
+      "key": "waiting.apply-with-the-rate-checked",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit step waiting.apply-with-a-rate-nothing-can-check",
+      "kind": "step",
+      "key": "waiting.apply-with-a-rate-nothing-can-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit step waiting.cancel-or-the-latest-time-passes",
+      "kind": "step",
+      "key": "waiting.cancel-or-the-latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit step applied-rate-unchecked.propose-a-correction",
+      "kind": "step",
+      "key": "applied-rate-unchecked.propose-a-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit step applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+      "kind": "step",
+      "key": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+          "from": "Applied, a correction waiting",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate unchecked",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit step applied-a-correction-waiting.cancel-the-correction",
+      "kind": "step",
+      "key": "applied-a-correction-waiting.cancel-the-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.cancel-the-correction",
+          "from": "Applied, a correction waiting",
+          "step": "Cancel the correction",
+          "to": "Applied, rate unchecked",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused waiting.propose",
+      "kind": "refused",
+      "key": "waiting.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Waiting",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-unchecked.propose",
+      "kind": "refused",
+      "key": "applied-rate-unchecked.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate unchecked",
+          "step": "Propose",
+          "to": "Applied, rate unchecked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-a-correction-waiting.propose",
+      "kind": "refused",
+      "key": "applied-a-correction-waiting.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, a correction waiting",
+          "step": "Propose",
+          "to": "Applied, a correction waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-checked.propose",
+      "kind": "refused",
+      "key": "applied-rate-checked.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate checked",
+          "step": "Propose",
+          "to": "Applied, rate checked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused cancelled-or-lapsed.propose",
+      "kind": "refused",
+      "key": "cancelled-or-lapsed.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled or lapsed",
+          "step": "Propose",
+          "to": "Cancelled or lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused not-proposed.apply-with-the-rate-checked",
+      "kind": "refused",
+      "key": "not-proposed.apply-with-the-rate-checked",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "Apply, with the rate checked",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-unchecked.apply-with-the-rate-checked",
+      "kind": "refused",
+      "key": "applied-rate-unchecked.apply-with-the-rate-checked",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate unchecked",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate unchecked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-a-correction-waiting.apply-with-the-rate-checked",
+      "kind": "refused",
+      "key": "applied-a-correction-waiting.apply-with-the-rate-checked",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, a correction waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, a correction waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-checked.apply-with-the-rate-checked",
+      "kind": "refused",
+      "key": "applied-rate-checked.apply-with-the-rate-checked",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate checked",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused cancelled-or-lapsed.apply-with-the-rate-checked",
+      "kind": "refused",
+      "key": "cancelled-or-lapsed.apply-with-the-rate-checked",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled or lapsed",
+          "step": "Apply, with the rate checked",
+          "to": "Cancelled or lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused not-proposed.apply-with-a-rate-nothing-can-check",
+      "kind": "refused",
+      "key": "not-proposed.apply-with-a-rate-nothing-can-check",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-unchecked.apply-with-a-rate-nothing-can-check",
+      "kind": "refused",
+      "key": "applied-rate-unchecked.apply-with-a-rate-nothing-can-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate unchecked",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-a-correction-waiting.apply-with-a-rate-nothing-can-check",
+      "kind": "refused",
+      "key": "applied-a-correction-waiting.apply-with-a-rate-nothing-can-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, a correction waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, a correction waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-checked.apply-with-a-rate-nothing-can-check",
+      "kind": "refused",
+      "key": "applied-rate-checked.apply-with-a-rate-nothing-can-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate checked",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate checked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused cancelled-or-lapsed.apply-with-a-rate-nothing-can-check",
+      "kind": "refused",
+      "key": "cancelled-or-lapsed.apply-with-a-rate-nothing-can-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled or lapsed",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Cancelled or lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused not-proposed.cancel-or-the-latest-time-passes",
+      "kind": "refused",
+      "key": "not-proposed.cancel-or-the-latest-time-passes",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "Cancel, or the latest time passes",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-unchecked.cancel-or-the-latest-time-passes",
+      "kind": "refused",
+      "key": "applied-rate-unchecked.cancel-or-the-latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate unchecked",
+          "step": "Cancel, or the latest time passes",
+          "to": "Applied, rate unchecked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-a-correction-waiting.cancel-or-the-latest-time-passes",
+      "kind": "refused",
+      "key": "applied-a-correction-waiting.cancel-or-the-latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, a correction waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Applied, a correction waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-checked.cancel-or-the-latest-time-passes",
+      "kind": "refused",
+      "key": "applied-rate-checked.cancel-or-the-latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate checked",
+          "step": "Cancel, or the latest time passes",
+          "to": "Applied, rate checked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused cancelled-or-lapsed.cancel-or-the-latest-time-passes",
+      "kind": "refused",
+      "key": "cancelled-or-lapsed.cancel-or-the-latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled or lapsed",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused not-proposed.propose-a-correction",
+      "kind": "refused",
+      "key": "not-proposed.propose-a-correction",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "Propose a correction",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused waiting.propose-a-correction",
+      "kind": "refused",
+      "key": "waiting.propose-a-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Waiting",
+          "step": "Propose a correction",
+          "to": "Waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-a-correction-waiting.propose-a-correction",
+      "kind": "refused",
+      "key": "applied-a-correction-waiting.propose-a-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, a correction waiting",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-checked.propose-a-correction",
+      "kind": "refused",
+      "key": "applied-rate-checked.propose-a-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate checked",
+          "step": "Propose a correction",
+          "to": "Applied, rate checked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused cancelled-or-lapsed.propose-a-correction",
+      "kind": "refused",
+      "key": "cancelled-or-lapsed.propose-a-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled or lapsed",
+          "step": "Propose a correction",
+          "to": "Cancelled or lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused not-proposed.carry-out-the-correction-after-the-full-wait",
+      "kind": "refused",
+      "key": "not-proposed.carry-out-the-correction-after-the-full-wait",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused waiting.carry-out-the-correction-after-the-full-wait",
+      "kind": "refused",
+      "key": "waiting.carry-out-the-correction-after-the-full-wait",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Waiting",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-unchecked.carry-out-the-correction-after-the-full-wait",
+      "kind": "refused",
+      "key": "applied-rate-unchecked.carry-out-the-correction-after-the-full-wait",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate unchecked",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate unchecked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-checked.carry-out-the-correction-after-the-full-wait",
+      "kind": "refused",
+      "key": "applied-rate-checked.carry-out-the-correction-after-the-full-wait",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate checked",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate checked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused cancelled-or-lapsed.carry-out-the-correction-after-the-full-wait",
+      "kind": "refused",
+      "key": "cancelled-or-lapsed.carry-out-the-correction-after-the-full-wait",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled or lapsed",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Cancelled or lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused not-proposed.cancel-the-correction",
+      "kind": "refused",
+      "key": "not-proposed.cancel-the-correction",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "Cancel the correction",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused waiting.cancel-the-correction",
+      "kind": "refused",
+      "key": "waiting.cancel-the-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Waiting",
+          "step": "Cancel the correction",
+          "to": "Waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-unchecked.cancel-the-correction",
+      "kind": "refused",
+      "key": "applied-rate-unchecked.cancel-the-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate unchecked",
+          "step": "Cancel the correction",
+          "to": "Applied, rate unchecked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused applied-rate-checked.cancel-the-correction",
+      "kind": "refused",
+      "key": "applied-rate-checked.cancel-the-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, rate checked",
+          "step": "Cancel the correction",
+          "to": "Applied, rate checked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit refused cancelled-or-lapsed.cancel-the-correction",
+      "kind": "refused",
+      "key": "cancelled-or-lapsed.cancel-the-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled or lapsed",
+          "step": "Cancel the correction",
+          "to": "Cancelled or lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit pair not-proposed.propose>waiting.apply-with-the-rate-checked",
+      "kind": "pair",
+      "key": "not-proposed.propose>waiting.apply-with-the-rate-checked",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit pair not-proposed.propose>waiting.apply-with-a-rate-nothing-can-check",
+      "kind": "pair",
+      "key": "not-proposed.propose>waiting.apply-with-a-rate-nothing-can-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit pair not-proposed.propose>waiting.cancel-or-the-latest-time-passes",
+      "kind": "pair",
+      "key": "not-proposed.propose>waiting.cancel-or-the-latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit pair waiting.apply-with-a-rate-nothing-can-check>applied-rate-unchecked.propose-a-correction",
+      "kind": "pair",
+      "key": "waiting.apply-with-a-rate-nothing-can-check>applied-rate-unchecked.propose-a-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit pair applied-rate-unchecked.propose-a-correction>applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+      "kind": "pair",
+      "key": "applied-rate-unchecked.propose-a-correction>applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false
+        },
+        {
+          "row": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+          "from": "Applied, a correction waiting",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate unchecked",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit pair applied-rate-unchecked.propose-a-correction>applied-a-correction-waiting.cancel-the-correction",
+      "kind": "pair",
+      "key": "applied-rate-unchecked.propose-a-correction>applied-a-correction-waiting.cancel-the-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false
+        },
+        {
+          "row": "applied-a-correction-waiting.cancel-the-correction",
+          "from": "Applied, a correction waiting",
+          "step": "Cancel the correction",
+          "to": "Applied, rate unchecked",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit pair applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait>applied-rate-unchecked.propose-a-correction",
+      "kind": "pair",
+      "key": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait>applied-rate-unchecked.propose-a-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+          "from": "Applied, a correction waiting",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate unchecked",
+          "refused": false
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit pair applied-a-correction-waiting.cancel-the-correction>applied-rate-unchecked.propose-a-correction",
+      "kind": "pair",
+      "key": "applied-a-correction-waiting.cancel-the-correction>applied-rate-unchecked.propose-a-correction",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.cancel-the-correction",
+          "from": "Applied, a correction waiting",
+          "step": "Cancel the correction",
+          "to": "Applied, rate unchecked",
+          "refused": false
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit route not-proposed.propose>waiting.apply-with-the-rate-checked",
+      "kind": "route",
+      "key": "not-proposed.propose>waiting.apply-with-the-rate-checked",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit route not-proposed.propose>waiting.cancel-or-the-latest-time-passes",
+      "kind": "route",
+      "key": "not-proposed.propose>waiting.cancel-or-the-latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair not-proposed.propose.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair not-proposed.propose.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair not-proposed.propose.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair not-proposed.propose.cool-down-of-the-change-before=run-out,network=changed",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.cool-down-of-the-change-before=run-out,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair not-proposed.propose.cool-down-of-the-change-before=run-out,network=behind",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.cool-down-of-the-change-before=run-out,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair not-proposed.propose.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=run-out,network=changed",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=run-out,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=run-out,network=behind",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=run-out,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-the-rate-checked.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-the-rate-checked",
+          "from": "Waiting",
+          "step": "Apply, with the rate checked",
+          "to": "Applied, rate checked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=run-out,network=changed",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=run-out,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=run-out,network=behind",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=run-out,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "waiting.apply-with-a-rate-nothing-can-check.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=run-out,network=changed",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=run-out,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=run-out,network=behind",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=run-out,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-or-the-latest-time-passes.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-or-the-latest-time-passes",
+          "from": "Waiting",
+          "step": "Cancel, or the latest time passes",
+          "to": "Cancelled or lapsed",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "kind": "dimension-pair",
+      "key": "applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "kind": "dimension-pair",
+      "key": "applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=run-out,network=changed",
+      "kind": "dimension-pair",
+      "key": "applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=run-out,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=run-out,network=behind",
+      "kind": "dimension-pair",
+      "key": "applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=run-out,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "applied-rate-unchecked.propose-a-correction.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+          "from": "Applied, a correction waiting",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+          "from": "Applied, a correction waiting",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+          "from": "Applied, a correction waiting",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=run-out,network=changed",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=run-out,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+          "from": "Applied, a correction waiting",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=run-out,network=behind",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=run-out,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+          "from": "Applied, a correction waiting",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.carry-out-the-correction-after-the-full-wait",
+          "from": "Applied, a correction waiting",
+          "step": "Carry out the correction, after the full wait",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.cancel-the-correction",
+          "from": "Applied, a correction waiting",
+          "step": "Cancel the correction",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.cancel-the-correction",
+          "from": "Applied, a correction waiting",
+          "step": "Cancel the correction",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=running-so-the-wait-is-doubled,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.cancel-the-correction",
+          "from": "Applied, a correction waiting",
+          "step": "Cancel the correction",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "running-so-the-wait-is-doubled",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=run-out,network=changed",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=run-out,network=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.cancel-the-correction",
+          "from": "Applied, a correction waiting",
+          "step": "Cancel the correction",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=run-out,network=behind",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=run-out,network=behind",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.cancel-the-correction",
+          "from": "Applied, a correction waiting",
+          "step": "Cancel the correction",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "behind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:change-of-unit dimension-pair applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "kind": "dimension-pair",
+      "key": "applied-a-correction-waiting.cancel-the-correction.cool-down-of-the-change-before=run-out,network=changed-with-a-scale-that-differs",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.apply-with-a-rate-nothing-can-check",
+          "from": "Waiting",
+          "step": "Apply, with a rate nothing can check",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-rate-unchecked.propose-a-correction",
+          "from": "Applied, rate unchecked",
+          "step": "Propose a correction",
+          "to": "Applied, a correction waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-a-correction-waiting.cancel-the-correction",
+          "from": "Applied, a correction waiting",
+          "step": "Cancel the correction",
+          "to": "Applied, rate unchecked",
+          "refused": false,
+          "values": {
+            "cool-down-of-the-change-before": "run-out",
+            "network": "changed-with-a-scale-that-differs"
+          }
+        }
+      ]
+    }
+  ]
+}

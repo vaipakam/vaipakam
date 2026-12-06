@@ -1,0 +1,1827 @@
+{
+  "model": "move-into-the-ready-balance",
+  "name": "a move into the Ready balance",
+  "source": "docs/CanonicalSpec/vault.md line 3113",
+  "start": "Not asked",
+  "ends": [
+    "Applied",
+    "Replaced",
+    "Cancelled"
+  ],
+  "states": [
+    "Not asked",
+    "Waiting",
+    "Applied",
+    "Replaced",
+    "Cancelled"
+  ],
+  "rows": [
+    {
+      "row": "not-asked.ask-for-a-move",
+      "from": "Not asked",
+      "step": "Ask for a move",
+      "to": "Waiting"
+    },
+    {
+      "row": "waiting.delay-passes",
+      "from": "Waiting",
+      "step": "The delay passes",
+      "to": "Applied"
+    },
+    {
+      "row": "waiting.ask-again-for-the-same-token",
+      "from": "Waiting",
+      "step": "Ask again for the same token",
+      "to": "Replaced"
+    },
+    {
+      "row": "waiting.cancel",
+      "from": "Waiting",
+      "step": "Cancel",
+      "to": "Cancelled"
+    },
+    {
+      "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "from": "Waiting",
+      "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+      "to": "Cancelled"
+    }
+  ],
+  "routes": 4,
+  "paths": [
+    {
+      "id": "model:move-into-the-ready-balance step not-asked.ask-for-a-move",
+      "kind": "step",
+      "key": "not-asked.ask-for-a-move",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance step waiting.delay-passes",
+      "kind": "step",
+      "key": "waiting.delay-passes",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance step waiting.ask-again-for-the-same-token",
+      "kind": "step",
+      "key": "waiting.ask-again-for-the-same-token",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance step waiting.cancel",
+      "kind": "step",
+      "key": "waiting.cancel",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance step waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "kind": "step",
+      "key": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused waiting.ask-for-a-move",
+      "kind": "refused",
+      "key": "waiting.ask-for-a-move",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Waiting",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused applied.ask-for-a-move",
+      "kind": "refused",
+      "key": "applied.ask-for-a-move",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "Ask for a move",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused replaced.ask-for-a-move",
+      "kind": "refused",
+      "key": "replaced.ask-for-a-move",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Replaced",
+          "step": "Ask for a move",
+          "to": "Replaced",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused cancelled.ask-for-a-move",
+      "kind": "refused",
+      "key": "cancelled.ask-for-a-move",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "Ask for a move",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused not-asked.delay-passes",
+      "kind": "refused",
+      "key": "not-asked.delay-passes",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not asked",
+          "step": "The delay passes",
+          "to": "Not asked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused applied.delay-passes",
+      "kind": "refused",
+      "key": "applied.delay-passes",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused replaced.delay-passes",
+      "kind": "refused",
+      "key": "replaced.delay-passes",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Replaced",
+          "step": "The delay passes",
+          "to": "Replaced",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused cancelled.delay-passes",
+      "kind": "refused",
+      "key": "cancelled.delay-passes",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "The delay passes",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused not-asked.ask-again-for-the-same-token",
+      "kind": "refused",
+      "key": "not-asked.ask-again-for-the-same-token",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not asked",
+          "step": "Ask again for the same token",
+          "to": "Not asked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused applied.ask-again-for-the-same-token",
+      "kind": "refused",
+      "key": "applied.ask-again-for-the-same-token",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "Ask again for the same token",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused replaced.ask-again-for-the-same-token",
+      "kind": "refused",
+      "key": "replaced.ask-again-for-the-same-token",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Replaced",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused cancelled.ask-again-for-the-same-token",
+      "kind": "refused",
+      "key": "cancelled.ask-again-for-the-same-token",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "Ask again for the same token",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused not-asked.cancel",
+      "kind": "refused",
+      "key": "not-asked.cancel",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not asked",
+          "step": "Cancel",
+          "to": "Not asked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused applied.cancel",
+      "kind": "refused",
+      "key": "applied.cancel",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "Cancel",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused replaced.cancel",
+      "kind": "refused",
+      "key": "replaced.cancel",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Replaced",
+          "step": "Cancel",
+          "to": "Replaced",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused cancelled.cancel",
+      "kind": "refused",
+      "key": "cancelled.cancel",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused not-asked.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "kind": "refused",
+      "key": "not-asked.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not asked",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Not asked",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused applied.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "kind": "refused",
+      "key": "applied.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused replaced.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "kind": "refused",
+      "key": "replaced.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Replaced",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Replaced",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance refused cancelled.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "kind": "refused",
+      "key": "cancelled.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance pair not-asked.ask-for-a-move>waiting.delay-passes",
+      "kind": "pair",
+      "key": "not-asked.ask-for-a-move>waiting.delay-passes",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance pair not-asked.ask-for-a-move>waiting.ask-again-for-the-same-token",
+      "kind": "pair",
+      "key": "not-asked.ask-for-a-move>waiting.ask-again-for-the-same-token",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance pair not-asked.ask-for-a-move>waiting.cancel",
+      "kind": "pair",
+      "key": "not-asked.ask-for-a-move>waiting.cancel",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance pair not-asked.ask-for-a-move>waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "kind": "pair",
+      "key": "not-asked.ask-for-a-move>waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance route not-asked.ask-for-a-move>waiting.delay-passes",
+      "kind": "route",
+      "key": "not-asked.ask-for-a-move>waiting.delay-passes",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance route not-asked.ask-for-a-move>waiting.ask-again-for-the-same-token",
+      "kind": "route",
+      "key": "not-asked.ask-for-a-move>waiting.ask-again-for-the-same-token",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance route not-asked.ask-for-a-move>waiting.cancel",
+      "kind": "route",
+      "key": "not-asked.ask-for-a-move>waiting.cancel",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance route not-asked.ask-for-a-move>waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "kind": "route",
+      "key": "not-asked.ask-for-a-move>waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair not-asked.ask-for-a-move.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount",
+      "kind": "dimension-pair",
+      "key": "not-asked.ask-for-a-move.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair not-asked.ask-for-a-move.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it",
+      "kind": "dimension-pair",
+      "key": "not-asked.ask-for-a-move.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair not-asked.ask-for-a-move.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "not-asked.ask-for-a-move.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair not-asked.ask-for-a-move.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "not-asked.ask-for-a-move.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair not-asked.ask-for-a-move.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "not-asked.ask-for-a-move.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair not-asked.ask-for-a-move.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "not-asked.ask-for-a-move.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair not-asked.ask-for-a-move.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "not-asked.ask-for-a-move.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair not-asked.ask-for-a-move.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "not-asked.ask-for-a-move.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.delay-passes.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount",
+      "kind": "dimension-pair",
+      "key": "waiting.delay-passes.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.delay-passes.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it",
+      "kind": "dimension-pair",
+      "key": "waiting.delay-passes.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.delay-passes.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.delay-passes.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.delay-passes.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.delay-passes.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.delay-passes.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.delay-passes.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.delay-passes.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.delay-passes.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.delay-passes.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.delay-passes.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.delay-passes.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.delay-passes.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.delay-passes",
+          "from": "Waiting",
+          "step": "The delay passes",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.ask-again-for-the-same-token.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount",
+      "kind": "dimension-pair",
+      "key": "waiting.ask-again-for-the-same-token.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.ask-again-for-the-same-token.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it",
+      "kind": "dimension-pair",
+      "key": "waiting.ask-again-for-the-same-token.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.ask-again-for-the-same-token.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.ask-again-for-the-same-token.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.ask-again-for-the-same-token.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.ask-again-for-the-same-token.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.ask-again-for-the-same-token.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.ask-again-for-the-same-token.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.ask-again-for-the-same-token.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.ask-again-for-the-same-token.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.ask-again-for-the-same-token.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.ask-again-for-the-same-token.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.ask-again-for-the-same-token.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.ask-again-for-the-same-token.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.ask-again-for-the-same-token",
+          "from": "Waiting",
+          "step": "Ask again for the same token",
+          "to": "Replaced",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.cancel.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.cancel.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.cancel.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.cancel.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.cancel.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.cancel.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.cancel.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.cancel.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel",
+          "from": "Waiting",
+          "step": "Cancel",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount",
+      "kind": "dimension-pair",
+      "key": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it",
+      "kind": "dimension-pair",
+      "key": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.accounts-delay=as-it-stood-when-the-move-was-asked,what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.accounts-delay=as-it-stood-when-the-move-was-asked,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "accounts-delay": "as-it-stood-when-the-move-was-asked",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.what-the-vault-holds-free-when-the-move-comes-to-count=at-least-the-amount,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "at-least-the-amount",
+            "idle-period": "set"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=none",
+      "kind": "dimension-pair",
+      "key": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=none",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it",
+            "idle-period": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:move-into-the-ready-balance dimension-pair waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=set",
+      "kind": "dimension-pair",
+      "key": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet.what-the-vault-holds-free-when-the-move-comes-to-count=less-than-it,idle-period=set",
+      "steps": [
+        {
+          "row": "not-asked.ask-for-a-move",
+          "from": "Not asked",
+          "step": "Ask for a move",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.end-with-a-lock-protection-switched-off-or-a-replacement-of-the-owner-wallet",
+          "from": "Waiting",
+          "step": "End with a lock, protection switched off, or a replacement of the owner wallet",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "what-the-vault-holds-free-when-the-move-comes-to-count": "less-than-it",
+            "idle-period": "set"
+          }
+        }
+      ]
+    }
+  ]
+}

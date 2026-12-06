@@ -1,0 +1,3367 @@
+{
+  "model": "listing-locker",
+  "name": "a listing-locker",
+  "source": "docs/CanonicalSpec/vault.md line 3315",
+  "start": "Not created",
+  "ends": [
+    "Torn down"
+  ],
+  "states": [
+    "Not created",
+    "Created",
+    "Torn down"
+  ],
+  "rows": [
+    {
+      "row": "not-created.create-and-move-the-lot-in",
+      "from": "Not created",
+      "step": "Create, and move the lot in",
+      "to": "Created"
+    },
+    {
+      "row": "created.sell-the-lot-or-part-of-it",
+      "from": "Created",
+      "step": "Sell the lot, or part of it",
+      "to": "Created"
+    },
+    {
+      "row": "created.tear-down-returning-what-is-left",
+      "from": "Created",
+      "step": "Tear down, returning what is left",
+      "to": "Torn down"
+    },
+    {
+      "row": "created.take-another-asset-into-the-vault",
+      "from": "Created",
+      "step": "Take another asset into the vault",
+      "to": "Created"
+    },
+    {
+      "row": "torn-down.take-another-asset-into-the-vault",
+      "from": "Torn down",
+      "step": "Take another asset into the vault",
+      "to": "Torn down"
+    }
+  ],
+  "routes": 1,
+  "paths": [
+    {
+      "id": "model:listing-locker step not-created.create-and-move-the-lot-in",
+      "kind": "step",
+      "key": "not-created.create-and-move-the-lot-in",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker step created.sell-the-lot-or-part-of-it",
+      "kind": "step",
+      "key": "created.sell-the-lot-or-part-of-it",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker step created.tear-down-returning-what-is-left",
+      "kind": "step",
+      "key": "created.tear-down-returning-what-is-left",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker step created.take-another-asset-into-the-vault",
+      "kind": "step",
+      "key": "created.take-another-asset-into-the-vault",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker step torn-down.take-another-asset-into-the-vault",
+      "kind": "step",
+      "key": "torn-down.take-another-asset-into-the-vault",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker refused created.create-and-move-the-lot-in",
+      "kind": "refused",
+      "key": "created.create-and-move-the-lot-in",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker refused torn-down.create-and-move-the-lot-in",
+      "kind": "refused",
+      "key": "torn-down.create-and-move-the-lot-in",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Torn down",
+          "step": "Create, and move the lot in",
+          "to": "Torn down",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker refused not-created.sell-the-lot-or-part-of-it",
+      "kind": "refused",
+      "key": "not-created.sell-the-lot-or-part-of-it",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not created",
+          "step": "Sell the lot, or part of it",
+          "to": "Not created",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker refused torn-down.sell-the-lot-or-part-of-it",
+      "kind": "refused",
+      "key": "torn-down.sell-the-lot-or-part-of-it",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Torn down",
+          "step": "Sell the lot, or part of it",
+          "to": "Torn down",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker refused not-created.tear-down-returning-what-is-left",
+      "kind": "refused",
+      "key": "not-created.tear-down-returning-what-is-left",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not created",
+          "step": "Tear down, returning what is left",
+          "to": "Not created",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker refused torn-down.tear-down-returning-what-is-left",
+      "kind": "refused",
+      "key": "torn-down.tear-down-returning-what-is-left",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Torn down",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker refused not-created.take-another-asset-into-the-vault",
+      "kind": "refused",
+      "key": "not-created.take-another-asset-into-the-vault",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not created",
+          "step": "Take another asset into the vault",
+          "to": "Not created",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair not-created.create-and-move-the-lot-in>created.sell-the-lot-or-part-of-it",
+      "kind": "pair",
+      "key": "not-created.create-and-move-the-lot-in>created.sell-the-lot-or-part-of-it",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair not-created.create-and-move-the-lot-in>created.tear-down-returning-what-is-left",
+      "kind": "pair",
+      "key": "not-created.create-and-move-the-lot-in>created.tear-down-returning-what-is-left",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair not-created.create-and-move-the-lot-in>created.take-another-asset-into-the-vault",
+      "kind": "pair",
+      "key": "not-created.create-and-move-the-lot-in>created.take-another-asset-into-the-vault",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair created.sell-the-lot-or-part-of-it>created.sell-the-lot-or-part-of-it",
+      "kind": "pair",
+      "key": "created.sell-the-lot-or-part-of-it>created.sell-the-lot-or-part-of-it",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair created.sell-the-lot-or-part-of-it>created.tear-down-returning-what-is-left",
+      "kind": "pair",
+      "key": "created.sell-the-lot-or-part-of-it>created.tear-down-returning-what-is-left",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair created.sell-the-lot-or-part-of-it>created.take-another-asset-into-the-vault",
+      "kind": "pair",
+      "key": "created.sell-the-lot-or-part-of-it>created.take-another-asset-into-the-vault",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair created.tear-down-returning-what-is-left>torn-down.take-another-asset-into-the-vault",
+      "kind": "pair",
+      "key": "created.tear-down-returning-what-is-left>torn-down.take-another-asset-into-the-vault",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair created.take-another-asset-into-the-vault>created.sell-the-lot-or-part-of-it",
+      "kind": "pair",
+      "key": "created.take-another-asset-into-the-vault>created.sell-the-lot-or-part-of-it",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair created.take-another-asset-into-the-vault>created.tear-down-returning-what-is-left",
+      "kind": "pair",
+      "key": "created.take-another-asset-into-the-vault>created.tear-down-returning-what-is-left",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair created.take-another-asset-into-the-vault>created.take-another-asset-into-the-vault",
+      "kind": "pair",
+      "key": "created.take-another-asset-into-the-vault>created.take-another-asset-into-the-vault",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker pair torn-down.take-another-asset-into-the-vault>torn-down.take-another-asset-into-the-vault",
+      "kind": "pair",
+      "key": "torn-down.take-another-asset-into-the-vault>torn-down.take-another-asset-into-the-vault",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker route not-created.create-and-move-the-lot-in>created.tear-down-returning-what-is-left",
+      "kind": "route",
+      "key": "not-created.create-and-move-the-lot-in>created.tear-down-returning-what-is-left",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=whole,platform=open",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=whole,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=whole,platform=paused",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=whole,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=sold-in-part,platform=open",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=sold-in-part,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=sold-in-part,platform=paused",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=sold-in-part,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=sold-whole,platform=open",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=sold-whole,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=sold-whole,platform=paused",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=sold-whole,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=whole,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=whole,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=whole,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=whole,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=whole,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=whole,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=sold-in-part,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=sold-in-part,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=sold-in-part,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=sold-in-part,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=sold-in-part,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=sold-in-part,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=sold-whole,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=sold-whole,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=sold-whole,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=sold-whole,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.lot=sold-whole,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.lot=sold-whole,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.platform=open,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.platform=open,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.platform=open,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.platform=open,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.platform=open,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.platform=open,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.platform=paused,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.platform=paused,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.platform=paused,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.platform=paused,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair not-created.create-and-move-the-lot-in.platform=paused,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "not-created.create-and-move-the-lot-in.platform=paused,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=whole,platform=open",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=whole,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=whole,platform=paused",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=whole,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=sold-in-part,platform=open",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=sold-in-part,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=sold-in-part,platform=paused",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=sold-in-part,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=sold-whole,platform=open",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=sold-whole,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=sold-whole,platform=paused",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=sold-whole,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=whole,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=whole,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=whole,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=whole,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=whole,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=whole,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=sold-in-part,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=sold-in-part,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=sold-in-part,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=sold-in-part,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=sold-in-part,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=sold-in-part,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=sold-whole,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=sold-whole,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=sold-whole,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=sold-whole,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.lot=sold-whole,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.lot=sold-whole,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.platform=open,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.platform=open,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.platform=open,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.platform=open,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.platform=open,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.platform=open,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.platform=paused,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.platform=paused,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.platform=paused,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.platform=paused,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.sell-the-lot-or-part-of-it.platform=paused,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.sell-the-lot-or-part-of-it.platform=paused,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.sell-the-lot-or-part-of-it",
+          "from": "Created",
+          "step": "Sell the lot, or part of it",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=whole,platform=open",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=whole,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=whole,platform=paused",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=whole,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=sold-in-part,platform=open",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=sold-in-part,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=sold-in-part,platform=paused",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=sold-in-part,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=sold-whole,platform=open",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=sold-whole,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=sold-whole,platform=paused",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=sold-whole,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=whole,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=whole,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=whole,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=whole,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=whole,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=whole,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=sold-in-part,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=sold-in-part,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=sold-in-part,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=sold-in-part,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=sold-in-part,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=sold-in-part,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=sold-whole,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=sold-whole,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=sold-whole,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=sold-whole,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.lot=sold-whole,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.lot=sold-whole,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.platform=open,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.platform=open,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.platform=open,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.platform=open,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.platform=open,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.platform=open,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.platform=paused,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.platform=paused,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.platform=paused,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.platform=paused,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.tear-down-returning-what-is-left.platform=paused,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.tear-down-returning-what-is-left.platform=paused,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=whole,platform=open",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=whole,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=whole,platform=paused",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=whole,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=sold-in-part,platform=open",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=sold-in-part,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=sold-in-part,platform=paused",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=sold-in-part,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=sold-whole,platform=open",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=sold-whole,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=sold-whole,platform=paused",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=sold-whole,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair created.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "created.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.take-another-asset-into-the-vault",
+          "from": "Created",
+          "step": "Take another asset into the vault",
+          "to": "Created",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=whole,platform=open",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=whole,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=whole,platform=paused",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=whole,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=sold-in-part,platform=open",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=sold-in-part,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=sold-in-part,platform=paused",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=sold-in-part,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=sold-whole,platform=open",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=sold-whole,platform=open",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "platform": "open"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=sold-whole,platform=paused",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=sold-whole,platform=paused",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=whole,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "whole",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=sold-in-part,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-in-part",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.lot=sold-whole,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "lot": "sold-whole",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.platform=open,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "open",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=none",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=none",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=token",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=token",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:listing-locker dimension-pair torn-down.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=single-nft",
+      "kind": "dimension-pair",
+      "key": "torn-down.take-another-asset-into-the-vault.platform=paused,another-asset-in-the-listing-locker=single-nft",
+      "steps": [
+        {
+          "row": "not-created.create-and-move-the-lot-in",
+          "from": "Not created",
+          "step": "Create, and move the lot in",
+          "to": "Created",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "created.tear-down-returning-what-is-left",
+          "from": "Created",
+          "step": "Tear down, returning what is left",
+          "to": "Torn down",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "torn-down.take-another-asset-into-the-vault",
+          "from": "Torn down",
+          "step": "Take another asset into the vault",
+          "to": "Torn down",
+          "refused": false,
+          "values": {
+            "platform": "paused",
+            "another-asset-in-the-listing-locker": "single-nft"
+          }
+        }
+      ]
+    }
+  ]
+}

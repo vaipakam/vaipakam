@@ -3,16 +3,18 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "The canonical specification's tools (#3948): the folder check, the generated test catalogue, and the test tags with their gap report. No dependencies.",
+  "description": "The canonical specification's tools (#3948): the folder check, the generated test catalogue, the test tags with their gap report, and the path runner's data. No dependencies.",
   "bin": {
     "canonical-spec-check": "./bin/check.mjs",
     "canonical-spec-catalogue": "./bin/catalogue.mjs",
-    "canonical-spec-tags": "./bin/tags.mjs"
+    "canonical-spec-tags": "./bin/tags.mjs",
+    "canonical-spec-paths": "./bin/paths.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "check": "node bin/check.mjs",
     "catalogue": "node bin/catalogue.mjs",
-    "tags": "node bin/tags.mjs"
+    "tags": "node bin/tags.mjs",
+    "paths": "node bin/paths.mjs"
   }
 }

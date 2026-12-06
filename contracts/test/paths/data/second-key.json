@@ -1,0 +1,3204 @@
+{
+  "model": "second-key",
+  "name": "a second key",
+  "source": "docs/CanonicalSpec/price.md line 2310",
+  "start": "No key",
+  "ends": [
+    "Ended"
+  ],
+  "states": [
+    "No key",
+    "Held",
+    "Ended"
+  ],
+  "rows": [
+    {
+      "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+      "from": "No key",
+      "step": "A replacement proposed after the loan took its set is applied",
+      "to": "Held"
+    },
+    {
+      "row": "held.later-replacement-is-applied",
+      "from": "Held",
+      "step": "A later replacement is applied",
+      "to": "Held"
+    },
+    {
+      "row": "held.older-loan-period-runs-out",
+      "from": "Held",
+      "step": "The older-loan period runs out",
+      "to": "Ended"
+    },
+    {
+      "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+      "from": "Held",
+      "step": "A record of the replaced guard's silence is confirmed",
+      "to": "Ended"
+    },
+    {
+      "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+      "from": "Held",
+      "step": "The loan is extended, or moved by both parties' consent",
+      "to": "Ended"
+    }
+  ],
+  "routes": 3,
+  "paths": [
+    {
+      "id": "model:second-key step no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+      "kind": "step",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key step held.later-replacement-is-applied",
+      "kind": "step",
+      "key": "held.later-replacement-is-applied",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key step held.older-loan-period-runs-out",
+      "kind": "step",
+      "key": "held.older-loan-period-runs-out",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key step held.record-of-the-replaced-guards-silence-is-confirmed",
+      "kind": "step",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key step held.loan-is-extended-or-moved-by-both-parties-consent",
+      "kind": "step",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key refused held.replacement-proposed-after-the-loan-took-its-set-is-applied",
+      "kind": "refused",
+      "key": "held.replacement-proposed-after-the-loan-took-its-set-is-applied",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Held",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:second-key refused ended.replacement-proposed-after-the-loan-took-its-set-is-applied",
+      "kind": "refused",
+      "key": "ended.replacement-proposed-after-the-loan-took-its-set-is-applied",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Ended",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Ended",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:second-key refused no-key.later-replacement-is-applied",
+      "kind": "refused",
+      "key": "no-key.later-replacement-is-applied",
+      "steps": [
+        {
+          "row": null,
+          "from": "No key",
+          "step": "A later replacement is applied",
+          "to": "No key",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:second-key refused ended.later-replacement-is-applied",
+      "kind": "refused",
+      "key": "ended.later-replacement-is-applied",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Ended",
+          "step": "A later replacement is applied",
+          "to": "Ended",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:second-key refused no-key.older-loan-period-runs-out",
+      "kind": "refused",
+      "key": "no-key.older-loan-period-runs-out",
+      "steps": [
+        {
+          "row": null,
+          "from": "No key",
+          "step": "The older-loan period runs out",
+          "to": "No key",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:second-key refused ended.older-loan-period-runs-out",
+      "kind": "refused",
+      "key": "ended.older-loan-period-runs-out",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Ended",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:second-key refused no-key.record-of-the-replaced-guards-silence-is-confirmed",
+      "kind": "refused",
+      "key": "no-key.record-of-the-replaced-guards-silence-is-confirmed",
+      "steps": [
+        {
+          "row": null,
+          "from": "No key",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "No key",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:second-key refused ended.record-of-the-replaced-guards-silence-is-confirmed",
+      "kind": "refused",
+      "key": "ended.record-of-the-replaced-guards-silence-is-confirmed",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Ended",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:second-key refused no-key.loan-is-extended-or-moved-by-both-parties-consent",
+      "kind": "refused",
+      "key": "no-key.loan-is-extended-or-moved-by-both-parties-consent",
+      "steps": [
+        {
+          "row": null,
+          "from": "No key",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "No key",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:second-key refused ended.loan-is-extended-or-moved-by-both-parties-consent",
+      "kind": "refused",
+      "key": "ended.loan-is-extended-or-moved-by-both-parties-consent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Ended",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:second-key pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.later-replacement-is-applied",
+      "kind": "pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.later-replacement-is-applied",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.older-loan-period-runs-out",
+      "kind": "pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.older-loan-period-runs-out",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.record-of-the-replaced-guards-silence-is-confirmed",
+      "kind": "pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.record-of-the-replaced-guards-silence-is-confirmed",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.loan-is-extended-or-moved-by-both-parties-consent",
+      "kind": "pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.loan-is-extended-or-moved-by-both-parties-consent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key pair held.later-replacement-is-applied>held.later-replacement-is-applied",
+      "kind": "pair",
+      "key": "held.later-replacement-is-applied>held.later-replacement-is-applied",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key pair held.later-replacement-is-applied>held.older-loan-period-runs-out",
+      "kind": "pair",
+      "key": "held.later-replacement-is-applied>held.older-loan-period-runs-out",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key pair held.later-replacement-is-applied>held.record-of-the-replaced-guards-silence-is-confirmed",
+      "kind": "pair",
+      "key": "held.later-replacement-is-applied>held.record-of-the-replaced-guards-silence-is-confirmed",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key pair held.later-replacement-is-applied>held.loan-is-extended-or-moved-by-both-parties-consent",
+      "kind": "pair",
+      "key": "held.later-replacement-is-applied>held.loan-is-extended-or-moved-by-both-parties-consent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key route no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.older-loan-period-runs-out",
+      "kind": "route",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.older-loan-period-runs-out",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key route no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.record-of-the-replaced-guards-silence-is-confirmed",
+      "kind": "route",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.record-of-the-replaced-guards-silence-is-confirmed",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key route no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.loan-is-extended-or-moved-by-both-parties-consent",
+      "kind": "route",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied>held.loan-is-extended-or-moved-by-both-parties-consent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=vouches,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=vouches,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "vouches",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=vouches,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=vouches,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "vouches",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=silent,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=silent,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "silent",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=silent,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied.replaced-guard-for-the-asset=silent,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "silent",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.replaced-guard-for-the-asset=vouches,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.replaced-guard-for-the-asset=vouches,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "vouches",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.replaced-guard-for-the-asset=vouches,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.replaced-guard-for-the-asset=vouches,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "vouches",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.replaced-guard-for-the-asset=silent,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.replaced-guard-for-the-asset=silent,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "silent",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.later-replacement-is-applied.replaced-guard-for-the-asset=silent,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.later-replacement-is-applied.replaced-guard-for-the-asset=silent,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.later-replacement-is-applied",
+          "from": "Held",
+          "step": "A later replacement is applied",
+          "to": "Held",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "silent",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.replaced-guard-for-the-asset=vouches,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.replaced-guard-for-the-asset=vouches,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "vouches",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.replaced-guard-for-the-asset=vouches,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.replaced-guard-for-the-asset=vouches,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "vouches",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.replaced-guard-for-the-asset=silent,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.replaced-guard-for-the-asset=silent,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "silent",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.older-loan-period-runs-out.replaced-guard-for-the-asset=silent,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.older-loan-period-runs-out.replaced-guard-for-the-asset=silent,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.older-loan-period-runs-out",
+          "from": "Held",
+          "step": "The older-loan period runs out",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "silent",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=vouches,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=vouches,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "vouches",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=vouches,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=vouches,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "vouches",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=silent,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=silent,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "silent",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=silent,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.record-of-the-replaced-guards-silence-is-confirmed.replaced-guard-for-the-asset=silent,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.record-of-the-replaced-guards-silence-is-confirmed",
+          "from": "Held",
+          "step": "A record of the replaced guard's silence is confirmed",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "silent",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=short-of-the-line,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-inside-the-band,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=vouches",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=vouches",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "vouches"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=silent",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,replaced-guard-for-the-asset=silent",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "replaced-guard-for-the-asset": "silent"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=short-of-the-line,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "short-of-the-line",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-inside-the-band,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-inside-the-band",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.loans-reading-on-the-guard-in-force=past-it-beyond-the-band,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "loans-reading-on-the-guard-in-force": "past-it-beyond-the-band",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=vouches,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=vouches,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "vouches",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=vouches,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=vouches,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "vouches",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=cannot-vouch-and-is-not-silent,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "cannot-vouch-and-is-not-silent",
+            "keys-held": "several"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=silent,keys-held=one",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=silent,keys-held=one",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "silent",
+            "keys-held": "one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:second-key dimension-pair held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=silent,keys-held=several",
+      "kind": "dimension-pair",
+      "key": "held.loan-is-extended-or-moved-by-both-parties-consent.replaced-guard-for-the-asset=silent,keys-held=several",
+      "steps": [
+        {
+          "row": "no-key.replacement-proposed-after-the-loan-took-its-set-is-applied",
+          "from": "No key",
+          "step": "A replacement proposed after the loan took its set is applied",
+          "to": "Held",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "held.loan-is-extended-or-moved-by-both-parties-consent",
+          "from": "Held",
+          "step": "The loan is extended, or moved by both parties' consent",
+          "to": "Ended",
+          "refused": false,
+          "values": {
+            "replaced-guard-for-the-asset": "silent",
+            "keys-held": "several"
+          }
+        }
+      ]
+    }
+  ]
+}

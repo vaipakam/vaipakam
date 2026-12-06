@@ -1,0 +1,961 @@
+{
+  "model": "vaults-adoption-ban",
+  "name": "a vault's adoption ban",
+  "source": "docs/CanonicalSpec/vault.md line 1961",
+  "start": "Not banned",
+  "ends": [
+    "Lifted"
+  ],
+  "states": [
+    "Not banned",
+    "Banned",
+    "Lifted"
+  ],
+  "rows": [
+    {
+      "row": "not-banned.adopt-an-asset-source-clean",
+      "from": "Not banned",
+      "step": "Adopt an asset, source clean",
+      "to": "Not banned"
+    },
+    {
+      "row": "not-banned.adopt-an-asset-source-flagged",
+      "from": "Not banned",
+      "step": "Adopt an asset, source flagged",
+      "to": "Banned"
+    },
+    {
+      "row": "not-banned.disown-an-asset",
+      "from": "Not banned",
+      "step": "Disown an asset",
+      "to": "Not banned"
+    },
+    {
+      "row": "banned.disown-an-asset",
+      "from": "Banned",
+      "step": "Disown an asset",
+      "to": "Banned"
+    },
+    {
+      "row": "banned.source-stops-being-flagged",
+      "from": "Banned",
+      "step": "The source stops being flagged",
+      "to": "Lifted"
+    },
+    {
+      "row": "lifted.adopt-an-asset-source-clean",
+      "from": "Lifted",
+      "step": "Adopt an asset, source clean",
+      "to": "Lifted"
+    },
+    {
+      "row": "lifted.adopt-an-asset-source-flagged",
+      "from": "Lifted",
+      "step": "Adopt an asset, source flagged",
+      "to": "Banned"
+    },
+    {
+      "row": "lifted.disown-an-asset",
+      "from": "Lifted",
+      "step": "Disown an asset",
+      "to": "Lifted"
+    }
+  ],
+  "routes": 1,
+  "paths": [
+    {
+      "id": "model:vaults-adoption-ban step not-banned.adopt-an-asset-source-clean",
+      "kind": "step",
+      "key": "not-banned.adopt-an-asset-source-clean",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-clean",
+          "from": "Not banned",
+          "step": "Adopt an asset, source clean",
+          "to": "Not banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban step not-banned.adopt-an-asset-source-flagged",
+      "kind": "step",
+      "key": "not-banned.adopt-an-asset-source-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban step not-banned.disown-an-asset",
+      "kind": "step",
+      "key": "not-banned.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.disown-an-asset",
+          "from": "Not banned",
+          "step": "Disown an asset",
+          "to": "Not banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban step banned.disown-an-asset",
+      "kind": "step",
+      "key": "banned.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.disown-an-asset",
+          "from": "Banned",
+          "step": "Disown an asset",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban step banned.source-stops-being-flagged",
+      "kind": "step",
+      "key": "banned.source-stops-being-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban step lifted.adopt-an-asset-source-clean",
+      "kind": "step",
+      "key": "lifted.adopt-an-asset-source-clean",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-clean",
+          "from": "Lifted",
+          "step": "Adopt an asset, source clean",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban step lifted.adopt-an-asset-source-flagged",
+      "kind": "step",
+      "key": "lifted.adopt-an-asset-source-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-flagged",
+          "from": "Lifted",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban step lifted.disown-an-asset",
+      "kind": "step",
+      "key": "lifted.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.disown-an-asset",
+          "from": "Lifted",
+          "step": "Disown an asset",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban refused banned.adopt-an-asset-source-clean",
+      "kind": "refused",
+      "key": "banned.adopt-an-asset-source-clean",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Banned",
+          "step": "Adopt an asset, source clean",
+          "to": "Banned",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban refused banned.adopt-an-asset-source-flagged",
+      "kind": "refused",
+      "key": "banned.adopt-an-asset-source-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban refused not-banned.source-stops-being-flagged",
+      "kind": "refused",
+      "key": "not-banned.source-stops-being-flagged",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not banned",
+          "step": "The source stops being flagged",
+          "to": "Not banned",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban refused lifted.source-stops-being-flagged",
+      "kind": "refused",
+      "key": "lifted.source-stops-being-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Lifted",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-clean>not-banned.adopt-an-asset-source-clean",
+      "kind": "pair",
+      "key": "not-banned.adopt-an-asset-source-clean>not-banned.adopt-an-asset-source-clean",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-clean",
+          "from": "Not banned",
+          "step": "Adopt an asset, source clean",
+          "to": "Not banned",
+          "refused": false
+        },
+        {
+          "row": "not-banned.adopt-an-asset-source-clean",
+          "from": "Not banned",
+          "step": "Adopt an asset, source clean",
+          "to": "Not banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-clean>not-banned.adopt-an-asset-source-flagged",
+      "kind": "pair",
+      "key": "not-banned.adopt-an-asset-source-clean>not-banned.adopt-an-asset-source-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-clean",
+          "from": "Not banned",
+          "step": "Adopt an asset, source clean",
+          "to": "Not banned",
+          "refused": false
+        },
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-clean>not-banned.disown-an-asset",
+      "kind": "pair",
+      "key": "not-banned.adopt-an-asset-source-clean>not-banned.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-clean",
+          "from": "Not banned",
+          "step": "Adopt an asset, source clean",
+          "to": "Not banned",
+          "refused": false
+        },
+        {
+          "row": "not-banned.disown-an-asset",
+          "from": "Not banned",
+          "step": "Disown an asset",
+          "to": "Not banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-flagged>banned.disown-an-asset",
+      "kind": "pair",
+      "key": "not-banned.adopt-an-asset-source-flagged>banned.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        },
+        {
+          "row": "banned.disown-an-asset",
+          "from": "Banned",
+          "step": "Disown an asset",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-flagged>banned.source-stops-being-flagged",
+      "kind": "pair",
+      "key": "not-banned.adopt-an-asset-source-flagged>banned.source-stops-being-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair not-banned.disown-an-asset>not-banned.adopt-an-asset-source-clean",
+      "kind": "pair",
+      "key": "not-banned.disown-an-asset>not-banned.adopt-an-asset-source-clean",
+      "steps": [
+        {
+          "row": "not-banned.disown-an-asset",
+          "from": "Not banned",
+          "step": "Disown an asset",
+          "to": "Not banned",
+          "refused": false
+        },
+        {
+          "row": "not-banned.adopt-an-asset-source-clean",
+          "from": "Not banned",
+          "step": "Adopt an asset, source clean",
+          "to": "Not banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair not-banned.disown-an-asset>not-banned.adopt-an-asset-source-flagged",
+      "kind": "pair",
+      "key": "not-banned.disown-an-asset>not-banned.adopt-an-asset-source-flagged",
+      "steps": [
+        {
+          "row": "not-banned.disown-an-asset",
+          "from": "Not banned",
+          "step": "Disown an asset",
+          "to": "Not banned",
+          "refused": false
+        },
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair not-banned.disown-an-asset>not-banned.disown-an-asset",
+      "kind": "pair",
+      "key": "not-banned.disown-an-asset>not-banned.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.disown-an-asset",
+          "from": "Not banned",
+          "step": "Disown an asset",
+          "to": "Not banned",
+          "refused": false
+        },
+        {
+          "row": "not-banned.disown-an-asset",
+          "from": "Not banned",
+          "step": "Disown an asset",
+          "to": "Not banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair banned.disown-an-asset>banned.disown-an-asset",
+      "kind": "pair",
+      "key": "banned.disown-an-asset>banned.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.disown-an-asset",
+          "from": "Banned",
+          "step": "Disown an asset",
+          "to": "Banned",
+          "refused": false
+        },
+        {
+          "row": "banned.disown-an-asset",
+          "from": "Banned",
+          "step": "Disown an asset",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair banned.disown-an-asset>banned.source-stops-being-flagged",
+      "kind": "pair",
+      "key": "banned.disown-an-asset>banned.source-stops-being-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.disown-an-asset",
+          "from": "Banned",
+          "step": "Disown an asset",
+          "to": "Banned",
+          "refused": false
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair banned.source-stops-being-flagged>lifted.adopt-an-asset-source-clean",
+      "kind": "pair",
+      "key": "banned.source-stops-being-flagged>lifted.adopt-an-asset-source-clean",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-clean",
+          "from": "Lifted",
+          "step": "Adopt an asset, source clean",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair banned.source-stops-being-flagged>lifted.adopt-an-asset-source-flagged",
+      "kind": "pair",
+      "key": "banned.source-stops-being-flagged>lifted.adopt-an-asset-source-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-flagged",
+          "from": "Lifted",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair banned.source-stops-being-flagged>lifted.disown-an-asset",
+      "kind": "pair",
+      "key": "banned.source-stops-being-flagged>lifted.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false
+        },
+        {
+          "row": "lifted.disown-an-asset",
+          "from": "Lifted",
+          "step": "Disown an asset",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair lifted.adopt-an-asset-source-clean>lifted.adopt-an-asset-source-clean",
+      "kind": "pair",
+      "key": "lifted.adopt-an-asset-source-clean>lifted.adopt-an-asset-source-clean",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-clean",
+          "from": "Lifted",
+          "step": "Adopt an asset, source clean",
+          "to": "Lifted",
+          "refused": false
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-clean",
+          "from": "Lifted",
+          "step": "Adopt an asset, source clean",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair lifted.adopt-an-asset-source-clean>lifted.adopt-an-asset-source-flagged",
+      "kind": "pair",
+      "key": "lifted.adopt-an-asset-source-clean>lifted.adopt-an-asset-source-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-clean",
+          "from": "Lifted",
+          "step": "Adopt an asset, source clean",
+          "to": "Lifted",
+          "refused": false
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-flagged",
+          "from": "Lifted",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair lifted.adopt-an-asset-source-clean>lifted.disown-an-asset",
+      "kind": "pair",
+      "key": "lifted.adopt-an-asset-source-clean>lifted.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-clean",
+          "from": "Lifted",
+          "step": "Adopt an asset, source clean",
+          "to": "Lifted",
+          "refused": false
+        },
+        {
+          "row": "lifted.disown-an-asset",
+          "from": "Lifted",
+          "step": "Disown an asset",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair lifted.adopt-an-asset-source-flagged>banned.disown-an-asset",
+      "kind": "pair",
+      "key": "lifted.adopt-an-asset-source-flagged>banned.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-flagged",
+          "from": "Lifted",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        },
+        {
+          "row": "banned.disown-an-asset",
+          "from": "Banned",
+          "step": "Disown an asset",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair lifted.adopt-an-asset-source-flagged>banned.source-stops-being-flagged",
+      "kind": "pair",
+      "key": "lifted.adopt-an-asset-source-flagged>banned.source-stops-being-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-flagged",
+          "from": "Lifted",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair lifted.disown-an-asset>lifted.adopt-an-asset-source-clean",
+      "kind": "pair",
+      "key": "lifted.disown-an-asset>lifted.adopt-an-asset-source-clean",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.disown-an-asset",
+          "from": "Lifted",
+          "step": "Disown an asset",
+          "to": "Lifted",
+          "refused": false
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-clean",
+          "from": "Lifted",
+          "step": "Adopt an asset, source clean",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair lifted.disown-an-asset>lifted.adopt-an-asset-source-flagged",
+      "kind": "pair",
+      "key": "lifted.disown-an-asset>lifted.adopt-an-asset-source-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.disown-an-asset",
+          "from": "Lifted",
+          "step": "Disown an asset",
+          "to": "Lifted",
+          "refused": false
+        },
+        {
+          "row": "lifted.adopt-an-asset-source-flagged",
+          "from": "Lifted",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban pair lifted.disown-an-asset>lifted.disown-an-asset",
+      "kind": "pair",
+      "key": "lifted.disown-an-asset>lifted.disown-an-asset",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "lifted.disown-an-asset",
+          "from": "Lifted",
+          "step": "Disown an asset",
+          "to": "Lifted",
+          "refused": false
+        },
+        {
+          "row": "lifted.disown-an-asset",
+          "from": "Lifted",
+          "step": "Disown an asset",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:vaults-adoption-ban route not-banned.adopt-an-asset-source-flagged>banned.source-stops-being-flagged",
+      "kind": "route",
+      "key": "not-banned.adopt-an-asset-source-flagged>banned.source-stops-being-flagged",
+      "steps": [
+        {
+          "row": "not-banned.adopt-an-asset-source-flagged",
+          "from": "Not banned",
+          "step": "Adopt an asset, source flagged",
+          "to": "Banned",
+          "refused": false
+        },
+        {
+          "row": "banned.source-stops-being-flagged",
+          "from": "Banned",
+          "step": "The source stops being flagged",
+          "to": "Lifted",
+          "refused": false
+        }
+      ]
+    }
+  ]
+}

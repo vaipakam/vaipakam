@@ -1,0 +1,5030 @@
+{
+  "model": "replacement-of-the-price-guard",
+  "name": "a replacement of the price guard",
+  "source": "docs/CanonicalSpec/price.md line 2002",
+  "start": "Not proposed",
+  "ends": [
+    "Applied",
+    "Cancelled",
+    "Lapsed"
+  ],
+  "states": [
+    "Not proposed",
+    "Waiting",
+    "Open to check",
+    "Applied, settling",
+    "Applied",
+    "Cancelled",
+    "Lapsed"
+  ],
+  "rows": [
+    {
+      "row": "not-proposed.propose",
+      "from": "Not proposed",
+      "step": "Propose",
+      "to": "Waiting"
+    },
+    {
+      "row": "waiting.earliest-time-comes",
+      "from": "Waiting",
+      "step": "The earliest time comes",
+      "to": "Open to check"
+    },
+    {
+      "row": "waiting.cancel-either-half",
+      "from": "Waiting",
+      "step": "Cancel either half",
+      "to": "Cancelled"
+    },
+    {
+      "row": "open-to-check.cancel-either-half",
+      "from": "Open to check",
+      "step": "Cancel either half",
+      "to": "Cancelled"
+    },
+    {
+      "row": "open-to-check.run-a-page-of-the-check",
+      "from": "Open to check",
+      "step": "Run a page of the check",
+      "to": "Open to check"
+    },
+    {
+      "row": "open-to-check.apply-by-the-final-call",
+      "from": "Open to check",
+      "step": "Apply, by the final call",
+      "to": "Applied, settling"
+    },
+    {
+      "row": "open-to-check.latest-time-passes",
+      "from": "Open to check",
+      "step": "The latest time passes",
+      "to": "Lapsed"
+    },
+    {
+      "row": "applied-settling.settling-time-runs-out",
+      "from": "Applied, settling",
+      "step": "The settling time runs out",
+      "to": "Applied"
+    }
+  ],
+  "routes": 4,
+  "paths": [
+    {
+      "id": "model:replacement-of-the-price-guard step not-proposed.propose",
+      "kind": "step",
+      "key": "not-proposed.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard step waiting.earliest-time-comes",
+      "kind": "step",
+      "key": "waiting.earliest-time-comes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard step waiting.cancel-either-half",
+      "kind": "step",
+      "key": "waiting.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard step open-to-check.cancel-either-half",
+      "kind": "step",
+      "key": "open-to-check.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard step open-to-check.run-a-page-of-the-check",
+      "kind": "step",
+      "key": "open-to-check.run-a-page-of-the-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard step open-to-check.apply-by-the-final-call",
+      "kind": "step",
+      "key": "open-to-check.apply-by-the-final-call",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard step open-to-check.latest-time-passes",
+      "kind": "step",
+      "key": "open-to-check.latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard step applied-settling.settling-time-runs-out",
+      "kind": "step",
+      "key": "applied-settling.settling-time-runs-out",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused waiting.propose",
+      "kind": "refused",
+      "key": "waiting.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Waiting",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused open-to-check.propose",
+      "kind": "refused",
+      "key": "open-to-check.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Open to check",
+          "step": "Propose",
+          "to": "Open to check",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied-settling.propose",
+      "kind": "refused",
+      "key": "applied-settling.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, settling",
+          "step": "Propose",
+          "to": "Applied, settling",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied.propose",
+      "kind": "refused",
+      "key": "applied.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "Propose",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused cancelled.propose",
+      "kind": "refused",
+      "key": "cancelled.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "Propose",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused lapsed.propose",
+      "kind": "refused",
+      "key": "lapsed.propose",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Lapsed",
+          "step": "Propose",
+          "to": "Lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused not-proposed.earliest-time-comes",
+      "kind": "refused",
+      "key": "not-proposed.earliest-time-comes",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "The earliest time comes",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused open-to-check.earliest-time-comes",
+      "kind": "refused",
+      "key": "open-to-check.earliest-time-comes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Open to check",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied-settling.earliest-time-comes",
+      "kind": "refused",
+      "key": "applied-settling.earliest-time-comes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, settling",
+          "step": "The earliest time comes",
+          "to": "Applied, settling",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied.earliest-time-comes",
+      "kind": "refused",
+      "key": "applied.earliest-time-comes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "The earliest time comes",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused cancelled.earliest-time-comes",
+      "kind": "refused",
+      "key": "cancelled.earliest-time-comes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "The earliest time comes",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused lapsed.earliest-time-comes",
+      "kind": "refused",
+      "key": "lapsed.earliest-time-comes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Lapsed",
+          "step": "The earliest time comes",
+          "to": "Lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused not-proposed.cancel-either-half",
+      "kind": "refused",
+      "key": "not-proposed.cancel-either-half",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "Cancel either half",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied-settling.cancel-either-half",
+      "kind": "refused",
+      "key": "applied-settling.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, settling",
+          "step": "Cancel either half",
+          "to": "Applied, settling",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied.cancel-either-half",
+      "kind": "refused",
+      "key": "applied.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "Cancel either half",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused cancelled.cancel-either-half",
+      "kind": "refused",
+      "key": "cancelled.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused lapsed.cancel-either-half",
+      "kind": "refused",
+      "key": "lapsed.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Lapsed",
+          "step": "Cancel either half",
+          "to": "Lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused not-proposed.run-a-page-of-the-check",
+      "kind": "refused",
+      "key": "not-proposed.run-a-page-of-the-check",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "Run a page of the check",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused waiting.run-a-page-of-the-check",
+      "kind": "refused",
+      "key": "waiting.run-a-page-of-the-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Waiting",
+          "step": "Run a page of the check",
+          "to": "Waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied-settling.run-a-page-of-the-check",
+      "kind": "refused",
+      "key": "applied-settling.run-a-page-of-the-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, settling",
+          "step": "Run a page of the check",
+          "to": "Applied, settling",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied.run-a-page-of-the-check",
+      "kind": "refused",
+      "key": "applied.run-a-page-of-the-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "Run a page of the check",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused cancelled.run-a-page-of-the-check",
+      "kind": "refused",
+      "key": "cancelled.run-a-page-of-the-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "Run a page of the check",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused lapsed.run-a-page-of-the-check",
+      "kind": "refused",
+      "key": "lapsed.run-a-page-of-the-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Lapsed",
+          "step": "Run a page of the check",
+          "to": "Lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused not-proposed.apply-by-the-final-call",
+      "kind": "refused",
+      "key": "not-proposed.apply-by-the-final-call",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "Apply, by the final call",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused waiting.apply-by-the-final-call",
+      "kind": "refused",
+      "key": "waiting.apply-by-the-final-call",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Waiting",
+          "step": "Apply, by the final call",
+          "to": "Waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied-settling.apply-by-the-final-call",
+      "kind": "refused",
+      "key": "applied-settling.apply-by-the-final-call",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, settling",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied.apply-by-the-final-call",
+      "kind": "refused",
+      "key": "applied.apply-by-the-final-call",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "Apply, by the final call",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused cancelled.apply-by-the-final-call",
+      "kind": "refused",
+      "key": "cancelled.apply-by-the-final-call",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "Apply, by the final call",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused lapsed.apply-by-the-final-call",
+      "kind": "refused",
+      "key": "lapsed.apply-by-the-final-call",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Lapsed",
+          "step": "Apply, by the final call",
+          "to": "Lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused not-proposed.latest-time-passes",
+      "kind": "refused",
+      "key": "not-proposed.latest-time-passes",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "The latest time passes",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused waiting.latest-time-passes",
+      "kind": "refused",
+      "key": "waiting.latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Waiting",
+          "step": "The latest time passes",
+          "to": "Waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied-settling.latest-time-passes",
+      "kind": "refused",
+      "key": "applied-settling.latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied, settling",
+          "step": "The latest time passes",
+          "to": "Applied, settling",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied.latest-time-passes",
+      "kind": "refused",
+      "key": "applied.latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "The latest time passes",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused cancelled.latest-time-passes",
+      "kind": "refused",
+      "key": "cancelled.latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "The latest time passes",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused lapsed.latest-time-passes",
+      "kind": "refused",
+      "key": "lapsed.latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Lapsed",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused not-proposed.settling-time-runs-out",
+      "kind": "refused",
+      "key": "not-proposed.settling-time-runs-out",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not proposed",
+          "step": "The settling time runs out",
+          "to": "Not proposed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused waiting.settling-time-runs-out",
+      "kind": "refused",
+      "key": "waiting.settling-time-runs-out",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Waiting",
+          "step": "The settling time runs out",
+          "to": "Waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused open-to-check.settling-time-runs-out",
+      "kind": "refused",
+      "key": "open-to-check.settling-time-runs-out",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Open to check",
+          "step": "The settling time runs out",
+          "to": "Open to check",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused applied.settling-time-runs-out",
+      "kind": "refused",
+      "key": "applied.settling-time-runs-out",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Applied",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused cancelled.settling-time-runs-out",
+      "kind": "refused",
+      "key": "cancelled.settling-time-runs-out",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Cancelled",
+          "step": "The settling time runs out",
+          "to": "Cancelled",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard refused lapsed.settling-time-runs-out",
+      "kind": "refused",
+      "key": "lapsed.settling-time-runs-out",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Lapsed",
+          "step": "The settling time runs out",
+          "to": "Lapsed",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair not-proposed.propose>waiting.earliest-time-comes",
+      "kind": "pair",
+      "key": "not-proposed.propose>waiting.earliest-time-comes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair not-proposed.propose>waiting.cancel-either-half",
+      "kind": "pair",
+      "key": "not-proposed.propose>waiting.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair waiting.earliest-time-comes>open-to-check.cancel-either-half",
+      "kind": "pair",
+      "key": "waiting.earliest-time-comes>open-to-check.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair waiting.earliest-time-comes>open-to-check.run-a-page-of-the-check",
+      "kind": "pair",
+      "key": "waiting.earliest-time-comes>open-to-check.run-a-page-of-the-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair waiting.earliest-time-comes>open-to-check.apply-by-the-final-call",
+      "kind": "pair",
+      "key": "waiting.earliest-time-comes>open-to-check.apply-by-the-final-call",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair waiting.earliest-time-comes>open-to-check.latest-time-passes",
+      "kind": "pair",
+      "key": "waiting.earliest-time-comes>open-to-check.latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair open-to-check.run-a-page-of-the-check>open-to-check.cancel-either-half",
+      "kind": "pair",
+      "key": "open-to-check.run-a-page-of-the-check>open-to-check.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair open-to-check.run-a-page-of-the-check>open-to-check.run-a-page-of-the-check",
+      "kind": "pair",
+      "key": "open-to-check.run-a-page-of-the-check>open-to-check.run-a-page-of-the-check",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair open-to-check.run-a-page-of-the-check>open-to-check.apply-by-the-final-call",
+      "kind": "pair",
+      "key": "open-to-check.run-a-page-of-the-check>open-to-check.apply-by-the-final-call",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair open-to-check.run-a-page-of-the-check>open-to-check.latest-time-passes",
+      "kind": "pair",
+      "key": "open-to-check.run-a-page-of-the-check>open-to-check.latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard pair open-to-check.apply-by-the-final-call>applied-settling.settling-time-runs-out",
+      "kind": "pair",
+      "key": "open-to-check.apply-by-the-final-call>applied-settling.settling-time-runs-out",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard route not-proposed.propose>waiting.earliest-time-comes>open-to-check.cancel-either-half",
+      "kind": "route",
+      "key": "not-proposed.propose>waiting.earliest-time-comes>open-to-check.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard route not-proposed.propose>waiting.earliest-time-comes>open-to-check.apply-by-the-final-call>applied-settling.settling-time-runs-out",
+      "kind": "route",
+      "key": "not-proposed.propose>waiting.earliest-time-comes>open-to-check.apply-by-the-final-call>applied-settling.settling-time-runs-out",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard route not-proposed.propose>waiting.earliest-time-comes>open-to-check.latest-time-passes",
+      "kind": "route",
+      "key": "not-proposed.propose>waiting.earliest-time-comes>open-to-check.latest-time-passes",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard route not-proposed.propose>waiting.cancel-either-half",
+      "kind": "route",
+      "key": "not-proposed.propose>waiting.cancel-either-half",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.kind=checked,unit=kept",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.kind=checked,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.kind=checked,unit=changed",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.kind=checked,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.kind=without-the-old-guard,unit=kept",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.kind=without-the-old-guard,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.kind=without-the-old-guard,unit=changed",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.kind=without-the-old-guard,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.kind=checked,platform=paused",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.kind=checked,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.kind=checked,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.kind=checked,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.kind=without-the-old-guard,platform=paused",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.kind=without-the-old-guard,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.kind=without-the-old-guard,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.kind=without-the-old-guard,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.unit=kept,platform=paused",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.unit=kept,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.unit=kept,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.unit=kept,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.unit=changed,platform=paused",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.unit=changed,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair not-proposed.propose.unit=changed,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "not-proposed.propose.unit=changed,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.kind=checked,unit=kept",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.kind=checked,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.kind=checked,unit=changed",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.kind=checked,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.kind=without-the-old-guard,unit=kept",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.kind=without-the-old-guard,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.kind=without-the-old-guard,unit=changed",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.kind=without-the-old-guard,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.kind=checked,platform=paused",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.kind=checked,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.kind=checked,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.kind=checked,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.kind=without-the-old-guard,platform=paused",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.kind=without-the-old-guard,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.kind=without-the-old-guard,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.kind=without-the-old-guard,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.unit=kept,platform=paused",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.unit=kept,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.unit=kept,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.unit=kept,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.unit=changed,platform=paused",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.unit=changed,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.earliest-time-comes.unit=changed,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "waiting.earliest-time-comes.unit=changed,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.kind=checked,unit=kept",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.kind=checked,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.kind=checked,unit=changed",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.kind=checked,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.kind=without-the-old-guard,unit=kept",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.kind=without-the-old-guard,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.kind=without-the-old-guard,unit=changed",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.kind=without-the-old-guard,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.kind=checked,platform=paused",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.kind=checked,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.kind=checked,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.kind=checked,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.kind=without-the-old-guard,platform=paused",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.kind=without-the-old-guard,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.kind=without-the-old-guard,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.kind=without-the-old-guard,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.unit=kept,platform=paused",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.unit=kept,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.unit=kept,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.unit=kept,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.unit=changed,platform=paused",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.unit=changed,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair waiting.cancel-either-half.unit=changed,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "waiting.cancel-either-half.unit=changed,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.cancel-either-half",
+          "from": "Waiting",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.kind=checked,unit=kept",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.kind=checked,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.kind=checked,unit=changed",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.kind=checked,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.kind=without-the-old-guard,unit=kept",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.kind=without-the-old-guard,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.kind=without-the-old-guard,unit=changed",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.kind=without-the-old-guard,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.kind=checked,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.kind=checked,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.kind=checked,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.kind=checked,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.kind=without-the-old-guard,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.kind=without-the-old-guard,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.kind=without-the-old-guard,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.kind=without-the-old-guard,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.unit=kept,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.unit=kept,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.unit=kept,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.unit=kept,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.unit=changed,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.unit=changed,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.cancel-either-half.unit=changed,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.cancel-either-half.unit=changed,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.cancel-either-half",
+          "from": "Open to check",
+          "step": "Cancel either half",
+          "to": "Cancelled",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.kind=checked,unit=kept",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.kind=checked,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.kind=checked,unit=changed",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.kind=checked,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.kind=without-the-old-guard,unit=kept",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.kind=without-the-old-guard,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.kind=without-the-old-guard,unit=changed",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.kind=without-the-old-guard,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.kind=checked,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.kind=checked,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.kind=checked,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.kind=checked,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.kind=without-the-old-guard,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.kind=without-the-old-guard,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.kind=without-the-old-guard,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.kind=without-the-old-guard,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.unit=kept,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.unit=kept,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.unit=kept,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.unit=kept,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.unit=changed,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.unit=changed,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.run-a-page-of-the-check.unit=changed,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.run-a-page-of-the-check.unit=changed,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.run-a-page-of-the-check",
+          "from": "Open to check",
+          "step": "Run a page of the check",
+          "to": "Open to check",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.kind=checked,unit=kept",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.kind=checked,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.kind=checked,unit=changed",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.kind=checked,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.kind=without-the-old-guard,unit=kept",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.kind=without-the-old-guard,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.kind=without-the-old-guard,unit=changed",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.kind=without-the-old-guard,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.kind=checked,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.kind=checked,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.kind=checked,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.kind=checked,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.kind=without-the-old-guard,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.kind=without-the-old-guard,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.kind=without-the-old-guard,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.kind=without-the-old-guard,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.unit=kept,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.unit=kept,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.unit=kept,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.unit=kept,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.unit=changed,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.unit=changed,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.apply-by-the-final-call.unit=changed,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.apply-by-the-final-call.unit=changed,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.kind=checked,unit=kept",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.kind=checked,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.kind=checked,unit=changed",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.kind=checked,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.kind=without-the-old-guard,unit=kept",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.kind=without-the-old-guard,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.kind=without-the-old-guard,unit=changed",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.kind=without-the-old-guard,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.kind=checked,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.kind=checked,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.kind=checked,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.kind=checked,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.kind=without-the-old-guard,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.kind=without-the-old-guard,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.kind=without-the-old-guard,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.kind=without-the-old-guard,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.unit=kept,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.unit=kept,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.unit=kept,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.unit=kept,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.unit=changed,platform=paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.unit=changed,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair open-to-check.latest-time-passes.unit=changed,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "open-to-check.latest-time-passes.unit=changed,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.latest-time-passes",
+          "from": "Open to check",
+          "step": "The latest time passes",
+          "to": "Lapsed",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.kind=checked,unit=kept",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.kind=checked,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.kind=checked,unit=changed",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.kind=checked,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.kind=without-the-old-guard,unit=kept",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.kind=without-the-old-guard,unit=kept",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "kept"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.kind=without-the-old-guard,unit=changed",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.kind=without-the-old-guard,unit=changed",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "unit": "changed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.kind=checked,platform=paused",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.kind=checked,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.kind=checked,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.kind=checked,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "kind": "checked",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.kind=without-the-old-guard,platform=paused",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.kind=without-the-old-guard,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.kind=without-the-old-guard,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.kind=without-the-old-guard,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "kind": "without-the-old-guard",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.unit=kept,platform=paused",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.unit=kept,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.unit=kept,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.unit=kept,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "unit": "kept",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.unit=changed,platform=paused",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.unit=changed,platform=paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "paused"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:replacement-of-the-price-guard dimension-pair applied-settling.settling-time-runs-out.unit=changed,platform=not-paused",
+      "kind": "dimension-pair",
+      "key": "applied-settling.settling-time-runs-out.unit=changed,platform=not-paused",
+      "steps": [
+        {
+          "row": "not-proposed.propose",
+          "from": "Not proposed",
+          "step": "Propose",
+          "to": "Waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "waiting.earliest-time-comes",
+          "from": "Waiting",
+          "step": "The earliest time comes",
+          "to": "Open to check",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "open-to-check.apply-by-the-final-call",
+          "from": "Open to check",
+          "step": "Apply, by the final call",
+          "to": "Applied, settling",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "applied-settling.settling-time-runs-out",
+          "from": "Applied, settling",
+          "step": "The settling time runs out",
+          "to": "Applied",
+          "refused": false,
+          "values": {
+            "unit": "changed",
+            "platform": "not-paused"
+          }
+        }
+      ]
+    }
+  ]
+}

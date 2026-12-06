@@ -1,0 +1,3924 @@
+{
+  "model": "price-version-of-a-guard",
+  "name": "a price version of a guard",
+  "source": "docs/CanonicalSpec/price.md line 1228",
+  "start": "Not made",
+  "ends": [
+    "Refused",
+    "On a replaced guard"
+  ],
+  "states": [
+    "Not made",
+    "Current",
+    "Older",
+    "Older, retirement waiting",
+    "Retired, still answered",
+    "Refused",
+    "On a replaced guard"
+  ],
+  "rows": [
+    {
+      "row": "not-made.made-with-the-first-settings",
+      "from": "Not made",
+      "step": "Made with the first settings",
+      "to": "Current"
+    },
+    {
+      "row": "not-made.change-is-carried-out-that-makes-it",
+      "from": "Not made",
+      "step": "A change is carried out that makes it",
+      "to": "Current"
+    },
+    {
+      "row": "current.newer-version-is-made",
+      "from": "Current",
+      "step": "A newer version is made",
+      "to": "Older"
+    },
+    {
+      "row": "older.propose-a-retirement-that-takes-it",
+      "from": "Older",
+      "step": "Propose a retirement that takes it",
+      "to": "Older, retirement waiting"
+    },
+    {
+      "row": "older-retirement-waiting.cancel-the-retirement",
+      "from": "Older, retirement waiting",
+      "step": "Cancel the retirement",
+      "to": "Older"
+    },
+    {
+      "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+      "from": "Older, retirement waiting",
+      "step": "Carry out the retirement, after its notice",
+      "to": "Retired, still answered"
+    },
+    {
+      "row": "retired-still-answered.floors-moment-comes",
+      "from": "Retired, still answered",
+      "step": "The floor's moment comes",
+      "to": "Refused"
+    },
+    {
+      "row": "current.guard-is-replaced",
+      "from": "Current",
+      "step": "The guard is replaced",
+      "to": "On a replaced guard"
+    },
+    {
+      "row": "older.guard-is-replaced",
+      "from": "Older",
+      "step": "The guard is replaced",
+      "to": "On a replaced guard"
+    },
+    {
+      "row": "older-retirement-waiting.guard-is-replaced",
+      "from": "Older, retirement waiting",
+      "step": "The guard is replaced",
+      "to": "On a replaced guard"
+    }
+  ],
+  "routes": 8,
+  "paths": [
+    {
+      "id": "model:price-version-of-a-guard step not-made.made-with-the-first-settings",
+      "kind": "step",
+      "key": "not-made.made-with-the-first-settings",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard step not-made.change-is-carried-out-that-makes-it",
+      "kind": "step",
+      "key": "not-made.change-is-carried-out-that-makes-it",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard step current.newer-version-is-made",
+      "kind": "step",
+      "key": "current.newer-version-is-made",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard step older.propose-a-retirement-that-takes-it",
+      "kind": "step",
+      "key": "older.propose-a-retirement-that-takes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard step older-retirement-waiting.cancel-the-retirement",
+      "kind": "step",
+      "key": "older-retirement-waiting.cancel-the-retirement",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.cancel-the-retirement",
+          "from": "Older, retirement waiting",
+          "step": "Cancel the retirement",
+          "to": "Older",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard step older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+      "kind": "step",
+      "key": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard step retired-still-answered.floors-moment-comes",
+      "kind": "step",
+      "key": "retired-still-answered.floors-moment-comes",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard step current.guard-is-replaced",
+      "kind": "step",
+      "key": "current.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard step older.guard-is-replaced",
+      "kind": "step",
+      "key": "older.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.guard-is-replaced",
+          "from": "Older",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard step older-retirement-waiting.guard-is-replaced",
+      "kind": "step",
+      "key": "older-retirement-waiting.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.guard-is-replaced",
+          "from": "Older, retirement waiting",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused current.made-with-the-first-settings",
+      "kind": "refused",
+      "key": "current.made-with-the-first-settings",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Current",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older.made-with-the-first-settings",
+      "kind": "refused",
+      "key": "older.made-with-the-first-settings",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older",
+          "step": "Made with the first settings",
+          "to": "Older",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older-retirement-waiting.made-with-the-first-settings",
+      "kind": "refused",
+      "key": "older-retirement-waiting.made-with-the-first-settings",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older, retirement waiting",
+          "step": "Made with the first settings",
+          "to": "Older, retirement waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused retired-still-answered.made-with-the-first-settings",
+      "kind": "refused",
+      "key": "retired-still-answered.made-with-the-first-settings",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Retired, still answered",
+          "step": "Made with the first settings",
+          "to": "Retired, still answered",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused refused.made-with-the-first-settings",
+      "kind": "refused",
+      "key": "refused.made-with-the-first-settings",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Refused",
+          "step": "Made with the first settings",
+          "to": "Refused",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused on-a-replaced-guard.made-with-the-first-settings",
+      "kind": "refused",
+      "key": "on-a-replaced-guard.made-with-the-first-settings",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "On a replaced guard",
+          "step": "Made with the first settings",
+          "to": "On a replaced guard",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused current.change-is-carried-out-that-makes-it",
+      "kind": "refused",
+      "key": "current.change-is-carried-out-that-makes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Current",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older.change-is-carried-out-that-makes-it",
+      "kind": "refused",
+      "key": "older.change-is-carried-out-that-makes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older",
+          "step": "A change is carried out that makes it",
+          "to": "Older",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older-retirement-waiting.change-is-carried-out-that-makes-it",
+      "kind": "refused",
+      "key": "older-retirement-waiting.change-is-carried-out-that-makes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older, retirement waiting",
+          "step": "A change is carried out that makes it",
+          "to": "Older, retirement waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused retired-still-answered.change-is-carried-out-that-makes-it",
+      "kind": "refused",
+      "key": "retired-still-answered.change-is-carried-out-that-makes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Retired, still answered",
+          "step": "A change is carried out that makes it",
+          "to": "Retired, still answered",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused refused.change-is-carried-out-that-makes-it",
+      "kind": "refused",
+      "key": "refused.change-is-carried-out-that-makes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Refused",
+          "step": "A change is carried out that makes it",
+          "to": "Refused",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused on-a-replaced-guard.change-is-carried-out-that-makes-it",
+      "kind": "refused",
+      "key": "on-a-replaced-guard.change-is-carried-out-that-makes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "On a replaced guard",
+          "step": "A change is carried out that makes it",
+          "to": "On a replaced guard",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused not-made.newer-version-is-made",
+      "kind": "refused",
+      "key": "not-made.newer-version-is-made",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not made",
+          "step": "A newer version is made",
+          "to": "Not made",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older.newer-version-is-made",
+      "kind": "refused",
+      "key": "older.newer-version-is-made",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older-retirement-waiting.newer-version-is-made",
+      "kind": "refused",
+      "key": "older-retirement-waiting.newer-version-is-made",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older, retirement waiting",
+          "step": "A newer version is made",
+          "to": "Older, retirement waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused retired-still-answered.newer-version-is-made",
+      "kind": "refused",
+      "key": "retired-still-answered.newer-version-is-made",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Retired, still answered",
+          "step": "A newer version is made",
+          "to": "Retired, still answered",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused refused.newer-version-is-made",
+      "kind": "refused",
+      "key": "refused.newer-version-is-made",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Refused",
+          "step": "A newer version is made",
+          "to": "Refused",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused on-a-replaced-guard.newer-version-is-made",
+      "kind": "refused",
+      "key": "on-a-replaced-guard.newer-version-is-made",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "On a replaced guard",
+          "step": "A newer version is made",
+          "to": "On a replaced guard",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused not-made.propose-a-retirement-that-takes-it",
+      "kind": "refused",
+      "key": "not-made.propose-a-retirement-that-takes-it",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not made",
+          "step": "Propose a retirement that takes it",
+          "to": "Not made",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused current.propose-a-retirement-that-takes-it",
+      "kind": "refused",
+      "key": "current.propose-a-retirement-that-takes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Current",
+          "step": "Propose a retirement that takes it",
+          "to": "Current",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older-retirement-waiting.propose-a-retirement-that-takes-it",
+      "kind": "refused",
+      "key": "older-retirement-waiting.propose-a-retirement-that-takes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older, retirement waiting",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused retired-still-answered.propose-a-retirement-that-takes-it",
+      "kind": "refused",
+      "key": "retired-still-answered.propose-a-retirement-that-takes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Retired, still answered",
+          "step": "Propose a retirement that takes it",
+          "to": "Retired, still answered",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused refused.propose-a-retirement-that-takes-it",
+      "kind": "refused",
+      "key": "refused.propose-a-retirement-that-takes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Refused",
+          "step": "Propose a retirement that takes it",
+          "to": "Refused",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused on-a-replaced-guard.propose-a-retirement-that-takes-it",
+      "kind": "refused",
+      "key": "on-a-replaced-guard.propose-a-retirement-that-takes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "On a replaced guard",
+          "step": "Propose a retirement that takes it",
+          "to": "On a replaced guard",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused not-made.cancel-the-retirement",
+      "kind": "refused",
+      "key": "not-made.cancel-the-retirement",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not made",
+          "step": "Cancel the retirement",
+          "to": "Not made",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused current.cancel-the-retirement",
+      "kind": "refused",
+      "key": "current.cancel-the-retirement",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Current",
+          "step": "Cancel the retirement",
+          "to": "Current",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older.cancel-the-retirement",
+      "kind": "refused",
+      "key": "older.cancel-the-retirement",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older",
+          "step": "Cancel the retirement",
+          "to": "Older",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused retired-still-answered.cancel-the-retirement",
+      "kind": "refused",
+      "key": "retired-still-answered.cancel-the-retirement",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Retired, still answered",
+          "step": "Cancel the retirement",
+          "to": "Retired, still answered",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused refused.cancel-the-retirement",
+      "kind": "refused",
+      "key": "refused.cancel-the-retirement",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Refused",
+          "step": "Cancel the retirement",
+          "to": "Refused",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused on-a-replaced-guard.cancel-the-retirement",
+      "kind": "refused",
+      "key": "on-a-replaced-guard.cancel-the-retirement",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "On a replaced guard",
+          "step": "Cancel the retirement",
+          "to": "On a replaced guard",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused not-made.carry-out-the-retirement-after-its-notice",
+      "kind": "refused",
+      "key": "not-made.carry-out-the-retirement-after-its-notice",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not made",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Not made",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused current.carry-out-the-retirement-after-its-notice",
+      "kind": "refused",
+      "key": "current.carry-out-the-retirement-after-its-notice",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Current",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Current",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older.carry-out-the-retirement-after-its-notice",
+      "kind": "refused",
+      "key": "older.carry-out-the-retirement-after-its-notice",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Older",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused retired-still-answered.carry-out-the-retirement-after-its-notice",
+      "kind": "refused",
+      "key": "retired-still-answered.carry-out-the-retirement-after-its-notice",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Retired, still answered",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused refused.carry-out-the-retirement-after-its-notice",
+      "kind": "refused",
+      "key": "refused.carry-out-the-retirement-after-its-notice",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Refused",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Refused",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused on-a-replaced-guard.carry-out-the-retirement-after-its-notice",
+      "kind": "refused",
+      "key": "on-a-replaced-guard.carry-out-the-retirement-after-its-notice",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "On a replaced guard",
+          "step": "Carry out the retirement, after its notice",
+          "to": "On a replaced guard",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused not-made.floors-moment-comes",
+      "kind": "refused",
+      "key": "not-made.floors-moment-comes",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not made",
+          "step": "The floor's moment comes",
+          "to": "Not made",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused current.floors-moment-comes",
+      "kind": "refused",
+      "key": "current.floors-moment-comes",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Current",
+          "step": "The floor's moment comes",
+          "to": "Current",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older.floors-moment-comes",
+      "kind": "refused",
+      "key": "older.floors-moment-comes",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older",
+          "step": "The floor's moment comes",
+          "to": "Older",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused older-retirement-waiting.floors-moment-comes",
+      "kind": "refused",
+      "key": "older-retirement-waiting.floors-moment-comes",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Older, retirement waiting",
+          "step": "The floor's moment comes",
+          "to": "Older, retirement waiting",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused refused.floors-moment-comes",
+      "kind": "refused",
+      "key": "refused.floors-moment-comes",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Refused",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused on-a-replaced-guard.floors-moment-comes",
+      "kind": "refused",
+      "key": "on-a-replaced-guard.floors-moment-comes",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "On a replaced guard",
+          "step": "The floor's moment comes",
+          "to": "On a replaced guard",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused not-made.guard-is-replaced",
+      "kind": "refused",
+      "key": "not-made.guard-is-replaced",
+      "steps": [
+        {
+          "row": null,
+          "from": "Not made",
+          "step": "The guard is replaced",
+          "to": "Not made",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused retired-still-answered.guard-is-replaced",
+      "kind": "refused",
+      "key": "retired-still-answered.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Retired, still answered",
+          "step": "The guard is replaced",
+          "to": "Retired, still answered",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused refused.guard-is-replaced",
+      "kind": "refused",
+      "key": "refused.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "Refused",
+          "step": "The guard is replaced",
+          "to": "Refused",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard refused on-a-replaced-guard.guard-is-replaced",
+      "kind": "refused",
+      "key": "on-a-replaced-guard.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": null,
+          "from": "On a replaced guard",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": true
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair not-made.made-with-the-first-settings>current.newer-version-is-made",
+      "kind": "pair",
+      "key": "not-made.made-with-the-first-settings>current.newer-version-is-made",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair not-made.made-with-the-first-settings>current.guard-is-replaced",
+      "kind": "pair",
+      "key": "not-made.made-with-the-first-settings>current.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair not-made.change-is-carried-out-that-makes-it>current.newer-version-is-made",
+      "kind": "pair",
+      "key": "not-made.change-is-carried-out-that-makes-it>current.newer-version-is-made",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair not-made.change-is-carried-out-that-makes-it>current.guard-is-replaced",
+      "kind": "pair",
+      "key": "not-made.change-is-carried-out-that-makes-it>current.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair current.newer-version-is-made>older.propose-a-retirement-that-takes-it",
+      "kind": "pair",
+      "key": "current.newer-version-is-made>older.propose-a-retirement-that-takes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair current.newer-version-is-made>older.guard-is-replaced",
+      "kind": "pair",
+      "key": "current.newer-version-is-made>older.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        },
+        {
+          "row": "older.guard-is-replaced",
+          "from": "Older",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair older.propose-a-retirement-that-takes-it>older-retirement-waiting.cancel-the-retirement",
+      "kind": "pair",
+      "key": "older.propose-a-retirement-that-takes-it>older-retirement-waiting.cancel-the-retirement",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false
+        },
+        {
+          "row": "older-retirement-waiting.cancel-the-retirement",
+          "from": "Older, retirement waiting",
+          "step": "Cancel the retirement",
+          "to": "Older",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair older.propose-a-retirement-that-takes-it>older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+      "kind": "pair",
+      "key": "older.propose-a-retirement-that-takes-it>older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair older.propose-a-retirement-that-takes-it>older-retirement-waiting.guard-is-replaced",
+      "kind": "pair",
+      "key": "older.propose-a-retirement-that-takes-it>older-retirement-waiting.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false
+        },
+        {
+          "row": "older-retirement-waiting.guard-is-replaced",
+          "from": "Older, retirement waiting",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair older-retirement-waiting.cancel-the-retirement>older.propose-a-retirement-that-takes-it",
+      "kind": "pair",
+      "key": "older-retirement-waiting.cancel-the-retirement>older.propose-a-retirement-that-takes-it",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.cancel-the-retirement",
+          "from": "Older, retirement waiting",
+          "step": "Cancel the retirement",
+          "to": "Older",
+          "refused": false
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair older-retirement-waiting.cancel-the-retirement>older.guard-is-replaced",
+      "kind": "pair",
+      "key": "older-retirement-waiting.cancel-the-retirement>older.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.cancel-the-retirement",
+          "from": "Older, retirement waiting",
+          "step": "Cancel the retirement",
+          "to": "Older",
+          "refused": false
+        },
+        {
+          "row": "older.guard-is-replaced",
+          "from": "Older",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard pair older-retirement-waiting.carry-out-the-retirement-after-its-notice>retired-still-answered.floors-moment-comes",
+      "kind": "pair",
+      "key": "older-retirement-waiting.carry-out-the-retirement-after-its-notice>retired-still-answered.floors-moment-comes",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard route not-made.made-with-the-first-settings>current.newer-version-is-made>older.propose-a-retirement-that-takes-it>older-retirement-waiting.carry-out-the-retirement-after-its-notice>retired-still-answered.floors-moment-comes",
+      "kind": "route",
+      "key": "not-made.made-with-the-first-settings>current.newer-version-is-made>older.propose-a-retirement-that-takes-it>older-retirement-waiting.carry-out-the-retirement-after-its-notice>retired-still-answered.floors-moment-comes",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard route not-made.made-with-the-first-settings>current.newer-version-is-made>older.propose-a-retirement-that-takes-it>older-retirement-waiting.guard-is-replaced",
+      "kind": "route",
+      "key": "not-made.made-with-the-first-settings>current.newer-version-is-made>older.propose-a-retirement-that-takes-it>older-retirement-waiting.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false
+        },
+        {
+          "row": "older-retirement-waiting.guard-is-replaced",
+          "from": "Older, retirement waiting",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard route not-made.made-with-the-first-settings>current.newer-version-is-made>older.guard-is-replaced",
+      "kind": "route",
+      "key": "not-made.made-with-the-first-settings>current.newer-version-is-made>older.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        },
+        {
+          "row": "older.guard-is-replaced",
+          "from": "Older",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard route not-made.made-with-the-first-settings>current.guard-is-replaced",
+      "kind": "route",
+      "key": "not-made.made-with-the-first-settings>current.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard route not-made.change-is-carried-out-that-makes-it>current.newer-version-is-made>older.propose-a-retirement-that-takes-it>older-retirement-waiting.carry-out-the-retirement-after-its-notice>retired-still-answered.floors-moment-comes",
+      "kind": "route",
+      "key": "not-made.change-is-carried-out-that-makes-it>current.newer-version-is-made>older.propose-a-retirement-that-takes-it>older-retirement-waiting.carry-out-the-retirement-after-its-notice>retired-still-answered.floors-moment-comes",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard route not-made.change-is-carried-out-that-makes-it>current.newer-version-is-made>older.propose-a-retirement-that-takes-it>older-retirement-waiting.guard-is-replaced",
+      "kind": "route",
+      "key": "not-made.change-is-carried-out-that-makes-it>current.newer-version-is-made>older.propose-a-retirement-that-takes-it>older-retirement-waiting.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false
+        },
+        {
+          "row": "older-retirement-waiting.guard-is-replaced",
+          "from": "Older, retirement waiting",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard route not-made.change-is-carried-out-that-makes-it>current.newer-version-is-made>older.guard-is-replaced",
+      "kind": "route",
+      "key": "not-made.change-is-carried-out-that-makes-it>current.newer-version-is-made>older.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false
+        },
+        {
+          "row": "older.guard-is-replaced",
+          "from": "Older",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard route not-made.change-is-carried-out-that-makes-it>current.guard-is-replaced",
+      "kind": "route",
+      "key": "not-made.change-is-carried-out-that-makes-it>current.guard-is-replaced",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair not-made.made-with-the-first-settings.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "not-made.made-with-the-first-settings.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair not-made.made-with-the-first-settings.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "not-made.made-with-the-first-settings.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair not-made.made-with-the-first-settings.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "not-made.made-with-the-first-settings.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair not-made.made-with-the-first-settings.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "not-made.made-with-the-first-settings.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair not-made.change-is-carried-out-that-makes-it.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "not-made.change-is-carried-out-that-makes-it.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair not-made.change-is-carried-out-that-makes-it.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "not-made.change-is-carried-out-that-makes-it.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair not-made.change-is-carried-out-that-makes-it.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "not-made.change-is-carried-out-that-makes-it.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair not-made.change-is-carried-out-that-makes-it.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "not-made.change-is-carried-out-that-makes-it.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.change-is-carried-out-that-makes-it",
+          "from": "Not made",
+          "step": "A change is carried out that makes it",
+          "to": "Current",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair current.newer-version-is-made.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "current.newer-version-is-made.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair current.newer-version-is-made.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "current.newer-version-is-made.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair current.newer-version-is-made.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "current.newer-version-is-made.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair current.newer-version-is-made.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "current.newer-version-is-made.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older.propose-a-retirement-that-takes-it.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "older.propose-a-retirement-that-takes-it.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older.propose-a-retirement-that-takes-it.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "older.propose-a-retirement-that-takes-it.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older.propose-a-retirement-that-takes-it.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "older.propose-a-retirement-that-takes-it.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older.propose-a-retirement-that-takes-it.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "older.propose-a-retirement-that-takes-it.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.cancel-the-retirement.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.cancel-the-retirement.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.cancel-the-retirement",
+          "from": "Older, retirement waiting",
+          "step": "Cancel the retirement",
+          "to": "Older",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.cancel-the-retirement.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.cancel-the-retirement.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.cancel-the-retirement",
+          "from": "Older, retirement waiting",
+          "step": "Cancel the retirement",
+          "to": "Older",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.cancel-the-retirement.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.cancel-the-retirement.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.cancel-the-retirement",
+          "from": "Older, retirement waiting",
+          "step": "Cancel the retirement",
+          "to": "Older",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.cancel-the-retirement.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.cancel-the-retirement.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.cancel-the-retirement",
+          "from": "Older, retirement waiting",
+          "step": "Cancel the retirement",
+          "to": "Older",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.carry-out-the-retirement-after-its-notice.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.carry-out-the-retirement-after-its-notice.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.carry-out-the-retirement-after-its-notice.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.carry-out-the-retirement-after-its-notice.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.carry-out-the-retirement-after-its-notice.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.carry-out-the-retirement-after-its-notice.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.carry-out-the-retirement-after-its-notice.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.carry-out-the-retirement-after-its-notice.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair retired-still-answered.floors-moment-comes.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "retired-still-answered.floors-moment-comes.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair retired-still-answered.floors-moment-comes.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "retired-still-answered.floors-moment-comes.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair retired-still-answered.floors-moment-comes.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "retired-still-answered.floors-moment-comes.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair retired-still-answered.floors-moment-comes.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "retired-still-answered.floors-moment-comes.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.carry-out-the-retirement-after-its-notice",
+          "from": "Older, retirement waiting",
+          "step": "Carry out the retirement, after its notice",
+          "to": "Retired, still answered",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "retired-still-answered.floors-moment-comes",
+          "from": "Retired, still answered",
+          "step": "The floor's moment comes",
+          "to": "Refused",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair current.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "current.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair current.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "current.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair current.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "current.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair current.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "current.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.guard-is-replaced",
+          "from": "Current",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "older.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.guard-is-replaced",
+          "from": "Older",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "older.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.guard-is-replaced",
+          "from": "Older",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "older.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.guard-is-replaced",
+          "from": "Older",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "older.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.guard-is-replaced",
+          "from": "Older",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.guard-is-replaced",
+          "from": "Older, retirement waiting",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.guard-is-replaced.what-made-it=setting-of-the-guard,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.guard-is-replaced",
+          "from": "Older, retirement waiting",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "setting-of-the-guard",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=none",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.guard-is-replaced",
+          "from": "Older, retirement waiting",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "none"
+          }
+        }
+      ]
+    },
+    {
+      "id": "model:price-version-of-a-guard dimension-pair older-retirement-waiting.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "kind": "dimension-pair",
+      "key": "older-retirement-waiting.guard-is-replaced.what-made-it=entries-of-the-register,loans-read-at-it=some",
+      "steps": [
+        {
+          "row": "not-made.made-with-the-first-settings",
+          "from": "Not made",
+          "step": "Made with the first settings",
+          "to": "Current",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "current.newer-version-is-made",
+          "from": "Current",
+          "step": "A newer version is made",
+          "to": "Older",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older.propose-a-retirement-that-takes-it",
+          "from": "Older",
+          "step": "Propose a retirement that takes it",
+          "to": "Older, retirement waiting",
+          "refused": false,
+          "setUp": true
+        },
+        {
+          "row": "older-retirement-waiting.guard-is-replaced",
+          "from": "Older, retirement waiting",
+          "step": "The guard is replaced",
+          "to": "On a replaced guard",
+          "refused": false,
+          "values": {
+            "what-made-it": "entries-of-the-register",
+            "loans-read-at-it": "some"
+          }
+        }
+      ]
+    }
+  ]
+}
