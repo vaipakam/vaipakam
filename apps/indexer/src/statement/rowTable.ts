@@ -2211,6 +2211,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   PrepayCollateralSaleSettled: 'The sale’s split is stated by CollateralSaleProceedsSplit.',
   // Settings and keepers.
   AutoExtendBorrowerCapsChanged: 'A setting; moves nothing.',
+  TermAfterContinuingSet: 'A setting; moves nothing.',
   AutoExtendLenderCapsChanged: 'A setting; moves nothing.',
   AutoRefinanceCapsChanged: 'A setting; moves nothing.',
   LoanKeeperEnabled: 'A setting; moves nothing.',
@@ -2298,6 +2299,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   LenderIntentIntegratorNamed: 'A setting; moves nothing.',
   LenderIntentPrioritySet: 'A setting; moves nothing.',
   LenderIntentRateTermsSet: 'A setting; moves nothing.',
+  RelendReturnsSet: 'A setting; moves nothing.',
   InstantSlotSet: 'A setting; moves nothing.',
   AdvanceSlotSet: 'A setting; moves nothing.',
   BuyingSlotSet: 'A setting; moves nothing.',

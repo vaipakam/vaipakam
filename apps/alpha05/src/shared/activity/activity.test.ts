@@ -125,9 +125,11 @@ const NEUTRAL_FLAGS: Readonly<Record<string, string>> = {
   PrepaySaleListingSynced: 'says the listing was brought up to date',
   PrepaySaleOfferSynced: 'says the offer was brought up to date',
   ProtectionApplied: 'says the platform applied the vault’s settings; the flags are the whole posture, not one switch',
+  RelendReturnsSet: 'says the setting changed; the flags are its value and whether the owner chose it',
   ProtectedModeEnabled: 'the flag is a setting inside a mode that was switched on',
   RepaymentLegsFromReserve: 'the flags say which parts were held for later, details of the payment',
   StandingInstructionsSet: 'the flags are the instructions set, not one switch',
+  TermAfterContinuingSet: 'the flag is whether the term is the default, stated with the term',
   TierExclusionUpdated: 'the flag names the side',
 };
 
