@@ -12,8 +12,8 @@
 set -euo pipefail
 url="${1:?usage: rehearsal-smoke-module.sh <fork-url> <module>}"
 module="${2:?usage: rehearsal-smoke-module.sh <fork-url> <module>}"
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-contracts="$(cd "$here/../.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+contracts="$(cd "$SCRIPT_DIR/.." && pwd)"
 # Exported before the source: the runner sources rehearsal.sh again, and its
 # forge wrapper unlocks a broadcast only when REHEARSE=1 reaches it.
 export REHEARSE=1
@@ -28,7 +28,7 @@ for a in "${actors[@]}"; do
   actor_key[$a]="${!k}"
 done
 # shellcheck source=rehearsal.sh
-source "$here/rehearsal.sh"
+source "$SCRIPT_DIR/lib/rehearsal.sh"
 rehearsal_enter "$url" "$contracts" "${RH_ENV_FILE:-$contracts/.env}"
 # The sourced forge wrapper broadcasts with --unlocked, and forge then sends
 # EVERY transaction unsigned, the ones a flow broadcasts with an actor's key
