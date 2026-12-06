@@ -108,7 +108,7 @@ describe('host deploy kit paths', () => {
     const check = update.slice(update.indexOf('--unit=vaipakam-keeper-check'));
     expect(check.slice(0, check.indexOf('--check'))).toContain('-p PrivateNetwork=yes');
     expect(update).toContain('release="$ROOT/releases/$target"');
-    expect(update).toContain('systemctl try-restart --no-block vaipakam-keeper.service');
+    expect(update).toContain('systemctl try-restart --no-block vaipakam-keeper.service vaipakam-safety-relayer.service');
     expect(read('vaipakam-keeper-update.service')).toContain('ExecStart=/opt/vaipakam-keeper/update.sh');
   });
 
@@ -181,9 +181,9 @@ describe('host deploy kit paths', () => {
     expect(update).toMatch(/^  -p OOMScoreAdjust=500\n  -p Nice=19 -p CPUWeight=1 -p IOWeight=1 -p IOSchedulingClass=idle$/m);
     // The slice is a kit unit that restarts the keeper when it changes, and
     // the only one an older kit may lack (installing that kit removes it).
-    expect(update).toContain('KIT_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-keeper-update.service vaipakam-keeper-update.timer"');
-    expect(update).toContain('OPTIONAL_UNITS="vaipakam.slice"');
-    expect(update).toContain('KEEPER_UNITS="vaipakam.slice vaipakam-keeper.service"');
+    expect(update).toContain('KIT_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service vaipakam-keeper-update.service vaipakam-keeper-update.timer"');
+    expect(update).toContain('OPTIONAL_UNITS="vaipakam.slice vaipakam-safety-relayer.service"');
+    expect(update).toContain('KEEPER_UNITS="vaipakam.slice vaipakam-keeper.service vaipakam-safety-relayer.service"');
   });
 
   it('puts back the running release\'s kit whenever what is installed differs from it', () => {
@@ -196,6 +196,21 @@ describe('host deploy kit paths', () => {
     for (const file of ['"$ROOT/update.sh"', '"$ROOT/build-source.sh"', '"/etc/systemd/system/$unit"']) {
       expect(update.slice(update.indexOf('kit_installed() {'), update.indexOf('record_kit() {')), file).toContain(file);
     }
+  });
+
+  it('runs the fee relayer from the same bundle under its own unit, env file and key, never enabled by the install (#4201)', () => {
+    const unit = read('vaipakam-safety-relayer.service');
+    expect(unit).toContain('LoadCredential=safety-relayer.env:/etc/vaipakam/safety-relayer.env');
+    expect(unit).toMatch(/^ExecStart=\/usr\/bin\/env -i \/usr\/local\/bin\/node --env-file=%d\/safety-relayer.env \/opt\/vaipakam-keeper\/current\/keeper-host.mjs --safety-relayer$/m);
+    expect(unit).not.toContain('keeper.env');
+    expect(unit).toContain('ExecStartPre=/usr/bin/cmp /opt/vaipakam-keeper/kit-commit /opt/vaipakam-keeper/current/SOURCE_COMMIT');
+    expect(unit).toContain('TimeoutStopSec=infinity');
+    expect(unit).toMatch(/^Slice=vaipakam\.slice$/m);
+    // The keeper keeps the stronger claim on memory.
+    expect(unit).not.toMatch(/^MemoryLow=/m);
+    const install = read('install.sh');
+    expect(install).not.toMatch(/(enable|start|restart)[^\n]*vaipakam-safety-relayer/);
+    expect(read('safety-relayer.env.example')).not.toMatch(/^KEEPER_PRIVATE_KEY/m);
   });
 
   it('keeps what the keeper runs root-owned, and never starts the keeper from the install', () => {
@@ -237,7 +252,7 @@ describe('host deploy kit paths', () => {
     expect(update).toContain('exec 9>/run/vaipakam-keeper-deploy.lock');
     expect(update).toContain('git -C "$REPO" archive "$1" apps/keeper/host/deploy');
     expect(update).not.toContain('$ROOT/build.sh');
-    for (const unit of ['vaipakam.slice', 'vaipakam-keeper.service', 'vaipakam-keeper-update.service', 'vaipakam-keeper-update.timer']) {
+    for (const unit of ['vaipakam.slice', 'vaipakam-keeper.service', 'vaipakam-safety-relayer.service', 'vaipakam-keeper-update.service', 'vaipakam-keeper-update.timer']) {
       expect(update, unit).toContain(unit);
     }
     expect(update).toContain('place "$dir/$unit" "/etc/systemd/system/$unit" 644');

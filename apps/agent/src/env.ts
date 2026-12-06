@@ -236,6 +236,13 @@ interface BaseEnv {
    *  the ECDSA fast path stays free). Per client IP, consumed via
    *  `chainVerifyGate` in walletSigVerify.ts. */
   SIG_VERIFY_RATELIMIT?: RateLimitBinding;
+  /** #4201 — per address of origin on `POST /safety-step`, taken at the
+   *  router before the body is read. */
+  SAFETY_STEP_RATELIMIT?: RateLimitBinding;
+  /** #4201 — per signer on `POST /safety-step`, keyed
+   *  `signer:<network>:<address>`, so one holder's messages cannot crowd out
+   *  another's whoever sends them. */
+  SAFETY_STEP_SIGNER_RATELIMIT?: RateLimitBinding;
 
   // #1040 phase 1 — ops-INTERNAL Telegram bot for the new-ticket
   // notify (two-bot policy: the operator reads this alert, so it

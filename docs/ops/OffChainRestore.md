@@ -1567,6 +1567,7 @@ DELETE FROM keeper_sanctions_watch; \
 DELETE FROM keeper_ops_alert; \
 DELETE FROM keeper_private_nonce; \
 DELETE FROM keeper_private_send; \
+DELETE FROM safety_relayer_send; \
 DELETE FROM keeper_fallback_alert; \
 DELETE FROM terms_alert_sent; \
 DELETE FROM keeper_pass_run; \
@@ -1636,6 +1637,8 @@ DELETE FROM webhook_deliveries; \
 DELETE FROM prenotify_pass; \
 DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
+DELETE FROM safety_step_queue; \
+DELETE FROM safety_relayer_status; \
 DELETE FROM protected_lock_requests; \
 DELETE FROM protected_lock_readiness; \
 DELETE FROM alert_channel_changes; \
@@ -1680,6 +1683,22 @@ has one stated cost: a request a wallet signed in the last eleven minutes
 before the clear could be presented once more until its signature ages out.
 Every such request is one its wallet did sign, for the action it names, and
 the agent's per-IP write limit still applies.
+
+`safety_step_queue` (#4201) holds the signed safety steps the agent queued
+for the fee relayer, and `safety_relayer_status` the relayer's display copy.
+A queued message carries a deadline at most an hour ahead, so an archived copy
+is always expired, and the relayer rewrites its display copy on every run.
+Clearing them has one stated cost: a message queued in the hour before the
+clear and not yet sent is dropped, and the app reads it back as not queued.
+The holder can sign it again or send the step directly.
+
+`safety_relayer_send`, the relayer's spend ledger in the keeper's private
+database, is cleared with the queue it settles, so no send is left without its
+row. Its one stated cost: the day's spend and each signer's count start again
+from zero, so on the day of a restore the relayer may spend up to one more
+day's limit. The per-send cap and the kept balance still hold. The operator's
+`safety_relayer_limits` is not cleared; it is set by hand (KeeperMachine.md,
+"The fee relayer") and no Worker writes it.
 
 `protected_lock_requests` (#3088) holds the Telegram `LOCK` requests the
 agent recorded for the keeper. The keeper acts on a request within an hour
