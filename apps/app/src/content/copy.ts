@@ -3637,63 +3637,25 @@ const copySource = {
   keepers: {
     title: 'Keeper permissions',
     blurb:
-      'Keepers are third-party services (or your own bot) you can allow to run specific loan actions FOR you. Today that is one action: extending a loan in place. Closing a loan early and selling a position need no keeper permission: you start them yourself, or through your own sale instruction. Everything here is off until you turn it on, and three switches must all agree before a keeper can act: the master switch, the action on that keeper, and a per-loan switch on each loan’s page.',
-    safetyNote:
-      'A keeper can never receive your money — payouts always go to whoever holds the position. You can revoke any keeper (or flip the master switch off) at any time, and the protocol can pause all keepers at once. If a position changes hands, these permissions apply to the new holder’s settings, not yours.',
-    masterLabel:
-      'Allow my approved keepers to act (master switch — nothing runs while this is off)',
-    addressPlaceholder: '0x… keeper address',
-    // One entry per grantable action, keyed by name so the bit table
-    // in data/keepers.ts can never drift by reordering.
-    actions: {
-      extend: {
-        label: 'Extend a loan in place for me',
-        side: 'acts on loans you borrowed',
-        blurb:
-          'Extend a loan without reopening it — only when BOTH sides have opted into extension limits.',
-      },
-    },
-    enabledOn:
-      'Keeper access enabled. Keepers can now act where you granted permissions AND the loan’s own switch is on.',
+      'No loan step in this app needs a keeper permission any more: extending a loan is open to anyone within both sides’ limits, and closing early or selling a position is yours alone. So nothing can be granted here. If you approved a keeper earlier, it is listed below so you can revoke it, and you can switch keeper access off.',
+    masterLabel: 'Keeper access (while off, no keeper you approved can act for you anywhere)',
+    enabledOn: 'Keeper access is on. A keeper can act only for a permission it holds that a contract still reads.',
     enabledOff:
       'Keeper access disabled — no keeper can act for you anywhere while this stays off.',
-    addTitle: 'Approve a keeper',
-    add: 'Approve keeper',
-    added: 'Keeper approved. Remember: it can only act on loans where you also flip that loan’s keeper switch.',
-    alreadyListed:
-      'That keeper is already approved — edit its permissions above instead.',
-    save: 'Save permissions',
-    updated: 'Keeper permissions updated.',
+    none: 'You have no approved keepers.',
     revoke: 'Revoke',
     revoked: 'Keeper revoked — it can no longer act for you anywhere.',
     maskUnreadable:
-      'We couldn’t read this keeper’s current permissions, so editing is disabled (saving now could silently overwrite them). Retry in a moment; revoking still works.',
+      'We couldn’t read this keeper’s permissions just now. Revoking still works.',
     retiredBitsNote:
-      'This keeper still holds older permissions (early close, offset close, listing or completing a position sale) that no longer let it do anything: those steps are yours alone now. Saving clears them.',
+      'This keeper holds older permissions (extending a loan, early close, offset close, listing, refinance or completing a position sale) that no longer let it do anything: those steps are open to anyone or yours alone now.',
     extraBitsNote:
-      'This keeper also holds advanced permissions not shown here — they are preserved unchanged when you save.',
-    atCap: tmpl(
-      `You’ve reached the maximum of {{max}} approved keepers — revoke one to add another.`,
-      ['max'],
-    ),
-    perLoanReminder:
-      'Approving a keeper here is not enough by itself: each loan’s page has a per-loan keeper switch that must also be on.',
+      'This keeper also holds permissions this app does not show, which other tools use. Revoking removes them too.',
     loading: 'Loading your keeper settings…',
     staleWarning:
-      'We couldn’t refresh your keeper settings just now — what’s shown may be slightly stale. Revoking and saving still work.',
+      'We couldn’t refresh your keeper settings just now — what’s shown may be slightly stale. Revoking still works.',
     unavailable:
       'We couldn’t load your keeper settings right now — please try again in a moment.',
-    loanTitle: 'Keepers for this loan',
-    loanBlurb:
-      'Your approved keepers can act on this loan only while its switch is on. Actions stay bounded by the permissions you granted in Settings.',
-    loanToggleOn: 'Keeper enabled for this loan.',
-    loanToggleOff: 'Keeper disabled for this loan.',
-    loanEnablesUnavailable:
-      'We couldn’t read this loan’s keeper switches right now — the toggles are paused until the read succeeds (their shown state may be stale).',
-    loanNoKeepers:
-      'You haven’t approved any keepers yet — set them up under Settings → Keeper permissions.',
-    loanMasterOff:
-      'Your keeper master switch is off, so nothing can run even with this loan’s switch on — turn it on under Settings → Keeper permissions.',
   },
 
   /** Lender-side Layer 1 awareness card (LenderEarlyWithdrawalUXDesign
@@ -5183,12 +5145,14 @@ const copySource = {
   autoExtend: {
     title: 'Automatic extension',
     lede:
-      'Before this loan is due, it can be rolled forward in place, at terms both of you agreed to in advance. An extension first settles the interest so far, and any late fee, from the borrower’s vault, then restarts the loan at the new rate and term. No new loan is opened and both positions carry on.',
+      'Before this loan is due, it can be rolled forward in place, within limits both of you set in advance. An extension first settles the interest so far, and any late fee, from the borrower’s vault, then restarts the loan at a new rate and term. No new loan is opened and both positions carry on.',
     loading: 'Checking automatic extension for this loan…',
     unavailable: 'We couldn’t read this loan’s automatic extension right now. Try again shortly.',
     paused: 'The protocol is paused: no extension can run and no limits can be set until it resumes.',
     switchOff:
-      'The protocol’s automatic extension is switched off, so no keeper will extend this loan. The borrower-position holder can still extend it directly on the contract within both sides’ limits (this app doesn’t offer that step yet), and can add or withdraw a reserve. You can still set or clear your limits.',
+      'The protocol’s automatic extension is switched off, so no one else can extend this loan. The borrower-position holder can still extend it from this page, at the same rule-set rate and term, and can add or withdraw a reserve. You can still set or clear your limits.',
+    anyoneMay:
+      'Once both sides’ limits are in force and the window is open, anyone may send the extension. The sender chooses nothing: the rate and term come from the rule below.',
     scheduled:
       'This loan pays interest on a schedule, and a loan on a schedule can’t be extended in place.',
     scheduleUnknown: 'Checking whether this loan pays interest on a schedule…',
@@ -5212,11 +5176,11 @@ const copySource = {
     earlierHolder: 'Limits an earlier holder of your position set do not apply to you. Set your own to turn it on.',
     otherOff: 'Not in force. Either they have not set limits, or an earlier holder of that position set them.',
     bandOverlap: tmpl(
-      'Both sides’ limits leave a rate from {{min}} to {{max}}, with a new end no later than {{end}}. Whoever sends an extension chooses the exact rate and term within them. The protocol checks the rest when it is sent: the new end must be after the loan’s current end, and the loan must keep at least the grace period it has now. So a term these limits allow can still be refused.',
+      'Both sides’ limits leave a rate from {{min}} to {{max}}, with a new end no later than {{end}}. An extension keeps the loan’s current rate when it lies in that range, and otherwise takes the middle of it, rounded down. It runs for the borrower’s term after continuing, cut short so it ends by that date. The protocol checks the rest when it is sent: the new end must be after the loan’s current end, and the loan must keep at least the grace period it has now. So a term these limits allow can still be refused.',
       ['min', 'max', 'end'],
     ),
     bandNoOverlap:
-      'Both sides have limits in force, but no rate fits both, so no extension can run. The lender’s lowest rate is above the borrower’s highest.',
+      'Both sides have limits in force, but no rate fits both, so no extension can run. The higher of the two lowest rates is above the lower of the two highest.',
     bandMissing: 'No extension runs until both sides have limits in force.',
     bandEndTooEarly: tmpl(
       'The rates overlap, but no new end both sides accept can still be reached: a new end must fall after the loan’s current end, {{end}}, and at least a day after the extension is sent. So no extension can run. A side must set a later latest end date.',
@@ -5292,7 +5256,7 @@ const copySource = {
       youMayOwe:
         'Each extension charges the interest so far and any late fee from the borrower position’s vault, then restarts the loan at the new rate and term.',
       youCanLose: tmpl(
-        'Whoever sends an extension chooses the rate, up to {{rate}}, so the loan may cost more than at its current rate.',
+        'If the loan’s current rate is outside both sides’ limits, an extension sets it to the middle of the range they share, which can be as high as {{rate}}, so the loan may cost more than now.',
         ['rate'],
       ),
       fees: 'No protocol fee to set limits.',
@@ -5312,13 +5276,72 @@ const copySource = {
       whenThisEnds:
         'When you turn them off, the lender position passes to someone else, or the loan ends.',
     },
-    keeperReady: 'A keeper you allow may send the extension for you.',
-    keeperNone:
-      'No keeper is allowed to extend this loan for you yet. In Settings, turn keeper access on and give a keeper the extend permission; then, with advanced mode on, switch that keeper on for this loan on this page.',
-    keeperPaused: 'Delegated keepers are paused protocol-wide, so no keeper can send an extension right now.',
-    keeperUnknown: 'We couldn’t check your keeper permissions for this loan.',
-    keeperRetired:
-      'This account has been replaced, so the keeper permissions it gave no longer count: no keeper can send an extension for it.',
+    // #3934 (K3) — the borrowing's term after continuing: the term an
+    // extension runs for before both sides' latest dates cut it.
+    term: {
+      title: 'Term after continuing',
+      current: tmpl('Each extension runs for {{days}} days, cut short to fit both sides’ latest end dates.', ['days']),
+      currentDefault: tmpl(
+        'Each extension runs for {{days}} days (the default; you have not chosen one), cut short to fit both sides’ latest end dates.',
+        ['days'],
+      ),
+      none: 'This loan is in no borrowing yet, so the default term of 30 days would apply. Setting limits or a term opens one.',
+      option: tmpl('{{days}} days', ['days']),
+      save: 'Save term',
+      saving: 'Saving…',
+      saved: tmpl('The term after continuing is now {{days}} days. It applies at once.', ['days']),
+      savedWide: tmpl(
+        'The term after continuing is now {{days}} days for all {{count}} loans in borrowing #{{id}}. It applies at once.',
+        ['days', 'count', 'id'],
+      ),
+      hint: 'It applies at once, to the next extension of every loan in the borrowing. A shorter term means more frequent extensions, each settling the interest so far.',
+    },
+    // #3934 (K3) — what an extension sent now would be, from the contract's
+    // own preview for the connected wallet as the sender.
+    preview: {
+      runs: tmpl(
+        'Sent now from your wallet, an extension would run at {{rate}} for {{days}} days, to a new end around {{end}}.',
+        ['rate', 'days', 'end'],
+      ),
+      refused: tmpl('Sent now from your wallet, an extension would be refused: {{why}}', ['why']),
+      why: {
+        LoanNotActive: 'the loan is not active.',
+        UnsupportedAssetTypeForExtend: 'only loans of tokens can be extended in place.',
+        PeriodicCadenceMustSettleFirst: 'the loan pays interest on a schedule.',
+        AutoExtendWindowNotOpen: tmpl('the extension window opens at {{at}}.', ['at']),
+        ExtensionGraceExpired: 'the extension window has closed.',
+        AutoExtendDisabled: 'the protocol’s automatic extension is switched off, and only the borrower-position holder may extend while it is.',
+        BothSideAutoExtendRequired: 'both sides need limits in force, set by the current holders.',
+        AutoExtendRateOutOfBand: 'no rate fits both sides’ limits.',
+        AutoExtendExpiryExceedsCap: 'both sides’ latest end dates leave less than one day.',
+        AutoExtendDurationOutOfRange: 'the term would be longer than the protocol allows for a loan.',
+        ExtensionMustExtend: 'the new end would not be after the loan’s current end.',
+        ExtensionShortensGrace: 'the loan would lose some of the grace period it has now.',
+      },
+      whyUnknown: 'the protocol gave a reason this app cannot read.',
+    },
+    // #3934 (K3) — the borrower-position holder sends the extension itself.
+    extendNow: {
+      review: 'Review extension now',
+      confirm: 'Extend now',
+      extending: 'Extending…',
+      done: 'The loan is extended. The figures above are refreshed from the chain.',
+      changed:
+        'The extension’s terms changed since you reviewed them (time passed, or a side changed its limits). Review them again.',
+      refusedNow: tmpl('The extension would be refused now: {{why}}', ['why']),
+      receipt: {
+        youReceive: tmpl(
+          'The loan continues in place at {{rate}} for {{days}} days, to a new end around {{end}}. Both positions carry on.',
+          ['rate', 'days', 'end'],
+        ),
+        youLock: 'Your collateral stays locked until the new end.',
+        youMayOwe:
+          'The interest so far and any late fee, taken now from your vault (your reserve for the borrowing first), and interest at the new rate from now on.',
+        youCanLose: 'If you do not repay by the new end and its grace period, the loan can be defaulted.',
+        fees: 'The initiation fee for the added term, within the most your limits allow, from your vault.',
+        whenThisEnds: 'At the new end, or earlier if you repay.',
+      },
+    },
     lenderFunding:
       'The borrower pays each extension’s charge from their vault. You receive it as interest, less the protocol’s usual cut, as at repayment.',
     reserve: {

@@ -114,7 +114,6 @@ import { LOCK_PRECLOSE_OFFSET, useOffsetPending } from '../data/offsetPending';
 import { EarlyExitFlow } from '../components/EarlyExitFlow';
 import { loanSaleListingEnabled, LoanSaleFlow } from '../components/LoanSaleFlow';
 import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
-import { LoanKeeperCard } from '../components/LoanKeeperCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
@@ -4864,22 +4863,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           busy={busy}
           setBusy={setBusy}
         />
-      ) : null}
-
-      {/* Per-loan keeper enables — third leg of the keeper trio
-          (Settings holds the master switch + whitelist). Either
-          confirmed position holder can flip it; hidden entirely when
-          the viewer has no approved keepers. */}
-      {isAdvanced &&
-      (role === 'borrower' || role === 'lender') &&
-      row.status === 'active' &&
-      !closedThisSession &&
-      !soldThisSession &&
-      // Same scope as every lifecycle card keepers can drive here —
-      // app offers none of those flows on rentals, so arming
-      // keepers for one would be a switch with no in-app story.
-      !isRental ? (
-        <LoanKeeperCard loanId={row.loanId} busy={busy} setBusy={setBusy} />
       ) : null}
 
       {doneMessage ? (

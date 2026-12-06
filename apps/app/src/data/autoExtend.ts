@@ -3,10 +3,13 @@
  *
  * An extension (`AutoLifecycleFacet.extendLoanInPlace`) rolls the loan
  * forward in place: it settles the interest accrued so far (plus any late
- * fee), then restarts the loan at a new rate and term. It runs only when the
- * protocol's auto-extend switch is on, inside the loan's extension window,
- * and when BOTH current position holders have limits in force whose
- * intersection admits the new terms. The charge is drawn from the current
+ * fee), then restarts the loan at a new rate and term. Since #3934 (K3) the
+ * sender chooses nothing: the rate and the term come from one rule both
+ * sides' limits bound, and `previewExtension` states them, or the refusal,
+ * for a given sender. Anyone may send it; a send by anyone other than the
+ * borrower-position holder is automated and refused while the protocol's
+ * switch is off. It runs only inside the loan's extension window, and only
+ * when BOTH current position holders have limits in force. The charge is drawn from the current
  * borrower-position holder's vault: their extension reserve for the loan
  * first, then their other free balance of the loan's asset.
  *
@@ -18,7 +21,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
-import { parseEventLogs, type Address, type Log, type PublicClient } from 'viem';
+import { decodeErrorResult, parseEventLogs, type Address, type Hex, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
@@ -28,6 +31,7 @@ import { freshData } from '../lib/freshData';
 import { loanEndTimeOf, readLoanLive } from '../contracts/loanLive';
 
 const REFRESH_MS = 60_000;
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 
 /** One side's auto-extend limits, as its getter returns them: `enabled` is
  *  already false when the limits were set by an earlier holder. */
@@ -47,10 +51,9 @@ export interface ExtendCaps {
 export interface AutoExtendState {
   /** The protocol is paused: nothing runs, no limit can be set. */
   paused: boolean;
-  /** The protocol's auto-extend switch. Off blocks every extension. */
+  /** The protocol's auto-extend switch. Off blocks every automated
+   *  extension; the borrower-position holder may still send one. */
   switchOn: boolean;
-  /** Every delegated keeper is paused protocol-wide. */
-  keepersPaused: boolean;
   borrower: ExtendCaps;
   lender: ExtendCaps;
   /** A raise of the borrower's limits waiting out a protected account's
@@ -65,8 +68,45 @@ export interface AutoExtendState {
    *  the read block; null when the loan is not active. An extension's new
    *  end must fall after it. */
   currentEnd: number | null;
+  /** The borrowing's term after continuing (#3934): the term an extension
+   *  runs for before the latest dates cut it. `null` when the loan counts in
+   *  no borrowing (then no borrower limits are in force either). */
+  term: TermAfterContinuing | null;
+  /** What an extension sent now by `previewCaller` would be. */
+  preview: ExtensionPreview;
   /** The timestamp of the block these were read at. */
   now: number;
+}
+
+/** `getTermAfterContinuing`: the term in effect, and whether it is the
+ *  default because the owner has chosen none. */
+export interface TermAfterContinuing {
+  borrowingId: bigint;
+  days: number;
+  isDefault: boolean;
+}
+
+/** The base terms the setter accepts (`LibAutoExtend.isBaseTerm`); the
+ *  default, when none is chosen, is 30. */
+export const BASE_TERMS = [7, 30] as const;
+
+/** `previewExtension(loanId, caller)`: the rate and term by the rule, or
+ *  the refusal the send would raise, decoded by name where this build's
+ *  Diamond ABI knows it. The global pause is not reported here. */
+export type ExtensionPreview =
+  | { kind: 'runs'; rateBps: number; durationDays: number }
+  | { kind: 'refused'; error: string | null; args: readonly unknown[]; selector: Hex | null };
+
+/** Decode `previewExtension`'s answer. Pure, for the tests. */
+export function decodeExtensionPreview(rateBps: number | bigint, durationDays: bigint, refusal: Hex): ExtensionPreview {
+  if (refusal === '0x') return { kind: 'runs', rateBps: Number(rateBps), durationDays: Number(durationDays) };
+  const selector = refusal.length >= 10 ? (refusal.slice(0, 10) as Hex) : null;
+  try {
+    const d = decodeErrorResult({ abi: DIAMOND_ABI_VIEM, data: refusal });
+    return { kind: 'refused', error: d.errorName, args: d.args ?? [], selector };
+  } catch {
+    return { kind: 'refused', error: null, args: [], selector };
+  }
 }
 
 /** A queued raise of a borrowing's extension limits (`getBorrowing`'s
@@ -121,8 +161,8 @@ export type ConsentBand =
 
 const DAY = 86_400;
 
-/** The executor's rule: lender's minimum ≤ rate ≤ the lower of both
- *  maximums, and a new end — the send time plus a whole number of days, at
+/** The executor's rule: the higher of both minimums ≤ rate ≤ the lower of
+ *  both maximums, and a new end — the send time plus a whole number of days, at
  *  least one — after the loan's current end and no later than the earlier of
  *  both latest ends. `now` and `currentEnd` are the read block's; with no
  *  current end (the loan is not active) the end test is not made.
@@ -140,7 +180,7 @@ export function consentBand(
   if (!borrower.enabled || !lender.enabled) {
     return { kind: 'missing', borrower: !borrower.enabled, lender: !lender.enabled };
   }
-  const minRateBps = lender.minRateBps;
+  const minRateBps = Math.max(lender.minRateBps, borrower.minRateBps);
   const maxRateBps = Math.min(lender.maxRateBps, borrower.maxRateBps);
   const latestEnd = Math.min(lender.maxNewExpiry, borrower.maxNewExpiry);
   if (minRateBps > maxRateBps) return { kind: 'noOverlap', minRateBps, maxRateBps, latestEnd };
@@ -241,8 +281,14 @@ function caps(raw: unknown): ExtendCaps {
   };
 }
 
-/** The loan's auto-extend posture, read at one block. */
-export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<AutoExtendState> {
+/** The loan's auto-extend posture, read at one block. `previewCaller` is
+ *  the sender the extension preview is worked out for (the connected
+ *  wallet; the zero address, an automated sender, when none). */
+export async function readAutoExtendState(
+  ctx: Ctx,
+  loanId: number,
+  previewCaller: Address = ZERO_ADDRESS,
+): Promise<AutoExtendState> {
   const { client, diamond } = ctx;
   const block = await client.getBlock({ blockTag: 'latest' });
   const read = (functionName: string, args: readonly unknown[] = []) =>
@@ -254,10 +300,9 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
       blockNumber: block.number,
     });
   const id = BigInt(loanId);
-  const [paused, switchOn, keepersPaused, borrower, lender, window, live, borrowerPending] = await Promise.all([
+  const [paused, switchOn, borrower, lender, window, live, borrowing, preview] = await Promise.all([
     read('paused') as Promise<boolean>,
     read('getAutoExtendEnabled') as Promise<boolean>,
-    read('keepersPaused') as Promise<boolean>,
     read('getAutoExtendBorrowerCaps', [id]),
     read('getAutoExtendLenderCaps', [id]),
     // The window exists only for an active loan; the view refuses the rest.
@@ -269,27 +314,35 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
       },
     ),
     readLoanLive(client, diamond, id, block.number),
-    // A raise waiting on the loan's borrowing. A waiting raise whose time
-    // has come already counts in the borrower's limits above (the getter
-    // reads the limits in force), so only one still ahead is reported.
-    (read('borrowingOf', [id]) as Promise<bigint>).then(async (b): Promise<PendingExtendCaps | null> => {
-      if (b === 0n) return null;
-      const v = (await read('getBorrowing', [b])) as {
-        extendCapsPending: unknown;
-        extendCapsPendingAt: bigint | number;
-      };
-      const at = Number(v.extendCapsPendingAt);
-      if (at === 0 || at <= Number(block.timestamp)) return null;
-      return { caps: caps(v.extendCapsPending), at };
-    }),
+    // The loan's borrowing: a raise waiting on it, and its term after
+    // continuing. A waiting raise whose time has come already counts in the
+    // borrower's limits above (the getter reads the limits in force), so
+    // only one still ahead is reported.
+    (read('borrowingOf', [id]) as Promise<bigint>).then(
+      async (b): Promise<{ pending: PendingExtendCaps | null; term: TermAfterContinuing | null }> => {
+        if (b === 0n) return { pending: null, term: null };
+        const [v, t] = await Promise.all([
+          read('getBorrowing', [b]) as Promise<{ extendCapsPending: unknown; extendCapsPendingAt: bigint | number }>,
+          read('getTermAfterContinuing', [b]) as Promise<readonly [number | bigint, boolean]>,
+        ]);
+        const term = { borrowingId: b, days: Number(t[0]), isDefault: Boolean(t[1]) };
+        const at = Number(v.extendCapsPendingAt);
+        if (at === 0 || at <= Number(block.timestamp)) return { pending: null, term };
+        return { pending: { caps: caps(v.extendCapsPending), at }, term };
+      },
+    ),
+    (read('previewExtension', [id, previewCaller]) as Promise<readonly [number | bigint, bigint, Hex]>).then(
+      ([r, d, refusal]) => decodeExtensionPreview(r, d, refusal),
+    ),
   ]);
   return {
     paused,
     switchOn,
-    keepersPaused,
     borrower: caps(borrower),
     lender: caps(lender),
-    borrowerPending,
+    borrowerPending: borrowing.pending,
+    term: borrowing.term,
+    preview,
     window,
     currentEnd: window ? Number(loanEndTimeOf(live)) : null,
     now: Number(block.timestamp),
@@ -359,16 +412,21 @@ export function useExtensionFeeQuote(loanId: number, newEnd: number | null) {
 /** The loan's auto-extend posture. Polled while mounted: governance flips
  *  the switch and the other side sets its limits with no action here. */
 export function useAutoExtendState(loanId: number, enabled: boolean) {
-  const { readChain } = useActiveChain();
+  const { readChain, address } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   // A failed refresh is an unknown, not the last answer (`freshData`): a
   // cached "both sides consent" could outlive a side turning it off.
   const q = useQuery({
-    queryKey: ['autoExtend', readChain.chainId, loanId],
+    // The preview is the sender's, so the wallet is part of the key.
+    queryKey: ['autoExtend', readChain.chainId, loanId, address?.toLowerCase()],
     enabled: enabled && Boolean(client),
     refetchInterval: signalAware(REFRESH_MS),
     queryFn: () =>
-      readAutoExtendState({ client: client as PublicClient, diamond: readChain.diamondAddress as Address }, loanId),
+      readAutoExtendState(
+        { client: client as PublicClient, diamond: readChain.diamondAddress as Address },
+        loanId,
+        (address as Address | undefined) ?? ZERO_ADDRESS,
+      ),
   });
   return { ...q, data: freshData(q) };
 }
@@ -391,28 +449,6 @@ export function useExtendFunding(loanId: number) {
       ),
   });
   return { ...q, data: freshData(q) };
-}
-
-/** `LibVaipakam.KEEPER_ACTION_EXTEND`. */
-export const KEEPER_ACTION_EXTEND = 0x20;
-
-/**
- * Whether a keeper the borrower allows could send the extension: keeper
- * access on, and at least one approved keeper with the extend permission
- * that is switched on for this loan. A keeper whose permission read failed
- * (`actions: null`) is an unknown, never a "no": unless another keeper is
- * already confirmed ready, the verdict is `unknown` while any keeper switched
- * on for the loan has an unread permission.
- */
-export function keeperVerdict(
-  config: { enabled: boolean; keepers: readonly { keeper: string; actions: number | null }[] },
-  loanEnables: Readonly<Record<string, boolean>>,
-): 'ready' | 'none' | 'unknown' {
-  if (!config.enabled) return 'none';
-  const onForLoan = config.keepers.filter((k) => loanEnables[k.keeper.toLowerCase()] === true);
-  if (onForLoan.some((k) => k.actions !== null && (k.actions & KEEPER_ACTION_EXTEND) !== 0)) return 'ready';
-  if (onForLoan.some((k) => k.actions === null)) return 'unknown';
-  return 'none';
 }
 
 // ─── Withdrawal outcomes ───────────────────────────────────────────────
