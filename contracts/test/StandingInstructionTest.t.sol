@@ -687,7 +687,7 @@ contract StandingInstructionTest is SetupTest {
         assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN).payer, address(0), "released");
     }
 
-    function test_interest_refusedLeg_skipsByName_andThePreviewSizesIt() public {
+    function test_interest_refusedTreasuryShareParks_andThePreviewSizesIt() public {
         _fund(borrower, PAYMENT, 50 ether);
         _set(0, 0, true, false, 0);
         vm.warp(startTs + 30 days);
@@ -703,25 +703,19 @@ contract StandingInstructionTest is SetupTest {
         assertEq(items[0].amount, shortfall, "the period's shortfall");
         assertEq(_plan().paymentSetAside(B), shortfall, "set aside from an extension's charge");
 
+        // #3396 treasury-legs ruling — a treasury that refuses its share no
+        // longer stops the payment: the share waits in the stored borrower's
+        // vault for the treasury, and the period is paid.
         vm.mockCallRevert(
             address(diamond),
             abi.encodeWithSelector(ITreasuryFeeHost.collectFeeFromDiamond.selector),
             "frozen treasury"
         );
-        // A mocked revert returns the bytes as given, so the first four are the inner selector.
-        bytes4 inner = bytes4(bytes("frozen treasury"));
-        vm.expectEmit(true, false, false, true, address(diamond));
-        emit StandingInstructionFacet.StandingInstructionAttemptFailed(LOAN, 2, inner);
-        vm.expectEmit(true, true, false, true, address(diamond));
-        emit StandingInstructionFacet.StandingInstructionSkipped(LOAN, 2, 9, 0, runner);
         _pay();
         vm.clearMockedCalls();
-        assertEq(_loan().interestSettled, 0, "nothing settled");
-        assertEq(_view().paymentReserve, 50 ether, "nothing drawn");
-
-        // Unfrozen, it pays.
-        _pay();
-        assertEq(_loan().interestSettled, shortfall, "paid once the leg is accepted");
+        assertEq(_loan().interestSettled, shortfall, "paid with the treasury share parked");
+        (uint256 parked,) = SettlementLegFacet(address(diamond)).getParkedTreasury(_loan().borrower, _loan().principalAsset);
+        assertGt(parked, 0, "the treasury share parked");
         assertEq(_plan().paymentSetAside(B), 0, "nothing left to set aside");
     }
 

@@ -302,7 +302,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         // #1383 — a yield-fee discount can drive `treasuryShare` to 0 on the
         // VPFI-payment path; the fee leg skips a zero amount. #2440 — the
         // treasury accrues what reached it.
-        LibFacet.vaultFeeToTreasury(loan.borrower, loan.prepayAsset, treasuryShare);
+        LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, treasuryShare); // #3396
 
         // Pass-2 D1 (#1188) — do NOT decrement `durationDays`. The term tuple
         // (`startTime + durationDays`) is the FIXED maturity every default/

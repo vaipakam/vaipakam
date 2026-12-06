@@ -126,6 +126,7 @@ import {ZeroExProxyMock} from "./mocks/ZeroExProxyMock.sol";
 import {MockZeroExLegacyAdapter} from "./mocks/MockZeroExLegacyAdapter.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
@@ -4193,7 +4194,20 @@ contract RiskFacetTest is Test {
     ///      into a partial-liquidatable state, then exercise the full
     ///      partial-liquidation flow and confirm the mutation.
     function testPartialLiq_HappyPath_RestoresHFFromNarrowDistress() public {
-        uint256 loanId = createAndAcceptOffer();
+        _partialLiqHappyPath(false);
+    }
+
+    /// @dev #3396 treasury-legs ruling — the partial liquidation's handling
+    ///      fee and interest share, refused by the treasury, wait in the
+    ///      borrower's vault, and the partial liquidation completes.
+    function testPartialLiq_TreasuryShareParks() public {
+        uint256 loanId = _partialLiqHappyPath(true);
+        address b = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
+        assertGt(RefuseTreasury.parked(address(diamond), b, mockERC20), 0, "the treasury shares parked");
+    }
+
+    function _partialLiqHappyPath(bool refuseTreasury) internal returns (uint256 loanId) {
+        loanId = createAndAcceptOffer();
         LibVaipakam.Loan memory loanBefore = LoanFacet(address(diamond))
             .getLoanDetails(loanId);
         // Sanity: the fixture's collateral is the second mock token.
@@ -4238,6 +4252,7 @@ contract RiskFacetTest is Test {
         // (floor $2k > the position's entry size) so this pre-#395 happy-path
         // assertion still exercises.
         AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
+        if (refuseTreasury) RefuseTreasury.refuse(address(diamond));
         // Execute the 50% partial liquidation.
         RiskFacet(address(diamond)).triggerPartialLiquidation(
             loanId,

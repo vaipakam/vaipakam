@@ -834,7 +834,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // #1383 — a yield-fee discount can drive `treasuryShare` to 0 on the
             // VPFI-payment path; the shared pull is a no-op at zero.
             // #1281-011 — and it refuses a short arrival by name.
-            LibFacet.transferFromPayerToTreasury(msg.sender, loan.principalAsset, treasuryShare, LibFeeFloor.interest(accrued, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+            // #3396 — a refused treasury share waits in the payer's vault (wallet source 0).
+            LibFacet.treasuryShareOrPark(0, msg.sender, loan.principalAsset, treasuryShare, LibFeeFloor.interest(accrued, LibVaipakam.effectiveTreasuryFeeBps(loan)));
 
             // #1808 — through the ledger's single writer (checkpoint first).
             // `partialAmount < loan.principal` is pinned above.
@@ -919,7 +920,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // VPFI-payment path; the fee leg skips a zero amount.
             LibSanctionedLock.beginMoveOut(LibVaipakam.storageSlot(), loan.borrower);
             // #2440 — the treasury accrues what reached it.
-            LibFacet.vaultFeeToTreasury(loan.borrower, loan.prepayAsset, treasuryShare);
+            LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, treasuryShare); // #3396
             LibSanctionedLock.endMoveOut(LibVaipakam.storageSlot());
 
             // Pass-2 D1 (#1188) — keep `durationDays` immutable (fixed

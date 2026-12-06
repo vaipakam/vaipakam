@@ -1035,8 +1035,9 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
         // #3649 stage 3 — two legs: the handling fee is the treasury's whole,
         // the interest share is split at its floor.
-        LibFacet.transferToTreasury(loan.principalAsset, handlingFee);
-        LibFacet.transferToTreasury(loan.principalAsset, treasuryInterestFee, LibFeeFloor.interest(interestPortion, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // #3396 — a refused share waits in the borrower's vault (Diamond source 2).
+        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, handlingFee);
+        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, treasuryInterestFee, LibFeeFloor.interest(interestPortion, LibVaipakam.effectiveTreasuryFeeBps(loan)));
 
         // Lender's share goes directly to their vault. We deliberately
         // do NOT write `s.lenderClaims[loanId]` — claims are reserved

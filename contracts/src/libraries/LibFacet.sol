@@ -407,8 +407,9 @@ library LibFacet {
     ///      frozen treasury never stops the close-out. `source` is 0 for
     ///      `owner`'s wallet, 1 for `owner`'s vault, 2 for proceeds of
     ///      `owner`'s the Diamond holds. Returns what reached the treasury
-    ///      now (0 when parked). Voluntary steps keep the plain helpers above
-    ///      and refuse.
+    ///      now (0 when parked). Every settlement and open-loan payment uses
+    ///      it (#3396 treasury-legs ruling); the plain helpers above remain
+    ///      for the treasury's own operations.
     function treasuryShareOrPark(uint8 source, address owner, address asset, uint256 amount)
         internal
         returns (uint256 accrued)

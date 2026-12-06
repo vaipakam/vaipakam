@@ -452,7 +452,8 @@ contract PrecloseOffsetFacet is
         address payAssetOffset = LibPreclose.paymentAsset(loan);
         // #1281-011 — the one payer -> treasury pull (refuses a short arrival);
         // the payer is Alice, on her standing allowance.
-        LibFacet.transferFromPayerToTreasury(loan.borrower, payAssetOffset, treasuryFee, LibFeeFloor.interest(interestBase, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // #3396 — a refused share waits in Alice's vault (wallet source 0).
+        LibFacet.treasuryShareOrPark(0, loan.borrower, payAssetOffset, treasuryFee, LibFeeFloor.interest(interestBase, LibVaipakam.effectiveTreasuryFeeBps(loan)));
         // #1209 / #1808 — the payoff lands in the held balance, not in the
         // lender claim row the terminal split ranks, so the open seller claims
         // are paid first here, out of the interest, from Alice into each

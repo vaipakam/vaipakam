@@ -133,8 +133,10 @@ library LibInterestPayment {
         // the interest recovered, so it carries the interest basis (#3649
         // stage 3): the host splits it at the floor and the reserve's part is
         // recorded, as on a full repayment or a forced sale.
-        LibFacet.transferToTreasury(
-            asset, treasuryAmount, LibFeeFloor.interest(recovered, LibVaipakam.effectiveTreasuryFeeBps(loan))
+        // #3396 — a refused share waits in the stored borrower's vault, as
+        // the lender leg above does (Diamond source 2).
+        LibFacet.treasuryShareOrPark(
+            2, loan.borrower, asset, treasuryAmount, LibFeeFloor.interest(recovered, LibVaipakam.effectiveTreasuryFeeBps(loan))
         );
 
         settled = lenderPaid + treasuryAmount;

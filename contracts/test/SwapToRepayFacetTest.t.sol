@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
@@ -273,6 +274,25 @@ contract SwapToRepayFacetTest is SetupTest {
             loanAfter.collateralAmount,
             LOAN_COLLATERAL - collateralSwapAmount,
             "collateralAmount reduction must equal swap input"
+        );
+    }
+
+    /// #3396 treasury-legs ruling — the partial swap's treasury share, refused
+    /// by the treasury, waits in the stored borrower's vault, and the part
+    /// repayment completes.
+    function test_swapToRepayPartial_TreasuryShareParks() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
+        adapter1.setOutputMultiplierBps(10_000);
+        vm.warp(block.timestamp + 10 days);
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(borrowerEoa);
+        SwapToRepayPartialFacet(address(diamond)).swapToRepayPartial(1, 250 ether, _adapterTryList(1), type(uint64).max);
+        vm.clearMockedCalls();
+        LibVaipakam.Loan memory loanAfter = LoanFacet(address(diamond)).getLoanDetails(1);
+        assertEq(uint256(loanAfter.status), uint256(LibVaipakam.LoanStatus.Active), "loan stays Active");
+        assertLt(loanAfter.principal, LOAN_PRINCIPAL, "principal reduced");
+        assertGt(
+            RefuseTreasury.parked(address(diamond), loanAfter.borrower, loanAfter.principalAsset), 0, "the treasury share parked"
         );
     }
 

@@ -184,7 +184,10 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
 
         // ── Settle waterfall — diamond-held pattern ──────────────────
         // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(
+        // #3396 — a refused share waits in the stored borrower's vault (source 2).
+        LibFacet.treasuryShareOrPark(
+            2,
+            loan.borrower,
             loan.principalAsset,
             plan.treasuryShare,
             LibFeeFloor.interest(plan.interest, LibVaipakam.effectiveTreasuryFeeBps(loan))

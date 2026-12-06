@@ -315,8 +315,9 @@ contract PrecloseFacet is
 
             // Treasury fee transferred immediately (skipped when satisfied in VPFI).
             // #1281-011 — the one payer -> treasury pull (refuses a short arrival).
-            LibFacet.transferFromPayerToTreasury(
-                msg.sender, loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+            // #3396 — a refused share waits in the payer's vault (wallet source 0).
+            LibFacet.treasuryShareOrPark(
+                0, msg.sender, loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan)));
 
             // T-037 — Lender's due: direct borrower → lender's vault.
             // Routed through the cross-payer chokepoint variant so the
@@ -880,7 +881,8 @@ contract PrecloseFacet is
 
         address payAsset = LibPreclose.paymentAsset(loan);
         // #1281-011 — the one payer -> treasury pull (refuses a short arrival).
-        LibFacet.transferFromPayerToTreasury(msg.sender, payAsset, treasuryFee, LibFeeFloor.interest(accruedInterest, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // #3396 — a refused share waits in the payer's vault (wallet source 0).
+        LibFacet.treasuryShareOrPark(0, msg.sender, payAsset, treasuryFee, LibFeeFloor.interest(accruedInterest, LibVaipakam.effectiveTreasuryFeeBps(loan)));
         // #1209 / #1808 — the open seller claims are paid first out of the
         // interest, straight from the payer into each seller's vault, and the
         // holder's part of it is recorded as held for the lender side, so a
@@ -1057,7 +1059,7 @@ contract PrecloseFacet is
                     bytes4(0)
                 );
                 // #2440 — the treasury accrues what reached it.
-                LibFacet.vaultFeeToTreasury(loan.borrower, loan.prepayAsset, rentTreasury);
+                LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, rentTreasury); // #3396
                 // Reduce the tracked prepay by the settled rent. Section 5b then
                 // installs the incoming offer's prepay/buffer; the exiting
                 // borrower's remaining prepay stays in their (un-liened) vault to

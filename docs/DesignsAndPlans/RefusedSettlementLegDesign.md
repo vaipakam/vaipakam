@@ -154,9 +154,9 @@ What still refuses:
 - **Lender exits.** A sale of the lender's side, a takeover, a sale to a
   slot and an advance refuse the whole step when the seller's leg cannot be
   delivered. VLT-073 states it: such a payment is never held.
-- **The treasury legs of the voluntary open-loan routes** (partial repay,
-  handover, offset, preclose direct) keep the plain treasury helper, so a
-  frozen treasury stops them; full repay, which parks, stays open.
+- **The treasury share of a consented extension and of an advance.** The
+  extension charge refuses unless all of it arrives, and the advance is a
+  lender exit.
 - **Origination, offer posting, claims and withdrawals**, as before.
 
 ## 9. The treasury share
@@ -169,16 +169,24 @@ lien for the treasury, added to one row per owner and asset. The forced and
 terminal sites call it through `LibFacet.treasuryShareOrPark`: full repay
 (wallet and rental), the time-based default's rental buffer and fee, the
 forced sale's terminal share, the prepay sale's settlement and the
-fallback retry's distribution. Voluntary sites keep the plain helpers.
+fallback retry's distribution. Since the treasury-legs ruling of
+2026-12-06 (`/mnt/project-files/designs/notes/2026-12-06-3396-treasury-legs-ruling.md`) the
+voluntary and open-loan sites call it too: partial repayment (wallet and
+rental), preclose direct, the obligation handover (interest and rental),
+the offset completion, the daily rental deduction, the interest booking
+shared by the periodic forced sale, the payment reserve and the wallet
+interest payment, the periodic forced sale's fee, the partial liquidation
+(handling fee and interest share) and the partial swap-to-repay. The plain helpers stay only for the
+treasury's own operations, the steps listed in §8, and three terminal
+sites the ruling did not name (the full swap-to-repay, the filled swap
+intent's settlement and the discounted liquidation), which are with design.
 
 `releaseParkedTreasury(owner, asset)` is open to anyone: it sends the whole
 row to the treasury the vault code names and accrues what arrived. Its
 keeper pass is a recorded gap (#3669) and ships disarmed.
 
-Two limits are known. Parked VPFI still counts toward its holder's fee
-tier until it is released. And the periodic and partial liquidation routes
-keep the plain treasury helper, so a frozen treasury stops them; the full
-liquidation and the default, which park, remain open.
+One limit is known: parked VPFI still counts toward its holder's fee tier
+until it is released.
 
 ## 10. Every lender leg (#3396)
 

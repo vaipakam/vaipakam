@@ -141,7 +141,11 @@ contract ParkEveryLenderLegTest is SetupTest {
     function test_PartialRepay_ParksHeld_AccumulatesThenReleases() public {
         _scaffold(false);
         vm.startPrank(borrower);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit SettlementLegFacet.HeldLegParked(LOAN, borrower, mockERC20, 100 ether, 100 ether);
         RepayFacet(address(diamond)).repayPartial(LOAN, 100 ether);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit SettlementLegFacet.HeldLegParked(LOAN, borrower, mockERC20, 50 ether, 150 ether);
         RepayFacet(address(diamond)).repayPartial(LOAN, 50 ether);
         vm.stopPrank();
 
@@ -160,6 +164,8 @@ contract ParkEveryLenderLegTest is SetupTest {
 
         w.setFrozen(lVault, false);
         vm.prank(makeAddr("anyone"));
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit SettlementLegFacet.HeldLegReleased(LOAN, borrower, 150 ether);
         uint256 arrived = SettlementLegFacet(address(diamond)).releaseParkedHeldLeg(LOAN, borrower);
         assertEq(arrived, 150 ether, "the whole record arrived");
         (leg, open) = _heldLeg(borrower);

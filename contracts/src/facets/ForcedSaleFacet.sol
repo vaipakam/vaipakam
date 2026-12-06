@@ -538,8 +538,9 @@ contract ForcedSaleFacet is IVaipakamErrors {
         ForcedSaleOutcome memory out,
         uint256 debt
     ) private {
-        // The treasury accrues what reached it (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(loan.principalAsset, sp.fee);
+        // The treasury accrues what reached it (TreasuryFeeFacet). #3396 — a
+        // refused share waits in the borrower's vault (Diamond source 2).
+        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, sp.fee);
         (out.lenderPaid, ) = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
