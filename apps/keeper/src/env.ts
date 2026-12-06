@@ -193,11 +193,18 @@ interface BaseEnv {
   // Held-payment re-commit step of the matcher's roll pass (#3629).
   // `secret_text` like the flags above.
   /** 'true' lets the roll pass also run `recommitHeldToIntent` (in addition to
-   *  KEEPER_ENABLED): for an OPEN intent loan whose lender owner delegated
-   *  auto-roll, payments held for the lender position go back behind the
+   *  KEEPER_ENABLED): for an OPEN intent loan whose origin slot lends again
+   *  what comes back (#3934 K3), payments held for the lender position go back behind the
    *  intent so they can be lent again. Moves the owner's own held funds into
    *  their own intent; pays the keeper nothing. Ships unset. */
   HELD_RECOMMIT_ENABLED?: string;
+  /** 'true' arms the open loan-extension pass (#3934 K3, in addition to
+   *  KEEPER_ENABLED): for a loan whose borrower turned on automatic
+   *  extension, submits the permissionless `extendLoanInPlace(loanId)` at
+   *  the rate and term the rule sets, after `previewExtension` reports no
+   *  refusal. Anyone may run it; automated runs are also refused on-chain
+   *  while the admin's automatic-extension switch is off. Ships unset. */
+  AUTO_EXTEND_ENABLED?: string;
 
   // Reward close-out pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the reward close-out pass (in addition to KEEPER_ENABLED):
@@ -702,6 +709,7 @@ export const PLAIN_VAR_KEYS = [
   'GRACE_DEFAULT_ENABLED',
   'PERIODIC_SETTLE_ENABLED',
   'HELD_RECOMMIT_ENABLED',
+  'AUTO_EXTEND_ENABLED',
   'REWARD_CLOSE_OUT_ENABLED',
   'REWARD_CLOSE_OUT_WINDOW_DAYS',
   'PROTOCOL_UPKEEP_ENABLED',
@@ -938,6 +946,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     GRACE_DEFAULT_ENABLED: raw.GRACE_DEFAULT_ENABLED,
     PERIODIC_SETTLE_ENABLED: raw.PERIODIC_SETTLE_ENABLED,
     HELD_RECOMMIT_ENABLED: raw.HELD_RECOMMIT_ENABLED,
+    AUTO_EXTEND_ENABLED: raw.AUTO_EXTEND_ENABLED,
     REWARD_CLOSE_OUT_ENABLED: raw.REWARD_CLOSE_OUT_ENABLED,
     REWARD_CLOSE_OUT_WINDOW_DAYS: raw.REWARD_CLOSE_OUT_WINDOW_DAYS,
     PROTOCOL_UPKEEP_ENABLED: raw.PROTOCOL_UPKEEP_ENABLED,
