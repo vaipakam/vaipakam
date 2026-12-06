@@ -1915,15 +1915,28 @@ library LibVaipakam {
     }
 
     /// @dev #3748 — flash lending's governed settings. `enabled` is the
-    ///      master switch (off by default). `minFeeBps` / `maxFeeBps` bound a
-    ///      lender's fee (0 = the defaults, 1 and 100). `maxSources` bounds the
-    ///      lenders one flash loan may name (0 = the instant market's fill
-    ///      bound). Written only by `FlashLoanFacet`'s ADMIN setters.
+    ///      master switch (off in the contract; the launch configuration
+    ///      switches it on, #4150). `minFeeBps` / `maxFeeBps` bound a lender's
+    ///      fee as stored, 0 <= min <= max <= 100 (both 0 until set, so the
+    ///      contract alone charges nothing; the launch configuration sets
+    ///      both, #4150). `maxSources` bounds the lenders one flash loan may
+    ///      name (0 = the instant market's fill bound). Written only by
+    ///      `FlashLoanFacet`'s ADMIN setters.
     struct FlashLendingConfig {
         bool enabled;
         uint16 minFeeBps;
         uint16 maxFeeBps;
         uint8 maxSources;
+        /// @dev #4150 — the platform's part of a flash fee, in bps of the
+        ///      fee, 0 (the default: the lender keeps the whole fee) up to
+        ///      the yield fee rate in force. Appended in the same slot.
+        uint16 platformShareBps;
+        /// @dev #4150 — true once {FlashLoanFacet.setFlashFeeBounds} has run.
+        ///      The stored bounds are read as they are (0/0 is a real
+        ///      setting, the free path), so this flag, not a zero, says
+        ///      whether they were ever set. Flash lending cannot be turned
+        ///      on before it is. Appended in the same slot.
+        bool feeBoundsSet;
     }
 
     /// @dev #3748 / #3811 — a lender's consent to lend its lending balance

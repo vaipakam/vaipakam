@@ -1247,10 +1247,6 @@
     "FlashLoanFacet.setFlashConsent(address,bool,uint16,bool,uint64)": {
       "class": "user",
       "why": "the lender's own flash consent on its lending balance in one asset"
-    },
-    "FlashLoanFacet.flashContinue()": {
-      "class": "gated",
-      "gate": "accepts only the lending vault the open flash plan expects next, once, and only while flashLoan holds the flash lock; outside a plan it reverts"
     }
   }
 }

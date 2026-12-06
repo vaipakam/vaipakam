@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ISwapAdapter} from "../interfaces/ISwapAdapter.sol";
 import {VaultOutflowTypes} from "./VaultOutflowTypes.sol";
+import {LibDelivery} from "../libraries/LibDelivery.sol";
 
 /// @dev The vault read this code runs on itself, through its own entry.
 interface IOutsideCallsVaultSelf {
@@ -108,14 +109,16 @@ contract VaultOutsideCalls {
     /**
      * @notice #3748 — lend `amount` of `asset` to `receiver`, run the
      *         Diamond's `flashContinue()`, then require this vault to hold at
-     *         least its opening balance plus `fee`.
+     *         least its opening balance plus `fee`. A `fee` of zero (#4150)
+     *         still requires the whole amount back: the vault ends holding at
+     *         least what it held.
      * @dev    The receiver must be a contract and not this vault, the Diamond
      *         or the asset, and must see its balance rise by the whole
      *         `amount` (a token that takes a fee on transfer fails here). The
      *         continuation is always this vault's own Diamond, never an
      *         address a caller supplies.
      * @return gained What this vault's balance rose by over the call (at
-     *         least `fee`).
+     *         least `fee`; zero on a free draw repaid exactly).
      */
     function flashOut(address asset, uint256 amount, uint256 fee, address receiver)
         external
@@ -124,14 +127,16 @@ contract VaultOutsideCalls {
         if (address(this) == SELF) revert NotDelegateCall();
         address diamond = IOutsideCallsVaultSelf(address(this)).vaultDiamond();
         if (
-            amount == 0 || fee == 0 || receiver.code.length == 0 || receiver == address(this) || receiver == diamond
+            amount == 0 || receiver.code.length == 0 || receiver == address(this) || receiver == diamond
                 || receiver == asset
         ) revert FlashOutcomeRefused();
         IERC20 token = IERC20(asset);
         uint256 before = token.balanceOf(address(this));
-        uint256 receiverBefore = token.balanceOf(receiver);
-        token.safeTransfer(receiver, amount);
-        if (token.balanceOf(receiver) < receiverBefore + amount) revert FlashOutcomeRefused();
+        // The one measured push (#2440): it refuses a move that cost this
+        // vault more than `amount`, and the receiver must see the whole
+        // `amount` arrive (a token that takes a fee on transfer fails here).
+        // It reads no Diamond storage, so it is safe in the vault's context.
+        if (LibDelivery.pushMeasured(asset, receiver, amount) < amount) revert FlashOutcomeRefused();
         IFlashContinue(diamond).flashContinue();
         uint256 afterBal = token.balanceOf(address(this));
         if (afterBal < before + fee) revert FlashOutcomeRefused();

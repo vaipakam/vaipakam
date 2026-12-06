@@ -1779,7 +1779,7 @@ contract HelperTest {
 
     /// @dev Flash lending from Auto-lend slots (#3748).
     function getFlashLoanFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](14);
         selectors[0] = FlashLoanFacet.setFlashLendingEnabled.selector;
         selectors[1] = FlashLoanFacet.setFlashFeeBounds.selector;
         selectors[2] = FlashLoanFacet.setFlashMaxSources.selector;
@@ -1792,6 +1792,8 @@ contract HelperTest {
         selectors[9] = FlashLoanFacet.flashFee.selector;
         selectors[10] = FlashLoanFacet.maxFlashLoan.selector;
         selectors[11] = FlashLoanFacet.getFlashConsent.selector;
+        selectors[12] = FlashLoanFacet.setFlashPlatformShare.selector;
+        selectors[13] = FlashLoanFacet.getFlashPlatformShare.selector;
     }
 
     /// #594 — Diamond NFT receiver hooks (gated+pinned, D-6).
