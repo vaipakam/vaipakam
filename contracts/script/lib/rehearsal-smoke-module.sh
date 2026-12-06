@@ -40,6 +40,13 @@ for a in "${actors[@]}"; do
   export "${a}_ADDRESS=$addr"
   cast rpc --rpc-url "$url" anvil_impersonateAccount "$addr" >/dev/null
 done
+# The roles again: the off-chain stage before this one stops impersonating the
+# admin when it has granted the bots their roles, and the flows' fixture signs
+# as the deployer and the admin. Impersonating an address twice is a no-op.
+for v in DEPLOYER_ADDRESS ADMIN_ADDRESS TREASURY_ADDRESS VPFI_SOURCE_ADDRESS MOCK_OWNER_ADDRESS; do
+  [ -n "${!v:-}" ] || continue
+  cast rpc --rpc-url "$url" anvil_impersonateAccount "${!v}" >/dev/null
+done
 export RPC_URL="$url"
 cd "$contracts"
 exec bash "${RH_STAGED_RUNNER:-$contracts/script/positive-flows/run-staged.sh}" "$module"

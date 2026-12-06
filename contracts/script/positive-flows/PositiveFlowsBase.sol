@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Script} from "forge-std/Script.sol";
+import {VmSafe} from "forge-std/Vm.sol";
 import {console} from "forge-std/console.sol";
 import {ERC20Mock} from "../../test/mocks/ERC20Mock.sol";
 import {ERC4907Mock} from "../../test/mocks/ERC4907Mock.sol";
@@ -22,6 +23,8 @@ import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardConfig} from "../lib/PriceGuardConfig.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {RiskFacet} from "../../src/facets/RiskFacet.sol";
+import {RiskAccessFacet} from "../../src/facets/RiskAccessFacet.sol";
+import {LibRiskAccess} from "../../src/libraries/LibRiskAccess.sol";
 import {AdminFacet} from "../../src/facets/AdminFacet.sol";
 import {TreasuryFacet} from "../../src/facets/TreasuryFacet.sol";
 import {LibSwap} from "../../src/libraries/LibSwap.sol";
@@ -181,6 +184,12 @@ abstract contract PositiveFlowsBase is Script {
     address internal usdcFeedRef;
     MockUniswapV3Factory internal univ3Ref;
 
+    /// @dev The earliest time the fixture's actors may use the risk access
+    ///      they were given ({_prepareRiskAccess}): every scenario's first
+    ///      step waits for it. Zero, or a time already past, when nothing
+    ///      waits (the gate is off, or the chain's wait is zero).
+    uint256 internal fixtureReadyAt;
+
     /// @dev Every mock the fixture deploys, by address: what a staged run
     ///      records after its first stage and binds again in its second
     ///      ({_attachFixture}).
@@ -270,6 +279,7 @@ abstract contract PositiveFlowsBase is Script {
 
         _beginModule("");
         _deployFixture();
+        _waitForFixture();
         return _runEach(only, _runScenario, "");
     }
 
@@ -370,6 +380,87 @@ abstract contract PositiveFlowsBase is Script {
     function _deployFixture() internal {
         _deployMocks();
         _pointDiamond();
+        _prepareRiskAccess();
+    }
+
+    /// @notice A one-pass run under `--broadcast` reached the fixture's risk
+    ///         access wait. A broadcast cannot wait; use the staged run. The
+    ///         first scenario step could run from `readyAt`.
+    error FixtureWaitNeedsStagedRun(uint256 readyAt);
+
+    /// @dev The one-pass run's stand-in for the fixture's wait: in a
+    ///      simulation the clock steps past it; under `--broadcast` it
+    ///      refuses before any scenario step is sent.
+    function _waitForFixture() private {
+        if (fixtureReadyAt <= block.timestamp) return;
+        if (vm.isContext(VmSafe.ForgeContext.ScriptBroadcast)) revert FixtureWaitNeedsStagedRun(fixtureReadyAt);
+        vm.warp(fixtureReadyAt);
+        vm.roll(block.number + 1);
+    }
+
+    /// @dev The illiquid pairs this module's scenarios open, exactly as their
+    ///      offers name them (asset types and token ids included: a consent
+    ///      binds to the exact pair). Empty unless a module overrides it. A
+    ///      pair missing here fails its scenario with
+    ///      `IlliquidPairNotConsented` on a Diamond whose gate is on.
+    function _illiquidPairs() internal view virtual returns (LibRiskAccess.PairId[] memory) {
+        return new LibRiskAccess.PairId[](0);
+    }
+
+    /// @dev An ERC-20 pair, for {_illiquidPairs}.
+    function _erc20Pair(address lendAsset, address collAsset) internal pure returns (LibRiskAccess.PairId memory) {
+        return LibRiskAccess.PairId({
+            lendAsset: lendAsset,
+            lendType: LibVaipakam.AssetType.ERC20,
+            lendTokenId: 0,
+            collAsset: collAsset,
+            collType: LibVaipakam.AssetType.ERC20,
+            collTokenId: 0,
+            prepayAsset: address(0)
+        });
+    }
+
+    /// @dev On a Diamond whose risk access gate is on (#671; testnets switch
+    ///      it on), every actor starts at the blue-chip tier, so a scenario
+    ///      that opens an illiquid pair is refused (`RiskTierTooLow`). Each
+    ///      actor opts up to the illiquid tier and records a standing consent
+    ///      for each pair {_illiquidPairs} names, the way a user does in the
+    ///      app, from its own key. Both take effect only after the chain's
+    ///      wait (`getRiskAccessUnlockCooldown`), so this sets
+    ///      {fixtureReadyAt} and every scenario's first step waits for it.
+    ///      Only what is not already in force is written: a tier or consent
+    ///      still waiting is left alone (writing it again would restart its
+    ///      wait), and its time is bounded by now plus the wait. Nothing here
+    ///      is put back afterwards: an opt-up and a consent are the test
+    ///      wallets' own choices, not Diamond settings.
+    function _prepareRiskAccess() private {
+        LibRiskAccess.PairId[] memory pairs = _illiquidPairs();
+        if (pairs.length == 0 || !ConfigFacet(diamond).getRiskAccessGateEnabled()) return;
+        RiskAccessFacet ra = RiskAccessFacet(diamond);
+        uint8 illiquid = uint8(LibVaipakam.RiskAccessLevel.IlliquidCustom);
+        uint256 waitUntil = block.timestamp + ra.getRiskAccessUnlockCooldown();
+        uint256[4] memory keys = [lenderKey, borrowerKey, newLenderKey, newBorrowerKey];
+        address[4] memory who = [lender, borrower, newLender, newBorrower];
+        for (uint256 a = 0; a < who.length; a++) {
+            vm.startBroadcast(keys[a]);
+            if (ra.getEffectiveRiskTier(who[a]) < illiquid) {
+                bool held = ra.getVaultRiskTier(who[a]) == illiquid
+                    && ra.getVaultRiskTierVersion(who[a]) >= ra.getCurrentRiskTermsVersion();
+                if (!held) ra.setVaultRiskTier(illiquid);
+                uint256 at = ra.getRiskTierUnlockAt(who[a]);
+                if (at > fixtureReadyAt) fixtureReadyAt = at;
+            }
+            for (uint256 i = 0; i < pairs.length; i++) {
+                if (ra.hasIlliquidPairConsent(who[a], pairs[i])) continue;
+                if (!ra.isPairConsentPending(who[a], pairs[i])) ra.setIlliquidPairConsent(pairs[i], true);
+                if (waitUntil > fixtureReadyAt) fixtureReadyAt = waitUntil;
+            }
+            vm.stopBroadcast();
+        }
+        console.log("Risk access: actors opted up to the illiquid tier with consent to", pairs.length, "pairs");
+        if (fixtureReadyAt > block.timestamp) {
+            console.log("  the first scenario step waits until (unix):", fixtureReadyAt);
+        }
     }
 
     /// @dev Binds the mocks a staged run's first stage deployed

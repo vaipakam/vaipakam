@@ -48,6 +48,13 @@ pass on the local node. A mainnet rehearsal does not run the flows yet: its
 forks keep the feed registry's and price guard's production delays, so the
 stage is recorded as not covered there (#4295).
 
+Testnets switch the risk access gate on, so every test wallet starts at the
+blue-chip tier. The flows' fixture now has each test wallet opt up to the
+illiquid tier and give its standing consent to the illiquid pairs its
+module opens, as a user does in the app, and the scenarios start once the
+chain's wait has passed. The smoke step also takes the role accounts again,
+since the off-chain stage stops using the admin account when it is done.
+
 Advances #3896. Still to come under that card: the cross-chain smoke (one
 reward day across chains and the platform token sent to a mirror and back)
 and the CI companion on bare local nodes. alpha05's subset is #3895.
