@@ -1,0 +1,13 @@
+{
+  "_readme": "The function comment standard (#3951, CanonicalSpecDesign §13), read by contracts/script/check-function-comments.mjs. platformOnlyGates: the gate steps (modifiers or helpers) that admit only the platform itself; a function behind one keeps the lighter standard. enforcedPaths: source paths whose functions must meet the whole standard; the refactor adds its new directory here. Everywhere, a comment that states something wrong is refused.",
+  "platformOnlyGates": [
+    "onlyDiamondInternal",
+    "_checkDiamondInternal",
+    "_requireDiamondInternal",
+    "_onlySelf",
+    "onlyDiamond",
+    "_onlyDiamond",
+    "_checkDiamond"
+  ],
+  "enforcedPaths": []
+}
