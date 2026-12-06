@@ -115,7 +115,11 @@ describe('stepsToward', () => {
     ).toEqual([{ kind: 'releaseReady' }, { kind: 'cancelTopUp' }]);
   });
   it('asks for an unlock before anything else on a locked account', () => {
-    expect(stepsToward('strong', f({ locked: true }))).toEqual([{ kind: 'unlockFirst' }]);
+    expect(stepsToward('strong', f({ locked: true, readyIdleSeconds: 7 * DAY }))).toEqual([{ kind: 'unlockFirst' }, { kind: 'inviteSigner', more: 1, waiting: 0 }]);
+  });
+  it('asks for no unlock when only tightening steps remain', () => {
+    expect(stepsToward('maximum', f({ locked: true, signers: 2 }))).toEqual([{ kind: 'cosignOn' }]);
+    expect(stepsToward('maximum', f({ locked: true, signers: 2, requireCosign: true }))).toEqual([]);
   });
   it('says once that a fact was unread, never guessing a step', () => {
     expect(stepsToward('strong', f({ signers: null, readyIdleSeconds: null }))).toEqual([{ kind: 'unread' }]);
@@ -127,10 +131,10 @@ describe('stepsToward', () => {
 describe('waitingChanges', () => {
   it('lists a signer joining and one leaving, and is incomplete while signers are unread', () => {
     const signers = { pending: [{ signer: USDC, maturesAt: 300, accepted: true }], signers: [{ signer: USDC, removeAt: 200 }, { signer: USDC, removeAt: 0 }] } as unknown as SignerFacts;
-    expect(waitingChanges(null, null, signers)).toEqual([
+    expect(waitingChanges(null, null, signers, null)).toEqual([
       { kind: 'signerRemove', at: 200 },
       { kind: 'signerAdd', at: 300 },
     ]);
-    expect(waitingComplete(null, null, signers)).toBe(false);
+    expect(waitingComplete(null, null, signers, null)).toBe(false);
   });
 });
