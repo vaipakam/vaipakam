@@ -33,9 +33,11 @@ fail=0
 src_lines() { grep -rnE "$1" --include=*.sol src | grep -vE '^[^:]+:[0-9]+:\s*(//|\*|/\*)' || true; }
 
 check_only_in() {
-  local what="$1" pattern="$2" allowed="$3"
+  local what="$1" pattern="$2" allowed="$3" except="${4:-}"
   local bad
   bad="$(src_lines "$pattern" | grep -vE "^(${allowed}):" || true)"
+  # A line the caller accounts for by its own, narrower check.
+  if [[ -n "$except" && -n "$bad" ]]; then bad="$(grep -vE "$except" <<<"$bad" || true)"; fi
   if [[ -n "$bad" ]]; then
     echo "✗ static: ${what} is written outside ${allowed}:"
     echo "$bad"
@@ -57,9 +59,22 @@ else
 fi
 
 # Rule 4: the fee settings.
+ADVANCE_STAMP_TEXT='a\.treasuryFeeBps = uint16\(LibVaipakam\.cfgTreasuryFeeBps\(\)\);'
+ADVANCE_FEE_STAMP="^src/facets/LenderAdvanceFacet\\.sol:[0-9]+:\\s*${ADVANCE_STAMP_TEXT}\\s*\$"
 check_only_in "a fee setting" \
   '\.(treasuryFeeBps|loanInitiationFeeBps|liquidationHandlingFeeBps|maxLiquidatorIncentiveBps|lifMatcherFeeBps|maxLiquidationSlippageBps)\s*=[^=]' \
-  'src/facets/ConfigFacet.sol|src/facets/FeeLevelsFacet.sol'
+  'src/facets/ConfigFacet.sol|src/facets/FeeLevelsFacet.sol' \
+  "$ADVANCE_FEE_STAMP"
+# An advance's own treasury fee stamp: a copy of the bounded setting, taken
+# once when the advance opens. It is the one treasury fee LenderAdvanceFacet
+# writes, and the line must read exactly so.
+if [[ "$(src_lines '\.treasuryFeeBps\s*=[^=]' | grep -c '^src/facets/LenderAdvanceFacet.sol:')" != 1 ]] \
+  || [[ "$(src_lines "$ADVANCE_STAMP_TEXT" | grep -cE "$ADVANCE_FEE_STAMP")" != 1 ]]; then
+  echo "✗ static: LenderAdvanceFacet's treasury fee stamp is not the one copy of cfgTreasuryFeeBps()"
+  fail=1
+else
+  echo "✓ static: an advance's treasury fee stamp is one copy of cfgTreasuryFeeBps(), in LenderAdvanceFacet"
+fi
 check_only_in "an initiation fee term" '\.(baseTermDays|yearlyBps|yearDays)\s*=[^=]' \
   'src/facets/FeeLevelsFacet.sol'
 check_only_in "a loan's treasury fee stamp" '\.treasuryFeeBpsAtInit\s*=[^=]' \
@@ -95,7 +110,7 @@ fi
 # snapshot instead (amounts held by the tests, see Proofs.md). A new
 # computed arm elsewhere fails here and must be accounted for.
 check_only_in "a computed claim arm" '\.claimed\s*=\s*[^tf;[:space:]][^;]*;' \
-  'src/facets/FallbackCustodyFacet.sol|src/facets/RiskMatchLiquidationFacet.sol'
+  'src/facets/FallbackCustodyFacet.sol|src/facets/FallbackMatchLegFacet.sol'
 
 if [[ "$fail" != 0 ]]; then echo "static checks failed"; exit 1; fi
 [[ "$MODE" == "--static-only" ]] && exit 0

@@ -124,8 +124,9 @@ refactor work (design ruling on #4188).
 **Not proven, held by the tests:** the claim amounts that the whole-row
 writers set (repay, preclose, swap-to-repay, liquidation, sale settlement),
 and the two fallback steps that set the borrower row from the fallback
-snapshot (`FallbackCustodyFacet`'s shortfall step and
-`RiskMatchLiquidationFacet`'s split). The static checks name those two as the
+snapshot (`FallbackCustodyFacet`'s shortfall step and the match leg's
+rescale of the snapshot, now in `FallbackMatchLegFacet`, which wave 4 split
+off `RiskMatchLiquidationFacet`). The static checks name those two as the
 only computed arms, so a new one fails the run. Also not covered: a lien
 backing a parked lender leg (its release is the lender side's), an increment
 re-creating a released lien (the fallback entry liening again, a new lien),
@@ -177,12 +178,14 @@ borrower's side get anything.
 - **Use:** under the invariant, the initiation fee's rate for every term up
   to the longest an offer can carry (4,385 days) is at most 50%; the
   treasury's interest share stamped on a loan is at most 50% (a loan with no
-  stamp reads the legacy 1%); the liquidation handling fee is at most 50%;
+  stamp reads the legacy 1%), and so is the one an advance against a lender
+  position stamps when it opens, which is a copy of the live setting; the liquidation handling fee is at most 50%;
   the liquidator incentive is at most the configured maximum (itself at most
   20%) and at most the asset's own cap when set, for any proceeds; the
   matcher's share is at most 50%.
 - **Only writers:** the fee settings are written only by those setters; a
-  loan's treasury fee stamp only in `LoanFacet`.
+  loan's treasury fee stamp only in `LoanFacet`; an advance's only in
+  `LenderAdvanceFacet`, as the one line that copies `cfgTreasuryFeeBps()`.
 - **Not proven:** the fee amounts. Each is a rate times an amount, floored
   (`Math.mulDiv` for the initiation fee). Those products are nonlinear and
   the solver does not close them; the rate is what is proven.
