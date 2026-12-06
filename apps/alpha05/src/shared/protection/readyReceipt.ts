@@ -7,7 +7,7 @@
 import type { CopyAccess } from '../copy/useCopy';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import { formatSpan, formatUtc } from '../ui/format';
-import { idleWaits, readyClock, readyTitle, type ReadyReview } from './ready';
+import { idleWaits, readyClock, readyTitle, releasableReady, type ReadyReview } from './ready';
 
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
@@ -46,10 +46,11 @@ export function readyReceipt(r: ReadyReview, copy: Copy): Receipt {
     case 'release': {
       const a = f.asset;
       const now = readyClock(f, Date.now());
-      const matured = a !== null && a.pending > 0n && now !== null && now >= a.pendingAt ? a.pending : 0n;
-      rows.push({ label: text('ready.rowAmount'), value: a === null ? unknown : { kind: 'amount', asset: c.asset, amount: a.stored + matured }, binding: true });
+      const moves = a === null || now === null ? null : releasableReady(a, now);
+      rows.push({ label: text('ready.rowAmount'), value: moves === null ? unknown : { kind: 'amount', asset: c.asset, amount: moves.amount }, binding: true });
       consequences.push(text('ready.releaseWhat'), text('ready.releaseStays'));
-      if (a !== null && a.pending > 0n && matured === 0n) consequences.push(format('ready.releaseKeepsTopUp', { at: formatUtc(a.pendingAt) }));
+      if (moves !== null && !moves.exact) consequences.push(text('ready.releaseAtMost'));
+      if (a !== null && now !== null && a.pending > 0n && now < a.pendingAt) consequences.push(format('ready.releaseKeepsTopUp', { at: formatUtc(a.pendingAt) }));
       if (a === null) unread.push(text('ready.balanceUnread'));
       break;
     }

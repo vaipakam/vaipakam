@@ -5,7 +5,7 @@ import { useOwnStateClient } from '../../chain/ownRail';
 import { useKnown } from '../../shared/alerts/useKnown';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { presetMet, PRESETS, stepsToward, type Preset } from '../../shared/protection/preset';
-import { countingReady, postureFacts, readReadyPosture, waitingChanges } from '../../shared/protection/presetRead';
+import { countingReady, postureFacts, readReadyPosture, waitingChanges, waitingComplete } from '../../shared/protection/presetRead';
 import { PRESET_NAME as NAME, levelLine } from '../../shared/protection/presetText';
 import { readSafetyFacts } from '../../shared/protection/safety';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
@@ -54,7 +54,7 @@ export function CheckupPage() {
   // Protection page.
   const next: Preset | null = met.kind === 'preset' ? (met.preset === 'maximum' ? 'maximum' : PRESETS[PRESETS.indexOf(met.preset) + 1]) : 'basic';
   const nextSteps = next === null ? [] : stepsToward(next, facts);
-  const waiting = waitingChanges(safety.data, readyRead.data);
+  const waiting = waitingChanges(safety.data, readyRead.data, signers.data);
   const held = countingReady(readyRead.data?.held ?? null) ?? [];
   const meta = useTokenMeta(held.map((h) => h.asset)).data;
   const rating = levelLine(met, readyRead.data, held.map((h) => tokenAmount(h.amount + h.pending, h.asset, meta, format)).join(', '), copy);
@@ -77,13 +77,8 @@ export function CheckupPage() {
   const alertRow: [RowState, string] = known.telegram?.state === 'confirmed' ? ['good', text('checkup.alertSeen')] : ['info', text('checkup.alertNotSeen')];
   const waitingRow: [RowState, string] =
     // Every source of a waiting change must have been read, or "none
-    // waiting" would be a guess: the mode's own changes, the recovery
-    // address and the Ready idle period.
-    safety.data === null ||
-    readyRead.data === null ||
-    safety.data.mode === null ||
-    safety.data.recovery === null ||
-    readyRead.data.idle === null
+    // waiting" would be a guess.
+    !waitingComplete(safety.data, readyRead.data, signers.data)
       ? ['unknown', text('checkup.waitingUnread')]
       : waiting.length === 0
         ? ['good', text('checkup.waitingNone')]

@@ -50,15 +50,50 @@ export interface ReadyMode {
   delaySeconds: number;
 }
 
+/** `ReadyBalanceFacet.Status`, in the contract's order. */
+export const READY_STATUS = ['counts', 'notProtected', 'locked', 'retired', 'voided', 'expired'] as const;
+export type ReadyStatus = (typeof READY_STATUS)[number];
+
+export const readyStatus = (n: number | bigint): ReadyStatus | null => READY_STATUS[Number(n)] ?? null;
+
 /** One asset's Ready balance, as `getReadyBalance` reports it. */
 export interface ReadyAssetView {
-  /** What counts now (zero once voided or expired). */
+  /** What counts now: zero once voided or expired, while the account is
+   *  locked or off, and never above the free balance. */
   effective: bigint;
-  /** What is recorded, whether it counts or not. */
+  /** What is recorded in the current epoch, whether it counts or not. */
   stored: bigint;
-  /** A top-up waiting its delay, and when it counts (0 = none). */
+  /** A top-up and when it counts (0 = none). The facet still reports one
+   *  whose time has passed until a write folds it. */
   pending: bigint;
   pendingAt: number;
+  /** When the balance stops counting (0 = no expiry, or nothing held). */
+  readyUntil: number;
+  status: ReadyStatus | null;
+  free: bigint;
+}
+
+/**
+ * What `releaseReady` would move at `now`: the stored amount and a matured
+ * top-up, each only while it has not expired (`LibReadyBalance.settle`
+ * zeroes an expired amount and drops an expired top-up before the release
+ * reads it). `exact` is false only where the read cannot tell: both a
+ * stored amount and a matured top-up, a single expiry date for the two,
+ * and the counted figure capped by the free balance. Then `amount` is the
+ * most it can move.
+ */
+export function releasableReady(a: ReadyAssetView, now: number): { amount: bigint; exact: boolean } {
+  if (a.status === 'expired' || a.status === 'voided') return { amount: 0n, exact: true };
+  const matured = a.pending > 0n && now >= a.pendingAt ? a.pending : 0n;
+  const raw = a.stored + matured;
+  if (raw === 0n || a.readyUntil === 0) return { amount: raw, exact: true };
+  if (now > a.readyUntil) return { amount: 0n, exact: true };
+  // One part alone: the date is that part's own.
+  if (matured === 0n || a.stored === 0n) return { amount: raw, exact: true };
+  // Both: the date is the later of the two, so the earlier may have lapsed.
+  // A counted figure under the free balance is the whole of what counts.
+  if (a.status === 'counts' && a.effective < a.free) return { amount: a.effective, exact: true };
+  return { amount: raw, exact: false };
 }
 
 /** Everything a Ready review reads, at one block. */
@@ -85,7 +120,25 @@ export interface ReadyReview {
   readAt: number;
 }
 
-type RawView = { effective: bigint; stored: bigint; pending: bigint; pendingAt: bigint | number };
+export type RawReadyView = {
+  effective: bigint;
+  stored: bigint;
+  pending: bigint;
+  pendingAt: bigint | number;
+  readyUntil: bigint | number;
+  status: number | bigint;
+  free: bigint;
+};
+
+export const readyAssetView = (v: RawReadyView): ReadyAssetView => ({
+  effective: v.effective,
+  stored: v.stored,
+  pending: v.pending,
+  pendingAt: Number(v.pendingAt),
+  readyUntil: Number(v.readyUntil),
+  status: readyStatus(v.status),
+  free: v.free,
+});
 
 export async function readReadyFacts(c: PublicClient, diamond: Hex, account: Hex, asset: Hex | null): Promise<ReadyFacts> {
   const block = await c.getBlock({ blockTag: 'latest' });
@@ -97,7 +150,7 @@ export async function readReadyFacts(c: PublicClient, diamond: Hex, account: Hex
     read<boolean>('paused', [], ADMIN),
     read<readonly [number | bigint, number | bigint, number | bigint, boolean]>('getReadySettings', [account]),
     read<readonly [number | bigint, number | bigint]>('getReadyIdleBounds', []),
-    asset === null ? Promise.resolve(null) : read<RawView>('getReadyBalance', [account, asset]),
+    asset === null ? Promise.resolve(null) : read<RawReadyView>('getReadyBalance', [account, asset]),
   ]);
   const m = rec === 'absent' || rec === null ? null : rec.record;
   return {
@@ -107,7 +160,7 @@ export async function readReadyFacts(c: PublicClient, diamond: Hex, account: Hex
     idle: settings === null ? null : Number(settings[0]),
     pendingIdle: settings === null ? 'unread' : settings[3] ? { seconds: Number(settings[1]), at: Number(settings[2]) } : null,
     bounds: bounds === null ? null : { min: Number(bounds[0]), max: Number(bounds[1]) },
-    asset: view === null ? null : { effective: view.effective, stored: view.stored, pending: view.pending, pendingAt: Number(view.pendingAt) },
+    asset: view === null ? null : readyAssetView(view),
     chainNow: Number(block.timestamp),
     readAt: Date.now(),
   };
@@ -173,7 +226,8 @@ export function readyBlockers(r: ReadyReview, copy: Copy): string[] {
     }
     case 'release': {
       const a = f.asset;
-      if (a !== null && a.stored === 0n && !(a.pending > 0n && now !== null && now >= a.pendingAt)) return [text('ready.nothingHeld')];
+      if (a !== null && now !== null && releasableReady(a, now).amount === 0n)
+        return [a.status === 'expired' && a.readyUntil > 0 ? format('ready.expiredNothing', { at: formatUtc(a.readyUntil) }) : text('ready.nothingHeld')];
       break;
     }
     case 'cancelTopUp': {

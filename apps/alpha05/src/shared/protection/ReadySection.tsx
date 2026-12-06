@@ -10,12 +10,12 @@
 import { useState } from 'react';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
-import { useCopy } from '../copy/useCopy';
+import { useCopy, type CopyAccess } from '../copy/useCopy';
 import { tokenAmount, useTokenMeta } from '../reads/tokens';
 import type { OwnRead } from '../reads/useOwnRead';
 import { formatSpan, formatUtc } from '../ui/format';
 import { useNow } from '../ui/useNow';
-import type { ReadyPosture } from './presetRead';
+import type { ReadyHeld, ReadyPosture } from './presetRead';
 import { READY_KEY, ReadyActionFlow, useReadyHeld } from './ReadyAction';
 import type { SafetyFacts } from './safety';
 
@@ -29,7 +29,8 @@ interface Props {
 }
 
 export function ReadySection({ chain, own, ready, safety }: Props) {
-  const { text, format } = useCopy();
+  const copy = useCopy();
+  const { text, format } = copy;
   const held = useReadyHeld(READY_KEY);
   const nowMs = useNow();
   const r = ready.data;
@@ -170,19 +171,24 @@ export function ReadySection({ chain, own, ready, safety }: Props) {
         <ul className="plain" data-testid="ready-held">
           {r.held.map((h) => {
             // The read keeps `pending` only for a top-up still waiting; a
-            // matured one is already in `stored`. The clock decides when a
+            // matured one is already in `movable`. The clock decides when a
             // waiting one can no longer be cancelled.
             const waiting = h.pending > 0n && nowSec < h.pendingAt;
-            const releasable = h.stored > 0n || (h.pending > 0n && !waiting);
+            const releasable = h.movable > 0n;
+            const amount = (n: bigint) => tokenAmount(n, h.asset, meta ?? null, format);
             return (
-              <li key={h.asset} data-testid="ready-asset" data-asset={h.asset}>
+              <li key={h.asset} data-testid="ready-asset" data-asset={h.asset} data-status={h.status ?? ''}>
                 <p className="row-head">
-                  {format('ready.heldLine', { amount: tokenAmount(h.stored + (waiting ? 0n : h.pending), h.asset, meta ?? null, format) })}
+                  {h.movable === 0n
+                    ? text('ready.heldNothing')
+                    : format(h.movableExact ? 'ready.heldLine' : 'ready.heldLineAtMost', { amount: amount(h.movable) })}
                 </p>
-                {h.stored > 0n && h.amount === 0n && <p className="tier-b">{text('ready.notCounting')}</p>}
+                <p className="tier-b" data-testid="ready-counts">
+                  {countsLine(h, amount, copy)}
+                </p>
                 {waiting && (
                   <p className="tier-b">
-                    {format('ready.topUpLine', { amount: tokenAmount(h.pending, h.asset, meta ?? null, format), at: formatUtc(h.pendingAt) })}
+                    {format('ready.topUpLine', { amount: amount(h.pending), at: formatUtc(h.pendingAt) })}
                   </p>
                 )}
                 <p className="tier-b">
@@ -205,4 +211,31 @@ export function ReadySection({ chain, own, ready, safety }: Props) {
       <p className="tier-b">{text('ready.addNotHere')}</p>
     </section>
   );
+}
+
+/**
+ * Whether one asset's Ready counts now and until when, or why it counts
+ * nothing (VLT-332): expired after its idle period, the account locked, off
+ * or retired, voided by a change of mode, or no free balance behind it.
+ */
+function countsLine(h: ReadyHeld, amount: (n: bigint) => string, copy: Pick<CopyAccess, 'text' | 'format'>): string {
+  const { text, format } = copy;
+  if (h.amount > 0n) return h.readyUntil > 0 ? format('ready.countsUntil', { amount: amount(h.amount), at: formatUtc(h.readyUntil) }) : format('ready.countsNoExpiry', { amount: amount(h.amount) });
+  switch (h.status) {
+    case 'expired':
+      return h.readyUntil > 0 ? format('ready.nilExpired', { at: formatUtc(h.readyUntil) }) : text('ready.nilExpiredUndated');
+    case 'locked':
+      return text('ready.nilLocked');
+    case 'notProtected':
+      return text('ready.nilOff');
+    case 'retired':
+      return text('ready.nilRetired');
+    case 'voided':
+      return text('ready.nilVoided');
+    case 'counts':
+      // Counts, but nothing free behind it, or only a top-up still waiting.
+      return h.movable > 0n ? text('ready.nilNoFree') : text('ready.nilWaiting');
+    default:
+      return text('ready.nilUnread');
+  }
 }

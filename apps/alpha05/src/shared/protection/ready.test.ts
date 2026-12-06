@@ -1,7 +1,7 @@
 import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, maxUint256, type Abi, type Log } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { ReadyBalanceFacetABI } from '@vaipakam/contracts/abis';
-import { idleWaits, measureReady, READY_TO_PROTECTED, readyBlockers, readyCall, type ReadyChoice, type ReadyFacts, type ReadyReview } from './ready';
+import { idleWaits, measureReady, READY_TO_PROTECTED, readyBlockers, readyCall, releasableReady, type ReadyAssetView, type ReadyChoice, type ReadyFacts, type ReadyReview } from './ready';
 import { readyReceipt } from './readyReceipt';
 
 type Hex = `0x${string}`;
@@ -26,12 +26,23 @@ function facts(over: Partial<ReadyFacts> = {}): ReadyFacts {
     idle: 7 * DAY,
     pendingIdle: null,
     bounds: { min: DAY, max: 30 * DAY },
-    asset: { effective: 5n, stored: 5n, pending: 0n, pendingAt: 0 },
+    asset: av({ effective: 5n, stored: 5n, pending: 0n, pendingAt: 0 }),
     chainNow: NOW,
     readAt: Date.now(),
     ...over,
   };
 }
+
+const av = (over: Partial<ReadyAssetView> = {}): ReadyAssetView => ({
+  effective: 0n,
+  stored: 0n,
+  pending: 0n,
+  pendingAt: 0,
+  readyUntil: 0,
+  status: 'counts',
+  free: 10n ** 30n,
+  ...over,
+});
 
 const review = (choice: ReadyChoice, over: Partial<ReadyFacts> = {}): ReadyReview => ({ identity: 'me', choice, facts: facts(over), dryRun: null, readAt: Date.now() });
 const first = (r: ReadyReview) => readyBlockers(r, copy)[0] ?? null;
@@ -79,21 +90,39 @@ describe('readyBlockers', () => {
   it('lets a release run while locked or paused, and refuses one with nothing held', () => {
     const rel = { action: 'release', asset: ASSET } as const;
     expect(first(review(rel, { paused: true, mode: { enabled: true, locked: true, retired: false, delaySeconds: DAY } }))).toBeNull();
-    expect(first(review(rel, { asset: { effective: 0n, stored: 0n, pending: 3n, pendingAt: NOW + DAY } }))).toBe('ready.nothingHeld');
+    expect(first(review(rel, { asset: av({ effective: 0n, stored: 0n, pending: 3n, pendingAt: NOW + DAY }) }))).toBe('ready.nothingHeld');
     // A matured top-up is folded in by the release itself.
-    expect(first(review(rel, { asset: { effective: 0n, stored: 0n, pending: 3n, pendingAt: NOW - 1 } }))).toBeNull();
+    expect(first(review(rel, { asset: av({ effective: 0n, stored: 0n, pending: 3n, pendingAt: NOW - 1 }) }))).toBeNull();
+  });
+
+  it('refuses a release of a balance that expired, naming when', () => {
+    const rel = { action: 'release', asset: ASSET } as const;
+    expect(first(review(rel, { asset: av({ stored: 5n, status: 'expired', readyUntil: NOW - DAY }) }))).toMatch(/^ready.expiredNothing/);
   });
 
   it('cancels only a top-up still waiting', () => {
     const c = { action: 'cancelTopUp', asset: ASSET } as const;
     expect(first(review(c))).toBe('ready.noTopUp');
-    expect(first(review(c, { asset: { effective: 0n, stored: 0n, pending: 3n, pendingAt: NOW - 1 } }))).toBe('ready.topUpLive');
-    expect(first(review(c, { asset: { effective: 0n, stored: 0n, pending: 3n, pendingAt: NOW + DAY } }))).toBeNull();
+    expect(first(review(c, { asset: av({ effective: 0n, stored: 0n, pending: 3n, pendingAt: NOW - 1 }) }))).toBe('ready.topUpLive');
+    expect(first(review(c, { asset: av({ effective: 0n, stored: 0n, pending: 3n, pendingAt: NOW + DAY }) }))).toBeNull();
   });
 
   it('states the protocol refusal last', () => {
     const r = { ...review({ action: 'setIdle', idle: 3 * DAY }), dryRun: { code: 'ReadyNotOwner', reason: 'not owner', reopensAt: null, remedy: null } };
     expect(first(r)).toMatch(/^safety.dryRunRefused/);
+  });
+});
+
+describe('releasableReady', () => {
+  it('moves only what has not expired, and says when it can only bound it', () => {
+    expect(releasableReady(av({ stored: 5n, status: 'expired', readyUntil: NOW - 1 }), NOW)).toEqual({ amount: 0n, exact: true });
+    expect(releasableReady(av({ stored: 5n, effective: 5n, readyUntil: NOW + DAY }), NOW)).toEqual({ amount: 5n, exact: true });
+    expect(releasableReady(av({ stored: 5n, readyUntil: NOW - 1 }), NOW)).toEqual({ amount: 0n, exact: true });
+    expect(releasableReady(av({ pending: 3n, pendingAt: NOW - 1, readyUntil: NOW + DAY }), NOW)).toEqual({ amount: 3n, exact: true });
+    expect(releasableReady(av({ pending: 3n, pendingAt: NOW + 1 }), NOW)).toEqual({ amount: 0n, exact: true });
+    // Both parts under one date: the counted figure decides when it is not capped.
+    expect(releasableReady(av({ stored: 5n, pending: 3n, pendingAt: NOW - 1, effective: 3n, readyUntil: NOW + DAY }), NOW)).toEqual({ amount: 3n, exact: true });
+    expect(releasableReady(av({ stored: 5n, pending: 3n, pendingAt: NOW - 1, effective: 4n, free: 4n, readyUntil: NOW + DAY }), NOW)).toEqual({ amount: 8n, exact: false });
   });
 });
 
@@ -107,7 +136,7 @@ describe('readyReceipt', () => {
   });
 
   it('names the whole amount a release moves, a matured top-up included', () => {
-    const r = readyReceipt(review({ action: 'release', asset: ASSET }, { asset: { effective: 5n, stored: 5n, pending: 2n, pendingAt: NOW - 1 } }), copy);
+    const r = readyReceipt(review({ action: 'release', asset: ASSET }, { asset: av({ effective: 5n, stored: 5n, pending: 2n, pendingAt: NOW - 1 }) }), copy);
     expect(r.rows[0].value).toEqual({ kind: 'amount', asset: ASSET, amount: 7n });
   });
 });

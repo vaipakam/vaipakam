@@ -16,7 +16,7 @@ import { tokenAmount, useTokenMeta } from '../reads/tokens';
 import { formatSpan, formatUtc } from '../ui/format';
 import { PRESETS, presetMet, stepsToward, type Preset, type PresetStep } from './preset';
 import { levelLine, PRESET_NAME as NAME } from './presetText';
-import { countingReady, postureFacts, waitingChanges, type ReadyPosture } from './presetRead';
+import { countingReady, postureFacts, waitingChanges, type ReadyPosture, type WaitingChange } from './presetRead';
 import { changeText, type SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
 
@@ -36,10 +36,25 @@ export function ProtectionLevel({ safety, signers, ready }: Props) {
   const held = countingReady(ready.data?.held ?? null) ?? [];
   const meta = useTokenMeta(held.map((h) => h.asset)).data;
   const [target, setTarget] = useState<Preset>(() => (met.kind === 'preset' && met.preset !== 'maximum' ? PRESETS[PRESETS.indexOf(met.preset) + 1] : 'strong'));
-  const waiting = waitingChanges(safety.data, ready.data);
+  const waiting = waitingChanges(safety.data, ready.data, signers.data);
   const mode = safety.data?.mode && safety.data.mode !== 'absent' ? safety.data.mode : null;
   const steps = stepsToward(target, facts);
   const readyAmounts = held.map((h) => tokenAmount(h.amount + h.pending, h.asset, meta, format)).join(', ');
+
+  const waitText = (k: WaitingChange['kind']): string => {
+    switch (k) {
+      case 'recovery':
+        return text('preset.waitRecovery');
+      case 'readyIdle':
+        return text('preset.waitReadyIdle');
+      case 'signerAdd':
+        return text('preset.waitSignerAdd');
+      case 'signerRemove':
+        return text('preset.waitSignerRemove');
+      default:
+        return changeText(k, mode, copy);
+    }
+  };
 
   const metLine = levelLine(met, ready.data, readyAmounts, copy);
 
@@ -59,7 +74,7 @@ export function ProtectionLevel({ safety, signers, ready }: Props) {
             {waiting.map((w) => (
               <li key={`${w.kind}:${w.at}`}>
                 {format('preset.waitsUntil', {
-                  what: w.kind === 'recovery' ? text('preset.waitRecovery') : w.kind === 'readyIdle' ? text('preset.waitReadyIdle') : changeText(w.kind, mode, copy),
+                  what: waitText(w.kind),
                   at: formatUtc(w.at),
                 })}
               </li>
@@ -157,6 +172,9 @@ function StepRow({ step }: { step: PresetStep }) {
       break;
     case 'releaseReady':
       body = <>{text('preset.stepReleaseReady')} {readyLink}</>;
+      break;
+    case 'cancelTopUp':
+      body = <>{text('preset.stepCancelTopUp')} {readyLink}</>;
       break;
     case 'unread':
       body = <>{text('preset.stepUnread')}</>;

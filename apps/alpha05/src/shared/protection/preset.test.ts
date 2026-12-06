@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { idleChangeWaits, meets, presetMet, stepsToward, STRONG_DEFAULT_IDLE_SECONDS, type PostureFacts } from './preset';
+import { waitingChanges, waitingComplete } from './presetRead';
+import type { SignerFacts } from './signers';
 
 const DAY = 86_400;
 const base: PostureFacts = {
@@ -13,6 +15,7 @@ const base: PostureFacts = {
   readyIdleSeconds: 0,
   readyIdleBounds: { min: DAY, max: 30 * DAY },
   readyHeld: [],
+  readyPending: [],
   readyComplete: true,
 };
 const USDC = '0x00000000000000000000000000000000000000c1' as const;
@@ -105,6 +108,12 @@ describe('stepsToward', () => {
     expect(stepsToward('strong', f({ pendingSigners: 1, readyIdleSeconds: 7 * DAY }))).toEqual([{ kind: 'inviteSigner', more: 1, waiting: 1 }]);
     expect(stepsToward('basic', f({ signers: 3 }))).toEqual([]);
   });
+  it('cancels a waiting top-up rather than releasing it', () => {
+    expect(stepsToward('maximum', f({ signers: 2, requireCosign: true, readyPending: [{ asset: USDC, amount: 3n }] }))).toEqual([{ kind: 'cancelTopUp' }]);
+    expect(
+      stepsToward('maximum', f({ signers: 2, requireCosign: true, readyHeld: [{ asset: USDC, amount: 5n }], readyPending: [{ asset: USDC, amount: 3n }] })),
+    ).toEqual([{ kind: 'releaseReady' }, { kind: 'cancelTopUp' }]);
+  });
   it('asks for an unlock before anything else on a locked account', () => {
     expect(stepsToward('strong', f({ locked: true }))).toEqual([{ kind: 'unlockFirst' }]);
   });
@@ -112,5 +121,16 @@ describe('stepsToward', () => {
     expect(stepsToward('strong', f({ signers: null, readyIdleSeconds: null }))).toEqual([{ kind: 'unread' }]);
     expect(stepsToward('maximum', f({ signers: 2, requireCosign: true, readyHeld: null }))).toEqual([{ kind: 'unread' }]);
     expect(stepsToward('basic', f({ locked: null }))).toEqual([{ kind: 'unread' }]);
+  });
+});
+
+describe('waitingChanges', () => {
+  it('lists a signer joining and one leaving, and is incomplete while signers are unread', () => {
+    const signers = { pending: [{ signer: USDC, maturesAt: 300, accepted: true }], signers: [{ signer: USDC, removeAt: 200 }, { signer: USDC, removeAt: 0 }] } as unknown as SignerFacts;
+    expect(waitingChanges(null, null, signers)).toEqual([
+      { kind: 'signerRemove', at: 200 },
+      { kind: 'signerAdd', at: 300 },
+    ]);
+    expect(waitingComplete(null, null, signers)).toBe(false);
   });
 });
