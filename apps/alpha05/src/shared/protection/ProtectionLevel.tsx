@@ -73,6 +73,8 @@ export function ProtectionLevel({ safety, signers, ready, destinations }: Props)
         return text('preset.waitSignerRemove');
       case 'destinationAdd':
         return text('preset.waitDestinationAdd');
+      case 'replacement':
+        return text('preset.waitReplacement');
       case 'nftUnlock':
         return text('preset.waitNftUnlock');
       default:
@@ -158,6 +160,9 @@ function StepRow({ step }: { step: PresetStep }) {
       break;
     case 'unlockFirst':
       body = <>{text('preset.stepUnlockFirst')} {vault}</>;
+      break;
+    case 'lockedForGood':
+      body = <>{text('preset.stepLockedForGood')}</>;
       break;
     case 'recovery':
       body =

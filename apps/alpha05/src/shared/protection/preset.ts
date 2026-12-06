@@ -54,6 +54,9 @@ export interface PostureFacts {
    *  (0 = none). */
   recoveryInForce: boolean | null;
   recoveryPendingAt: number;
+  /** The account was clawed back by its recovery address: its lock never
+   *  lifts (VLT-630), so no loosening step can be taken. Null when unread. */
+  recovered: boolean | null;
   locked: boolean | null;
   requireCosign: boolean | null;
   /** Active signers (accepted and past their wait). */
@@ -115,6 +118,9 @@ export function presetMet(f: PostureFacts): PresetMet {
  * - `enable`: switch protected mode on (the Vault page's safety card).
  * - `unlockFirst`: the account is locked and a step below needs it
  *   unlocked; listed first, beside the steps a lock does not refuse.
+ * - `lockedForGood`: the account was recovered, so its lock never lifts;
+ *   listed in place of the steps that loosen a setting, which can never
+ *   be taken.
  * - `recovery`: set a recovery address; `pendingAt` when a request already
  *   waits (a first one waits twice the delay).
  * - `inviteSigner`: ask `more` other wallets to accept as signers; each waits
@@ -134,6 +140,7 @@ export function presetMet(f: PostureFacts): PresetMet {
 export type PresetStep =
   | { kind: 'enable' }
   | { kind: 'unlockFirst' }
+  | { kind: 'lockedForGood' }
   | { kind: 'recovery'; pendingAt: number }
   | { kind: 'inviteSigner'; more: number; waiting: number }
   | { kind: 'cosignOn' }
@@ -198,8 +205,14 @@ export function stepsToward(target: Preset, f: PostureFacts, strongIdleSeconds: 
   const out = steps.filter((s, i) => s.kind !== 'unread' || steps.findIndex((t) => t.kind === 'unread') === i);
   // A lock refuses only a loosening (a new recovery address, a signer
   // invite, co-sign off, a Ready idle change); co-sign on, a release and a
-  // cancel go ahead while locked. Unlock comes first only when needed.
-  return f.locked && out.some(needsUnlock) ? [{ kind: 'unlockFirst' }, ...out] : out;
+  // cancel go ahead while locked. Unlock comes first only when needed. A
+  // recovered account's lock never lifts (`requestUnlock` refuses
+  // `RecoveredAccount`), so its loosening steps give way to that fact; an
+  // unread recovery state says unread rather than offer an unlock.
+  if (!f.locked || !out.some(needsUnlock)) return out;
+  if (f.recovered === true) return [{ kind: 'lockedForGood' }, ...out.filter((s) => !needsUnlock(s))];
+  if (f.recovered === null) return out.some((s) => s.kind === 'unread') ? out : [...out, { kind: 'unread' }];
+  return [{ kind: 'unlockFirst' }, ...out];
 }
 
 /** Whether a step is refused while the account is locked
