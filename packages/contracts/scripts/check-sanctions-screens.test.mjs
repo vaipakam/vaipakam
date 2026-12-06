@@ -56,5 +56,6 @@ test('the registry is read only at its listed sites', () => {
   const [file, rest] = REGISTRY_SITES[0].site.split(':');
   const [contract, fn] = rest.split('.');
   const ok = screenSites([unit(file, contract, fn, Array.from({ length: REGISTRY_SITES[0].uses }, registryRead))]);
-  assert.deepEqual(verdict(ok, [], REGISTRY_SITES), []);
+  assert.deepEqual(verdict(ok, [], [REGISTRY_SITES[0]]), []);
+  assert.ok(verdict(ok, [], REGISTRY_SITES).some((p) => p.includes('remove the entry')));
 });
