@@ -3619,6 +3619,17 @@
   },
   {
     "type": "error",
+    "name": "SanctionsOracleInvalid",
+    "inputs": [
+      {
+        "name": "oracle",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "SanctionsOracleUnavailable",
     "inputs": []
   },

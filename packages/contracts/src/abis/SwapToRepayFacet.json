@@ -1,67 +1,6 @@
 [
   {
     "type": "function",
-    "name": "partialSwapPlan",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "proceeds",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "why",
-        "type": "uint8",
-        "internalType": "enum LibPartialSwapPlan.Refusal"
-      },
-      {
-        "name": "segmentGross",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "p",
-        "type": "tuple",
-        "internalType": "struct LibPartialSwapPlan.Plan",
-        "components": [
-          {
-            "name": "interest",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "lateFee",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "principal",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "treasuryShare",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "lenderShare",
-            "type": "uint256",
-            "internalType": "uint256"
-          }
-        ]
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "previewSwapToRepayFull",
     "inputs": [
       {
@@ -90,99 +29,6 @@
         "name": "requiredPrincipal",
         "type": "uint256",
         "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "previewSwapToRepayPartial",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "collateralAmount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "tuple",
-        "internalType": "struct LibPartialSwapPlan.Preview",
-        "components": [
-          {
-            "name": "refusal",
-            "type": "bytes",
-            "internalType": "bytes"
-          },
-          {
-            "name": "expectedProceeds",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "minProceeds",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "plan",
-            "type": "tuple",
-            "internalType": "struct LibPartialSwapPlan.Plan",
-            "components": [
-              {
-                "name": "interest",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "lateFee",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "principal",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "treasuryShare",
-                "type": "uint256",
-                "internalType": "uint256"
-              },
-              {
-                "name": "lenderShare",
-                "type": "uint256",
-                "internalType": "uint256"
-              }
-            ]
-          },
-          {
-            "name": "borrowerRemainder",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "remainingPrincipal",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "principalAtMin",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "discountMayApply",
-            "type": "bool",
-            "internalType": "bool"
-          }
-        ]
       }
     ],
     "stateMutability": "view"
@@ -4168,6 +4014,17 @@
     "inputs": [
       {
         "name": "who",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SanctionsOracleInvalid",
+    "inputs": [
+      {
+        "name": "oracle",
         "type": "address",
         "internalType": "address"
       }
