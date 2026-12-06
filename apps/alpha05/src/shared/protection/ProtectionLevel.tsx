@@ -16,7 +16,7 @@ import { tokenAmount, useTokenMeta } from '../reads/tokens';
 import { formatSpan, formatUtc } from '../ui/format';
 import { PRESETS, presetMet, stepsToward, type Preset, type PresetStep } from './preset';
 import { levelLine, PRESET_NAME as NAME } from './presetText';
-import { postureFacts, waitingChanges, type ReadyPosture, type WaitingChange } from './presetRead';
+import { postureFacts, waitingChanges, waitingComplete, type ReadyPosture, type WaitingChange } from './presetRead';
 import { changeText, type SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
 import type { DestinationFacts } from './destinations';
@@ -55,6 +55,10 @@ export function ProtectionLevel({ safety, signers, ready, destinations }: Props)
           ? 'maximum'
           : 'strong');
   const waiting = waitingChanges(safety.data, ready.data, signers.data, destinations.data);
+  // Once every read has answered or failed, a source left unread is said
+  // beside any change known, never left as an empty list.
+  const settled = [safety, signers, ready, destinations].every((r) => r.state === 'ready' || r.state === 'failed');
+  const waitingUnread = settled && !waitingComplete(safety.data, ready.data, signers.data, destinations.data);
   const mode = safety.data?.mode && safety.data.mode !== 'absent' ? safety.data.mode : null;
   const steps = stepsToward(target, facts);
   const readyAmounts = held.map((h) => tokenAmount(h.amount + h.pending, h.asset, meta, format)).join(', ');
@@ -99,9 +103,14 @@ export function ProtectionLevel({ safety, signers, ready, destinations }: Props)
       </p>
       {ready.data !== null && !ready.data.complete && <p className="tier-a">{text('preset.readyIncomplete')}</p>}
       {((ready.data === null && ready.state === 'failed') || (ready.data !== null && ready.data.held === null)) && <p className="tier-a">{text('preset.readyUnread')}</p>}
-      {waiting.length > 0 && (
+      {(waiting.length > 0 || waitingUnread) && (
         <>
           <h3>{text('preset.waitingTitle')}</h3>
+          {waitingUnread && (
+            <p className="tier-a" data-testid="preset-waiting-unread">
+              {text('preset.waitingUnread')}
+            </p>
+          )}
           <ul className="plain" data-testid="preset-waiting">
             {waiting.map((w) => (
               <li key={`${w.kind}:${w.at}`}>
