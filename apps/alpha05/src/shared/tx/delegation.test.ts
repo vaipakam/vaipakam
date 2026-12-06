@@ -25,7 +25,7 @@ vi.mock('wagmi/actions', () => ({
   }),
 }));
 
-import { confirmDelegate, confirmedDelegate, delegateFromCode, delegationKey, delegationState, onDelegationConfirmed, readDelegation, type DelegationStore } from '../../chain/delegation';
+import { confirmDelegate, confirmedDelegate, delegateFromCode, delegationKey, delegationState, onDelegationConfirmed, onDelegationRead, readDelegation, type DelegationStore } from '../../chain/delegation';
 import { requireKnownDelegation, UnknownDelegation } from './delegation';
 import { refusalFromError } from '../eligibility/refusal';
 import { signMessageFor, signTypedDataFor } from './walletGuard';
@@ -122,6 +122,17 @@ describe('#3434: no signature or send from a wallet delegated to a contract not 
     wallet.code = designator(E);
     await expect(signMessageFor({} as never, 84532, { account: A, message: 'm' })).rejects.toBeInstanceOf(UnknownDelegation);
     expect(calls.signMessage).toHaveBeenCalledOnce();
+  });
+  it('publishes the check before a signature, so the wallet notice states a failed read as it happens', async () => {
+    const heard: { chainId: number; account: string; kind: string }[] = [];
+    const off = onDelegationRead((chainId, account, s) => heard.push({ chainId, account, kind: s.kind }));
+    try {
+      wallet.fail = true;
+      await expect(signMessageFor({} as never, 84532, { account: A, message: 'm' })).resolves.toBe('0xsig');
+    } finally {
+      off();
+    }
+    expect(heard).toEqual([{ chainId: 84532, account: A, kind: 'unread' }]);
   });
   it('lets a plain key wallet sign, and does not stop a step on a failed read', async () => {
     await expect(signMessageFor({} as never, 84532, { account: A, message: 'm' })).resolves.toBe('0xsig');

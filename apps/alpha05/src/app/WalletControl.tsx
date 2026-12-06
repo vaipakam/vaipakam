@@ -82,7 +82,7 @@ export function WalletControl() {
         />
       )}
       {passkey && <PasskeyDialog onClose={() => setPasskey(false)} />}
-      {status === 'connected' && address && chain !== null && <DelegationNotice account={address} chain={chain} />}
+      {status === 'connected' && address && chain !== null && <DelegationNotice key={`${chain.chainId}:${address}`} account={address} chain={chain} />}
       {unsupported && (
         <Notice tone="danger" tier="A">
           {format('wallet.unsupported', { chains: supportedChainNames() })}{' '}

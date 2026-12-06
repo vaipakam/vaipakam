@@ -21,7 +21,7 @@ import { copy } from '../../content/copy';
 import { StatedRefusal } from '../eligibility/refusal';
 import { readDelegation, type DelegationStore } from '../../chain/delegation';
 
-export { confirmDelegate, confirmedDelegate, delegateFromCode, delegationState, onDelegationConfirmed, readDelegation, DELEGATION_KEY_PREFIX } from '../../chain/delegation';
+export { confirmDelegate, confirmedDelegate, delegateFromCode, delegationState, onDelegationConfirmed, onDelegationRead, readDelegation, DELEGATION_KEY_PREFIX } from '../../chain/delegation';
 export type { DelegationState, DelegationStore } from '../../chain/delegation';
 
 type Hex = `0x${string}`;
@@ -61,7 +61,8 @@ export async function requireKnownDelegation(
 }
 
 /** The same, read through the app's own client for `chainId`, for the
- *  connected wallet, whose notice states an unread code. With no client for
+ *  connected wallet. Its notice hears this read (`onDelegationRead`), so an
+ *  unread code is stated there as the step goes on. With no client for
  *  that network nothing can be read, and the step goes on as on any unread
  *  code. */
 export async function requireKnownDelegationFor(config: Config, chainId: number, account: Hex): Promise<void> {

@@ -13,7 +13,7 @@ import { useCopy } from '../copy/useCopy';
 import { useChainRead } from '../reads/chainRead';
 import { WhyLink } from '../help/WhyLink';
 import { Notice } from '../ui/Notice';
-import { confirmDelegate, onDelegationConfirmed, readDelegation, type DelegationState } from './delegation';
+import { confirmDelegate, onDelegationConfirmed, onDelegationRead, readDelegation, type DelegationState } from './delegation';
 
 type Hex = `0x${string}`;
 
@@ -26,9 +26,20 @@ export function DelegationNotice({ account, chain }: { account: Hex; chain: Supp
     refetch.current = read.refetch;
   });
   useEffect(() => onDelegationConfirmed(() => refetch.current()), []);
+  // The latest read of this wallet on this network, wherever it was made: a
+  // check before a signature that could not read the code is stated now,
+  // not at the next refresh. Mounted per wallet and network (`key`).
+  const [latest, setLatest] = useState<DelegationState | null>(null);
+  useEffect(
+    () =>
+      onDelegationRead((id, a, state) => {
+        if (id === chain.chainId && a.toLowerCase() === account.toLowerCase()) setLatest(state);
+      }),
+    [chain.chainId, account],
+  );
   // A failed read is said as unread, never as no delegation; nothing shows
   // while the first read is out.
-  const s: DelegationState | undefined = read.state === 'failed' ? { kind: 'unread' } : (read.data ?? undefined);
+  const s: DelegationState | undefined = latest ?? (read.state === 'failed' ? { kind: 'unread' } : (read.data ?? undefined));
   if (s === undefined || s.kind === 'none') return null;
   if (s.kind === 'unread') {
     return (

@@ -82,17 +82,33 @@ export function delegationState(code: Hex | undefined, confirmed: Hex | null): D
   return { kind: 'unknown', delegate, confirmed };
 }
 
+type ReadListener = (chainId: number, account: Hex, state: DelegationState) => void;
+const readListeners = new Set<ReadListener>();
+
+/** Calls `fn` with every delegation read, wherever it was made (the wallet
+ *  notice's own refresh, or the check before a signature); returns the
+ *  unsubscribe. So the notice shows the latest read, and a check that could
+ *  not read the code is stated as it happens, not at the next refresh. */
+export function onDelegationRead(fn: ReadListener): () => void {
+  readListeners.add(fn);
+  return () => readListeners.delete(fn);
+}
+
+/** The one read of a wallet's delegation. Every result is published to
+ *  `onDelegationRead`; a code that could not be read is `unread`. */
 export async function readDelegation(
   getCode: (a: { address: Hex }) => Promise<Hex | undefined>,
   chainId: number,
   account: Hex,
   store: DelegationStore | null = browserStore(),
 ): Promise<DelegationState> {
-  let code: Hex | undefined;
+  let state: DelegationState;
   try {
-    code = await getCode({ address: account });
+    const code = await getCode({ address: account });
+    state = delegationState(code, confirmedDelegate(chainId, account, store));
   } catch {
-    return { kind: 'unread' };
+    state = { kind: 'unread' };
   }
-  return delegationState(code, confirmedDelegate(chainId, account, store));
+  for (const fn of readListeners) fn(chainId, account, state);
+  return state;
 }
