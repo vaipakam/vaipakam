@@ -132,6 +132,13 @@ That gate is what keeps bugs out of the oracle.
   repayment records, rental rights, issuer-power evidence, failure explanations,
   and source and build provenance.
 
+- [LendingBalances.md](LendingBalances.md) — shared Auto-lend capital, slot
+  limits, allocation, market depth, and historical lending evidence.
+- [BorrowingOperations.md](BorrowingOperations.md) — membership, shared reserves,
+  instruction order, extension funding, borrower authority, and pause rules.
+- [ActivityStatements.md](ActivityStatements.md) — wallet payments and receipts,
+  attribution, valuation gaps, exports, and the wallet's own lending share.
+
 The two cross-cutting **analysis matrices** (action × actor) now live under
 `docs/DesignsAndPlans/` — they are code-derived analysis of how the live gates
 and the keeper boundary behave per action, not code-independent intended-behavior
@@ -486,3 +493,34 @@ precedence; this consolidation does not change them or runtime behaviour.
 The intended outcomes belong in these domain specs. Command examples, ABI
 fragments, implementation recipes, test inventories, and dated change history
 remain outside this folder.
+
+## Release-note consolidation: November 22 through December 3, 2026
+
+This continuation retains the earlier consolidations and later approved intent.
+The eight dated files below exist on main; there are no dated release files for
+November 24–27. Every file under ReleaseNotes remains unchanged. Canonical
+coverage is determined by its [current status](../CanonicalSpec/README.md),
+including approved vault sections one through seven; the partial replacement
+rows above are cross-references, not a replacement for that status.
+
+| Reference | Functional homes |
+| --- | --- |
+| [November 22](../ReleaseNotes/ReleaseNotes-2026-11-22.md) | Earlier consolidated baseline retained; later decisions qualify its capability limits |
+| [November 23](../ReleaseNotes/ReleaseNotes-2026-11-23.md) | Public Data and Diagnostics: complete row provenance, service references, rehearsal evidence; app failure displays; plain website funds wording |
+| [November 28](../ReleaseNotes/ReleaseNotes-2026-11-28.md) | Public Data and Diagnostics: reusable pre-deploy evidence and fresh mainnet regression |
+| [November 29](../ReleaseNotes/ReleaseNotes-2026-11-29.md) | Vault and both apps: optional protection offers and protocol liquidity labels; Alpha05: instant fill bound |
+| [November 30](../ReleaseNotes/ReleaseNotes-2026-11-30.md) | Activity Statements; explicit old-deployment abandonment in rehearsal and launch assurance |
+| [December 1](../ReleaseNotes/ReleaseNotes-2026-12-01.md) | Lending Balances; Borrowing Operations; rate reference and observed curves; fallback dated finish; keeper duties and decisions; pause, Terms, governance and launch posture |
+| [December 2](../ReleaseNotes/ReleaseNotes-2026-12-02.md) | Vault-owned balances and free releases; offer-holder rights; current internal-match settlement; lending evidence; passkeys, private links and signatures; retired backstop posture |
+| [December 3](../ReleaseNotes/ReleaseNotes-2026-12-03.md) | Both apps and vault: deposits and all safety settings remain Terms-free |
+
+A functional rule has one domain home; overview and app docs point to it.
+Runtime snippets, interface changes, test recipes, structural refactors, and
+dated implementation history remain in their source documents. A built
+contract, app screen, configured test source, deployment declaration, and armed
+keeper are separate facts. Unknown evidence never establishes activation.
+
+The later approved borrowing-design decision that floating loans are not
+adopted remains in force; cap and floor preparation is not an offered floating
+loan. The backstop retirement decision likewise takes precedence over retained
+contract descriptions without pretending its immutable address is removed.

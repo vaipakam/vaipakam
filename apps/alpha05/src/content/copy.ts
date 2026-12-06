@@ -702,6 +702,12 @@ export const copy = {
     swapOrder: A(
       'A swap-to-repay order on the borrower position is pending, so repaying waits until it fills, expires or is cancelled. An order whose borrower position moved after it was placed can no longer fill, and stays until it is cancelled.',
     ),
+    swapOrderDead: A(
+      'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Repaying waits until the order is cleared, which anyone may do now; this app does not offer that step yet.',
+    ),
+    swapOrderUnread: A(
+      'A swap-to-repay order on the borrower position is pending, and whether it can still fill could not be read from the chain. Repaying waits until the order is cleared.',
+    ),
     changedLoan: B('The loan'),
     changedHolders: B('Who holds the positions, or the dates'),
     changedPayoff: B('The payoff'),
@@ -844,6 +850,12 @@ export const copy = {
     swapOrder: A(
       'A swap-to-repay order on the borrower position is pending, so adding collateral waits until it fills, expires or is cancelled. An order whose borrower position moved after it was placed can no longer fill, and stays until it is cancelled.',
     ),
+    swapOrderDead: A(
+      'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Adding collateral waits until the order is cleared, which anyone may do now; this app does not offer that step yet.',
+    ),
+    swapOrderUnread: A(
+      'A swap-to-repay order on the borrower position is pending, and whether it can still fill could not be read from the chain. Adding collateral waits until the order is cleared.',
+    ),
     notBorrower: B('Only the holder of the borrower position can add collateral to this loan.'),
     rental: B('A rental has no collateral to add to.'),
     assetPaused: A('The collateral token is paused on this network, so the protocol takes no top-up of it for now.'),
@@ -910,6 +922,12 @@ export const copy = {
     paused: A('The protocol is paused, and a pause stops taking back collateral until it resumes.'),
     swapOrder: A(
       'A swap-to-repay order on the borrower position is pending, so taking back collateral waits until it fills, expires or is cancelled. An order whose borrower position moved after it was placed can no longer fill, and stays until it is cancelled.',
+    ),
+    swapOrderDead: A(
+      'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Taking back collateral waits until the order is cleared, which anyone may do now; this app does not offer that step yet.',
+    ),
+    swapOrderUnread: A(
+      'A swap-to-repay order on the borrower position is pending, and whether it can still fill could not be read from the chain. Taking collateral back waits until the order is cleared.',
     ),
     refinanceLive: A('A refinance request on this loan stands, and the protocol refuses taking back collateral until it is accepted or cancelled.'),
     notBorrower: B('Only the holder of the borrower position can take back collateral from this loan.'),
@@ -4533,6 +4551,12 @@ export const copy = {
     refinanceNote: A('This request asks to refinance loan #{{loan}}: funding it pays that loan off and opens a new one in its place.'),
     loanSaleNote: A('Taking this offer buys the lender’s side of running loan #{{loan}}.'),
     offsetNote: A('Taking this offer takes over running loan #{{loan}} so its borrower can close it early.'),
+    routeDeadMine: A('This offer can no longer complete: the loan position it is tied to changed after it was posted. Cancel it to close it out.'),
+    routeDeadOther: A(
+      'This offer can no longer complete: the loan position it is tied to changed after it was posted. Anyone may cancel it now; what it holds goes back to its holder, never to whoever cancels.',
+    ),
+    clearDead: B('Cancel this offer'),
+    routeUnread: A('Whether this offer can still complete could not be read from the chain; reload to try again.'),
     filledOther: B('This offer was taken and became a loan.'),
     cancelledNote: B('This offer was cancelled; nothing more can happen to it.'),
     actionTitle: B('What you can do'),
@@ -6258,6 +6282,8 @@ export const copy = {
     blockPositionMoved: A(
       'This offer can no longer be taken: the loan position it is tied to moved to another wallet (or away and back) after it was posted, and it completes only while that position has not moved.',
     ),
+    // #4245 — the chain's own verdict (isOfferRouteDead).
+    blockRouteDead: A('This offer can no longer be taken: the loan position it is tied to changed after it was posted, so it can only be cancelled now.'),
     rowReceive: B('Paid into your vault, yours to withdraw'),
     rowFee: B('Loan initiation fee, taken from the amount'),
     rowFeeBack: B('Of that fee, paid back to you as the sender'),

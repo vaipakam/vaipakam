@@ -7,7 +7,7 @@ destinations and flipped the cutover switch; the `/recover` guide links
 alone stay on the legacy host, held by same-origin recovery state rather
 than by any missing route). It is the app-specific functional
 spec consolidated against the release notes from 2026-08-13 through
-2026-11-22, inclusive, while retaining later recorded intent decisions. It is intentionally
+2026-12-03, inclusive, while retaining later recorded intent decisions. It is intentionally
 written without implementation snippets. (The app was called `alpha02` and
 served `alpha02.vaipakam.com` until #1854 renamed it; this file keeps the old
 name only in its filename.)
@@ -17,7 +17,9 @@ app's presentation and implemented feature slices. This document continues
 to govern the existing app until explicit parity and cutover. Shared funds,
 ownership, and safety rules follow the platform and vault specifications.
 
-## Consolidated shared behavior through November 22
+<a id="consolidated-shared-behavior-through-november-22"></a>
+
+## Consolidated shared behavior through December 3
 
 - Net principal and ordinary claims credit the payee's own vault; reviews
   distinguish credit from a subsequent wallet withdrawal and its protection.
@@ -2280,67 +2282,35 @@ is the borrower's own money.
   act for a retired holder. A keeper permission, or an account protection
   state, that could not be read is stated as unknown, never as missing or as
   ready.
-- The borrower-position holder sees the extension reserve: what they have
-  reserved for the loan, their other free balance of the loan's asset in
-  their vault, what an extension would charge now, and what it would charge
-  at the end of the window, which is the most an extension of the current
-  term can charge. The page says whether the reserve and other free balance
-  together cover an extension now and at the end of the window, and by how
-  much they fall short if not. It speaks of an extension "now" only while
-  the window is open: before the window opens, or while the window cannot be
-  read, it states only the charge and the cover at the end of the window,
-  and once the window has closed, or the loan has none, it makes no cover
-  claim at all, because no extension can run. It says that the reserve is drawn first and
-  the other free balance second, that an extension that is not covered is
-  refused and takes nothing, that the wallet is never drawn on, and that each
-  extension charges again. When the latest read of these figures failed, the
-  page says it cannot tell whether an extension would be covered, rather than
-  repeating figures that may since have been drawn or spent; the same holds
-  for both sides' limits and for the reserve list on the Claims page.
-- Adding to the reserve deposits the loan's asset from the wallet into the
-  holder's own vault, earmarked for the loan. It is offered only while the
-  switch is on and the protocol is not paused. The deposit is not a way out,
-  so a wallet that has not accepted the current Terms (or whose acceptance
-  cannot be checked) is refused before any approval is asked for. The loan
-  is checked again just before any approval, so no approval is left standing for a deposit the
-  protocol would refuse. An approval granted for a deposit that then fails is
-  put back, including when the approval step itself fails part-way.
-- The reserve belongs to whoever deposited it. Its unused part can be
-  withdrawn at any time, whatever the loan's state and whether or not the
-  wallet still holds the borrower position, and the withdrawal reads the
-  reserve again just before signing, since an extension may have drawn it.
-  The withdrawal is a way out, so it is never held behind the Terms of
-  Service acceptance. Where a protected account's payout is delayed or kept
-  in the vault, the page says so before and after. A wallet that holds a
-  reserve on a loan it is no longer a party to, or on a loan that has ended,
-  sees that reserve and its withdrawal on the loan page, with the reason
-  nothing will draw it. When which positions the wallet holds cannot be
-  read, the page still offers that withdrawal, says that it could not check
-  the wallet's positions, and offers nothing that needs one. Every reserve
-  that was deposited before the app filed reserve activity under its
-  depositor is filed under them too, so the Claims list includes it.
-- Saving limits, adding to the reserve and withdrawing it each show the
-  review receipt before signing: what the wallet consents to or sets aside,
-  what an extension may charge or what the withdrawal pays, the fees, and
-  when it ends, with every amount stated to the token's last unit. Turning
-  limits off removes consent and needs no receipt. A wallet whose account a
-  replacement retired is told that it can no longer add to or withdraw a
-  reserve, and is never asked for an approval; while the account's
-  protection cannot be read, neither is offered. What a withdrawal did,
-  including a protected account's queued or held payout, stays in view after
-  the reserve it emptied disappears from the page and from Claims. Only the
-  latest reserve action's result is shown: a withdrawal replaces the result
-  of an earlier deposit, and a later deposit replaces the withdrawal's. The
-  withdrawal is offered only once the token's details are read, so its
-  amount can be stated exactly. The reserve's figures and its withdrawal do
-  not depend on reading the extension settings: when those cannot be read,
-  the borrower-position holder still sees the reserve and can withdraw it,
-  and is told that adding to it is off until they can. A
-  wallet whose reserve on the loan could not be read is told so, rather than
-  shown no reserve. A typed amount, a review receipt open for signing and a
-  local result belong to the network and wallet they were made with: any
-  change of network or wallet clears them, so nothing reviewed as one is
-  sent as another.
+- The borrower sees a borrowing's whole payment reserve and, separately,
+  what this loan's next extension may draw after due-payment and earliest-loan
+  priority. Other permitted free funds and the extension charge and window
+  remain distinct. Unknown funding, charge, or window cannot establish cover.
+- Borrower limits belong to the borrowing. From one loan page a save or
+  switch-off reviews every member loan it affects. With several members the
+  card names the borrowing and lists the loans before consent; unread reach
+  exposes neither write. The lender's consent still belongs to its own loan.
+- A loan-page deposit identifies the loan and funds its borrowing, creating
+  one where needed. It uses an exact approval, restores unused approval after
+  failure, and retains the current Terms gate for a standing commitment.
+  An asset pause does not block this debt-reducing funding.
+- Claims lists each reserve by borrowing and kind, including collateral and
+  loanless reserves. The depositor may take back unused funds even after the
+  borrower token moved or the loan closed. This frees the depositor's own vault
+  balance; it does not pay the current borrower holder, a wallet, or a queue.
+  A later Withdraw follows ordinary protection and eligibility.
+- A delayed protected gather identifies the borrowing, loan, live inherited
+  settings, initiator, earliest time, and cancellation while pending. Its row
+  updates on application, cancellation, replacement, an immediate alternative
+  gather, or a vault lock that drops the waiting change. An immediate addition
+  appears in Activity without pretending to have waited. Limits and pending
+  change counts are read from the chain, not invented after a refusal.
+- Review and finish cards state exact assets, charges, permissions, and actual
+  free-balance releases. They survive the row disappearing. Wallet or network
+  changes clear another identity's draft and consent; unread membership or
+  reserve evidence is unknown, never no reserve. Manager support gaps are
+  labelled separately from the underlying account's authority.
+  [Borrowing Operations](BorrowingOperations.md) governs the shared rules.
 - The lender is told that the borrower pays each extension's charge from
   their vault, and that the lender receives it as interest less the
   protocol's usual cut, as at repayment.
@@ -2421,12 +2391,13 @@ is the borrower's own money.
   and is never paid to a wallet the sanctions oracle has flagged. The surface
   says which of those applies to the viewer, or that it does not yet know, and
   names no amount. Because a settlement against an opposing position may be
-  reached instead, and that route pays its submitter a matcher incentive
-  straight to the submitting wallet, the surface also states that payment as
-  conditional on the match, for the viewer's own wallet, wherever it says a
-  match may appear and the viewer can submit. That incentive is a share of the
-  settled amount and can round down to nothing, which the surface says rather
-  than promising a payment.
+  reached instead, the surface describes a matcher incentive only for an
+  eligible outside submitter. A party or current position holder on any
+  matched loan, or a sanctions-flagged caller, earns none. The fee is paid
+  from collateral on top of lender recovery and is cut before any lender
+  loss; it is never subtracted from the principal owed to the lender. It can
+  round to zero. Any direct payment is disclosed for the viewer's own wallet
+  without promising an incentive merely because that wallet can submit.
 - Aggregator prices are requested with the protocol's own effective
   liquidation slippage ceiling, read from the protocol at confirm time, not
   with a figure the app or its quote service assumes. When that ceiling cannot
@@ -2567,14 +2538,18 @@ is the borrower's own money.
   close-out recovers goes to whoever holds the lender's position for that loan
   at the moment it executes, so a holder who has since transferred or sold the
   position is told plainly that it is no longer theirs.
-- Closing out is not presented as payment. It ends the loan; what the lender is
-  owed becomes claimable afterwards through the ordinary claim route — with one
-  stated exception. Where the protocol settles the position against an opposing
-  one, it pays whoever submitted the transaction an incentive directly to that
-  wallet, deducted from the settled amount rather than added to it. A surface
-  that says nothing reaches the wallet by itself is wrong twice over on that
-  route: about the payment, and about the amount left to claim. Both are
-  disclosed.
+- Closing out is not presented as a wallet payment or a free-balance credit.
+  Recovered lender proceeds remain reserved for the lender position, including
+  after internal matching. Its current holder must Collect them; successful
+  collection credits that holder's free vault balance, while a refused
+  collection remains held. Withdraw follows separately. Delivery into custody
+  alone never makes the claim withdrawable.
+  An internal match may separately pay an eligible outside submitter its
+  collateral-funded incentive. Parties and holders on any matched loan and
+  flagged callers receive no matcher fee. This fee comes on top of lender
+  recovery and is reduced before lender loss, not deducted from the amount
+  owed to the lender. The surface discloses each destination and any held
+  or unpaid amount rather than implying that all proceeds reach a wallet.
 - A surface must not describe an amount as depending on a valuation the route
   does not perform. An overdue rental makes an already-paid, fixed sum
   claimable; a settlement against an opposing position returns the lent asset
@@ -2855,8 +2830,9 @@ is the borrower's own money.
 
 ## Claims
 
-Seller-interest claims currently stay outside Claim all and are withdrawn
-from their own individual rows, with the live eligibility check before signing.
+Seller-interest claims stay outside Claim all and are collected into the
+seller's free vault balance from individual rows, with the seller's live
+eligibility check before signing. Withdraw is a separate protected action.
 
 - Once the reward claim window is in force, the interaction-rewards card states
   the soonest date by which an unclaimed reward must be claimed before it
@@ -3245,7 +3221,8 @@ by the extension card even though the contract permits it.
 
 ## Token Safety
 
-- Curated tokens are treated as pre-vetted.
+- A suggested token list does not establish that an issuer-power check ran
+  or that an asset is safe. Trust labels use live protocol liquidity evidence.
 - Test networks may show that independent token-security coverage is not
   available instead of blocking faucet-token testing.
 - Unknown tokens on supported networks are screened before posting or accepting.
@@ -4121,8 +4098,8 @@ by the extension card even though the contract permits it.
 - The protocol can have a version of the Terms of Service in force, or none.
   While none is in force, the app behaves as though the requirement does not
   exist: no user is asked anything and no surface is withheld.
-- While a version IS in force, a connected wallet that has not accepted that
-  version cannot take on new exposure and cannot reach the surfaces that exist
+- While Terms are in force, a wallet needs an acceptance within the active
+  minimum-to-latest range to take on new exposure and cannot reach the surfaces that exist
   only to create it. It is shown which version applies, a fingerprint of the
   exact text, and links to read the Terms and the Privacy Policy before
   deciding. The language control is available on that prompt, because a user
@@ -4138,7 +4115,8 @@ by the extension card even though the contract permits it.
   what they are accepting.
 - **Anything that reduces the user's commitments stays available**, whether or
   not they have accepted. That covers repaying and closing positions,
-  claiming settled funds, withdrawing their own assets (vault balances and a
+  claiming settled funds, creating a vault, depositing, changing any account
+  safety setting in either direction, withdrawing their own assets (vault balances and a
   service operator's capacity deposit alike), cancelling their own
   standing offers and orders, adding collateral to a position at risk, and —
   in both cases where a third party or an automatic process holds authority —
@@ -4150,6 +4128,16 @@ by the extension card even though the contract permits it.
   so refusing them would leave the slow route open and the instant one shut.
   Publishing a standing offer of one's own is a different thing and is not
   covered, even when the intent behind it is to leave.
+- Deposits, VPFI and Ready deposits, vault creation, and every account safety
+  setting require no Terms acceptance: locks, unlocks, protection or delay
+  changes, signers and payout destinations, replacement proposals and approvals
+  or cancellation, recovery addresses and claims, and NFT lock delays. A new
+  Terms notice blocks none of them. An unread protection call is still refused.
+- For an action that does create exposure, an initial Terms read joins the
+  existing request or starts one and waits at most twenty seconds. The button
+  stays busy so another click cannot send again. Current proceeds; stale or
+  unread standing refuses. This wait is not another Terms check on a deposit
+  or safety action. Alpha05 instead rereads at signing.
 - **The protection follows the destination, not the spelling of the address
   used to reach it.** A retired deployment's addresses remain in circulation as
   bookmarks and links, including forms that carried a language in the address
@@ -4174,9 +4162,9 @@ by the extension card even though the contract permits it.
   in the same instant. The correction, where applied, is bounded by the same
   short window in every tab, expiring simultaneously, so an acceptance undone
   by a chain reorganisation is not papered over anywhere for longer than in
-  the tab that made it. A tab that has meanwhile seen a newer terms version
-  keeps prompting for the newer version — an acceptance of older text never
-  opens the gate on newer text.
+  the tab that made it. A tab that has meanwhile seen a newer required minimum
+  rechecks that requirement; a newer publication alone does not invalidate an
+  acceptance still within the active range.
 - The requirement applies to notification settings on the same terms, even
   though nothing there touches the protocol. Signing up — linking a messaging
   channel, or switching a reminder on — waits for acceptance. Switching a
@@ -4273,6 +4261,76 @@ in that case but its answer is not trustworthy as a negative.
 
 This is a requirement on surfaces whose correctness depends on offering or
 withholding an action — not a general instruction to annotate the app.
+
+## Activity statements and lending evidence
+
+- Activity opens the wallet statement, with period and asset or loan filters,
+  event-time values or explicit reasons, incomplete totals, snapshot-consistent
+  paging, and CSV or JSON exports as defined in [Activity Statements](ActivityStatements.md).
+  Missing opening fee, sale price, or other event amounts are not guessed by
+  the page. The loan's current held balance remains a separate chain read.
+- The statement's own lending share is per asset and past period, with the
+  sampled sums and days that support it. It is different from the market's
+  mean daily Auto-lend share. Pair waiting-time, market shares, and Desk depth
+  follow [Lending Balances](LendingBalances.md), with their coverage and source
+  times kept separate.
+- A direct or internal close-out never promises the lender a matcher fee for
+  acting on its own loan. An eligible outside matcher can earn the configured
+  per-leg fee from paying collateral on top of lender recovery; a loan party
+  earns none. The receipt records actual fee and any reduction or withholding.
+
+## Offer ownership, release, and safety offers
+
+- The current offer-token holder controls the offer and receives freed backing
+  in its own vault. The creator's funding record remains distinct. Increasing
+  amount needs the creator still to hold it; refinance-request tokens retain
+  their special creator and transfer fences. Screens show a held return as held,
+  never paid, and describe cancellation, reduction, cleanup, and unused capital
+  as free vault funds followed by an optional Withdraw.
+- An opening notice reaches both current holders and, where different, the
+  creator whose vault funded that side, naming why another holder received the
+  position. An unchanged creator-holder gets one notice.
+- The vault-creating deposit offers protection with Set up now and Remind me
+  later, explaining Protected balance, Ready starting at none, the delay, and
+  recovery-address proof. One later reminder per wallet and network requires
+  known value at least 1,000 numeraire units; an incomplete lower bound qualifies
+  only when it already meets that amount. Protection remains optional.
+- For a pasted token, measured depth, the live confidence cap, and their lower
+  admission tier are separate. Tier zero proves no particular price or default
+  outcome by itself. A missing tier is unread, not zero. Optional outside rank
+  uses a named source's fresh list, never a missing-rank warning or a browser's
+  ungoverned direct ranking request.
+- Chain-backed inbox entries report terms, accepted warnings, protection
+  changes, and verified vault-role changes without inventing absent event
+  facts. Bounded ingestion and failed inbox writes limit completeness. A
+  one-time, non-blocking link-channel prompt uses this device's link state and
+  says so; it is not confirmation of the service's private link record.
+
+## Failed service reads and signature checks
+
+- Failed writes to alert settings, Telegram links, alert phrases, support,
+  diagnostics erasure, and gasless posting show the returned request reference,
+  or the reference sent when no response arrived. The reference is not shown
+  for success, a refused wallet prompt, or an ordinary chain read.
+- Covered index-backed lists, positions, offer and loan pages, Desk position and
+  order panels, and offer pickers distinguish service error with reference,
+  service error without one, and no response. A successful chain fallback
+  shows data; failure of both sources names the service reference and the
+  separate chain failure. No-such-loan is an answer, not a failed read.
+- References stay in memory, outside browser storage, review probes, and the
+  app's own error record. Protection, vault, approvals, several chart and
+  history panels, and the read proxy retain separate coverage limits.
+  [Public Data and Diagnostics](PublicDataAndDiagnostics.md) governs record
+  privacy, retention, and caps.
+- Off-chain signatures distinguish valid, invalid, and could not check. Ordinary
+  signatures use local proof; contract and undeployed-account proofs use a
+  read-only check on the right network. A service failure is unknown, never
+  proof of an invalid signature.
+- A book order must store a signature its eventual on-chain fill can use.
+  A deployed account's supported wrapper is unwrapped and checked; an account
+  not yet set up is told how to finish setup and sign again, with nothing
+  listed. An unavailable check is retryable. Alert linking and erasure may
+  accept undeployed-account proofs without deploying the account.
 
 ## Detailed Connected-App Requirements
 
@@ -4794,8 +4852,9 @@ Its intended behaviour, as the test oracle for this surface:
   aloud, because the person's approval is definitely cleared and only
   might have been restored. The review states what is paid
   now, that the exact figure is computed on-chain at execution, that
-  the borrower's collateral is returned straight to their wallet in
-  the same transaction (no separate claim step exists for it), and
+  the borrower's collateral becomes free in the current holder's own
+  vault, or remains held for that holder if delivery is refused. Taking
+  that free balance to a wallet is a separate Withdraw. The review states
   that a failed check aborts the whole handover leaving the loan
   unchanged. After a successful handover the page treats the
   borrower's involvement as ended.
@@ -4829,9 +4888,11 @@ Its intended behaviour, as the test oracle for this surface:
   the standing approval or wallet balance no longer covers the
   completion pull (with a restore action for the approval), and
   cancellation (available after the protocol's cancel cooldown,
-  judged by chain time), which unlocks the position, returns the
-  lending money straight to the wallet, and removes the standing
-  payoff approval — but never silently: because a token's spending
+  judged by chain time), which unlocks the position and releases the
+  lending money to the current holder's free vault balance, or holds it
+  for that holder if delivery is refused. A separate Withdraw takes free
+  funds to the wallet. Cancellation also reviews the standing payoff
+  approval — but never silently: because a token's spending
   approval is a single shared authorization whose SIZE cannot identify
   which commitments rest on it, the app does not automatically remove
   it, and instead states plainly that the approval is still standing
@@ -4884,13 +4945,13 @@ Its intended behaviour, as the test oracle for this surface:
   review states the payout plainly: the seller receives the
   principal minus only the rate difference for the remaining term
   (when the buyer expects a higher rate — flagged before review), paid
-  straight to the wallet in the same transaction with nothing to
-  approve; the borrower's rate and due date do not change. The review
+  into the seller's own vault in the same transaction with nothing to
+  approve; a separate Withdraw reaches a wallet under protection; the borrower's rate and due date do not change. The review
   also states, separately from the payout, the interest the seller has
   earned so far (before the protocol's cut): it is not paid at the
   sale and not given up, but stays the seller's claim on the loan,
   paid into the seller's vault as the borrower pays interest and
-  withdrawn from Claims, and it carries the borrower's risk (a short
+  collected from Claims into free vault balance, and it carries the borrower's risk (a short
   recovery pays the buyer's principal first) (#1209).
   Because a consumed buy offer can linger as available in off-chain
   data, confirmation always re-verifies the offer live (still open,
@@ -5282,12 +5343,13 @@ Its intended behaviour, as the test oracle for this surface:
   account to accept the role, cancel, co-sign, lock, and propose or
   approve a move. When the app cannot check whether the wallet manages a
   moved account it says so, rather than implying it manages none.
-- The Terms gate never blocks a protected-account write that takes the
-  user's own free assets out, releases a payout they already asked for,
-  asks to unlock, or protects the account (a lock, a cancellation, a
-  co-signature, removing a payout address, turning protection on).
-  Depositing, adding a payout address or a signer, and moving the account
-  stay behind it.
+- The Terms gate never blocks vault creation, any deposit including VPFI
+  and Ready, taking free assets out, releasing an existing payout, or any
+  account-safety change in either direction. This includes locks and unlocks,
+  protection and delay changes, payout addresses, signers, recovery settings
+  and claims, and account replacement proposals, approvals, or cancellation.
+  New positions and standing commitments retain their own acceptance gate;
+  unread safety evidence still refuses the action.
 - Advanced mode surfaces keeper permissions as the protocol's
   three-switch opt-in: a master switch, per-keeper action grants,
   and a per-loan switch on each loan's page — all off by default,
@@ -5411,9 +5473,11 @@ Its intended behaviour, as the test oracle for this surface:
   operator's live review drives judge a review's initiation fee by the
   same rule at the new loan's term, read from the protocol. The user's own
   open offers can be repriced or resized in place in one transaction —
-  only by their creator; a bought offer position is view-only — and an
-  amend that increases the locked amount asks for the token approval
-  first. A partly-filled open offer states its fill progress honestly —
+  by the current offer-token holder or authorized manager. A purchased offer
+  is actionable under the same holder rules. An increase in locked backing
+  additionally requires the original creator still holding the token and its
+  exact funding approval; decreases release the current holder's free vault
+  balance, or remain reserved for that holder when delivery is refused. A partly-filled open offer states its fill progress honestly —
   a rounded percentage that never reads as fully empty or fully filled
   when it is neither, alongside how much size remains. Recent fills for
   the market are listed honestly: a market with
@@ -5549,3 +5613,8 @@ Its intended behaviour, as the test oracle for this surface:
   invents liquidity, queue positions, or price-change percentages the
   protocol cannot back; the page is reachable by link in either mode
   but appears in navigation only in Advanced mode.
+
+The [November 22–December 3 source map](README.md#release-note-consolidation-november-22-through-december-3-2026)
+continues the earlier consolidation. Passkey and private-link journeys remain
+specific to the [alpha05 specification](Alpha05ConnectedApp.md); shared funds
+and authority changes do not by themselves establish app feature parity.
