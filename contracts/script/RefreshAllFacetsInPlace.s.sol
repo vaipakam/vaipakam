@@ -113,6 +113,7 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -429,7 +430,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 152 -> 153: FallbackMatchLegFacet, the fallback record's side of an
     // internal match leg, split off RiskMatchLiquidationFacet for EIP-170.
     // Its selector is new (an Add); the two are refreshed together.
-    uint256 public constant EXPECTED_FACETS = 153;
+    // 153 -> 154: SwapToRepaySettleFacet, the partial swap-to-repay's
+    // settlement, split off SwapToRepayPartialFacet for EIP-170. Its entry is
+    // new (an Add); `previewSwapToRepayPartial` moves off SwapToRepayFacet (a
+    // Replace) and `partialSwapPlan` is retired (the stale-route sweep removes
+    // it). Refreshed together with SwapToRepayPartialFacet.
+    uint256 public constant EXPECTED_FACETS = 154;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1639,6 +1645,11 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "fallbackMatchLegFacet",
             ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name),
             _getFallbackMatchLegSelectors()
+        );
+        items[153] = Item(
+            "swapToRepaySettleFacet",
+            ArtifactDeploy.deploy(type(SwapToRepaySettleFacet).name),
+            _getSwapToRepaySettleSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

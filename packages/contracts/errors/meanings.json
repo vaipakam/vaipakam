@@ -19,10 +19,9 @@
       "actor": "user",
       "message": "Your account does not have the required role for this action."
     },
-    "PartialSwapPlanFailed": {
-      "actor": "nobody",
-      "message": "The part repayment from a collateral sale could not read the rule that sizes it. This is a fault in the platform, not something the caller did. Nothing was moved. Please report it with the transaction.",
-      "internal": true
+    "SanctionsOracleInvalid": {
+      "actor": "operator",
+      "message": "The sanctions screen address given is not a contract that answers the screen's check (it has no code, it reverted, or its answer was not yes or no). Nothing was changed; the screen stays as it was."
     },
     "AdvancePayoutOutOfGas": {
       "actor": "user",

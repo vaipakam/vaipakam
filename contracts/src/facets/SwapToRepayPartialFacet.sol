@@ -4,43 +4,26 @@ pragma solidity ^0.8.29;
 
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
-import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
-import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
-import {LibEntitlement} from "../libraries/LibEntitlement.sol";
-import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
-import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
-import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
-import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
-import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
-import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
-import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
-import {LibPartialSwapPlan} from "../libraries/LibPartialSwapPlan.sol";
-import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
-import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
-import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
-import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
-import {SwapToRepayFacet} from "./SwapToRepayFacet.sol";
+import {SwapToRepaySettleFacet} from "./SwapToRepaySettleFacet.sol";
 
 /**
  * @title SwapToRepayPartialFacet
@@ -61,8 +44,18 @@ import {SwapToRepayFacet} from "./SwapToRepayFacet.sol";
  *         {swapToRepayPartial}; the shared ones (slippage cap, borrower-only
  *         authority, yield-fee discount keyed on the current lender-NFT
  *         holder, total-swap-failure reverts) are those {SwapToRepayFacet}'s
- *         header states. `_callEncumb2` and `_resolveLenderYieldFee` are
- *         private helpers both facets carry, verbatim.
+ *         header states. `_callEncumb2` is a
+ *         private helper both facets carry, verbatim.
+ *
+ *         The settlement of the proceeds (the sizing rule, the yield-fee
+ *         discount, the treasury share, the lender and borrower holds, the
+ *         principal and collateral reductions, the post-sale health factor
+ *         and loan-to-value checks and both events) is NOT here any more: it
+ *         runs in {SwapToRepaySettleFacet.settlePartialSwapProceeds}, one
+ *         self-call after the sale, split off for EIP-170 room. **Refreshed
+ *         together with SwapToRepaySettleFacet.** The two events are still
+ *         declared here, byte-identical, so their topics stay in this
+ *         facet's ABI.
  */
 contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErrors {
     using SafeERC20 for IERC20;
@@ -113,11 +106,6 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
     ///         every adapter in the caller's try-list reverted or was refused
     ///         under the delivery rule (#2472), and each attempt was unwound.
     error SwapAllAdaptersFailed();
-
-    /// @notice #3186 — the static self-call to the sizing rule's host
-    ///         (`SwapToRepayFacet.partialSwapPlan`) failed (should be
-    ///         unreachable on a Diamond that routes it).
-    error PartialSwapPlanFailed();
 
     /// @notice The loan isn't ERC20-on-ERC20 — NFT collateral / NFT
     ///         rental / illiquid-asset loans are out of scope for the
@@ -397,152 +385,30 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         }
 
 
-        // ── Accrued-interest split + partial bound ───────────────────
-        // #3186 — sized by the one rule {LibPartialSwapPlan.plan}, whose one
-        // runtime copy is `SwapToRepayFacet.partialSwapPlan`; its preview,
-        // `previewSwapToRepayPartial`, runs the same rule on the expected proceeds.
-        (LibPartialSwapPlan.Refusal why, uint256 segmentGross, LibPartialSwapPlan.Plan memory plan) = abi.decode(
-            LibFacet.crossFacetStaticCall(
-                abi.encodeWithSelector(SwapToRepayFacet.partialSwapPlan.selector, loanId, outputAmount),
-                PartialSwapPlanFailed.selector
-            ),
-            (LibPartialSwapPlan.Refusal, uint256, LibPartialSwapPlan.Plan)
-        );
-        LibPartialSwapPlan.revertFor(why);
-
-        // ── Lender Yield Fee discount (§F2 / #1354 / #1383) ──────────
-        // swap-to-repay-partial does NOT consolidate `loan.lender` — the lender
-        // payout below resolves the CURRENT lender-NFT holder — so the discount
-        // is keyed on that holder, not the (possibly stale) `loan.lender`. The
-        // shift is treasury→lender, so `plan.principal` (already computed) and
-        // the borrower surplus (below) are invariant.
-        {
-            address settlingLender = LibPositionNFT.ownerOf(loan.lenderTokenId);
-            (uint256 lenderExtra, uint256 newTreasury) = _resolveLenderYieldFee(
-                loanId,
-                settlingLender,
-                plan.interest,
-                plan.treasuryShare
-            );
-            if (lenderExtra > 0) {
-                plan.lenderShare += lenderExtra;
-                plan.treasuryShare = newTreasury;
-            }
-        }
-
-        // ── Settle waterfall — diamond-held pattern ──────────────────
-        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest, LibVaipakam.effectiveTreasuryFeeBps(loan)));
-
-        // #3629 — the lender side's part is held for the lender position:
-        // open seller claims first, out of the interest, then the rest into
-        // the STORED `loan.lender`'s vault on the loan's held ledger, reserved,
-        // for whoever holds the lender token to claim. Nothing is paid to a
-        // wallet, so a stale `loan.lender` (this path does not consolidate)
-        // only names the custody vault, and a flagged holder no longer blocks
-        // the borrower's own repayment: the claim is fail-closed instead.
-        // #2440 — the loan is booked below as repaid by `plan.principal` and
-        // paid through now, and this is the borrower's own choice, so the
-        // payout must arrive in full; a short arrival is refused.
-        uint256 lenderTotal = plan.lenderShare + plan.principal;
-        LibDelivery.requireFull(
-            loan.principalAsset,
-            lenderTotal,
-            LibCloseoutFreeze.holdActiveLenderResident(
-                s, loanId, loan, loan.principalAsset, lenderTotal, plan.interest, plan.lenderShare
-            )
-        );
-
-        // Any leftover principal (above plan.interest + plan.principal) is the
-        // borrower's: #3629 — held on the loan's surplus row in the stored
-        // borrower's vault, for the borrower-position holder's claim
-        // (`ClaimFacet.claimHeldForBorrower` while the loan is open, or the
-        // borrower claim at loan end), never paid to a wallet. Refused unless
-        // it all arrived (a voluntary flow).
-        uint256 surplus = outputAmount - plan.treasuryShare - lenderTotal;
-        LibCloseoutFreeze.holdBorrowerSurplus(
-            s, loanId, loan, LibPositionNFT.ownerOf(loan.borrowerTokenId), surplus
-        );
-
-        // ── Loan state updates ───────────────────────────────────────
-        // #1808 — through the ledger's single writer (checkpoint first).
-        // `plan.principal < loan.principal` is pinned above.
-        LibInterestLedger.reducePrincipal(s, loan, plan.principal, plan.principal);
-        unchecked {
-            // Codex round-1 P1 #4 — reduce collateralAmount so HF /
-            // default / claim logic reflects true post-swap backing.
-            // Codex round-4 P1 #1 — use `actualCollateralConsumed`,
-            // not `collateralSwapAmount`. On an aggregator partial-fill
-            // the unspent input was already refunded to the vault
-            // (above); subtracting the FULL `collateralSwapAmount`
-            // here would double-count the loss and understate the
-            // remaining backing for HF / default math.
-            LibLoanCollateral.reduce(loan, actualCollateralConsumed);
-        }
-        // #3779 — the one accrual restart, as `RepayFacet.repayPartial` makes
-        // it: the new segment starts now on the reduced principal (the term
-        // tuple is untouched, #641), and the settled interest beyond this
-        // segment's gross is carried into it (#1191, #1229).
-        LibInterestLedger.restartAccrual(loan, segmentGross);
-
-        // ── T-034 §4.5 / #3779 — every period that is over and now has
-        //    nothing short closes inline (the one close rule,
-        //    {LibPeriodicInterest.closeCoveredPeriods}).
-        LibPeriodicInterest.closeCoveredPeriods(loan, loanId, true);
-
-        // ── Post-repay HF guard ──────────────────────────────────────
-        // Pass-2 A2 (#1190, Codex #1229) — MONOTONICITY, not the old inverted
-        // 1.5 admission floor (which blocked a sub-floor borrower from
-        // deleveraging via a swap that improves HF but doesn't fully restore
-        // 1.5 — the same bug A2 fixes on `repayPartial`). Assert the swap does
-        // not WORSEN HF; the tier-LTV cap below is the separate over-consumption
-        // guard (#394).
-        uint256 hfAfter = abi.decode(
-            LibFacet.crossFacetStaticCall(
-                abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
-                HealthFactorCalculationFailed.selector
+        // ── Settlement ───────────────────────────────────────────────
+        // The proceeds are on the Diamond, measured by the sale. Booking them
+        // (the one sizing rule, the yield-fee discount, the treasury share,
+        // the lender and borrower holds, the principal and collateral
+        // reductions, the accrual restart, the period closes), the post-sale
+        // health factor and loan-to-value checks and both events run in
+        // `SwapToRepaySettleFacet`, split off for EIP-170 room. No token
+        // crosses the hop.
+        uint256 principalRepaid = abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeWithSelector(
+                    SwapToRepaySettleFacet.settlePartialSwapProceeds.selector,
+                    loanId,
+                    outputAmount,
+                    actualCollateralConsumed,
+                    hfBefore,
+                    actor,
+                    adapterUsed
+                ),
+                bytes4(0)
             ),
             (uint256)
         );
-        if (hfAfter < hfBefore) revert PartialSwapWorsensHealthFactor(hfBefore, hfAfter);
-
-        // #394 Lever A (Codex #647 round-6) — also re-check post-swap LTV against
-        // THIS loan's snapshotted admission init-LTV cap. For a depth-tiered
-        // loan the HF snapshot is 1e18, so the HF check alone wouldn't stop a
-        // partial swap-to-repay (under a permissive slippage) from consuming
-        // collateral + repaying too little and ending ABOVE the tier-cap buffer
-        // the lender accepted — same guard the partial-withdrawal / fallback-cure
-        // paths enforce.
-        bytes memory ltvResult = LibFacet.crossFacetStaticCall(
-            abi.encodeWithSelector(RiskFacet.calculateLTV.selector, loanId),
-            LTVCalculationFailed.selector
-        );
-        uint256 ltv = abi.decode(ltvResult, (uint256));
-        if (
-            ltv >
-            LibVaipakam.effectiveLoanInitLtvCapBps(
-                loan.initLtvCapBpsAtInit,
-                LibVaipakam.assetInitLtvCeilingBps(loan.collateralAsset)
-            )
-        ) revert LTVExceeded();
-
-        // Codex round-3 P2 #1 + round-4 P2 #1 — emit `msg.sender`
-        // (current borrower-NFT owner, not stale `loan.borrower`)
-        // and `actualCollateralConsumed` (not the requested amount).
-        emit SwapToRepayPartialExecuted(
-            loanId,
-            actor,
-            actualCollateralConsumed,
-            outputAmount,
-            plan.principal,
-            adapterUsed
-        );
-        if (plan.lateFee != 0) {
-            emit PartialRepayLateFee(
-                loanId, plan.principal, plan.lateFee, LibLoanClock.lateFeeStart(loan, block.timestamp)
-            );
-        }
-        return (actualCollateralConsumed, outputAmount, plan.principal);
+        return (actualCollateralConsumed, outputAmount, principalRepaid);
     }
 
     /// @dev #407 PR 4 round-1 Codex P1 #3 (2026-06-12) — consolidated
@@ -553,46 +419,6 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
             abi.encodeWithSelector(selector, loanId, arg2),
             bytes4(0)
         );
-    }
-
-    /// @dev #1383 — resolve the lender yield-fee discount for `settlingLender`
-    ///      via the `VPFIDiscountFacet` host, so the try-VPFI-then-direct-
-    ///      reduction delivery bytecode stays off this at-EIP-170 facet. Returns
-    ///      the deltas to fold into the settlement (`lenderShare += lenderExtra;
-    ///      treasuryShare = newTreasury`). The host emits the analytics
-    ///      passthrough on the VPFI-payment path, so the caller drops
-    ///      `vpfiDeducted`. `settlingLender` is `loan.lender` on the consolidated
-    ///      full close-out, or the current `ownerOf(lenderTokenId)` on the
-    ///      non-consolidated partial path.
-    function _resolveLenderYieldFee(
-        uint256 loanId,
-        address settlingLender,
-        uint256 interestForQuote,
-        uint256 treasuryShare
-    ) private returns (uint256 lenderExtra, uint256 newTreasury) {
-        // #1383 — short-circuit the ineligible/dark case with an INLINED
-        // eligibility read (`consent OR Full`, no cross-facet routing) before
-        // the host call. Keeps the resolve a strict no-op for every
-        // unstamped/no-consent loan and never routes to `VPFIDiscountFacet` when
-        // no discount can apply.
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        if (
-            treasuryShare == 0 ||
-            !LibVPFIDiscount.lenderYieldFeeEligible(loan, settlingLender)
-        ) {
-            return (0, treasuryShare);
-        }
-        bytes memory ret = LibFacet.crossFacetCallReturn(
-            abi.encodeWithSelector(
-                VPFIDiscountFacet.resolveLenderYieldFeeFor.selector,
-                loanId,
-                settlingLender,
-                interestForQuote,
-                treasuryShare
-            ),
-            LenderYieldFeeResolveFailed.selector
-        );
-        (lenderExtra, newTreasury, ) = abi.decode(ret, (uint256, uint256, uint256));
     }
 
     function _decrementLienAtSwapToRepayPartial(uint256 loanId, uint256 consumed) private {

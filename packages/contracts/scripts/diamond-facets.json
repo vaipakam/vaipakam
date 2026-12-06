@@ -72,6 +72,7 @@
     "LenderCashOutFacet",
     "PositionWorthFacet",
     "FallbackMatchLegFacet",
+    "SwapToRepaySettleFacet",
     "LenderAdvanceFacet",
     "LenderSideFacet",
     "ExitInstructionFacet",

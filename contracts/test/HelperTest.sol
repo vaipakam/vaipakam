@@ -148,6 +148,7 @@ import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -1393,12 +1394,17 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](3);
         selectors[0] = SwapToRepayFacet.swapToRepayFull.selector;
         selectors[1] = SwapToRepayFacet.previewSwapToRepayFull.selector;
         selectors[2] = SwapToRepayFacet.swapToRepayFullByInstruction.selector;
-        selectors[3] = SwapToRepayFacet.previewSwapToRepayPartial.selector;
-        selectors[4] = SwapToRepayFacet.partialSwapPlan.selector;
+    }
+
+    /// @dev Mirrors `DeployDiamond._getSwapToRepaySettleSelectors`.
+    function getSwapToRepaySettleFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = SwapToRepaySettleFacet.settlePartialSwapProceeds.selector;
+        selectors[1] = SwapToRepaySettleFacet.previewSwapToRepayPartial.selector;
     }
 
     /// #2416 — the partial swap-to-repay route (split off SwapToRepayFacet).

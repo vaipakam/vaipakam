@@ -176,7 +176,10 @@ abstract contract DiamondFacetNames {
     ///      152 → 153 with `FallbackMatchLegFacet` (the fallback record's
     ///      side of an internal match leg, split off
     ///      RiskMatchLiquidationFacet for EIP-170).
-    function cutFacetNames() internal pure returns (string[153] memory) {
+    ///      153 → 154 with `SwapToRepaySettleFacet` (the partial
+    ///      swap-to-repay's settlement, split off SwapToRepayPartialFacet
+    ///      for EIP-170).
+    function cutFacetNames() internal pure returns (string[154] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -399,6 +402,9 @@ abstract contract DiamondFacetNames {
             "FallbackMatchLegFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
+            // The partial swap-to-repay's settlement (EIP-170 split off
+            // SwapToRepayPartialFacet).
+            "SwapToRepaySettleFacet",
             "SwapToRepayIntentFacet",
             "TreasuryFacet",
             "VaipakamNFTFacet",

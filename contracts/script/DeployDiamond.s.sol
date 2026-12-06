@@ -89,6 +89,7 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -687,6 +688,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         PositionWorthFacet positionWorthFacet = PositionWorthFacet(ArtifactDeploy.deploy(type(PositionWorthFacet).name));
         FallbackMatchLegFacet fallbackMatchLegFacet =
             FallbackMatchLegFacet(ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name));
+        SwapToRepaySettleFacet swapToRepaySettleFacet =
+            SwapToRepaySettleFacet(ArtifactDeploy.deploy(type(SwapToRepaySettleFacet).name));
         // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
         SaleAdmissionFacet saleAdmissionFacet =
             SaleAdmissionFacet(ArtifactDeploy.deploy(type(SaleAdmissionFacet).name));
@@ -761,7 +764,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](153);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](154);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -932,6 +935,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3667 part D — the one public read of a position's worth.
         cuts[151] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
         cuts[152] = _buildCut(address(fallbackMatchLegFacet), _getFallbackMatchLegSelectors());
+        // The partial swap-to-repay's settlement, split off SwapToRepayPartialFacet (EIP-170).
+        cuts[153] = _buildCut(address(swapToRepaySettleFacet), _getSwapToRepaySettleSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1742,6 +1747,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("lenderSideFacet", address(lenderSideFacet));
         Deployments.writeFacet("positionWorthFacet", address(positionWorthFacet));
         Deployments.writeFacet("fallbackMatchLegFacet", address(fallbackMatchLegFacet));
+        Deployments.writeFacet("swapToRepaySettleFacet", address(swapToRepaySettleFacet));
         Deployments.writeFacet("saleAdmissionFacet", address(saleAdmissionFacet));
         Deployments.writeFacet("backstopAbsorbFacet", address(backstopAbsorbFacet));
         Deployments.writeFacet("intentPreviewFacet", address(intentPreviewFacet));
@@ -2867,16 +2873,21 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// T-090 — Borrower-initiated swap-to-repay facet selectors.
     function _getSwapToRepayFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](3);
         s[0] = SwapToRepayFacet.swapToRepayFull.selector;
         // #2317 — read-only sizing preview for the full close-out.
         s[1] = SwapToRepayFacet.previewSwapToRepayFull.selector;
         // #3752 — the same close-out on the holder's exit instruction.
         s[2] = SwapToRepayFacet.swapToRepayFullByInstruction.selector;
-        // #3186 — what the partial route would book now.
-        s[3] = SwapToRepayFacet.previewSwapToRepayPartial.selector;
-        // #3186 — the sizing rule the partial route books by (static self-call).
-        s[4] = SwapToRepayFacet.partialSwapPlan.selector;
+    }
+
+    /// @dev Selectors for `SwapToRepaySettleFacet` — the partial
+    ///      swap-to-repay's settlement (Diamond-internal) and its preview
+    ///      (#3186), split off SwapToRepayPartialFacet for EIP-170.
+    function _getSwapToRepaySettleSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = SwapToRepaySettleFacet.settlePartialSwapProceeds.selector;
+        s[1] = SwapToRepaySettleFacet.previewSwapToRepayPartial.selector;
     }
 
     /// #2416 — the partial swap-to-repay route (split off SwapToRepayFacet).

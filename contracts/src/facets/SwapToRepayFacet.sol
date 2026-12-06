@@ -22,7 +22,6 @@ import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
-import {LibPartialSwapPlan} from "../libraries/LibPartialSwapPlan.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
@@ -677,42 +676,6 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             maxCollateralIn,
             LibVaipakam.cfgMaxSwapToRepaySlippageBps()
         );
-    }
-
-    /// @notice #3186 — the legs a partial swap-to-repay
-    ///         (`SwapToRepayPartialFacet.swapToRepayPartial`) of
-    ///         `collateralAmount` would book now, sized by the rule that route
-    ///         uses ({LibPartialSwapPlan.plan}), at the expected proceeds and
-    ///         at the slippage floor. Refusals are returned, never raised.
-    /// @dev    Loan-level only. Not covered, because they depend on the caller
-    ///         or on the state after the sale: who may run it (the borrower
-    ///         position's manager, not the lender side, not a Held account),
-    ///         and the post-sale checks (the health factor no worse, the
-    ///         loan-to-value back inside the loan's opening limit). The real
-    ///         fill may differ from both figures shown; anything above the
-    ///         interest and principal is held for the borrower position.
-    function previewSwapToRepayPartial(uint256 loanId, uint256 collateralAmount)
-        external
-        view
-        returns (LibPartialSwapPlan.Preview memory)
-    {
-        return LibPartialSwapPlan.preview(loanId, collateralAmount);
-    }
-
-    /// @notice #3186 — the one runtime copy of the partial swap-to-repay's
-    ///         sizing rule ({LibPartialSwapPlan.plan}) for a sale delivering
-    ///         `proceeds` on `loanId` now. `SwapToRepayPartialFacet` books by
-    ///         it through a static self-call, so the sale and
-    ///         {previewSwapToRepayPartial} run one compiled rule.
-    /// @return why          The refusal, or `None`.
-    /// @return segmentGross The accrual segment's gross, for the restart.
-    /// @return p            The legs.
-    function partialSwapPlan(uint256 loanId, uint256 proceeds)
-        external
-        view
-        returns (LibPartialSwapPlan.Refusal why, uint256 segmentGross, LibPartialSwapPlan.Plan memory p)
-    {
-        return LibPartialSwapPlan.plan(LibVaipakam.storageSlot().loans[loanId], proceeds);
     }
 
     /// @dev Full-mode settlement plan at `block.timestamp` — the ONE place

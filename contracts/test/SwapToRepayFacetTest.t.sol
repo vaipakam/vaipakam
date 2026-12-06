@@ -9,6 +9,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
+import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -324,7 +325,7 @@ contract SwapToRepayFacetTest is SetupTest {
         _scaffoldLoan(1, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
         adapter1.setOutputMultiplierBps(10_000);
         LibPartialSwapPlan.Preview memory p =
-            SwapToRepayFacet(address(diamond)).previewSwapToRepayPartial(1, 250 ether);
+            SwapToRepaySettleFacet(address(diamond)).previewSwapToRepayPartial(1, 250 ether);
         assertEq(p.refusal.length, 0, "not refused");
         assertGt(p.expectedProceeds, 0, "priced");
         assertLt(p.minProceeds, p.expectedProceeds, "floor below the expectation");
@@ -355,14 +356,24 @@ contract SwapToRepayFacetTest is SetupTest {
     function test_previewSwapToRepayPartial_refusals() public {
         _scaffoldLoan(1, /* allowsPartialRepay */ false, /* useFullTermInterest */ false);
         LibPartialSwapPlan.Preview memory p =
-            SwapToRepayFacet(address(diamond)).previewSwapToRepayPartial(1, 250 ether);
+            SwapToRepaySettleFacet(address(diamond)).previewSwapToRepayPartial(1, 250 ether);
         assertEq(p.refusal, abi.encodeWithSelector(SwapToRepayPartialFacet.PartialRepayNotAllowed.selector));
 
         _scaffoldLoan(2, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
-        p = SwapToRepayFacet(address(diamond)).previewSwapToRepayPartial(2, LOAN_COLLATERAL);
+        p = SwapToRepaySettleFacet(address(diamond)).previewSwapToRepayPartial(2, LOAN_COLLATERAL);
         assertEq(p.refusal, abi.encodeWithSelector(SwapToRepayPartialFacet.PartialWouldRetireFullPrincipal.selector));
-        p = SwapToRepayFacet(address(diamond)).previewSwapToRepayPartial(2, 0);
+        p = SwapToRepaySettleFacet(address(diamond)).previewSwapToRepayPartial(2, 0);
         assertEq(p.refusal, abi.encodeWithSelector(IVaipakamErrors.InvalidAmount.selector));
+    }
+
+    /// The partial route's settlement is reached only by the Diamond's own
+    /// partial swap-to-repay: an outside caller (the borrower included) is
+    /// refused before anything is read or moved.
+    function test_settlePartialSwapProceeds_RevertWhen_NotDiamond() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
+        vm.prank(borrowerEoa);
+        vm.expectRevert(SwapToRepaySettleFacet.OnlyDiamondInternal.selector);
+        SwapToRepaySettleFacet(address(diamond)).settlePartialSwapProceeds(1, 100 ether, 100 ether, 0, borrowerEoa, 0);
     }
 
     function test_swapToRepayPartial_RevertWhen_AllowsPartialRepayFalse() public {

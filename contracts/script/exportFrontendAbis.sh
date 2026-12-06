@@ -342,6 +342,8 @@ FACETS=(
   "PositionWorthFacet"
   # The fallback record's side of an internal match leg (EIP-170 split).
   "FallbackMatchLegFacet"
+  # The partial swap-to-repay's settlement (EIP-170 split).
+  "SwapToRepaySettleFacet"
   "LenderAdvanceFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
