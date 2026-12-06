@@ -5,6 +5,7 @@ import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {IDiamondLoupe} from "@diamond-3/interfaces/IDiamondLoupe.sol";
 import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {SettlementLegFacet} from "../../src/facets/SettlementLegFacet.sol";
+import {LenderSideFacet} from "../../src/facets/LenderSideFacet.sol";
 
 /// @title  LibTestSettlementLeg
 /// @notice #3669 — full repay, the in-kind default and the lender claim
@@ -14,23 +15,39 @@ import {SettlementLegFacet} from "../../src/facets/SettlementLegFacet.sol";
 ///         from one selector list (HelperTest reads it too).
 library LibTestSettlementLeg {
     function install(address diamond) internal {
-        bytes4[] memory sel = selectors();
-        // A Diamond without the loupe cannot say; the cut then decides.
+        _add(diamond, type(SettlementLegFacet).name, selectors());
+        // #3396 — the open-loan lender payment's bookings, which the leg host
+        // self-calls, live on LenderSideFacet (the held store's host). A suite
+        // that cut no LenderSideFacet, or cut it from an older list, gets them.
+        _add(diamond, type(LenderSideFacet).name, bookingSelectors());
+    }
+
+    /// @dev Adds `sel` on a fresh `name` deployment unless `sel[0]` is routed.
+    ///      A Diamond without the loupe cannot say; the cut then decides.
+    function _add(address diamond, string memory name, bytes4[] memory sel) private {
         try IDiamondLoupe(diamond).facetAddress(sel[0]) returns (address host) {
             if (host != address(0)) return;
         } catch {}
         IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
         cut[0] = IDiamondCut.FacetCut({
-            facetAddress: ArtifactDeploy.deploy(type(SettlementLegFacet).name),
+            facetAddress: ArtifactDeploy.deploy(name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: sel
         });
         IDiamondCut(diamond).diamondCut(cut, address(0), "");
     }
 
+    /// @dev #3396 — the two LenderSideFacet bookings SettlementLegFacet
+    ///      self-calls (part of `DeployDiamond._getLenderSideSelectors`).
+    function bookingSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = LenderSideFacet.bookHeldArrival.selector;
+        s[1] = LenderSideFacet.paySellersFirstOpen.selector;
+    }
+
     /// @dev Mirrors `DeployDiamond._getSettlementLegSelectors`.
     function selectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](16);
+        s = new bytes4[](27);
         s[0] = SettlementLegFacet.deliverLenderDueOrPark.selector;
         s[1] = SettlementLegFacet.moveInKindCollateralOrPark.selector;
         s[2] = SettlementLegFacet.inKindMove.selector;
@@ -49,5 +66,17 @@ library LibTestSettlementLeg {
         // #3865 — a fallback's lender slice at its dated in-kind finish.
         s[14] = SettlementLegFacet.moveFallbackSliceOrPark.selector;
         s[15] = SettlementLegFacet.fallbackSliceMove.selector;
+        // #3396 — every other lender leg: deliver it, or park it.
+        s[16] = SettlementLegFacet.payLenderPayoffOrPark.selector;
+        s[17] = SettlementLegFacet.holdLenderFromPayerOrPark.selector;
+        s[18] = SettlementLegFacet.holdLenderResidentOrPark.selector;
+        s[19] = SettlementLegFacet.holdLenderFromVaultOrPark.selector;
+        s[20] = SettlementLegFacet.settleRentalPrecloseSharesOrPark.selector;
+        s[21] = SettlementLegFacet.freezeLenderProceedsOrPark.selector;
+        s[22] = SettlementLegFacet.refinancePayoffOrPark.selector;
+        s[23] = SettlementLegFacet.refinancePayoffMove.selector;
+        s[24] = SettlementLegFacet.vaultLegToStoredLenderOut.selector;
+        s[25] = SettlementLegFacet.releaseParkedHeldLeg.selector;
+        s[26] = SettlementLegFacet.getParkedHeldLeg.selector;
     }
 }

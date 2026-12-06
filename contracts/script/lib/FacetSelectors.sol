@@ -297,12 +297,14 @@ library FacetSelectors {
         s[6] = RepayPeriodicFacet.previewPartialRepay.selector;
     }
 
-    /// @notice Full external selector surface of {EncumbranceMutateFacet} (21).
+    /// @notice Full external selector surface of {EncumbranceMutateFacet} (15).
     ///
-    /// @dev    The other half of {repayPeriodic}: this facet hosts the
-    ///         pay-or-freeze entries every open-loan interest payout goes
-    ///         through, which pay the seller claims first (#1209). Same
-    ///         half-upgrade hazard.
+    /// @dev    It hosted the pay-or-freeze entries every open-loan interest
+    ///         payout went through until #3396 moved them to
+    ///         SettlementLegFacet as `...OrPark` entries (deliver, or park a
+    ///         leg the token refuses). The curated refreshes refuse a Diamond
+    ///         that does not already route them (`PredatesHeldLegPark`), so the
+    ///         six old selectors are never routed on a Diamond they cut.
     ///
     ///         Its SURFACE changed twice: #1503 item 28 retired the 3-argument
     ///         `holdActiveLenderResident` (the curated refresh still
@@ -312,28 +314,22 @@ library FacetSelectors {
     ///         (`PredatesInterestLedger`), so on every Diamond they cut the
     ///         #1209 selectors are already routed.
     function encumbranceMutate() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](21);
+        s = new bytes4[](15);
         s[0] = EncumbranceMutateFacet.assertNotFrozenParty.selector;
         s[1] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
         s[2] = EncumbranceMutateFacet.decrementOfferPrincipalLien.selector;
-        s[3] = EncumbranceMutateFacet.freezeLenderProceeds.selector;
-        s[4] = EncumbranceMutateFacet.holdActiveLenderFromPayer.selector;
-        s[5] = EncumbranceMutateFacet.holdActiveLenderFromVault.selector;
-        s[6] = EncumbranceMutateFacet.holdActiveLenderResident.selector;
-        s[7] = EncumbranceMutateFacet.holdBorrowerSurplus.selector;
-        s[8] = EncumbranceMutateFacet.getTierExclusion.selector;
-        s[9] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
-        s[10] = EncumbranceMutateFacet.incrementOfferPrincipalLien.selector;
-        s[11] = EncumbranceMutateFacet.parkLenderPayoffAndFreeze.selector;
-        s[12] = EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector;
-        s[13] = EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector;
-        s[14] = EncumbranceMutateFacet.refreshTierExclusion.selector;
-        s[15] = EncumbranceMutateFacet.releaseOfferPrincipalLien.selector;
-        s[16] = EncumbranceMutateFacet.syncTierExclusion.selector;
-        s[17] = EncumbranceMutateFacet.terminalize.selector;
-        s[18] = EncumbranceMutateFacet.terminalizeFromAny.selector;
-        s[19] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
-        s[20] = EncumbranceMutateFacet.settleRentalPrecloseShares.selector;
+        s[3] = EncumbranceMutateFacet.holdBorrowerSurplus.selector;
+        s[4] = EncumbranceMutateFacet.getTierExclusion.selector;
+        s[5] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
+        s[6] = EncumbranceMutateFacet.incrementOfferPrincipalLien.selector;
+        s[7] = EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector;
+        s[8] = EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector;
+        s[9] = EncumbranceMutateFacet.refreshTierExclusion.selector;
+        s[10] = EncumbranceMutateFacet.releaseOfferPrincipalLien.selector;
+        s[11] = EncumbranceMutateFacet.syncTierExclusion.selector;
+        s[12] = EncumbranceMutateFacet.terminalize.selector;
+        s[13] = EncumbranceMutateFacet.terminalizeFromAny.selector;
+        s[14] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
     }
 
     /// @notice #1503 item 28 — the RETIRED 3-argument

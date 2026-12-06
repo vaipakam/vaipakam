@@ -230,7 +230,7 @@ library LibSanctionedLock {
     ///      `VaultFactoryFacet.vaultDepositERC20From` + the `begin`/`end` window,
     ///      folded into one subroutine so an EIP-170-tight close-out facet can park
     ///      a lender payoff in a single cross-facet CALL (see
-    ///      `EncumbranceMutateFacet.parkLenderPayoffAndFreeze`). Zero `amount` is a
+    ///      `SettlementLegFacet.payLenderPayoffOrPark`, #3396). Zero `amount` is a
     ///      no-op.
     function depositLockedFrom(
         LibVaipakam.Storage storage s,

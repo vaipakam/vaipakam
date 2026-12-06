@@ -277,6 +277,10 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     'companion to the settlement it rides in — that event notifies; the parked leg is shown on both parties\' Activity page',
   SettlementLegReleased:
     'companion to the claim or release that moved the parked leg — shown on both parties\' Activity page',
+  HeldLegParked:
+    'companion to the open-loan payment it rides in (#3396) — that event notifies; the held record is shown on both parties\' Activity page',
+  HeldLegReleased:
+    'companion to the permissionless release that moved the held record (#3396) — shown on both parties\' Activity page',
   LoanInitiatedDetails: 'companion to LoanInitiated (mapped) — no separate row; its terms ride on the loan_matched row (#3719)',
   // #3649 — the added initiation fee an extension charges the borrower-position
   // holder; it fires inside the extension itself.

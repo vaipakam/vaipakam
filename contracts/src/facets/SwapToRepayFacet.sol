@@ -17,6 +17,7 @@ import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
@@ -442,14 +443,15 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
 
         // #954 (§1.1) — deposit the lender proceeds behind the receive-side
         // sanctions exemption (so a lender flagged after init doesn't brick the
-        // close-out), write the lender claim row, reserve the proceeds against
-        // the stored lender's spend paths for EVERY ERC20, and tier-exclude a
-        // transferred-and-sanctioned holder's VPFI. Routed through
-        // `EncumbranceMutateFacet` (which calls the shared `LibCloseoutFreeze`)
-        // via crossFacetCall so this facet stays under EIP-170 after the #959
-        // merge — the Fusion intent path inlines the same helper directly.
+        // close-out), write the lender claim row and reserve the proceeds
+        // against the stored lender's spend paths for EVERY ERC20. #3396 —
+        // through `SettlementLegFacet`, the one host of a refused lender leg:
+        // when the token refuses the lender's vault, the proceeds wait in the
+        // stored borrower's vault under a lien for the lender side, and the
+        // close-out still completes. The intent fill and the collateral sale
+        // reach the same entry.
         _callEncumb2(
-            EncumbranceMutateFacet.freezeLenderProceeds.selector,
+            SettlementLegFacet.freezeLenderProceedsOrPark.selector,
             loanId,
             plan.lenderDue
         );

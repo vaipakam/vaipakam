@@ -1580,12 +1580,26 @@ contract RepayFacetTest is Test {
         helperOfferLoan();
         vm.warp(block.timestamp + 1 days);
 
-        // Make treasury vault withdraw fail
+        // Every vault outflow fails. The treasury share already parked
+        // (`treasuryShareOrPark`), and since #3396 the lender share parks
+        // too, in the payer's own vault under a lien for the lender side,
+        // so the repayment completes instead of reverting.
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
         RepayFacet(address(diamond)).repayLoan(2);
         vm.clearMockedCalls();
+        _assertRepaidWithLenderLegParked(2);
+    }
+
+    /// @dev #3396: a refused lender leg on a full rental repayment leaves the
+    ///      loan Repaid with the lender side's payment parked for its claim.
+    function _assertRepaidWithLenderLegParked(uint256 loanId) internal view {
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid), "repayment completed");
+        LibVaipakam.ParkedLeg memory leg =
+            SettlementLegFacet(address(diamond)).getParkedLenderLeg(loanId);
+        assertEq(leg.payer, borrower, "lender leg parked in the payer's vault");
+        assertGt(leg.amount, 0, "parked amount recorded");
     }
 
     /// @dev Tests cross-facet failure: lender share withdrawal fails in NFT repayLoan.
@@ -1593,24 +1607,19 @@ contract RepayFacetTest is Test {
         helperOfferLoan();
         vm.warp(block.timestamp + 1 days);
 
-        address borrowerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
-        // Allow first call to succeed (treasury share) but second to fail (lender share)
-        // We'll mock the second call (lenderShare withdrawal) to fail by counting:
-        // Instead, mock vaultWithdrawERC20 to succeed once then fail. Use mockCallRevert for specific args is complex.
-        // Alternative: make treasury call revert after treasury is paid. Tricky.
-        // Simpler: mock getOrCreateUserVault to fail for lender in NFT path (called after lender share withdrawal).
-        // Actually after lenderShare withdrawal succeeds, we call getOrCreateUserVault → let that fail.
-        // But first we need treasury withdraw and lender withdraw to succeed.
-        // Best approach: test the lender vault getOrCreate failure in NFT path.
+        // The lender's vault cannot be resolved. Since #3396 the lender share
+        // parks in the borrower's vault under a lien for the lender side, and
+        // the repayment completes.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
         vm.mockCallRevert(
             address(diamond),
             abi.encodeWithSelector(VaultFactoryFacet.getOrCreateUserVault.selector),
             "mock revert"
         );
         vm.prank(borrower);
-        vm.expectRevert();
         RepayFacet(address(diamond)).repayLoan(2);
         vm.clearMockedCalls();
+        _assertRepaidWithLenderLegParked(2);
     }
 
     /// @dev #921 item 3 — an ERC20 partialAmount that exceeds the remaining
@@ -2148,15 +2157,17 @@ contract RepayFacetTest is Test {
         helperOfferLoan();
         vm.warp(block.timestamp + 1 days);
 
-        // #3205 part 2 — the lender share leaves the borrower's vault as a
-        // Diamond-transient leg (the repay then credits the lender holder's
-        // vault); that leg fails, every other leg is stubbed as delivered.
+        // #3396 — the lender share moves from the borrower's vault straight
+        // into the stored lender's vault (the ClaimCustody class); that move
+        // fails, every other leg is stubbed as delivered.
+        // Since #3396 a refused lender leg parks in the payer's own vault,
+        // so the repayment completes with the leg held for the lender side.
         MockVaultWithdraw.deliversAll(address(diamond));
-        MockVaultWithdraw.failsClass(address(diamond), VaultOutflowTypes.OutflowClass.DiamondTransient);
+        MockVaultWithdraw.failsClass(address(diamond), VaultOutflowTypes.OutflowClass.ClaimCustody);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
         RepayFacet(address(diamond)).repayLoan(2);
         vm.clearMockedCalls();
+        _assertRepaidWithLenderLegParked(2);
     }
 
     /// @dev Tests repayLoan second updateNFTStatus fails (lender NFT update).

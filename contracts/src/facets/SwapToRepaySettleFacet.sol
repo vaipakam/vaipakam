@@ -16,6 +16,7 @@ import {LibPartialSwapPlan} from "../libraries/LibPartialSwapPlan.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
@@ -194,13 +195,22 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
         // the STORED `loan.lender`'s vault on the loan's held ledger, reserved,
         // for whoever holds the lender token to claim. Nothing is paid to a
         // wallet. #2440 — the borrower's own choice, so a short arrival is
-        // refused.
+        // refused. #3396 — through the one host of a refused lender leg: when
+        // the token refuses the lender's vault, the share waits in the stored
+        // borrower's vault under a lien for the lender side.
         uint256 lenderTotal = plan.lenderShare + plan.principal;
         LibDelivery.requireFull(
             loan.principalAsset,
             lenderTotal,
-            LibCloseoutFreeze.holdActiveLenderResident(
-                s, loanId, loan, loan.principalAsset, lenderTotal, plan.interest, plan.lenderShare
+            abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(
+                        SettlementLegFacet.holdLenderResidentOrPark,
+                        (loanId, loan.principalAsset, lenderTotal, plan.interest, plan.lenderShare)
+                    ),
+                    bytes4(0)
+                ),
+                (uint256)
             )
         );
 

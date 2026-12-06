@@ -7,7 +7,7 @@ import {LibTierRecord} from "../../src/libraries/LibTierRecord.sol";
 import {LibReentrancyGuard} from "../../src/libraries/LibReentrancyGuard.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibEntitlement} from "../../src/libraries/LibEntitlement.sol";
-import {EncumbranceMutateFacet} from "../../src/facets/EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "../../src/facets/SettlementLegFacet.sol";
 import {LibEncumbrance} from "../../src/libraries/LibEncumbrance.sol";
 import {LibInteractionRewards} from "../../src/libraries/LibInteractionRewards.sol";
 import {LibMetricsHooks} from "../../src/libraries/LibMetricsHooks.sol";
@@ -1983,7 +1983,7 @@ contract TestMutatorFacet {
     ) external {
         _selfCall(
             abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderResident.selector,
+                SettlementLegFacet.holdLenderResidentOrPark.selector,
                 loanId,
                 asset,
                 amount,
@@ -2005,7 +2005,7 @@ contract TestMutatorFacet {
     ) external {
         _selfCall(
             abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderFromPayer.selector,
+                SettlementLegFacet.holdLenderFromPayerOrPark.selector,
                 loanId,
                 payer,
                 asset,
@@ -2026,7 +2026,7 @@ contract TestMutatorFacet {
     ) external {
         _selfCall(
             abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderFromVault.selector,
+                SettlementLegFacet.holdLenderFromVaultOrPark.selector,
                 loanId,
                 fromUser,
                 asset,

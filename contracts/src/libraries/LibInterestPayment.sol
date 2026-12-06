@@ -3,7 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
-import {LibCloseoutFreeze} from "./LibCloseoutFreeze.sol";
+import {SettlementLegFacet} from "../facets/SettlementLegFacet.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibVPFIDiscount} from "./LibVPFIDiscount.sol";
@@ -33,7 +33,7 @@ interface IInterestPaymentHost {
  *            the lender side receives up to its net interest before the
  *            treasury receives anything.
  *         3. The lender side's part is held for the lender position, open
- *            seller claims first (`LibCloseoutFreeze.holdActiveLenderResident`).
+ *            seller claims first (`SettlementLegFacet.holdLenderResidentOrPark`).
  *         4. The treasury's part goes through the one fee host
  *            (`LibFacet.transferToTreasury`), which splits it as for any
  *            interest.
@@ -116,8 +116,18 @@ library LibInterestPayment {
         // Sellers' claims are paid out of the interest first; what the lender
         // side receives is all interest, so the gross of it is what was
         // recovered and its net is the lender side's amount.
-        lenderPaid = LibCloseoutFreeze.holdActiveLenderResident(
-            s, loanId, loan, asset, lenderAmount, recovered, lenderAmount
+        // #3396 — through the one host of a refused lender leg: when the token
+        // refuses the lender's vault, the share waits in the stored borrower's
+        // vault under a lien for the lender side, and the payment still books.
+        lenderPaid = abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeCall(
+                    SettlementLegFacet.holdLenderResidentOrPark,
+                    (loanId, asset, lenderAmount, recovered, lenderAmount)
+                ),
+                bytes4(0)
+            ),
+            (uint256)
         );
         // The one call to the fee host on this path. The share is cut from
         // the interest recovered, so it carries the interest basis (#3649

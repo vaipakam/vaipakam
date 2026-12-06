@@ -9522,6 +9522,18 @@ library LibVaipakam {
         ///      is, so a part fill keeps the remaining money's place.
         ///      Appended — append-only.
         mapping(address => mapping(address => uint64)) lendingWaitingSince;
+        /// @dev #3396 — per loan and payer, an open-loan lender payment a
+        ///      token refused to deliver (a partial repayment, a periodic
+        ///      payment, a rental day, a handover's payoff, a partial sale's
+        ///      lender share), left in the payer's own vault under a lien for
+        ///      the lender side and released into the held store by its own
+        ///      call. A later payment by the same payer in the same asset adds
+        ///      to the record. Written only by `SettlementLegFacet`. Appended
+        ///      — append-only.
+        mapping(uint256 => mapping(address => ParkedLeg)) parkedHeldLeg;
+        /// @dev #3396 — per loan, how many {parkedHeldLeg} records are open.
+        ///      The lender side's terminal claim waits until it is zero.
+        mapping(uint256 => uint256) parkedHeldCount;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -9583,6 +9595,12 @@ library LibVaipakam {
     /// @param collateralLien Whether the leg is the loan's collateral, still
     ///                      under the loan's collateral lien (an in-kind
     ///                      default), rather than a payment liened on its own.
+    /// @param reserveAll    #3396 — whether the released leg is reserved for
+    ///                      the holder in every ERC-20 (a voluntary close-out
+    ///                      that reserves all its proceeds), not only VPFI.
+    /// @param interestGross #3396 — for an open-loan record, the holder's gross
+    ///                      interest in `amount`, booked as held on release.
+    /// @param interestNet   #3396 — the same interest net of the fee.
     struct ParkedLeg {
         address payer;
         address asset;
@@ -9590,6 +9608,9 @@ library LibVaipakam {
         bool collateralLien;
         uint256 tokenId;
         uint256 amount;
+        bool reserveAll;
+        uint256 interestGross;
+        uint256 interestNet;
     }
 
 

@@ -21,6 +21,8 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LibTierRecord} from "../libraries/LibTierRecord.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
+import {LenderSideFacet} from "./LenderSideFacet.sol";
+import {LibDelivery} from "../libraries/LibDelivery.sol";
 
 /**
  * @title  SettlementLegFacet
@@ -101,6 +103,28 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     /// @notice Nothing is parked for the treasury from `owner` in `asset`.
     error NoParkedTreasuryShare(address owner, address asset);
 
+    /// @notice #3396 — an open-loan lender payment the token refused was left
+    ///         in `payer`'s vault under a lien for `loanId`'s lender side;
+    ///         `amount` was added, and the record now holds `total`.
+    /// @custom:event-category state-change/loan-mutation
+    event HeldLegParked(
+        uint256 indexed loanId, address indexed payer, address asset, uint256 amount, uint256 total
+    );
+    /// @notice #3396 — `payer`'s parked open-loan record left their vault for
+    ///         the lender side's vault and joined the held store; `arrived`
+    ///         is what reached it.
+    /// @custom:event-category state-change/loan-mutation
+    event HeldLegReleased(uint256 indexed loanId, address indexed payer, uint256 arrived);
+
+    /// @notice #3396 — nothing is parked for `loanId`'s lender side by `payer`.
+    error NoParkedHeldLeg(uint256 loanId, address payer);
+    /// @notice #3396 — the lender side's terminal claim waits while `count`
+    ///         open-loan records parked on `loanId` are not yet released:
+    ///         the claim's amount is the sum of every arrival, so it pays
+    ///         only once each record has reached the held store. Release each
+    ///         with {releaseParkedHeldLeg}.
+    error HeldLenderLegsParked(uint256 loanId, uint256 count);
+
     /// @notice Where a treasury share comes from: a payer's wallet (their
     ///         allowance to the Diamond), a user's vault, or proceeds the
     ///         Diamond holds from a settlement.
@@ -128,7 +152,276 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         returns (bool parked)
     {
         _onlySelf();
-        return _deliverLenderDueOrPark(loanId, payer, asset, amount);
+        return _fromWalletOrPark(loanId, payer, asset, amount, false, 0, 0);
+    }
+
+    /**
+     * @notice #3396 — a close-out's lender payoff `payer` funds from their
+     *         wallet (a direct preclose, the offset's completion): into the
+     *         vault of `loanId`'s stored lender behind the receive-side
+     *         exemption, or, when the token refuses that delivery, into
+     *         `payer`'s own vault under a lien for the lender side. Records
+     *         the lender side's fail-closed frozen-claimant marker either way.
+     *         `held` names a payment on a loan that stays open (an obligation
+     *         handover's interest and top-up): a refused one parks on
+     *         `payer`'s open-loan record, carrying the holder's interest in it
+     *         (`gross`, `net`), and the caller books a delivered one itself.
+     * @return parked Whether the payoff was parked.
+     */
+    function payLenderPayoffOrPark(
+        address payer,
+        uint256 loanId,
+        address asset,
+        uint256 amount,
+        bool held,
+        uint256 gross,
+        uint256 net
+    ) external returns (bool parked) {
+        _onlySelf();
+        if (amount == 0) return false;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address lender = loan.lender;
+        LibSanctionedLock.begin(s, lender);
+        parked = _fromWalletOrPark(loanId, payer, asset, amount, held, gross, net);
+        LibSanctionedLock.end(s, lender, loanId, asset, amount);
+        LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
+    }
+
+    /**
+     * @notice #3396 — an open loan's lender payment `payer` funds from their
+     *         wallet (an ERC-20 partial repayment, an obligation handover's
+     *         interest and top-up): open seller claims first, straight from
+     *         `payer`, then the rest into the stored lender's vault, held for
+     *         the position holder's claim; or, when the token refuses that
+     *         delivery, into `payer`'s own vault under a lien for the lender
+     *         side, until its own release ({releaseParkedHeldLeg}) moves it
+     *         into the held store. Refused unless it arrived in full.
+     * @param interestGross The gross interest in `amount`, before the fee;
+     *        open seller claims are paid first out of it.
+     * @param interestNet   The net interest in `amount`, after the fee.
+     * @return parked Whether the holder's part was parked.
+     */
+    function holdLenderFromPayerOrPark(
+        uint256 loanId,
+        address payer,
+        address asset,
+        uint256 amount,
+        uint256 interestGross,
+        uint256 interestNet
+    ) external returns (bool parked) {
+        _onlySelf();
+        if (amount == 0) return false;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        (uint256 sellersGross, uint256 sellersNet) =
+            _paySellersFirst(loanId, payer, asset, interestGross, interestNet);
+        uint256 holderAmount = amount - sellersNet;
+        if (holderAmount == 0) return false;
+        address lender = loan.lender;
+        LibSanctionedLock.begin(s, lender);
+        parked = _fromWalletOrPark(
+            loanId, payer, asset, holderAmount, true, interestGross - sellersGross, interestNet - sellersNet
+        );
+        LibSanctionedLock.end(s, lender, loanId, asset, holderAmount);
+        if (!parked) _bookHeld(loanId, asset, holderAmount, interestGross - sellersGross, interestNet - sellersNet);
+    }
+
+    /**
+     * @notice #3396 — an open loan's lender share the Diamond holds from a
+     *         sale of the borrower's collateral (the periodic forced sale, a
+     *         partial liquidation, a partial swap-to-repay): open seller
+     *         claims first, then the rest into the stored lender's vault, held
+     *         for the position holder's claim; or, when the token refuses
+     *         that deposit, into the stored borrower's vault (the sold
+     *         collateral was theirs) under a lien for the lender side.
+     * @dev    A forced flow: acts on what arrived and returns it; the caller
+     *         decides what a short return means (#2440).
+     * @return delivered The sellers' part plus what reached the vault it was
+     *         deposited into, never more than `amount`.
+     */
+    function holdLenderResidentOrPark(
+        uint256 loanId,
+        address asset,
+        uint256 amount,
+        uint256 interestGross,
+        uint256 interestNet
+    ) external returns (uint256 delivered) {
+        _onlySelf();
+        if (amount == 0) return 0;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        (uint256 sellersGross, uint256 sellersNet) =
+            _paySellersFirst(loanId, address(0), asset, interestGross, interestNet);
+        uint256 holderAmount = amount - sellersNet;
+        if (holderAmount == 0) return sellersNet;
+        uint256 gross = interestGross - sellersGross;
+        uint256 net = interestNet - sellersNet;
+        (bool ok, bytes memory ret) =
+            _attempt(abi.encodeCall(this.depositToStoredLender, (loanId, asset, holderAmount)));
+        uint256 held;
+        if (ok) {
+            held = abi.decode(ret, (uint256));
+            _bookHeld(loanId, asset, held, gross, net);
+        } else {
+            held = _parkFromDiamond(s, loanId, asset, holderAmount, ret);
+            _parkHeld(s, loanId, loan.borrower, asset, held, gross, net);
+        }
+        delivered = sellersNet + held;
+    }
+
+    /**
+     * @notice #3396 — an open loan's lender share funded from a loan party's
+     *         vault (an NFT rental's prepay: a rental day, a handover's
+     *         catch-up rent): into the stored lender's vault, held for the
+     *         position holder's claim, or, when the token refuses that
+     *         delivery, left in `fromUser`'s vault under a lien for the lender
+     *         side. The move-out exemption is armed for `fromUser`. Refused
+     *         unless it arrived in full.
+     * @return parked Whether the share was parked.
+     */
+    function holdLenderFromVaultOrPark(uint256 loanId, address fromUser, address asset, uint256 amount)
+        external
+        returns (bool parked)
+    {
+        _onlySelf();
+        if (amount == 0) return false;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        parked = _fromVaultOrPark(s, loanId, fromUser, asset, amount, true);
+        if (!parked) _bookHeld(loanId, asset, amount, 0, 0);
+    }
+
+    /**
+     * @notice #3396 — a rental early close's two prepay legs, both from the
+     *         stored renter's vault under its move-out exemption: the
+     *         treasury's `treasuryFee` (parked in that vault when the treasury
+     *         refuses it), then the lender's `lenderShare` into the stored
+     *         lender's vault, or, when the token refuses that delivery, left
+     *         in the renter's vault under a lien for the lender side. The
+     *         caller writes the lender claim row either way.
+     * @return parked Whether the lender's share was parked.
+     */
+    function settleRentalPrecloseSharesOrPark(uint256 loanId, uint256 treasuryFee, uint256 lenderShare)
+        external
+        returns (bool parked)
+    {
+        _onlySelf();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address renter = loan.borrower;
+        LibSanctionedLock.beginMoveOut(s, renter);
+        LibFacet.treasuryShareOrPark(FROM_VAULT, renter, loan.prepayAsset, treasuryFee);
+        LibSanctionedLock.endMoveOut(s);
+        if (lenderShare != 0) parked = _fromVaultOrPark(s, loanId, renter, loan.prepayAsset, lenderShare, false);
+    }
+
+    /**
+     * @notice #3396 — a voluntary close-out's lender proceeds the Diamond
+     *         holds from a sale of the borrower's collateral (the full
+     *         swap-to-repay, a filled intent, the collateral sale): into the
+     *         stored lender's vault behind the receive-side exemption, or,
+     *         when the token refuses that deposit, into the stored borrower's
+     *         vault under a lien for the lender side. Then the lender claim
+     *         row (`lenderDue`), the fail-closed frozen-claimant marker and,
+     *         once the proceeds are in the lender side's vault, their
+     *         reservation in every ERC-20. Refused unless all of `lenderDue`
+     *         arrived.
+     * @return parked Whether the proceeds were parked.
+     */
+    function freezeLenderProceedsOrPark(uint256 loanId, uint256 lenderDue) external returns (bool parked) {
+        _onlySelf();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address asset = loan.principalAsset;
+        if (lenderDue != 0) {
+            (bool ok, bytes memory ret) =
+                _attempt(abi.encodeCall(this.depositToStoredLender, (loanId, asset, lenderDue)));
+            if (ok) {
+                LibDelivery.requireFull(asset, lenderDue, abi.decode(ret, (uint256)));
+            } else {
+                LibDelivery.requireFull(asset, lenderDue, _parkFromDiamond(s, loanId, asset, lenderDue, ret));
+                _park(s, loanId, loan.borrower, asset, LibVaipakam.AssetType.ERC20, 0, lenderDue, false, true);
+                parked = true;
+            }
+        }
+        LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
+        uint256 kept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+            asset: asset,
+            amount: lenderDue,
+            assetType: LibVaipakam.AssetType.ERC20,
+            tokenId: 0,
+            quantity: 0,
+            claimed: false
+        }));
+        if (!parked) LibEncumbrance.encumberLenderProceeds(loanId, loan.lender, asset, kept);
+    }
+
+    /**
+     * @notice #3396 — a refinance's payoff of the old loan: the new lender's
+     *         net principal vault to vault and `fromDiamond` (the holder's
+     *         wallet share, already pulled) from the Diamond, both into the
+     *         old loan's stored lender's vault behind the receive-side
+     *         exemption. When the token refuses that delivery, both go into
+     *         the old loan's stored borrower's vault instead (the new loan's
+     *         opening payment is the borrower's), and the payoff stays there
+     *         under the old loan's lien for its lender side. Each leg is
+     *         refused unless it arrived in full.
+     * @return parked Whether the payoff was parked.
+     */
+    function refinancePayoffOrPark(
+        uint256 oldLoanId,
+        address newLender,
+        address asset,
+        uint256 net,
+        uint256 fromDiamond
+    ) external returns (bool parked) {
+        _onlySelf();
+        (bool ok, bytes memory ret) =
+            _attempt(abi.encodeCall(this.refinancePayoffMove, (oldLoanId, newLender, asset, net, fromDiamond)));
+        if (ok) return false;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // The new lender's vault and the Diamond must hold the two legs:
+        // otherwise the failure is not the token's refusal of the delivery,
+        // and it surfaces as it always did.
+        if (
+            IERC20(asset).balanceOf(s.userVaipakamVaults[newLender]) < net
+                || IERC20(asset).balanceOf(address(this)) < fromDiamond
+        ) LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
+        LibDelivery.requireFull(
+            asset, net, LibVaultOutflow.toDiamondERC20(newLender, asset, net, oldLoanId, OutflowReason.REPAYMENT)
+        );
+        address borrower = s.loans[oldLoanId].borrower;
+        uint256 total = net + fromDiamond;
+        LibDelivery.requireFull(asset, total, LibSanctionedLock.depositLocked(s, borrower, oldLoanId, asset, total));
+        LibEncumbrance.encumberParkedLeg(borrower, asset, total);
+        _park(s, oldLoanId, borrower, asset, LibVaipakam.AssetType.ERC20, 0, total, false, false);
+        return true;
+    }
+
+    /// @notice The refinance payoff's delivery, run as the attempt above.
+    ///         Self-only. The net principal vault to vault, then the wallet
+    ///         share from the Diamond, both refused unless all arrived.
+    function refinancePayoffMove(uint256 oldLoanId, address newLender, address asset, uint256 net, uint256 fromDiamond)
+        external
+    {
+        _onlySelf();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage oldLoan = s.loans[oldLoanId];
+        address oldLender = oldLoan.lender;
+        LibSanctionedLock.begin(s, oldLender);
+        address oldLenderVault = LibFacet.getOrCreateVault(oldLender);
+        LibDelivery.requireFull(
+            asset,
+            net,
+            LibVaultOutflow.toClaimCustody(
+                newLender, LibVaultOutflow.ERC20, asset, 0, net, oldLoanId, oldLoan.lenderTokenId, OutflowReason.REPAYMENT
+            )
+        );
+        if (fromDiamond > 0) {
+            LibDelivery.requireFull(asset, fromDiamond, LibDelivery.pushMeasured(asset, oldLenderVault, fromDiamond));
+            LibVaipakam.recordVaultDeposit(oldLender, asset, fromDiamond);
+        }
+        LibSanctionedLock.end(s, oldLender, oldLoanId, asset, net + fromDiamond);
     }
 
     /**
@@ -156,7 +449,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address lender = s.loans[loanId].lender;
         LibSanctionedLock.begin(s, lender);
-        parked = _deliverLenderDueOrPark(loanId, payer, asset, lenderDue);
+        parked = _fromWalletOrPark(loanId, payer, asset, lenderDue, false, 0, 0);
         LibSanctionedLock.end(s, lender, loanId, asset, lenderDue);
     }
 
@@ -169,7 +462,10 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
      *         moves them. The move-out exemption is armed for the payer, so a
      *         borrower flagged after the rental began can still settle it.
      *         The lender's share is a voluntary repayment's: refused unless
-     *         all of it arrived (#2440).
+     *         all of it arrived (#2440). #3396 — when the token refuses that
+     *         delivery, the share stays in `payer`'s vault under a lien for
+     *         the lender side, and the caller's claim row names it.
+     * @return parked Whether the lender's share was parked.
      */
     function payRentalLegs(
         uint256 loanId,
@@ -177,20 +473,28 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         address asset,
         uint256 treasuryShare,
         uint256 lenderShare
-    ) external {
+    ) external returns (bool parked) {
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibSanctionedLock.beginMoveOut(s, payer);
         LibFacet.treasuryShareOrPark(FROM_VAULT, payer, asset, treasuryShare);
-        LibVaultOutflow.toDiamondExact(payer, asset, lenderShare, loanId, OutflowReason.REPAYMENT);
         LibSanctionedLock.endMoveOut(s);
-        LibSanctionedLock.depositLockedInFull(s, s.loans[loanId].lender, loanId, asset, lenderShare);
+        if (lenderShare != 0) parked = _fromVaultOrPark(s, loanId, payer, asset, lenderShare, false);
     }
 
-    function _deliverLenderDueOrPark(uint256 loanId, address payer, address asset, uint256 amount)
-        private
-        returns (bool parked)
-    {
+    /// @dev A lender leg from `payer`'s wallet into the stored lender's vault,
+    ///      or, refused, into `payer`'s own vault under a lien for the lender
+    ///      side: the loan's one terminal record, or, `held`, `payer`'s
+    ///      open-loan record carrying the holder's interest in it.
+    function _fromWalletOrPark(
+        uint256 loanId,
+        address payer,
+        address asset,
+        uint256 amount,
+        bool held,
+        uint256 gross,
+        uint256 net
+    ) private returns (bool parked) {
         if (amount == 0) return false;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (bool ok, bytes memory ret) = _attempt(
@@ -209,7 +513,8 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             VaultDepositFailed.selector
         );
         LibEncumbrance.encumberParkedLeg(payer, asset, amount);
-        _park(s, loanId, payer, asset, LibVaipakam.AssetType.ERC20, 0, amount, false);
+        if (held) _parkHeld(s, loanId, payer, asset, amount, gross, net);
+        else _park(s, loanId, payer, asset, LibVaipakam.AssetType.ERC20, 0, amount, false, false);
         return true;
     }
 
@@ -238,7 +543,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
         }
         LibEncumbrance.encumberParkedLeg(owner, asset, amount);
-        _park(s, loanId, owner, asset, LibVaipakam.AssetType.ERC20, 0, amount, false);
+        _park(s, loanId, owner, asset, LibVaipakam.AssetType.ERC20, 0, amount, false, false);
         return true;
     }
 
@@ -251,6 +556,21 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaultOutflow.toDiamondExact(owner, asset, amount, loanId, OutflowReason.STANDING_INSTRUCTION);
         LibSanctionedLock.depositLockedInFull(s, s.loans[loanId].lender, loanId, asset, amount);
+    }
+
+    /// @notice #3396 — a loan party's vault leg into the stored lender's vault,
+    ///         run as an attempt. Self-only. Out of `owner`'s vault under its
+    ///         move-out exemption (a close-out or servicing step a flag on the
+    ///         payer must not stop), vault to vault, refused unless all of it
+    ///         arrives.
+    function vaultLegToStoredLenderOut(uint256 loanId, address owner, address asset, uint256 amount) external {
+        _onlySelf();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibDelivery.requireFull(
+            asset,
+            amount,
+            LibSanctionedLock.depositLockedFromVault(s, owner, s.loans[loanId].lender, loanId, asset, amount)
+        );
     }
 
     // ─── A forced sale's lender share ──────────────────────────────────
@@ -272,16 +592,9 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         if (amount == 0) return (0, false);
         (bool ok, bytes memory ret) = _attempt(abi.encodeCall(this.depositToStoredLender, (loanId, asset, amount)));
         if (ok) return (abi.decode(ret, (uint256)), false);
-        // The Diamond must hold the whole share; otherwise the failure is not
-        // the token's refusal of the move, and it surfaces as it always did.
-        if (IERC20(asset).balanceOf(address(this)) < amount) {
-            LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
-        }
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address borrower = s.loans[loanId].borrower;
-        credited = LibSanctionedLock.depositLocked(s, borrower, loanId, asset, amount);
-        LibEncumbrance.encumberParkedLeg(borrower, asset, credited);
-        _park(s, loanId, borrower, asset, LibVaipakam.AssetType.ERC20, 0, credited, false);
+        credited = _parkFromDiamond(s, loanId, asset, amount, ret);
+        _park(s, loanId, s.loans[loanId].borrower, asset, LibVaipakam.AssetType.ERC20, 0, credited, false, false);
         parked = true;
     }
 
@@ -434,7 +747,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         }
         // The attempt reverted whole, so the collateral lien is still in place:
         // it is the lien the lender side's release lifts.
-        _park(s, loanId, loan.borrower, loan.collateralAsset, loan.collateralAssetType, loan.collateralTokenId, amount, true);
+        _park(s, loanId, loan.borrower, loan.collateralAsset, loan.collateralAssetType, loan.collateralTokenId, amount, true, false);
         return (true, loan.collateralAmount);
     }
 
@@ -493,7 +806,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
         }
         LibEncumbrance.encumberParkedLeg(borrower, c, amount);
-        _park(s, loanId, borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, false);
+        _park(s, loanId, borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, false, false);
         return (amount, true);
     }
 
@@ -527,6 +840,12 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     function releaseParkedLeg(uint256 loanId) external {
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // #3396 — every caller is a terminal claim (the lender claim, the
+        // intent roll, the seller split), and each pays the sum of what
+        // reached the lender side. An open-loan record still parked is part
+        // of that sum, so the claim waits until each is released.
+        uint256 heldOpen = s.parkedHeldCount[loanId];
+        if (heldOpen != 0) revert HeldLenderLegsParked(loanId, heldOpen);
         LibVaipakam.ParkedLeg memory p = s.parkedLenderLeg[loanId];
         if (p.payer == address(0)) return;
         delete s.parkedLenderLeg[loanId];
@@ -546,15 +865,58 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             // the reservation carry the holder's.
             uint256 kept = LibLenderSide.setFinalAmount(s, loanId, arrived);
             // VPFI has a user-facing exit from the vault: reserve the proceeds
-            // until the holder claims, as a delivered leg is (#592).
-            if (p.asset == s.vpfiToken) {
+            // until the holder claims, as a delivered leg is (#592). A
+            // close-out that reserves all its proceeds (#3396) reserves the
+            // released leg in every ERC-20, as its delivery would have.
+            if (p.reserveAll || p.asset == s.vpfiToken) {
                 LibEncumbrance.encumberLenderProceeds(loanId, loan.lender, p.asset, kept);
             }
         }
         emit SettlementLegReleased(loanId, p.payer, arrived);
     }
 
+    /**
+     * @notice #3396 — move `payer`'s parked open-loan record on `loanId` out
+     *         of their vault into the stored lender's vault, where it joins
+     *         the held store for the lender position holder's claim, as a
+     *         delivered payment would have. Permissionless: the destination
+     *         is fixed and the call only completes a payment already made.
+     *         Each record is released by its own call; the lender side's
+     *         terminal claim waits until none is open. Reverts with the
+     *         token's own error while it still refuses, leaving the record.
+     * @return arrived What reached the lender side's vault.
+     */
+    function releaseParkedHeldLeg(uint256 loanId, address payer)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 arrived)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.ParkedLeg memory p = s.parkedHeldLeg[loanId][payer];
+        if (p.payer == address(0)) revert NoParkedHeldLeg(loanId, payer);
+        delete s.parkedHeldLeg[loanId][payer];
+        --s.parkedHeldCount[loanId];
+        LibEncumbrance.releaseParkedLeg(payer, p.asset, p.amount);
+        arrived = _moveToStoredLender(
+            s, s.loans[loanId], loanId, payer, p.asset, LibVaipakam.AssetType.ERC20, 0, p.amount, OutflowReason.REPAYMENT
+        );
+        _bookHeld(loanId, p.asset, arrived, p.interestGross, p.interestNet);
+        emit HeldLegReleased(loanId, payer, arrived);
+    }
+
     // ─── Reads ─────────────────────────────────────────────────────────
+
+    /// @notice #3396 — `payer`'s parked open-loan record on `loanId` (a zero
+    ///         `payer` means none), and how many such records the loan has.
+    function getParkedHeldLeg(uint256 loanId, address payer)
+        external
+        view
+        returns (LibVaipakam.ParkedLeg memory leg, uint256 openRecords)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        return (s.parkedHeldLeg[loanId][payer], s.parkedHeldCount[loanId]);
+    }
 
     /// @notice The leg parked for `loanId`'s lender side; a zero `payer`
     ///         means none.
@@ -564,6 +926,32 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
 
     // ─── Internals ─────────────────────────────────────────────────────
 
+    /// @dev #3396 — open seller claims first, through
+    ///      {LenderSideFacet.paySellersFirstOpen}.
+    function _paySellersFirst(uint256 loanId, address payer, address asset, uint256 gross, uint256 net)
+        private
+        returns (uint256 sellersGross, uint256 sellersNet)
+    {
+        return abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeCall(LenderSideFacet.paySellersFirstOpen, (loanId, payer, asset, gross, net)),
+                bytes4(0)
+            ),
+            (uint256, uint256)
+        );
+    }
+
+    /// @dev #3396 — books an open-loan lender payment that reached the stored
+    ///      lender's vault into the held store, as a delivered payment is:
+    ///      through {LenderSideFacet.bookHeldArrival}, the held store's own
+    ///      host (this facet moves legs; that one books what arrived).
+    function _bookHeld(uint256 loanId, address asset, uint256 amount, uint256 gross, uint256 net) private {
+        LibFacet.crossFacetCall(
+            abi.encodeCall(LenderSideFacet.bookHeldArrival, (loanId, asset, amount, gross, net)),
+            bytes4(0)
+        );
+    }
+
     function _onlySelf() private view {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
     }
@@ -572,10 +960,17 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     ///      can reach it. The tier records of the owners whose VPFI the move
     ///      changed are refreshed after it, here, outside the allowance; a
     ///      move that reverted noted no one.
+    ///      #3396 — a move that arrived short (`TokenDeliveryShort`) is not a
+    ///      token refusing the payee: the payee would be paid in full later
+    ///      from a park the token already shrank. It surfaces as the refusal
+    ///      it is, never parked.
     function _attempt(bytes memory data) private returns (bool ok, bytes memory ret) {
         if (gasleft() < ATTEMPT_GAS + ATTEMPT_GAS / 63 + CALL_OVERHEAD_GAS) revert SettlementAttemptOutOfGas();
         LibTierRecord.beginDeferral();
         (ok, ret) = address(this).call{gas: ATTEMPT_GAS}(data);
+        if (!ok && ret.length >= 4 && bytes4(ret) == TokenDeliveryShort.selector) {
+            LibRevert.bubbleOnFailureTyped(false, ret, TokenDeliveryShort.selector);
+        }
         address[] memory owners = LibTierRecord.endDeferral();
         for (uint256 i; i < owners.length; ++i) {
             LibTierRecord.refresh(owners[i]);
@@ -599,7 +994,8 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.AssetType assetType,
         uint256 tokenId,
         uint256 amount,
-        bool collateralLien
+        bool collateralLien,
+        bool reserveAll
     ) private {
         if (s.parkedLenderLeg[loanId].payer != address(0)) revert SettlementLegAlreadyParked(loanId);
         s.parkedLenderLeg[loanId] = LibVaipakam.ParkedLeg({
@@ -608,9 +1004,87 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             assetType: assetType,
             collateralLien: collateralLien,
             tokenId: tokenId,
-            amount: amount
+            amount: amount,
+            reserveAll: reserveAll,
+            interestGross: 0,
+            interestNet: 0
         });
         emit SettlementLegParked(loanId, payer, asset, assetType, tokenId, amount);
+    }
+
+    /// @dev #3396 — writes (or adds to) `payer`'s open-loan record on
+    ///      `loanId`: a payment the token refused, already in `payer`'s vault
+    ///      under the parked-leg lien. One record per payer, so a later
+    ///      payment by someone else never meets this one; a second asset for
+    ///      the same payer is refused (a loan's lender payments are in one
+    ///      asset).
+    function _parkHeld(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        address payer,
+        address asset,
+        uint256 amount,
+        uint256 gross,
+        uint256 net
+    ) private {
+        LibVaipakam.ParkedLeg storage p = s.parkedHeldLeg[loanId][payer];
+        if (p.payer == address(0)) {
+            p.payer = payer;
+            p.asset = asset;
+            ++s.parkedHeldCount[loanId];
+        } else if (p.asset != asset) {
+            revert SettlementLegAlreadyParked(loanId);
+        }
+        p.amount += amount;
+        p.interestGross += gross;
+        p.interestNet += net;
+        emit HeldLegParked(loanId, payer, asset, amount, p.amount);
+    }
+
+    /// @dev #3396 — a lender leg the Diamond holds, refused by the token on
+    ///      its way to the stored lender's vault, deposited instead into the
+    ///      stored borrower's vault (the money came from a sale of their
+    ///      collateral, or pays their loan) under the parked-leg lien. The
+    ///      Diamond must hold the whole leg; otherwise the failure is not the
+    ///      token's refusal of the move, and it surfaces as it always did.
+    /// @return credited What reached the borrower's vault.
+    function _parkFromDiamond(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        address asset,
+        uint256 amount,
+        bytes memory ret
+    ) private returns (uint256 credited) {
+        if (IERC20(asset).balanceOf(address(this)) < amount) {
+            LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
+        }
+        address borrower = s.loans[loanId].borrower;
+        credited = LibSanctionedLock.depositLocked(s, borrower, loanId, asset, amount);
+        LibEncumbrance.encumberParkedLeg(borrower, asset, credited);
+    }
+
+    /// @dev #3396 — a lender leg from `fromUser`'s own vault into the stored
+    ///      lender's vault under `fromUser`'s move-out exemption, or, refused,
+    ///      left in that vault under the parked-leg lien: `held` for the
+    ///      open-loan record, else the loan's terminal record.
+    function _fromVaultOrPark(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        address fromUser,
+        address asset,
+        uint256 amount,
+        bool held
+    ) private returns (bool parked) {
+        (bool ok, bytes memory ret) =
+            _attempt(abi.encodeCall(this.vaultLegToStoredLenderOut, (loanId, fromUser, asset, amount)));
+        if (ok) return false;
+        if (IERC20(asset).balanceOf(s.userVaipakamVaults[fromUser]) < amount) {
+            LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
+        }
+        LibEncumbrance.encumberParkedLeg(fromUser, asset, amount);
+        if (held) _parkHeld(s, loanId, fromUser, asset, amount, 0, 0);
+        else _park(s, loanId, fromUser, asset, LibVaipakam.AssetType.ERC20, 0, amount, false, false);
+        return true;
     }
 
     /// @dev Whether `vault` holds the loan's whole collateral.

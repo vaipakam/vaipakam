@@ -2947,7 +2947,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      Diamond-internal booking entries, the advance's payment to its
     ///      slot owner, the holder's repayment and the read.
     function _getLenderSideSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
+        s = new bytes4[](11);
         s[0] = LenderSideFacet.bookArrival.selector;
         s[1] = LenderSideFacet.bookFinal.selector;
         s[2] = LenderSideFacet.settleAtTake.selector;
@@ -2957,6 +2957,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[6] = LenderSideFacet.getAdvance.selector;
         s[7] = LenderSideFacet.inKindRateNow.selector;
         s[8] = LenderSideFacet.payOutAtTake.selector;
+        // #3396 — the held store's booking of an open-loan lender payment.
+        s[9] = LenderSideFacet.bookHeldArrival.selector;
+        s[10] = LenderSideFacet.paySellersFirstOpen.selector;
     }
 
     /// @dev Selectors for `RecoveryClawbackFacet` (#3246 part 2) — the
@@ -2973,7 +2976,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      settlement leg the token refuses: deliver or park it in the
     ///      payer's vault under a lien, and release it at the claim.
     function _getSettlementLegSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](16);
+        s = new bytes4[](27);
         s[0] = SettlementLegFacet.deliverLenderDueOrPark.selector;
         s[1] = SettlementLegFacet.moveInKindCollateralOrPark.selector;
         s[2] = SettlementLegFacet.inKindMove.selector;
@@ -2992,6 +2995,18 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3865 — a fallback's lender slice at its dated in-kind finish.
         s[14] = SettlementLegFacet.moveFallbackSliceOrPark.selector;
         s[15] = SettlementLegFacet.fallbackSliceMove.selector;
+        // #3396 — every other lender leg: deliver it, or park it.
+        s[16] = SettlementLegFacet.payLenderPayoffOrPark.selector;
+        s[17] = SettlementLegFacet.holdLenderFromPayerOrPark.selector;
+        s[18] = SettlementLegFacet.holdLenderResidentOrPark.selector;
+        s[19] = SettlementLegFacet.holdLenderFromVaultOrPark.selector;
+        s[20] = SettlementLegFacet.settleRentalPrecloseSharesOrPark.selector;
+        s[21] = SettlementLegFacet.freezeLenderProceedsOrPark.selector;
+        s[22] = SettlementLegFacet.refinancePayoffOrPark.selector;
+        s[23] = SettlementLegFacet.refinancePayoffMove.selector;
+        s[24] = SettlementLegFacet.vaultLegToStoredLenderOut.selector;
+        s[25] = SettlementLegFacet.releaseParkedHeldLeg.selector;
+        s[26] = SettlementLegFacet.getParkedHeldLeg.selector;
     }
 
     function _getRepaySelectors() internal pure returns (bytes4[] memory s) {
@@ -3130,43 +3145,35 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///         offer-principal-lock impl PR adds the lock create /
     ///         decrement / release surface.
     function _getEncumbranceMutateFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](21);
+        s = new bytes4[](15);
         // The collateral-lien entries moved to CollateralLienFacet (#3685).
         // T-407-C (#566, 2026-06-13) — offer-principal lock selectors.
         s[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
         s[1] = EncumbranceMutateFacet.decrementOfferPrincipalLien.selector;
         s[2] = EncumbranceMutateFacet.releaseOfferPrincipalLien.selector;
         s[3] = EncumbranceMutateFacet.incrementOfferPrincipalLien.selector;
-        // #954 — swap-to-repay close-out freeze helpers hosted here (EIP-170).
-        s[4] = EncumbranceMutateFacet.freezeLenderProceeds.selector;
-        s[5] = EncumbranceMutateFacet.holdBorrowerSurplus.selector;
+        // #954 — the borrower-surplus hold hosted here (EIP-170). The lender-side
+        // pay-or-freeze entries moved to SettlementLegFacet as ...OrPark (#3396).
+        s[4] = EncumbranceMutateFacet.holdBorrowerSurplus.selector;
         // #998 S10 (#1006) — fail-closed frozen-claimant markers (EIP-170 host).
-        s[6] = EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector;
-        s[7] = EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector;
-        // #998 S10 (#1006) — one-call lender-payoff park+freeze (PrecloseFacet EIP-170).
-        s[8] = EncumbranceMutateFacet.parkLenderPayoffAndFreeze.selector;
+        s[5] = EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector;
+        s[6] = EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector;
         // #998 S10 (#1006, r4) — registry-aware fail-closed gate host (ClaimFacet backstop).
-        s[9] = EncumbranceMutateFacet.assertNotFrozenParty.selector;
-        // #998 S10 (#1006) Class B — Active-loan inline lender-share pay-or-freeze
-        // hosts (RepayPeriodicFacet + RepayFacet servicing paths, EIP-170).
-        s[10] = EncumbranceMutateFacet.holdActiveLenderResident.selector;
-        s[11] = EncumbranceMutateFacet.holdActiveLenderFromPayer.selector;
-        s[12] = EncumbranceMutateFacet.holdActiveLenderFromVault.selector;
+        s[7] = EncumbranceMutateFacet.assertNotFrozenParty.selector;
         // #1132 (S10 central enforcement) — terminal-transition + both-holder
         // frozen-claimant register host (hosted here, not a separate facet, so it
         // is cut into every diamond that already cuts this mutate host).
-        s[13] = EncumbranceMutateFacet.terminalize.selector;
-        s[14] = EncumbranceMutateFacet.terminalizeFromAny.selector;
+        s[8] = EncumbranceMutateFacet.terminalize.selector;
+        s[9] = EncumbranceMutateFacet.terminalizeFromAny.selector;
         // #2342 — ledger-anchored VPFI fee-tier exclusion host + its views.
-        s[15] = EncumbranceMutateFacet.syncTierExclusion.selector;
-        s[16] = EncumbranceMutateFacet.getTierExclusion.selector;
-        s[17] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
+        s[10] = EncumbranceMutateFacet.syncTierExclusion.selector;
+        s[11] = EncumbranceMutateFacet.getTierExclusion.selector;
+        s[12] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
         // #2342 r1 — permissionless backfill / re-derive entry.
-        s[18] = EncumbranceMutateFacet.refreshTierExclusion.selector;
+        s[13] = EncumbranceMutateFacet.refreshTierExclusion.selector;
         // #2795 — pay a held borrower extra out on an obligation handover
         // (PrecloseFacet EIP-170 host).
-        s[19] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
-        s[20] = EncumbranceMutateFacet.settleRentalPrecloseShares.selector;
+        s[14] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
     }
 
     /// @notice #396 v0.5 — gasless signed off-chain offer book selectors.

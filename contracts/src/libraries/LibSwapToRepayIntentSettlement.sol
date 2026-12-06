@@ -19,6 +19,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
 import {EncumbranceMutateFacet} from "../facets/EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "../facets/SettlementLegFacet.sol";
 import {ConsolidationFacet} from "../facets/ConsolidationFacet.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
@@ -401,9 +402,13 @@ library LibSwapToRepayIntentSettlement {
         // the lender proceeds behind the receive-side exemption (a lender
         // flagged after commit doesn't brick), writes the lender claim row,
         // reserves the proceeds for EVERY ERC20 (§1.1), and tier-excludes a
-        // transferred-and-sanctioned holder's VPFI (§2.2). Keeping both
-        // terminals on `LibCloseoutFreeze` stops them drifting.
-        LibCloseoutFreeze.freezeLenderProceeds(s, loanId, loan, plan.lenderDue);
+        // transferred-and-sanctioned holder's VPFI (§2.2). #3396 — both
+        // terminals reach the one host of a refused lender leg, which parks
+        // the proceeds in the stored borrower's vault under a lien for the
+        // lender side when the token refuses the lender's vault.
+        LibFacet.crossFacetCall(
+            abi.encodeCall(SettlementLegFacet.freezeLenderProceedsOrPark, (loanId, plan.lenderDue)), bytes4(0)
+        );
 
         // #3629 — the principal surplus is held for the borrower position: in
         // loan.borrower's vault, on the `borrowerSurplusClaims` row, for the

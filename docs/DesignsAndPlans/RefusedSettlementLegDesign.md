@@ -39,11 +39,19 @@ What parks, and what does not:
 
 | Step | Leg | On refusal |
 | --- | --- | --- |
-| Full repay, partial repay, periodic interest | borrower wallet to lender vault | parks in the borrower's vault for the lender side |
-| Preclose (direct and offset completion), swap-to-repay | payer to lender vault | parks in the payer's vault for the lender side |
+| Full repay | borrower wallet to lender vault | parks in the borrower's vault for the lender side; the claim releases it |
+| Partial repay, periodic interest from the payer | payer wallet to lender vault | parks in the payer's vault as a held record for the lender position (#3396) |
+| Periodic forced sale, partial liquidation, swap-to-repay partial settlement | sale proceeds on the Diamond to lender vault | parks in the stored borrower's vault as a held record (#3396) |
+| Rental servicing from the borrower's vault | borrower vault to lender vault | stays in the borrower's vault as a held record (#3396) |
+| Preclose direct | borrower wallet to lender vault | parks in the borrower's vault for the lender side (#3396) |
+| Obligation handover, offset completion | payer to lender vault | parks in the payer's vault as a held record (#3396) |
+| Rental preclose | borrower vault to lender vault | stays in the borrower's vault for the lender side; the treasury share parks for the treasury (#3396) |
+| Swap-to-repay full, collateral sale, filled swap intent | sale proceeds on the Diamond to lender vault | parks in the stored borrower's vault for the lender side, reserved until the claim (#3396) |
+| Refinance payoff | new lender's net principal and the borrower's top-up to the old lender's vault | the opening payment is delivered into the borrower's vault and the payoff stays there under the old loan's lien; the old loan is Repaid (#3396). If the borrower's vault refuses too, the refinance reverts |
 | In-kind default (ERC-20, ERC-721, ERC-1155) | borrower vault to lender vault | stays in the borrower's vault for the lender side |
 | Treasury share of any of the above | payer to treasury | parks in the payer's vault for the treasury |
-| Loan origination, offer posting, sales, claims, withdrawals | any | refuses, as today: nothing is open yet, or only the frozen party's own leg waits |
+| Lender exits (direct sale, listing, takeover, sale to a slot, advance) | buyer to seller | refuses the whole step (VLT-073: such a payment is never held) |
+| Loan origination, offer posting, claims, withdrawals | any | refuses, as today: nothing is open yet, or only the frozen party's own leg waits |
 
 A leg parks only after the attempt to move it fails **and** the payer's vault
 or wallet holds the whole leg. A vault that holds less than its tracked
@@ -127,18 +135,29 @@ cell per row of the table.
 
 ## 8. What does not park, and why
 
-A closer read of the remaining rows of the table in section 2 changes two of
-them:
+The first phase kept partial repay, preclose, swap-to-repay and periodic
+interest refusing, reading each as the borrower's own choice on an open
+loan. That reading does not hold for every route, and #3396 widens the
+rule to every lender leg (design ruling 2026-12-06,
+`/mnt/project-files/designs/notes/2026-12-06-3396-3268-park-every-lender-leg-ruling.md`):
 
-- **Partial repay, preclose and swap-to-repay** are the borrower's own
-  choices on an open loan. A refusal leaves the borrower full repay, which
-  parks, so no one is held hostage. They refuse as today.
-- **Periodic interest** pays the current lender-position holder while the
-  loan is open. A refusal delays only that holder's own interest, and the
-  forced sale that would settle the period stops with it, which costs the
-  borrower nothing. It refuses as today.
-- **The treasury share** does hold others hostage: a frozen treasury would
-  stop every repayment and default in that token. It parks (section 9).
+- A refused partial liquidation leaves only the full one, which takes more of
+  the borrower's collateral.
+- A collateral sale, a filled swap intent, an offset completion and an
+  obligation handover are a third party's step; a refusal reverted it.
+- A periodic forced sale and a partial liquidation are not the borrower's
+  choice at all.
+
+So every lender leg now leaves through `SettlementLegFacet` (section 10).
+What still refuses:
+
+- **Lender exits.** A sale of the lender's side, a takeover, a sale to a
+  slot and an advance refuse the whole step when the seller's leg cannot be
+  delivered. VLT-073 states it: such a payment is never held.
+- **The treasury legs of the voluntary open-loan routes** (partial repay,
+  handover, offset, preclose direct) keep the plain treasury helper, so a
+  frozen treasury stops them; full repay, which parks, stays open.
+- **Origination, offer posting, claims and withdrawals**, as before.
 
 ## 9. The treasury share
 
@@ -160,3 +179,57 @@ Two limits are known. Parked VPFI still counts toward its holder's fee
 tier until it is released. And the periodic and partial liquidation routes
 keep the plain treasury helper, so a frozen treasury stops them; the full
 liquidation and the default, which park, remain open.
+
+## 10. Every lender leg (#3396)
+
+The five lender-side entries `EncumbranceMutateFacet` carried
+(`freezeLenderProceeds`, `parkLenderPayoffAndFreeze`, the three
+`holdActiveLender...` entries) and `settleRentalPrecloseShares` are gone.
+Their callers self-call `SettlementLegFacet` instead:
+
+- `payLenderPayoffOrPark` (preclose direct, handover, offset completion),
+  `holdLenderFromPayerOrPark` (partial repay, a payer's periodic payment),
+  `holdLenderResidentOrPark` (proceeds on the Diamond: periodic forced sale,
+  partial liquidation, partial swap-to-repay),
+  `holdLenderFromVaultOrPark` (rental servicing),
+  `settleRentalPrecloseSharesOrPark`, `freezeLenderProceedsOrPark` (full
+  swap-to-repay, collateral sale, filled swap intent) and
+  `refinancePayoffOrPark`.
+- Each keeps the guards of section 3: the fixed gas allowance for the
+  attempt, and a park only when the payer holds the whole leg.
+- `SettlementLegFacet` moves legs; it books nothing on the lender side
+  itself. An open-loan payment's two bookings live on `LenderSideFacet`, the
+  held store's own host: `paySellersFirstOpen` (open seller claims first, the
+  interest ledger's seam) and `bookHeldArrival` (the held store and the
+  holder's interest record). A delivered payment and a released held record
+  book through the same entry, so there is one booking rule. The split also
+  keeps `SettlementLegFacet` under the contract size limit; the two facets are
+  refreshed together.
+
+**Two kinds of record.** A terminal step parks one record per loan, as
+before (`getParkedLenderLeg`), released by the lender claim. An open-loan
+payment parks a *held* record keyed by loan and payer vault
+(`getParkedHeldLeg(loanId, payer)`): a second park by the same payer in the
+same asset adds to it, and a different payer gets its own record, so a later
+holder of the borrower side is never refused because an earlier payer's leg
+is waiting. Each held record is released by its own permissionless call,
+`releaseParkedHeldLeg(loanId, payer)`, into the stored lender's vault, where
+it joins the held store as a delivered payment would have (with its interest
+split recorded at the park). There is no walk over payers. The lender side's
+terminal claim, the intent roll and the seller split wait while any held
+record is open (`HeldLenderLegsParked`), because the claim pays the sum of
+every arrival. A held record follows the position: released after a sale of
+the lender side, it books for the current holder, as a held payment does.
+
+**The refinance payoff** (ruling Q3). On refusal, the new lender's net
+principal goes into the borrower's vault (the opening payment, delivered),
+together with the borrower's top-up, and the payoff stays there under the old
+loan's lien for the old lender's position. The old loan is Repaid and the
+refinance completes; the old lender's claim releases the payoff. The treasury
+share parks with the borrower as owner. If the borrower's vault refuses as
+well, the refinance reverts.
+
+The curated refreshes refuse a Diamond from before this change
+(`PredatesHeldLegPark`): the crossing is a fresh deploy or the all-facets
+refresh. The keeper pass for `releaseParkedHeldLeg` is a recorded gap and
+ships disarmed.

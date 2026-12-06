@@ -21,8 +21,8 @@
  * A register is any of (design §2 Keystone):
  *   - the both-holder host   `terminalize` / `terminalizeFromAny`
  *     (on EncumbranceMutateFacet) or `recordSanctionsFrozenClaimantBoth`
- *   - a lender-lane register  `freezeLenderProceeds`, `parkLenderPayoffAndFreeze`,
- *     `freezeOrPayActiveLender{Resident,FromPayer,FromVault}`, or a
+ *   - a lender-lane register  `freezeLenderProceedsOrPark`, `payLenderPayoffOrPark`,
+ *     `holdLender{Resident,FromPayer,FromVault}OrPark` (#3396), or a
  *     `recordFrozenClaimant*` / `recordSanctionsFrozenClaimant` /
  *     `_recordFrozenClaimant` call whose side arg is `true`
  *   - a borrower-lane register `holdBorrowerSurplus` or such a call whose
@@ -116,12 +116,18 @@ const HELD_WRITE_RE = new RegExp(`\\.${HELD_LANE}\\[[^\\]]*\\]\\s*\\+=`);
 
 // Register tokens that cover BOTH lanes (prefix match handles terminalizeFromAny).
 const BOTH_TOKENS = ['terminalize', 'recordSanctionsFrozenClaimantBoth'];
+// #3396 — the lender-lane entries moved to SettlementLegFacet as `...OrPark`
+// (deliver the leg, or park it in the payer's vault); each registers the
+// lender side. `holdActiveLenderShare` is the library step they and the held
+// record's release share. `hasCall`'s `\w*` prefix match covers
+// `freezeLenderProceedsOrPark`.
 const LENDER_HELPERS = [
   'freezeLenderProceeds',
-  'parkLenderPayoffAndFreeze',
-  'holdActiveLenderResident',
-  'holdActiveLenderFromPayer',
-  'holdActiveLenderFromVault',
+  'payLenderPayoffOrPark',
+  'holdLenderResidentOrPark',
+  'holdLenderFromPayerOrPark',
+  'holdLenderFromVaultOrPark',
+  'holdActiveLenderShare',
 ];
 const BORROWER_HELPERS = ['holdBorrowerSurplus'];
 // Side-parameterised registers — the boolean arg selects the lane.
@@ -358,7 +364,7 @@ const ALLOWLIST_B = {
   'PrepayListingFacet.sol::_settleLoanFromParallelSale':
     'accepted-offer parallel-sale settlement: the inline ownerOf(lenderTokenId) payout is a PREPAY-SALE vehicle covered by the committed non-reverting syncPrepaySaleOffer + fail-closed-fill backstop (design §2 Invariant B channel 1→2), NOT a bare freeze — a mustFreezeParty-revert inside the atomic fill would roll back its own registry marker (Codex #1136-r5 R5-1).',
   'PrecloseFacet.sol::transferObligationViaOffer':
-    'returns the EXITING borrower\'s OWN collateral to them inline; discretionary holder-initiated obligation transfer, function-entry Tier-1 sanctions-screened on that exact holder (requireKeeperFor authority + an explicit _assertNotSanctioned at entry). The lender payoff on this path IS freeze-routed via parkLenderPayoffAndFreeze (#1132).',
+    'returns the EXITING borrower\'s OWN collateral to them inline; discretionary holder-initiated obligation transfer, function-entry Tier-1 sanctions-screened on that exact holder (requireKeeperFor authority + an explicit _assertNotSanctioned at entry). The lender payoff on this path IS freeze-routed via SettlementLegFacet.payLenderPayoffOrPark (#1132, #3396).',
 };
 
 // Owner-resolution SOURCES — bind the LHS local when the RHS resolves a
@@ -387,6 +393,8 @@ const FREEZE_GUARD_TOKENS = [
   'assertNotFrozenParty',
   'depositLocked',
   'freezeLenderProceeds',
+  'payLenderPayoffOrPark',
+  'holdLender',
   'holdBorrowerSurplus',
   'freezeOrPayActiveLender',
   'recordFrozenClaimant',

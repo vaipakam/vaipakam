@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {FacetSelectors} from "../../script/lib/FacetSelectors.sol";
 import {EncumbranceMutateFacet} from "../../src/facets/EncumbranceMutateFacet.sol";
 import {IntentPreviewFacet} from "../../src/facets/IntentPreviewFacet.sol";
+import {SettlementLegFacet} from "../../src/facets/SettlementLegFacet.sol";
 
 /**
  * @title  RedeploySelectorParityTest
@@ -186,8 +187,10 @@ contract RedeploySelectorParityTest is Test {
                 "the 3-arg holdActiveLenderResident must not be in the live surface"
             );
         }
+        // #3396 — the resident payout moved to SettlementLegFacet as
+        // `holdLenderResidentOrPark`; the retired selector is not it either.
         assertTrue(
-            retired != EncumbranceMutateFacet.holdActiveLenderResident.selector,
+            retired != SettlementLegFacet.holdLenderResidentOrPark.selector,
             "retired and current resident-payout selectors must differ"
         );
     }

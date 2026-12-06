@@ -1489,6 +1489,14 @@
       "actor": "nobody",
       "message": "The collateral swap preview's own run, which always unwinds. It is read by the preview and should never reach a transaction. Please report it with the transaction.",
       "internal": true
+    },
+    "HeldLenderLegsParked": {
+      "actor": "user",
+      "message": "A payment on this loan that the lending token refused is still waiting in the payer's vault. Release each waiting payment first, then claim again."
+    },
+    "NoParkedHeldLeg": {
+      "actor": "user",
+      "message": "There is no waiting payment from this payer on this loan to release."
     }
   }
 }

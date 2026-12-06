@@ -5744,7 +5744,7 @@ contract RiskFacetTest is Test {
     /// @dev #1955 — run ONE partial liquidation on an existing loan, optionally
     ///      stamping the lender `Full` first, and return what the treasury took
     ///      and what the lender received. The lender's share lands in their
-    ///      WALLET: `holdActiveLenderResident`'s clean branch is a direct
+    ///      WALLET: `holdLenderResidentOrPark`'s clean branch is a direct
     ///      transfer (only the frozen branch vaults, and it vaults to the STORED
     ///      lender deliberately).
     function _partialAndMeasure(
@@ -5824,7 +5824,7 @@ contract RiskFacetTest is Test {
         // Partial liquidation is the ONE recovery entry that pays the holder
         // DIRECTLY: it writes no `lenderClaims` row, so there is no
         // `ownerOf`-gated claim behind the deposit to correct a stale address,
-        // and `holdActiveLenderResident` resolves the resident itself
+        // and `holdLenderResidentOrPark` resolves the resident itself
         // (RiskFacet:1239-1257). The measured party therefore has to be the
         // HOLDER — measuring `lenderAddr` here reported a zero lender delta
         // against a real treasury reduction, which is the misrouted-principal

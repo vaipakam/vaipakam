@@ -1793,10 +1793,11 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         );
         oracle.setRevertFor(borrower, true); // outage for the holder only
 
+        // Since the strict opening screen (#3929, PLT-065) a refinance is an
+        // opening step, so an unreadable screen refuses it before the
+        // frozen-holder block is reached. Either way the holder is refused.
         vm.prank(address(diamond));
-        vm.expectRevert(
-            abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, borrower)
-        );
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
         RefinanceFacet(address(diamond))
             .refinanceLoanFromAccept(oldLoanId, taggedOfferId);
     }

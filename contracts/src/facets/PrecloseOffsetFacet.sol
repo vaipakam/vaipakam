@@ -16,6 +16,7 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -486,16 +487,20 @@ contract PrecloseOffsetFacet is
         // Consolidated here (vs the inline `begin`/deposit/`end`/marker sequence
         // roomier facets like RefinanceFacet use) because PrecloseFacet is at the
         // EIP-170 wall — one CALL instead of two keeps it under the limit.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.parkLenderPayoffAndFreeze.selector,
-                loan.borrower,               // payer — Alice
-                loanId,
-                payAssetOffset,
-                lenderTotal
+        // #3396 — the host is `SettlementLegFacet`'s: when the token refuses
+        // the lender's vault, the payoff waits in Alice's own vault on her
+        // open-loan record, under a lien for the lender side, and is booked
+        // into the held store by its release; the lender claim waits for it.
+        if (abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeWithSelector(
+                    SettlementLegFacet.payLenderPayoffOrPark.selector,
+                    loan.borrower, loanId, payAssetOffset, lenderTotal, true, uint256(0), uint256(0)
+                ),
+                bytes4(0)
             ),
-            bytes4(0)
-        );
+            (bool)
+        )) return;
         // #3760 — through the one lender-side writer: an open advance on the
         // position takes its part first; the rest is held and reserved.
         lenderTotal = LibLenderSide.addHeld(s, loanId, payAssetOffset, lenderTotal);

@@ -264,7 +264,7 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         // and may receive, so the vault this creates is a clean holder's own
         // (design ruling 2026-11-19). If any of the three is ever relaxed,
         // move this share to the held path
-        // ({LibCloseoutFreeze.holdActiveLenderResident}) in the same change.
+        // ({SettlementLegFacet.holdLenderResidentOrPark}, #3396) in the same change.
         address lenderVault = LibFacet.getOrCreateVault(lenderHolder);
         if (holderShare > 0) {
             // #2440 — the extension re-terms the loan as if the lender received

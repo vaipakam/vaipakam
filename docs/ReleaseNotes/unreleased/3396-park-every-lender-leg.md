@@ -1,0 +1,14 @@
+## Cash-out — every lender leg parks instead of reverting
+
+A lender payment the lending token refuses (a frozen lender vault, for instance) used to revert most open-loan and close-out steps that pay the lender side: partial repayment, periodic interest, the periodic forced sale, partial liquidation, swap-to-repay, the collateral sale, a filled swap intent, preclose, the obligation handover, the offset completion and the refinance payoff. Because some of those are a third party's step or not the borrower's choice at all, a frozen lender vault could push a borrower into a full liquidation or block someone else's fill. Every lender leg now leaves through one host, which delivers the leg or, when the token refuses it, leaves it in the payer's own vault under a lien for the lender side, and lets the step complete. The fixed gas allowance for the attempt and the rule that a leg parks only when the payer holds all of it apply to every route.
+
+A payment on a loan that stays open parks as a held record keyed by the loan and the payer. A second refused payment from the same payer adds to it; a different payer gets its own record, so a later holder of the borrower side is never refused because an earlier payer's leg is waiting. Anyone may release a record once the token allows the move: it lands in the lender's vault and joins what the lender position holder is owed, exactly as if it had been delivered. The lender side's final claim waits until every held record is released, because it pays the sum of what arrived. A close-out keeps its one record per loan, released by the lender's claim as before.
+
+The refinance payoff parks in the borrower's vault: the new loan's opening payment is delivered there and the old loan's payoff stays under the old loan's lien for the old lender, so the old loan is Repaid and the refinance completes. If the borrower's vault refuses too, the refinance reverts. Lender exits (sales, takeovers, advances) still refuse the whole step, since a payment for a lender's side is never held.
+
+An open-loan payment is booked into the held store in one place on the lender side's own host, whether it was delivered at once or released later, so the settlement host and the lender side's host are refreshed together. The curated in-place refreshes refuse a Diamond from before this change; it reaches a chain by fresh deploy. The keeper pass that releases held records is a recorded gap and ships disarmed. The design is in `docs/DesignsAndPlans/RefusedSettlementLegDesign.md`, sections 2, 8 and 10.
+
+Closes #3396
+
+> Caveat: the treasury legs of partial repayment, preclose direct, the handover and the offset still use the plain treasury helper, so a frozen treasury stops those voluntary steps; full repayment, which parks, stays open.
+> Caveat: a held record released after the lender side was sold books for the holder at release, as any held payment follows the position.

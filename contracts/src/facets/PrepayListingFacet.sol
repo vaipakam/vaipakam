@@ -30,6 +30,7 @@ import {IListingExecutorRecorder} from "../seaport/IListingExecutorRecorder.sol"
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 
 /// @notice The one executor read the executor setter needs: the Diamond the
@@ -596,7 +597,7 @@ contract PrepayListingFacet is
     ///           same host repayment uses, {LibLenderYieldFeeHost}), is placed
     ///           in the stored lender's vault behind the receive-side
     ///           exemption and owed to the current holder as a lender claim
-    ///           ({LibCloseoutFreeze.freezeLenderProceeds}, the swap-to-repay
+    ///           (`SettlementLegFacet.freezeLenderProceedsOrPark`, the swap-to-repay
     ///           close's own lender leg);
     ///        2. the treasury gets its share net of that discount (accrued as
     ///           it arrived, `LibFacet.transferToTreasury`);
@@ -673,7 +674,12 @@ contract PrepayListingFacet is
 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 lenderAmount = plan.lenderDue + lenderExtra;
-        LibCloseoutFreeze.freezeLenderProceeds(s, loanId, loan, lenderAmount);
+        // #3396 — through the one host of a refused lender leg: when the token
+        // refuses the lender's vault, the proceeds wait in the stored
+        // borrower's vault under a lien for the lender side.
+        LibFacet.crossFacetCall(
+            abi.encodeCall(SettlementLegFacet.freezeLenderProceedsOrPark, (loanId, lenderAmount)), bytes4(0)
+        );
         // #3669 — a refused share waits, liened, in the borrower's vault; its
         // floor split (#3649 stage 3) is fixed then and applied at release.
         uint256 treasuryAmount = LibFacet.treasuryShareOrPark(

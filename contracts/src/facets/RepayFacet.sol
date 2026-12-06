@@ -814,10 +814,12 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // Nothing is paid to a wallet. The held balance follows the
             // position, so a stale `loan.lender` (consolidation skipped, #659)
             // only names the custody vault: the claim pays whoever holds the
-            // lender token then. Hosted on `EncumbranceMutateFacet` for size.
+            // lender token then. Hosted on `SettlementLegFacet` (#3396), which
+            // parks it in the payer's vault, under a lien for the lender side,
+            // when the token refuses the lender's vault.
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(
-                    EncumbranceMutateFacet.holdActiveLenderFromPayer.selector,
+                    SettlementLegFacet.holdLenderFromPayerOrPark.selector,
                     loan.id,
                     msg.sender,
                     loan.principalAsset,
@@ -901,7 +903,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // service the partial rental (Tier-2 stays open).
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(
-                    EncumbranceMutateFacet.holdActiveLenderFromVault.selector,
+                    SettlementLegFacet.holdLenderFromVaultOrPark.selector,
                     loan.id,
                     loan.borrower,
                     loan.prepayAsset,

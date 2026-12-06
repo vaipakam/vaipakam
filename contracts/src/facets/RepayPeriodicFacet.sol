@@ -14,6 +14,7 @@ import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibInterestPayment} from "../libraries/LibInterestPayment.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
@@ -289,7 +290,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         // flagged after init can still be serviced (Tier-2 stays open).
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderFromVault.selector,
+                SettlementLegFacet.holdLenderFromVaultOrPark.selector,
                 loanId,
                 loan.borrower,
                 loan.prepayAsset,

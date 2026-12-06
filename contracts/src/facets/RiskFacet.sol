@@ -35,6 +35,7 @@ import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
  // For NFT updates/burns
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
  // For transfers
 import {ProfileFacet} from "./ProfileFacet.sol";
@@ -1049,7 +1050,9 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // held balance follows the position, so a stale `loan.lender` (the
         // skip-not-block consolidation, #1383) only names the custody vault and
         // can no longer take the principal and interest for itself. Hosted on
-        // `EncumbranceMutateFacet` for size.
+        // `SettlementLegFacet` (#3396), which parks the share in the stored
+        // borrower's vault, under a lien for the lender side, when the token
+        // refuses the lender's vault.
         uint256 lenderProceeds = afterFees + lateFee - treasuryInterestFee;
         // #2440 — a partial liquidation leaves the loan ACTIVE and books this
         // payout as received in full: the interest settled from it, the
@@ -1063,7 +1066,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
             LibDelivery.requireFull(loan.principalAsset, lenderProceeds, abi.decode(
                 LibFacet.crossFacetCallReturn(
                     abi.encodeWithSelector(
-                        EncumbranceMutateFacet.holdActiveLenderResident.selector,
+                        SettlementLegFacet.holdLenderResidentOrPark.selector,
                         loanId,
                         loan.principalAsset,
                         lenderProceeds,
