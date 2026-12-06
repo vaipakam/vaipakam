@@ -170,6 +170,7 @@ contract VaultOutflowPolicyTest is SetupTest {
         VaipakamVaultImplementation(v).transferOut(o);
     }
 
+    /// @custom:spec VLT-004 extra
     function test_theVaultRefusesAForgedOwnerPayout() public {
         _directRefused(_outflow(VaultOutflowTypes.OutflowClass.Owner, stranger, 1 ether));
     }
@@ -184,12 +185,16 @@ contract VaultOutflowPolicyTest is SetupTest {
 
     /// @notice Claim custody reaches only a genuine Vaipakam vault (same
     ///         BeaconProxy code), never a wallet.
+    /// @custom:spec VLT-004 extra
     function test_theVaultRefusesClaimCustodyToAWallet() public {
         _directRefused(_outflow(VaultOutflowTypes.OutflowClass.ClaimCustody, stranger, 1 ether));
     }
 
     /// @notice A holder payout reaches only the vault whose own owner record
     ///         is the position's holder: another genuine vault is refused.
+    /// @custom:spec VLT-033 unit
+    /// @custom:spec VLT-211 unit
+    /// @custom:spec VLT-211 extra
     function test_theVaultRefusesAHolderPayoutToANonHolderVault() public {
         uint256 tokenId = 77_001;
         vm.prank(address(diamond));
@@ -204,6 +209,7 @@ contract VaultOutflowPolicyTest is SetupTest {
 
     // ─── Own wallet only ─────────────────────────────────────────────────
 
+    /// @custom:spec VLT-030 functional
     function test_aWithdrawalPaysOnlyTheOwnersWallet() public {
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(VaultDepositoryFacet.RecipientNotOwnWallet.selector, alice, stranger));
@@ -254,6 +260,7 @@ contract VaultOutflowPolicyTest is SetupTest {
     ///         ONE call (an external self-call), so the transaction-scoped
     ///         rule holds on every forge version (CLAUDE.md: transient storage
     ///         does not survive between a test's top-level calls on forge 1.8+).
+    /// @custom:spec VLT-063 unit
     function test_anOpenGrantBlocksEveryOtherOutflow_andOnlyTheDiamondClosesItInItsTx() public {
         address taker = makeAddr("orderProtocol");
         _setEndpoint(taker, address(0));
@@ -401,6 +408,7 @@ contract VaultOutflowPolicyTest is SetupTest {
     ///         a protocol the Diamond is configured with, but that the code
     ///         does not fix, is refused at the vault's grant. The vault reads
     ///         no registry and asks the Diamond nothing to decide it.
+    /// @custom:spec VLT-240 extra
     function test_theVaultRefusesAnOrderProtocolTheDiamondConfiguredButItsCodeDoesNotFix() public {
         address lop = makeAddr("configuredLop");
         address fixedLop = makeAddr("fixedLop");
@@ -443,6 +451,7 @@ contract VaultOutflowPolicyTest is SetupTest {
     ///         the stored lender's vault cannot be withdrawn by that lender
     ///         (it is never credited to the depository ledger), and the claim
     ///         pays the CURRENT holder's vault, from which the holder withdraws.
+    /// @custom:spec VLT-033 unit
     function test_parkedCustodyIsReservedUntilTheClaimPaysTheHolder() public {
         address storedLender = makeAddr("storedLender");
         address newHolder = makeAddr("newHolder");

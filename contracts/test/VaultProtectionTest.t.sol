@@ -126,6 +126,7 @@ contract VaultProtectionTest is SetupTest {
         vault.protect(abi.encodeCall(VaultProtection.addAllowlisted, (dest, P.direct(acct))));
     }
 
+    /// @custom:spec VLT-183 functional
     function test_aSignedAddIsRelayedOnce_andExpiresAndBurns() public {
         uint64 expiry = uint64(block.timestamp + 1 hours);
         bytes memory sig = _addSig(dest, 0, expiry);
@@ -383,6 +384,7 @@ contract VaultProtectionTest is SetupTest {
 
     /// @dev Each operation has its own typehash: a signed cancel of an unlock
     ///      (protective) can never be submitted as an unlock request.
+    /// @custom:spec VLT-181 functional
     function test_aSignedCancelIsNeverARequest() public {
         P.lock(address(diamond), acct, acct);
         uint64 expiry = uint64(vm.getBlockTimestamp() + 1 hours);
@@ -443,6 +445,7 @@ contract VaultProtectionTest is SetupTest {
     /// @dev Codex #3489 r3 — an approval is bound to its round too: one
     ///      withheld from a cancelled proposal is refused after the same
     ///      nominee is proposed again.
+    /// @custom:spec VLT-181 functional
     function test_aHeldApprovalNeverCountsForALaterProposal() public {
         address[3] memory more = [signerA, s2, s3];
         for (uint256 i; i < 3; ++i) P.addSigner(address(diamond), acct, acct, more[i], DELAY);

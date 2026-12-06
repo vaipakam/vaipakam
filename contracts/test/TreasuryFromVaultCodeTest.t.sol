@@ -87,6 +87,7 @@ contract TreasuryFromVaultCodeTest is SetupTest {
 
     /// @notice `getTreasury` is the current vault code's TREASURY, and moves
     ///         when the beacon's current version moves (after its wait).
+    /// @custom:spec VLT-242 functional
     function test_GetTreasuryFollowsTheCurrentVaultCode() public {
         assertEq(AdminFacet(address(diamond)).getTreasury(), address(diamond), "the test install names the Diamond");
         _makeV2Current();
@@ -97,6 +98,8 @@ contract TreasuryFromVaultCodeTest is SetupTest {
 
     /// @notice A vault pinned to v1 keeps paying v1's treasury (the Diamond)
     ///         after v2 is current, and the Diamond counts that fee as held.
+    /// @custom:spec VLT-039 functional
+    /// @custom:spec VLT-242 extra
     function test_PinnedVaultPaysItsOwnCodesTreasury_AndTheDiamondCountsIt() public {
         _pinBorrowerTo(v1);
         _makeV2Current();
@@ -142,6 +145,7 @@ contract TreasuryFromVaultCodeTest is SetupTest {
 
     /// @notice Revoking the version a vault is pinned to moves that vault
     ///         onto the current code, and its fees with it.
+    /// @custom:spec VLT-242 functional
     function test_RevokeMovesAPinnedVaultsFees() public {
         _pinBorrowerTo(v1);
         _makeV2Current();
@@ -175,6 +179,7 @@ contract TreasuryFromVaultCodeTest is SetupTest {
 
     /// @notice Vault code naming no treasury refuses a fee by name, never
     ///         sending it to the zero address.
+    /// @custom:spec VLT-243 functional
     function test_UnsetTreasuryRefusesTheFeeByName() public {
         LibTestVaultBeacon.setTreasury(address(diamond), address(0));
         assertEq(AdminFacet(address(diamond)).getTreasury(), address(0));

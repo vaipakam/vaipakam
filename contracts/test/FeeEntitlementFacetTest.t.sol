@@ -1486,6 +1486,7 @@ contract FeeEntitlementFacetTest is SetupTest {
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
     }
 
+    /// @custom:spec VLT-114 functional
     function testEnabled_UntrackedVpfi_DoesNotConfirmFull() public {
         _config().setFeeEntitlementEnabled(true);
         uint256 offerId = _createLenderErc20Offer();

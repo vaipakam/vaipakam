@@ -366,6 +366,7 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     ///         the LOP is spent, and the lien is the collateral the fill did not take.
     /// @dev    Kills: a lien or tracked-balance decrement of the wrong amount; the outflow's
     ///         provenance event missing.
+    /// @custom:spec VLT-063 functional
     function test_I2_fill_takesExactlyTheLot_fromTheVault_toTheTaker() public {
         uint256 loanId = _commitWeth();
         SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
@@ -963,6 +964,7 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     /// @dev    Kills: the validator's vault binding dropped (any vault would be answered); the swap
     ///         arm left in the Diamond's own `isValidSignature`; the post-hook's revoke dropped (the
     ///         registration would outlive the fill).
+    /// @custom:spec VLT-066 functional
     function test_I18_theVaultSigns_forItsOwnLiveCommitOnly() public {
         uint256 loanId = _commitWeth();
         SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
@@ -1011,6 +1013,7 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     ///      on one vault leave nothing approved between transactions, a
     ///      teardown has nothing to lower, and each fill spends its own lot
     ///      inside its own just-in-time grant.
+    /// @custom:spec VLT-068 functional
     function test_I19_theVaultsAllowance_isTheSumOfItsLiveLots() public {
         // Both loans open before either commits, so the two orders share one
         // deadline (each open waits out the minimum terms age, #3443).

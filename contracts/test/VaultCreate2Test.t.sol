@@ -28,6 +28,7 @@ contract VaultCreate2Test is SetupTest {
         return VaultFactoryFacet(address(diamond)).getOrCreateUserVault(who);
     }
 
+    /// @custom:spec VLT-201 functional
     function test_theVaultSitsAtTheAddressItsCreationOwnerDerives() public {
         address v = _vaultOf(alice);
         VaipakamVaultImplementation vault = VaipakamVaultImplementation(v);
@@ -38,6 +39,7 @@ contract VaultCreate2Test is SetupTest {
         assertEq(vault.vaultAddressOf(bob), bobs, "any vault derives any other vault's address");
     }
 
+    /// @custom:spec VLT-200 functional
     function test_theFactoryCannotCreateASecondVaultForOneOwner() public {
         address v = _vaultOf(alice);
         assertEq(_vaultOf(alice), v, "the same vault comes back");
@@ -47,6 +49,7 @@ contract VaultCreate2Test is SetupTest {
     ///         initialized by whoever deployed it with a forged owner record.
     ///         It passes a code-hash test but sits at no owner's derived
     ///         address, so a holder payout to it is refused at the vault.
+    /// @custom:spec VLT-210 unit
     function test_aLookAlikeVaultIsNotGenuine() public {
         address v = _vaultOf(alice);
         address beacon = VaultFactoryFacet(address(diamond)).getVaultBeacon();

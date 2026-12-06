@@ -235,6 +235,7 @@ contract SellerInterestClaimTest is SetupTest {
 
     /// @dev At a full repayment the holder's claim is split once: the holder's
     ///      principal first, then the seller's net claim, then the holder.
+    /// @custom:spec VLT-044 functional
     function test_fullRepay_terminalSplitPaysSellerOnce() public {
         uint256 loanId = _openLoan();
         _skip(10 days);

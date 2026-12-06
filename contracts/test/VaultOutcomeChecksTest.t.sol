@@ -179,6 +179,7 @@ contract VaultOutcomeChecksTest is SetupTest {
     ///         terms itself, and answers only the protocol it hashed for. A
     ///         token whose permit accepts contract signatures therefore gets
     ///         no valid answer from the vault, whatever orders it holds.
+    /// @custom:spec VLT-066 unit
     function test_b1_answersNoPermitSignatureCheck() public {
         uint256 deadline = block.timestamp + 1 hours;
         OrderComponents memory c = _listing(vault);
@@ -223,6 +224,7 @@ contract VaultOutcomeChecksTest is SetupTest {
 
     /// @notice A limit order must name this vault as maker, and is answered
     ///         only to the order protocol fixed in the vault code.
+    /// @custom:spec VLT-066 unit
     function test_b1_limitOrderIsTheVaultsAndAnsweredOnlyToItsProtocol() public {
         IOrderMixin.Order memory o = _limit(stranger);
         vm.expectRevert(abi.encodeWithSelector(VaipakamVaultImplementation.OrderNotThisVaults.selector, stranger));
@@ -263,6 +265,7 @@ contract VaultOutcomeChecksTest is SetupTest {
 
     // ─── swapOut ─────────────────────────────────────────────────────────
 
+    /// @custom:spec VLT-068 unit
     function test_swapOut_measuresBothSides() public {
         ERC20Mock out = new ERC20Mock("Out", "OUT", 18);
         ScriptedAdapter a = new ScriptedAdapter();
@@ -326,6 +329,8 @@ contract VaultOutcomeChecksTest is SetupTest {
     /// @notice The vault reads no registry: its treasury class pays the
     ///         treasury fixed in its code, and a Diamond-side treasury change
     ///         does not move it (the class then fails closed).
+    /// @custom:spec VLT-039 unit
+    /// @custom:spec VLT-240 unit
     function test_theTreasuryIsTheOneTheVaultCodeFixes() public {
         VaultOutflowTypes.VaultEndpoints memory e = LibTestVaultBeacon.endpointsOf(address(diamond));
         assertEq(e.treasury, address(diamond), "the suite's treasury, fixed in the code");
@@ -381,6 +386,7 @@ contract VaultOutcomeChecksTest is SetupTest {
     ///         lists, and its escrow may approve that conduit, so a vault
     ///         version with a new conduit does not strand an open loan's
     ///         listing. An unlisted conduit or key is still refused.
+    /// @custom:spec VLT-241 unit
     function test_step5_anEarlierListedConduitIsAccepted() public {
         VaultOutflowTypes.VaultEndpoints memory e = LibTestVaultBeacon.endpointsOf(address(diamond));
         address oldConduit = makeAddr("oldConduit");
@@ -412,6 +418,7 @@ contract VaultOutcomeChecksTest is SetupTest {
     /// @notice Vault code whose earlier lists are out of order, repeat an
     ///         entry, repeat the current one, or leave a conduit without its
     ///         key is refused when it is built.
+    /// @custom:spec VLT-241 unit
     function test_step5_badEarlierListsAreRefusedAtConstruction() public {
         VaultOutflowTypes.VaultEndpoints memory base = LibTestVaultBeacon.endpointsOf(address(diamond));
         address a = makeAddr("a");
