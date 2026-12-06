@@ -17,7 +17,12 @@
  *      importers are unchanged code. Repeat until nothing new is reached.
  *   3. A top-level suite is selected when its own text names a contract,
  *      library or interface declared in a reached file (word match, comments
- *      left out), or when the suite file itself changed.
+ *      left out).
+ *   4. On the test side, a changed test file (the suite itself, a helper, a
+ *      mock, the shared setup) selects every top-level suite that imports it,
+ *      directly or through other test files.
+ * Imports are resolved as the compiler does: relative paths and the
+ * remappings in contracts/remappings.txt.
  * Naming is the signal because every suite inherits the shared setup, which
  * imports every facet: an import graph would select everything.
  *
@@ -72,13 +77,35 @@ export function declarations(text) {
   return out;
 }
 
-/** The relative import targets of a file, resolved against its directory. */
-export function importsOf(file, text) {
+/**
+ * The import targets of a file, as paths relative to contracts/: a relative
+ * import against the file's directory, a remapped one through `remappings`
+ * ([prefix, target] pairs from remappings.txt, longest prefix first). Others
+ * (a library under lib/, or an unmapped name) are returned as written and
+ * match no file of ours.
+ */
+export function importsOf(file, text, remappings = []) {
   const out = [];
   for (const m of stripComments(text).matchAll(/\bimport\b[^;]*?["']([^"']+)["']\s*;/g)) {
-    if (m[1].startsWith('.')) out.push(normalize(join(dirname(file), m[1])));
+    const spec = m[1];
+    if (spec.startsWith('.')) {
+      out.push(normalize(join(dirname(file), spec)).split('\\').join('/'));
+      continue;
+    }
+    const r = remappings.find(([prefix]) => spec.startsWith(prefix));
+    out.push(r ? normalize(r[1] + spec.slice(r[0].length)).split('\\').join('/') : spec);
   }
   return out;
+}
+
+/** remappings.txt as [prefix, target] pairs, longest prefix first. */
+export function parseRemappings(text) {
+  return text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#') && l.includes('='))
+    .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)])
+    .sort((a, b) => b[0].length - a[0].length);
 }
 
 /** Whether a file's code is compiled into its importers (see the rule, step 2). */
@@ -89,24 +116,28 @@ export function carriesToImporters(decls) {
 
 /**
  * The selection.
- * @param sources   Map path -> text for every .sol under the source root.
- * @param suites    Map stem -> text for every top-level suite.
- * @param changedSources  paths (keys of `sources`) that changed.
- * @param changedSuites   stems that changed.
- * @returns Map stem -> the reason it was selected.
+ * @param sources   Map path -> text for every .sol under src/ (paths relative to contracts/).
+ * @param tests     Map path -> text for every .sol under test/, suites included.
+ * @param changed   paths (relative to contracts/) that changed, under src/ or test/.
+ * @param remappings [prefix, target] pairs (see parseRemappings).
+ * @returns Map stem -> the reason it was selected, for the top-level suites.
  */
-export function selectSuites(sources, suites, changedSources, changedSuites) {
+export function selectSuites(sources, tests, changed, remappings = []) {
+  const suiteOf = (p) => (p.match(/^test\/([^/]+)\.t\.sol$/) ?? [])[1];
+  const suites = new Map([...tests].filter(([p]) => suiteOf(p)).map(([p, text]) => [suiteOf(p), { path: p, text }]));
+
+  // Source side: step 2 of the rule.
   const importers = new Map();
   const decls = new Map();
   for (const [path, text] of sources) {
     decls.set(path, declarations(text));
-    for (const target of importsOf(path, text)) {
+    for (const target of importsOf(path, text, remappings)) {
       if (!importers.has(target)) importers.set(target, []);
       importers.get(target).push(path);
     }
   }
   const reached = new Set();
-  const queue = [...changedSources].filter((p) => sources.has(p));
+  const queue = changed.filter((p) => sources.has(p));
   while (queue.length) {
     const p = queue.shift();
     if (reached.has(p)) continue;
@@ -114,20 +145,40 @@ export function selectSuites(sources, suites, changedSources, changedSuites) {
     if (!carriesToImporters(decls.get(p))) continue;
     for (const q of importers.get(p) ?? []) if (!reached.has(q)) queue.push(q);
   }
-  const names = new Map(); // name -> the changed or reached file that declares it
+  const names = new Map(); // name -> the reached file that declares it
   for (const p of [...reached].sort()) for (const d of decls.get(p)) if (!names.has(d.name)) names.set(d.name, p);
 
+  // Test side: a changed test file (a helper, a mock, the shared setup, a
+  // suite another suite inherits) is compiled into every suite that imports
+  // it, directly or through other test files, so each of those is selected.
+  const testImporters = new Map();
+  for (const [path, text] of tests) {
+    for (const target of importsOf(path, text, remappings)) {
+      if (!tests.has(target)) continue;
+      if (!testImporters.has(target)) testImporters.set(target, []);
+      testImporters.get(target).push(path);
+    }
+  }
+  const viaTest = new Map(); // test path -> the changed test file that reaches it
+  const tq = changed.filter((p) => tests.has(p)).sort().map((p) => [p, p]);
+  while (tq.length) {
+    const [p, from] = tq.shift();
+    if (viaTest.has(p)) continue;
+    viaTest.set(p, from);
+    for (const q of testImporters.get(p) ?? []) if (!viaTest.has(q)) tq.push([q, from]);
+  }
+
   const out = new Map();
-  for (const stem of changedSuites) if (suites.has(stem)) out.set(stem, 'the suite changed');
   const byName = [...names.keys()].sort();
-  for (const [stem, text] of [...suites].sort()) {
-    if (out.has(stem)) continue;
-    const body = stripComments(text);
-    const words = new Set(body.match(/[A-Za-z_]\w*/g) ?? []);
+  for (const [stem, { path, text }] of [...suites].sort()) {
+    const from = viaTest.get(path);
+    if (from === path) { out.set(stem, 'the suite changed'); continue; }
+    if (from) { out.set(stem, `imports ${from}, which changed`); continue; }
+    const words = new Set(stripComments(text).match(/[A-Za-z_]\w*/g) ?? []);
     const hit = byName.find((n) => words.has(n));
     if (hit) out.set(stem, `names ${hit} (${names.get(hit)})`);
   }
-  return new Map([...out].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
+  return out;
 }
 
 // ─── CLI ──────────────────────────────────────────────────────────────────
@@ -158,7 +209,7 @@ export function main(argv, { contracts, log = console.log, err = console.error }
   const diff = execFileSync(
     'git',
     ['-C', root, 'diff', '--name-only', '--no-renames', `${args.base}...${head}`, '--', `${prefix}/src`, `${prefix}/test`],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
   ).split('\n').filter(Boolean);
 
   // The files are read from the working tree, so it must be the head.
@@ -166,28 +217,28 @@ export function main(argv, { contracts, log = console.log, err = console.error }
   const treeSha = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   if (headSha !== treeSha) { err(`--head ${head} is not the checked-out commit; check it out first`); return 2; }
 
-  const srcRoot = join(contracts, 'src');
-  const sources = new Map(walk(srcRoot).map((p) => [relative(contracts, p).split('\\').join('/'), readFileSync(p, 'utf8')]));
-  const testRoot = join(contracts, 'test');
-  const suites = new Map(
-    readdirSync(testRoot).filter((f) => f.endsWith('.t.sol')).map((f) => [f.slice(0, -'.t.sol'.length), readFileSync(join(testRoot, f), 'utf8')]),
-  );
-  const changedSources = [];
-  const changedSuites = [];
-  for (const f of diff) {
-    const rel = f.slice(prefix.length + 1);
-    if (rel.startsWith('src/') && rel.endsWith('.sol')) changedSources.push(rel);
-    const m = rel.match(/^test\/([^/]+)\.t\.sol$/);
-    if (m) changedSuites.push(m[1]);
-  }
-  const picked = selectSuites(sources, suites, changedSources, changedSuites);
+  const read = (root) => new Map(walk(join(contracts, root)).map((p) => [relative(contracts, p).split('\\').join('/'), readFileSync(p, 'utf8')]));
+  const sources = read('src');
+  const tests = read('test');
+  const remapFile = join(contracts, 'remappings.txt');
+  const remappings = existsSync(remapFile) ? parseRemappings(readFileSync(remapFile, 'utf8')) : [];
+  const changed = diff.map((f) => f.slice(prefix.length + 1)).filter((rel) => rel.endsWith('.sol'));
+  const changedSources = changed.filter((p) => p.startsWith('src/'));
+  const changedTests = changed.filter((p) => p.startsWith('test/'));
+  const suiteCount = [...tests.keys()].filter((p) => /^test\/[^/]+\.t\.sol$/.test(p)).length;
+  const picked = selectSuites(sources, tests, changed, remappings);
   for (const [stem, why] of picked) log(args.why ? `${stem}\t${why}` : stem);
-  err(`wave-suites: ${changedSources.length} source file(s) and ${changedSuites.length} top-level suite(s) changed; ${picked.size} of ${suites.size} suites selected`);
+  err(`wave-suites: ${changedSources.length} source file(s) and ${changedTests.length} test file(s) changed; ${picked.size} of ${suiteCount} suites selected`);
   return 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const contracts = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   if (!existsSync(join(contracts, 'src'))) { console.error('wave-suites: no contracts/src beside this script'); process.exit(2); }
-  process.exit(main(process.argv.slice(2), { contracts }));
+  try {
+    process.exit(main(process.argv.slice(2), { contracts }));
+  } catch (e) {
+    console.error(`wave-suites: ${(e.stderr || e.message || String(e)).toString().trim()}`);
+    process.exit(2);
+  }
 }

@@ -38,14 +38,25 @@ elif [[ "$MODE" != run ]]; then
   exit 2
 fi
 
-mapfile -t STEMS < <(node script/wave-suites.mjs --base "$BASE")
+# The selection's own status counts: a bad ref must stop the step, never
+# read as "nothing to run".
+if ! SELECTED="$(node script/wave-suites.mjs --base "$BASE")"; then
+  echo "wave-suites: the selection failed; nothing was run" >&2
+  exit 2
+fi
+STEMS=()
+if [[ -n "$SELECTED" ]]; then mapfile -t STEMS <<<"$SELECTED"; fi
 if (( ${#STEMS[@]} == 0 )); then
   echo "wave-suites: no top-level suite is reached by this change; nothing to run"
   exit 0
 fi
 
 CHUNK_SIZE="${CHUNK_SIZE:-25}"
-mapfile -t GLOBS < <(forge_chunk_globs test "$CHUNK_SIZE" "${STEMS[@]}")
+if ! CHUNKS="$(forge_chunk_globs test "$CHUNK_SIZE" "${STEMS[@]}")"; then
+  echo "wave-suites: could not split the selection into chunks; nothing was run" >&2
+  exit 2
+fi
+mapfile -t GLOBS <<<"$CHUNKS"
 export FOUNDRY_PROFILE=default
 
 red=()

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { declarations, importsOf, selectSuites, stripComments, main } from './wave-suites.mjs';
+import { declarations, importsOf, parseRemappings, selectSuites, stripComments, main } from './wave-suites.mjs';
 
 const SOURCES = new Map([
   ['src/libraries/LibA.sol', 'library LibA { function f() internal {} }'],
@@ -15,15 +15,27 @@ const SOURCES = new Map([
   ['src/facets/ZFacet.sol', 'contract ZFacet {}'],
   ['src/BaseThing.sol', 'abstract contract BaseThing {}'],
   ['src/facets/WFacet.sol', 'import {BaseThing} from "../BaseThing.sol";\ncontract WFacet is BaseThing {}'],
+  ['src/vendor/IFeed.sol', 'interface IFeed {}'],
+  ['src/facets/VFacet.sol', 'import {IFeed} from "@vendor/IFeed.sol";\ncontract VFacet {}'],
 ]);
-const SUITES = new Map([
+const REMAP = parseRemappings('@vendor/=src/vendor/\n@oz/=lib/oz/\n');
+const SUITE_TEXT = new Map([
   ['XTest', 'contract XTest { function t() public { XFacet(d).x(); } }'],
   ['YTest', 'contract YTest { function t() public { YFacet(d).y(); } }'],
   ['ZTest', 'contract ZTest { // XFacet in a comment only\n function t() public { ZFacet(d); } }'],
   ['WTest', 'contract WTest { function t() public { WFacet(d); } }'],
   ['LibTest', 'contract LibTest { function t() public { LibA.f(); } }'],
+  ['VTest', 'contract VTest { function t() public { VFacet(d); } }'],
+  ['SetupLike', 'import "./helpers/Fixture.sol";\ncontract SetupLike {}'],
+  ['UsesSetup', 'import {SetupLike} from "./SetupLike.t.sol";\ncontract UsesSetup is SetupLike {}'],
 ]);
-const pick = (src, suites = []) => [...selectSuites(SOURCES, SUITES, src, suites).keys()];
+const SUITES = SUITE_TEXT; // stems, for the CLI fixture
+const TESTS = new Map([
+  ...[...SUITE_TEXT].map(([s, text]) => [`test/${s}.t.sol`, text]),
+  ['test/helpers/Fixture.sol', 'contract Fixture {}'],
+  ['test/scenarios/Deep.t.sol', 'import "../helpers/Fixture.sol";\ncontract Deep {}'],
+]);
+const pick = (changed) => [...selectSuites(SOURCES, TESTS, changed, REMAP).keys()].sort();
 
 test('declarations and imports are read past comments', () => {
   assert.deepEqual(declarations('// contract Fake {}\n/* library Nope */ abstract contract A {} library L {} interface I {}'), [
@@ -31,12 +43,16 @@ test('declarations and imports are read past comments', () => {
     { name: 'L', kind: 'library' },
     { name: 'I', kind: 'interface' },
   ]);
-  assert.deepEqual(importsOf('src/facets/X.sol', '// import "./Gone.sol";\nimport {A} from "../libraries/A.sol";\nimport "forge-std/Test.sol";'), ['src/libraries/A.sol']);
+  assert.deepEqual(
+    importsOf('src/facets/X.sol', '// import "./Gone.sol";\nimport {A} from "../libraries/A.sol";\nimport "forge-std/Test.sol";\nimport {F} from "@vendor/F.sol";', REMAP),
+    ['src/libraries/A.sol', 'forge-std/Test.sol', 'src/vendor/F.sol'],
+  );
   assert.equal(stripComments('a // b\nc /* d\ne */ f').replace(/\s+/g, ' '), 'a c f');
 });
 
 test('a library change reaches the facets that inline it, through other libraries', () => {
   assert.deepEqual(pick(['src/libraries/LibA.sol']), ['LibTest', 'XTest']);
+  assert.deepEqual(pick([]), []);
 });
 
 test('a facet change stops at the facet: its importers are not inlined', () => {
@@ -47,9 +63,20 @@ test('an abstract base reaches the contracts that inherit it', () => {
   assert.deepEqual(pick(['src/BaseThing.sol']), ['WTest']);
 });
 
+test('a remapped import carries an interface change to its importers', () => {
+  assert.deepEqual(pick(['src/vendor/IFeed.sol']), ['VTest']);
+});
+
 test('a name in a comment does not select a suite; a changed suite is always selected', () => {
-  assert.deepEqual(pick(['src/facets/XFacet.sol'], ['ZTest']), ['XTest', 'ZTest']);
-  assert.deepEqual(pick([], ['Gone']), []);
+  assert.deepEqual(pick(['src/facets/XFacet.sol', 'test/ZTest.t.sol']), ['XTest', 'ZTest']);
+  assert.deepEqual(pick(['test/Gone.t.sol']), []);
+});
+
+test('a changed test helper or shared base selects every suite that imports it', () => {
+  assert.deepEqual(pick(['test/helpers/Fixture.sol']), ['SetupLike', 'UsesSetup']);
+  assert.deepEqual(pick(['test/SetupLike.t.sol']), ['SetupLike', 'UsesSetup']);
+  const why = selectSuites(SOURCES, TESTS, ['test/helpers/Fixture.sol'], REMAP);
+  assert.equal(why.get('UsesSetup'), 'imports test/helpers/Fixture.sol, which changed');
 });
 
 test('the CLI reads the change from git and refuses a head that is not checked out', () => {
@@ -59,9 +86,13 @@ test('the CLI reads the change from git and refuses a head that is not checked o
   const c = join(root, 'contracts');
   mkdirSync(join(c, 'src/libraries'), { recursive: true });
   mkdirSync(join(c, 'src/facets'), { recursive: true });
+  mkdirSync(join(c, 'src/vendor'), { recursive: true });
   mkdirSync(join(c, 'test'), { recursive: true });
   for (const [p, t] of SOURCES) writeFileSync(join(c, p), t);
-  for (const [s, t] of SUITES) writeFileSync(join(c, 'test', `${s}.t.sol`), t);
+  mkdirSync(join(c, 'test/helpers'), { recursive: true });
+  mkdirSync(join(c, 'test/scenarios'), { recursive: true });
+  for (const [p, t] of TESTS) writeFileSync(join(c, p), t);
+  writeFileSync(join(c, 'remappings.txt'), '@vendor/=src/vendor/\n');
   git('add', '-A');
   git('commit', '-qm', 'base');
   writeFileSync(join(c, 'src/libraries/LibB.sol'), `${SOURCES.get('src/libraries/LibB.sol')}\n// changed`);
@@ -70,7 +101,8 @@ test('the CLI reads the change from git and refuses a head that is not checked o
   const errs = [];
   assert.equal(main(['--base', 'HEAD~1', '--why'], { contracts: c, log: (l) => lines.push(l), err: (l) => errs.push(l) }), 0);
   assert.deepEqual(lines, ['XTest\tnames XFacet (src/facets/XFacet.sol)']);
-  assert.match(errs.at(-1), /1 source file\(s\) and 0 top-level suite\(s\) changed; 1 of 5 suites selected/);
+  assert.match(errs.at(-1), /1 source file\(s\) and 0 test file\(s\) changed; 1 of 8 suites selected/);
   assert.equal(main(['--base', 'HEAD~1', '--head', 'HEAD~1'], { contracts: c, log: () => {}, err: () => {} }), 2);
   assert.equal(main(['--head', 'HEAD'], { contracts: c, log: () => {}, err: () => {} }), 2);
+  assert.throws(() => main(['--base', 'no-such-ref'], { contracts: c, log: () => {}, err: () => {} }), /bad revision/);
 });
