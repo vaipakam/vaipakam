@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {OracleFacet} from "./OracleFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {SwapToRepayIntentFacet} from "./SwapToRepayIntentFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
@@ -305,14 +307,14 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
             // Lender gets the full rental (already deducted daily via this function).
             // The lender's claim for accumulated daily deductions is already in vault.
             // Record a zero-amount lender claim so ClaimFacet can still return the NFT.
-            s.lenderClaims[loanId] = LibVaipakam.ClaimInfo({
+            LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
                 asset: loan.prepayAsset,
                 amount: 0,
                 assetType: LibVaipakam.AssetType.ERC20,
                 tokenId: 0,
                 quantity: 0,
                 claimed: false
-            });
+            }));
 
             // Borrower gets buffer refund (stays in borrower's vault)
             s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
@@ -637,6 +639,10 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         if (adapterCalls.length == 0) {
             revert IVaipakamErrors.PeriodicSettleSwapPathRequired(loanId, shortfall);
         }
+        // #4003 — a sale reads prices; a good sequencer read here also
+        // records the end of an unreadable-sequencer episode. The sale's own
+        // reads still refuse while prices are not vouched for.
+        OracleFacet(address(this)).sequencerHealthyRecording();
         _autoLiquidatePeriodShortfall(loan, loanId, shortfall, boundary, sellAmount, adapterCalls);
     }
 

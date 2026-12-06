@@ -6,6 +6,7 @@ import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibFallbackCustody} from "../libraries/LibFallbackCustody.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -358,21 +359,31 @@ contract FallbackCustodyFacet is
             treasuryPrincipalDue: treasuryPrincDue,
             active: true,
             retryAttempted: false,
+            rateNum: 0,
+            rateDen: 0,
             lenderBonusDue: LibFallback.lenderBonus(loan)
         });
+        // #3760 — an open advance on the position takes its in-kind share
+        // after the one retry at the rate this split used: record it.
+        if (s.advances[loanId].open && oracleAvailable) {
+            (, LibFallback.Rate memory r) =
+                LibFallback.tryOracleRate(address(this), loan.collateralAsset, loan.principalAsset);
+            s.fallbackSnapshot[loanId].rateNum = r.num;
+            s.fallbackSnapshot[loanId].rateDen = r.den;
+        }
 
         // Record claims in collateral units. ClaimFacet will either rewrite
         // these to principal-asset amounts on a successful retry, or move
         // the collateral out of the borrower's vault per this split if the
         // retry fails (or none is run).
-        s.lenderClaims[loanId] = LibVaipakam.ClaimInfo({
+        LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
             asset: loan.collateralAsset,
             amount: lenderCol,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,
             quantity: 0,
             claimed: false
-        });
+        }));
         s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
             asset: loan.collateralAsset,
             amount: borrowerCol,
@@ -708,7 +719,10 @@ contract FallbackCustodyFacet is
         // 2. The recorded split as it stands, the lender slice parkable.
         (uint256 toTreasury, uint256 toLender, uint256 retained) =
             _dispose(loanId, loan.lender, LibFallbackCustody.Move.ToLender, true);
-        s.lenderClaims[loanId].amount = toLender;
+        // #3760 — booked as the claim's in-kind settlement does: an open
+        // advance takes its part of the slice at the fallback's own rate (a
+        // parked slice is split when it is released), the row keeps the rest.
+        LibLenderSide.settleFinalInKind(s, loanId, toLender);
 
         // 3. The episode is over; the lender's backstop request lapses.
         s.fallbackSnapshot[loanId].active = false;
@@ -749,6 +763,95 @@ contract FallbackCustodyFacet is
         _markDefaulted(loan.borrowerTokenId, loanId);
 
         emit FallbackFinishedInKind(loanId, toLender, toTreasury, retained, msg.sender);
+    }
+
+    /// @dev Distributes principal-asset proceeds from a successful retry
+    ///      swap. Lender first (up to the snapshot's `lenderPrincipalDue`),
+    ///      then treasury (`treasuryPrincipalDue`), then borrower surplus.
+    ///      How those figures are computed is defined in ONE place,
+    ///      `LibFallback.computeFallbackEntitlements` — read it there; it
+    ///      includes no late fee (#2428). A partial internal match after
+    ///      fallback entry scales the snapshot, so the figures are the
+    ///      snapshot's current values. Rewrites the lender and borrower claim records to the
+    ///      principal asset so the normal withdrawal flow below works.
+    /// @dev   `address(this)`-gated: ClaimFacet self-calls it after a retry
+    ///        swap ({retryFallbackSwap}) committed, on the claim and the
+    ///        backstop paths alike. Moved here from ClaimFacet (#3760, EIP-170
+    ///        room), beside the retry it follows; no state of its own.
+    function distributeRetryProceeds(uint256 loanId, uint256 proceeds) external onlyDiamondInternal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        LibVaipakam.FallbackSnapshot storage snap = s.fallbackSnapshot[loanId];
+
+        uint256 lenderGets;
+        uint256 treasuryGets;
+        uint256 borrowerGets;
+        if (proceeds <= snap.lenderPrincipalDue) {
+            lenderGets = proceeds;
+        } else {
+            lenderGets = snap.lenderPrincipalDue;
+            uint256 rem = proceeds - lenderGets;
+            treasuryGets = snap.treasuryPrincipalDue <= rem
+                ? snap.treasuryPrincipalDue
+                : rem;
+            borrowerGets = rem - treasuryGets;
+        }
+
+        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
+        // #3669 — a refused share waits, liened, in the borrower's vault.
+        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, treasuryGets);
+
+        if (lenderGets > 0) {
+            // #821 (Codex #832 r4 P1) — vault-lock so a flagged stored lender
+            // doesn't brick the retry distribution (T-051 — the Diamond-side
+            // transfer ticks protocolTrackedVaultBalance so the eventual
+            // claimAsLender's vaultWithdrawERC20 doesn't underflow).
+            // #2440 — the claim below names what the vault received.
+            lenderGets = LibSanctionedLock.depositLocked(
+                s, loan.lender, loanId, loan.principalAsset, lenderGets
+            );
+            // #998 S10 (#1006) — no per-site marker: the fail-closed freeze of a
+            // registered-flagged CLAIMANT is now stamped + checked centrally at the
+            // `claimAsLender` / `claimAsBorrower` gate (Codex #1122-rework r3), which
+            // covers every claim-creation path (this retry distribution included)
+            // without a per-site stamp.
+        }
+        if (borrowerGets > 0) {
+            // #821 (Codex #832 r4 P1) — vault-lock the borrower residual so a
+            // flagged stored borrower doesn't brick the retry distribution.
+            // #2440 — the claim below names what the vault received.
+            borrowerGets = LibSanctionedLock.depositLocked(
+                s, loan.borrower, loanId, loan.principalAsset, borrowerGets
+            );
+            // #661 (Codex #674 P1) — the FallbackPending retry is a FOURTH
+            // borrower-VPFI-surplus terminal: reserve it against the unstake
+            // path, like the default / liquidation surplus sites. Released in
+            // `claimAsBorrower` (which runs `releaseBorrowerProceeds`). No-op for
+            // non-VPFI. (The lender retry-proceeds reserve is the separate
+            // pre-existing #592 gap noted on `lenderProceedsEncumbered`.)
+            if (loan.principalAsset == s.vpfiToken) {
+                LibEncumbrance.encumberBorrowerProceeds(
+                    loanId, loan.borrower, loan.principalAsset, borrowerGets
+                );
+            }
+        }
+
+        LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
+            asset: loan.principalAsset,
+            amount: lenderGets,
+            assetType: LibVaipakam.AssetType.ERC20,
+            tokenId: 0,
+            quantity: 0,
+            claimed: false
+        }));
+        s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
+            asset: loan.principalAsset,
+            amount: borrowerGets,
+            assetType: LibVaipakam.AssetType.ERC20,
+            tokenId: 0,
+            quantity: 0,
+            claimed: borrowerGets == 0
+        });
     }
 
     /// @notice A loan's dated end, as it stands now.
@@ -909,7 +1012,7 @@ contract FallbackCustodyFacet is
         take = shortfall < snap.treasuryCollateral ? shortfall : snap.treasuryCollateral;
         snap.treasuryCollateral -= take;
         snap.lenderCollateral -= shortfall - take;
-        s.lenderClaims[loanId].amount = snap.lenderCollateral;
+        LibLenderSide.setFinalAmount(s, loanId, snap.lenderCollateral);
         LibVaipakam.ClaimInfo storage borrowerClaim = s.borrowerClaims[loanId];
         borrowerClaim.amount = snap.borrowerCollateral;
         borrowerClaim.claimed = snap.borrowerCollateral == 0;

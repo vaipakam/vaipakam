@@ -63,9 +63,10 @@ export function readPositionOwner(
   blockNumber?: bigint,
 ): Promise<Hex>;
 export function positionRouteCall(surface: PositionNftSurface, tokenId: bigint | number | string): PositionContractCall;
+/** See `positionRouteDeadCall` in `positionNft.mjs`. */
 export function positionRouteDeadCall(
   surface: PositionNftSurface,
   tokenId: bigint | number | string,
   reason: number,
-): { address: Hex; abi: Abi; functionName: string; args: readonly [bigint, number] };
+): { address: Hex; abi: Abi; functionName: 'isPositionRouteDead'; args: readonly [bigint, number] };
 export function positionRetiredCall(surface: PositionNftSurface, tokenId: bigint | number | string): PositionContractCall;

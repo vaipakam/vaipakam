@@ -1,0 +1,226 @@
+[
+  {
+    "type": "function",
+    "name": "positionWorth",
+    "inputs": [
+      {
+        "name": "tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "w",
+        "type": "tuple",
+        "internalType": "struct PositionWorthFacet.PositionWorth",
+        "components": [
+          {
+            "name": "tokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "isLender",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "holder",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "status",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LoanStatus"
+          },
+          {
+            "name": "principalAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "collateralAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "principal",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "collateralAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "owedNow",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "owedKnown",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "collateralValue",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "debtValue",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "valueKnown",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "ltvBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "healthFactor",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "riskKnown",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "principalTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "collateralTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "dueAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "graceEnd",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "pastDue",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "claimableNow",
+            "type": "tuple",
+            "internalType": "struct PositionWorthFacet.ClaimNow",
+            "components": [
+              {
+                "name": "asset",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "assetType",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.AssetType"
+              },
+              {
+                "name": "tokenId",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "amount",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "quantity",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "claimKnown",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "heldForPosition",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "sellerClaimsAhead",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "advanceOpen",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "advanceOwed",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "stateNumber",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "readyAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "openRoute",
+            "type": "uint8",
+            "internalType": "enum LibPositionNFT.RouteReason"
+          },
+          {
+            "name": "blocks",
+            "type": "bytes[]",
+            "internalType": "bytes[]"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "error",
+    "name": "PositionNFTNotSet",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PositionWorthNoToken",
+    "inputs": [
+      {
+        "name": "tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  }
+]

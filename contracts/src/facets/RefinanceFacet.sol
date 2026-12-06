@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAutoRefinanceCheck} from "../libraries/LibAutoRefinanceCheck.sol";
@@ -453,14 +454,14 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         );
 
         // Record lender's claimable. heldForLender handled by ClaimFacet.
-        s.lenderClaims[oldLoanId] = LibVaipakam.ClaimInfo({
+        uint256 lenderKept = LibLenderSide.setFinal(s, oldLoanId, LibVaipakam.ClaimInfo({
             asset: oldLoan.principalAsset,
             amount: lenderDue,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,
             quantity: 0,
             claimed: false
-        });
+        }));
         // #592 — refinance is a terminal close of the OLD loan: the old
         // lender's proceeds land in their (possibly transferred-away) vault and
         // are owed to the current old-position holder via the claim above.
@@ -471,7 +472,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             LibFacet.crossFacetCall(
                 abi.encodeCall(
                     CollateralLienFacet.encumberLenderProceeds,
-                    (oldLoanId, oldLoan.lender, oldLoan.principalAsset, lenderDue)
+                    (oldLoanId, oldLoan.lender, oldLoan.principalAsset, lenderKept)
                 ),
                 bytes4(0)
             );

@@ -375,7 +375,9 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///         the borrowing, and refused with the loan named where one could
     ///         not carry it (see {requireInstructionsCarriable}). Trigger and
     ///         target are checked against the governed bounds. Replaces any
-    ///         earlier setting and raises the settings version.
+    ///         earlier setting and raises the settings version. A flagged
+    ///         caller or owner may set only the top-up: the interest payment
+    ///         and the repayment at the due date let value leave the vault.
     /// @return b The borrowing set.
     function setStandingInstructions(uint256 borrowingId, uint256 loanId, InstructionInput calldata cfg)
         external
@@ -398,6 +400,16 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             repayAtDue: cfg.repayAtDue,
             repayLeadSeconds: cfg.repayAtDue ? cfg.repayLeadSeconds : 0
         });
+        // A flagged wallet may not set an instruction whose run lets value
+        // leave a vault: the interest payment and the repayment at the due
+        // date pay the lender from the reserve. The top-up moves the reserve
+        // into the loan's collateral inside the same vault, so it stays open.
+        // An instruction already set still runs (the flagged borrower's own
+        // repayment of its own loan), and clearing is always open.
+        if (next.payInterest || next.repayAtDue) {
+            LibVaipakam._assertNotSanctioned(msg.sender);
+            LibVaipakam._assertNotSanctioned(br.owner);
+        }
         if (next.topUpTriggerHf != 0) _checkTopUpBounds(next.topUpTriggerHf, next.topUpTargetHf);
         if (next.repayAtDue && next.repayLeadSeconds > LibVaipakam.STANDING_REPAY_LEAD_MAX) {
             revert RepayLeadTooLong(next.repayLeadSeconds, LibVaipakam.STANDING_REPAY_LEAD_MAX);

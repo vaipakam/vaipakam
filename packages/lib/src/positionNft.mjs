@@ -166,13 +166,19 @@ export function positionRouteCall(surface, tokenId) {
   return { address: surface.diamond, abi: POSITION_ROUTE_ABI, functionName: 'positionRoute', args: [BigInt(tokenId)] };
 }
 
-/** #3336 / #4245 — `isPositionRouteDead(tokenId, reason)` on the Diamond:
- *  whether the `reason` route ({@link POSITION_ROUTE}) bound to `tokenId`
- *  can no longer complete (it is no longer the open route, or the position
- *  moved since it opened). It says nothing about the flow's other refusals;
- *  only a flow still open is dead in the sense a reader is told. */
+/** #4245 — `isPositionRouteDead(tokenId, reason)` on the Diamond: whether
+ *  the `reason` route (a {@link POSITION_ROUTE} ordinal) bound to `tokenId`
+ *  can no longer complete, because it is no longer the token's open route or
+ *  the token moved since the route opened. The chain's own rule, the one its
+ *  permissionless teardowns apply. Ask it only for a route known to have been
+ *  opened on the token: with no route open, the answer is `true`. */
 export function positionRouteDeadCall(surface, tokenId, reason) {
-  return { address: surface.diamond, abi: POSITION_ROUTE_ABI, functionName: 'isPositionRouteDead', args: [BigInt(tokenId), Number(reason)] };
+  return {
+    address: surface.diamond,
+    abi: POSITION_ROUTE_ABI,
+    functionName: 'isPositionRouteDead',
+    args: [BigInt(tokenId), Number(reason)],
+  };
 }
 
 /** `isPositionRetired(tokenId)` on the Diamond. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundOfferMoved, flowMovedOf } from './positionFlowMoved';
+import { boundOfferMoved, chainRouteVerdict, flowMovedOf } from './positionFlowMoved';
 import type { IndexedLoanFlows } from './indexer';
 
 const flow = (offerId: number, kind: 'loanSale' | 'offset' | 'refinance', moved: boolean | null) => ({
@@ -40,5 +40,22 @@ describe('#3205 — the indexer verdict on a loan position flow', () => {
     expect(
       boundOfferMoved({ positionFlows: [flow(5, 'offset', true), flow(6, 'offset', true)] }, 'offset', null),
     ).toEqual({ moved: 'yes', offerId: null });
+  });
+});
+
+describe('#4245 — the chain answers first', () => {
+  it("takes the chain's verdict over the indexer's, either way", async () => {
+    expect(await chainRouteVerdict(async () => true, 'no')).toBe('yes');
+    expect(await chainRouteVerdict(async () => false, 'yes')).toBe('no');
+    expect(await chainRouteVerdict(async () => false, 'unknown')).toBe('no');
+  });
+
+  it("keeps the indexer's verdict when the chain read fails, and never throws", async () => {
+    const fails = async (): Promise<boolean> => {
+      throw new Error('FunctionDoesNotExist()');
+    };
+    expect(await chainRouteVerdict(fails, 'yes')).toBe('yes');
+    expect(await chainRouteVerdict(fails, 'no')).toBe('no');
+    expect(await chainRouteVerdict(fails, 'unknown')).toBe('unknown');
   });
 });

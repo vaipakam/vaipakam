@@ -136,7 +136,11 @@ library LibOfferMatch {
         // loan side that offer creates, is flagged by the sanctions oracle.
         // The match reverts `SanctionedAddress(holder)`. Reported by
         // the match and intent previews. Appended.
-        OfferHolderFlagged
+        OfferHolderFlagged,
+        // #3844 — the borrower offer was posted to take over a loan's
+        // obligation; only that loan's handover consumes it, so `matchOffers`
+        // reverts `TakeoverOfferNotFillable`. Appended.
+        TakeoverOffer
     }
 
     /// @notice Structured return from `previewMatch`. Bots check
@@ -232,7 +236,13 @@ library LibOfferMatch {
         // today past its daily limit (`BackstopDailyLimitExceeded`). Checked
         // last, after the capacity charge, where the fill records the slot
         // loan. APPENDED.
-        BackstopDailyLimit
+        BackstopDailyLimit,
+        // #3844 — the counterparty borrower offer is a takeover offer: it names
+        // the loan it takes over and is consumed only by that loan's
+        // obligation handover. `executeMatch` reverts
+        // `TakeoverOfferNotFillable` on it, so `matchIntent` reverts too.
+        // Checked beside `SaleVehicleTagged`. APPENDED.
+        TakeoverOffer
     }
 
     /// @notice Structured outcome of `IntentPreviewFacet.previewIntent`. `ok` is
@@ -420,6 +430,10 @@ library LibOfferMatch {
         }
         if (s.collectionOffer[lenderOfferId].set.kind != LibVaipakam.CollateralSetKind.None) {
             r.errorCode = MatchError.CollectionParent;
+            return r;
+        }
+        if (s.takeoverOfferLoan[borrowerOfferId] != 0) {
+            r.errorCode = MatchError.TakeoverOffer;
             return r;
         }
         // Delegate to the struct-based core so the identical match-admission
@@ -1127,6 +1141,11 @@ library LibOfferMatch {
         // after the intent body + slice-materialize guards, before the match core.
         if (s.saleOfferToLoanId[counterpartyOfferId] != 0) {
             return _intentFail(res, IntentError.SaleVehicleTagged);
+        }
+        // #3844 — mirror `executeMatch`'s takeover refusal: an offer that names
+        // the loan it takes over is consumed only by that loan's handover.
+        if (s.takeoverOfferLoan[counterpartyOfferId] != 0) {
+            return _intentFail(res, IntentError.TakeoverOffer);
         }
 
         // ── Every intent + slice-create guard cleared. Synthesize the single-
