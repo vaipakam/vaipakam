@@ -14,6 +14,14 @@ interface ILaunchRowsDiamond {
     function getRewardRole() external view returns (uint8);
     function getInteractionCurrentDay() external view returns (uint256 day, bool active);
     function getProtocolRegistry() external view returns (address);
+    function getFlashLendingConfig()
+        external
+        view
+        returns (bool enabled, uint16 minFeeBps, uint16 maxFeeBps, uint8 maxSources);
+    function getInternalMatchConfigBundle()
+        external
+        view
+        returns (bool enabled, uint256 externalLiquidationPriorityWindowBps, uint256 internalMatchIncentivePerLegBps);
 }
 
 /// @dev The protocol registry's pointer read.
@@ -45,7 +53,8 @@ library LaunchRows {
     string internal constant PLATFORM_TOKEN_AND_TRANSPORT = "platform-token-and-transport";
     string internal constant BACKSTOP = "backstop";
     string internal constant RATE_REFERENCE = "rate-reference";
-    string internal constant FLOATING_RATE_LOANS = "floating-rate-loans";
+    string internal constant FLASH_LENDING = "flash-lending";
+    string internal constant INTERNAL_MATCH = "internal-match";
 
     /// @dev `getRewardRole()`'s Unconfigured value (Canonical 0, Mirror 1,
     ///      Unconfigured 2, Detached 3).
@@ -63,7 +72,7 @@ library LaunchRows {
     /// @notice Whether `id` is a row this library knows how to read.
     function known(string memory id) internal pure returns (bool) {
         return _eq(id, PLATFORM_TOKEN_AND_TRANSPORT) || _eq(id, BACKSTOP) || _eq(id, RATE_REFERENCE)
-            || _eq(id, FLOATING_RATE_LOANS);
+            || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH);
     }
 
     /// @notice Whether `id` has an on-chain read today. Only a provable row
@@ -80,8 +89,15 @@ library LaunchRows {
         if (_eq(id, BACKSTOP)) {
             return (Observed.Unknown, "the Diamond exposes no read of the backstop switches yet");
         }
-        if (_eq(id, FLOATING_RATE_LOANS)) {
-            return (Observed.Unknown, "the floating-rate switch is not built yet (it ships with the floating core)");
+        if (_eq(id, FLASH_LENDING)) {
+            return _switch(
+                diamond, abi.encodeCall(ILaunchRowsDiamond.getFlashLendingConfig, ()), 128, "flash lending switch"
+            );
+        }
+        if (_eq(id, INTERNAL_MATCH)) {
+            return _switch(
+                diamond, abi.encodeCall(ILaunchRowsDiamond.getInternalMatchConfigBundle, ()), 96, "internal match switch"
+            );
         }
         return (Observed.Unknown, "no such launch list row");
     }
@@ -150,6 +166,26 @@ library LaunchRows {
         if (ref == address(0)) return (Observed.NotInstalled, "the registry names no rate reference");
         if (ref.code.length == 0) return (Observed.Unknown, "the registry names a rate reference with no code");
         return (Observed.On, string.concat("the registry names rate reference ", CHEATS.toString(ref)));
+    }
+
+    /// @dev A Diamond switch read as the first word of a settings getter
+    ///      returning `retLen` bytes: true is on, false is off. A revert
+    ///      (the getter not routed), a short answer or a first word that is
+    ///      not a bool is unknown, never off.
+    function _switch(address diamond, bytes memory call, uint256 retLen, string memory what)
+        private
+        view
+        returns (Observed, string memory)
+    {
+        (bool ok, bytes memory ret) = diamond.staticcall{gas: PROBE_GAS}(call);
+        if (!ok || ret.length != retLen) {
+            return (Observed.Unknown, string.concat("the ", what, " is unreadable"));
+        }
+        uint256 w = uint256(bytes32(ret));
+        if (w > 1) return (Observed.Unknown, string.concat("the ", what, " read is malformed"));
+        return w == 1
+            ? (Observed.On, string.concat("the ", what, " is on"))
+            : (Observed.Off, string.concat("the ", what, " is off"));
     }
 
     // ── Probes ──────────────────────────────────────────────────────────

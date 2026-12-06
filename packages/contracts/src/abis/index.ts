@@ -44,6 +44,7 @@ import SwapToRepayIntentFacetABI from './SwapToRepayIntentFacet.json';
 import IntentDispatchFacetABI from './IntentDispatchFacet.json';
 import AutoLifecycleFacetABI from './AutoLifecycleFacet.json';
 import AutoLifecycleSettingsFacetABI from './AutoLifecycleSettingsFacet.json';
+import AutoExtendChargeFacetABI from './AutoExtendChargeFacet.json';
 import EncumbranceMutateFacetABI from './EncumbranceMutateFacet.json';
 import IntentConfigFacetABI from './IntentConfigFacet.json';
 import DefaultedFacetABI from './DefaultedFacet.json';
@@ -102,6 +103,7 @@ import StandingOfferCheckFacetABI from './StandingOfferCheckFacet.json';
 import ReferralFacetABI from './ReferralFacet.json';
 import LenderCashOutFacetABI from './LenderCashOutFacet.json';
 import PositionWorthFacetABI from './PositionWorthFacet.json';
+import FallbackMatchLegFacetABI from './FallbackMatchLegFacet.json';
 import LenderAdvanceFacetABI from './LenderAdvanceFacet.json';
 import LenderSideFacetABI from './LenderSideFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
@@ -291,6 +293,7 @@ export {
   IntentDispatchFacetABI,
   AutoLifecycleFacetABI,
   AutoLifecycleSettingsFacetABI,
+  AutoExtendChargeFacetABI,
   EncumbranceMutateFacetABI,
   IntentConfigFacetABI,
   DefaultedFacetABI,
@@ -336,6 +339,7 @@ export {
   ReferralFacetABI,
   LenderCashOutFacetABI,
   PositionWorthFacetABI,
+  FallbackMatchLegFacetABI,
   LenderAdvanceFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,

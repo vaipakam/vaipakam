@@ -36,6 +36,10 @@
     "CollectionOfferFilled.offerId": {
       "path": "offerId",
       "why": "#3328: the row belongs on the collection offer's timeline, the standing offer the lender posted and follows by id. The one-token slice is synthesized for this fill and its own acceptance files the loan under it; sliceOfferId stays in args_json."
+    },
+    "InternalMatchLegSettled.loanId": {
+      "path": "loanId",
+      "why": "#4131 — one leg of a match: `loanId` is the loan whose debt the leg cleared, the leg's own subject; `payingLoanId`, whose collateral paid it, stays in args_json (the paying loan's own leg names it as `loanId`)."
     }
   },
   "notScoped": {

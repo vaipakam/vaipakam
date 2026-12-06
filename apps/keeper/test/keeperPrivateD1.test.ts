@@ -63,6 +63,13 @@ const EXPECTED_PRIVATE = [
   'keeper_tier_evidence',
   'keeper_work_cursor',
   'keeper_work_open',
+  'match_availability_episode',
+  'match_availability_loan_look',
+  'match_availability_look_week',
+  'match_availability_report',
+  // The fee relayer's limits and spend ledger (#4201).
+  'safety_relayer_limits',
+  'safety_relayer_send',
   'terms_alert_sent',
 ];
 

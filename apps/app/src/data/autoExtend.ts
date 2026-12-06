@@ -18,7 +18,7 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
-import type { Address, PublicClient } from 'viem';
+import { parseEventLogs, type Address, type Log, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
@@ -53,6 +53,12 @@ export interface AutoExtendState {
   keepersPaused: boolean;
   borrower: ExtendCaps;
   lender: ExtendCaps;
+  /** A raise of the borrower's limits waiting out a protected account's
+   *  delay, read from the loan's borrowing; `null` when none waits (or the
+   *  loan counts in no borrowing). `borrower` above stays the limits in
+   *  force until `at`; a lock or a replacement of the account cancels the
+   *  raise, and turning the limits off or lowering them drops it at once. */
+  borrowerPending: PendingExtendCaps | null;
   /** The extension window; null when the loan is not active. */
   window: { opensAt: number; closesAt: number } | null;
   /** The loan's current end (its effective maturity, a pause included) at
@@ -61,6 +67,14 @@ export interface AutoExtendState {
   currentEnd: number | null;
   /** The timestamp of the block these were read at. */
   now: number;
+}
+
+/** A queued raise of a borrowing's extension limits (`getBorrowing`'s
+ *  `extendCapsPending` / `extendCapsPendingAt`). */
+export interface PendingExtendCaps {
+  caps: ExtendCaps;
+  /** Unix seconds: when the raise takes effect. */
+  at: number;
 }
 
 /** What a wallet has ready for the loan's next extension, and what that
@@ -240,7 +254,7 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
       blockNumber: block.number,
     });
   const id = BigInt(loanId);
-  const [paused, switchOn, keepersPaused, borrower, lender, window, live] = await Promise.all([
+  const [paused, switchOn, keepersPaused, borrower, lender, window, live, borrowerPending] = await Promise.all([
     read('paused') as Promise<boolean>,
     read('getAutoExtendEnabled') as Promise<boolean>,
     read('keepersPaused') as Promise<boolean>,
@@ -255,6 +269,19 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
       },
     ),
     readLoanLive(client, diamond, id, block.number),
+    // A raise waiting on the loan's borrowing. A waiting raise whose time
+    // has come already counts in the borrower's limits above (the getter
+    // reads the limits in force), so only one still ahead is reported.
+    (read('borrowingOf', [id]) as Promise<bigint>).then(async (b): Promise<PendingExtendCaps | null> => {
+      if (b === 0n) return null;
+      const v = (await read('getBorrowing', [b])) as {
+        extendCapsPending: unknown;
+        extendCapsPendingAt: bigint | number;
+      };
+      const at = Number(v.extendCapsPendingAt);
+      if (at === 0 || at <= Number(block.timestamp)) return null;
+      return { caps: caps(v.extendCapsPending), at };
+    }),
   ]);
   return {
     paused,
@@ -262,10 +289,24 @@ export async function readAutoExtendState(ctx: Ctx, loanId: number): Promise<Aut
     keepersPaused,
     borrower: caps(borrower),
     lender: caps(lender),
+    borrowerPending,
     window,
     currentEnd: window ? Number(loanEndTimeOf(live)) : null,
     now: Number(block.timestamp),
   };
+}
+
+/** When a saved raise of the borrower's limits takes effect, read from the
+ *  save's receipt: on a protected account a raise waits the delay
+ *  (`AutoExtendBorrowerCapsChangeQueued`) instead of applying. `null` when
+ *  the save applied at once. */
+export function queuedRaiseAt(logs: readonly Log[]): number | null {
+  const [queued] = parseEventLogs({
+    abi: DIAMOND_ABI_VIEM,
+    eventName: 'AutoExtendBorrowerCapsChangeQueued',
+    logs: logs as Log[],
+  }) as unknown as { args: { effectiveAt: bigint | number } }[];
+  return queued ? Number(queued.args.effectiveAt) : null;
 }
 
 /** `holder`'s funding for the loan's next extension. */
@@ -495,6 +536,51 @@ export async function readBorrowingReserve(
   };
 }
 
+/**
+ * #3808 — which loans the borrower's extension limits reach when they are
+ * set from `loanId`'s page. The setter writes the limits of the loan's
+ * BORROWING (or of one it opens for the loan), so saving or turning them off
+ * changes every loan counting in it. `loan`: the loan alone (it counts in no
+ * borrowing yet, so one is opened for it, or it is the borrowing's only
+ * loan); `borrowing`: every loan listed, this one included.
+ */
+export type ExtendScope =
+  | { kind: 'loan' }
+  | { kind: 'borrowing'; borrowingId: bigint; loans: bigint[] };
+
+/** The scope from the loan's borrowing and the loans counting in it. */
+export function extendScopeOf(borrowingId: bigint, loans: readonly bigint[]): ExtendScope {
+  if (borrowingId === 0n || loans.length <= 1) return { kind: 'loan' };
+  return { kind: 'borrowing', borrowingId, loans: [...loans] };
+}
+
+/** `loanId`'s {@link ExtendScope}, read at one block. A failed read is an
+ *  unknown (`data` undefined), never a guess at "this loan". */
+export function useExtendScope(loanId: number, enabled: boolean) {
+  const { readChain } = useActiveChain();
+  const client = usePublicClient({ chainId: readChain.chainId });
+  const q = useQuery({
+    queryKey: ['autoExtend', readChain.chainId, 'scope', loanId],
+    enabled: enabled && Boolean(client),
+    refetchInterval: signalAware(REFRESH_MS),
+    queryFn: async (): Promise<ExtendScope> => {
+      const ctx: Ctx = { client: client as PublicClient, diamond: readChain.diamondAddress as Address };
+      const block = await ctx.client.getBlockNumber();
+      const b = await readLoanBorrowing(ctx, loanId, block);
+      if (b === 0n) return { kind: 'loan' };
+      const loans = (await ctx.client.readContract({
+        address: ctx.diamond,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'getBorrowingLoans',
+        args: [b],
+        blockNumber: block,
+      })) as readonly bigint[];
+      return extendScopeOf(b, loans);
+    },
+  });
+  return { ...q, data: freshData(q) };
+}
+
 /** The connected wallet's reserve for the borrowing `loanId` counts in;
  *  `null` when the loan counts in none. */
 export function useLoanBorrowingReserve(loanId: number) {
@@ -673,4 +759,35 @@ export async function withdrawWholeReserve(opts: {
   if (amount === 0n) return null;
   const { receipt } = await opts.write('withdrawBorrowingReserve', [opts.account, opts.borrowingId, opts.kind, amount]);
   return receipt.logs;
+}
+
+/**
+ * What a reserve withdrawal released, read from the protocol's own
+ * `BorrowingReserveWithdrawn` record in the receipt: the reserve is released
+ * as free balance in the holder's own vault, never paid to a wallet. `null`
+ * when the receipt carries no such record for this borrowing, kind and
+ * account, so the caller says it could not tell rather than state a figure.
+ */
+export function reserveReleased(
+  logs: readonly Log[],
+  diamond: Address,
+  borrowingId: bigint,
+  kind: ReserveKind,
+  account: Address,
+): bigint | null {
+  const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
+  const events = parseEventLogs({ abi: DIAMOND_ABI_VIEM, logs: [...own], eventName: 'BorrowingReserveWithdrawn', strict: false }) as unknown as {
+    args: { borrowingId?: bigint; holder?: string; kind?: number; amount?: bigint };
+  }[];
+  const hits = events
+    .map((e) => e.args)
+    .filter(
+      (a) =>
+        a.borrowingId === borrowingId &&
+        Number(a.kind) === Number(kind) &&
+        String(a.holder).toLowerCase() === account.toLowerCase() &&
+        typeof a.amount === 'bigint',
+    );
+  if (hits.length === 0) return null;
+  return hits.reduce((t, a) => t + (a.amount as bigint), 0n);
 }

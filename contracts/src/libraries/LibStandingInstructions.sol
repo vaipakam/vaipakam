@@ -44,6 +44,40 @@ library LibStandingInstructions {
     event ExitInstructionChangeCancelled(
         uint256 indexed borrowingId, address indexed owner, address by, uint64 settingsVersion
     );
+    // ─── The renewal limits' waiting change: events ──────────────────
+
+    /// @notice A raise of `borrowingId`'s renewal limits (switching them on,
+    ///         or a higher highest rate) waits the owner's protected delay
+    ///         until `effectiveAt`. The limits in force stay as they were
+    ///         meanwhile.
+    /// @custom:event-category state-change/consent
+    event AutoExtendBorrowerCapsChangeQueued(
+        uint256 indexed borrowingId,
+        address indexed owner,
+        address setBy,
+        LibVaipakam.BorrowerExtendLimits limits,
+        uint64 effectiveAt,
+        uint64 settingsVersion
+    );
+
+    /// @notice A waiting raise of `borrowingId`'s renewal limits was written
+    ///         as the live limits (its delay had ended and the owner's vault
+    ///         was not locked). It counts from its due time; this marks when
+    ///         the record caught up.
+    /// @custom:event-category state-change/consent
+    event AutoExtendBorrowerCapsChangeApplied(
+        uint256 indexed borrowingId, address indexed owner, LibVaipakam.BorrowerExtendLimits limits, uint64 settingsVersion
+    );
+
+    /// @notice A waiting raise of `borrowingId`'s renewal limits was
+    ///         cancelled by a lock or a replacement of `owner`'s protected
+    ///         vault (`by` = the Diamond), whether or not its delay had
+    ///         ended. The live limits stay as they were.
+    /// @custom:event-category state-change/consent
+    event AutoExtendBorrowerCapsChangeCancelled(
+        uint256 indexed borrowingId, address indexed owner, address by, uint64 settingsVersion
+    );
+
     // ─── The instruction numbers ─────────────────────────────────────
     // As `StandingInstructionSkipped` reports them (the exit instruction,
     // `ExitInstructionFacet`, is 4).
@@ -228,7 +262,7 @@ library LibStandingInstructions {
         returns (bool)
     {
         uint256 b = LibBorrowing.current(s, loan.id);
-        if (b != 0 && s.borrowings[b].extendCaps.enabled) return true;
+        if (b != 0 && extendCapsInForce(s.borrowings[b]).enabled) return true;
         return refinancePlanLive(s, loan);
     }
 
@@ -245,13 +279,7 @@ library LibStandingInstructions {
         uint64 at
     ) internal {
         if (LibProtectedAccount.core(br.owner).locked) revert LibProtectedAccount.ProtectedVaultLocked(br.owner);
-        EnumerableSet.UintSet storage set = s.pendingExitChangesOf[br.owner];
-        if (!set.contains(b)) {
-            if (set.length() >= LibBorrowing.MAX_PENDING_PER_OWNER) {
-                revert LibBorrowing.TooManyPendingChanges(br.owner, LibBorrowing.MAX_PENDING_PER_OWNER);
-            }
-            set.add(b);
-        }
+        _listPending(s, b, br.owner);
         br.exitPending = next;
         br.exitPendingAt = at;
     }
@@ -261,7 +289,7 @@ library LibStandingInstructions {
     function dropExitChange(LibVaipakam.Storage storage s, uint256 b, LibVaipakam.Borrowing storage br) internal {
         delete br.exitPending;
         br.exitPendingAt = 0;
-        s.pendingExitChangesOf[br.owner].remove(b);
+        if (br.extendCapsPendingAt == 0) s.pendingExitChangesOf[br.owner].remove(b);
     }
 
     /// @notice Applies a waiting exit change whose time has come (the
@@ -285,7 +313,8 @@ library LibStandingInstructions {
     }
 
     /// @notice A lock or a replacement of `account`'s protected vault, in
-    ///         the transaction that takes it: every waiting exit change is
+    ///         the transaction that takes it: every waiting exit change and
+    ///         every waiting raise of the renewal limits is
     ///         cancelled, whether or not its delay has ended, unless it was
     ///         already applied. A lock ends any change that waited but did
     ///         not apply; the live settings stay, and an unlock revives
@@ -295,8 +324,16 @@ library LibStandingInstructions {
         while (set.length() != 0) {
             uint256 b = set.at(set.length() - 1);
             LibVaipakam.Borrowing storage br = s.borrowings[b];
-            dropExitChange(s, b, br);
-            emit ExitInstructionChangeCancelled(b, account, by, LibBorrowing.bumpVersion(br));
+            if (br.exitPendingAt != 0) {
+                dropExitChange(s, b, br);
+                emit ExitInstructionChangeCancelled(b, account, by, LibBorrowing.bumpVersion(br));
+            }
+            if (br.extendCapsPendingAt != 0) {
+                dropExtendChange(s, b, br);
+                emit AutoExtendBorrowerCapsChangeCancelled(b, account, by, LibBorrowing.bumpVersion(br));
+            }
+            // A listing with neither (none is written so) still leaves.
+            set.remove(b);
         }
     }
 
@@ -304,5 +341,71 @@ library LibStandingInstructions {
         br.exitLive = br.exitPending;
         dropExitChange(s, b, br);
         emit ExitInstructionChangeApplied(b, br.owner, br.exitLive, br.settingsVersion);
+    }
+
+    // ─── The renewal limits' waiting change ──────────────────────────
+    // The borrower's renewal limits follow the exit instruction's rule
+    // (`ExitBeforeLiquidationDesign.md` 4.1, `DueDatePlanDesign.md`): on a
+    // protected account a raise (switching them on, or a higher highest
+    // rate, `LibSettingsLoosening.extendLoosens`) waits the delay, and a
+    // lock cancels it. A change that only lowers them is immediate.
+
+    /// @notice Record a raise of `b`'s renewal limits that waits until `at`.
+    ///         Refused while the owner's vault is locked.
+    function queueExtendChange(
+        LibVaipakam.Storage storage s,
+        uint256 b,
+        LibVaipakam.Borrowing storage br,
+        LibVaipakam.BorrowerExtendLimits memory next,
+        uint64 at
+    ) internal {
+        if (LibProtectedAccount.core(br.owner).locked) revert LibProtectedAccount.ProtectedVaultLocked(br.owner);
+        _listPending(s, b, br.owner);
+        br.extendCapsPending = next;
+        br.extendCapsPendingAt = at;
+    }
+
+    /// @notice Drop `b`'s waiting raise of the renewal limits, if any (no
+    ///         event: the caller states what replaced it).
+    function dropExtendChange(LibVaipakam.Storage storage s, uint256 b, LibVaipakam.Borrowing storage br) internal {
+        delete br.extendCapsPending;
+        br.extendCapsPendingAt = 0;
+        if (br.exitPendingAt == 0) s.pendingExitChangesOf[br.owner].remove(b);
+    }
+
+    /// @notice Applies a waiting raise whose time has come: it becomes the
+    ///         live limits. Never while the owner's vault is locked.
+    function promoteExtend(LibVaipakam.Storage storage s, uint256 b, LibVaipakam.Borrowing storage br) internal {
+        if (br.extendCapsPendingAt == 0 || block.timestamp < br.extendCapsPendingAt) return;
+        if (LibProtectedAccount.core(br.owner).locked) return;
+        br.extendCaps = br.extendCapsPending;
+        dropExtendChange(s, b, br);
+        emit AutoExtendBorrowerCapsChangeApplied(b, br.owner, br.extendCaps, br.settingsVersion);
+    }
+
+    /// @notice The renewal limits in force now: a waiting raise whose time
+    ///         has come counts, unless the owner's vault is locked. Every
+    ///         reader of a borrowing's limits reads them here.
+    function extendCapsInForce(LibVaipakam.Borrowing storage br)
+        internal
+        view
+        returns (LibVaipakam.BorrowerExtendLimits memory)
+    {
+        if (
+            br.extendCapsPendingAt != 0 && block.timestamp >= br.extendCapsPendingAt
+                && !LibProtectedAccount.core(br.owner).locked
+        ) return br.extendCapsPending;
+        return br.extendCaps;
+    }
+
+    /// @dev List `b` among `owner`'s borrowings with a waiting change.
+    function _listPending(LibVaipakam.Storage storage s, uint256 b, address owner) private {
+        EnumerableSet.UintSet storage set = s.pendingExitChangesOf[owner];
+        if (!set.contains(b)) {
+            if (set.length() >= LibBorrowing.MAX_PENDING_PER_OWNER) {
+                revert LibBorrowing.TooManyPendingChanges(owner, LibBorrowing.MAX_PENDING_PER_OWNER);
+            }
+            set.add(b);
+        }
     }
 }

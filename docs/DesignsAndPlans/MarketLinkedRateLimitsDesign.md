@@ -1,6 +1,7 @@
 # Market-linked rate limits, and Auto-lend that fills fixed or floating — design
 
 **Status:** owner approved, 2026-11-15. Card #3635. Depends on the reference rate of #3337 (floating-rate loans), which is not built yet; this document also states what #3337's reference must provide so it is built once.
+**Amended 2026-12-02 (owner decision): floating-rate loans are not adopted for now.** Nothing more of them is built, and the parts on main that exist only for them are removed (#4173, #4174, #4175); the design stays on record. The rate reference and the market link on fixed rates stay (`MarketLinkedRateLimitsDesign.md` section 4, `TermAverageAndLinkGuardsDesign.md`). Standard lending classes are defined on the market link (`StandardLendingClassesDesign.md`), and a lender's waiting money may be held in an outside venue at the lender's own choice (`OutsideVenueHoldingDesign.md`). In this document: part A (section 4) is built and stays; part B (section 5, Auto-lend that fills floating) is not built; part C (section 5a) and part D (section 5b) stand, and part C is what a standard class makes of the link.
 **Scope:** how the market reference rate may be used to fill fixed-term offers and standing intents fairly. Floating-rate loans themselves are specified on #3337 and are not re-specified here.
 **Related:** `IdleLiquidityMatchingDesign.md` (the goal: nothing sits idle while a compatible counterparty exists), `AutoLendLendUntilDesign.md` (intent end date, pro-rata opt-in), #3626 (several intents per pair), the quote-time rate model (`RateModelFacet`, #400 / #2748).
 
@@ -98,6 +99,8 @@ The match hosts sit close to the size limit (`OfferMatchIntentFacet`, `SignedOff
 Reaches a chain by fresh deploy.
 
 ## 5. B — Auto-lend that fills fixed or floating
+
+_Not built: floating-rate loans are not adopted for now (owner, 2026-12-02). Kept on record._
 
 An intent slot gains `bool acceptsFloating` and a lowest margin (`minMarginBps`, signed), set through `setLenderIntent`.
 

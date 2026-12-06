@@ -415,6 +415,10 @@
   //     whose committed flag disagrees with the oracle (flagged and not
   //     registered, or registered and now clean). No fee, nothing to the
   //     keeper. Ships unset.
+  //   - MATCH_AVAILABILITY_ENABLED — 'true' adds the #4142 internal match
+  //     availability record to the liquidator as a read-only last phase:
+  //     window episodes in the private database and a weekly report per
+  //     network to the ops chat. Sends nothing. Ships unset.
   //   - PREPAY_AUTO_LIST_ENABLED — 'true' arms the #2984 grace auto-list
   //     pass: autoListAtFloorOnGrace for NFT-collateral loans in grace, every
   //     minute. Permissionless; it pays only gas and moves nothing to the
@@ -500,6 +504,12 @@
   //     previewExit and, when the run is due with no skip, runExit (close) or
   //     runReduce (reduce) with a quoted swap route. The holder's instruction
   //     sizes the sale; the caller receives nothing. Simulated first.
+  //     Permissionless; pays only gas. Ships unset.
+  //   - STANDING_TOPUP_ENABLED / STANDING_PAYMENTS_ENABLED — 'true' arms one
+  //     step each of the #3681 standing-instructions pass, every minute: per
+  //     borrowing, runCollateralTopUp or runPayments when the contract's own
+  //     plan (getBorrowingReserve) moves something from the owner's reserve.
+  //     The caller chooses nothing and receives nothing. Simulated first.
   //     Permissionless; pays only gas. Ships unset.
   //   - FALLBACK_END_ENABLED — 'true' arms the #3865 fallback-end pass, hourly
   //     at :36 after positionUpkeep: for each loan left in the fallback state (getFallbackEnd), a

@@ -38,17 +38,18 @@ import {
   type OfferGroup,
 } from '../data/batchCloseOut';
 import type { PositionLoan } from '../data/hooks';
+import { useMayCancelOffer } from '../data/offerHolder';
 
 function OfferRow({ offer }: { offer: IndexedOffer }) {
   const isRental = offer.assetType !== AssetType.ERC20;
   const meta = useTokenMeta(isRental ? undefined : offer.lendingAsset);
   const { onSupportedChain, address, readChain } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
-  // cancelOffer authorizes only the CREATOR until the offer expires —
-  // a wallet merely holding a transferred offer NFT gets no cancel
-  // button (it would revert NotCreatorOrNotExpired).
-  const isCreator =
-    Boolean(address) && offer.creator.toLowerCase() === address!.toLowerCase();
+  // #3744 — who may cancel follows the offer's position token, not its
+  // creator, except that a refinance request stays its creator's: the
+  // Diamond's own cancel answers it (`useMayCancelOffer`).
+  const mayChange = useMayCancelOffer(offer.offerId);
+  const isHolder = mayChange === true;
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -111,8 +112,10 @@ function OfferRow({ offer }: { offer: IndexedOffer }) {
             ) : null}
           </span>
         </span>
-        {!isCreator ? (
-          <span className="badge badge-neutral">{copy.positions.offerRow.held}</span>
+        {!isHolder ? (
+          <span className="badge badge-neutral">
+            {mayChange === false ? copy.positions.offerRow.held : copy.positions.offerRow.holderUnread}
+          </span>
         ) : (
           <button
             type="button"
@@ -124,7 +127,7 @@ function OfferRow({ offer }: { offer: IndexedOffer }) {
           </button>
         )}
       </div>
-      {isCreator && confirming ? (
+      {isHolder && confirming ? (
         // Cancelling is a write like any other — it gets the same
         // six-row receipt before the wallet prompt (unlocks the
         // committed side and burns the offer's position NFT).

@@ -1193,6 +1193,44 @@ contract PrecloseFacetTest is Test {
         vm.clearMockedCalls();
     }
 
+    /// @dev #3744 — the incoming offer's position token has moved: its holder
+    ///      is not the creator who posted the offer and holds the collateral.
+    ///      The handover refuses with both named and moves nothing; the holder
+    ///      keeps the token, cancels later and is paid into its own vault.
+    ///      (The creator-holding case is {testTransferObligationSuccess}.)
+    function testTransferObligation_refusedWhenIncomingOfferTokenMoved_holderCancelsAndIsPaid() public {
+        uint256 oid_ = _createNewBorrowerOffer(0);
+        uint256 token = OfferCancelFacet(address(diamond)).getOffer(oid_).positionTokenId;
+        address holder = makeAddr("offerTokenHolder");
+        LibTestPositionNFT.move(address(diamond), token, holder);
+
+        LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.HandoverOfferTokenMoved.selector, oid_, holder, newBorrower)
+        );
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, oid_, type(uint64).max);
+
+        LibVaipakam.Loan memory after_ = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        assertEq(after_.borrower, before.borrower, "loan unchanged");
+        assertEq(after_.borrowerTokenId, before.borrowerTokenId, "borrower token unchanged");
+        assertEq(uint8(after_.status), uint8(before.status), "loan still active");
+        LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(oid_);
+        assertFalse(o.accepted, "offer still open");
+        assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(token), holder, "holder keeps the token");
+
+        vm.warp(block.timestamp + LibVaipakam.MIN_OFFER_CANCEL_DELAY + 1);
+        uint256 heldBefore =
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(holder, mockCollateralERC20, 0);
+        vm.prank(holder);
+        OfferCancelFacet(address(diamond)).cancelOffer(oid_);
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(holder, mockCollateralERC20, 0),
+            heldBefore + COLLATERAL,
+            "the offer's collateral reaches the holder's vault"
+        );
+    }
+
     /// @dev #3339 — a protected borrower under the holder lock may hand the
     ///      obligation over: the collateral returns to its own vault.
     function testTransferObligation_NftProtectedBorrowerHandsOver() public {

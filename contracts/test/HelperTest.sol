@@ -18,6 +18,7 @@ import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
 import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
+import {LibTestAutoExtendChargeCut} from "./helpers/LibTestAutoExtendChargeCut.sol";
 import {EarlyWithdrawalDirectFacet} from "../src/facets/EarlyWithdrawalDirectFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
@@ -146,6 +147,7 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -1235,6 +1237,12 @@ contract HelperTest {
         selectors[5] = ReferralFacet.getReferralSettings.selector;
         selectors[6] = ReferralFacet.getReferralTotals.selector;
         selectors[7] = ReferralFacet.quoteBorrowerFee.selector;
+    }
+
+    /// @dev Mirrors `DeployDiamond._getFallbackMatchLegSelectors`.
+    function getFallbackMatchLegFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](1);
+        selectors[0] = FallbackMatchLegFacet.settleMatchLeg.selector;
     }
 
     /// @dev #3667 part D — mirrors `DeployDiamond._getPositionWorthSelectors`.
@@ -3309,6 +3317,12 @@ contract HelperTest {
         selectors[5] = RewardStagingDomainFacet.legacySliceEpochsInternal.selector; // A2-ii (c): the hosted gate (Diamond-gated)
         selectors[6] = RewardStagingDomainFacet.legacySliceSettledInternal.selector; // A2-ii (c): the hosted settle (Diamond-gated)
         selectors[7] = RewardStagingDomainFacet.epochSettleLegacySlices.selector; // #1566 host split: the claim's legacy slices (Diamond-gated)
+    }
+
+    /// The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
+    /// Mirrors `DeployDiamond._getAutoExtendChargeSelectors`.
+    function getAutoExtendChargeFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        return LibTestAutoExtendChargeCut.selectors();
     }
 
     /// #3902 — the staging reads, split off RewardStagingDomainFacet. Mirrors

@@ -2,6 +2,8 @@
 pragma solidity ^0.8.29;
 
 import {LibTestSplit3902Cut} from "../helpers/LibTestSplit3902Cut.sol";
+import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
+import {LibTestAutoExtendChargeCut} from "../helpers/LibTestAutoExtendChargeCut.sol";
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
@@ -508,6 +510,7 @@ contract InvariantBase is Test {
             functionSelectors: helperTest.getBorrowingFacetSelectors()
         });
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
+        cuts = LibTestAutoExtendChargeCut.withAutoExtendCharge(cuts); // extension charge split
         IDiamondCut(address(diamond)).diamondCut(
             LibTestClaimViewCut.withClaimView(LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(LibTestProtectedCut.withProtected(cuts)))), address(0), ""
         ); // #3734

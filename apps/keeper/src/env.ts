@@ -335,6 +335,16 @@ interface BaseEnv {
    *  holder's instruction fixes the sale; the caller chooses only the route,
    *  receives nothing and pays only gas. */
   EXIT_RUNNER_ENABLED?: string;
+  /** #3681 / Borrowing A — arms the standing-instructions pass's top-up
+   *  step (in addition to KEEPER_ENABLED): `runCollateralTopUp(borrowingId)`
+   *  when the borrowing's own plan has a loan to top up from the owner's
+   *  collateral reserve. The caller chooses nothing and pays only gas. */
+  STANDING_TOPUP_ENABLED?: string;
+  /** #3681 / Borrowing A — arms the standing-instructions pass's payment
+   *  step: `runPayments(borrowingId)`, the one walk over the borrowing's
+   *  ended-period interest and due repayments from the owner's payment
+   *  reserve, when its plan has a payment to make. */
+  STANDING_PAYMENTS_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's reads and holder notices. */
   FALLBACK_END_ENABLED?: string;
   /** #3865 — arms the fallback-end pass's finish-in-kind sends. */
@@ -407,6 +417,13 @@ interface BaseEnv {
    *  nothing to the keeper. Read only while PROTOCOL_UPKEEP_ENABLED arms the
    *  pass. */
   SANCTIONS_FLAG_REFRESH_ENABLED?: string;
+  /** 'true' adds the #4142 internal match availability record to the
+   *  liquidator as its read-only third phase: per loan in the internal-match
+   *  priority window, whether a match was available at each look and how the
+   *  episode ended, kept in the private database, and a weekly report per
+   *  network to the ops chat. Sends nothing. Read only while the liquidator
+   *  runs (KEEPER_ENABLED). */
+  MATCH_AVAILABILITY_ENABLED?: string;
   /** Seconds after which a cached tier LTV is refreshed even when its value
    *  would not change (default 7 days; the contract uses a cached tier only
    *  while it is under 14 days old). A plain var. */
@@ -670,6 +687,7 @@ export const PLAIN_VAR_KEYS = [
   'TIER_EXCLUSION_REFRESH_ENABLED',
   'REWARD_INDEX_COMPACT_ENABLED',
   'SANCTIONS_FLAG_REFRESH_ENABLED',
+  'MATCH_AVAILABILITY_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
   'PROTECTED_ACCOUNT_ENABLED',
   'PROTECTED_LOCK_ENABLED',
@@ -690,6 +708,8 @@ export const PLAIN_VAR_KEYS = [
   'RATE_REFERENCE_UPDATE_ENABLED',
   'SEQUENCER_RECORD_ENABLED',
   'EXIT_RUNNER_ENABLED',
+  'STANDING_TOPUP_ENABLED',
+  'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
   'ASSET_RANKINGS_ENABLED',
@@ -896,6 +916,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     TIER_EXCLUSION_REFRESH_ENABLED: raw.TIER_EXCLUSION_REFRESH_ENABLED,
     REWARD_INDEX_COMPACT_ENABLED: raw.REWARD_INDEX_COMPACT_ENABLED,
     SANCTIONS_FLAG_REFRESH_ENABLED: raw.SANCTIONS_FLAG_REFRESH_ENABLED,
+    MATCH_AVAILABILITY_ENABLED: raw.MATCH_AVAILABILITY_ENABLED,
     PREPAY_AUTO_LIST_ENABLED: raw.PREPAY_AUTO_LIST_ENABLED,
     PROTECTED_ACCOUNT_ENABLED: raw.PROTECTED_ACCOUNT_ENABLED,
     PROTECTED_LOCK_ENABLED: raw.PROTECTED_LOCK_ENABLED,
@@ -916,6 +937,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     RATE_REFERENCE_UPDATE_ENABLED: raw.RATE_REFERENCE_UPDATE_ENABLED,
     SEQUENCER_RECORD_ENABLED: raw.SEQUENCER_RECORD_ENABLED,
     EXIT_RUNNER_ENABLED: raw.EXIT_RUNNER_ENABLED,
+    STANDING_TOPUP_ENABLED: raw.STANDING_TOPUP_ENABLED,
+    STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,

@@ -233,6 +233,24 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         uint256 hfAfter
     );
 
+    /// @notice The late fee a partial repayment paid on the principal it
+    ///         retired, after the due date (declared byte-identical in
+    ///         `RepayFacet` and `SwapToRepayPartialFacet`). A partial
+    ///         liquidation inside the grace period emits it beside
+    ///         {LoanPartiallyLiquidated}.
+    /// @custom:event-category informational/settlement
+    /// @param loanId           The loan.
+    /// @param principalRetired The principal the payment retired.
+    /// @param lateFee          The late fee charged on it.
+    /// @param lateFeeFrom      The due date the fee was measured from
+    ///                         ({LibLoanClock.lateFeeStart}).
+    event PartialRepayLateFee(
+        uint256 indexed loanId,
+        uint256 principalRetired,
+        uint256 lateFee,
+        uint256 lateFeeFrom
+    );
+
     /// @notice Partial fraction is zero, ≥ 10_000, or above the governance cap.
     error InvalidPartialFraction(uint256 fractionBps, uint256 capBps);
     /// @notice Partial swap left HF unchanged or worse — the keeper's
@@ -261,11 +279,9 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
     ///         longer "partially" anything, the keeper should be using
     ///         {triggerLiquidation} (failover) or {triggerLiquidationSplit}.
     error PartialFullyClosedUseFull();
-    /// @notice Partial is only meaningful in-term; past maturity, the
-    ///         time-based path (`DefaultedFacet.markDefaulted`) or
-    ///         full {triggerLiquidation} are the right tools. Excludes
-    ///         late-fee accounting from the partial path.
-    error PartialAfterMaturity(uint256 endTime, uint256 nowTs);
+    /// @notice Partial is only open until the grace period ends; after it,
+    ///         the loan is defaultable and the default route applies.
+    error PartialAfterGrace(uint256 graceEnd, uint256 nowTs);
     /// @notice All adapters in the keeper's try-list reverted. Unlike
     ///         {triggerLiquidation}'s soft-fallback to a claim-time
     ///         settlement, partial liquidation cannot leave the loan in
@@ -760,11 +776,16 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
      *         Hard guards:
      *
      *         - HF must be `< 1e18` at entry (same as full liquidation).
-     *         - Block time must be `< endTime` (in-term only). Past
-     *           maturity, late fees are due and the right tool is
-     *           {triggerLiquidation} or `DefaultedFacet.markDefaulted`
-     *           — partial deliberately excludes late-fee accounting
-     *           from its math.
+     *         - Block time must be at or before the grace period's end
+     *           ({LibLoanClock.graceEnd}); after it the loan is
+     *           defaultable and the default route applies. Past the due
+     *           date the slice also pays the late fee on the principal it
+     *           retires ({LibVaipakam.lateFeeOnPrincipal}, the one rule
+     *           every partial uses), in the order interest, late fee,
+     *           principal. The fee is the borrower's: the liquidator's bonus
+     *           and the handling fee are sized on interest plus principal
+     *           retired only, and the lender's interest and principal are
+     *           never reduced by it. {PartialRepayLateFee} states it.
      *         - `fractionBps` in `(0, maxPartialLiquidationCloseFactorBps]`
      *           (default cap 10_000 = 100%; governance may tighten).
      *         - HF strictly improves AND lands `>= 1e18` after mutation.
@@ -852,13 +873,12 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // / principal), so the #395 sizing math is unaffected.
         _eagerConsolidateBothSides(loanId);
 
-        // In-term gate — partial is a "before maturity" tool. Once the
-        // loan matures, late fees apply and the cleaner close-out is
-        // full liquidation or time-based default. Excludes late-fee
-        // accounting from this path entirely (safe simplification).
-        uint256 endTime = LibLoanClock.maturity(loan);
-        if (block.timestamp >= endTime) {
-            revert PartialAfterMaturity(endTime, block.timestamp);
+        // Open until the grace period ends; after it the loan is
+        // defaultable and the default route applies, as before. Past the due
+        // date the slice pays the late fee on what it retires (below).
+        {
+            uint256 graceEnd = LibLoanClock.graceEnd(loan);
+            if (block.timestamp > graceEnd) revert PartialAfterGrace(graceEnd, block.timestamp);
         }
 
         LibVaipakam.LiquidityStatus liquidity = OracleFacet(address(this))
@@ -957,8 +977,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         );
         if (!swapSuccess) revert PartialSwapAllFailed();
 
-        // Debt accounting at partial time. Late fee = 0 by the in-term
-        // guard above. The segment's interest is the gross accrual less the
+        // Debt accounting at partial time. The segment's interest is the gross accrual less the
         // periodic credit already forwarded to the lender (`interestSettled`);
         // credit beyond the accrual carries to the residual loan (#2731).
         // #3779 — the segment's gross, kept for the one restart writer below.
@@ -966,17 +985,18 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         (uint256 interestPortion, ) = LibEntitlement.splitSettledInterest(loan, segmentGross);
 
         // #2796 — the charges are on what the slice REPAYS, not on the
-        // proceeds beside it: `repaid = ⌊P·BPS / (BPS + b + f)⌋`, bonus
-        // `b·repaid`, fee the rest (≈ `f·repaid`, rounding to the treasury).
-        // So the lender always receives `repaid` and the charges together are
-        // at most `(f + bMax)·repaid` — the handling fee can no longer come
-        // out of the lender's share. `b` is the same execution-quality curve
-        // as the full liquidation ({LibEntitlement.liquidatorIncentiveBps}).
-        (uint256 afterFees, uint256 bonus, uint256 handlingFee) = LibEntitlement.chargesOnRepaid(
-            proceeds,
-            LibEntitlement.liquidatorIncentiveBps(loan.collateralAsset, proceeds, expectedProceeds),
-            LibVaipakam.cfgLiquidationHandlingFeeBps()
-        );
+        // proceeds beside it, so the lender always receives what is repaid
+        // and the charges together are at most `(f + bMax)` of it. `b` is the
+        // same execution-quality curve as the full liquidation
+        // ({LibEntitlement.liquidatorIncentiveBps}). Past the due date the
+        // slice also pays the late fee `l` on the principal `x` it retires,
+        // and the bonus and handling fee are on the interest and principal
+        // only, never on the late fee (`LibEntitlement.partialLiquidationSplit`).
+        // Reverts `PartialMustCoverInterest` when the proceeds cannot cover
+        // the segment's interest with its charges (#2731: the accrual clock
+        // restarts below, so a short slice would forgive interest).
+        (uint256 afterFees, uint256 lateFee, uint256 bonus, uint256 handlingFee) =
+            _partialSplit(loan, interestPortion, proceeds, expectedProceeds);
 
         // Tiered-KYC for the liquidator — identical to {triggerLiquidation}.
         // The smaller slice means a smaller bonus, less likely to trip
@@ -989,19 +1009,13 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
             LibDelivery.pushOut(loan.principalAsset, msg.sender, bonus);
         }
 
-        // The repaid amount goes to the debt in order: interest first
-        // (treasury cut on it via splitTreasury), then principal. NO
-        // late fee — guaranteed zero by the in-term guard.
-        //
-        // #2731 — the slice must pay the segment's interest in full. The
-        // accrual clock restarts below, so interest a short slice left unpaid
-        // would be forgiven: the lender would lose it and the health factor
-        // would rise by debt that was written off, not repaid. A keeper turned
-        // away here sells a larger slice or liquidates in full.
-        // So the interest repaid is exactly `interestPortion`.
-        if (afterFees < interestPortion) revert PartialMustCoverInterest(afterFees, interestPortion);
-        (uint256 treasuryInterestFee, ) = LibEntitlement.splitTreasury(loan, interestPortion);
+        // The repaid amount goes to the debt in order: interest, then the
+        // late fee, then principal. The late fee is booked with the interest
+        // (treasury cut on both via splitTreasury), as in the other partial
+        // routes. The interest repaid is exactly `interestPortion` (#2731).
         uint256 principalRepaid = afterFees - interestPortion;
+        interestPortion += lateFee;
+        (uint256 treasuryInterestFee, ) = LibEntitlement.splitTreasury(loan, interestPortion);
         // #1383 — same rule as the terminal path; this entry does not end the
         // loan but still takes the ordinary cut from the interest it recovers.
         (, treasuryInterestFee) = LibLenderYieldFeeHost.resolve(
@@ -1036,7 +1050,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // skip-not-block consolidation, #1383) only names the custody vault and
         // can no longer take the principal and interest for itself. Hosted on
         // `EncumbranceMutateFacet` for size.
-        uint256 lenderProceeds = afterFees - treasuryInterestFee;
+        uint256 lenderProceeds = afterFees + lateFee - treasuryInterestFee;
         // #2440 — a partial liquidation leaves the loan ACTIVE and books this
         // payout as received in full: the interest settled from it, the
         // principal it retires, and the accrual restart below. So, like the
@@ -1121,9 +1135,56 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
             swappedCollateral,
             proceeds,
             principalRepaid,
-            interestPortion,
+            interestPortion - lateFee,
             hfAfter
         );
+        if (lateFee != 0) {
+            emit PartialRepayLateFee(
+                loanId, principalRepaid, lateFee, LibLoanClock.lateFeeStart(loan, block.timestamp)
+            );
+        }
+    }
+
+    /// @dev A partial liquidation's split of the slice's `proceeds`, in the
+    ///      order interest, late fee, principal. With `I` the segment's
+    ///      interest, `x` the principal retired, `l` the late-fee rate now
+    ///      ({LibVaipakam.loanLateFeeBpsAt}, 0 inside the term), `b` the
+    ///      liquidator's bonus and `f` the handling fee (bps, both charged on
+    ///      `I + x` only, never on the late fee), the slice pays
+    ///      `(I + x)·(BPS + b + f)/BPS + x·l/BPS`, so in one closed form
+    ///      `x = ⌊(proceeds·BPS - I·k) / (k + l)⌋` with `k = BPS + b + f`.
+    ///      The late fee is the one rule on `x`
+    ///      ({LibVaipakam.lateFeeOnPrincipal}, rounded down, so parts never
+    ///      sum above the whole), the bonus `⌊(I + x)·b/BPS⌋`, and the
+    ///      handling fee the rest, at least `⌊(I + x)·f/BPS⌋`: the slice
+    ///      always covers interest, late fee and principal retired with
+    ///      their charges, and is never short. Inside the term (`l = 0`) it
+    ///      is exactly {LibEntitlement.chargesOnRepaid}.
+    /// @return afterFees   Interest plus principal retired (`I + x`).
+    /// @return lateFee     The late fee on `x`.
+    /// @return bonus       The liquidator's bonus.
+    /// @return handlingFee The treasury's handling fee.
+    function _partialSplit(
+        LibVaipakam.Loan storage loan,
+        uint256 interest,
+        uint256 proceeds,
+        uint256 expectedProceeds
+    ) private view returns (uint256 afterFees, uint256 lateFee, uint256 bonus, uint256 handlingFee) {
+        uint256 b = LibEntitlement.liquidatorIncentiveBps(loan.collateralAsset, proceeds, expectedProceeds);
+        uint256 k = LibVaipakam.BASIS_POINTS + b + LibVaipakam.cfgLiquidationHandlingFeeBps();
+        // #2731 — the slice must pay the segment's interest in full: the
+        // accrual clock restarts, so interest a short slice left unpaid would
+        // be forgiven. A keeper turned away sells a larger slice or
+        // liquidates in full.
+        if (proceeds * LibVaipakam.BASIS_POINTS < interest * k) {
+            revert PartialMustCoverInterest((proceeds * LibVaipakam.BASIS_POINTS) / k, interest);
+        }
+        uint256 x = (proceeds * LibVaipakam.BASIS_POINTS - interest * k)
+            / (k + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp));
+        lateFee = LibVaipakam.lateFeeOnPrincipal(loan, x, block.timestamp);
+        afterFees = interest + x;
+        bonus = (afterFees * b) / LibVaipakam.BASIS_POINTS;
+        handlingFee = proceeds - afterFees - lateFee - bonus;
     }
 
     // /**

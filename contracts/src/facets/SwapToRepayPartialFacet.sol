@@ -85,6 +85,23 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         uint256 adapterUsed
     );
 
+    /// @notice The late fee a partial repayment paid on the principal it
+    ///         retired after the loan's due date. Declared byte-identical to
+    ///         `RepayFacet.PartialRepayLateFee`, so one topic covers both
+    ///         partial routes. Not emitted when no late fee is due.
+    /// @param loanId           The loan.
+    /// @param principalRetired The principal the payment retired.
+    /// @param lateFee          The late fee charged on it.
+    /// @param lateFeeFrom      The due date the fee was measured from
+    ///                         ({LibLoanClock.lateFeeStart}).
+    /// @custom:event-category informational/settlement
+    event PartialRepayLateFee(
+        uint256 indexed loanId,
+        uint256 principalRetired,
+        uint256 lateFee,
+        uint256 lateFeeFrom
+    );
+
     /// @notice #1383 — the lender yield-fee resolve host cross-facet call
     ///         reverted (should be unreachable; the host is a diamond-internal
     ///         resolve + optional VPFI vault debit).
@@ -382,12 +399,22 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // #3779 — the segment's gross, kept for the one restart writer below.
         uint256 segmentGross = LibEntitlement.accruedInterestToTime(loan, block.timestamp);
         (uint256 accrued, ) = LibEntitlement.splitSettledInterest(loan, segmentGross);
-        (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(loan, accrued);
 
         // Must at least cover the accrued interest.
-        if (outputAmount < lenderShare + treasuryShare) revert InsufficientProceeds();
-        uint256 partialPrincipal = outputAmount - lenderShare - treasuryShare;
+        if (outputAmount < accrued) revert InsufficientProceeds();
+        // What is left pays principal and, past the due date, the late fee on
+        // that principal together (`principal : lateFee = BPS : lateFeeBps`),
+        // so retiring the principal in parts owes what retiring it whole
+        // would. The fee itself is the one late-fee rule on the principal
+        // retired ({LibVaipakam.lateFeeOnPrincipal}); a rounding unit left
+        // over is the borrower's surplus. The fee is booked as interest from
+        // here on, and the principal left keeps its own.
+        uint256 partialPrincipal = ((outputAmount - accrued) * LibVaipakam.BASIS_POINTS)
+            / (LibVaipakam.BASIS_POINTS + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp));
         if (partialPrincipal == 0) revert InsufficientProceeds();
+        uint256 lateFee = LibVaipakam.lateFeeOnPrincipal(loan, partialPrincipal, block.timestamp);
+        accrued += lateFee;
+        (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(loan, accrued);
 
         // Codex round-1 P2 #3 — reject swaps that would retire the
         // full principal; borrower must use `swapToRepayFull` for
@@ -527,6 +554,11 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
             partialPrincipal,
             adapterUsed
         );
+        if (lateFee != 0) {
+            emit PartialRepayLateFee(
+                loanId, partialPrincipal, lateFee, LibLoanClock.lateFeeStart(loan, block.timestamp)
+            );
+        }
         return (actualCollateralConsumed, outputAmount, partialPrincipal);
     }
 

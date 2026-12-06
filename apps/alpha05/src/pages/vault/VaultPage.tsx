@@ -24,13 +24,9 @@ import type { UnrecognisedItem } from '../../shared/vault/unrecognised';
 import { balanceLines, readSlotCapital } from '../../shared/vault/balances';
 import { holdingFigures, positionAssets, readVaultHoldings, shownRows, type HoldingRow, type HoldingSource } from '../../shared/vault/holdings';
 import { CreateVault, useCreateVaultHeld } from '../../shared/vault/CreateVault';
-import { DEPOSIT_KEY, DepositVault, useDepositHeld } from '../../shared/vault/DepositVault';
+import { DepositVault, useDepositHeld } from '../../shared/vault/DepositVault';
 import { useWithdrawHeld, WithdrawVault } from '../../shared/vault/WithdrawVault';
 import type { WithdrawSubject } from '../../shared/vault/withdraw';
-import { TermsPrompt } from '../../shared/terms/TermsPrompt';
-import { useTerms } from '../../shared/terms/useTerms';
-import { useTermsGate } from '../../shared/terms/useTermsGate';
-import { Notice } from '../../shared/ui/Notice';
 
 type Hex = `0x${string}`;
 
@@ -94,24 +90,10 @@ export function VaultPage() {
     requestAnimationFrame(() => withdrawRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   };
   const paused = useOwnRead(['vault', 'paused', diamond], (c) => readPaused(c, diamond), { enabled: chain !== null, perBlock: true });
-  const terms = useTerms();
-  const termsGate = useTermsGate(`${DEPOSIT_KEY}.terms`, served ? chain : null, own);
-  const termsOpen = termsGate.session !== null;
-  // ACC-15: a deposit puts new value under the protocol, so an unaccepted
-  // Terms version is accepted first; the form opens once that is recorded.
-  // The Terms are this wallet's: a switch to a wallet that has not accepted
-  // them, or a version published while the form is open, sends an open form
-  // or review back through the gate (a transaction already under way is
-  // left to finish, and the deposit's last check before signing reads the
-  // Terms again either way).
-  const termsDue = terms.data?.kind === 'needed';
-  const openDeposit = () => {
-    if (terms.data?.kind === 'needed') {
-      termsGate.start(terms.data);
-      return;
-    }
-    deposit.setOpen(true);
-  };
+  // PLT-071: depositing is never asked for the Terms (#4242). A deposit only
+  // moves the wallet's own money into its own vault and opens no position;
+  // the Terms are asked at the step that opens one.
+  const openDeposit = () => deposit.setOpen(true);
   const [showAll, setShowAll] = useState(false);
   const positionsFailed = book.read.state === 'failed' || offers.state === 'failed';
 
@@ -157,43 +139,8 @@ export function VaultPage() {
           <EscapeNotice chain={chain} account={own.account} />
           <section className="home-section" aria-labelledby="vault-deposit" data-testid="vault-deposit">
             <h2 id="vault-deposit">{text('vaultDeposit.formTitle')}</h2>
-            {terms.state === 'failed' && (
-              <Notice tone="warn" tier="A">
-                {format('consent.termsUnknown', { chain: chain.name, reason: terms.error ?? 'no answer' })}{' '}
-                <button type="button" className="btn" onClick={terms.refetch}>
-                  {text('consent.retry')}
-                </button>
-              </Notice>
-            )}
-            {termsOpen && termsGate.session ? (
-              <TermsPrompt
-                asker={text('vaultDeposit.asker')}
-                gate={termsGate}
-                session={termsGate.session}
-                chain={chain}
-                own={own}
-                onAccepted={() => {
-                  termsGate.end();
-                  deposit.setOpen(true);
-                }}
-                onClose={() => termsGate.end()}
-              />
-            ) : deposit.held && termsDue && !deposit.inFlight ? (
-              <div data-testid="vault-deposit-terms-due">
-                <Notice tone="warn" tier="A">
-                  {text('vaultDeposit.termsDue')}
-                </Notice>
-                <div className="form-actions">
-                  <button type="button" className="btn btn-primary" onClick={openDeposit} data-testid="vault-deposit-terms-accept">
-                    {text('vaultDeposit.termsAccept')}
-                  </button>
-                  <button type="button" className="btn" onClick={() => deposit.setOpen(null)}>
-                    {text('flow.cancel')}
-                  </button>
-                </div>
-              </div>
-            ) : deposit.held ? (
-              <DepositVault chain={chain} own={own} onClose={() => deposit.setOpen(null)} onTermsDue={terms.refetch} />
+            {deposit.held ? (
+              <DepositVault chain={chain} own={own} onClose={() => deposit.setOpen(null)} />
             ) : paused.data === true ? (
               <p className="tier-a" data-testid="vault-deposit-paused">
                 {text('vaultDeposit.paused')}
@@ -203,7 +150,7 @@ export function VaultPage() {
             ) : (
               <>
                 <p className="tier-b">{text('vaultDeposit.lead')}</p>
-                <button type="button" className="btn btn-primary" onClick={openDeposit} disabled={terms.state !== 'ready'} data-testid="vault-deposit-open">
+                <button type="button" className="btn btn-primary" onClick={openDeposit} data-testid="vault-deposit-open">
                   {text('vaultDeposit.open')}
                 </button>
               </>

@@ -39,6 +39,25 @@ export const MEMBERSHIP_KINDS = ['BorrowingLoanAdded', 'BorrowingLoanSeparated',
 const PAGE = 200;
 const MAX_PAGES = 3;
 
+/** An exit instruction's settings, as stored (`LibVaipakam.ExitSettings`). */
+export interface ExitView {
+  form: number;
+  actInFastMarket: boolean;
+  toleranceBps: number;
+  levelHf: bigint;
+  targetHf: bigint;
+}
+
+/** A borrower's renewal limits, as stored (`LibVaipakam.BorrowerExtendLimits`). */
+export interface ExtendCapsView {
+  enabled: boolean;
+  minRateBps: number;
+  maxRateBps: number;
+  maxNewExpiry: bigint;
+  /** The wallet that wrote them: the owner's manager at the time. */
+  setter: Address;
+}
+
 /** The settings a borrowing carries, as `getBorrowing` returns them. */
 export interface BorrowingView {
   owner: Address;
@@ -51,10 +70,12 @@ export interface BorrowingView {
     repayAtDue: boolean;
     repayLeadSeconds: number;
   };
-  exitLive: { form: number; levelHf: bigint; targetHf: bigint };
-  exitPending: { form: number };
+  exitLive: ExitView;
+  exitPending: ExitView;
   exitPendingAt: bigint;
-  extendCaps: { enabled: boolean; minRateBps: number; maxRateBps: number; maxNewExpiry: bigint };
+  extendCaps: ExtendCapsView;
+  extendCapsPending: ExtendCapsView;
+  extendCapsPendingAt: bigint;
 }
 
 /** One setting that acts on a loan in the borrowing, with its figures. */
@@ -63,11 +84,62 @@ export type CarriedSetting =
   | { kind: 'payInterest' }
   | { kind: 'repayAtDue'; leadSeconds: number }
   | { kind: 'exit'; changeWaitingFrom: bigint | null }
-  | { kind: 'extend'; minRateBps: number; maxRateBps: number; latestExpiry: bigint };
+  | {
+      kind: 'extend';
+      /** The limits as stored now. */
+      live: ExtendLimits;
+      /** A change waiting on them, from `at`, or null. It is in force once
+       *  due unless the owner's vault is locked (a lock cancels it), which
+       *  the card resolves with {@link extendInForce}. */
+      change: { at: bigint; next: ExtendLimits } | null;
+    };
+
+/** Renewal limits as they act on a loan: `on` only while enabled and written
+ *  by the owner's current manager (`LibSettingsLoosening.extendCapsOn`). */
+export interface ExtendLimits {
+  on: boolean;
+  minRateBps: number;
+  maxRateBps: number;
+  latestExpiry: bigint;
+}
+
+function extendLimits(caps: ExtendCapsView, manager: string): ExtendLimits {
+  return {
+    on: extendCapsOn(caps, manager),
+    minRateBps: Number(caps.minRateBps),
+    maxRateBps: Number(caps.maxRateBps),
+    latestExpiry: BigInt(caps.maxNewExpiry),
+  };
+}
+
+/**
+ * The renewal limits a gather would actually carry, read the way
+ * `LibStandingInstructions.extendCapsInForce` reads them: a waiting change
+ * applies once due, with no further write, unless the owner's vault is
+ * locked. `locked` null means the lock could not be read; a change that is
+ * already due is then reported as possibly applying (`dueUnread`), never
+ * silently dropped. `waiting` is a change still ahead, which will also act on
+ * the loan after it is added.
+ */
+export function extendInForce(
+  s: Extract<CarriedSetting, { kind: 'extend' }>,
+  nowSec: bigint,
+  locked: boolean | null,
+): { inForce: ExtendLimits; waiting: { at: bigint; next: ExtendLimits } | null; dueUnread: { at: bigint; next: ExtendLimits } | null } {
+  const ch = s.change;
+  if (ch === null) return { inForce: s.live, waiting: null, dueUnread: null };
+  if (BigInt(nowSec) < ch.at) return { inForce: s.live, waiting: ch, dueUnread: null };
+  if (locked === false) return { inForce: ch.next, waiting: null, dueUnread: null };
+  if (locked === true) return { inForce: s.live, waiting: null, dueUnread: null };
+  return { inForce: s.live, waiting: null, dueUnread: ch };
+}
 
 /** What the borrowing would switch on for a loan that joins it, in a fixed
- *  order. Empty when it carries no settings. */
-export function carriedSettings(b: BorrowingView): CarriedSetting[] {
+ *  order. Empty when it carries no settings. `manager` is the owner's
+ *  protection manager: renewal limits another wallet wrote do not act. A
+ *  waiting change to the renewal limits is listed with them, so limits that
+ *  are off now but switch on when the change applies are never hidden. */
+export function carriedSettings(b: BorrowingView, manager: string): CarriedSetting[] {
   const out: CarriedSetting[] = [];
   const exitSet = Number(b.exitLive.form) !== 0 || BigInt(b.exitPendingAt) !== 0n;
   if (exitSet) {
@@ -82,21 +154,95 @@ export function carriedSettings(b: BorrowingView): CarriedSetting[] {
   }
   if (b.instructions.payInterest) out.push({ kind: 'payInterest' });
   if (b.instructions.repayAtDue) out.push({ kind: 'repayAtDue', leadSeconds: Number(b.instructions.repayLeadSeconds) });
-  if (b.extendCaps.enabled) {
-    out.push({
-      kind: 'extend',
-      minRateBps: Number(b.extendCaps.minRateBps),
-      maxRateBps: Number(b.extendCaps.maxRateBps),
-      latestExpiry: BigInt(b.extendCaps.maxNewExpiry),
-    });
-  }
+  const live = extendLimits(b.extendCaps, manager);
+  const at = BigInt(b.extendCapsPendingAt);
+  const change = at !== 0n ? { at, next: extendLimits(b.extendCapsPending, manager) } : null;
+  if (live.on || (change !== null && change.next.on)) out.push({ kind: 'extend', live, change });
   return out;
 }
 
-/** Whether the borrowing carries an exit instruction, live or waiting: with
- *  a protected owner, that is what makes a gather wait the delay. */
-export function hasExit(b: BorrowingView): boolean {
-  return Number(b.exitLive.form) !== 0 || BigInt(b.exitPendingAt) !== 0n;
+/**
+ * The rule `BorrowingFacet.gather` applies to decide whether a gather waits
+ * the owner's protection delay, written once for the app as
+ * `LibSettingsLoosening` writes it once for the contracts: the gather waits
+ * when it would loosen anything for the loan, compared with the settings the
+ * loan has now (its current borrowing's in force, or none). Loosening is a
+ * sale instruction switched on, sooner, wider or at a worse price, or
+ * renewal limits switched on or allowed a higher highest rate. The
+ * destination's live settings and any change waiting on it are both
+ * compared, since the waiting one reaches the loan when it applies.
+ */
+export function exitLoosens(cur: ExitView, next: ExitView): boolean {
+  if (Number(next.form) === 0) return false;
+  return (
+    Number(cur.form) === 0 ||
+    Number(next.form) !== Number(cur.form) ||
+    BigInt(next.levelHf) > BigInt(cur.levelHf) ||
+    BigInt(next.targetHf) > BigInt(cur.targetHf) ||
+    Number(next.toleranceBps) > Number(cur.toleranceBps) ||
+    (next.actInFastMarket && !cur.actInFastMarket)
+  );
+}
+
+/** Renewal limits loosen when they are switched on or their highest rate rises. */
+export function extendLoosens(cur: ExtendCapsView, curOn: boolean, next: ExtendCapsView, nextOn: boolean): boolean {
+  if (!nextOn) return false;
+  return !curOn || Number(next.maxRateBps) > Number(cur.maxRateBps);
+}
+
+/** Renewal limits count only while enabled and written by the owner's
+ *  current manager (`LibSettingsLoosening.extendCapsOn`). */
+export function extendCapsOn(caps: ExtendCapsView, manager: string): boolean {
+  return caps.enabled && caps.setter.toLowerCase() === manager.toLowerCase();
+}
+
+/** A waiting change counts as in force once due, unless the owner's vault is
+ *  locked (a lock cancels it): `LibStandingInstructions.exitInForce` and
+ *  `extendCapsInForce`. */
+function inForce<T>(live: T, pending: T, pendingAt: bigint, nowSec: bigint, locked: boolean): T {
+  const at = BigInt(pendingAt);
+  return at !== 0n && nowSec >= at && !locked ? pending : live;
+}
+
+const NO_EXIT: ExitView = { form: 0, actInFastMarket: false, toleranceBps: 0, levelHf: 0n, targetHf: 0n };
+const NO_CAPS: ExtendCapsView = {
+  enabled: false,
+  minRateBps: 0,
+  maxRateBps: 0,
+  maxNewExpiry: 0n,
+  setter: '0x0000000000000000000000000000000000000000',
+};
+
+/** What a gather's delay decision compares, read at one block. */
+export interface GatherCompare {
+  /** The borrowing the loan counts in now, or null for none. */
+  src: BorrowingView | null;
+  /** The borrowing the loan would join. */
+  dst: BorrowingView;
+  /** `protectionManagerOf(owner)`: the owner's manager. Source and
+   *  destination share the owner (a loan counts only in its holder's
+   *  borrowing, and the card offers only the holder's own). */
+  manager: Address;
+  /** Block time of the read. */
+  nowSec: bigint;
+}
+
+/** Whether the gather would loosen anything for the loan
+ *  (`LibSettingsLoosening.gatherLoosens`). `locked` is the owner's vault
+ *  lock, which decides whether a due waiting change on the source is in
+ *  force. */
+export function gatherLoosens(g: GatherCompare, locked: boolean): boolean {
+  const { src, dst, manager, nowSec } = g;
+  const srcExit = src ? inForce(src.exitLive, src.exitPending, src.exitPendingAt, nowSec, locked) : NO_EXIT;
+  const srcCaps = src ? inForce(src.extendCaps, src.extendCapsPending, src.extendCapsPendingAt, nowSec, locked) : NO_CAPS;
+  const srcOn = src !== null && extendCapsOn(srcCaps, manager);
+  if (exitLoosens(srcExit, dst.exitLive)) return true;
+  if (BigInt(dst.exitPendingAt) !== 0n && exitLoosens(srcExit, dst.exitPending)) return true;
+  if (extendLoosens(srcCaps, srcOn, dst.extendCaps, extendCapsOn(dst.extendCaps, manager))) return true;
+  return (
+    BigInt(dst.extendCapsPendingAt) !== 0n &&
+    extendLoosens(srcCaps, srcOn, dst.extendCapsPending, extendCapsOn(dst.extendCapsPending, manager))
+  );
 }
 
 /** A big-integer id from an activity row's args, or null. */
@@ -192,7 +338,10 @@ export type CarryState =
       kind: 'waiting';
       oldLoanId: bigint;
       borrowingId: bigint;
+      owner: Address;
       settings: CarriedSetting[];
+      /** Block time of the read. */
+      nowSec: bigint;
       effectiveAt: bigint;
       /** Chain time at the read had reached `effectiveAt`. */
       due: boolean;
@@ -206,7 +355,8 @@ export type CarryState =
       borrowingId: bigint;
       owner: Address;
       settings: CarriedSetting[];
-      exit: boolean;
+      /** What decides whether the gather waits the owner's delay. */
+      compare: GatherCompare;
       countsIn: bigint;
     };
 
@@ -216,6 +366,10 @@ export interface CarryInputs {
   borrowing: BorrowingView;
   /** `borrowingOf(newLoanId)`. */
   countsIn: bigint;
+  /** `getBorrowing(countsIn)`, or null when the loan counts in none. */
+  current: BorrowingView | null;
+  /** `protectionManagerOf(borrowing.owner)`. */
+  manager: Address;
   pending: PendingGather;
   /** Block time of the read. */
   chainNowSec: bigint;
@@ -235,13 +389,15 @@ export function carryState(i: CarryInputs): CarryState {
   ) {
     return { kind: 'pairDiffers', oldLoanId, borrowingId };
   }
-  const settings = carriedSettings(borrowing);
+  const settings = carriedSettings(borrowing, i.manager);
   if (BigInt(i.pending.borrowingId) === borrowingId) {
     return {
       kind: 'waiting',
       oldLoanId,
       borrowingId,
+      owner: borrowing.owner,
       settings,
+      nowSec: BigInt(i.chainNowSec),
       effectiveAt: BigInt(i.pending.effectiveAt),
       due: BigInt(i.chainNowSec) >= BigInt(i.pending.effectiveAt),
       tokenUnmoved: i.pending.tokenUnmoved,
@@ -254,7 +410,7 @@ export function carryState(i: CarryInputs): CarryState {
     borrowingId,
     owner: borrowing.owner,
     settings,
-    exit: hasExit(borrowing),
+    compare: { src: i.current, dst: borrowing, manager: i.manager, nowSec: BigInt(i.chainNowSec) },
     countsIn: BigInt(i.countsIn),
   };
 }
@@ -317,11 +473,21 @@ export async function readCarryState(
     read<bigint>('borrowingOf', [BigInt(newLoanId)]),
     read<PendingGather>('getPendingGather', [BigInt(newLoanId)]),
   ]);
+  // The gather's delay rule compares with the settings the loan has now, and
+  // counts renewal limits only when the owner's current manager wrote them.
+  const [current, manager] = await Promise.all([
+    BigInt(countsIn) !== 0n && BigInt(countsIn) !== borrowingId
+      ? read<BorrowingView>('getBorrowing', [BigInt(countsIn)])
+      : Promise.resolve(null),
+    read<Address>('protectionManagerOf', [borrowing.owner]),
+  ]);
   return carryState({
     oldLoanId,
     borrowingId,
     borrowing,
     countsIn,
+    current,
+    manager,
     pending,
     chainNowSec: head.timestamp,
     holder,

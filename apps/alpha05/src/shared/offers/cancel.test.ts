@@ -46,6 +46,8 @@ function offer(p: Partial<CancelOffer> = {}): CancelOffer {
   return {
     id: 9n,
     creator: ME,
+    positionTokenId: 0n,
+    refinanceTargetLoanId: 0n,
     offerType: 0,
     accepted: false,
     assetType: 0,
@@ -73,7 +75,7 @@ function offer(p: Partial<CancelOffer> = {}): CancelOffer {
 }
 
 function review(o: CancelOffer | null, p: Partial<CancelFacts> = {}, r: Partial<CancelReview> = {}): CancelReview {
-  const facts: CancelFacts = { offer: o, state: 'open', linkedLoanId: 0n, paused: false, protection: OPEN, chainNow: NOW, ...p };
+  const facts: CancelFacts = { offer: o, state: 'open', linkedLoanId: 0n, paused: false, payee: o?.creator ?? null, protection: OPEN, chainNow: NOW, ...p };
   const route = facts.protection === null ? 'unknown' : 'credit';
   return { identity: 'i', offerId: 9n, facts, refund: o === null ? null : cancelRefund(o, facts.linkedLoanId), route, dryRun: null, readAt: 0, ...r };
 }
@@ -145,8 +147,8 @@ describe('cancelBlockers', () => {
     expect(cancelBlockers(review(offer(), { paused: true }), ME, copy)).toEqual(['offerCancel.paused']);
     expect(cancelBlockers(review(offer(), { paused: null }), ME, copy)).toEqual(['offerCancel.pauseUnread']);
   });
-  it('lets anyone clean up an expired offer, and only the creator cancel an unexpired one', () => {
-    expect(cancelBlockers(review(offer()), OTHER, copy)).toEqual(['offerCancel.notCreator']);
+  it('leaves who may cancel to the dry run, never to the creator', () => {
+    expect(cancelBlockers(review(offer()), OTHER, copy)).toEqual([]);
     expect(cancelBlockers(review(offer({ expiresAt: BigInt(NOW - 1) }), { state: 'expired' }), OTHER, copy)).toEqual([]);
   });
   it('names the time the cool-down ends', () => {
@@ -176,6 +178,8 @@ describe('cancelChanged', () => {
 });
 
 describe('cancelReceipt', () => {
+  const notYours = (r: ReturnType<typeof cancelReceipt>) =>
+    r.consequences.some((c) => typeof c === 'string' && c.startsWith('offerCancel.cleanupNotYours'));
   const rowText = (r: ReturnType<typeof cancelReceipt>, label: string) => {
     const row = r.rows.find((x) => x.label === label);
     return row && row.value.kind === 'text' ? row.value.text : row?.value.kind;
@@ -198,10 +202,34 @@ describe('cancelReceipt', () => {
     const o = offer({ creator: OTHER, expiresAt: BigInt(NOW - 1) });
     const r = cancelReceipt(review(o, { state: 'expired', protection: PROTECTED }), ME, words, copy);
     expect(r.title).toBe('offerCancel.titleCleanup');
-    expect(rowText(r, 'offerCancel.rowTo')).toBe('offerCancel.toHolderVault');
-    expect(r.consequences.some((c) => typeof c === 'string' && c.startsWith('offerCancel.cleanupNotYours:'))).toBe(true);
+    expect(rowText(r, 'offerCancel.rowTo')).toMatch(/^offerCancel\.toPayeeVault/);
+    expect(notYours(r)).toBe(true);
     // The payee's own route notes speak to the payee, not to the reader.
     expect(r.consequences).not.toContain('payout.queuedNote');
+  });
+  it('names the return as the token holder’s, never the creator’s (#3744)', () => {
+    const moved = offer({ positionTokenId: 4n, expiresAt: BigInt(NOW - 1) });
+    // The creator cleaning up an offer whose token moved: the return is not theirs.
+    const byCreator = cancelReceipt(review(moved, { state: 'expired', payee: OTHER }), ME, words, copy);
+    expect(rowText(byCreator, 'offerCancel.rowTo')).toMatch(/^offerCancel\.toPayeeVault/);
+    expect(notYours(byCreator)).toBe(true);
+    // The holder cancelling an offer someone else created: the return is theirs.
+    const byHolder = cancelReceipt(review(offer({ creator: OTHER, positionTokenId: 4n }), { payee: ME }), ME, words, copy);
+    expect(byHolder.title).toBe('offerCancel.title');
+    expect(rowText(byHolder, 'offerCancel.rowTo')).toBe('payout.toCredit');
+    expect(notYours(byHolder)).toBe(false);
+    // An unread holder is said, never guessed.
+    const unread = cancelReceipt(review(moved, { state: 'expired', payee: null }), ME, words, copy);
+    expect(rowText(unread, 'offerCancel.rowTo')).toBe('offerCancel.toHolderVault');
+    expect(unread.consequences).toContain('offerCancel.holderUnread');
+    expect(notYours(unread)).toBe(false);
+  });
+  it('keeps a refinance request’s return with its creator even after the token moved', () => {
+    const refi = offer({ positionTokenId: 4n, refinanceTargetLoanId: 3n });
+    const r = cancelReceipt(review(refi, { payee: ME }), ME, words, copy);
+    expect(r.title).toBe('offerCancel.title');
+    expect(rowText(r, 'offerCancel.rowTo')).toBe('payout.toCredit');
+    expect(notYours(r)).toBe(false);
   });
   it('states a return it cannot size as unknown, never as a figure', () => {
     const r = cancelReceipt(review(offer(), { linkedLoanId: 3n }), ME, words, copy);

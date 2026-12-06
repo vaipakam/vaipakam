@@ -68,18 +68,32 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
     /// @notice Emitted when a new loan is initiated.
     /// @param loanId           The unique ID of the loan.
     /// @param offerId          The associated offer ID.
-    /// @param lender           The lender's address.
-    /// @param borrower         The borrower's address.
+    /// @param lender           The loan record's lender (`loan.lender`): the
+    ///                         wallet whose vault the principal leaves.
+    /// @param borrower         The loan record's borrower (`loan.borrower`): the
+    ///                         wallet whose vault holds the collateral (or an
+    ///                         NFT rental's prepayment) under the loan's lien.
     /// @param principal        Principal amount transferred in loan.principalAsset
     ///                         (wei of the ERC-20, or tokenId count for NFT rentals).
     /// @param collateralAmount Collateral locked in loan.collateralAsset. For
     ///                         NFT collateral this is 1 (ERC-721) or the ERC-1155
     ///                         quantity. Zero only for lender-sale vehicles.
+    /// @param lenderHolder     The holder of the lender position token as the
+    ///                         loan opens: the wallet that takes the lender side
+    ///                         (and pays the lender's fee tariff, if any).
+    /// @param borrowerHolder   The holder of the borrower position token as the
+    ///                         loan opens: the wallet whose vault receives the
+    ///                         principal, and that pays the opening fee and the
+    ///                         borrower's fee tariff, if any.
+    /// @dev   #3744 — an open offer's rights follow its position token, so the
+    ///        side's holder and the loan record's party differ when the token
+    ///        changed hands before the fill. The record names whose vault funds
+    ///        or holds the loan's assets; the holder names who takes the side.
+    ///        Both are stated so no reader has to infer one from the other:
+    ///        equal on every fill whose offer token never moved.
     /// @dev Indexers needing a full row build off the {LoanInitiatedDetails}
     ///      companion (same tx) — no follow-up `getLoanDetails` read needed.
-    ///      The bare event keeps its narrow shape for legacy filter
-    ///      consumers (etherscan / blockscout / partner subgraphs that
-    ///      indexed the original 6-field topic-0 hash).
+    ///      The bare event stays narrow: the parties and the two amounts.
     /// @custom:event-category state-change/loan-mutation
     event LoanInitiated(
         uint256 indexed loanId,
@@ -87,7 +101,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         address indexed lender,
         address borrower,
         uint256 principal,
-        uint256 collateralAmount
+        uint256 collateralAmount,
+        address lenderHolder,
+        address borrowerHolder
     );
 
     /// @notice Companion-event payload struct for {LoanInitiatedDetails}.
@@ -402,7 +418,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
                 s.loans[loanId].lender,
                 s.loans[loanId].borrower,
                 s.loans[loanId].principal,
-                s.loans[loanId].collateralAmount
+                s.loans[loanId].collateralAmount,
+                LibPositionNFT.ownerOf(s.loans[loanId].lenderTokenId),
+                LibPositionNFT.ownerOf(s.loans[loanId].borrowerTokenId)
             );
 
             // §3.6 — companion event with the full loan row. Best-effort HF

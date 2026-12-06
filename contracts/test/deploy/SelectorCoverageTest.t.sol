@@ -78,7 +78,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     function test_DeployDiamond_RoutesEveryFacetSelector() public {
         _populateRoutedSet();
 
-        string[152] memory facets = cutFacetNames();
+        string[154] memory facets = cutFacetNames();
         uint256 missing;
         for (uint256 i; i < facets.length; ++i) {
             string memory name = facets[i];
@@ -108,7 +108,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///         4-byte selector — such a collision makes `diamondCut`
     ///         revert and the Diamond undeployable.
     function test_NoSelectorCollisionAcrossFacets() public {
-        string[152] memory facets = cutFacetNames();
+        string[154] memory facets = cutFacetNames();
         uint256 collisions;
         for (uint256 i; i < facets.length; ++i) {
             collisions += _recordAndCountCollisions(facets[i]);
@@ -352,11 +352,13 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         // #3902 — split off EarlyWithdrawal and RewardStagingDomain.
         _addAll(_getEarlyWithdrawalSettleSelectors());
         _addAll(_getRewardStagingViewSelectors());
+        _addAll(_getAutoExtendChargeSelectors());
         // #3760 — lender cash-out; #3667 part D — the position worth read.
         _addAll(_getLenderCashOutSelectors());
         _addAll(_getLenderAdvanceSelectors());
         _addAll(_getLenderSideSelectors());
         _addAll(_getPositionWorthSelectors());
+        _addAll(_getFallbackMatchLegSelectors());
         // T-086 step 5 — `PrepayListingFacet` (executor↔diamond trust
         // boundary for Seaport prepay collateral sales). Selector
         // helper lives on `DeployDiamond.s.sol` like every other facet.

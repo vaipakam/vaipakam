@@ -62,6 +62,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LoanInitiatedDetails: { label: 'Loan started', category: 'loan-open', priority: 10 },
   LoanRepaid: { label: 'Loan repaid', category: 'loan-repay', priority: 90 },
   PartialRepaid: { label: 'Partial repayment', category: 'loan-repay', priority: 70 },
+  // The late fee a partial repayment after the due date pays on the
+  // principal it retires; a companion of PartialRepaid, so it never
+  // represents the transaction on its own.
+  PartialRepayLateFee: { label: 'Late fee on a partial repayment', category: 'loan-repay', priority: 20 },
   LoanSettled: { label: 'Loan settled', category: 'loan-close', priority: 85 },
   // Companion breakdown of a settle — low priority so it never
   // represents a tx that also emitted the real LoanSettled.
@@ -114,6 +118,10 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   IntentLoanRolled: { label: 'Loan rolled over', category: 'loan-modify', priority: 75 },
   CollateralAdded: { label: 'Collateral added', category: 'collateral', priority: 75 },
   InternalMatchExecuted: { label: 'Loan matched internally', category: 'loan-open', priority: 82 },
+  // #4131 — one leg of that match: the debt it cleared, the matcher fee paid
+  // on top and, where the fee is below the rate, why. A companion of the row
+  // above, so it ranks low.
+  InternalMatchLegSettled: { label: 'Internal match part settled', category: 'loan-close', priority: 9 },
   // #2625 item 3 — the match found for a loan in liquidation, default or a
   // fallback claim was skipped because a leg delivered short; the loan went
   // on to its own close-out in the same transaction.
@@ -248,6 +256,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   AdvancePaidOut: { label: 'Advance paid out', category: 'loan-modify', priority: 40 },
   AdvancePayoutDeferred: { label: 'Advance payout deferred', category: 'loan-modify', priority: 40 },
   AdvanceClosed: { label: 'Advance closed', category: 'loan-modify', priority: 30 },
+  AdvanceShortfallRaised: { label: 'Advance shortfall grew', category: 'loan-modify', priority: 30 },
   AdvanceInKindSplit: { label: 'Collateral split with an advance', category: 'loan-default', priority: 30 },
   AdvanceSlotSet: { label: 'Advance consent updated', category: 'other', priority: 40 },
   BuyingSlotSet: { label: 'Loan-buying consent updated', category: 'other', priority: 40 },
@@ -284,6 +293,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ExitInstructionCleared: { label: 'Exit instruction cleared', category: 'loan-modify', priority: 40 },
   ExitInstructionChangeApplied: { label: 'Scheduled exit instruction change now in force', category: 'loan-modify', priority: 40 },
   ExitInstructionChangeCancelled: { label: 'Scheduled exit instruction change cancelled', category: 'loan-modify', priority: 40 },
+  AutoExtendBorrowerCapsChangeQueued: { label: 'Automatic extension limit raise scheduled', category: 'loan-modify', priority: 40 },
+  AutoExtendBorrowerCapsChangeApplied: { label: 'Scheduled automatic extension limit raise now in force', category: 'loan-modify', priority: 40 },
+  AutoExtendBorrowerCapsChangeCancelled: { label: 'Scheduled automatic extension limit raise cancelled', category: 'loan-modify', priority: 40 },
   ExitInstructionRun: { label: 'Loan closed by exit instruction', category: 'loan-repay', priority: 90 },
   ExitReductionRun: { label: 'Loan reduced by exit instruction', category: 'loan-repay', priority: 75 },
   InterestPaymentBooked: { label: 'Interest payment booked', category: 'loan-repay', priority: 15 },

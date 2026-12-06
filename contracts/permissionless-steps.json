@@ -878,9 +878,10 @@
       "why": "the signer cancels its own signed offers below a floor"
     },
     "StandingInstructionFacet.runCollateralTopUp(uint256)": {
-      "class": "gap",
-      "issue": "#3681",
-      "why": "walks the borrowing's loans lowest health factor first and moves the owner's own collateral reserve into each loan at or below the owner's trigger, at most once per loan per configured interval; anyone may call it once a loan is due, and each skipped loan says why by event. No keeper pass backs it yet; the pass ships disarmed with the keeper follow-up of #3681 and Borrowing A"
+      "class": "keeper",
+      "pass": "standingInstructions",
+      "flag": "STANDING_TOPUP_ENABLED",
+      "evidence": "apps/keeper/src/standingInstructions.ts"
     },
     "SwapToRepayIntentFacet.cancelExpiredIntent(uint256)": {
       "class": "keeper",
@@ -952,7 +953,7 @@
     },
     "VaipakamFeedRegistry.execute(uint256,struct:VaipakamFeedRegistry.Change[])": {
       "class": "user",
-      "why": "the proposer executes its own feed change after the delay; a change nobody executes leaves the current feeds in place"
+      "why": "the proposer executes its own feed change after the delay (the feed service, ops/feed-registry, executes its own proposals); a change nobody executes leaves the current feeds in place"
     },
     "VaipakamRewardMessenger.initialize(address,address,address,bool,uint256,uint256)": {
       "class": "init",
@@ -1226,12 +1227,13 @@
     "BorrowingFacet.prune(uint256)": {
       "class": "gap",
       "issue": "#3808",
-      "why": "drops from a borrowing's stored list the loans that no longer count in it (closed, token moved, added elsewhere); it changes no loan, setting or balance, and every add prunes first, so an unpruned list only holds room until the owner's next add. A keeper pass is optional upkeep, to ship disarmed with the borrowing keeper follow-up"
+      "why": "drops from a borrowing's stored list the loans that no longer count in it (closed, token moved, added elsewhere); it changes no loan, setting or balance, and every add prunes first, so an unpruned list only holds room until the owner's next add. The standing-instructions keeper pass does not run it: every walk skips a loan that no longer counts, so a keeper prune would buy nothing a later add does not"
     },
     "StandingInstructionFacet.runPayments(uint256)": {
-      "class": "gap",
-      "issue": "#3681",
-      "why": "one walk over the borrowing's payments in the order they fell due: ended periods' interest and, inside the owner's lead window, whole repayments, from the owner's own payment reserve through the shared interest booking and the ordinary repayment; anyone may call it once a payment is due, and each skipped payment says why by event. No keeper pass backs it yet; the pass ships disarmed with the keeper follow-up of #3681 and Borrowing A"
+      "class": "keeper",
+      "pass": "standingInstructions",
+      "flag": "STANDING_PAYMENTS_ENABLED",
+      "evidence": "apps/keeper/src/standingInstructions.ts"
     },
     "StandingInstructionFacet.withdrawBorrowingReserve(address,uint256,uint8,uint256)": {
       "class": "gap",

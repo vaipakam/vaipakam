@@ -309,6 +309,37 @@
   },
   {
     "type": "event",
+    "name": "PartialRepayLateFee",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "principalRetired",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "lateFee",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "lateFeeFrom",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "PeriodicInterestSettled",
     "inputs": [
       {
@@ -1663,6 +1694,27 @@
   },
   {
     "type": "error",
+    "name": "HandoverOfferTokenMoved",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "creator",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "HealthFactorCalculationFailed",
     "inputs": []
   },
@@ -2420,10 +2472,10 @@
   },
   {
     "type": "error",
-    "name": "PartialAfterMaturity",
+    "name": "PartialAfterGrace",
     "inputs": [
       {
-        "name": "endTime",
+        "name": "graceEnd",
         "type": "uint256",
         "internalType": "uint256"
       },

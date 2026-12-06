@@ -64,6 +64,7 @@ import { PASS_CADENCE_SEC as PRICE_CHECKPOINT_CADENCE_SEC, runPriceCheckpoint } 
 import { PASS_CADENCE_SEC as RATE_REFERENCE_UPDATE_CADENCE_SEC, runRateReferenceUpdate } from './rateReferenceUpdate';
 import { PASS_CADENCE_SEC as SEQUENCER_RECORD_CADENCE_SEC, runSequencerRecord } from './sequencerRecord';
 import { PASS_CADENCE_SEC as EXIT_RUNNER_CADENCE_SEC, runExitRunner } from './exitRunner';
+import { PASS_CADENCE_SEC as STANDING_INSTRUCTIONS_CADENCE_SEC, runStandingInstructions } from './standingInstructions';
 import { PASS_CADENCE_SEC as ASSET_RANKINGS_CADENCE_SEC, runAssetRankings } from './assetRankings';
 
 /** The UTC hour `dailyOracleSnapshot` acts in, and how long it stays
@@ -455,6 +456,12 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     offsetMinutes: 56,
     why: 'refreshes the daily market-cap rankings the app\'s asset trust tiers read; a pair is fetched once a UTC day and a failed fetch is retried the next hour (#3446)',
     run: runAssetRankings,
+  },
+  {
+    name: 'standingInstructions',
+    cadenceMinutes: STANDING_INSTRUCTIONS_CADENCE_SEC / 60,
+    why: "runs the collateral top-up walk and the payment walk borrowers set on a borrowing; a top-up answers a falling health factor, so every minute, and every staggered minute of the hour is already taken (#3681, Borrowing A)",
+    run: runStandingInstructions,
   },
   {
     name: 'termsAnnouncementAlert',

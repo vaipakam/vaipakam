@@ -230,8 +230,17 @@ describe('SQL-vs-schema guard (#1149)', () => {
     // the book are read through one chunked `IN (?, ?, …)` SELECT, one
     // placeholder per wallet, values bound. Executed against the REAL
     // migrated schema by `test/termsStanding.test.ts` (per network, and a
-    // database before migration 0122).
-    expect(skipped.length).toBeLessThanOrEqual(34);
+    // database before migration 0133).
+    // Raised 34 → 35 for #4145: the lender waiting-time pass reads the signed
+    // fill events with `kind IN (…)`, one bound placeholder per kind in
+    // `SIGNED_FILL_KINDS`; every value is bound. Executed against the REAL
+    // migrated schema by `test/lenderWait.test.ts` (the pass and the read).
+    // Raised 35 → 37 for #4147: the Auto-lend book's seed reads its page and
+    // a whole block with `kind IN (…)` built from `BOOK_EVENTS`, so the list
+    // of events the book folds and the list the seed replays cannot drift;
+    // every value is bound. Executed against the REAL migrated schema by
+    // `test/autoLendBook.test.ts` (both reads, paging and the mark).
+    expect(skipped.length).toBeLessThanOrEqual(37);
   });
 
   it('every static SQL statement prepares against the migrated schema', () => {

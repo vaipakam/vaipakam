@@ -469,8 +469,10 @@ export async function maybeAutonomousLiquidate(
     // higher than the governance ceiling); a refused size is searched
     // around in-tick, below, before any fall-back to full liquidation.
     //
-    // Past maturity, partial is locked out by the on-chain
-    // {PartialAfterMaturity} guard.
+    // Past maturity this keeper does not try a partial: the contract
+    // allows one until the grace period ends (#4096), charging the late
+    // fee on the principal retired, but this sizing does not count that
+    // fee yet, so the loan goes to the full route as before.
     //
     // Why prefer partial when feasible: a smaller swap means lower
     // market impact + cleaner fill (higher chance the keeper actually
@@ -485,7 +487,7 @@ export async function maybeAutonomousLiquidate(
     const partialMinHfBps = parsePosIntEnv(env.PARTIAL_LIQ_MIN_HF_BPS, 9500);
     const partialMinHfRaw = (10n ** 18n * BigInt(partialMinHfBps)) / 10_000n;
     // #2808 — "in term" is measured against the EFFECTIVE due date on the
-    // loan clock (#668 / #935): the contract's `PartialAfterMaturity` guard
+    // loan clock (#668 / #935): the keeper's own in-term rule
     // reads `LibLoanClock.maturity`, which a pause moved later. The original
     // `startTime + durationDays` would send a loan a pause kept in term
     // straight to full liquidation. When that date is unknown the loan is
@@ -888,6 +890,8 @@ export const PASS_ARMING_FLAGS = [
   'RATE_REFERENCE_UPDATE_ENABLED',
   'SEQUENCER_RECORD_ENABLED',
   'EXIT_RUNNER_ENABLED',
+  'STANDING_TOPUP_ENABLED',
+  'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
   'TERMS_ALERT_ENABLED',
@@ -901,6 +905,7 @@ export const PASS_ARMING_FLAGS = [
   'TIER_EXCLUSION_REFRESH_ENABLED',
   'REWARD_INDEX_COMPACT_ENABLED',
   'SANCTIONS_FLAG_REFRESH_ENABLED',
+  'MATCH_AVAILABILITY_ENABLED',
 ] as const;
 
 /** One of {@link PASS_ARMING_FLAGS}. The list is a runtime value so a reader

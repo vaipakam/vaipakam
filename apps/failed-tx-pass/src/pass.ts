@@ -34,6 +34,7 @@ import { recordFor, type FailedTxRecord, type FoundBy } from './record';
 import { RpcFailure, hex, num, type Rpc } from './rpc';
 import type { ChainPlan } from './chains';
 import { MAX_RECORDS_PER_WRITE } from '@vaipakam/lib/failedTxBounds';
+import { redactSecrets } from '@vaipakam/lib/errorDescription';
 
 export interface PassSettings {
   /** The most blocks one run moves the cursor by (a catch-up is spread over runs). */
@@ -126,7 +127,7 @@ class Hold extends Error {}
 class ListUnreadable extends Error {}
 
 const isWait = (e: unknown) => (e instanceof RpcFailure && e.kind === 'transient') || (e instanceof ExplorerFailure && e.kind === 'transient');
-const why = (e: unknown) => (e instanceof Error ? e.message : 'unknown failure');
+const why = (e: unknown) => (e instanceof Error ? redactSecrets(e.message) : 'unknown failure');
 const dayOf = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
 
 export async function runChain(ctx: RunContext): Promise<RunResult> {

@@ -386,7 +386,7 @@ const EXCLUDED_PREFIXES = [
  */
 const PINNED = new Map([
   [".github/scripts/README.md", [2, "TOOLING — documents this gate and quotes the dead names as examples — digest re-pinned #1734: both mentions unchanged; the scope paragraph above them was rewritten for the prose-only scope", "3b4122c91eaa"]],
-  ["CLAUDE.md", [13, "RETRACTION — the \"VpfiBuyAdapter — REMOVED\" section, the cross-chain note and the omit-keys note, each naming the removed flow to say it is gone (triaged #1728)", "08e6f3bd456f"]],
+  ["CLAUDE.md", [13, "RETRACTION — the \"VpfiBuyAdapter — REMOVED\" section, the cross-chain note and the omit-keys note, each naming the removed flow to say it is gone (triaged #1728)", "75af7d6a8f3d"]],
   ["SECURITY.md", [3, "RETRACTION — the CCIP section's note that there is no purchase surface and the removed contracts are out of scope; #1728 took them out of the live scope lists", "8f06034746ef"]],
   ["apps/agent/README.md", [2, "RETRACTION — #1651 notes where the buy-watchdog responsibility stood (triaged #1728)", "abf12c10c2e6"]],
   ["apps/www/src/content/whitepaper/Whitepaper.en.md", [3, "LIVE-TEXT — user-facing; verify against the §8 supersede banner before raising", "285f32e0bdcf"]],
@@ -413,7 +413,7 @@ const PINNED = new Map([
   ["docs/ops/BaseSepoliaDeploy.md", [31, "LIVE-TEXT — known debt, PLUS a #884 retraction banner on §4 (+5). The banner is why the count rose: it names the removed knobs (VPFI_BUY_GLOBAL_CAP / _PER_WALLET_CAP / _ENABLED, getVPFIBuyConfig, DeployVPFIBuyReceiver) in order to tell an operator they no longer exist, and to stop §4's hand-invocation of ConfigureVPFIBuy walking around the peg gate. The residue BELOW the banner is untouched and still debt", "83dd5334a15d"]],
   ["docs/ops/CcipCutoverRunbook.md", [6, "RETRACTION — #1719 swept the dead steps and left the notes", "c48083f01318"]],
   ["docs/ops/ChainByChainChecks.md", [6, "LIVE-TEXT — known debt", "64e398056c19"]],
-  ["docs/ops/DeploymentRunbook.md", [46, "LIVE-TEXT — known debt; §\"VPFIBuyAdapter — payment-token mode\" still carries an actionable pre-flight checklist under a Historical banner. #884 LOWERED 47→46: the configure-phase prose no longer lists ConfigureVPFIBuy as a launch child", "89981ec9244e"]],
+  ["docs/ops/DeploymentRunbook.md", [46, "LIVE-TEXT — known debt; §\"VPFIBuyAdapter — payment-token mode\" still carries an actionable pre-flight checklist under a Historical banner. #884 LOWERED 47→46: the configure-phase prose no longer lists ConfigureVPFIBuy as a launch child", "e9e51d49ca62"]],
   ["docs/ops/IncidentRunbook.md", [4, "HISTORICAL — past-incident record", "6a311da0a930"]],
   ["docs/ops/VPFITokenRotationRunbook.md", [1, "HISTORICAL — rotation-scope note", "192752fa405c"]],
   ["docs/procedures/FunctionalSpecImplementationNotes.md", [1, "HISTORICAL RETRACTION — archived tokenomics checklist prohibits the removed fixed-rate buy form; supporting evidence, not an active implementation requirement (#2958)", "c08654e49a2c"]],

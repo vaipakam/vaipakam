@@ -23,6 +23,7 @@ import {PositionNFT} from "../src/PositionNFT.sol";
 import {ProtocolRegistry} from "../src/governance/ProtocolRegistry.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
 import {LaunchList} from "./lib/LaunchList.sol";
+import {LaunchSettings} from "./lib/LaunchSettings.sol";
 import {LaunchRows} from "./lib/LaunchRows.sol";
 import {IProtocolRegistryReader} from "../src/interfaces/IProtocolRegistryReader.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -41,6 +42,7 @@ import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
+import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
@@ -88,6 +90,7 @@ import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -684,6 +687,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         LenderAdvanceFacet lenderAdvanceFacet = LenderAdvanceFacet(ArtifactDeploy.deploy(type(LenderAdvanceFacet).name));
         LenderSideFacet lenderSideFacet = LenderSideFacet(ArtifactDeploy.deploy(type(LenderSideFacet).name));
         PositionWorthFacet positionWorthFacet = PositionWorthFacet(ArtifactDeploy.deploy(type(PositionWorthFacet).name));
+        FallbackMatchLegFacet fallbackMatchLegFacet =
+            FallbackMatchLegFacet(ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name));
         // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
         SaleAdmissionFacet saleAdmissionFacet =
             SaleAdmissionFacet(ArtifactDeploy.deploy(type(SaleAdmissionFacet).name));
@@ -709,6 +714,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
             EarlyWithdrawalSettleFacet(ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name));
         RewardStagingViewFacet rewardStagingViewFacet =
             RewardStagingViewFacet(ArtifactDeploy.deploy(type(RewardStagingViewFacet).name));
+        // The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
+        AutoExtendChargeFacet autoExtendChargeFacet =
+            AutoExtendChargeFacet(ArtifactDeploy.deploy(type(AutoExtendChargeFacet).name));
         // #3748 — flash lending on a lender's lending balance.
         FlashLoanFacet flashLoanFacet = FlashLoanFacet(ArtifactDeploy.deploy(type(FlashLoanFacet).name));
         // #1841 - the one sale-exit verdict: the lender exit chooser's view and
@@ -757,7 +765,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](152);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](154);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -919,14 +927,17 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3902 — the two split-off facets.
         cuts[145] = _buildCut(address(earlyWithdrawalSettleFacet), _getEarlyWithdrawalSettleSelectors());
         cuts[146] = _buildCut(address(rewardStagingViewFacet), _getRewardStagingViewSelectors());
+        // The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
+        cuts[147] = _buildCut(address(autoExtendChargeFacet), _getAutoExtendChargeSelectors());
         // #3760 — lender cash-out.
-        cuts[147] = _buildCut(address(lenderCashOutFacet), _getLenderCashOutSelectors());
-        cuts[148] = _buildCut(address(lenderAdvanceFacet), _getLenderAdvanceSelectors());
-        cuts[149] = _buildCut(address(lenderSideFacet), _getLenderSideSelectors());
+        cuts[148] = _buildCut(address(lenderCashOutFacet), _getLenderCashOutSelectors());
+        cuts[149] = _buildCut(address(lenderAdvanceFacet), _getLenderAdvanceSelectors());
+        cuts[150] = _buildCut(address(lenderSideFacet), _getLenderSideSelectors());
         // #3667 part D — the one public read of a position's worth.
-        cuts[150] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
+        cuts[151] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
+        cuts[152] = _buildCut(address(fallbackMatchLegFacet), _getFallbackMatchLegSelectors());
         // #3748 — flash lending on a lender's lending balance.
-        cuts[151] = _buildCut(address(flashLoanFacet), _getFlashLoanFacetSelectors());
+        cuts[153] = _buildCut(address(flashLoanFacet), _getFlashLoanFacetSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1462,6 +1473,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         //     one sitting, so the deploy always sets it.
         _setRiskAccessWait();
 
+        // 5h. #4129 / #3937 — flash lending follows its launch list row
+        //     (owner decision 2026-12-02: on at launch on every network).
+        _setFlashLending();
+
         // ── Step 6: Handover to admin (only when admin != deployer) ─────
         // Phase-1 testnet pattern: deployer EOA signs the deploy but the
         // long-lived privileged EOA is a separate admin address. After the
@@ -1736,6 +1751,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("lenderAdvanceFacet", address(lenderAdvanceFacet));
         Deployments.writeFacet("lenderSideFacet", address(lenderSideFacet));
         Deployments.writeFacet("positionWorthFacet", address(positionWorthFacet));
+        Deployments.writeFacet("fallbackMatchLegFacet", address(fallbackMatchLegFacet));
         Deployments.writeFacet("saleAdmissionFacet", address(saleAdmissionFacet));
         Deployments.writeFacet("backstopAbsorbFacet", address(backstopAbsorbFacet));
         Deployments.writeFacet("intentPreviewFacet", address(intentPreviewFacet));
@@ -1759,6 +1775,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("legalFacet",              address(legalFacet));
         Deployments.writeFacet("autoLifecycleFacet",      address(autoLifecycleFacet));
         Deployments.writeFacet("autoLifecycleSettingsFacet", address(autoLifecycleSettingsFacet));
+        Deployments.writeFacet("autoExtendChargeFacet", address(autoExtendChargeFacet));
         Deployments.writeFacet("encumbranceMutateFacet",  address(encumbranceMutateFacet));
         // #393 v1 — LenderIntentVault standing-terms surface.
         Deployments.writeFacet("lenderIntentFacet",       address(lenderIntentFacet));
@@ -2008,14 +2025,38 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      installed, and the handover gate then refuses it on a main
     ///      network until it is answered).
     function _launchListInstalls(string memory id) internal view returns (bool) {
+        return _launchListState(id) != LaunchList.State.NotInstalled;
+    }
+
+    /// @dev What the launch list expects of row `id` on this chain.
+    function _launchListState(string memory id) internal view returns (LaunchList.State) {
         LaunchList.Row[] memory rows =
             LaunchList.rows(LaunchList.load(), block.chainid, Deployments.requiresProductionGovernance());
         for (uint256 i; i < rows.length; ++i) {
-            if (keccak256(bytes(rows[i].id)) == keccak256(bytes(id))) {
-                return rows[i].expected != LaunchList.State.NotInstalled;
-            }
+            if (keccak256(bytes(rows[i].id)) == keccak256(bytes(id))) return rows[i].expected;
         }
         revert(string.concat("DeployDiamond: the launch list has no row ", id));
+    }
+
+    /// @dev Step 5h, in its own frame (runWith is at the viaIR budget). The
+    ///      flash lending switch defaults off; the deploy turns it on where
+    ///      the launch list's `flash-lending` row is `on` (every network
+    ///      since the owner's decision of 2026-12-02), while the deployer
+    ///      still holds ADMIN_ROLE, and sets the lender fee bounds to the
+    ///      governed values in `script/launch/launch-settings.json` (5/5 bps
+    ///      at launch), the same file the launch check compares. Lending
+    ///      still needs each lender's own consent. The handover gate and the
+    ///      daily launch check report a chain that disagrees.
+    function _setFlashLending() internal {
+        if (_launchListState(LaunchRows.FLASH_LENDING) != LaunchList.State.On) {
+            console.log("Flash lending left off (launch list)");
+            return;
+        }
+        (uint16 minBps, uint16 maxBps,) =
+            LaunchSettings.flashFeeBounds(LaunchSettings.load(), Deployments.requiresProductionGovernance());
+        FlashLoanFacet(diamond).setFlashFeeBounds(minBps, maxBps);
+        FlashLoanFacet(diamond).setFlashLendingEnabled(true);
+        console.log("Flash lending switched on (launch list); lender fee bounds (bps):", uint256(minBps), uint256(maxBps));
     }
 
     /// @dev #3337 part 1 — the standalone rate reference, owned by the admin
@@ -2742,6 +2783,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // The slot routes' previews, moved off InstantTakeoverFacet (EIP-170).
         s[12] = LenderCashOutFacet.previewTakeover.selector;
         s[13] = LenderCashOutFacet.previewSellToSlot.selector;
+    }
+
+    /// @dev Selectors for `FallbackMatchLegFacet` — the fallback record's
+    ///      side of an internal match leg on a FallbackPending loan, split off
+    ///      RiskMatchLiquidationFacet for EIP-170. Diamond-internal.
+    function _getFallbackMatchLegSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = FallbackMatchLegFacet.settleMatchLeg.selector;
     }
 
     /// @dev Selectors for `PositionWorthFacet` (#3667 part D) — the one
@@ -3666,6 +3715,15 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // variant was retired with #3412. The settlement moved to
         // EarlyWithdrawalSettleFacet in #3902.
         s[0] = EarlyWithdrawalFacet.createLoanSaleOffer.selector;
+    }
+
+    /// @dev The in-place extension's charge (the interest routing, the
+    ///      reserve draw and the added initiation fee), split off
+    ///      {AutoLifecycleFacet} for EIP-170 room. Diamond-internal: only
+    ///      `extendLoanInPlace` self-calls it.
+    function _getAutoExtendChargeSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](1);
+        s[0] = AutoExtendChargeFacet.chargeExtension.selector;
     }
 
     /// @dev #3902 — the listed sale's settlement, split off

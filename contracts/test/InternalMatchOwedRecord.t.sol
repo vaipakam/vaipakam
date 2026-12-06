@@ -15,6 +15,8 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOwedAtInternalMatch} from "../src/libraries/LibOwedAtInternalMatch.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {Vm} from "forge-std/Vm.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
@@ -48,6 +50,12 @@ contract InternalMatchOwedRecordTest is SetupTest {
         lenderB = makeAddr("lenderB");
         vm.prank(owner);
         ConfigFacet(address(diamond)).setInternalMatchEnabled(true);
+        // These cells are sized at a 1% per-leg fee: pin it, so each figure
+        // stays the rate it states. The 1.5% default (#4131) is pinned by
+        // InternalMatchConfigTest and exercised by FallbackCustodyTest and
+        // FallbackPartialLegCureTest.
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setInternalMatchConfig(0, 100);
         vm.warp(T0);
     }
 
@@ -258,8 +266,11 @@ contract InternalMatchOwedRecordTest is SetupTest {
         _seed(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1_000e18, mockERC20, 2_000e18);
         vm.warp(T0 + 30 days);
         uint256 i = _interest(1_000e18);
-        // A's collateral, net of the fee, is the match value.
-        uint256 v = (1_000e18 * 10_000) / (10_000 + FEE_BPS);
+        // A's whole collateral is the match value (#4096 P2-a). The fee on
+        // the leg A's collateral pays (clearing B) is capped at what it holds
+        // beyond that slice, here nothing, so it never comes out of B's
+        // lender's leg; the fee on A's own leg comes from B's surplus.
+        uint256 v = 1_000e18;
         _match(LOAN_A, LOAN_B, 0);
 
         LibVaipakam.Loan memory a = _loanRaw(LOAN_A);
@@ -270,14 +281,14 @@ contract InternalMatchOwedRecordTest is SetupTest {
         assertEq(r.interest, i, "interest first");
         assertEq(r.principal, v - i, "then principal");
         assertEq(r.principalUnpaid, 1_000e18 - (v - i), "principal left unpaid, stated");
-        assertEq(r.matcherFee, (v * FEE_BPS) / 10_000, "fee on top");
+        assertEq(r.matcherFee, (v * FEE_BPS) / 10_000, "fee on top, from B's collateral");
+        assertEq(_rec(LOAN_B).matcherFee, 0, "no fee from A's collateral: nothing beyond the slice");
         assertEq(r.lenderProceeds, (v - i) + _net(i), "lender paid what the match paid");
         assertGt(r.recordedAt, 0);
 
-        // Collateral dust from rounding goes to A's lender.
-        (address dustAsset, uint256 dust,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, true);
-        assertEq(dust, 1_000e18 - v - (v * FEE_BPS) / 10_000, "dust to the lender");
-        if (dust > 0) assertEq(dustAsset, mockCollateralERC20);
+        // The whole collateral went to the lender's leg: no dust is left.
+        (, uint256 dust,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, true);
+        assertEq(dust, 0, "no collateral left behind");
 
         // Nothing can match, repay or liquidate A any more.
         address borrowerC = makeAddr("borrowerC");
@@ -296,17 +307,28 @@ contract InternalMatchOwedRecordTest is SetupTest {
     }
 
     /// @notice Collateral worth more than the debt but less than the debt plus
-    ///         the matcher's fee: the loan still closes, with the gap stated.
-    function test_legWithinTheFeeOfUnderWater_closesToo() public {
+    ///         the matcher's full fee (#4096 P2-a): the lender is paid in
+    ///         full and the fee shrinks to the margin left over.
+    function test_legWithinTheFeeOfUnderWater_lenderWholeFeeShrinks() public {
         _seed(LOAN_A, lender, borrower, mockERC20, 1_000e18, mockCollateralERC20, 1_005e18);
         _seed(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 1_000e18, mockERC20, 2_000e18);
         vm.warp(T0 + 1 days);
+        uint256 i = _interest(1_000e18);
+        assertLt(1_000e18 + i, 1_005e18, "fixture: the collateral covers the debt");
         _match(LOAN_A, LOAN_B, 0);
         assertEq(uint8(_loanRaw(LOAN_A).status), uint8(LibVaipakam.LoanStatus.InternalMatched));
         Rec memory r = _rec(LOAN_A);
-        assertGt(r.principalUnpaid, 0, "the gap is stated");
-        assertEq(r.principal + r.principalUnpaid, 1_000e18, "cleared plus unpaid is the principal");
-        assertEq(uint8(_loanRaw(LOAN_B).status), uint8(LibVaipakam.LoanStatus.Active), "B partial");
+        assertEq(r.principalUnpaid, 0, "the lender is whole");
+        assertEq(r.principal, 1_000e18, "all principal cleared");
+        assertEq(r.interest, i, "all interest cleared");
+        assertEq(r.matcherFee, ((1_000e18 + i) * FEE_BPS) / 10_000, "A's leg: full fee, from B's surplus");
+        // B's slice is paid from A's thin collateral: the fee there is only
+        // the margin left beyond the slice, never the lender's money.
+        assertEq(_rec(LOAN_B).matcherFee, 1_005e18 - (1_000e18 + i), "B's leg: the fee is only the margin");
+        // Both loans owe the same, so B is cleared whole too: its lender is
+        // paid in full and only the matcher's fee shrank.
+        assertEq(uint8(_loanRaw(LOAN_B).status), uint8(LibVaipakam.LoanStatus.InternalMatched), "B closes");
+        assertEq(_rec(LOAN_B).principalUnpaid, 0, "B's lender is whole");
     }
 
     // ─── Incomplete ─────────────────────────────────────────────────────
@@ -357,14 +379,16 @@ contract InternalMatchOwedRecordTest is SetupTest {
         assertEq(due, 1_000e18 + i + 30e18, "fixture: due = principal + interest + 3% bonus");
     }
 
+    /// @dev The shortfall states what a cure would still charge, never the
+    ///      fallback bonus (design ruling 2026-12-01): the leg paid the
+    ///      interest first, so only principal is left.
     function test_fallbackLeg_underWater_closesWithTheShortfallStated() public {
         uint256 i = _seedFallbackPair(1_000e18);
-        uint256 v = (1_000e18 * 10_000) / (10_000 + FEE_BPS);
-        uint256 fee = (v * FEE_BPS) / 10_000;
+        uint256 v = 1_000e18; // the whole row; no fee beyond the debt
 
         vm.expectEmit(true, true, false, true, address(diamond));
         emit LibOwedAtInternalMatch.FallbackShortfallAtInternalMatch(
-            LOAN_A, mockERC20, 1_000e18 + i + 30e18 - v, 1_000e18 - (v - i)
+            LOAN_A, mockERC20, 1_000e18 + i - v, 1_000e18 - (v - i)
         );
         _match(LOAN_A, LOAN_B, 0);
 
@@ -372,9 +396,8 @@ contract InternalMatchOwedRecordTest is SetupTest {
         assertEq(uint8(a.status), uint8(LibVaipakam.LoanStatus.InternalMatched), "A closes in the match");
         assertEq(a.principal, 0, "the rest written off");
         assertEq(a.collateralAmount, 0, "nothing left under the lien");
-        (address dustAsset, uint256 dust,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, true);
-        assertEq(dust, 1_000e18 - v - fee, "the row's dust goes to the lender");
-        assertEq(dustAsset, mockCollateralERC20);
+        (, uint256 dust,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, true);
+        assertEq(dust, 0, "the whole row went to the lender's leg");
         (,,,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
         assertFalse(active, "snapshot cleared");
         (, uint256 borrowerClaim,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, false);
@@ -384,11 +407,11 @@ contract InternalMatchOwedRecordTest is SetupTest {
     function test_fallbackLeg_underWaterWithATopUp_closesAndReturnsTheTopUp() public {
         uint256 i = _seedFallbackPair(1_000e18);
         _topUpFallbackViaAddCollateral(LOAN_A, 200e18);
-        uint256 v = (1_000e18 * 10_000) / (10_000 + FEE_BPS);
+        uint256 v = 1_000e18; // the row only: the top-up is never matched
 
         vm.expectEmit(true, true, false, true, address(diamond));
         emit LibOwedAtInternalMatch.FallbackShortfallAtInternalMatch(
-            LOAN_A, mockERC20, 1_000e18 + i + 30e18 - v, 1_000e18 - (v - i)
+            LOAN_A, mockERC20, 1_000e18 + i - v, 1_000e18 - (v - i)
         );
         _match(LOAN_A, LOAN_B, 0);
 
@@ -397,19 +420,31 @@ contract InternalMatchOwedRecordTest is SetupTest {
         assertEq(borrowerClaim, 200e18, "the top-up is never matched: it is the borrower's");
     }
 
-    function test_fallbackLeg_bonusLeftUnpaid_isNoPrincipalLoss() public {
-        // Collateral between (principal + interest) and the whole due, plus fee.
-        uint256 i = _seedFallbackPair(1_040e18);
-        uint256 v = (1_040e18 * 10_000) / (10_000 + FEE_BPS);
-        assertGt(v, 1_000e18 + i, "fixture: the match covers principal and interest");
-        assertLt(v, 1_000e18 + i + 30e18, "fixture: but not the whole bonus");
+    /// @dev A row worth more than principal and interest but less than the
+    ///      snapshot due (which carries the 3% bonus): the leg clears the
+    ///      loan as a cure would, with no shortfall and no bonus, and the rest
+    ///      of the row is the borrower's.
+    function test_fallbackLeg_coversPrincipalAndInterest_endsAsACureWithNoBonus() public {
+        uint256 i = _seedFallbackPair(1_035e18);
+        assertLt(1_000e18 + i, 1_035e18, "fixture: the row covers principal and interest");
+        assertLt(1_035e18, 1_000e18 + i + 30e18, "fixture: but not the whole snapshot due");
 
-        vm.expectEmit(true, true, false, true, address(diamond));
-        emit LibOwedAtInternalMatch.FallbackShortfallAtInternalMatch(
-            LOAN_A, mockERC20, 1_000e18 + i + 30e18 - v, 0
-        );
+        vm.recordLogs();
         _match(LOAN_A, LOAN_B, 0);
-        assertEq(uint8(_loanRaw(LOAN_A).status), uint8(LibVaipakam.LoanStatus.InternalMatched));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 topic = LibOwedAtInternalMatch.FallbackShortfallAtInternalMatch.selector;
+        for (uint256 k; k < logs.length; ++k) {
+            assertTrue(logs[k].topics[0] != topic, "nothing is unpaid: no shortfall");
+        }
+        LibVaipakam.Loan memory a = _loanRaw(LOAN_A);
+        assertEq(uint8(a.status), uint8(LibVaipakam.LoanStatus.InternalMatched), "the leg ended the fallback");
+        (,,,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
+        assertFalse(active, "snapshot retired");
+        (, uint256 lenderPrincipal,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, true);
+        assertEq(lenderPrincipal, 1_000e18, "the lender claim is the principal; the interest is held, no bonus");
+        (, uint256 borrowerClaim,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN_A, false);
+        assertEq(borrowerClaim, a.collateralAmount, "the rest of the row is the borrower's");
+        assertGt(borrowerClaim, 0, "fixture-live: some of the row is left");
     }
 
     function test_fallbackLeg_partialMatch_paysNoBonus() public {
@@ -427,7 +462,11 @@ contract InternalMatchOwedRecordTest is SetupTest {
         assertEq(uint8(a.status), uint8(LibVaipakam.LoanStatus.FallbackPending), "A stays in the fallback");
         assertEq(a.principal, 1_000e18 - (v - i), "interest first, then principal; no bonus");
         (,,, uint256 due,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
-        assertEq(due - a.principal, 30e18, "the whole bonus is still owed, after the principal");
+        // The leg paid all the interest (entry and match at one time, so the
+        // frozen figure); what is left is the principal and the bonus,
+        // rescaled to the principal left (rounded up), for the close-out in
+        // kind only.
+        assertEq(due - a.principal, Math.ceilDiv(30e18 * a.principal, 1_000e18), "the bonus is rescaled, not paid");
     }
 
     function _loanRaw(uint256 loanId) internal view returns (LibVaipakam.Loan memory) {

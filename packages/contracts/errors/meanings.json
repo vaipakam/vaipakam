@@ -1085,6 +1085,10 @@
       "actor": "user",
       "message": "The handover named a request that was not posted to take over this loan. The new borrower agrees to a handover only by posting a request that names the loan. Nothing was sent."
     },
+    "HandoverOfferTokenMoved": {
+      "actor": "user",
+      "message": "The takeover request's position has moved to another wallet since it was posted, so the person holding it now is not the one who posted it and holds the collateral behind it. The handover cannot use it. Nothing was sent. Whoever holds the request's position can still cancel it and collect what it holds."
+    },
     "AdvanceAboveCeiling": {
       "actor": "user",
       "message": "The advance asked for, with its interest to the loan's grace end, is more than the slot will advance on this position. Ask for the amount the preview shows, or less."

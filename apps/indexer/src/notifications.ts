@@ -220,7 +220,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   // ── #3808 borrowings (a group of one owner's loans) ────────────────
   BorrowingOpened: "#3808 — the owner's own grouping of their loans; the app shows it, no inbox row",
   BorrowingLoanAdded:
-    "#3808 — membership of the owner's own borrowing, no row of its own; when it completes a queued gather it updates that gather's `borrowing_gather` row (planGatherUpdates)",
+    "#3808 — membership of the owner's own borrowing, no row of its own; it updates a waiting gather's `borrowing_gather` row: joined when it completes that gather, replaced when it adds the loan to another borrowing (planGatherUpdates)",
   BorrowingLoanDropped: "#3808 — follows the loan's own close or token move, whose event carries the row",
   BorrowingLoanSeparated: "#3808 — the owner's own change to a borrowing; the app shows it, no inbox row",
   BorrowingGatherCancelled:
@@ -546,9 +546,7 @@ export function planNotifications(
         !isTerminalStatus(parties?.status)
       )
         continue;
-      for (const side of sides) {
-      const recipient = recipientFor(parties, side);
-      if (!recipient) continue;
+      for (const { recipient, data } of openingRecipients(log, parties, sides, dataJson)) {
       const dedupKey = `${chainId}:${recipient}:${mapping.kind}:${loanId}:${blockNumber}:${log.logIndex}`;
       if (seen.has(dedupKey)) continue;
       seen.add(dedupKey);
@@ -562,12 +560,53 @@ export function planNotifications(
         logIndex: log.logIndex,
         createdAt,
         dedupKey,
-        dataJson,
+        dataJson: data,
       });
       }
     }
   }
   return rows;
+}
+
+/**
+ * Who a row tells, per side, and the bag each one reads.
+ *
+ * Every row tells the side's current position holder (`recipientFor`). A
+ * loan's opening (#3744) names, per side, both the wallet that took the side
+ * as the loan opened (`lenderHolder` / `borrowerHolder`) and the loan record's
+ * party (`lender` / `borrower`), the wallet whose vault funded the principal
+ * or holds the collateral. They differ when an offer's token changed hands
+ * before the fill, and then each is told: the holder as the side's holder,
+ * the record party with `recordParty` set to its side in the bag, so the bell
+ * says what that wallet's vault did and that another wallet holds the side.
+ * A wallet that holds the side is never told as a record party only.
+ */
+export function openingRecipients(
+  log: NotifSourceLog,
+  parties: LoanParties | undefined,
+  sides: readonly ('lender' | 'borrower')[],
+  dataJson: string | null,
+): { recipient: string; data: string | null }[] {
+  const out: { recipient: string; data: string | null }[] = [];
+  const holders = new Set<string>();
+  const opening = log.eventName === 'LoanInitiated';
+  for (const side of sides) {
+    const current = recipientFor(parties, side);
+    const atOpen = opening ? addrOf(log.args[side === 'lender' ? 'lenderHolder' : 'borrowerHolder']) : null;
+    for (const who of [current, atOpen]) {
+      if (who === null || who === ZERO_ADDR || holders.has(who)) continue;
+      holders.add(who);
+      out.push({ recipient: who, data: dataJson });
+    }
+  }
+  if (!opening) return out;
+  for (const side of sides) {
+    const record = addrOf(log.args[side]);
+    if (record === null || record === ZERO_ADDR || holders.has(record)) continue;
+    const bag = dataJson === null ? {} : (JSON.parse(dataJson) as Record<string, unknown>);
+    out.push({ recipient: record, data: JSON.stringify({ ...bag, recordParty: side }) });
+  }
+  return out;
 }
 
 /** A decimal string for a whole-number event value; null otherwise. */
@@ -615,11 +654,14 @@ export interface GatherUpdate {
 /**
  * #3808 — the in-place updates a scan makes to waiting `borrowing_gather`
  * rows, in chain order: `BorrowingLoanAdded` for the waiting pair marks it
- * joined (an immediate gather has no waiting row, so it changes nothing),
- * `BorrowingGatherCancelled` marks it cancelled, and a later
+ * joined, `BorrowingGatherCancelled` marks it cancelled, and a later
  * `BorrowingGatherQueued` of the same loan marks any earlier waiting row
  * replaced (the contract overwrites the waiting gather without a cancel
- * event). Pure, for the unit test.
+ * event). `BorrowingLoanAdded` into ANY other borrowing also marks a waiting
+ * row replaced: every add clears the loan's waiting gather
+ * (`LibBorrowing.add` → `clearGather`) and emits only the add, so an
+ * immediate gather into C ends a gather still waiting for B (#4096 r7).
+ * Pure, for the unit test.
  */
 export function planGatherUpdates(
   chainId: number,
@@ -640,16 +682,23 @@ export function planGatherUpdates(
     if (state === null) continue;
     const loanId = toLoanId(log.args.loanId);
     if (loanId === null) continue;
-    out.push({
+    const at = {
       chainId,
       loanId,
-      borrowingId: state === 'replaced' ? null : decOf(log.args.borrowingId),
-      state,
       blockNumber: Number(log.blockNumber),
       logIndex: log.logIndex,
       closedAt: blockTimestamps.get(log.blockNumber) ?? nowSec,
+    };
+    out.push({
+      ...at,
+      borrowingId: state === 'replaced' ? null : decOf(log.args.borrowingId),
+      state,
       by: state === 'cancelled' ? addrOf(log.args.by) : null,
     });
+    // An add clears whatever gather was waiting: after the join above has
+    // closed a waiting row for this same borrowing, any row still pending
+    // for the loan was waiting for another borrowing and is replaced.
+    if (state === 'joined') out.push({ ...at, borrowingId: null, state: 'replaced', by: null });
   }
   return out;
 }

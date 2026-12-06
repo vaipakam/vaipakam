@@ -647,6 +647,19 @@ contract PrecloseFacet is
         if (s.takeoverOfferLoan[borrowerOfferId] != loanId) {
             revert TakeoverOfferNotForLoan(loanId, borrowerOfferId);
         }
+        // #3744 — an open offer's rights follow its position token, so a
+        // takeover offer whose token has moved belongs to its holder, while
+        // this route makes the CREATOR the new borrower (the creator's vault
+        // holds the collateral it re-liens). Refuse rather than consume the
+        // holder's token for the creator. The holder keeps the token and can
+        // still cancel the offer and collect what it holds.
+        {
+            uint256 offerToken = offer.positionTokenId;
+            address offerHolder = offerToken == 0 ? address(0) : LibPositionNFT.core().holderOf(offerToken);
+            if (offerHolder != address(0) && offerHolder != offer.creator) {
+                revert HandoverOfferTokenMoved(borrowerOfferId, offerHolder, offer.creator);
+            }
+        }
         // #1773 — GTT expiry. This path reads the incoming borrower's standing
         // offer straight from storage rather than hopping through
         // `OfferAcceptFacet._acceptOffer`, so it inherits none of that entry's

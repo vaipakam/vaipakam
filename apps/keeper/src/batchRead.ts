@@ -1,7 +1,13 @@
-import { createPublicClient } from 'viem';
+import type { PublicClient } from 'viem';
 import { MULTICALL3_ADDRESS } from './multicall3';
 import { walkFrom } from './rotate';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+
+/** What a batch read needs of a client: the aggregate and the serial
+ *  fallback. Every Diamond batch read in the keeper goes through this module,
+ *  which supplies the Multicall3 address a chainless client lacks
+ *  (`test/multicallSites.test.ts` holds that rule). */
+export type ReadClient = Pick<PublicClient, 'multicall' | 'readContract'>;
 
 /** Result shape viem's `multicall` returns under `allowFailure: true`. */
 export type BatchResult = { status: 'success' | 'failure'; result?: unknown; error?: unknown };
@@ -18,7 +24,7 @@ export type BatchResult = { status: 'success' | 'failure'; result?: unknown; err
  * Multicall3.
  */
 export async function batchedRead(
-  client: ReturnType<typeof createPublicClient>,
+  client: ReadClient,
   contracts: readonly unknown[],
   label: string,
   /** Read every entry at this block — on the aggregate AND on the serial
@@ -129,7 +135,7 @@ function namesAggregateCall(err: unknown): boolean {
 
 /** One read per contract — the degraded path, kept out of `batchedRead` so both entries share it. */
 async function serialRead(
-  client: ReturnType<typeof createPublicClient>,
+  client: ReadClient,
   contracts: readonly unknown[],
   blockNumber: bigint | undefined,
 ): Promise<{ status: 'success' | 'failure'; result?: unknown; error?: unknown }[]> {
@@ -159,7 +165,7 @@ async function serialRead(
  * every caller already treats as "not read — try next run".
  */
 export async function boundedRead(
-  client: ReturnType<typeof createPublicClient>,
+  client: ReadClient,
   contracts: readonly unknown[],
   label: string,
   deadline: number,
@@ -183,7 +189,7 @@ export async function boundedRead(
  * and its answer is dropped.
  */
 export async function settledRead(
-  client: ReturnType<typeof createPublicClient>,
+  client: ReadClient,
   contracts: readonly unknown[],
   label: string,
   deadline: number,
@@ -205,7 +211,7 @@ export async function settledRead(
  * chunk was not read maps to a failure like any other unread value.
  */
 export async function settledChunkedRead<K>(
-  client: ReturnType<typeof createPublicClient>,
+  client: ReadClient,
   keys: readonly K[],
   chunk: number,
   call: (key: K) => unknown,
@@ -229,7 +235,7 @@ export async function settledChunkedRead<K>(
  * calls' results, in order.
  */
 export async function settledGroupedRead<K>(
-  client: ReturnType<typeof createPublicClient>,
+  client: ReadClient,
   keys: readonly K[],
   chunk: number,
   calls: (key: K) => readonly unknown[],

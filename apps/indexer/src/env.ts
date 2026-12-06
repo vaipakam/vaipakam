@@ -161,6 +161,14 @@ export interface WorkerEnv {
   // #3751 — per-IP budget on the public rate-curve reads (`/rates/curve*`),
   // fails closed (`@vaipakam/lib/rateLimit`).
   RATE_CURVE_RATELIMIT?: RateLimitBinding;
+  // #4145 — per-IP budget on the public lender market reads
+  // (`/lenders/wait`, `/lenders/auto-lend-share`, and #4147's
+  // `/market/lend-book`, `/market/asset-depth`), fails closed.
+  LENDER_WAIT_RATELIMIT?: RateLimitBinding;
+  // #4157 — per-IP budget on the wallet statement reads
+  // (`/statements/{address}` and `/statements/{address}/lender-share`),
+  // fails closed.
+  STATEMENT_RATELIMIT?: RateLimitBinding;
 
   /** Cloudflare version-metadata binding — makes "what's actually
    *  deployed?" a one-curl question (surfaced on the stats routes).
@@ -316,6 +324,10 @@ export interface Env {
   PUBLIC_FEED_RATELIMIT?: RateLimitBinding;
   // #3751 — per-IP budget on the public rate-curve reads. Fails closed.
   RATE_CURVE_RATELIMIT?: RateLimitBinding;
+  // #4145 — per-IP budget on the lender waiting-time read. Fails closed.
+  LENDER_WAIT_RATELIMIT?: RateLimitBinding;
+  // #4157 — per-IP budget on the wallet statement reads. Fails closed.
+  STATEMENT_RATELIMIT?: RateLimitBinding;
 }
 
 /**
@@ -387,6 +399,10 @@ export async function resolveEnv(
     PUBLIC_FEED_RATELIMIT: raw.PUBLIC_FEED_RATELIMIT,
     // #3751 — the rate-curve reads' per-IP budget.
     RATE_CURVE_RATELIMIT: raw.RATE_CURVE_RATELIMIT,
+    // #4145 — the lender waiting-time read's per-IP budget.
+    LENDER_WAIT_RATELIMIT: raw.LENDER_WAIT_RATELIMIT,
+    // #4157 — the wallet statement reads' per-IP budget.
+    STATEMENT_RATELIMIT: raw.STATEMENT_RATELIMIT,
     RPC_BASE: secrets.RPC_BASE,
     RPC_ETH: secrets.RPC_ETH,
     RPC_ARB: secrets.RPC_ARB,

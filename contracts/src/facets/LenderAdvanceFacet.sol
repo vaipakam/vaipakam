@@ -328,6 +328,11 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     function requireAdvanceParty(address who) external view {
         LibTerms.requireMayOpen(LibProtectedAccount.manager(who));
         LibProtectedAccount.requireCanOpen(who);
+        // A party whose positions are held (their own holder lock, a locked or
+        // retired protected account, a recovered one) is refused, with the
+        // verdict the sale exit reads: requireCanOpen alone passes a holder
+        // lock taken without protection on.
+        LibProtectedAccount.requirePositionNotHeld(who);
     }
 
     /// @notice The slot is live (the fill switch, active, aged, its owner
@@ -433,6 +438,17 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         if (LibAdvance.locked(s, loanId)) {
             _add(r, abi.encodeWithSelector(LibAdvance.AdvanceLocksPosition.selector, loanId));
             if (_full(r)) return;
+            // Money waiting for a flagged slot owner: the lock has no end
+            // date until the flag clears, stated as its own refusal.
+            if (LibAdvance.waitsOnFlaggedPayee(s, loanId)) {
+                _add(
+                    r,
+                    abi.encodeWithSelector(
+                        LibAdvance.AdvancePayeeFlagged.selector, loanId, s.advances[loanId].slotOwner
+                    )
+                );
+                if (_full(r)) return;
+            }
         }
         if (s.loanToSaleOfferId[loanId] != 0) {
             _add(r, abi.encodeWithSelector(IVaipakamErrors.SaleOfferAlreadyExists.selector));

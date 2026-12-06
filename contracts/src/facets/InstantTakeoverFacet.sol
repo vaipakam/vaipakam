@@ -274,7 +274,8 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @dev The one body of both slot routes. `caller` is who started it;
     ///      `buy` selects the sale at a price (else the face-value takeover);
-    ///      `least` is the seller's least (the sale only).
+    ///      `least` is the seller's least on a sale, 0 on the holder's own
+    ///      takeover; under an instruction it becomes the holder's price.
     function _takeover(address caller, uint256 loanId, address incoming, uint8 slot, bool buy, uint256 least)
         private
         returns (uint256 paid)
@@ -300,9 +301,11 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         LibEncumbrance.unlienLendingBalance(incoming, loan.principalAsset, price);
         LibVaultOutflow.toDiamondExact(incoming, loan.principalAsset, price, loanId, OutflowReason.SALE);
         paid = LibFacet.creditOwnVault(loan.principalAsset, holder, price);
-        if (buy) {
-            if (paid < least) revert SlotSaleBelowLeast(paid, least);
-        }
+        // One measured floor for every route: the seller's least on a sale,
+        // the holder's price under an instruction (face value on a takeover,
+        // so a fee on the payout leg cannot deliver less than the holder
+        // agreed to), and none on the holder's own takeover (least is 0).
+        if (paid < least) revert SlotSaleBelowLeast(paid, least);
         // The holder's instruction is spent with the position.
         delete s.saleInstruction[loanId];
 
@@ -385,15 +388,8 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         SaleExitVerdictFacet(address(this)).requireSaleExitOpen(loanId, holder, SaleExitVerdictFacet.SaleRoute.Direct);
         borrowerNow = LibPositionNFT.ownerOf(loan.borrowerTokenId);
         if (incoming == holder || incoming == borrowerNow) revert InstantTakeoverSameParty(incoming);
-        price = _admitTakeover(s, loan, incoming, slot, buy);
+        price = _admitTakeover(s, loan, incoming, slot, buy, byInstruction, holderPriceBps);
         if (buy) {
-            if (byInstruction) {
-                // The slot pays exactly the holder's price, and only when its
-                // own rule price reaches it: it never pays above its rule.
-                uint256 holderPrice = LibSlotSale.floorAmount(loan.principal, holderPriceBps);
-                if (price < holderPrice) revert LibSaleInstruction.SaleInstructionPriceAboveSlot(holderPrice, price);
-                price = holderPrice;
-            }
             // A locked holder's sale may not pay a rate shortfall out of the
             // principal (#3339): the discount is that shortfall.
             LibProtectedAccount.requireLockedSaleFloor(holder, loan.principal - price);
@@ -403,13 +399,19 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @dev The incoming slot admits the loan as if it were opened now, and
     ///      the price it pays: face value on a takeover; on a sale the rate is
-    ///      judged through the price ({LibSlotSale}) instead of refused.
+    ///      judged through the price ({LibSlotSale}) instead of refused. A sale
+    ///      under the holder's AtPrice instruction pays exactly the holder's
+    ///      price, which the slot's rule price must reach (the rule price is
+    ///      the slot's maximum). The price is final before the capital check,
+    ///      so the slot's lending balance is measured against what it pays.
     function _admitTakeover(
         LibVaipakam.Storage storage s,
         LibVaipakam.Loan storage loan,
         address incoming,
         uint8 slot,
-        bool buy
+        bool buy,
+        bool byInstruction,
+        uint256 holderPriceBps
     ) private view returns (uint256 price) {
         LibVaipakam.LenderIntent memory intent =
             s.lenderIntent[incoming][loan.principalAsset][loan.collateralAsset][slot];
@@ -455,6 +457,11 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
             if (price == 0 || (!buy && loan.interestRateBps < floorBps)) {
                 revert InstantTakeoverRateBelowSlot(loan.interestRateBps, floorBps);
             }
+        }
+        if (buy && byInstruction) {
+            uint256 holderPrice = LibSlotSale.floorAmount(loan.principal, holderPriceBps);
+            if (price < holderPrice) revert LibSaleInstruction.SaleInstructionPriceAboveSlot(holderPrice, price);
+            price = holderPrice;
         }
         // The same calm-price check every other fill of a lender intent slot
         // runs (on unless the slot's owner switched it off).

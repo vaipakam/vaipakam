@@ -417,7 +417,7 @@ export function OffsetFlow({
       // paid for an approval they cannot use. Same defect Codex found
       // on `/vpfi`, the desk ticket and the desk amend; swept here
       // rather than waiting for it to be reported a fourth time.
-      const termsForFlow = termsVerdict();
+      const termsForFlow = await termsVerdict();
       if (termsForFlow !== 'ok') {
         throw new Error(
           termsForFlow === 'unknown'

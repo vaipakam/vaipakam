@@ -123,6 +123,7 @@ Cross-facet calls use `address(this).call(abi.encodeWithSelector(...))` — this
 | **CollateralConcentrationFacet** | The ONE host of the new-loan init-LTV cap and of collateral concentration (#3685): `newLoanInitLtvCapBps` (LoanFacet's admission gate and its snapshot, OfferPreviewFacet's match bounds, LibRiskMath's offer bounds and the offer book's logical ceiling all self-call it), the per-asset view `getConcentration`, the per-loan record `loanConcentrationAtInit`, and the bounded ADMIN settings. Concentration = value of the asset pledged under live collateral liens / the sale size its liquidity tier is measured at; at High the cap is the next lower tier's (lowest tier: its cap less a step), in both LTV regimes, and the views say whether that actually binds. **The cap is no longer computed inline anywhere**; read it here |
 | **CollateralLienFacet** | The four collateral-lien entries (`releaseCollateralLien`, `decrementCollateralLien`, `incrementCollateralLien`, `recreateCollateralLien`), split off `EncumbranceMutateFacet` in #3685 when the per-asset pledged total joined every lien change and that facet went over EIP-170. **They are NOT on EncumbranceMutateFacet any more.** LibEncumbrance stays the one writer of liens and of the pledged total. Since #3379 B3 it also hosts `rekeyCollateralLienOnRefinance` and `encumberLenderProceeds`, which RefinanceFacet self-calls (lien changes became vault calls and RefinanceFacet went over EIP-170), so **refresh RefinanceFacet with this facet**: a RefinanceFacet without these routes reverts `FunctionDoesNotExist` on every refinance |
 | **NotificationFeeFacet** | The paid-notification fee: `markNotifBilled` (`NOTIF_BILLER_ROLE`) and the wallet's own consent to it (`setNotificationFeeConsent` / `getNotificationFeeConsent`). Split off `LoanFacet` and `ProfileFacet` in #2769, when screening the payer pushed `LoanFacet` over EIP-170. **`markNotifBilled` is NOT on LoanFacet any more** |
+| **AutoExtendChargeFacet** | What an in-place extension (`AutoLifecycleFacet.extendLoanInPlace`) charges and where it goes: the closing window's interest and any late fee (lender side after seller claims, treasury share through the fee host) and the initiation fee for the added term, all drawn from the borrower-position holder's payment reserve first, then their other free balance. One `address(this)`-gated entry, `chargeExtension`, which the extension self-calls before it rewrites the row. Split off AutoLifecycleFacet when that facet passed EIP-170, along its decide / pay seam. **`ExtendChargeDrawn`, `ExtensionFeeCharged` and `ExtensionFeeAboveCap` are declared here now** (byte-identical, so topic hashes and the selector are unchanged), and no token moves in AutoLifecycleFacet's own code. **The two must be refreshed together**: an extension refreshed without the host reverts `FunctionDoesNotExist` |
 | **StandingInstructionFacet** | The borrower's standing instructions on a loan (#3681): the two per-loan reserves (`fundLoanReserve` / `withdrawLoanReserve`, kind 0 = the payment reserve, which the auto-extension also draws, kind 1 = the collateral reserve), `setStandingInstructions` / `clearStandingInstructions`, and the three permissionless executors `runCollateralTopUp`, `runInterestPayment` and `runDueRepayment`, each of which emits `StandingInstructionSkipped` with a reason instead of reverting when a run cannot go ahead. **`fundExtendReserve` / `withdrawExtendReserve` are NOT on AutoLifecycleFacet any more.** A reserve is the holder's own vault balance under a per-loan lien, never collateral. The interest payment books through `RepayPeriodicFacet.bookInterestPayment` (`LibInterestPayment`), the same booking the periodic forced sale uses, and the due repayment binds the holder (transient, `LibStandingInstructions.bindReserveRepayer`) and self-calls the ordinary `RepayFacet.repayLoan`, which self-calls back `payRepaymentFromReserve` here for the reserve-paid legs. A hand repayment's legs go the same way, to `SettlementLegFacet.payRepaymentLegs`: RepayFacet sizes the legs and moves none itself (it has no EIP-170 room); a due-date plan (auto-extend or auto-refinance) and repay-at-due are mutually exclusive |
 | **ExitInstructionFacet** | The fourth standing instruction, "sell and repay before liquidation" (#3752): `setExitInstruction` / `clearExitInstruction` (form close or reduce, level, tolerance, target, the holder's fast-market switch; on a protected account a loosening change waits the delay), the permissionless `runExit` / `runReduce` and `previewExit`. The sale and settlement are the manual swap-to-repay routes' own bodies, reached through their `address(this)`-gated `swapToRepayFullByInstruction` / `swapToRepayPartialByInstruction` with the holder's tolerance in place of the cap; the calm gate is `LibPairCalm` with the forced-sale floor's bound. Skips use `StandingInstructionSkipped` (instruction 4) with the shared reasons in `LibStandingInstructions`. Its own facet: it is about 20 KB and `StandingInstructionFacet` has about 5 KB of EIP-170 room. **Refreshed together with SwapToRepayFacet, SwapToRepayPartialFacet and StandingInstructionFacet** |
 | **ClaimViewFacet** | The claim reads: `getClaimable`, `getClaimableAmount`, `getBorrowerSurplusClaim`, `getFallbackSnapshot`, `getOwedAtDefault` and `getOwedAtInternalMatch`. Split off `ClaimFacet` along its read / write seam when ClaimFacet went over EIP-170. **These reads are NOT on ClaimFacet any more**, so an app or keeper that reads them through `ClaimFacetABI` must use `ClaimViewFacetABI` or the combined Diamond ABI. Selectors and return shapes are unchanged. **Refreshed together with ClaimFacet**; `RedeployFacets` repoints the six selectors. Hand-built test Diamonds add it with `LibTestClaimViewCut.withClaimView` |
@@ -143,7 +144,13 @@ below carries one behaviour across a self-call or a fill, so refreshing a subset
 runs half of it on old code:
 
 - **FallbackCustodyFacet + RiskFacet + DefaultedFacet + ClaimFacet +
-  AddCollateralFacet + RepayFacet + RiskMatchLiquidationFacet.** From S2a, Risk,
+  AddCollateralFacet + RepayFacet + RiskMatchLiquidationFacet +
+  FallbackMatchLegFacet.** The match facet self-calls
+  `FallbackMatchLegFacet.settleMatchLeg` for every leg on a FallbackPending
+  loan (the fallback record's side of the leg, split off for EIP-170), so a
+  match facet refreshed without it reverts `FunctionDoesNotExist` there;
+  `RedeployFacets` refuses a Diamond that does not route it
+  (`PredatesFallbackMatchLegHost`). From S2a, Risk,
   Defaulted and Claim self-call selectors only FallbackCustodyFacet carries, so a
   caller refreshed without the host reverts `FunctionDoesNotExist` on every
   fallback entry, retry and in-kind claim (a hard revert, not a split Diamond).
@@ -193,7 +200,7 @@ runs half of it on old code:
   what the treasury received and records the accrual once (a wallet fee is
   refused unless it all arrived; a vault fee or a held share is accrued as it
   arrived). The family is every facet whose code reaches those helpers,
-  directly or through an inlined library: AutoLifecycleFacet, ClaimFacet,
+  directly or through an inlined library: AutoExtendChargeFacet (the in-place extension's charge), ClaimFacet,
   DefaultedFacet, EarlyWithdrawalFacet, EarlyWithdrawalDirectFacet,
   IntentDispatchFacet (the intent settlement), OfferAcceptFeeFacet,
   ForcedSaleFacet, PrecloseFacet, PrecloseOffsetFacet, PrepayListingFacet,
@@ -473,7 +480,7 @@ runs half of it on old code:
   deploy or `RefreshAllFacetsInPlace`.
 
 - **ReadyBalanceFacet + OfferMaterializeFacet + InstantFillFacet +
-  AutoLifecycleFacet + LenderSideFacet + VaultDepositoryFacet + the vault
+  AutoExtendChargeFacet + LenderSideFacet + VaultDepositoryFacet + the vault
   template — the protected Ready balance (#3344).** The four spend sites (a
   vault-backed signed offer, the instant-market borrower's vault collateral,
   the auto-extension charge beyond the reserve, a holder's own repayment of an
@@ -557,7 +564,8 @@ runs half of it on old code:
   all-waves fresh deploy.
 
 - **RepayPeriodicFacet + ForcedSaleFacet + StandingInstructionFacet + RepayFacet
-  + AutoLifecycleFacet + AutoLifecycleSettingsFacet — interest booking and the
+  + AutoLifecycleFacet + AutoExtendChargeFacet + AutoLifecycleSettingsFacet —
+  interest booking and the
   loan reserves (#3681).** Mid-loan interest is booked in ONE place,
   `LibInterestPayment`, reached through `RepayPeriodicFacet.bookInterestPayment`:
   the periodic forced sale and the reserve's interest payment both self-call it,
@@ -1581,7 +1589,7 @@ artifacts and stay in their respective env / config:
   `KEEPER_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
   `REWARD_SANCTIONS_KEEPER_ENABLED`,
   `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `EXIT_RUNNER_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `RPC_*`,
+  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `RPC_*`,
   `KEEPER_AGENT_TOKEN` (the agent's keeper routes, with the plain var
   `AGENT_ORIGIN`; the keeper holds no user bot token since #1722),
   `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID` (operator alerts — see "Two
@@ -1606,7 +1614,9 @@ artifacts and stay in their respective env / config:
   `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, its tier-push retry step on
   `TIER_PUSH_RETRY_ENABLED`, and its #3097 steps on
   `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED` and
-  `SANCTIONS_FLAG_REFRESH_ENABLED`), `prepayAutoList` (#2984) on
+  `SANCTIONS_FLAG_REFRESH_ENABLED`), the liquidator's read-only internal
+  match availability record (#4142) on `MATCH_AVAILABILITY_ENABLED`,
+  `prepayAutoList` (#2984) on
   `PREPAY_AUTO_LIST_ENABLED`, `protectedAccount` (#3088) on
   `PROTECTED_ACCOUNT_ENABLED` (its Telegram LOCK step also on
   `PROTECTED_LOCK_ENABLED`, its owner alerts on `PROTECTED_ALERTS_ENABLED`),
@@ -1626,6 +1636,11 @@ artifacts and stay in their respective env / config:
   `exitRunner` (#3752, a borrower's exit instruction: `runExit` or
   `runReduce` once `previewExit` says the run is due with no skip) on
   `EXIT_RUNNER_ENABLED`,
+  `standingInstructions` (#3681, Borrowing A: a borrower's standing
+  instructions over a borrowing, the top-up walk `runCollateralTopUp` on
+  `STANDING_TOPUP_ENABLED` and the one payment walk `runPayments` on
+  `STANDING_PAYMENTS_ENABLED`, each sent only when the borrowing's own plan
+  moves something),
   `fallbackEnd` (#3865, the dated end of a loan left in the fallback state:
   holder notices on `FALLBACK_END_ENABLED`, the permissionless
   `finishFallbackInKind` sends also on `FALLBACK_FINISH_ENABLED`),
@@ -1822,11 +1837,15 @@ the handover gate refuses a canonical chain whose token guardian is not the
 Pauser Safe. A paused inbound reverts; CCIP records it as a failed
 message, manually re-executable once unpaused, so nothing is lost.
 
-**Chain scope (Phase 1)**: Ethereum, Base, Polygon, Arbitrum, Optimism.
-BNB Chain is **testnet-tier only** (a cross-chain mirror / rehearsal
-network), NOT a Phase-1 mainnet target — the FunctionalSpecs
-(`ProjectDetailsREADME.md`, `TokenomicsTechSpec.md` §10) are the source
-of truth for the mainnet set. zk-rollup chains and Solana are out of scope.
+**Chain scope (Phase 1)**: Ethereum, Base, Polygon, Arbitrum, Optimism and
+BNB Chain. BNB Chain joined the mainnet set by owner decision on 2026-11-30;
+it was testnet tier only before, and the FunctionalSpecs
+(`ProjectDetailsREADME.md`, `TokenomicsTechSpec.md` §10) still say so until
+the owner's list of specification lines is applied. It adds no contract
+code: it is a mirror network for VPFI (Base stays canonical) and a full
+lending network, and it has no sequencer, so the sequencer rules do not
+apply there. Its launch rows are #4116. zk-rollup chains and Solana are out
+of scope.
 
 Full detail in
 [`docs/DesignsAndPlans/LayerZeroToChainlinkCcipMigration.md`](docs/DesignsAndPlans/LayerZeroToChainlinkCcipMigration.md).

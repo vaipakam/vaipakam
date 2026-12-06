@@ -15,6 +15,7 @@
  * would trade a one-off approval of exactly the amount for an open-ended
  * one, which is the opposite of what signing is for.
  */
+import type { PermitTransferFrom } from '../abi/contractStructs';
 import { erc20Abi, type Abi, type PublicClient } from 'viem';
 import { PERMIT2 } from '../approvals/approvals';
 
@@ -54,11 +55,8 @@ export function permitDomain(chainId: number) {
 }
 
 /** The signed transfer as the protocol's entry takes it. */
-export interface PermitTransfer {
-  permitted: { token: Hex; amount: bigint };
-  nonce: bigint;
-  deadline: bigint;
-}
+/** `ISignatureTransfer.PermitTransferFrom`, typed from the compiled ABI (#4096). */
+export type PermitTransfer = PermitTransferFrom;
 
 /** The message the wallet signs: the transfer, with the protocol as its
  *  only spender. */

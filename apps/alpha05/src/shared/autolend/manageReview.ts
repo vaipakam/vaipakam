@@ -10,7 +10,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { judgeDryRun, type CreateVerdict } from '../post/postReview';
 import { tokenAcceptsApproval } from '../offers/reads';
-import type { PayoutRoute } from '../protection/payout';
+import { payoutRoute, type PayoutRoute } from '../protection/payout';
 import { routeChanged, routedDestination, routeNotes } from '../protection/payoutCopy';
 import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
@@ -38,7 +38,7 @@ export interface ManageReview {
 
 export async function readManageReview(own: OwnStateClient, diamond: Hex, draft: ManageDraft, identity: string): Promise<ManageReview> {
   const account = own.account;
-  const facts = (await own.read((c) => readManageFacts(c, diamond, account, draft.lending, draft.collateral, draft.slot))).value;
+  const facts = (await own.read((c) => readManageFacts(c, diamond, account, draft.lending, draft.pair))).value;
   // Only the wallet's part of an addition is pulled from the wallet, so only
   // it is approved; the vault's spendable money pays first (#3811).
   const walletPart = draft.kind === 'add' ? addSplit(draft.amount, facts.vaultSpendable).fromWallet : 0n;
@@ -53,10 +53,11 @@ export async function readManageReview(own: OwnStateClient, diamond: Hex, draft:
           )
         ).length;
   const blocks = manageBlocks(draft, facts);
-  // Money taken back is released in the account's own vault as free
-  // balance, whatever its protected mode (the payout rule, owner decision
-  // 2026-11-19); the ordinary Withdraw then takes it to a wallet.
-  const route: PayoutRoute | null = draft.kind !== 'add' && draft.amount > 0n ? 'credit' : null;
+  // Money taken back leaves through the owner's own withdrawal door
+  // (`withdrawLendingBalance` pays through the outflow policy's owner door):
+  // the wallet for an ordinary account, queued or kept in the vault for a
+  // protected one, as any withdrawal of the owner's own funds.
+  const route: PayoutRoute | null = draft.kind !== 'add' && draft.amount > 0n ? payoutRoute(facts.protection, account, account) : null;
   let verdict: CreateVerdict;
   if (approvalSteps > 0) {
     // Adding pulls from the wallet, which the protocol refuses until the
@@ -82,10 +83,10 @@ export function manageKey(r: ManageReview): string {
     r.route ?? '',
     r.blocks.map((b) => b.kind).join(','),
     f.unlent,
-    f.lent,
+    f.lent ?? '',
     // The whole instruction, so any change to its terms (a re-set of the
     // limits, the cap a receipt states, the end date) asks for a new review.
-    ...Object.entries(f.intent)
+    ...Object.entries(f.intent ?? {})
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([k, v]) => `${k}=${String(v)}`),
   ].join('|');
@@ -131,8 +132,12 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
   const d = r.draft;
   const f = r.facts;
   const amount = (v: bigint): ReceiptRow['value'] => ({ kind: 'amount', asset: d.lending, amount: v });
-  const pair = format('autoLend.whatValue', { lend: assetName(d.lending, meta), coll: assetName(d.collateral, meta) });
-  const rows: ReceiptRow[] = [{ label: text('autoLend.rowWhat'), value: { kind: 'text', text: pair }, binding: true }];
+  // A take-back with no setting acts on the asset's lending balance alone.
+  const what =
+    d.pair === null
+      ? format('autoLend.mWhatBalance', { lend: assetName(d.lending, meta) })
+      : format('autoLend.whatValue', { lend: assetName(d.lending, meta), coll: assetName(d.pair.collateral, meta) });
+  const rows: ReceiptRow[] = [{ label: text('autoLend.rowWhat'), value: { kind: 'text', text: what }, binding: true }];
   const consequences: ReceiptText[] = [];
 
   if (d.kind === 'add') {
@@ -144,7 +149,7 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
     if (r.approvalSteps > 0) rows.push({ label: text('autoLend.rowApproval'), value: amount(split.fromWallet), binding: true, movesOut: true });
     consequences.push(text('autoLend.loseVault'));
     // Money above the most at once waits until loans end.
-    if (f.lent + f.unlent + d.amount > f.intent.maxExposure)
+    if (f.intent !== null && f.lent !== null && f.lent + f.unlent + d.amount > f.intent.maxExposure)
       consequences.push(format('autoLend.mLoseAboveCap', { cap: tokenAmount(f.intent.maxExposure, d.lending, meta, format) }));
     consequences.push(text('autoLend.mLoseAddNoFill'));
   } else {
@@ -153,7 +158,9 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
       consequences.push(text('autoLend.mLoseStopLoans'));
     }
     if (d.amount > 0n) {
-      const where = r.route === null ? null : routedDestination(r.route, f.protection, copy);
+      // The plain wallet route is named here; the shared copy names only
+      // what the mode changes.
+      const where = r.route === null ? null : r.route === 'wallet' ? text('autoLend.mToWallet') : routedDestination(r.route, f.protection, copy);
       rows.push({ label: text('autoLend.mRowTakeBack'), value: amount(d.amount), binding: true });
       rows.push({
         label: text('autoLend.mRowTo'),
@@ -165,7 +172,8 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
     } else if (d.kind === 'stop' && f.unlent > 0n) {
       consequences.push(format('autoLend.mLoseStopKeeps', { amount: tokenAmount(f.unlent, d.lending, meta, format) }));
     }
-    if (f.lent > 0n) consequences.push(format('autoLend.mLoseLent', { amount: tokenAmount(f.lent, d.lending, meta, format) }));
+    if (d.pair === null) consequences.push(text('autoLend.mLoseBalanceOnly'));
+    else if (f.lent !== null && f.lent > 0n) consequences.push(format('autoLend.mLoseLent', { amount: tokenAmount(f.lent, d.lending, meta, format) }));
   }
   return { title: text(TITLE[d.kind]), rows, consequences, prompts: r.approvalSteps + 1, readAt: r.readAt };
 }

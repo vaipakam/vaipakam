@@ -261,10 +261,11 @@ export function claimAllList(i: ClaimAllInputs, copy: Pick<CopyAccess, 'text'>, 
   if (i.payroll === null) gaps.push({ kind: 'payroll', why: 'unread' });
   else {
     if (!i.payroll.complete) gaps.push({ kind: 'payroll', why: 'partial' });
-    // The protocol pays a protected payee into its vault instead
-    // (`LibDelivery.pushOut`), as any payment from outside the payee's own vault.
+    // Salary is paid into the payee's own vault as free balance, whatever
+    // its protected mode (`withdrawSalary` credits the vault, the payout
+    // rule): the payee's Withdraw takes it to a wallet.
     for (const r of i.payroll.rows)
-      if (r.withdrawable > 0n) legs.push(leg({ kind: 'payroll', streamId: r.streamId }, [erc20(r.asset, r.withdrawable)], payoutRoute(i.protection, i.account, ZERO)));
+      if (r.withdrawable > 0n) legs.push(leg({ kind: 'payroll', streamId: r.streamId }, [erc20(r.asset, r.withdrawable)], 'credit'));
   }
 
   return { paused: i.paused, frozen: i.frozen, protection: i.protection, legs, gaps };

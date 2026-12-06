@@ -71,6 +71,7 @@ import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -206,6 +207,7 @@ import {RewardClaimWalkFacet} from "../src/facets/RewardClaimWalkFacet.sol";
 import {RewardStagingSettleFacet} from "../src/facets/RewardStagingSettleFacet.sol";
 import {RewardStagingDomainFacet} from "../src/facets/RewardStagingDomainFacet.sol";
 import {RewardStagingViewFacet} from "../src/facets/RewardStagingViewFacet.sol";
+import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {RewardClosureFacet} from "../src/facets/RewardClosureFacet.sol";
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
@@ -722,7 +724,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](153);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](155);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1404,30 +1406,43 @@ contract SetupTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRewardStagingViewFacetSelectors()
         });
-        // #3760 — lender cash-out: the door, the advance, the order of payment.
+        // The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
         cuts[148] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(AutoExtendChargeFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getAutoExtendChargeFacetSelectors()
+        });
+        // #3760 — lender cash-out: the door, the advance, the order of payment.
+        cuts[149] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(LenderCashOutFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLenderCashOutFacetSelectors()
         });
-        cuts[149] = IDiamondCut.FacetCut({
+        cuts[150] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(LenderAdvanceFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLenderAdvanceFacetSelectors()
         });
-        cuts[150] = IDiamondCut.FacetCut({
+        cuts[151] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(LenderSideFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLenderSideFacetSelectors()
         });
         // #3667 part D — the one public read of a position's worth.
-        cuts[151] = IDiamondCut.FacetCut({
+        cuts[152] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(PositionWorthFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getPositionWorthFacetSelectors()
         });
+        // The fallback record's side of an internal match leg (EIP-170 split
+        // off RiskMatchLiquidationFacet).
+        cuts[153] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getFallbackMatchLegFacetSelectors()
+        });
         // #3748 — flash lending on a lender's lending balance.
-        cuts[152] = IDiamondCut.FacetCut({
+        cuts[154] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(FlashLoanFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getFlashLoanFacetSelectors()

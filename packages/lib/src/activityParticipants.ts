@@ -54,7 +54,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // ── A loan's terms, settings and outcomes (the loan's own parties also see
   //    these through the loan filter; listing them here keeps a row on the
   //    page of a party the event names, whatever the loan list says).
-  ['LoanInitiated', ['lender']],
+  // #3744 — the side holders as the loan opens, who take the principal and
+  // pay the opening charges when an offer token moved before the fill.
+  ['LoanInitiated', ['lender', 'lenderHolder', 'borrowerHolder']],
   ['LoanInitiatedDetails', ['lender', 'borrower']],
   // #3808 — the borrower's limits are a borrowing's: its owner, and whoever
   // set them for that owner.
@@ -79,6 +81,7 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['AdvancePaidOut', ['slotOwner']],
   ['AdvancePayoutDeferred', ['slotOwner']],
   ['AdvanceClosed', ['slotOwner']],
+  ['AdvanceShortfallRaised', ['slotOwner']],
   ['AdvanceSlotSet', ['owner']],
   ['BuyingSlotSet', ['owner']],
   ['SaleInstructionSet', ['holder']],
@@ -150,6 +153,13 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // protected vault (by = the Diamond, so only the owner is a party).
   ['ExitInstructionChangeApplied', ['owner']],
   ['ExitInstructionChangeCancelled', ['owner']],
+  // A waiting raise of a borrowing's renewal limits (protected delay): who
+  // queued it for the owner, then the owner alone when it applies or a lock
+  // cancels it (by = the Diamond). The limits tuple's setter is the same
+  // wallet as setBy (or a manager already named on the borrowing's rows).
+  ['AutoExtendBorrowerCapsChangeQueued', ['owner', 'setBy']],
+  ['AutoExtendBorrowerCapsChangeApplied', ['owner']],
+  ['AutoExtendBorrowerCapsChangeCancelled', ['owner']],
   ['ExitInstructionRun', ['holder', 'caller']],
   ['ExitReductionRun', ['holder', 'caller']],
   // The wallet that paid an extension's fee for the added term.
@@ -377,6 +387,7 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   // #3808 — a waiting exit change cancelled at a lock is always cancelled by
   // the Diamond itself, never a wallet acting in the row.
   ['ExitInstructionChangeCancelled', { by: 'the Diamond, which cancels the change at a protected-vault lock' }],
+  ['AutoExtendBorrowerCapsChangeCancelled', { by: 'the Diamond, which cancels the raise at a protected-vault lock' }],
   // Payout destinations are the owner's own wallet or
   // an address on the owner's allowlist: the owner's choice, not a party.
   ['VaultWithdrawRequested', { recipient: "the owner's wallet or an allowlisted address" }],

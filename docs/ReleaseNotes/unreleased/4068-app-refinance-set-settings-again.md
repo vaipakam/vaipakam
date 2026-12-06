@@ -18,11 +18,18 @@ that will act on the new loan with its figures, says that adding the loan
 moves no funds, and says plainly that until it is added the new loan has no
 standing settings.
 
-When the owner's account is protected and the borrowing carries an exit
-instruction, the contract makes the change wait the protection delay. The card
-says so before the step, then shows when the change can complete and offers
+When the owner's account is protected and adding the loan would loosen its
+settings, the contract makes the change wait the protection delay. Loosening
+is measured against the settings the loan has now: a sale instruction it does
+not have, or one that acts sooner, more widely or in a fast market, and
+renewal limits switched on or allowed a higher highest rate. The card applies
+that same whole rule, written once for the app as the contract writes it
+once, so it never omits the wait for a borrowing whose only new setting is
+automatic extension. It says so before the step, then shows when the change can complete and offers
 the completion once it is due, or a cancel. A lock of the protected vault
-cancels a waiting change; the card then offers the step again. A borrowing on
+cancels a waiting change; the card then offers the step again. While the
+vault is locked a change that would wait is refused, and the card names that
+refusal as the lock rather than showing a bare error. A borrowing on
 a different pair, or one another account owns, is named and not offered.
 Every refusal (a setting that cannot act on this loan, a lock, a pause, a full
 queue of waiting changes) is the contract's own, read by simulating the call

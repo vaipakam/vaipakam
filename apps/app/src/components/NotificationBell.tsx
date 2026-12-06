@@ -52,7 +52,7 @@ import { isReconciledNotification } from '@vaipakam/lib/notificationProvenance';
 import { NotificationTermsDetail } from './NotificationTermsDetail';
 import { NotificationGatherDetail } from './NotificationGatherDetail';
 import { LinkChannelPrompt } from './LinkChannelPrompt';
-import { TERMS_ROW_KINDS } from '../lib/termsNotification';
+import { TERMS_ROW_KINDS, recordPartyOf } from '../lib/termsNotification';
 
 /** Cap the badge so a first-connect backlog reads "9+", not "237". */
 const BADGE_CAP = 9;
@@ -294,7 +294,15 @@ function NotificationRow({
   onNavigate: () => void;
 }) {
   const Icon = KIND_ICON[row.kind] ?? Bell;
-  const title = copy.notifications.line[row.kind] ?? copy.notifications.line.generic;
+  // #3744 — the loan record's party told of an opening whose side another
+  // wallet holds reads what its own vault did, never "your loan".
+  const recordParty = recordPartyOf(row);
+  const title =
+    recordParty === 'lender'
+      ? copy.notifications.openedRecordLender
+      : recordParty === 'borrower'
+        ? copy.notifications.openedRecordBorrower
+        : (copy.notifications.line[row.kind] ?? copy.notifications.line.generic);
   // Only a loan-linked row is tappable, so only IT gets the "tap to view"
   // secondary line; a static (no-loanId) row shows no sub rather than a
   // misleading tap prompt with nothing to open (Codex #1295 r2).

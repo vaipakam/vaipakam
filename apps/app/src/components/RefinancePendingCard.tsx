@@ -212,18 +212,22 @@ export function RefinancePendingCard({
     // declined the Terms could restore its own funding and let somebody
     // else create the exposure. Cancelling needs no approval and stays
     // available.
-    const termsForRestore = termsVerdict();
+    //
+    // #4240 — busy BEFORE the Terms check: it can wait for a read that has
+    // not landed yet, and a second click must not start a second approval.
+    if (!address || !walletChain || !walletClient || !publicClient) return;
+    setBusy(true);
+    setError(null);
+    const termsForRestore = await termsVerdict();
     if (termsForRestore !== 'ok') {
       setError(
         termsForRestore === 'unknown'
           ? copy.errors.termsCheckUnavailable
           : copy.errors.termsNotAccepted,
       );
+      setBusy(false);
       return;
     }
-    if (!address || !walletChain || !walletClient || !publicClient) return;
-    setBusy(true);
-    setError(null);
     try {
       // The banner's warning is up to 30s stale — verify the request
       // is STILL completable before re-granting a payoff-sized

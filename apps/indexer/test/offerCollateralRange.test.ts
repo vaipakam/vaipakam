@@ -294,11 +294,25 @@ describe('the heal lanes run LAST in the pass (#2382 r2/r6)', () => {
   it('a new row is inserted marked for the pinned healer, its range unread (#2382 r6)', () => {
     const p = fn('async function processOfferLogs(');
     expect(p).toContain('is_stub, collateral_range_stale,');
-    // The eight binds after the two literals: created_at, expires_at,
-    // fill_mode, refinance_target_loan_id (#2528), first_seen_block, the
-    // OfferCreated log index (#3205), the seen/updated stamps and the three
-    // last-event columns (#3921 B2).
-    expect(p).toMatch(/\?, 0, 1, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?\)`/);
+    // The binds after the two literals: created_at, expires_at, fill_mode,
+    // refinance_target_loan_id (#2528), link_kind (#4147), first_seen_block,
+    // the OfferCreated log index (#3205), the seen/updated stamps and the
+    // three last-event columns (#3921 B2).
+    expect(p).toMatch(/\?, 0, 1, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?, \?\)`/);
+  });
+
+  it('records each offer’s market link from its events, never from the unpinned read (#4147)', () => {
+    const p = fn('async function processOfferLogs(');
+    // Creation: the companion event's link goes into both inserts (detail and stub).
+    expect(p).toContain("if (log.eventName === 'OfferCreatedDetails') {");
+    expect(p).toContain('createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));');
+    expect(p.split('createdLink.get(o.offerId) ?? null,').length - 1).toBe(2);
+    expect(p).toContain('refinance_target_loan_id, link_kind,');
+    expect(p).toContain('is_stub, link_kind,');
+    // An edit: the post-image's link, replayed in log order with the rest.
+    expect(p).toContain('linkKind: Number(a.linkKind),');
+    expect(p).toContain('link_kind = ?,');
+    expect(p).toContain('ev.linkKind,');
   });
 
   it('has the match handler mark the borrower offer rather than read it', () => {

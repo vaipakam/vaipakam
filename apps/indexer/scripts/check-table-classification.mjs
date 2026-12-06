@@ -125,6 +125,7 @@ export const CLASSIFICATION = {
   activity_events: { class: 'replay-derived', reason: 'append-only chain audit feed' },
   chain_event_log: { class: 'replay-derived', reason: 'every platform contract log, the full event record (#3921)' },
   settings_history: { class: 'replay-derived', reason: 'settings changes with the settings read at each block (#3921)' },
+  statement_prices: { class: 'replay-derived', reason: "the price guard's answer at each block holding a money event, read by the scan (#4103)" },
   facet_history: { class: 'replay-derived', reason: 'the Diamond routing changes, from DiamondCut (#3921)' },
   oracle_snapshot_state: { class: 'replay-derived', reason: 'chain-read snapshots' },
   liquidity_confidence: { class: 'replay-derived', reason: 'chain-read derivation' },
@@ -158,8 +159,14 @@ export const CLASSIFICATION = {
   activity_participants: { class: 'replay-derived', reason: 'per-event participants, derived from activity_events (#3677)' },
   activity_participants_state: { class: 'replay-derived', reason: 'backfill watermark over activity_events (#3677)' },
   rate_curve_daily: { class: 'replay-derived', reason: 'daily rate-curve figures, a pure function of loans (#3751)' },
+  lender_pair_wait_daily: { class: 'replay-derived', reason: 'daily time-to-fill figures per pair, a pure function of offers, signed offers, loans and events (#4145)' },
+  loan_principal_at_match: { class: 'replay-derived', reason: 'a loan\'s principal read pinned to each internal-match event\'s block (#4145 part 2b); written by the match handler from the same read #760 makes, so a replay rewrites it' },
+  offer_position_token: { class: 'replay-derived', reason: 'each offer\'s position token id, fixed at creation, written by the offer insert and the stub heal and never pruned (#4145 part 2b); a replay rewrites it' },
+  auto_lend_share_daily: { class: 'replay-derived', reason: 'daily reading of live market-ledger state per lending asset (#4145 part 2a); re-captured by the scheduled pass, the history restarting from the next capture, and a restored copy would republish old readings as current' },
   terms_change: { class: 'replay-derived', reason: 'the Terms publications, announcements, withdrawals and comings-into-force, read off the Diamond (#3734)' },
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
+  auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
+  lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
   rental_rights: {
     class: 'replay-derived',
     reason: 'one row per rental, read off VaultRentalUpdated alone (#3882); a clearing keeps the row',
@@ -288,6 +295,15 @@ export const CLASSIFICATION = {
   alert_channel_changes: { class: 'replay-derived', reason: 'pending removals of a Telegram alert chat under protected mode (#3246); clearing one only cancels a pending change and so keeps the chat linked now, the safe direction, and the owner asks again' },
   protected_lock_requests: { class: 'replay-derived', reason: 'Telegram LOCK requests (#3088), each acted on within an hour and dropped after a day; an archived copy is always expired, and the keeper keeps its progress on the row, so a cleared table loses nothing it would act on' },
   signed_request_use: { class: 'replay-derived', reason: 'one-time-use marks for signed alert requests, each kept ~11 minutes; an archived copy is always expired' },
+  safety_step_queue: {
+    class: 'replay-derived',
+    reason:
+      'signed safety steps queued for the fee relayer (#4201); each message carries a deadline at most an hour ahead, so an archived copy is always expired, and the holder can sign again or send it directly',
+  },
+  safety_relayer_status: {
+    class: 'replay-derived',
+    reason: "the fee relayer's display copy (#4201), rewritten by the relayer on every run; its real limits and spend ledger are in the keeper's private database",
+  },
   push_rail_status: { class: 'replay-derived', reason: "the keeper's Push rail readiness, republished every watcher run; a restored copy would vouch for a stale configuration" },
   recycle_backing_snapshot: { class: 'replay-derived', reason: 'periodic snapshot of live contract state; re-captured by the scheduled pass, and a restored copy would republish a stale backing verdict' },
   recycle_series_state: { class: 'replay-derived', reason: 'one-time activity_events backfill marker; meaningless without the projection it guards' },
@@ -342,6 +358,11 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason:
       'accepted private sends awaiting a possible public copy (#3408); an empty table only forgets the public fallback for sends still pending, which lasts minutes, far less than a restore takes',
+  },
+  safety_relayer_send: {
+    class: 'replay-derived',
+    reason:
+      "the fee relayer's private spend ledger (#4201), keeper-private; a restore clears it with the shared queue it settles, so no send is left without its row, and the one cost is that the day's spend and per-signer counts start again from zero (the per-send cap and kept balance still hold). The operator's limits table is not written by any Worker and is not cleared",
   },
   keeper_ops_alert: {
     class: 'replay-derived',
@@ -398,9 +419,36 @@ export const CLASSIFICATION = {
     class: 'replay-derived',
     reason:
       'Terms-announcement alerts sent (#3734), keeper-PRIVATE (keeper migration 0011); an empty ' +
-      'table re-sends at most one alert per committed wallet for each announced version still ' +
-      'pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
+      'table re-sends at most one alert per committed wallet for each announcement (version and ' +
+      'date) still pending, read again from the chain, and a forged row only withholds an alert the app\'s ' +
       'Terms banner still shows',
+  },
+  match_availability_episode: {
+    class: 'replay-derived',
+    reason:
+      'internal match availability record (#4142), keeper-PRIVATE (keeper migration 0013); a read-only ' +
+      'measurement nothing acts on: an empty table loses only past weeks\' figures, and a forged row would ' +
+      'only skew an ops report, so it is cleared with the rest of the keeper\'s state',
+  },
+  match_availability_report: {
+    class: 'replay-derived',
+    reason:
+      'weeks whose internal match availability report was posted (#4142), cleared WITH match_availability_episode; ' +
+      'an empty table re-posts at most last week\'s report once',
+  },
+  match_availability_loan_look: {
+    class: 'replay-derived',
+    reason:
+      'when each loan was last looked at by the internal match availability record (#4142, keeper migration ' +
+      '0014), cleared WITH match_availability_episode; it only orders the look limit, so an empty table reads ' +
+      'every loan as never looked at and the rotation starts over',
+  },
+  match_availability_look_week: {
+    class: 'replay-derived',
+    reason:
+      'per-week count of what the internal match availability record\'s look limit left unread (#4144, keeper ' +
+      'migration 0014), cleared WITH match_availability_episode; an empty table only under-states a past week\'s ' +
+      'skipped count in an ops report',
   },
   keeper_pass_run: {
     class: 'replay-derived',

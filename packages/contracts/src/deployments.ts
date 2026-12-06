@@ -179,6 +179,7 @@ export interface DeploymentFacets {
   autoLifecycleFacet?: HexAddress;
   /** #3410 — split out of `autoLifecycleFacet`. */
   autoLifecycleSettingsFacet?: HexAddress;
+  autoExtendChargeFacet?: HexAddress;
   backstopFacet?: HexAddress;
   consolidationFacet?: HexAddress;
   encumbranceMutateFacet?: HexAddress;
@@ -276,6 +277,8 @@ export interface DeploymentFacets {
   lenderAdvanceFacet?: HexAddress;
   lenderSideFacet?: HexAddress;
   positionWorthFacet?: HexAddress;
+  /** The fallback record's side of an internal match leg (EIP-170 split off the match facet). */
+  fallbackMatchLegFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */
@@ -316,7 +319,8 @@ export const LAUNCH_LIST_ROW_IDS = [
   'platform-token-and-transport',
   'backstop',
   'rate-reference',
-  'floating-rate-loans',
+  'flash-lending',
+  'internal-match',
 ] as const;
 
 /** One launch list row id. */

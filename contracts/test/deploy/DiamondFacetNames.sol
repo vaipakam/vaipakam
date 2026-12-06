@@ -169,10 +169,16 @@ abstract contract DiamondFacetNames {
     ///      `ExitInstructionSettingsFacet` (Borrowing A, EIP-170 splits).
     ///      145 → 147 with #3902's splits: `EarlyWithdrawalSettleFacet` and
     ///      `RewardStagingViewFacet` (EIP-170).
-    ///      147 → 151 with `LenderCashOutFacet`, `LenderAdvanceFacet` and
-    ///      `LenderSideFacet` (#3760) and `PositionWorthFacet` (#3667 part D).
-    ///      151 → 152 with `FlashLoanFacet` (#3748, flash lending on a lender's lending balance).
-    function cutFacetNames() internal pure returns (string[152] memory) {
+    ///      147 → 152 with `AutoExtendChargeFacet` (the in-place
+    ///      extension's charge, split off AutoLifecycleFacet for EIP-170),
+    ///      `LenderCashOutFacet`, `LenderAdvanceFacet` and `LenderSideFacet`
+    ///      (#3760) and `PositionWorthFacet` (#3667 part D).
+    ///      152 → 153 with `FallbackMatchLegFacet` (the fallback record's
+    ///      side of an internal match leg, split off
+    ///      RiskMatchLiquidationFacet for EIP-170).
+    ///      153 → 154 with `FlashLoanFacet` (#3748, flash lending on a
+    ///      lender's lending balance).
+    function cutFacetNames() internal pure returns (string[154] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -383,11 +389,16 @@ abstract contract DiamondFacetNames {
             // #3902 — split off near-full facets (EIP-170).
             "EarlyWithdrawalSettleFacet",
             "RewardStagingViewFacet",
+            // The in-place extension's charge (EIP-170 split).
+            "AutoExtendChargeFacet",
             "LenderCashOutFacet",
             "LenderAdvanceFacet",
             "LenderSideFacet",
             // The one public read of a position's worth (#3667 part D).
             "PositionWorthFacet",
+            // The fallback record's side of an internal match leg (EIP-170
+            // split off RiskMatchLiquidationFacet).
+            "FallbackMatchLegFacet",
             // Flash lending on a lender's lending balance (#3748).
             "FlashLoanFacet",
             "SwapToRepayFacet",

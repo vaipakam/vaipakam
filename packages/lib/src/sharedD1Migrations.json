@@ -98,9 +98,7 @@
   "0117_asset_issuer_powers.sql",
   "0118_loan_opening_parties.sql",
   "0119_rental_rights.sql",
-  "0120_rate_curve_daily.sql",
   "0121_activity_payload_loan_index.sql",
-  "0122_terms_acceptance.sql",
   "0123_failed_transactions.sql",
   "0124_failed_tx_pass_state.sql",
   "0125_event_and_state_history.sql",
@@ -110,5 +108,14 @@
   "0129_signed_offers_last_event.sql",
   "0130_ledgers_last_event.sql",
   "0131_service_errors.sql",
-  "0132_takeover_offer_loan.sql"
+  "0132_rate_curve_daily.sql",
+  "0133_terms_acceptance.sql",
+  "0134_statement_prices.sql",
+  "0135_takeover_offer_loan.sql",
+  "0136_lender_pair_wait_daily.sql",
+  "0137_auto_lend_share_daily.sql",
+  "0138_loan_principal_at_match.sql",
+  "0139_offer_position_token.sql",
+  "0140_auto_lend_book.sql",
+  "0143_safety_step_queue.sql"
 ]

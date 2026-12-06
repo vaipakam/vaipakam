@@ -99,6 +99,23 @@ contract VaultProtectionTest is SetupTest {
         code.lock(P.direct(acct));
     }
 
+    /// @dev #3379 B3 — the balance record's two guards: its code refuses a
+    ///      direct call, and a vault runs a write only for its Diamond.
+    function test_theLedgerRefusesADirectCall_andEveryCallerButTheDiamond() public {
+        VaultLedger ledgerCode = VaultLedger(vault.LEDGER());
+        vm.expectRevert(VaultLedger.NotDelegateCall.selector);
+        ledgerCode.adjust(1, mockERC20, 0, 1 ether, true);
+
+        bytes memory write = abi.encodeCall(VaultLedger.adjust, (1, mockERC20, 0, 1 ether, true));
+        address stranger = makeAddr("ledgerStranger");
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerNotDiamond.selector, stranger));
+        vault.ledger(write);
+        vm.prank(acct);
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerNotDiamond.selector, acct));
+        vault.ledger(write);
+    }
+
     function test_onlyTheOwnerKeyAddsADestination() public {
         vm.prank(relayer);
         vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.NotOwner.selector, relayer));

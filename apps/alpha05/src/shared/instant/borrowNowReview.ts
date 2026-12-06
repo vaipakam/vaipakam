@@ -29,7 +29,8 @@ import {
   previewFrom,
   type BorrowPreview,
   readInstantConfig,
-  slotCandidates,
+  allocateSlots,
+  eligibleSlots,
   walletDrawCeiling,
   type BorrowNowReview,
   type BorrowNowState,
@@ -54,14 +55,21 @@ const OFFER_PAGE = 20;
  *  review then never says no lender can take the borrow. */
 export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTerms, borrower: Hex): Promise<{ sources: InstantSource[]; complete: boolean; found: Candidate[] }> {
   const [intents, offers] = await Promise.all([readLenderIntents(c, diamond), readPairOfferIds(c, diamond, t.lending, t.collateral, OFFER_PAGE)]);
-  const slots = slotCandidates(intents.intents, t.lending, t.collateral, intents.at, borrower, t.termDays, t.maxRateBps, intents.balances);
+  const eligible = eligibleSlots(intents.intents, t.lending, t.collateral, intents.at, borrower, t.termDays, t.maxRateBps);
   let unread = 0;
   const failed = () => {
     unread += 1;
     return null;
   };
-  const consented = await Promise.all(
-    slots.map((s) => readInstantSlot(c, diamond, s.source.owner, t.lending, t.collateral, s.source.slot).then((r) => (r.fills ? s : null), failed)),
+  // Consent first, then the owner's shared balance among the consenting
+  // slots only, so a slot the market cannot fill takes none of it.
+  const consenting = await Promise.all(
+    eligible.map((i) => readInstantSlot(c, diamond, i.owner, t.lending, t.collateral, i.slot).then((r) => (r.fills ? i : null), failed)),
+  );
+  const consented = allocateSlots(
+    consenting.filter((x): x is (typeof eligible)[number] => x !== null),
+    intents.balances,
+    t.amount,
   );
   const fromOffers = await Promise.all(
     offers.ids.map((id) => readOffer(c, diamond, id).then((o) => offerCandidate(id, o, t.lending, t.collateral, borrower, t.maxRateBps, t), failed)),

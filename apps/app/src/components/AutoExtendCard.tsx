@@ -27,8 +27,7 @@ import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/
 import { readLoanLive } from '../contracts/loanLive';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
 import { useKeeperConfig, useLoanKeeperEnables } from '../data/keepers';
-import { ownFundingVerdict, ownWithdrawalVerdict, payoutOutcome, useOwnPayoutRoute, useProtectedAccount } from '../data/protectedAccount';
-import { payoutOutcomesText, payoutRouteText } from '../lib/payoutRouteText';
+import { ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
 import { MAX_INTEREST_BPS, percentToBps } from '../lib/offerSchema';
@@ -43,18 +42,22 @@ import {
   setByEarlierHolder,
   useAutoExtendState,
   useExtendFunding,
+  useExtendScope,
+  queuedRaiseAt,
   useExtensionFeeQuote,
   useLoanBorrowingReserve,
   useRecordReserveOutcome,
   useReserveOutcomes,
   windowPhase,
   withdrawWholeReserve,
+  reserveReleased,
   PAYMENT_RESERVE,
   type AutoExtendState,
   type BorrowingReserve,
   type ReserveKind,
   type ExtendCaps,
   type ExtendFunding,
+  type ExtendScope,
 } from '../data/autoExtend';
 
 type Meta = { decimals: number; symbol: string } | undefined;
@@ -140,11 +143,10 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
   const client = usePublicClient({ chainId: walletChain?.chainId });
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
-  const route = payoutRouteText(useOwnPayoutRoute());
   const protection = useProtectedAccount();
   // The contract refuses a withdrawal from a wallet whose account a
-  // replacement retired; a locked account or a full queue only holds the
-  // payment in the vault, which the outcome then says.
+  // replacement retired. Nothing here reaches a wallet: the reserve is
+  // released into the holder's own vault, so no payout route applies.
   const verdict = ownWithdrawalVerdict(protection.data, protection.isError);
   const record = useRecordReserveOutcome();
   const [confirming, setConfirming] = useState(false);
@@ -173,10 +175,16 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
         setError(copy.autoExtend.reserve.nothingLeft);
         return;
       }
-      const note = payoutOutcomesText([payoutOutcome(logs as Log[], address)], address);
+      // The reserve is released as free balance in the holder's own vault,
+      // never paid to a wallet, so the outcome is the protocol's own record
+      // of the release, and says so when the receipt carries none.
+      const released = reserveReleased(logs as Log[], diamond, borrowingId, kind, address as Address);
       // Recorded outside this component: the refreshed reserve reads zero and
       // unmounts it, and the outcome must stay in view.
-      record(reserveKey(borrowingId, kind), note ? `${r.withdrawn} ${note}` : r.withdrawn);
+      record(
+        reserveKey(borrowingId, kind),
+        released === null || !meta ? r.withdrawnUnread : r.withdrawn(exactAmountText(released, meta)),
+      );
     } catch (err) {
       setError(captureTxError(err));
     } finally {
@@ -187,7 +195,6 @@ function ReserveWithdrawBody({ borrowingId, kind, reserved, meta, metaFailed, bu
 
   return (
     <>
-      {route ? <p className="muted">{route}</p> : null}
       {verdict.kind === 'retired' ? (
         <p className="muted">{r.retired(shortAddress(verdict.controller))}</p>
       ) : verdict.kind === 'unread' ? (
@@ -296,7 +303,7 @@ function ReservePanel({
     try {
       // The deposit is not a Terms-gate exit: refuse it here, before any
       // approval, rather than after one has been paid for.
-      const terms = termsVerdict();
+      const terms = await termsVerdict();
       if (terms !== 'ok') {
         throw new Error(terms === 'unknown' ? copy.errors.termsCheckUnavailable : copy.errors.termsNotAccepted);
       }
@@ -459,18 +466,28 @@ function ReservePanel({
   );
 }
 
-/** The review receipt for saving one side's limits. */
-function limitsReceipt(side: 'borrower' | 'lender', rate: string, end: string) {
+/** A borrowing's loans as a line: "#12, #13, #15". */
+function loanList(loans: readonly bigint[]): string {
+  return loans.map((l) => `#${l.toString()}`).join(', ');
+}
+
+/** The review receipt for saving one side's limits. A borrower's limits on a
+ *  borrowing of several loans name the borrowing and every loan they reach
+ *  (#3808); on one loan the wording is the loan's. */
+function limitsReceipt(side: 'borrower' | 'lender', rate: string, end: string, scope?: ExtendScope) {
   const a = copy.autoExtend;
   if (side === 'borrower') {
     const r = a.receiptBorrower;
+    const wide = scope?.kind === 'borrowing' ? scope : null;
     return {
-      youReceive: r.youReceive(rate, end),
+      youReceive: wide
+        ? a.scope.youReceive(wide.borrowingId.toString(), wide.loans.length, loanList(wide.loans), rate, end)
+        : r.youReceive(rate, end),
       youLock: r.youLock,
       youMayOwe: r.youMayOwe,
       youCanLose: r.youCanLose(rate),
       fees: r.fees,
-      whenThisEnds: r.whenThisEnds,
+      whenThisEnds: wide ? a.scope.whenThisEnds : r.whenThisEnds,
     };
   }
   const r = a.receiptLender;
@@ -507,12 +524,24 @@ function LimitsEditor({
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
   const own = side === 'borrower' ? state.borrower : state.lender;
+  // A raise waiting on the borrower's limits can be cancelled by turning
+  // them off (or saving lower ones), so Turn off is offered while one waits
+  // even when the limits in force are off.
+  const pending = side === 'borrower' ? state.borrowerPending : null;
   const ownRate = side === 'borrower' ? own.maxRateBps : own.minRateBps;
   const [rate, setRate] = useState(own.enabled ? String(ownRate / 100) : '');
   const [end, setEnd] = useState(own.enabled ? dateInputOf(own.maxNewExpiry) : '');
   const [confirming, setConfirming] = useState(false);
+  const [confirmingOff, setConfirmingOff] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // #3808 — the borrower's limits are the borrowing's, so the card states
+  // which loans a save or a turn-off reaches before either is sent. Until
+  // that is known (or when it cannot be read) neither is offered.
+  const scopeQ = useExtendScope(loanId, side === 'borrower');
+  const scope: ExtendScope | undefined = side === 'lender' ? { kind: 'loan' } : scopeQ.data;
+  const wide = scope?.kind === 'borrowing' ? scope : null;
+  const scopeKnown = scope !== undefined;
   const rateBps = rate === '' ? null : percentToBps(rate);
   const rateOk = rateBps !== null && rateBps >= 0 && rateBps <= MAX_INTEREST_BPS;
   const endAt = endOfLocalDay(end);
@@ -527,6 +556,7 @@ function LimitsEditor({
   async function save(enabled: boolean) {
     if (!address || !walletChain || !publicClient) return;
     setConfirming(false);
+    setConfirmingOff(false);
     setBusy(true);
     setError(null);
     setDone(null);
@@ -538,8 +568,25 @@ function LimitsEditor({
         { enabled, rateBps: rateBps ?? 0, latestEnd: endAt ?? 0, maxExtensionFee: extensionFee ?? 0n },
         MAX_INTEREST_BPS,
       );
-      await write(side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps', args);
-      setDone(enabled ? a.saved : a.turnedOff);
+      const { receipt } = await write(side === 'borrower' ? 'setAutoExtendBorrowerCaps' : 'setAutoExtendLenderCaps', args);
+      const n = wide?.loans.length ?? 0;
+      const id = wide?.borrowingId.toString() ?? '';
+      // On a protected account a raise waits the delay instead of applying:
+      // the receipt says which, and the outcome states it.
+      const queuedAt = side === 'borrower' && enabled ? queuedRaiseAt(receipt.logs) : null;
+      setDone(
+        queuedAt !== null
+          ? wide
+            ? a.scope.savedQueued(id, n, formatDateTime(queuedAt))
+            : a.savedQueued(formatDateTime(queuedAt))
+          : enabled
+            ? wide
+              ? a.scope.saved(id, n)
+              : a.saved
+            : wide
+              ? a.scope.turnedOff(id, n)
+              : a.turnedOff,
+      );
     } catch (err) {
       setError(captureTxError(err));
     } finally {
@@ -579,6 +626,18 @@ function LimitsEditor({
       {endAt !== null ? (
         <p className="muted">{endOk ? a.latestEndHint(formatDateTime(endAt)) : a.invalidEnd}</p>
       ) : null}
+      {side === 'borrower' ? (
+        <p className="muted" data-testid="auto-extend-scope">
+          {!scopeKnown
+            ? scopeQ.isError
+              ? a.scope.unknown
+              : a.scope.checking
+            : wide
+              ? a.scope.applies(wide.borrowingId.toString(), wide.loans.length, loanList(wide.loans))
+              : null}
+        </p>
+      ) : null}
+      {wide && endOk ? <p className="muted">{a.scope.feeEach}</p> : null}
       {side === 'borrower' && endOk ? (
         <p className="muted">
           {extensionFee === undefined
@@ -597,29 +656,53 @@ function LimitsEditor({
           onBack={() => setConfirming(false)}
           onConfirm={() => void save(true)}
           disabled={state.paused || !onSupportedChain}
-          data={limitsReceipt(side, formatBpsAsPercent(rateBps), formatDateTime(endAt))}
+          data={limitsReceipt(side, formatBpsAsPercent(rateBps), formatDateTime(endAt), scope)}
         />
+      ) : null}
+      {confirmingOff && wide ? (
+        <div className="stack" style={{ gap: 8 }}>
+          <Banner kind="warn">
+            {a.scope.turnOffWarning(wide.borrowingId.toString(), wide.loans.length, loanList(wide.loans))}
+          </Banner>
+          <div className="cluster" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || state.paused || !onSupportedChain}
+              onClick={() => void save(false)}
+            >
+              {a.scope.turnOffConfirm(wide.loans.length)}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setConfirmingOff(false)}>
+              {a.scope.keepOn}
+            </button>
+          </div>
+        </div>
       ) : null}
       <div className="cluster" style={{ gap: 8 }}>
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          disabled={busy || confirming || state.paused || !onSupportedChain || !rateOk || !endOk || !feeReady}
+          disabled={
+            busy || confirming || confirmingOff || state.paused || !onSupportedChain || !rateOk || !endOk || !feeReady || !scopeKnown
+          }
           onClick={() => setConfirming(true)}
         >
           {busy ? a.saving : a.review}
         </button>
-        {own.enabled ? (
+        {own.enabled || pending ? (
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            disabled={busy || state.paused || !onSupportedChain}
-            onClick={() => void save(false)}
+            disabled={busy || confirming || confirmingOff || state.paused || !onSupportedChain || !scopeKnown}
+            // A turn-off that reaches other loans asks first, naming them.
+            onClick={() => (wide ? setConfirmingOff(true) : void save(false))}
           >
             {a.turnOff}
           </button>
         ) : null}
       </div>
+      {pending ? <p className="muted">{a.pendingYours}</p> : null}
       {done ? <Banner kind="info">{done}</Banner> : null}
       {error ? <Banner kind="danger">{error}</Banner> : null}
     </div>
@@ -862,6 +945,15 @@ function AutoExtendCardBody({
           );
         })}
       </dl>
+      {s.borrowerPending ? (
+        <Banner kind="info">
+          {a.pendingRaise(
+            formatDateTime(s.borrowerPending.at),
+            formatBpsAsPercent(s.borrowerPending.caps.maxRateBps),
+            formatDateTime(s.borrowerPending.caps.maxNewExpiry),
+          )}
+        </Banner>
+      ) : null}
       <p>
         {band.kind === 'overlap'
           ? a.bandOverlap(formatBpsAsPercent(band.minRateBps), formatBpsAsPercent(band.maxRateBps), formatDateTime(band.latestEnd))

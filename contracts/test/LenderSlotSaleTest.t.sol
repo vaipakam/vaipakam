@@ -19,6 +19,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {LibSaleInstruction} from "../src/libraries/LibSaleInstruction.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -254,6 +255,35 @@ contract LenderSlotSaleTest is InstantMarketBase {
         vm.expectRevert(
             abi.encodeWithSelector(
                 LibSaleInstruction.SaleInstructionPriceAboveSlot.selector, PRINCIPAL, rulePrice
+            )
+        );
+        _sell(makeAddr("anyone"), 0);
+    }
+
+    /// @dev The slot's capital is measured against the price it actually
+    ///      pays: a slot funded for the holder's instructed price, but not for
+    ///      its own higher rule price, buys at the instructed price; one funded
+    ///      below the instructed price is refused, naming that price.
+    function test_instructionCapitalCheckedAgainstTheHoldersPrice() public {
+        _open(500, true); // the slot's rule price is par
+        _instruct(9_000);
+        uint256 holderPrice = (PRINCIPAL * 9_000) / 10_000;
+        // Leave lender2 funded between the instructed price and par.
+        vm.prank(lender2);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender2, mockERC20, PRINCIPAL - holderPrice);
+        (bool ok, , uint256 quoted) = _preview(makeAddr("anyone"));
+        assertTrue(ok, "funded for the price it pays");
+        assertEq(quoted, holderPrice);
+        uint256 snap = vm.snapshotState();
+        assertEq(_sell(makeAddr("anyone"), 0), holderPrice, "sold at the holder's price");
+        vm.revertToState(snap);
+
+        // One wei short of the instructed price: refused with that price.
+        vm.prank(lender2);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender2, mockERC20, 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibEncumbrance.LendingBalanceInsufficient.selector, lender2, mockERC20, holderPrice, holderPrice - 1
             )
         );
         _sell(makeAddr("anyone"), 0);

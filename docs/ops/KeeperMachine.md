@@ -18,6 +18,7 @@ before it does anything. Read §2 before starting anything.
 | --- | --- | --- |
 | `vaipakam-keeper.service` | a dynamic user, with the env file as a private credential | the keeper itself: one tick every UTC minute |
 | `vaipakam.slice` | (a slice, not a process) | the keeper's own top-level slice, so the keeper's memory protection takes effect |
+| `vaipakam-safety-relayer.service` | a dynamic user, with its own env file as a private credential | the fee relayer for signed safety steps (#4201, §4b): installed with every kit, never enabled by the install |
 | `vaipakam-keeper-update.timer` → `.service` | root, verifying in a throwaway sandbox | every 5 minutes: deploy main's latest keeper build if it is not running (`update.sh`) |
 
 Two other services share the machine and none of the keeper's state: the
@@ -443,6 +444,84 @@ land between — a refused write changes nothing and is reported as `refused by
 its statement's guard`. So the minute between the indexer's move and the next
 declined tick is not a window in which an old pass can act.
 
+## 4b. The fee relayer for signed safety steps (#4201)
+
+A position holder may sign one typed message for one safety step on one loan
+(repay, add collateral, claim into the vault), and anyone may send it. The
+fee relayer is the process that sends such messages and pays the network fee
+from its own account, within limits the operator sets. The design is
+[`SignedSafetyStepDesign.md`](../DesignsAndPlans/SignedSafetyStepDesign.md).
+
+**What it is.** The keeper's own attested bundle, started as
+`keeper-host.mjs --safety-relayer` by `vaipakam-safety-relayer.service`, with
+its own env file (`/etc/vaipakam/safety-relayer.env`, template
+`safety-relayer.env.example`), its own key and its own lease
+(`safety-relayer`). The two processes never share a key: the relayer refuses
+to start while `KEEPER_PRIVATE_KEY` is in its environment, and the keeper
+refuses to start while `SAFETY_RELAYER_PRIVATE_KEY` is in its. The updater
+installs the unit with every kit and restarts it with the keeper when it is
+running; it never enables it.
+
+**What it sends today: nothing.** The calls it makes belong to the safety-step
+facet, whose interface is bound from the compiled facet once that facet
+exists. Until then every network reports "this build carries no SafetyStepFacet
+binding", and the agent's intake refuses to queue.
+
+**How it decides.** Each minute it confirms both databases' schemas, holds
+its lease, and then, per network:
+
+1. settles any message it sent from its receipt (landed, or failed on chain),
+   and a send whose record was lost only after the message's deadline, from
+   the message's nonce (`unknown` if it was used, `expired` if not);
+2. takes queued messages oldest first, re-checks each one with the same
+   admission rule the agent used (signature, deadline, unused nonce), and
+   refuses by name what fails;
+3. simulates the call, and refuses a message whose fee would pass the
+   per-send cap, today's spend cap, the balance it must keep, or the signer's
+   daily count;
+4. records the reservation in its private ledger, then sends, then records
+   the transaction hash. At most five sends per run.
+
+Every run rewrites the display copy the agent serves at
+`GET /safety-step/status`: address, balance, today's spend, the limits, and a
+note saying why it is idle (not armed, not bound, or no limits).
+
+**Limits.** In the keeper's private database, one row per network and
+Diamond in `safety_relayer_limits`, set by hand. No row means the network
+sends nothing. The row names the Diamond, so a fresh Diamond starts with no
+limits and the relayer sends nothing to it until they are set again.
+Setting or changing a row is a configuration change that needs the owner's
+OK, and so does arming:
+
+```bash
+( cd apps/keeper && wrangler d1 execute vaipakam-keeper-db --remote --command="\
+INSERT INTO safety_relayer_limits \
+  (chain_id, diamond, max_fee_per_send_wei, max_spend_per_day_wei, max_sends_per_signer, min_balance_wei, set_at, note) \
+VALUES (<chainId>, lower('<diamond>'), '<wei>', '<wei>', <count>, '<wei>', unixepoch(), '<who and why>') \
+ON CONFLICT (chain_id, diamond) DO UPDATE SET \
+  max_fee_per_send_wei = excluded.max_fee_per_send_wei, \
+  max_spend_per_day_wei = excluded.max_spend_per_day_wei, \
+  max_sends_per_signer = excluded.max_sends_per_signer, \
+  min_balance_wei = excluded.min_balance_wei, \
+  set_at = excluded.set_at, note = excluded.note" )
+```
+
+**Turning it on** (each step needs the owner's OK):
+
+1. Create a fresh account for the relayer and fund it only with what it may
+   spend on fees.
+2. Write `/etc/vaipakam/safety-relayer.env` from the template (root, mode
+   600), with the database settings and the RPCs of the networks to serve.
+3. Set the limits row for each network.
+4. `systemctl enable --now vaipakam-safety-relayer`, and confirm in
+   `journalctl -u vaipakam-safety-relayer` that it reports each network not
+   armed, and that `GET /safety-step/status` shows the same.
+5. Set `SAFETY_RELAYER_ENABLED=true` and restart the unit.
+
+To stop it, `systemctl disable --now vaipakam-safety-relayer`. Its display
+copy then goes stale, and after ten minutes the agent refuses new messages
+as "not running"; queued messages expire by their own deadline.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at
@@ -498,6 +577,8 @@ journalctl -u vaipakam-keeper -f
    `REWARD_INDEX_COMPACT_ENABLED`, and its sanctions-flag refresh step
    `SANCTIONS_FLAG_REFRESH_ENABLED`; none of the four has a cadence of its
    own),
+   `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
+   availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner
@@ -537,6 +618,10 @@ journalctl -u vaipakam-keeper -f
    exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
    due with no skip; while it is unarmed an instruction does nothing and the
    loan drifts on to the liquidation it was set to avoid, #3752),
+   `STANDING_TOPUP_ENABLED` and `STANDING_PAYMENTS_ENABLED`
+   (`standingInstructions`, every minute: runs a borrowing's top-up walk and
+   its payment walk when the contract's own plan moves something; while
+   unarmed a borrower's standing instructions run only by hand, #3681),
    `FALLBACK_END_ENABLED` (`fallbackEnd`, hourly at :36 after `positionUpkeep`: tells both holders
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`

@@ -340,6 +340,8 @@ FACETS=(
   "ReferralFacet"
   "LenderCashOutFacet"
   "PositionWorthFacet"
+  # The fallback record's side of an internal match leg (EIP-170 split).
+  "FallbackMatchLegFacet"
   "LenderAdvanceFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
@@ -372,6 +374,8 @@ FACETS=(
   "AutoLifecycleFacet"
   # #3410 — the consent and caps surface, split off AutoLifecycleFacet.
   "AutoLifecycleSettingsFacet"
+  # The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
+  "AutoExtendChargeFacet"
   "EncumbranceMutateFacet"
   "IntentConfigFacet"
   "TreasuryFacet"
@@ -688,8 +692,19 @@ echo "  facet list -> $OUT_DIR/_source.json"
 echo "  combined Diamond ABI -> $CONTRACTS_PKG_DIR/src/diamondAbi.json"
 echo "  error catalogue -> $CONTRACTS_PKG_DIR/src/errorCatalogue.json (+ errorRaisers.json)"
 
+# #4096 — alpha05 types the structs it builds from typed copies of the
+# facets it calls with a struct (functions only). Regenerate them from the
+# ABIs just published, so a struct change shows as a compile error in the
+# app's own code rather than as a stale-module refusal in its typecheck.
+ALPHA05_TYPED_GEN="$CONTRACTS_PKG_DIR/../../apps/alpha05/scripts/gen-typed-abis.mjs"
+if [ -f "$ALPHA05_TYPED_GEN" ]; then
+  node "$ALPHA05_TYPED_GEN"
+  echo "  alpha05 typed ABI modules -> apps/alpha05/src/shared/abi/typed/"
+fi
+
 echo ""
 echo "Done. Next steps:"
 echo "  git diff packages/contracts/src/abis/   # review the change"
 echo "  pnpm --filter @vaipakam/app exec tsc -b --noEmit   # confirm consumers still typecheck"
+echo "  (cd apps/alpha05 && npm run -s typecheck)          # alpha05 structs against the new ABIs"
 echo "  git commit -am 'Sync ABIs with contracts@$(git -C "$CONTRACTS_DIR" rev-parse --short HEAD 2>/dev/null || echo '<commit>')'"

@@ -247,7 +247,7 @@ export function renderReport(result, meta) {
     '| --- | --- | --- | --- | --- | --- |',
   ];
   for (const f of result.findings) {
-    const cell = (v) => String(v).replace(/\|/g, '\\|');
+    const cell = (v) => String(v).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
     lines.push(`| #${f.pull} | ${cell(f.unit)} | ${f.severity} | ${cell(f.closing)} | ${f.status} | ${cell(f.firstLine)} |`);
   }
   return lines.join('\n') + '\n';

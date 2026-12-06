@@ -114,6 +114,9 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   // activityRefsPolicy.json). Actor is the matcher (msg.sender of the
   // entry-point call).
   ['InternalMatchExecuted', arg('matcher')],
+  // #4131 — one leg of that match, naming the fee it paid the matcher (or
+  // why none): the matcher is its actor too. Filed under the leg's loan.
+  ['InternalMatchLegSettled', arg('matcher')],
   ['LenderFundsClaimed', arg('claimant')],
   ['BorrowerFundsClaimed', arg('claimant')],
   // T-034 PR2 — settler / advancer is the meaningful actor.

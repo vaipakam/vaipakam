@@ -321,7 +321,7 @@ export function forcedCloseFacts(
     // `hasInternalMatchCandidate` returns `[found, loanId]`.
     internalMatchCandidate: Array.isArray(matchRaw) ? Boolean(matchRaw[0]) : undefined,
     // `getInternalMatchConfigBundle` returns `[enabled, windowBps,
-    // incentiveBps]`. Anything but a boolean first field is unread, not
+    // feeBps, feeSet]`. Anything but a boolean first field is unread, not
     // "off": the card says less, never something false.
     internalMatchEnabled:
       Array.isArray(matchConfigRaw) && typeof matchConfigRaw[0] === 'boolean'

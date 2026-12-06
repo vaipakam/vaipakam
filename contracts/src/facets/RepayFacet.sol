@@ -154,6 +154,28 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 accruedInterest
     );
 
+    /// @notice The late fee a partial repayment paid on the principal it
+    ///         retired after the loan's due date: the one late-fee rate
+    ///         ({LibVaipakam.lateFeeOnPrincipal}) on that part of the
+    ///         principal, so retiring the principal in parts owes the same
+    ///         fee the whole would. It is split like interest (the treasury's
+    ///         ordinary share, the rest to the lender position) and is part
+    ///         of the interest figures the payment's other records carry.
+    ///         The principal left keeps its own late fee, charged when it is
+    ///         repaid. Not emitted when no late fee is due.
+    /// @param loanId           The loan.
+    /// @param principalRetired The principal the payment retired.
+    /// @param lateFee          The late fee charged on it.
+    /// @param lateFeeFrom      The due date the fee was measured from
+    ///                         ({LibLoanClock.lateFeeStart}).
+    /// @custom:event-category informational/settlement
+    event PartialRepayLateFee(
+        uint256 indexed loanId,
+        uint256 principalRetired,
+        uint256 lateFee,
+        uint256 lateFeeFrom
+    );
+
     // ─── T-034 Periodic Interest Payment events ───────────────────────────
 
     // `PeriodicInterestSettled` / `RepayPartialPeriodAdvanced` for the inline
@@ -671,7 +693,9 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
      * @notice Makes a partial repayment on an active loan.
      * @dev For ERC20: Repays specified principal amount + accrued interest to date. Updates loan.principal.
      *      For NFT: Repays for specified days (deducts days * amount from prepay), reduces durationDays and prepayAmount.
-     *      Distributes accrued fees. No late fees in partial (handled on full).
+     *      Distributes accrued fees. After the due date it also charges the
+     *      late fee on the principal it retires ({LibVaipakam.lateFeeOnPrincipal}),
+     *      split like interest; the rest of the principal keeps its own.
      *      Checks post-HF >= min. Reverts if insufficient or past grace.
      *      Emits PartialRepaid.
      *      ERC20: callable by anyone not on the lender side (#3779); NFT rental: the renter only.
@@ -777,6 +801,14 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // same way.
             uint256 segmentGross = LibEntitlement.accruedInterestToTime(loan, block.timestamp);
             (accrued, ) = LibEntitlement.splitSettledInterest(loan, segmentGross);
+            // Past the due date, the late fee on the principal this payment
+            // retires, by the one late-fee rule: retiring the principal in
+            // parts owes what retiring it whole would. Booked as interest
+            // from here on (the treasury's ordinary share, seller claims
+            // first, the lender's yield-fee discount); the principal left
+            // keeps its own fee for its own repayment.
+            uint256 lateFee = LibVaipakam.lateFeeOnPrincipal(loan, partialAmount, block.timestamp);
+            accrued += lateFee;
             (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(
                 loan,
                 accrued
@@ -854,6 +886,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // §3.10 — accrual clock reset right above (loan.interestAccrualStart
             // = block.timestamp), so accruedInterest at emit is 0.
             emit PartialRepaid(loanId, msg.sender, partialAmount, loan.principal, /* accruedInterest */ 0);
+            if (lateFee != 0) {
+                emit PartialRepayLateFee(
+                    loanId, partialAmount, lateFee, LibLoanClock.lateFeeStart(loan, block.timestamp)
+                );
+            }
 
             // T-034 §4.5 / #3779 — every period that is over and now has
             // nothing short closes inline (the one close rule,
@@ -944,7 +981,9 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 abi.encodeWithSelector(
                     VaultFactoryFacet.vaultSetRentalUser.selector,
                     loan.id,
-                    loan.borrower, // Still the stored renter (not a manager calling for it)
+                    // The borrower position's holder, as at origination
+                    // (#3744), not a manager calling for it.
+                    LibPositionNFT.ownerOf(loan.borrowerTokenId),
                     newExpires
                 ),
                 NFTRenterUpdateFailed.selector

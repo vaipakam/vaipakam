@@ -41,7 +41,8 @@ The caller is paid at their wallet, in the same step:
 one who liquidates, one who buys at a liquidation, one who matches, one who runs a keeper step.
 An inviter is paid a stated part of that one loan's opening fee, once, in the lending asset,
 at their wallet.
-An integrator's part of that fee, and an invited user's, is paid once into a vault.
+An integrator's part of that fee is paid once into a vault.
+An invited borrower's part is a reduction of the fee charged, and nothing is paid.
 A payee whose account has protection on is credited in its vault instead.
 
 - **Tests owed:** the defaults for a rule.
@@ -65,9 +66,13 @@ The payee is read from the position's token, and from nothing the caller supplie
 **Who:** the platform, whoever asks or authorizes it.
 **When:** a balance rests in a vault or in the treasury.
 
-The platform has no step that places such a balance with an outside venue.
-The one exception is a loan that returns in the same transaction,
-from the part not lent of an amount set aside to lend, whose owner chose to allow it.
+The platform has no step that places such a balance with an outside venue by the platform's own
+choice.
+There are two exceptions, each from an amount set aside to lend and each chosen by its owner.
+One is a loan that returns in the same transaction, from the part not lent.
+The other is a holding in a venue from the platform's published list: the owner chose the venue
+and the amount, the shares rest in the owner's own vault, and they are the owner's alone.
+The treasury's balance is never placed.
 A sale or a swap that completes in one transaction is not a placement.
 
 - **Against:** PLT-T03, PLT-T04.
@@ -313,7 +318,8 @@ A flag on an earlier holder never holds back or redirects what a clean holder is
 **Who:** any caller.
 **When:** a network's sanctions screen is set and cannot be read.
 
-A step that opens a position or takes a new commitment is refused, and nothing moves.
+A step that opens a position, takes a new commitment, brings new money into a vault that is
+not a cure of an open loan, or buys from the platform is refused, and nothing moves.
 On every other step a wallet that was never confirmed flagged is treated as not flagged:
 a wallet's own withdrawal and collection, and every close-out, stay open.
 A wallet confirmed flagged while the screen answered stays flagged:

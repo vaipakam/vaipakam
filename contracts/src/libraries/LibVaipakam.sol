@@ -301,18 +301,19 @@ library LibVaipakam {
     //   `loan.liquidationLtvBpsAtInit + externalLiquidationPriorityWindowBps`,
     //   external opens up. Default 200 BPS = 2% LTV window.
     //
-    // - `internalMatchIncentivePerLegBps` — % withheld from each
-    //   matched leg's transferred collateral, paid to `msg.sender`
-    //   (the bot). Default 100 BPS = 1%. Cap 300 BPS = 3% per leg.
-    //   At the cap, a 2-way match nets the bot 6% of single-side
-    //   notional total, still well under the 5–7.7% external-
-    //   liquidation discount the borrowers would have paid.
+    // - `internalMatchIncentivePerLegBps` — the matcher's fee per leg,
+    //   on the debt the leg clears, out of the paying collateral, on top
+    //   of the debt (the lender is paid first; the fee gives way when the
+    //   collateral is short). Default 150 BPS = 1.5% (#4131, owner
+    //   decision 2026-12-01: a fixed published figure, so nobody gains by
+    //   waiting for a higher one). Cap 300 BPS = 3% per leg. No fee is
+    //   taken for a flagged matcher or a party to a matched loan.
     //
     // Plus a kill-switch (`internalMatchEnabled`, default false).
     uint16 constant DEFAULT_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 200; // 2%
     uint16 constant MIN_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 0;       // governance can collapse the window
     uint16 constant MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 500;     // 5% cap — keep bad-debt buffer above 100% LTV
-    uint16 constant DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 100;     // 1%
+    uint16 constant DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 150;     // 1.5% (#4131, owner 2026-12-01)
     uint16 constant MIN_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 0;           // governance can zero the bot incentive
     uint16 constant MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 300;         // 3% per leg ceiling
     // ── Treasury-conversion (T-600) governance defaults ────────────────
@@ -1536,11 +1537,11 @@ library LibVaipakam {
         // `[MIN_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS,
         //   MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS]` (0 – 5%).
         uint16 externalLiquidationPriorityWindowBps;
-        // GLOBAL — % withheld from each matched leg's transferred
-        // collateral and paid to the calling bot (`msg.sender`). 1%
-        // default; 3% cap keeps even worst-case bot take below the
-        // 5–7.7% external-liquidation discount borrowers would
-        // otherwise pay. `0` ⇒ DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG.
+        // GLOBAL — the matcher's fee per leg, on the debt cleared, out of
+        // the paying collateral. Stored as the RATE PLUS ONE (#4131): `0`
+        // ⇒ never set, reads as DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG
+        // (1.5%); `1` ⇒ a fee of exactly zero; cap 3% (stored 301). Read it
+        // only through `cfgInternalMatchIncentivePerLegBps`.
         uint16 internalMatchIncentivePerLegBps;
         // ── Treasury-conversion (T-600) eligibility thresholds ─────────
         // The convert *target allocation* itself is the fully
@@ -1675,8 +1676,9 @@ library LibVaipakam {
 
     /// @dev #3811 — what one Auto-lend slot last added to its lender's open
     ///      room, and the UTC day its fill window closes (0 = none). A
-    ///      slot's room is capped at `type(uint192).max`, so no sum of rooms
-    ///      can overflow.
+    ///      slot's room is capped at `LibMarketLedger.SLOT_ROOM_CAP`
+    ///      (2^128 - 1), so every sum of rooms, overall and per closing
+    ///      day, is exact.
     struct SlotRoomRecord {
         uint192 room;
         uint64 day;
@@ -9375,10 +9377,11 @@ library LibVaipakam {
         ///      delay). A vault lock cancels every one; bounded by
         ///      `LibBorrowing.MAX_PENDING_PER_OWNER`.
         mapping(address => EnumerableSet.UintSet) pendingGathersOf;
-        /// @dev Borrowing A — per borrowing owner, the borrowings with an
-        ///      exit-instruction change waiting (a protected delay). A vault
-        ///      lock applies the ones already due and cancels the rest;
-        ///      bounded by `LibBorrowing.MAX_PENDING_PER_OWNER`.
+        /// @dev Borrowing A — per borrowing owner, the borrowings with a
+        ///      settings change waiting out a protected delay: an exit
+        ///      instruction change, a raise of the renewal limits, or both.
+        ///      A vault lock cancels every one; bounded by
+        ///      `LibBorrowing.MAX_PENDING_PER_OWNER`.
         mapping(address => EnumerableSet.UintSet) pendingExitChangesOf;
         /// @dev #3744 — an open offer's escrow that a step someone else
         ///      triggered could not pay to the holder of the offer's position
@@ -9589,6 +9592,11 @@ library LibVaipakam {
     /// @param extendCaps      The borrower's renewal limits (§6).
     /// @param loans           The stored list, pruned lazily; never longer
     ///                        than the governed cap.
+    /// @param extendCapsPending   A raise of the renewal limits waiting out
+    ///                            the owner's protected delay (switching
+    ///                            them on, or a higher highest rate).
+    /// @param extendCapsPendingAt When `extendCapsPending` takes effect
+    ///                            (0 = none).
     struct Borrowing {
         address owner;
         uint64 settingsVersion;
@@ -9600,6 +9608,8 @@ library LibVaipakam {
         ExitSettings exitPending;
         BorrowerExtendLimits extendCaps;
         uint256[] loans;
+        BorrowerExtendLimits extendCapsPending;
+        uint64 extendCapsPendingAt;
     }
 
     /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`
@@ -12244,14 +12254,17 @@ library LibVaipakam {
             : uint256(v);
     }
 
-    /// @dev Internal-liquidation match path (B.2) — bot incentive,
-    ///      in BPS, withheld from each matched leg's transferred
-    ///      collateral. `0` ⇒ default 100 BPS (1% per leg).
+    /// @dev Internal-liquidation match path (B.2) — the matcher's fee per
+    ///      leg in BPS, the real rate (0 is a fee of zero). Stored as the
+    ///      rate plus one; a stored `0` was never set and reads as the
+    ///      default 150 BPS (#4131).
     function cfgInternalMatchIncentivePerLegBps() internal view returns (uint256) {
+        // #4131 — stored as the rate plus one: 0 = never set (the default),
+        // 1 = a fee of exactly zero.
         uint16 v = storageSlot().protocolCfg.internalMatchIncentivePerLegBps;
         return v == 0
             ? uint256(DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG)
-            : uint256(v);
+            : uint256(v) - 1;
     }
 
     /// @dev T-600 — per-token numeraire-value (1e18) accumulation
@@ -12653,7 +12666,29 @@ library LibVaipakam {
         returns (uint256 fee)
     {
         Loan storage loan = storageSlot().loans[loanId];
-        return (loan.principal * lateFeeBpsAt(LibLoanClock.lateFeeStart(loan, asOfTimestamp), asOfTimestamp)) / 10000; // Basis points
+        return lateFeeOnPrincipal(loan, loan.principal, asOfTimestamp);
+    }
+
+    /// @dev The late-fee rate `loan` owes at `asOfTimestamp`, in BPS of the
+    ///      principal it is charged on: {lateFeeBpsAt} measured from the
+    ///      loan's own late-fee start ({LibLoanClock.lateFeeStart}). The one
+    ///      reading of the schedule for an ERC-20 loan; every late fee below
+    ///      is this rate on some principal.
+    function loanLateFeeBpsAt(Loan storage loan, uint256 asOfTimestamp) internal view returns (uint256) {
+        return lateFeeBpsAt(LibLoanClock.lateFeeStart(loan, asOfTimestamp), asOfTimestamp);
+    }
+
+    /// @dev The late fee on `principalAmount` of `loan`'s principal at
+    ///      `asOfTimestamp` ({loanLateFeeBpsAt}, rounded down). The whole
+    ///      principal for a full settlement ({calculateLateFeeAt}); the part a
+    ///      partial repayment retires after the due date, so retiring the
+    ///      principal in parts never escapes the fee the whole would owe.
+    function lateFeeOnPrincipal(Loan storage loan, uint256 principalAmount, uint256 asOfTimestamp)
+        internal
+        view
+        returns (uint256)
+    {
+        return (principalAmount * loanLateFeeBpsAt(loan, asOfTimestamp)) / BASIS_POINTS;
     }
 
     /// @dev The late-fee schedule, in BPS of the principal the fee is based

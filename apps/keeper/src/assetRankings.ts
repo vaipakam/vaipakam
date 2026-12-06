@@ -82,7 +82,7 @@ import {
   type SourcePosture,
 } from './marketDataSources';
 import { D1_MAX_BOUND_PARAMETERS } from '@vaipakam/lib/d1Binds';
-import { redactedError } from '@vaipakam/lib/errorDescription';
+import { redactedError, redactSecrets } from '@vaipakam/lib/errorDescription';
 
 /** Hourly: one attempt a day per pair, and an hour between retries. */
 export const PASS_CADENCE_SEC = 60 * 60;
@@ -553,7 +553,7 @@ export interface PairOutcome {
 
 /** Why a step failed, bounded and without a stack. */
 function reasonOf(err: unknown): string {
-  if (err instanceof RankingRefusal || err instanceof SourceFetchError) return err.message;
+  if (err instanceof RankingRefusal || err instanceof SourceFetchError) return redactSecrets(err.message);
   return redactedError(err, { stack: false }).slice(0, MAX_DETAIL_CHARS);
 }
 

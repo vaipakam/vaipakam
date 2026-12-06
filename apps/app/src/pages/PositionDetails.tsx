@@ -44,6 +44,7 @@ import {
 import {
   LOAN_STATUS_ACTIVE,
   loanEndTimeOf,
+  lateFeeOnPrincipalAt,
   originalLoanEndTimeOf,
   pauseCreditOf,
   readLoanLive,
@@ -2669,7 +2670,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         live.interestRateBps,
         elapsed + 2n * 86_400n,
       );
-      const required = wei + accrued;
+      // After the due date the contract also charges the late fee on the
+      // principal this payment retires; read two days ahead like the
+      // interest, since the fee only rises with time.
+      const lateFee = lateFeeOnPrincipalAt(live, wei, nowSec + 2n * 86_400n);
+      const required = wei + accrued + lateFee;
       await assertErc20BalanceLive({
         publicClient,
         token: row.lendingAsset as `0x${string}`,

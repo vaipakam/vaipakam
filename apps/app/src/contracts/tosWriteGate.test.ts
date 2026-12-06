@@ -59,8 +59,6 @@ describe('isExitWrite', () => {
       'acceptOfferWithPermit',
       'acceptSignedOffer',
       'matchOffers',
-      'depositVPFIToVault',
-      'depositVPFIToVaultWithPermit',
       'setVPFIDiscountConsent',
       'offsetWithNewOffer',
       'createLoanSaleOffer',
@@ -133,7 +131,12 @@ describe('isExitWrite', () => {
     }
   });
 
-  it('gates a vault protect() whose inner call adds exposure or reach, or cannot be read (#3379 B2)', () => {
+  it('permits every account safety setting through protect(), in both directions (#4242, PLT-071)', () => {
+    // PLT-071: a wallet that is not current on the Terms is never asked for
+    // them on its account's safety settings. The design ruling on #4242 reads
+    // that as every setting, loosening as well as tightening: signers, payout
+    // addresses, the delay, replacement, protection off, the recovery address,
+    // a recovery claim and moving positions to the recovery account.
     const me = '0x00000000000000000000000000000000000000a1' as const;
     const other = '0x00000000000000000000000000000000000000b2' as const;
     for (const [fn, args] of [
@@ -149,27 +152,39 @@ describe('isExitWrite', () => {
       ['replacement', [2, other, directAuth(me)]],
       ['finalizeReplacement', []],
     ] as const) {
-      expect(isExitWrite('protect', [protectionCall(fn, args)]), `${fn}(${String(args[0])})`).toBe(false);
+      expect(isExitWrite('protect', [protectionCall(fn, args)]), `${fn}(${String(args[0])})`).toBe(true);
     }
+    for (const [fn, args] of [
+      ['cancelRecoveryAddress', [directAuth(me)]],
+      ['clearRecoveryAddress', [directAuth(me)]],
+      ['settleRecoveryAddress', []],
+    ] as const) {
+      expect(isExitWrite('protect', [recoveryCall(fn, args)]), fn).toBe(true);
+    }
+  });
+
+  it('still refuses a protect() it cannot read', () => {
     expect(isExitWrite('protect', [])).toBe(false);
     expect(isExitWrite('protect', ['0xdeadbeef'])).toBe(false);
+    // A Diamond call smuggled into protect() is not a safety setting.
+    expect(isExitWrite('protect', [call('cancelOffer', [1n]).callData])).toBe(false);
   });
 
-  it('permits cancelling a pending recovery-address change, and gates the rest of recovery', () => {
-    const me = '0x00000000000000000000000000000000000000a1' as const;
-    expect(isExitWrite('protect', [recoveryCall('cancelRecoveryAddress', [directAuth(me)])])).toBe(true);
-    expect(isExitWrite('protect', [recoveryCall('clearRecoveryAddress', [directAuth(me)])])).toBe(false);
-    expect(isExitWrite('protect', [recoveryCall('settleRecoveryAddress', [])])).toBe(false);
-  });
-
-  it('still gates the protected-account writes that add exposure or reach', () => {
-    // Depositing, widening where payouts may go, adding signers and moving
-    // the account to another wallet are new commitments, not exits. Since
-    // #3379 B2 all but the deposit go through the vault's protect(), gated
-    // by its inner call (the test above).
+  it('never asks for the Terms on a deposit or a vault (#4242, PLT-071)', () => {
     for (const fn of [
+      'getOrCreateUserVault',
       'depositToVault',
+      'depositVPFIToVault',
+      'depositVPFIToVaultWithPermit',
+      'depositToReady',
+      'setLockDelay',
     ]) {
+      expect(isExitWrite(fn, []), fn).toBe(true);
+    }
+  });
+
+  it('still gates opening a position (PLT-070)', () => {
+    for (const fn of ['createOffer', 'acceptOffer', 'acceptSignedOffer', 'matchOffers', 'fundBorrowingReserve']) {
       expect(isExitWrite(fn, []), fn).toBe(false);
     }
   });
@@ -311,7 +326,7 @@ describe('isExitWrite', () => {
     for (const fn of ['lock', 'requestUnlock', 'cancelUnlock', 'executeUnlock']) {
       expect(isExitWrite(fn, []), fn).toBe(true);
     }
-    // Lowering the lock delay loosens protection: gated.
-    expect(isExitWrite('setLockDelay', [0n])).toBe(false);
+    // #4242 — the lock delay is a safety setting: never asked, either way.
+    expect(isExitWrite('setLockDelay', [0n])).toBe(true);
   });
 });

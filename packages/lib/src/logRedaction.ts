@@ -38,10 +38,19 @@
  * it as a `cause` moves the value without making text from it. Every rule
  * here applies to `x.cause` as it does to `x`.
  *
- * What this does not see, and does not claim to: a helper that receives a
- * caught value as an ordinary parameter and makes text from it there. Its
- * parameter is not a caught binding, and following values across calls is a
- * whole-program question. Such helpers call the formatters by review.
+ * A helper in the SAME file that receives a caught value is followed: when a
+ * caught value is an argument of a call to a function declared in the file
+ * (`function f(...)`, or `const f = (...) => ...`), that function's parameter
+ * in the same position is a caught value too, and the rule applies inside it.
+ * That is how a `describeError(err)` that built `${err.name}: ${err.message}`
+ * and wrote it to a database row was found (#3920). Only the caller's catch
+ * scope is read for such calls, and a caught value stored in a variable
+ * declared outside that scope is not followed further.
+ *
+ * What this does not see, and does not claim to: a helper in ANOTHER file
+ * that receives a caught value and makes text from it there. Following values
+ * across modules is a whole-program question; such helpers call the
+ * formatters by review.
  */
 import ts from 'typescript';
 
@@ -287,8 +296,26 @@ export function findUnformattedErrorText(fileName: string, source: string): Unfo
   };
   findSeeds(sf);
 
+  // The file's own named functions, for following a caught value handed to one.
+  const localFns = new Map<string, ts.SignatureDeclaration & { body?: ts.Node }>();
+  const findFns = (n: ts.Node): void => {
+    if (ts.isFunctionDeclaration(n) && n.name && n.body) localFns.set(n.name.text, n);
+    if (
+      ts.isVariableDeclaration(n) &&
+      ts.isIdentifier(n.name) &&
+      n.initializer &&
+      (ts.isArrowFunction(unwrap(n.initializer)) || ts.isFunctionExpression(unwrap(n.initializer)))
+    ) {
+      localFns.set(n.name.text, unwrap(n.initializer) as ts.ArrowFunction | ts.FunctionExpression);
+    }
+    ts.forEachChild(n, findFns);
+  };
+  findFns(sf);
+
   const findings: UnformattedErrorText[] = [];
-  for (const { scope, names } of scopes) {
+  const followed = new Set<string>();
+  for (let si = 0; si < scopes.length; si += 1) {
+    const { scope, names } = scopes[si]!;
     // Bare aliases (`const e = err`, `last = err`) carry the caught value.
     for (let changed = true; changed; ) {
       changed = false;
@@ -322,6 +349,28 @@ export function findUnformattedErrorText(fileName: string, source: string): Unfo
       };
       ts.forEachChild(scope, walk);
     }
+
+    // A caught value handed to one of the file's own functions makes that
+    // function's parameter in the same position a caught value (#3920).
+    const handOff = (n: ts.Node): void => {
+      if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && !SAFE_FORMATTERS.has(n.expression.text)) {
+        const fn = localFns.get(n.expression.text);
+        if (fn?.body) {
+          n.arguments.forEach((arg, i) => {
+            let v = unwrap(arg);
+            while (isCauseAccess(v)) v = unwrap(v.expression);
+            const param = fn.parameters[i];
+            if (!param || !ts.isIdentifier(v) || !names.has(v.text)) return;
+            const key = `${fn.pos}:${i}`;
+            if (followed.has(key)) return;
+            followed.add(key);
+            scopes.push({ scope: fn.body!, names: new Set(bindingNames(param.name)) });
+          });
+        }
+      }
+      ts.forEachChild(n, handOff);
+    };
+    ts.forEachChild(scope, handOff);
 
     const check = (n: ts.Node): void => {
       if (ts.isIdentifier(n) && names.has(n.text)) {

@@ -207,7 +207,7 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
         VaultOutflowTypes.ClawbackAsset[] calldata assets,
         uint8 reason
     ) private returns (uint256[] memory amounts) {
-        if (LibPausable.paused() && !LibProtectedAccount.escapeOpen()) revert LibPausable.EnforcedPause();
+        LibProtectedAccount.requireLiveOrEscape();
         if (recovery == address(0)) revert NoRecoveryAddress(account);
         if (assets.length > MAX_ASSETS) revert TooManyAssets(assets.length, MAX_ASSETS);
         // Funds out: a barred recovery address receives nothing.

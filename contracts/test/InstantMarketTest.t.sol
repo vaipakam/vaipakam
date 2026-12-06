@@ -20,6 +20,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
+import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
 
 /**
  * @title  InstantMarketBase
@@ -217,9 +218,24 @@ contract InstantMarketTest is InstantMarketBase {
         InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](2);
         srcs[0] = InstantFillFacet.InstantSource({kind: 0, owner: lender, slot: 0, offerId: 0});
         srcs[1] = InstantFillFacet.InstantSource({kind: 0, owner: lender, slot: 1, offerId: 0});
-        (, InstantMarketFacet.InstantFill[] memory fills) = _borrow(_req(2000 ether, 4000 ether, 700, 1200 ether), srcs);
+        // r23 — the preview carries what the first slot draws from the shared
+        // balance into the second slot's quote, so it shows what the borrow
+        // does (it used to show 1,000 + 1,000).
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(2000 ether, 4000 ether, 700, 1200 ether);
+        (InstantMarketFacet.InstantFill[] memory quoted,, uint256 received,,) =
+            InstantMarketFacet(address(diamond)).previewBorrowInstant(req, srcs, taker);
+        assertEq(quoted.length, 2, "preview: both slots");
+        assertEq(quoted[0].amount, 1000 ether, "preview: first slot up to its exposure");
+        assertEq(quoted[1].amount, 200 ether, "preview: second slot only what the balance has left");
+        assertEq(received, 1200 ether, "preview: the balance, not the two rooms");
+
+        (, InstantMarketFacet.InstantFill[] memory fills) = _borrow(req, srcs);
 
         assertEq(fills.length, 2, "both slots filled");
+        for (uint256 i; i < 2; ++i) {
+            assertEq(fills[i].amount, quoted[i].amount, "the borrow fills what the preview showed");
+            assertEq(fills[i].collateral, quoted[i].collateral, "with the collateral the preview showed");
+        }
         assertEq(fills[0].amount, 1000 ether, "first slot up to its exposure");
         assertEq(fills[1].amount, 200 ether, "second slot only what the balance had left");
         assertEq(
@@ -339,6 +355,82 @@ contract InstantMarketTest is InstantMarketBase {
         assertEq(opened[0].sourceIndex, fills[0].sourceIndex);
         assertEq(opened[0].amount, fills[0].amount, "the borrow lent what the preview showed");
         assertEq(opened[0].collateral, fills[0].collateral);
+    }
+
+    /// @dev #4096 r22 — the preview stops at the fills the borrow may make,
+    ///      which the borrowing's room bounds as well as the market's: with a
+    ///      cap of one loan and two lenders each covering half, both show one
+    ///      fill, and a least above it is refused by the borrow as the
+    ///      preview's `received` says it would be.
+    function test_previewBoundedByTheBorrowingsRoom() public {
+        _slot(lender, 500, 500 ether, true);
+        _slot(lender2, 600, 500 ether, true);
+        _age();
+        vm.prank(owner);
+        BorrowingFacet(address(diamond)).setBorrowingConfig(1);
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](2);
+        srcs[0] = _src(lender);
+        srcs[1] = _src(lender2);
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(1000 ether, 2000 ether, 700, 1000 ether);
+
+        (InstantMarketFacet.InstantFill[] memory fills,, uint256 received,,) =
+            InstantMarketFacet(address(diamond)).previewBorrowInstant(req, srcs, taker);
+        assertEq(fills.length, 1, "room for one loan");
+        assertEq(received, 500 ether, "half the amount");
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(InstantMarketFacet.InstantBelowLeast.selector, 500 ether, 1000 ether));
+        InstantMarketFacet(address(diamond)).borrowInstant(req, srcs);
+
+        req.minTotal = received;
+        (uint256 b, InstantMarketFacet.InstantFill[] memory opened) = _borrow(req, srcs);
+        assertEq(opened.length, fills.length, "the borrow made the fills the preview showed");
+        assertEq(opened[0].amount, fills[0].amount);
+
+        // The borrowing is now full: naming it is refused by both alike.
+        req.borrowingId = b;
+        bytes memory full = abi.encodeWithSelector(LibBorrowing.BorrowingFull.selector, b, 1);
+        vm.expectRevert(full);
+        InstantMarketFacet(address(diamond)).previewBorrowInstant(req, srcs, taker);
+        vm.prank(taker);
+        vm.expectRevert(full);
+        InstantMarketFacet(address(diamond)).borrowInstant(req, srcs);
+    }
+
+    /// @dev #4096 r22 — a named borrowing that is not the borrower's, or is on
+    ///      another pair, is refused by the preview as by the borrow; a named
+    ///      borrowing with room bounds the preview by what is left.
+    function test_previewRefusesAForeignOrWrongPairBorrowing_andCountsItsLoans() public {
+        _slot(lender, 500, 500 ether, true);
+        _slot(lender2, 600, 500 ether, true);
+        _age();
+        InstantFillFacet.InstantSource[] memory one = new InstantFillFacet.InstantSource[](1);
+        one[0] = _src(lender);
+        (uint256 b,) = _borrow(_req(500 ether, 1000 ether, 700, 500 ether), one);
+
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](1);
+        srcs[0] = _src(lender2);
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(500 ether, 1000 ether, 700, 500 ether);
+        req.borrowingId = b;
+
+        address other = _newParty("previewOtherBorrower");
+        vm.expectRevert(abi.encodeWithSelector(LibBorrowing.BorrowingNotOwner.selector, b, other));
+        InstantMarketFacet(address(diamond)).previewBorrowInstant(req, srcs, other);
+
+        InstantMarketFacet.InstantBorrowRequest memory wrong = _req(500 ether, 1000 ether, 700, 500 ether);
+        wrong.borrowingId = b;
+        wrong.collateralAsset = mockERC20;
+        wrong.lendingAsset = mockCollateralERC20;
+        vm.expectRevert(abi.encodeWithSelector(LibBorrowing.BorrowingPairMismatch.selector, b, 0));
+        InstantMarketFacet(address(diamond)).previewBorrowInstant(wrong, srcs, taker);
+
+        // Cap two, one loan counted: room for one more, as the borrow finds.
+        vm.prank(owner);
+        BorrowingFacet(address(diamond)).setBorrowingConfig(2);
+        (InstantMarketFacet.InstantFill[] memory fills,,,,) =
+            InstantMarketFacet(address(diamond)).previewBorrowInstant(req, srcs, taker);
+        assertEq(fills.length, 1);
+        (, InstantMarketFacet.InstantFill[] memory opened) = _borrow(req, srcs);
+        assertEq(opened.length, 1, "joined the named borrowing");
     }
 
     /// @dev #3761 — a request-level refusal is the borrow's own error.
