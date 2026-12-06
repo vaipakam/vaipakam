@@ -9,9 +9,12 @@
 -- balance, today's spend and its limits) to the shared
 -- `safety_relayer_status` for the agent's status route.
 --
--- safety_relayer_limits: one row per network, set by the operator, never by
--- the relayer. With no row the relayer sends nothing on that network and says
--- so. Amounts are in the network's native unit, in wei, as decimal strings.
+-- safety_relayer_limits: one row per network and Diamond, set by the
+-- operator, never by the relayer. With no row the relayer sends nothing on
+-- that network and says so. Keyed by Diamond so limits approved for one
+-- deployment never carry over to a fresh one: after a new Diamond the
+-- operator sets them again (and the keeper's Diamond-change reset, which
+-- clears private tables keyed by network alone, has nothing here to clear). Amounts are in the network's native unit, in wei, as decimal strings.
 --   max_fee_per_send_wei   the most one send may cost (gas limit x max fee)
 --   max_spend_per_day_wei  the most the sends of one UTC day may cost
 --   max_sends_per_signer   the most sends for one signer in one UTC day
@@ -28,13 +31,15 @@
 --            reserved -> unknown  (the relayer stopped mid-send; the
 --                                  reservation stays counted)
 CREATE TABLE IF NOT EXISTS safety_relayer_limits (
-  chain_id               INTEGER PRIMARY KEY,
+  chain_id               INTEGER NOT NULL,
+  diamond                TEXT    NOT NULL,   -- lower-cased
   max_fee_per_send_wei   TEXT    NOT NULL,
   max_spend_per_day_wei  TEXT    NOT NULL,
   max_sends_per_signer   INTEGER NOT NULL,
   min_balance_wei        TEXT    NOT NULL,
   set_at                 INTEGER NOT NULL,
-  note                   TEXT
+  note                   TEXT,
+  PRIMARY KEY (chain_id, diamond)
 );
 
 CREATE TABLE IF NOT EXISTS safety_relayer_send (

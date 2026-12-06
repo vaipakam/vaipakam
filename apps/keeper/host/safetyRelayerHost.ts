@@ -18,6 +18,7 @@
 import { hostname as osHostname } from 'node:os';
 import { createSchemaGate } from '@vaipakam/lib/d1SchemaGate';
 import { getChainConfigs, type Env } from '../src/env';
+import { armEpochFence } from '../src/epochFence';
 import { claimRunnerLease } from '../src/runnerLease';
 import { runSafetyRelayer } from '../src/safetyRelayer';
 import { PRIVATE_DB_ID } from '../scripts/lib/keeper-databases.mjs';
@@ -85,7 +86,13 @@ export function createRelayerTick(deps: {
       return;
     }
     const key = vars[RELAYER_KEY] as Hex;
-    const chains = getChainConfigs(vars as unknown as Env).map((c) =>
+    const configs = getChainConfigs(vars as unknown as Env);
+    // The epoch fence, as the keeper's tick arms it: every write the relayer
+    // makes to a shared table the indexer resets on a Diamond change carries
+    // the guard in its statement, so it lands only while the indexer is
+    // settled on the Diamond this run was started for (epochFence.ts).
+    armEpochFence(db, configs);
+    const chains = configs.map((c) =>
       safetyRelayerChain({ chainId: c.id, rpc: c.rpc, diamond: c.diamond as Address, privateKey: key }),
     );
     await runSafetyRelayer({

@@ -486,17 +486,19 @@ Every run rewrites the display copy the agent serves at
 `GET /safety-step/status`: address, balance, today's spend, the limits, and a
 note saying why it is idle (not armed, not bound, or no limits).
 
-**Limits.** In the keeper's private database, one row per network in
-`safety_relayer_limits`, set by hand. No row means the network sends nothing.
+**Limits.** In the keeper's private database, one row per network and
+Diamond in `safety_relayer_limits`, set by hand. No row means the network
+sends nothing. The row names the Diamond, so a fresh Diamond starts with no
+limits and the relayer sends nothing to it until they are set again.
 Setting or changing a row is a configuration change that needs the owner's
 OK, and so does arming:
 
 ```bash
 ( cd apps/keeper && wrangler d1 execute vaipakam-keeper-db --remote --command="\
 INSERT INTO safety_relayer_limits \
-  (chain_id, max_fee_per_send_wei, max_spend_per_day_wei, max_sends_per_signer, min_balance_wei, set_at, note) \
-VALUES (<chainId>, '<wei>', '<wei>', <count>, '<wei>', unixepoch(), '<who and why>') \
-ON CONFLICT (chain_id) DO UPDATE SET \
+  (chain_id, diamond, max_fee_per_send_wei, max_spend_per_day_wei, max_sends_per_signer, min_balance_wei, set_at, note) \
+VALUES (<chainId>, lower('<diamond>'), '<wei>', '<wei>', <count>, '<wei>', unixepoch(), '<who and why>') \
+ON CONFLICT (chain_id, diamond) DO UPDATE SET \
   max_fee_per_send_wei = excluded.max_fee_per_send_wei, \
   max_spend_per_day_wei = excluded.max_spend_per_day_wei, \
   max_sends_per_signer = excluded.max_sends_per_signer, \

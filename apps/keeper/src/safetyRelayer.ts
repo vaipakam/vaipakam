@@ -37,6 +37,7 @@
 import type { Address, Hex } from 'viem';
 import { parseSafetyStep, safetyStepDigest, type SafetyStep } from '@vaipakam/lib/safetyStep';
 import { admitSafetyStep, describeSafetyRefusal, type SafetyStepReader } from '@vaipakam/lib/safetyStepAdmission';
+import { assertGuardedWriteLanded, epochWriteGuard } from './epochFence';
 
 /** Queued rows read per network per run. */
 export const QUEUE_PAGE = 20;
@@ -116,13 +117,16 @@ export async function runSafetyRelayer(deps: SafetyRelayerDeps): Promise<void> {
   }
 }
 
-async function readLimits(keeperDb: D1Database, chainId: number): Promise<RelayerLimits | null> {
+/** The operator's limits for this network AND this Diamond. A fresh Diamond
+ *  starts with none, so the relayer sends nothing to it until the operator
+ *  sets them again: limits approved for one deployment never carry over. */
+async function readLimits(keeperDb: D1Database, chainId: number, diamond: Address): Promise<RelayerLimits | null> {
   const row = await keeperDb
     .prepare(
       `SELECT max_fee_per_send_wei, max_spend_per_day_wei, max_sends_per_signer, min_balance_wei
-         FROM safety_relayer_limits WHERE chain_id = ?`,
+         FROM safety_relayer_limits WHERE chain_id = ? AND diamond = ?`,
     )
-    .bind(chainId)
+    .bind(chainId, diamond.toLowerCase())
     .first<{ max_fee_per_send_wei: string; max_spend_per_day_wei: string; max_sends_per_signer: number; min_balance_wei: string }>();
   if (!row) return null;
   try {
@@ -166,11 +170,15 @@ async function writeDisplay(
         minBalanceWei: shown.limits.minBalanceWei.toString(),
       }
     : null;
-  await deps.db
+  // Guarded in the statement (epochFence.ts): the indexer resets this
+  // chain's rows when its Diamond changes, so the copy is written only while
+  // the indexer is settled on the Diamond this relayer was started for.
+  const guard = epochWriteGuard(chain.chainId);
+  const result = await deps.db
     .prepare(
       `INSERT INTO safety_relayer_status
          (chain_id, relayer, armed, balance_wei, spent_today_wei, spend_day, limits_json, note, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.where}
        ON CONFLICT (chain_id) DO UPDATE SET
          relayer = excluded.relayer, armed = excluded.armed, balance_wei = excluded.balance_wei,
          spent_today_wei = excluded.spent_today_wei, spend_day = excluded.spend_day,
@@ -186,17 +194,33 @@ async function writeDisplay(
       JSON.stringify(limits),
       shown.note,
       deps.nowSec(),
+      ...guard.binds,
     )
     .run();
+  assertGuardedWriteLanded(result, `safety_relayer_status for chain ${chain.chainId}`);
 }
 
-async function markRow(db: D1Database, id: number, from: string, to: string, reason: string | null, now: number, txHash?: Hex): Promise<boolean> {
+/** Move one queue row from `from` to `to`. False when the row was not in
+ *  `from`, or when the statement's epoch guard refused it (the indexer is no
+ *  longer settled on this chain's Diamond): either way nothing changed, and a
+ *  row that could not be taken for sending is never sent. */
+async function markRow(
+  db: D1Database,
+  chainId: number,
+  id: number,
+  from: string,
+  to: string,
+  reason: string | null,
+  now: number,
+  txHash?: Hex,
+): Promise<boolean> {
+  const guard = epochWriteGuard(chainId);
   const r = await db
     .prepare(
       `UPDATE safety_step_queue SET status = ?, reason = ?, tx_hash = COALESCE(?, tx_hash), updated_at = ?
-        WHERE id = ? AND status = ?`,
+        WHERE id = ? AND status = ? AND ${guard.where}`,
     )
-    .bind(to, reason, txHash ?? null, now, id, from)
+    .bind(to, reason, txHash ?? null, now, id, from, ...guard.binds)
     .run();
   return (r.meta?.changes ?? 0) > 0;
 }
@@ -204,7 +228,7 @@ async function markRow(db: D1Database, id: number, from: string, to: string, rea
 async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<void> {
   const now = deps.nowSec();
   const day = utcDay(now);
-  const limits = await readLimits(deps.keeperDb, chain.chainId);
+  const limits = await readLimits(deps.keeperDb, chain.chainId, chain.diamond);
   const { spent: spentAtStart } = await readSpend(deps.keeperDb, chain.chainId, day);
   const balanceRead = async () => {
     try {
@@ -219,7 +243,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
   };
   if (!deps.armed) return idle('not armed (SAFETY_RELAYER_ENABLED is unset)');
   if (chain.unbound !== null) return idle(chain.unbound);
-  if (limits === null) return idle('no limits are set for this network, so nothing is sent');
+  if (limits === null) return idle('no limits are set for this network and Diamond, so nothing is sent');
 
   await settleSending(deps, chain, now);
 
@@ -240,7 +264,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
   let sends = 0;
   for (const row of results ?? []) {
     if (sends >= MAX_SENDS_PER_RUN) break;
-    const refuse = (reason: string) => markRow(deps.db, row.id, 'queued', 'refused', reason, now);
+    const refuse = (reason: string) => markRow(deps.db, chain.chainId, row.id, 'queued', 'refused', reason, now);
 
     // 1. The row is the message's own.
     let parsedWire: unknown;
@@ -267,7 +291,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
       continue;
     }
     if (step.message.deadline < BigInt(now)) {
-      await markRow(deps.db, row.id, 'queued', 'expired', `the deadline ${step.message.deadline} passed before it was sent`, now);
+      await markRow(deps.db, chain.chainId, row.id, 'queued', 'expired', `the deadline ${step.message.deadline} passed before it was sent`, now);
       continue;
     }
 
@@ -287,7 +311,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
         continue;
       }
       if (r.code === 'expired') {
-        await markRow(deps.db, row.id, 'queued', 'expired', describeSafetyRefusal(r), now);
+        await markRow(deps.db, chain.chainId, row.id, 'queued', 'expired', describeSafetyRefusal(r), now);
       } else {
         await refuse(describeSafetyRefusal(r));
       }
@@ -341,7 +365,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
       await refuse('this message was already sent once by the relayer');
       continue;
     }
-    if (!(await markRow(deps.db, row.id, 'queued', 'sending', null, now))) {
+    if (!(await markRow(deps.db, chain.chainId, row.id, 'queued', 'sending', null, now))) {
       await settleLedger(deps.keeperDb, chain, row.digest, 'not-sent', 0n, now);
       continue;
     }
@@ -350,14 +374,24 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
       hash = await chain.send(step, quote.gas, quote.maxFeePerGas);
     } catch (err) {
       await settleLedger(deps.keeperDb, chain, row.digest, 'not-sent', 0n, now);
-      await markRow(deps.db, row.id, 'sending', 'refused', `the send failed and nothing went out (${(err as Error).message})`, now);
+      await markRow(deps.db, chain.chainId, row.id, 'sending', 'refused', `the send failed and nothing went out (${(err as Error).message})`, now);
       continue;
     }
     await deps.keeperDb
       .prepare(`UPDATE safety_relayer_send SET tx_hash = ?, outcome = 'sent' WHERE chain_id = ? AND diamond = ? AND digest = ?`)
       .bind(hash, chain.chainId, row.diamond, row.digest)
       .run();
-    await deps.db.prepare('UPDATE safety_step_queue SET tx_hash = ?, updated_at = ? WHERE id = ?').bind(hash, now, row.id).run();
+    {
+      // The transaction is out: the ledger above holds its hash whatever
+      // happens here. A refused guard means the indexer moved off this
+      // Diamond, whose rows it is about to reset, so it is logged, not thrown.
+      const guard = epochWriteGuard(chain.chainId);
+      const r = await deps.db
+        .prepare(`UPDATE safety_step_queue SET tx_hash = ?, updated_at = ? WHERE id = ? AND ${guard.where}`)
+        .bind(hash, now, row.id, ...guard.binds)
+        .run();
+      if ((r.meta?.changes ?? 0) === 0) deps.log(`[safety-relayer] network ${chain.chainId}: row ${row.id} sent (${hash}) but not marked: the indexer's epoch moved`);
+    }
     deps.log(`[safety-relayer] network ${chain.chainId}: sent ${row.kind} for row ${row.id} (${hash}, up to ${fee} wei)`);
     sends += 1;
     spent += fee;
@@ -401,10 +435,10 @@ async function settleSending(deps: SafetyRelayerDeps, chain: RelayerChain, now: 
       if (r === 'pending') continue;
       if (r.status === 'success') {
         await settleLedger(deps.keeperDb, chain, row.digest, 'landed', r.feeWei, now);
-        await markRow(deps.db, row.id, 'sending', 'landed', null, now);
+        await markRow(deps.db, chain.chainId, row.id, 'sending', 'landed', null, now);
       } else {
         await settleLedger(deps.keeperDb, chain, row.digest, 'reverted', r.feeWei, now);
-        await markRow(deps.db, row.id, 'sending', 'failed', 'the transaction was sent and reverted; the step did not run', now);
+        await markRow(deps.db, chain.chainId, row.id, 'sending', 'failed', 'the transaction was sent and reverted; the step did not run', now);
       }
       continue;
     }
@@ -434,6 +468,7 @@ async function settleSending(deps: SafetyRelayerDeps, chain: RelayerChain, now: 
       .run();
     await markRow(
       deps.db,
+      chain.chainId,
       row.id,
       'sending',
       used ? 'unknown' : 'expired',

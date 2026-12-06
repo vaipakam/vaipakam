@@ -4,13 +4,18 @@
  */
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { getAddress, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { safetyStepDigest, safetyStepTypedData, safetyStepWire, type SafetyStep } from '@vaipakam/lib/safetyStep';
+import { disarmEpochFence } from '../src/epochFence';
+import { settleIndexer } from './helpers/epochFence';
 import { MAX_SENDS_PER_RUN, STALE_SENDING_SEC, runSafetyRelayer, utcDay, type RelayerChain, type RelayerQuote } from '../src/safetyRelayer';
 
-const SHARED = readFileSync(new URL('../../indexer/migrations/0143_safety_step_queue.sql', import.meta.url), 'utf8');
+const SHARED =
+  readFileSync(new URL('../../indexer/migrations/0143_safety_step_queue.sql', import.meta.url), 'utf8') +
+  // The indexer's epoch record, which every guarded write reads (epochFence.ts).
+  readFileSync(new URL('../../indexer/migrations/0063_indexer_deployment.sql', import.meta.url), 'utf8');
 const PRIVATE = readFileSync(new URL('../migrations/0016_safety_relayer_ledger.sql', import.meta.url), 'utf8');
 const CHAIN = 84532;
 const DIAMOND = getAddress('0x00000000000000000000000000000000000000dd');
@@ -116,6 +121,7 @@ function setup(limits: Partial<Record<string, unknown>> | null = {}) {
   if (limits) {
     const row = {
       chain_id: CHAIN,
+      diamond: DIAMOND.toLowerCase(),
       max_fee_per_send_wei: (10n ** 15n).toString(),
       max_spend_per_day_wei: (10n ** 16n).toString(),
       max_sends_per_signer: 3,
@@ -126,6 +132,8 @@ function setup(limits: Partial<Record<string, unknown>> | null = {}) {
     const cols = Object.keys(row);
     priv.db.prepare(`INSERT INTO safety_relayer_limits (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...(Object.values(row) as never[]));
   }
+  // The indexer is settled on this Diamond, as on a running network.
+  settleIndexer(shared as never, CHAIN, DIAMOND.toLowerCase());
   const logs: string[] = [];
   const run = (chain: RelayerChain, armed = true, now = NOW) =>
     runSafetyRelayer({ db: shared.d1, keeperDb: priv.d1, chains: [chain], armed, nowSec: () => now, log: (l) => logs.push(l) });
@@ -135,7 +143,32 @@ function setup(limits: Partial<Record<string, unknown>> | null = {}) {
   return { shared, priv, run, queue, ledger, display, logs };
 }
 
+beforeEach(() => disarmEpochFence());
+
 describe('the fee relayer (#4201)', () => {
+  it('writes nothing to the shared tables once the indexer has moved off its Diamond, and sends nothing', async () => {
+    const s = setup();
+    enqueue(s.shared.db, await signed(1n));
+    // The indexer settled on a fresh Diamond: its reset of this chain's rows
+    // is due, so the relayer's guarded writes must not land.
+    s.shared.db.prepare('UPDATE indexer_deployment SET diamond = ? WHERE chain_id = ?').run('0x' + 'ee'.repeat(20), CHAIN);
+    const { chain, sent } = fakeChain();
+    await s.run(chain);
+    expect(sent).toEqual([]);
+    expect(s.queue()[0]).toMatchObject({ status: 'queued', tx_hash: null });
+    expect(s.display()).toBeUndefined();
+    expect(s.logs.join('\n')).toMatch(/refused by its statement's guard/);
+  });
+
+  it('keys its limits by Diamond: limits set for another deployment send nothing here', async () => {
+    const s = setup({ diamond: '0x' + 'ee'.repeat(20) });
+    enqueue(s.shared.db, await signed(1n));
+    const { chain, sent } = fakeChain();
+    await s.run(chain);
+    expect(sent).toEqual([]);
+    expect(s.display()).toMatchObject({ note: expect.stringContaining('no limits are set for this network and Diamond') });
+  });
+
   it('reports itself not armed and touches no row while disarmed', async () => {
     const s = setup();
     enqueue(s.shared.db, await signed(1n));

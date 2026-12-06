@@ -1697,8 +1697,8 @@ database, is cleared with the queue it settles, so no send is left without its
 row. Its one stated cost: the day's spend and each signer's count start again
 from zero, so on the day of a restore the relayer may spend up to one more
 day's limit. The per-send cap and the kept balance still hold. The operator's
-`safety_relayer_limits` is not cleared; it is set by hand (KeeperMachine.md,
-"The fee relayer") and no Worker writes it.
+`safety_relayer_limits` is not cleared; it is set by hand per network and
+Diamond (KeeperMachine.md, "The fee relayer") and no Worker writes it.
 
 `protected_lock_requests` (#3088) holds the Telegram `LOCK` requests the
 agent recorded for the keeper. The keeper acts on a request within an hour
