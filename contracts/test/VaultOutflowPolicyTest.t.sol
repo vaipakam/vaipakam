@@ -260,7 +260,6 @@ contract VaultOutflowPolicyTest is SetupTest {
     ///         ONE call (an external self-call), so the transaction-scoped
     ///         rule holds on every forge version (CLAUDE.md: transient storage
     ///         does not survive between a test's top-level calls on forge 1.8+).
-    /// @custom:spec VLT-063 unit
     function test_anOpenGrantBlocksEveryOtherOutflow_andOnlyTheDiamondClosesItInItsTx() public {
         address taker = makeAddr("orderProtocol");
         _setEndpoint(taker, address(0));

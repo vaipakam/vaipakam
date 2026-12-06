@@ -6065,7 +6065,6 @@ contract EarlyWithdrawalFacetTest is Test {
     ///         the position is sold (the held VPFI itself migrates old→new in
     ///         `sellLoanViaBuyOffer`). The reservation→unstake-block link is
     ///         proven in Vpfi592LenderProceedsTest; here we assert the sale re-key.
-    /// @custom:spec VLT-045 functional
     function test_597_saleMigratesHeldForLenderVpfiReservation() public {
         // Designate the loan's principal asset as the VPFI token (raw — this
         // harness's diamond does not cut VPFITokenFacet) so the sale's held-for-

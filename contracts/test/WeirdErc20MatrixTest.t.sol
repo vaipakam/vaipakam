@@ -188,8 +188,6 @@ contract WeirdErc20MatrixTest is SetupTest {
     ///         borrower's own vault, liened for the lender side, and the loan
     ///         is Repaid. The lender's claim releases it once the freeze lifts,
     ///         and fails while it holds, leaving the claim open.
-    /// @custom:spec VLT-072 functional
-    /// @custom:spec VLT-072 extra
     function test_Frozen_LenderVault_RepayParksThenClaimReleases() public {
         _scaffold(true);
         vm.warp(block.timestamp + 10 days);

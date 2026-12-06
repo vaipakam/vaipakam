@@ -974,7 +974,6 @@ contract ProtectedVaultTest is Test {
         P.finalizeReplacement(address(diamond), user);
     }
 
-    /// @custom:spec VLT-175 functional
     function testRetiredWalletCannotLockOrAdoptButTheControllerLocks() public {
         _enable();
         _replaceWithNominee();
