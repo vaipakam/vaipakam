@@ -40,6 +40,7 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
+import {SwapToRepayFacet} from "./SwapToRepayFacet.sol";
 
 /**
  * @title SwapToRepayPartialFacet
@@ -112,6 +113,11 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
     ///         every adapter in the caller's try-list reverted or was refused
     ///         under the delivery rule (#2472), and each attempt was unwound.
     error SwapAllAdaptersFailed();
+
+    /// @notice #3186 — the static self-call to the sizing rule's host
+    ///         (`SwapToRepayFacet.partialSwapPlan`) failed (should be
+    ///         unreachable on a Diamond that routes it).
+    error PartialSwapPlanFailed();
 
     /// @notice The loan isn't ERC20-on-ERC20 — NFT collateral / NFT
     ///         rental / illiquid-asset loans are out of scope for the
@@ -392,10 +398,16 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
 
 
         // ── Accrued-interest split + partial bound ───────────────────
-        // #3186 — sized by the one rule {LibPartialSwapPlan.plan}, which
-        // `SwapToRepayFacet.previewSwapToRepayPartial` runs on the expected proceeds.
-        (LibPartialSwapPlan.Refusal why, uint256 segmentGross, LibPartialSwapPlan.Plan memory plan) =
-            LibPartialSwapPlan.plan(loan, outputAmount);
+        // #3186 — sized by the one rule {LibPartialSwapPlan.plan}, whose one
+        // runtime copy is `SwapToRepayFacet.partialSwapPlan`; its preview,
+        // `previewSwapToRepayPartial`, runs the same rule on the expected proceeds.
+        (LibPartialSwapPlan.Refusal why, uint256 segmentGross, LibPartialSwapPlan.Plan memory plan) = abi.decode(
+            LibFacet.crossFacetStaticCall(
+                abi.encodeWithSelector(SwapToRepayFacet.partialSwapPlan.selector, loanId, outputAmount),
+                PartialSwapPlanFailed.selector
+            ),
+            (LibPartialSwapPlan.Refusal, uint256, LibPartialSwapPlan.Plan)
+        );
         LibPartialSwapPlan.revertFor(why);
 
         // ── Lender Yield Fee discount (§F2 / #1354 / #1383) ──────────

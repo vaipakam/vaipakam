@@ -2463,6 +2463,11 @@
   },
   {
     "type": "error",
+    "name": "PartialSwapPlanFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "PartialSwapWorsensHealthFactor",
     "inputs": [
       {

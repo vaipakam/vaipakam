@@ -2867,7 +2867,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// T-090 — Borrower-initiated swap-to-repay facet selectors.
     function _getSwapToRepayFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](4);
+        s = new bytes4[](5);
         s[0] = SwapToRepayFacet.swapToRepayFull.selector;
         // #2317 — read-only sizing preview for the full close-out.
         s[1] = SwapToRepayFacet.previewSwapToRepayFull.selector;
@@ -2875,6 +2875,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[2] = SwapToRepayFacet.swapToRepayFullByInstruction.selector;
         // #3186 — what the partial route would book now.
         s[3] = SwapToRepayFacet.previewSwapToRepayPartial.selector;
+        // #3186 — the sizing rule the partial route books by (static self-call).
+        s[4] = SwapToRepayFacet.partialSwapPlan.selector;
     }
 
     /// #2416 — the partial swap-to-repay route (split off SwapToRepayFacet).

@@ -699,6 +699,22 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         return LibPartialSwapPlan.preview(loanId, collateralAmount);
     }
 
+    /// @notice #3186 — the one runtime copy of the partial swap-to-repay's
+    ///         sizing rule ({LibPartialSwapPlan.plan}) for a sale delivering
+    ///         `proceeds` on `loanId` now. `SwapToRepayPartialFacet` books by
+    ///         it through a static self-call, so the sale and
+    ///         {previewSwapToRepayPartial} run one compiled rule.
+    /// @return why          The refusal, or `None`.
+    /// @return segmentGross The accrual segment's gross, for the restart.
+    /// @return p            The legs.
+    function partialSwapPlan(uint256 loanId, uint256 proceeds)
+        external
+        view
+        returns (LibPartialSwapPlan.Refusal why, uint256 segmentGross, LibPartialSwapPlan.Plan memory p)
+    {
+        return LibPartialSwapPlan.plan(LibVaipakam.storageSlot().loans[loanId], proceeds);
+    }
+
     /// @dev Full-mode settlement plan at `block.timestamp` — the ONE place
     ///      both {swapToRepayFull} and {previewSwapToRepayFull} derive the
     ///      debt from, so the preview cannot drift from the close-out.

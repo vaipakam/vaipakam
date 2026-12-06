@@ -1327,6 +1327,7 @@
     "0xd0173922": {"signature":"UnexpectedKind(uint8)","name":"UnexpectedKind","inputs":[{"name":"got","type":"uint8"}],"source":"platform"},
     "0xd03dc670": {"signature":"UnauthorizedNFTSender()","name":"UnauthorizedNFTSender","inputs":[],"source":"platform"},
     "0xd042316d": {"signature":"ClaimPaused(uint64)","name":"ClaimPaused","inputs":[{"name":"until","type":"uint64"}],"source":"platform"},
+    "0xd048bdce": {"signature":"PartialSwapPlanFailed()","name":"PartialSwapPlanFailed","inputs":[],"source":"platform","actor":"nobody","message":"The part repayment from a collateral sale could not read the rule that sizes it. This is a fault in the platform, not something the caller did. Nothing was moved. Please report it with the transaction.","internal":true},
     "0xd04b63aa": {"signature":"NotDiamond()","name":"NotDiamond","inputs":[],"source":"platform"},
     "0xd0628923": {"signature":"MessengerNotSet()","name":"MessengerNotSet","inputs":[],"source":"platform"},
     "0xd08557eb": {"signature":"ProposerRemoved(uint256,address)","name":"ProposerRemoved","inputs":[{"name":"id","type":"uint256"},{"name":"proposer","type":"address"}],"source":"platform"},

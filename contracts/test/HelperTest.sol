@@ -1393,11 +1393,12 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](5);
         selectors[0] = SwapToRepayFacet.swapToRepayFull.selector;
         selectors[1] = SwapToRepayFacet.previewSwapToRepayFull.selector;
         selectors[2] = SwapToRepayFacet.swapToRepayFullByInstruction.selector;
         selectors[3] = SwapToRepayFacet.previewSwapToRepayPartial.selector;
+        selectors[4] = SwapToRepayFacet.partialSwapPlan.selector;
     }
 
     /// #2416 — the partial swap-to-repay route (split off SwapToRepayFacet).
