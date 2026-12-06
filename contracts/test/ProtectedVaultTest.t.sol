@@ -288,6 +288,7 @@ contract ProtectedVaultTest is Test {
         _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
     }
 
+    /// @custom:spec VLT-032 functional stranger
     function testOnlyTheOwnerWithdraws() public {
         _deposit20(10 ether);
         vm.prank(thief);
@@ -466,6 +467,7 @@ contract ProtectedVaultTest is Test {
 
     // ─── Protected mode: the payout delay ────────────────────────────────
 
+    /// @custom:spec VLT-050 functional protected
     function testProtectedWithdrawQueuesAndReleasesAfterDelay() public {
         _deposit20(100 ether);
         _enable();
@@ -485,6 +487,7 @@ contract ProtectedVaultTest is Test {
         assertEq(_pay().getPayoutEarmark(user, address(token), 0), 0);
     }
 
+    /// @custom:spec VLT-031 functional queued-payout.not-asked.ask-a-payout.owner
     function testProtectedWithdrawRefusesUnlistedRecipient() public {
         _deposit20(100 ether);
         _enable();
@@ -650,6 +653,7 @@ contract ProtectedVaultTest is Test {
         assertFalse(_enabled());
     }
 
+    /// @custom:spec VLT-012 functional queued-payout.not-asked.ask-a-payout.owner
     function testEarmarkStopsQueueingMoreThanIsFree() public {
         _deposit20(10 ether);
         _enable();
@@ -841,6 +845,7 @@ contract ProtectedVaultTest is Test {
 
     // ─── Replacement of the primary ──────────────────────────────────────
 
+    /// @custom:spec VLT-032 functional former-owner
     function testSignerMajorityReplacesPrimaryAndPayoutsFollow() public {
         _deposit20(10 ether);
         _enable();
