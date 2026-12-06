@@ -79,7 +79,9 @@ contract VPFIDiscountFacet is
     ///         vault — typically after bridging from Base.
     /// @param user             The depositor (and vault owner).
     /// @param amount           VPFI amount moved from wallet to vault.
-    /// @param newVaultBalance User's vault VPFI balance after the deposit.
+    /// @param newVaultBalance User's shown vault VPFI after the deposit: the
+    ///        smaller of the vault's record and its holding, so VPFI sent in
+    ///        outside a platform step is not counted (VLT-114, #4271).
     ///        EventSourcingAudit §3.19 — saves consumers a follow-up
     ///        view-call to render the staking UI.
     /// @custom:event-category state-change/vault-mutation
@@ -95,8 +97,9 @@ contract VPFIDiscountFacet is
     ///         acceptance / repayment events.
     /// @param user             The withdrawer (and vault owner).
     /// @param amount           VPFI amount moved from vault to wallet.
-    /// @param newVaultBalance User's vault VPFI balance after the
-    ///        withdrawal. EventSourcingAudit §3.19.
+    /// @param newVaultBalance User's shown vault VPFI after the withdrawal:
+    ///        the smaller of the vault's record and its holding (VLT-114,
+    ///        #4271). EventSourcingAudit §3.19.
     /// @custom:event-category state-change/vault-mutation
     event VPFIWithdrawnFromVault(
         address indexed user,
@@ -185,7 +188,7 @@ contract VPFIDiscountFacet is
         // Staked VPFI is the owner's own deposit: it joins the depository
         // holding, so a replacement controller can withdraw it too.
         LibDepositoryLedger.credit(msg.sender, vpfi, 0, amount);
-        emit VPFIDepositedToVault(msg.sender, amount, LibVPFIDiscount.vaultVpfiBalance(msg.sender));
+        emit VPFIDepositedToVault(msg.sender, amount, LibVPFIDiscount.shownVpfiBalance(msg.sender));
     }
 
     /**
@@ -242,7 +245,7 @@ contract VPFIDiscountFacet is
         // Staked VPFI is the owner's own deposit: it joins the depository
         // holding, so a replacement controller can withdraw it too.
         LibDepositoryLedger.credit(msg.sender, vpfi, 0, amount);
-        emit VPFIDepositedToVault(msg.sender, amount, LibVPFIDiscount.vaultVpfiBalance(msg.sender));
+        emit VPFIDepositedToVault(msg.sender, amount, LibVPFIDiscount.shownVpfiBalance(msg.sender));
     }
 
     /// @dev Shared pre-pull setup — validates amount, resolves the VPFI
@@ -309,7 +312,7 @@ contract VPFIDiscountFacet is
         // tier record at the write (#1820).
         LibVaultWithdraw.withdraw(msg.sender, LibVaultOutflow.ERC20, vpfi, 0, amount, msg.sender);
 
-        emit VPFIWithdrawnFromVault(msg.sender, amount, LibVPFIDiscount.vaultVpfiBalance(msg.sender));
+        emit VPFIWithdrawnFromVault(msg.sender, amount, LibVPFIDiscount.shownVpfiBalance(msg.sender));
     }
 
     /**
@@ -421,11 +424,14 @@ contract VPFIDiscountFacet is
     }
 
     /**
-     * @notice Resolve `user`'s current VPFI discount tier purely from their
-     *         vault balance. Cheap, pure, no oracle dependency.
+     * @notice Resolve the VPFI discount tier `user`'s shown vault VPFI
+     *         implies: the smaller of the vault's record and its holding, so
+     *         VPFI sent to the vault outside a platform step never raises it
+     *         (VLT-114, #4271). Cheap, no oracle dependency. It is not the
+     *         tier a fee applies: {getEffectiveDiscount} answers that.
      * @param user Address whose tier to resolve.
      * @return tier        0..4 (0 means no discount).
-     * @return vaultBal   `user`'s current vault VPFI balance.
+     * @return vaultBal   `user`'s shown vault VPFI.
      * @return discountBps Discount applied to the normal fee for this tier.
      */
     // forge-lint: disable-next-line(mixed-case-function)
@@ -434,7 +440,7 @@ contract VPFIDiscountFacet is
         view
         returns (uint8 tier, uint256 vaultBal, uint256 discountBps)
     {
-        vaultBal = LibVPFIDiscount.vaultVpfiBalance(user);
+        vaultBal = LibVPFIDiscount.shownVpfiBalance(user);
         tier = LibVPFIDiscount.tierOf(vaultBal);
         discountBps = LibVPFIDiscount.discountBpsForTier(tier);
     }
@@ -551,10 +557,9 @@ contract VPFIDiscountFacet is
     /**
      * @notice T-087 Sub 4 round-2 P2 — protocol-tracked VPFI balance
      *         for `user`. This is the balance the discount
-     *         accumulator uses, which CAN be less than the raw
-     *         `vaultVpfiBalance(user)` if the user transferred VPFI
-     *         directly into their vault instead of going through
-     *         `depositVPFIToVault`. The dapp's tier-display surface
+     *         accumulator uses. Since #4271 {getVPFIDiscountTier} never
+     *         counts VPFI transferred directly into the vault either; it
+     *         reads the smaller of this record and the vault's holding. The dapp's tier-display surface
      *         reads this getter when deciding whether to surface
      *         the "min-history pending" promise — using
      *         `getVPFIDiscountTier` instead would mislabel direct-

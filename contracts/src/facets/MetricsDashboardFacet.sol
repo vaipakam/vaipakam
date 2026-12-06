@@ -77,9 +77,10 @@ contract MetricsDashboardFacet {
     ///         field is recoverable from a single `eth_call` so the
     ///         IPFS-hosted frontend doesn't depend on the indexer
     ///         layer.
-    /// @param vaultVpfiBalance         User's vault VPFI (stake +
-    ///        fees-not-yet-spent). Drives the discount
-    ///        tier indicator.
+    /// @param vaultVpfiBalance         User's shown vault VPFI: the
+    ///        smaller of the vault's record and its holding, so VPFI
+    ///        sent in outside a platform step is not counted (VLT-114,
+    ///        #4271). Drives the discount tier indicator.
     /// @param vpfiTier                  Discount tier (0–4) derived
     ///        from `vaultVpfiBalance` against the configured tier
     ///        thresholds.
@@ -165,7 +166,7 @@ contract MetricsDashboardFacet {
             snap.interactionRewardsPending = pending;
         } catch {}
 
-        snap.vaultVpfiBalance = LibVPFIDiscount.vaultVpfiBalance(user);
+        snap.vaultVpfiBalance = LibVPFIDiscount.shownVpfiBalance(user);
         snap.vpfiTier = _tierFor(snap.vaultVpfiBalance);
         snap.vpfiDiscountConsented = s.vpfiDiscountConsent[user];
 
