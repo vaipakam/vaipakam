@@ -450,15 +450,19 @@ contract LaunchCheck is HandoverGate {
         uint256 head = _rpcBlockNumber();
         uint256 chunk = vm.envOr("HANDOVER_GATE_LOG_CHUNK", uint256(5000));
         require(chunk > 0 && fromBlock <= head, "LaunchCheck: no block range to read");
-        bytes32[] memory topics = new bytes32[](3);
+        // Query by the event signature alone and keep the asset's entries
+        // here: a zero topic in the filter is sent as a value to match, not
+        // as a wildcard, so a filter naming topic 2 matched no log at all.
+        bytes32[] memory topics = new bytes32[](1);
         topics[0] = FLASH_CONSENT_SET;
-        topics[2] = bytes32(uint256(uint160(asset)));
+        bytes32 assetTopic = bytes32(uint256(uint160(asset)));
         address[] memory seen = new address[](0);
         for (uint256 b = fromBlock; b <= head; b += chunk) {
             uint256 to = b + chunk - 1 > head ? head : b + chunk - 1;
             Vm.EthGetLogs[] memory got = vm.eth_getLogs(b, to, diamond, topics);
             for (uint256 i; i < got.length; ++i) {
                 require(got[i].topics.length == 3, "LaunchCheck: malformed FlashConsentSet");
+                if (got[i].topics[2] != assetTopic) continue;
                 seen = _addOnce(seen, address(uint160(uint256(got[i].topics[1]))));
             }
         }
