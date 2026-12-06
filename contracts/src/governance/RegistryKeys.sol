@@ -26,16 +26,10 @@ library RegistryKeys {
     // the Diamond reads through `LibTreasury`; a registry copy could only
     // disagree with it.
 
-    /// @notice Pointer: the backstop vault's owner account, whose vault a
-    ///         backstop-class outflow pays (#3205 part 2).
-    bytes32 internal constant BACKSTOP = keccak256("vaipakam.registry.backstop");
-
-    /// @notice Set: the swap adapters and order protocols (the 1inch limit
-    ///         order protocol among them) a vault may pay or grant to inside a
-    ///         fill (#3205 part 2, §3.5).
-    bytes32 internal constant SWAP_ADAPTERS = keccak256("vaipakam.registry.swapAdapters");
-
-    /// @notice Set: the marketplace conduits (every Seaport conduit a listing
-    ///         executor uses) a vault may approve inside a fill (#3205 part 2).
-    bytes32 internal constant CONDUITS = keccak256("vaipakam.registry.conduits");
+    // #3391 — BACKSTOP, SWAP_ADAPTERS and CONDUITS are retired. Since
+    // #3431 ("check outcomes, not identities") the vault reads no registry:
+    // the backstop, the order protocol and the default conduit are constants
+    // of the vault code, a swap-out is bounded by its own max-in and min-out,
+    // and the Diamond keeps its swap adapters in its own storage. A key that
+    // nothing reads would only invite a seeding nobody checks.
 }

@@ -443,6 +443,15 @@ contract DeployDiamondIntegrationTest is Test, DiamondFacetNames {
         assertEq(registry.requirePointer(RegistryKeys.PRICE_GUARD), address(guard), "pointer not seeded");
         (, uint256 pendingAt) = registry.pendingPointer(RegistryKeys.PRICE_GUARD);
         assertEq(pendingAt, 0, "nothing waits");
+        // #3391 — the rate reference, the other entry the Diamond reads, is
+        // seeded at construction too wherever the chain installs one, so no
+        // entry the Diamond reads waits out a delayed add.
+        address rateRef = script.rateReference();
+        if (rateRef != address(0)) {
+            assertEq(registry.requirePointer(RegistryKeys.RATE_REFERENCE), rateRef, "rate reference not seeded");
+            (, pendingAt) = registry.pendingPointer(RegistryKeys.RATE_REFERENCE);
+            assertEq(pendingAt, 0, "the rate reference waits on nothing");
+        }
 
         assertEq(guard.owner(), ADMIN_FOR_HANDOVER, "owner");
         assertEq(guard.guardian(), ADMIN_FOR_HANDOVER, "guardian");

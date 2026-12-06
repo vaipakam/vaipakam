@@ -352,9 +352,6 @@ contract ProtocolRegistryTest is Test {
         assertEq(reg.PRICE_GUARD_MIN_DELAY(), 7 days);
         assertEq(reg.minDelayFor(RegistryKeys.PRICE_GUARD), reg.PRICE_GUARD_MIN_DELAY());
         assertEq(reg.minDelayFor(KEY), reg.MIN_DELAY());
-        assertEq(reg.minDelayFor(RegistryKeys.BACKSTOP), reg.MIN_DELAY());
-        assertEq(reg.minDelayFor(RegistryKeys.SWAP_ADAPTERS), reg.MIN_DELAY());
-        assertEq(reg.minDelayFor(RegistryKeys.CONDUITS), reg.MIN_DELAY());
         assertEq(reg.waitFor(RegistryKeys.PRICE_GUARD), 7 days);
         assertEq(reg.waitFor(KEY), DELAY);
     }

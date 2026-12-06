@@ -1329,13 +1329,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // the handover moves it to the Pauser Safe, and the minimum delay.
         //
         // It seeds, at construction (the only write that does not wait),
-        // every pointer this deploy already knows. The treasury is not one
-        // (#3569): every vault's treasury-class outflow pays only its own
-        // code's TREASURY. The swap adapters, the 1inch order protocol, the
-        // listing conduits and the backstop are configured after this step,
-        // so each joins through the registry's delayed add; the launch
-        // readiness check (`vault registry seeded`) refuses until each the
-        // Diamond routes is in its set.
+        // every entry the Diamond reads: PRICE_GUARD, and RATE_REFERENCE on a
+        // chain whose launch list installs one (#3391). Nothing else is a
+        // registry entry. The treasury, the backstop, the order protocol and
+        // the default conduit are constants of the vault code (#3431, #3569),
+        // and the Diamond keeps its swap adapters in its own storage, so no
+        // deploy waits out a delayed add before it is usable.
         //
         // #3272 — and PRICE_GUARD: the one price source the Diamond and the
         // vaults read. The guard is built in the same step, with its whole
