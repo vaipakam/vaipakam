@@ -17,83 +17,83 @@ contract AllowancePathsTest is AllowancePathRunner {
     /// @custom:spec model:allowance step none.grant
     function test_path_step_none_grant() public {
         Step[] memory s = new Step[](1);
-        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000);
+        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000, 1000000000000000000000);
         _runPath(s);
     }
 
     /// @custom:spec model:allowance step closed.grant
     function test_path_step_closed_grant() public {
         Step[] memory s = new Step[](3);
-        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000);
-        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0);
-        s[2] = Step(GRANT, false, OPEN, 997000000000000000000, 3000000000000000000, 4000000000000000000, 4000000000000000000);
+        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000, 1000000000000000000000);
+        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0, 997000000000000000000);
+        s[2] = Step(GRANT, false, OPEN, 997000000000000000000, 3000000000000000000, 4000000000000000000, 4000000000000000000, 997000000000000000000);
         _runPath(s);
     }
 
     /// @custom:spec model:allowance step open.close
     function test_path_step_open_close() public {
         Step[] memory s = new Step[](2);
-        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000);
-        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0);
+        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000, 1000000000000000000000);
+        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0, 997000000000000000000);
         _runPath(s);
     }
 
     /// @custom:spec model:allowance refused open.grant
     function test_path_refused_open_grant() public {
         Step[] memory s = new Step[](2);
-        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000);
-        s[1] = Step(GRANT, true, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000);
+        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000, 1000000000000000000000);
+        s[1] = Step(GRANT, true, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000, 1000000000000000000000);
         _runPath(s);
     }
 
     /// @custom:spec model:allowance refused none.close
     function test_path_refused_none_close() public {
         Step[] memory s = new Step[](1);
-        s[0] = Step(CLOSE, true, NONE, 1000000000000000000000, 0, 0, 0);
+        s[0] = Step(CLOSE, true, NONE, 1000000000000000000000, 0, 0, 0, 1000000000000000000000);
         _runPath(s);
     }
 
     /// @custom:spec model:allowance refused closed.close
     function test_path_refused_closed_close() public {
         Step[] memory s = new Step[](3);
-        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000);
-        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0);
-        s[2] = Step(CLOSE, true, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0);
+        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000, 1000000000000000000000);
+        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0, 997000000000000000000);
+        s[2] = Step(CLOSE, true, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0, 997000000000000000000);
         _runPath(s);
     }
 
     /// @custom:spec model:allowance pair none.grant>open.close
     function test_path_pair_none_grant_open_close() public {
         Step[] memory s = new Step[](2);
-        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000);
-        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0);
+        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000, 1000000000000000000000);
+        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0, 997000000000000000000);
         _runPath(s);
     }
 
     /// @custom:spec model:allowance pair closed.grant>open.close
     function test_path_pair_closed_grant_open_close() public {
         Step[] memory s = new Step[](4);
-        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000);
-        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0);
-        s[2] = Step(GRANT, false, OPEN, 997000000000000000000, 3000000000000000000, 4000000000000000000, 4000000000000000000);
-        s[3] = Step(CLOSE, false, CLOSED, 994000000000000000000, 6000000000000000000, 0, 0);
+        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000, 1000000000000000000000);
+        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0, 997000000000000000000);
+        s[2] = Step(GRANT, false, OPEN, 997000000000000000000, 3000000000000000000, 4000000000000000000, 4000000000000000000, 997000000000000000000);
+        s[3] = Step(CLOSE, false, CLOSED, 994000000000000000000, 6000000000000000000, 0, 0, 994000000000000000000);
         _runPath(s);
     }
 
     /// @custom:spec model:allowance pair open.close>closed.grant
     function test_path_pair_open_close_closed_grant() public {
         Step[] memory s = new Step[](3);
-        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000);
-        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0);
-        s[2] = Step(GRANT, false, OPEN, 997000000000000000000, 3000000000000000000, 4000000000000000000, 4000000000000000000);
+        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000, 1000000000000000000000);
+        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0, 997000000000000000000);
+        s[2] = Step(GRANT, false, OPEN, 997000000000000000000, 3000000000000000000, 4000000000000000000, 4000000000000000000, 997000000000000000000);
         _runPath(s);
     }
 
     /// @custom:spec model:allowance route none.grant>open.close
     function test_path_route_none_grant_open_close() public {
         Step[] memory s = new Step[](2);
-        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000);
-        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0);
+        s[0] = Step(GRANT, false, OPEN, 1000000000000000000000, 0, 4000000000000000000, 4000000000000000000, 1000000000000000000000);
+        s[1] = Step(CLOSE, false, CLOSED, 997000000000000000000, 3000000000000000000, 0, 0, 997000000000000000000);
         _runPath(s);
     }
 }

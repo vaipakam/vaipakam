@@ -7,8 +7,9 @@ closes the allowance and books what was taken. A Grant while one is open is
 refused (VLT-062) and a Close with none open changes nothing (VLT-064).
 
 Figures, after every step: the vault's balance, the spender's balance, the
-allowance the vault has standing for the spender, and the amount the open
-grant records (0 with none open).
+allowance the vault has standing for the spender, the amount the open grant
+records (0 with none open), and the owner's tracked holding of the token
+(the platform's ledger; a close debits it by what was taken).
 
     python3 contracts/test/paths/reference/allowance.py           # write
     python3 contracts/test/paths/reference/allowance.py --check   # refuse stale
@@ -33,6 +34,7 @@ class Allowance:
         self.spender = 0
         self.allowance = 0
         self.open_amount = 0
+        self.tracked = FUNDED
 
     def apply(self, step):
         if step == "Grant":
@@ -47,6 +49,7 @@ class Allowance:
             took = min(TAKE, self.allowance)
             self.vault -= took
             self.spender += took
+            self.tracked -= took
             self.allowance = 0
             self.open_amount = 0
             self.state = "Closed"
@@ -55,7 +58,7 @@ class Allowance:
         return False
 
     def figures(self):
-        return {"vault": self.vault, "spender": self.spender, "allowance": self.allowance, "open": self.open_amount}
+        return {"vault": self.vault, "spender": self.spender, "allowance": self.allowance, "open": self.open_amount, "tracked": self.tracked}
 
 
 HEADER = """// SPDX-License-Identifier: BUSL-1.1
@@ -79,7 +82,7 @@ if __name__ == "__main__":
         "AllowancePathRunner",
         {"Grant": "GRANT", "Close": "CLOSE"},
         {"None": "NONE", "Open": "OPEN", "Closed": "CLOSED"},
-        ["vault", "spender", "allowance", "open"],
+        ["vault", "spender", "allowance", "open", "tracked"],
         scenario=(
             "    function _scenario() internal pure override returns (uint256 funded, uint256 grant, uint256 take) {\n"
             f"        return ({FUNDED}, {GRANT}, {TAKE});\n"

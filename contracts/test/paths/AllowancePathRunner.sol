@@ -17,7 +17,9 @@ import {LibTestGuard} from "../helpers/LibTestGuard.sol";
  * @notice The forge half of the path runner for `Model: an allowance`
  *         (docs/CanonicalSpec/vault.md; #3949, CanonicalSpecDesign §10.3).
  *         One driver per step of the model, one reader of the model's state
- *         and one balance helper; `_runPath` takes a generated path step by
+ *         and one balance helper (the vault's and the spender's balances,
+ *         the standing allowance, the open grant and the owner's tracked
+ *         holding, which a close debits); `_runPath` takes a generated path step by
  *         step and, after every step, compares the state and every figure
  *         with what the reference model (reference/allowance.py) expects.
  *
@@ -52,6 +54,7 @@ abstract contract AllowancePathRunner is SetupTest {
         uint256 spender;
         uint256 allowance;
         uint256 open;
+        uint256 tracked;
     }
 
     ERC20Mock internal pathToken;
@@ -82,27 +85,29 @@ abstract contract AllowancePathRunner is SetupTest {
     // ─── The runner ──────────────────────────────────────────────────────
 
     function _runPath(Step[] memory steps) internal {
-        _expect(NONE, 0, _snapshot(), "start");
+        (uint256 funded,,) = _scenario();
+        _expect(NONE, 0, [funded, 0, 0, 0, funded], "start");
         for (uint256 i; i < steps.length; ++i) {
             Step memory s = steps[i];
-            uint256[4] memory before = _snapshot();
+            uint256[5] memory before = _snapshot();
             if (s.step == GRANT) _grant(s.refused);
             else _close(s.refused);
             if (s.refused) {
-                uint256[4] memory afterRefusal = _snapshot();
-                for (uint256 k; k < 4; ++k) assertEq(afterRefusal[k], before[k], "a refused step changed a figure");
+                uint256[5] memory afterRefusal = _snapshot();
+                for (uint256 k; k < 5; ++k) assertEq(afterRefusal[k], before[k], "a refused step changed a figure");
             }
-            _expect(s.to, i + 1, [s.vault, s.spender, s.allowance, s.open], "step");
+            _expect(s.to, i + 1, [s.vault, s.spender, s.allowance, s.open, s.tracked], "step");
         }
     }
 
-    function _expect(uint8 want, uint256 at, uint256[4] memory figures, string memory what) internal view {
+    function _expect(uint8 want, uint256 at, uint256[5] memory figures, string memory what) internal view {
         assertEq(_state(), want, string.concat("state after ", what, " ", vm.toString(at)));
-        uint256[4] memory got = _snapshot();
+        uint256[5] memory got = _snapshot();
         assertEq(got[0], figures[0], string.concat("vault balance after ", what, " ", vm.toString(at)));
         assertEq(got[1], figures[1], string.concat("spender balance after ", what, " ", vm.toString(at)));
         assertEq(got[2], figures[2], string.concat("standing allowance after ", what, " ", vm.toString(at)));
         assertEq(got[3], figures[3], string.concat("open grant amount after ", what, " ", vm.toString(at)));
+        assertEq(got[4], figures[4], string.concat("tracked holding after ", what, " ", vm.toString(at)));
     }
 
     // ─── State reader and balance helper ─────────────────────────────────
@@ -113,12 +118,13 @@ abstract contract AllowancePathRunner is SetupTest {
         return closedOnce ? CLOSED : NONE;
     }
 
-    function _snapshot() internal view returns (uint256[4] memory f) {
+    function _snapshot() internal view returns (uint256[5] memory f) {
         (,,, uint256 amount,) = VaipakamVaultImplementation(pathVault).openGrant();
         f[0] = pathToken.balanceOf(pathVault);
         f[1] = pathToken.balanceOf(pathTaker);
         f[2] = pathToken.allowance(pathVault, pathTaker);
         f[3] = amount;
+        f[4] = VaultFactoryFacet(address(diamond)).getTrackedHolding(pathOwner, address(pathToken), 0);
     }
 
     // ─── One driver per step ─────────────────────────────────────────────
