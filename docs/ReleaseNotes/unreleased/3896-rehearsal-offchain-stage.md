@@ -1,4 +1,4 @@
-## Local testing — the deploy rehearsal runs the off-chain stack and the flows on each fork (PR #<n>)
+## Local testing — the deploy rehearsal runs the off-chain stack and the flows on each fork (PR #4294)
 
 The deploy rehearsal now runs the off-chain stage after its readback. It
 builds the indexer's local database from zero by the indexer's own deploy
