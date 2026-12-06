@@ -12,4 +12,4 @@ The platform's part of the fee is its own setting, 0 by default, so the whole fe
 
 Advances #3748. The lending balance is read in one place, which becomes the stored balance figure when the one-lending-balance build (#3811) lands. Indexer and app consumers follow in their owning threads.
 
-> Caveat: this is a fresh-deploy change. The platform's entry point (the Diamond contract itself) and the vault code change.
+> Caveat: this is a fresh-deploy change. The platform's entry point (the Diamond contract itself) and the vault code change. The all-facets in-place refresh refuses a platform built before flash lending, by name, so the flash step can never be installed behind an entry point that would refuse its continuation call.

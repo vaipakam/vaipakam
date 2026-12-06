@@ -8,6 +8,7 @@ import {DeployDiamond} from "../../script/DeployDiamond.s.sol";
 import {RefreshAllFacetsInPlace} from "../../script/RefreshAllFacetsInPlace.s.sol";
 import {DiamondFacetNames} from "./DiamondFacetNames.sol";
 import {SwapToRepayIntentFacet} from "../../src/facets/SwapToRepayIntentFacet.sol";
+import {FlashLoanFacet} from "../../src/facets/FlashLoanFacet.sol";
 
 /**
  * @title  RefreshScriptFacetParityTest
@@ -112,6 +113,11 @@ contract RefreshItemsProbe is RefreshAllFacetsInPlace {
     function requireSlice3Diamond(address diamond) external view {
         _requireSlice3Diamond(diamond);
     }
+
+    /// #3748 — the flash refusal `refresh()` runs before deploying anything.
+    function requireFlashDiamond(address diamond) external view {
+        _requireFlashDiamond(diamond);
+    }
 }
 
 contract RefreshScriptFacetParityTest is Test, DiamondFacetNames {
@@ -185,6 +191,35 @@ contract RefreshScriptFacetParityTest is Test, DiamondFacetNames {
 
         vm.expectRevert(abi.encodeWithSelector(RefreshAllFacetsInPlace.PredatesSlice3FillLock.selector, diamond));
         probe.requireSlice3Diamond(diamond);
+    }
+
+    /// @notice #3748 — the in-place refresh refuses a Diamond from before flash lending, whose
+    ///         fallback refuses the vault's `flashContinue` under the fill lock. Straddle: a Diamond
+    ///         the deploy script builds today passes the same check.
+    function test_RefreshScript_RefusesADiamondBeforeFlashLending() public {
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        vm.setEnv("DEPLOY_SKIP_ARTIFACTS", "true");
+        DeployDiamond deployScript = new DeployDiamond();
+        address deployer = vm.addr(DEPLOYER_KEY);
+        deployScript.runWith(deployer, TREASURY, DEPLOYER_KEY);
+        address diamond = deployScript.diamond();
+        RefreshItemsProbe probe = new RefreshItemsProbe();
+        probe.requireFlashDiamond(diamond); // straddle: today's Diamond passes
+
+        bytes4[] memory sels = new bytes4[](1);
+        sels[0] = FlashLoanFacet.flashLoan.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut({
+            facetAddress: address(0),
+            action: IDiamondCut.FacetCutAction.Remove,
+            functionSelectors: sels
+        });
+        vm.prank(deployer);
+        IDiamondCut(diamond).diamondCut(cuts, address(0), "");
+        assertEq(IDiamondLoupe(diamond).facetAddress(sels[0]), address(0), "fixture-live: the flash marker is unrouted");
+
+        vm.expectRevert(abi.encodeWithSelector(RefreshAllFacetsInPlace.PredatesFlashEntryLock.selector, diamond));
+        probe.requireFlashDiamond(diamond);
     }
 
     function test_AtomicCutGroup_MembershipIsPinned() public {
