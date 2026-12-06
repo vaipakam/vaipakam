@@ -124,7 +124,26 @@ export interface SafetyFacts {
   /** #3246 part 2 — the account's recovery address; none without a vault;
    *  null when unread. */
   recovery: RecoveryState | null;
+  /** A scheduled replacement of the account's wallet (the vault's
+   *  `replacementProposal`): the nominee and when it can be finalized.
+   *  `{ nominee: null }` when none is scheduled or there is no vault; null
+   *  when unread. */
+  replacement: ReplacementState | null;
   readAt: number;
+}
+
+/** The vault's scheduled wallet replacement; `nominee` null when none. */
+export type ReplacementState = { nominee: Hex | null; readyAt: number };
+
+/** No scheduled replacement: the state of an account without a vault. */
+export const NO_REPLACEMENT: ReplacementState = { nominee: null, readyAt: 0 };
+
+const ZERO_ADDRESS = /^0x0{40}$/i;
+
+/** The vault's scheduled wallet replacement at one block. */
+async function readReplacement(c: PublicClient, vault: Hex, blockNumber: bigint): Promise<ReplacementState> {
+  const r = (await c.readContract({ address: vault, abi: VAULT, functionName: 'replacementProposal', blockNumber })) as readonly [Hex, Hex, bigint, number];
+  return ZERO_ADDRESS.test(r[0]) ? NO_REPLACEMENT : { nominee: r[0], readyAt: Number(r[2]) };
 }
 
 /** No recovery address: the state of an account without a vault. */
@@ -195,7 +214,12 @@ export async function readSafetyFacts(c: PublicClient, diamond: Hex, account: He
     readSanctionsPosture(c, diamond, account, block.number),
     read<readonly bigint[]>(PAYOUT, 'getPendingPayoutIds', [account]),
   ]);
-  const recovery = vault === null ? (mode === null ? null : NO_RECOVERY) : await answerOrNull(readRecovery(c, vault, block.number));
+  const [recovery, replacement] =
+    vault === null
+      ? mode === null
+        ? [null, null]
+        : [NO_RECOVERY, NO_REPLACEMENT]
+      : await Promise.all([answerOrNull(readRecovery(c, vault, block.number)), answerOrNull(readReplacement(c, vault, block.number))]);
   return {
     account,
     vault,
@@ -206,6 +230,7 @@ export async function readSafetyFacts(c: PublicClient, diamond: Hex, account: He
     openRows: ids === null ? null : ids.length,
     chainNow: Number(block.timestamp),
     recovery,
+    replacement,
     readAt: Date.now(),
   };
 }

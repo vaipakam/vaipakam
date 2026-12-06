@@ -11,6 +11,7 @@ const base: PostureFacts = {
   retired: false,
   recoveryInForce: true,
   recoveryPendingAt: 0,
+  recovered: false,
   locked: false,
   requireCosign: false,
   signers: 0,
@@ -124,6 +125,11 @@ describe('stepsToward', () => {
     expect(presetMet(f({ retired: true }))).toEqual({ kind: 'retired' });
     expect(stepsToward('strong', f({ retired: true }))).toEqual([{ kind: 'retired' }]);
   });
+  it('never offers an unlock to a recovered account, whose lock never lifts', () => {
+    expect(stepsToward('strong', f({ locked: true, recovered: true, readyIdleSeconds: 7 * DAY }))).toEqual([{ kind: 'lockedForGood' }]);
+    expect(stepsToward('maximum', f({ locked: true, recovered: true, signers: 1 }))).toEqual([{ kind: 'lockedForGood' }, { kind: 'cosignOn' }]);
+    expect(stepsToward('strong', f({ locked: true, recovered: null, readyIdleSeconds: 7 * DAY }))).toEqual([{ kind: 'inviteSigner', more: 1, waiting: 0 }, { kind: 'unread' }]);
+  });
   it('asks for no unlock when only tightening steps remain', () => {
     expect(stepsToward('maximum', f({ locked: true, signers: 2 }))).toEqual([{ kind: 'cosignOn' }]);
     expect(stepsToward('maximum', f({ locked: true, signers: 2, requireCosign: true }))).toEqual([]);
@@ -147,14 +153,27 @@ describe('waitingChanges', () => {
 
   it('lists a position-token unlock, and is incomplete while the token lock is unread', () => {
     const mode = { enabled: true, nftLock: true, nftUnlockAt: 500, pendingDelayAt: 0, pendingDisableAt: 0, pendingUnlockAt: 0, pendingCosignOffAt: 0 };
-    const safety = { mode, recovery: { pending: false } } as unknown as SafetyFacts;
+    const safety = { mode, recovery: { pending: false }, replacement: { nominee: null, readyAt: 0 } } as unknown as SafetyFacts;
     expect(waitingChanges(safety, null, null, null)).toContainEqual({ kind: 'nftUnlock', at: 500 });
-    const unread = { mode: { ...mode, nftLock: null, nftUnlockAt: 0 }, recovery: { pending: false } } as unknown as SafetyFacts;
+    const unread = { mode: { ...mode, nftLock: null, nftUnlockAt: 0 }, recovery: { pending: false }, replacement: { nominee: null, readyAt: 0 } } as unknown as SafetyFacts;
     expect(waitingChanges(unread, null, null, null)).not.toContainEqual(expect.objectContaining({ kind: 'nftUnlock' }));
     const all = { idle: 0, held: [], complete: true } as unknown as ReadyPosture;
     const signers = { pending: [], signers: [] } as unknown as SignerFacts;
     const dests = { mode: 'absent' } as unknown as DestinationFacts;
     expect(waitingComplete(safety, all, signers, dests)).toBe(true);
     expect(waitingComplete(unread, all, signers, dests)).toBe(false);
+  });
+  it('lists a scheduled wallet replacement, and is incomplete while it is unread', () => {
+    const mode = { enabled: true, nftLock: false, nftUnlockAt: 0, pendingDelayAt: 0, pendingDisableAt: 0, pendingUnlockAt: 0, pendingCosignOffAt: 0 };
+    const nominee = '0x00000000000000000000000000000000000000b2';
+    const safety = { mode, recovery: { pending: false }, replacement: { nominee, readyAt: 700 } } as unknown as SafetyFacts;
+    expect(waitingChanges(safety, null, null, null)).toContainEqual({ kind: 'replacement', at: 700 });
+    const none = { ...safety, replacement: { nominee: null, readyAt: 0 } } as unknown as SafetyFacts;
+    expect(waitingChanges(none, null, null, null)).not.toContainEqual(expect.objectContaining({ kind: 'replacement' }));
+    const all = { idle: 0, held: [], complete: true } as unknown as ReadyPosture;
+    const signers = { pending: [], signers: [] } as unknown as SignerFacts;
+    const dests = { mode: 'absent' } as unknown as DestinationFacts;
+    expect(waitingComplete(none, all, signers, dests)).toBe(true);
+    expect(waitingComplete({ ...safety, replacement: null } as unknown as SafetyFacts, all, signers, dests)).toBe(false);
   });
 });
