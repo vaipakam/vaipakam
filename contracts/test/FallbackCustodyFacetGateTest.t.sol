@@ -206,6 +206,12 @@ contract FallbackCustodyFacetGateTest is SetupTest {
         FallbackCustodyFacet(address(diamond)).disposeFallbackCustody(
             loanId, caller, LibFallbackCustody.Move.ToLender
         );
+
+        // The retry's distribution rewrites the claim rows from proceeds the
+        // caller names, so an outside call would be a free claim: gated too.
+        vm.prank(caller);
+        vm.expectRevert(FallbackCustodyFacet.OnlyDiamondInternal.selector);
+        FallbackCustodyFacet(address(diamond)).distributeRetryProceeds(loanId, COLLATERAL);
     }
 
     /// @dev Nothing moved: still FallbackPending, snapshot active and unretried,
