@@ -39,6 +39,7 @@ interface ILaunchReadableDiamond {
         view
         returns (uint256 armedFromDay, uint256 outstandingFresh, uint256 outstandingRecycled, uint256 paidOutRecycled);
     function getInteractionCurrentDay() external view returns (uint256 day, bool active);
+    function rewardCustodyActivated() external view returns (bool);
 }
 
 /**
@@ -275,7 +276,7 @@ library LibLaunchReadiness {
         view
         returns (Check[] memory checks)
     {
-        checks = new Check[](13);
+        checks = new Check[](14);
         checks[0] = _treasury(diamond);
         checks[1] = _sanctions(diamond);
         checks[2] = _priceFeed(diamond, declared.weth);
@@ -289,6 +290,7 @@ library LibLaunchReadiness {
         checks[10] = _vaultEndpoints(diamond);
         checks[11] = _rewardCapArmed(diamond);
         checks[12] = _riskAccessWait(diamond);
+        checks[13] = _rewardCustodyActive(diamond);
     }
 
     /// @notice Whether every check was answered and met.
@@ -663,6 +665,61 @@ library LibLaunchReadiness {
             Strings.toString(today),
             ", so every reward day a loan can reach is capped"
         );
+    }
+
+    /// @dev #3971 — on a chain with reward days (Canonical or Mirror) the
+    ///      platform's custody of reward tokens must be ACTIVE before the
+    ///      first unpause. Until it is, the reward reads and debits run on
+    ///      the Diamond's own balance, where any VPFI that reached the
+    ///      Diamond outside a step would be spendable by a reward path; once
+    ///      it is, they run on the bound holder's attributed rows only. The
+    ///      fresh deploy's configure step activates it while the Diamond is
+    ///      still paused (`ActivateRewardCustody.fresh`); a chain whose
+    ///      reward ledger already moved uses the ceremony instead
+    ///      (`ActivateRewardCustody.run` / `stage`). A Diamond that runs no
+    ///      reward days (Unconfigured, Detached) keeps Diamond custody by
+    ///      design, and the check does not apply; Detached is refused by the
+    ///      reward role check.
+    function _rewardCustodyActive(address diamond) private view returns (Check memory c) {
+        c.label = "reward custody is active";
+        ILaunchReadableDiamond d = ILaunchReadableDiamond(diamond);
+        uint8 role;
+        try d.getRewardRole() returns (uint8 r) {
+            role = r;
+        } catch {
+            c.detail = "getRewardRole() unreadable";
+            return c;
+        }
+        if (role > 3) {
+            c.detail = "getRewardRole() returned an unknown role";
+            return c;
+        }
+        if (role > 1) {
+            c.checkable = true;
+            c.met = true;
+            c.detail = string.concat(
+                "does not apply: the reward role is ",
+                _roleName(role),
+                ", which keeps no reward custody"
+            );
+            return c;
+        }
+        bool activated;
+        try d.rewardCustodyActivated() returns (bool a) {
+            activated = a;
+        } catch {
+            c.detail = "rewardCustodyActivated() unreadable";
+            return c;
+        }
+        c.checkable = true;
+        c.met = activated;
+        c.detail = activated
+            ? string.concat("the ", _roleName(role), " chain's reward custody is active")
+            : string.concat(
+                "the ",
+                _roleName(role),
+                " chain's reward custody is not active: reward reads and debits would run on the Diamond's own balance; run the configure step's activation (ActivateRewardCustody fresh) while the Diamond is paused"
+            );
     }
 
     /// @dev The reward clock, read in its own frame. `read` is false when the
