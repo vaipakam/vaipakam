@@ -282,9 +282,25 @@ contract VaultFactoryFacetTest is Test {
         }
     }
 
+    /// @notice VLT-202 — a creation inside one of the platform's own steps
+    ///         refuses the same addresses: a self-call is no way round it.
+    /// @custom:spec VLT-202 extra
+    function test_vlt202_aPlatformStepCannotCreateOneEither() public {
+        VaultFactoryFacet f = VaultFactoryFacet(address(diamond));
+        address v1 = f.getOrCreateUserVault(user1);
+        address[4] memory refused = [address(0), v1, address(diamond), address(vaultBeacon)];
+        for (uint256 i; i < refused.length; ++i) {
+            vm.prank(address(diamond));
+            vm.expectRevert(abi.encodeWithSelector(VaultFactoryFacet.CannotHaveVault.selector, refused[i]));
+            f.getOrCreateUserVault(refused[i]);
+        }
+    }
+
     /// @notice VLT-202 — in a pause the public step creates nothing (an
-    ///         existing vault is still read); a creation inside one of the
-    ///         platform's own steps, such as a repayment, still goes ahead.
+    ///         existing vault is still read), and neither does a platform
+    ///         step for anyone but the caller of the step in progress (here
+    ///         there is none). The payer's own vault inside a repayment is
+    ///         VaultCreationInAPauseTest's.
     /// @custom:spec VLT-202 extra
     function test_vlt202_noPublicCreationInAPause() public {
         VaultFactoryFacet f = VaultFactoryFacet(address(diamond));
@@ -294,8 +310,8 @@ contract VaultFactoryFacetTest is Test {
         f.getOrCreateUserVault(user2);
         assertEq(f.getOrCreateUserVault(user1), v1, "an existing vault is still read");
         vm.prank(address(diamond));
-        address v2 = f.getOrCreateUserVault(user2);
-        assertTrue(v2 != address(0), "a platform step still creates the payer's vault");
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        f.getOrCreateUserVault(user2);
     }
 
     function testVaultWithdrawERC20() public {

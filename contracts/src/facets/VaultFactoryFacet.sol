@@ -11,6 +11,7 @@ import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
@@ -193,19 +194,13 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         }
         proxy = s.userVaipakamVaults[user];
         if (proxy == address(0)) {
-            // VLT-202 — the public creation step refuses an address that
-            // cannot have a vault, and refuses in a pause. A creation inside
-            // one of the platform's own steps (a self-call) is not refused
-            // here: the steps a pause keeps open (a repayment, a collateral
-            // top-up, PLT-041) create the payer's vault as part of their own
-            // work, and every other step carries its own pause check.
-            if (msg.sender != address(this)) _requirePublicCreation(s, user);
-            // #821 — under the receive-side exemption, refuse to CREATE a vault
-            // for a SANCTIONED recipient (policy: no vault for a flagged wallet).
-            // A clean recipient with no vault yet still gets one created normally;
+            _requireMayCreate(s, user);
+            // #821 / VLT-202 — no vault is created for a flagged wallet, even
+            // under a close-out's exemption (which only lets an EXISTING vault
+            // be resolved). A clean recipient with no vault yet still gets one;
             // every real loan party already has a vault by close-out time, so
             // this revert is a defensive backstop, not a routine path.
-            if (receiveExempt && LibVaipakam.isSanctionedAddress(user)) {
+            if ((receiveExempt || moveOutExempt) && LibVaipakam.isSanctionedAddress(user)) {
                 revert SanctionedRecipientHasNoVault(user);
             }
             // #3204 — a BeaconProxy: on every call it asks the VaultBeacon
@@ -221,14 +216,21 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
             emit UserVaultCreated(user, proxy);
         }
     }
-    /// @dev VLT-202 — the refusals of the public creation step.
-    function _requirePublicCreation(LibVaipakam.Storage storage s, address user) private view {
-        LibPausable.requireNotPaused();
+    /// @dev VLT-202 — the refusals of every creation, the public step's and
+    ///      one inside a platform step alike. No vault for the zero address,
+    ///      a vault, or the platform's own addresses (the backstop is not one
+    ///      of them: it lends through an ordinary vault it owns, VLT-212). In
+    ///      a pause only a payer's own vault is created, inside a step a pause
+    ///      keeps open (a repayment or a collateral top-up, PLT-041): the
+    ///      wallet created for must be the caller of that guarded step. The
+    ///      public step, and any creation for someone else, is refused.
+    function _requireMayCreate(LibVaipakam.Storage storage s, address user) private view {
         if (
             user == address(0) || s.vaultUserOf[user] != address(0) || user == address(this)
                 || user == s.vaultBeacon || user == LibPositionNFT._storage().core
                 || user == LibTreasury.currentOrZero()
         ) revert CannotHaveVault(user);
+        if (msg.sender != address(this) || user != LibReentrancyGuard.actor()) LibPausable.requireNotPaused();
     }
 
     /**
