@@ -290,8 +290,11 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
 
         if (!loan.allowsPartialRepay) revert PartialRepayNotAllowed();
 
-        if (collateralSwapAmount == 0 || collateralSwapAmount > loan.collateralAmount)
-            revert InvalidAmount();
+        // Zero or more than the collateral: one unsigned test, since 0 - 1
+        // wraps to the largest value (EIP-170 room).
+        unchecked {
+            if (collateralSwapAmount - 1 >= loan.collateralAmount) revert InvalidAmount();
+        }
 
         uint256 graceEnd = LibLoanClock.graceEnd(loan);
         if (block.timestamp > graceEnd) revert RepaymentPastGracePeriod();

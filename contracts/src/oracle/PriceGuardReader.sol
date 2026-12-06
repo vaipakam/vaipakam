@@ -68,7 +68,102 @@ contract PriceGuardReader is PriceGuardState {
     /// @inheritdoc IPriceGuard
     function getAssetPrice(address asset) public view throughGuard returns (uint256 price, uint8 decimals) {
         LibSafeRead.requireGas(PRICE_READ_GAS);
-        return _price(asset, _latest());
+        return _price(asset, _latest(), false);
+    }
+
+    /// @inheritdoc IPriceGuard
+    function getAssetPriceCloseOut(address asset) public view throughGuard returns (uint256 price, uint8 decimals) {
+        LibSafeRead.requireGas(PRICE_READ_GAS);
+        return _price(asset, _latest(), true);
+    }
+
+    /// @inheritdoc IPriceGuard
+    function crossCheckNeeded(address asset)
+        external
+        view throughGuard
+        returns (bool needed, bytes32 feedId, uint64 maxAgeSec, uint64 newestPublishTime)
+    {
+        CrossCheckState memory st = _crossCheckState(asset);
+        return (st.needed, st.feedId, st.readingMaxAge, st.newestPublishTime);
+    }
+
+    /// @inheritdoc IPriceGuard
+    function crossCheckState(address asset) external view throughGuard returns (CrossCheckState memory) {
+        return _crossCheckState(asset);
+    }
+
+    /// @notice For the guard's two cross-check notes only (#4009): what to
+    ///         record for `asset` and the event to announce it with. The rule
+    ///         stays here; the guard writes `at` to the record the note names
+    ///         and emits the log as given (`topic0` 0: nothing to announce).
+    ///         - `wait`: the silence may be announced now, else
+    ///           {CrossCheckWaitNotAllowed}; `at` is now, announced by
+    ///           {CrossCheckWaitNoted} with the source as its second topic.
+    ///         - not `wait`: while a counting reading differs beyond the
+    ///           tolerance, `at` is the divergence's start (kept, else now),
+    ///           announced by {CrossCheckDivergenceHeld}; once it does not, 0,
+    ///           announced by {CrossCheckDivergenceEnded} when one was held.
+    function crossCheckNote(address asset, bool wait)
+        external
+        view throughGuard
+        returns (uint64 at, bytes32 topic0, bytes32 topic2, bytes memory data)
+    {
+        CrossCheckState memory st = _crossCheckState(asset);
+        uint64 nowAt = uint64(block.timestamp);
+        if (wait) {
+            if (!st.waitNoteable) revert CrossCheckWaitNotAllowed(asset);
+            uint64 cap = uint64(_ccSetting(Kind.CrossCheckWaitCap, CROSS_CHECK_WAIT_CAP_DEFAULT));
+            return (nowAt, CrossCheckWaitNoted.selector, st.feedId, abi.encode(nowAt, nowAt + cap, nowAt + 2 * cap));
+        }
+        uint64 since = crossCheckDivergentSince[asset];
+        if (st.diverging) {
+            at = since == 0 ? nowAt : since;
+            return (
+                at,
+                CrossCheckDivergenceHeld.selector,
+                0,
+                abi.encode(at, st.primary, st.reading, st.deviationBps, st.muted)
+            );
+        }
+        if (since != 0) return (0, CrossCheckDivergenceEnded.selector, 0, abi.encode(since));
+    }
+
+    // Reads the guard forwards here to keep itself under the size limit;
+    // each answers exactly as the guard's own storage read did.
+
+    /// @dev See {PriceGuard.stableRefSymbols}.
+    function stableRefSymbols() external view throughGuard returns (bytes32[] memory out) {
+        bytes32[] memory all = _stableRefSymbols.values();
+        uint256 n;
+        out = new bytes32[](all.length);
+        for (uint256 i; i < all.length; ++i) {
+            if (_cfg[_id(Kind.StableRef, all[i])] != bytes32(0)) out[n++] = all[i];
+        }
+        assembly ("memory-safe") {
+            mstore(out, n)
+        }
+    }
+
+    /// @dev See {PriceGuard.rateBindingOf}.
+    function rateBindingOf(bytes32 hash) external view throughGuard returns (RateBinding memory) {
+        return _rateBinding[hash];
+    }
+
+    /// @dev See {PriceGuard.rateStateOf}.
+    function rateStateOf(address token, bytes32 hash) external view throughGuard returns (RateState memory) {
+        return _rate[token][hash];
+    }
+
+    /// @dev See {PriceGuard.configAt}.
+    function configAt(Kind kind, bytes32 subject, uint64 at) external view throughGuard returns (bytes32) {
+        if (at == 0 || at > epoch) revert UnknownPriceVersion(at, 0);
+        return _valueAt(_id(kind, subject), at);
+    }
+
+    /// @dev See {PriceGuard.pendingChange}.
+    function pendingChange(Kind kind, bytes32 subject) external view throughGuard returns (bytes32 value, uint256 executableAt) {
+        Pending storage p = _pending[_id(kind, subject)];
+        return (p.value, p.executableAt);
     }
 
     /// @inheritdoc IPriceGuard
@@ -78,7 +173,7 @@ contract PriceGuardReader is PriceGuardState {
         returns (uint256 price, uint8 decimals)
     {
         LibSafeRead.requireGas(PRICE_READ_GAS);
-        return _price(asset, _version(guardEpoch, registryEpoch));
+        return _price(asset, _version(guardEpoch, registryEpoch), false);
     }
 
     /// @inheritdoc IPriceGuard
@@ -164,7 +259,7 @@ contract PriceGuardReader is PriceGuardState {
         Ver memory v = _latest();
         bytes32 h = _c(Kind.RateBinding, _w(asset), v);
         if (h != bytes32(0)) asset = _rateBinding[h].underlying;
-        (uint256 primary, uint8 dec) = _primaryPrice(asset, v);
+        (uint256 primary, uint8 dec,) = _primaryPrice(asset, v);
         bytes32 symbol = _secondarySymbol(asset, v);
         if (symbol == bytes32(0)) return (0, 0);
         SecondaryStatus[3] memory statuses = _secondaryStatuses(symbol, primary, dec, v);
@@ -254,15 +349,18 @@ contract PriceGuardReader is PriceGuardState {
     /// @dev The asset's numeraire price at version `v`: from its exchange
     ///      rate when it has a rate binding, else the Chainlink primary
     ///      under the secondary quorum.
-    function _price(address asset, Ver memory v) private view returns (uint256 price, uint8 decimals) {
+    /// @dev `closeOut`: the read is a close-out's ({getAssetPriceCloseOut}).
+    function _price(address asset, Ver memory v, bool closeOut) private view returns (uint256 price, uint8 decimals) {
         bytes32 h = _c(Kind.RateBinding, _w(asset), v);
         if (h != bytes32(0)) {
-            (price, decimals) = _ratePrice(asset, h, v);
+            (price, decimals) = _ratePrice(asset, h, v, closeOut);
         } else {
-            (price, decimals) = _primaryPrice(asset, v);
+            uint256 at;
+            (price, decimals, at) = _primaryPrice(asset, v);
             // #2419: a composed price can floor to zero from positive feeds.
             if (price == 0) revert ZeroPrice(asset);
             _enforceSecondaryQuorum(asset, price, decimals, v);
+            _enforceCrossCheck(asset, price, decimals, at, v, closeOut);
         }
         if (price == 0) revert ZeroPrice(asset);
     }
@@ -270,16 +368,17 @@ contract PriceGuardReader is PriceGuardState {
     /// @dev The underlying's price, with every check it has, times the
     ///      accepted rate; then the lower of that and the token's market
     ///      price when the binding names a market feed.
-    function _ratePrice(address token, bytes32 hash, Ver memory v)
+    function _ratePrice(address token, bytes32 hash, Ver memory v, bool closeOut)
         private
         view
         returns (uint256 price, uint8 decimals)
     {
         RateBinding memory b = _rateBinding[hash];
         uint256 rate = _acceptedRate(token, hash, b, _requireRate(token, b));
-        (uint256 up, uint8 ud) = _primaryPrice(b.underlying, v);
+        (uint256 up, uint8 ud, uint256 at) = _primaryPrice(b.underlying, v);
         if (up == 0) revert ZeroPrice(b.underlying);
         _enforceSecondaryQuorum(b.underlying, up, ud, v);
+        _enforceCrossCheck(b.underlying, up, ud, at, v, closeOut);
         price = Math.mulDiv(up, rate, 1e18);
         decimals = ud;
         if (b.marketFeed != address(0)) {
@@ -389,25 +488,31 @@ contract PriceGuardReader is PriceGuardState {
     ///        anchor directly.
     ///      - Industrial (PAD differs): an asset's direct asset/<numeraire>
     ///        feed when one is set, else its PAD price × PAD/<numeraire>.
-    function _primaryPrice(address asset, Ver memory v) private view returns (uint256 price, uint8 decimals) {
+    ///      `at` is the oldest update among the feeds the answer rests on.
+    function _primaryPrice(address asset, Ver memory v)
+        private
+        view
+        returns (uint256 price, uint8 decimals, uint256 at)
+    {
         _requireSequencerHealthy(v);
         if (padIsNumeraire()) return _padPrice(asset, v);
 
         address direct = _ca(Kind.AssetDirectFeed, _w(asset), v);
         if (direct != address(0)) return _readStrict(direct, true, v);
-        (uint256 padPrice, uint8 padDec) = _padPrice(asset, v);
-        (uint256 fx, uint8 fxDec) = _padNumeraireRate(v);
-        return _composePrice(padPrice, padDec, fx, fxDec);
+        (uint256 padPrice, uint8 padDec, uint256 padAt) = _padPrice(asset, v);
+        (uint256 fx, uint8 fxDec, uint256 fxAt) = _padNumeraireRate(asset, v);
+        (price, decimals) = _composePrice(padPrice, padDec, fx, fxDec);
+        at = padAt < fxAt ? padAt : fxAt;
     }
 
     /// @dev The asset's price in PAD units.
-    function _padPrice(address asset, Ver memory v) private view returns (uint256 price, uint8 decimals) {
+    function _padPrice(address asset, Ver memory v) private view returns (uint256 price, uint8 decimals, uint256 at) {
         address anchor = _ethAnchorFeed(v);
         if (asset != address(0) && asset == _ca(Kind.Weth, 0, v)) {
             if (anchor == address(0)) revert NoPriceFeed();
-            (uint256 p, uint8 d) = _readStrict(anchor, false, v);
-            _validatePythCrossCheck(p, d, v);
-            return (p, d);
+            (price, decimals, at) = _readStrict(anchor, false, v);
+            _validatePythCrossCheck(asset, price, decimals, v);
+            return (price, decimals, at);
         }
 
         address registry = _ca(Kind.FeedRegistry, 0, v);
@@ -420,10 +525,11 @@ contract PriceGuardReader is PriceGuardState {
                 // A feed quoted in ETH with no ETH price is a route with a
                 // part missing: distrusted, never "no price" (#4003).
                 if (anchor == address(0)) revert PriceRouteIncomplete(asset);
-                (uint256 perEth, uint8 perEthDec) = _readStrict(ethQuoted, false, v);
-                (uint256 ethPad, uint8 ethDec) = _readStrict(anchor, false, v);
-                _validatePythCrossCheck(ethPad, ethDec, v);
-                return _composePrice(perEth, perEthDec, ethPad, ethDec);
+                (uint256 perEth, uint8 perEthDec, uint256 perEthAt) = _readStrict(ethQuoted, false, v);
+                (uint256 ethPad, uint8 ethDec, uint256 ethAt) = _readStrict(anchor, false, v);
+                _validatePythCrossCheck(asset, ethPad, ethDec, v);
+                (price, decimals) = _composePrice(perEth, perEthDec, ethPad, ethDec);
+                return (price, decimals, perEthAt < ethAt ? perEthAt : ethAt);
             }
         }
         revert NoPriceFeed();
@@ -431,15 +537,20 @@ contract PriceGuardReader is PriceGuardState {
 
     /// @dev PAD/<numeraire>: the direct feed when set, else ETH/<numeraire> ÷
     ///      ETH/PAD at the finer of the two precisions.
-    function _padNumeraireRate(Ver memory v) private view returns (uint256 rate, uint8 decimals) {
+    function _padNumeraireRate(address asset, Ver memory v)
+        private
+        view
+        returns (uint256 rate, uint8 decimals, uint256 at)
+    {
         address direct = _ca(Kind.PadNumeraireRateFeed, 0, v);
         if (direct != address(0)) return _readStrict(direct, true, v);
         address numerFeed = _ca(Kind.EthNumeraireFeed, 0, v);
         address padFeed = _ca(Kind.EthPadFeed, 0, v);
         if (numerFeed == address(0) || padFeed == address(0)) revert PadNumeraireRateUnavailable();
-        (uint256 ethNumer, uint8 numerDec) = _readStrict(numerFeed, false, v);
-        (uint256 ethPad, uint8 padDec) = _readStrict(padFeed, false, v);
-        _validatePythCrossCheck(ethPad, padDec, v);
+        (uint256 ethNumer, uint8 numerDec, uint256 numerAt) = _readStrict(numerFeed, false, v);
+        (uint256 ethPad, uint8 padDec, uint256 padAt) = _readStrict(padFeed, false, v);
+        at = numerAt < padAt ? numerAt : padAt;
+        _validatePythCrossCheck(asset, ethPad, padDec, v);
         uint8 outDec = numerDec > padDec ? numerDec : padDec;
         uint256 numerScaled = _rescale(ethNumer, numerDec, outDec);
         uint256 padScaled = _rescale(ethPad, padDec, outDec);
@@ -475,7 +586,7 @@ contract PriceGuardReader is PriceGuardState {
     function _readStrict(address feed, bool allowStablePeg, Ver memory v)
         private
         view
-        returns (uint256 price, uint8 decimals)
+        returns (uint256 price, uint8 decimals, uint256 at)
     {
         (bool read, LibSafeRead.Round memory r) = _round(feed);
         if (!read) revert PrimaryReadFailed(feed);
@@ -490,7 +601,7 @@ contract PriceGuardReader is PriceGuardState {
         if (!_freshEnough(feed, r.answer, age, dec, allowStablePeg, v)) revert StalePriceData();
         // safe: `answer` > 0 was checked above.
         // forge-lint: disable-next-line(unsafe-typecast)
-        return (uint256(r.answer), dec);
+        return (uint256(r.answer), dec, r.updatedAt);
     }
 
     /// @dev The ONE freshness rule for a Chainlink answer. A volatile feed
@@ -571,7 +682,10 @@ contract PriceGuardReader is PriceGuardState {
     // both are load-bearing and tested.
     // slither-disable-start pyth-unchecked-publishtime
     // slither-disable-start pyth-unchecked-confidence
-    function _validatePythCrossCheck(uint256 chainlinkPrice, uint8 chainlinkDecimals, Ver memory v) private view {
+    function _validatePythCrossCheck(address asset, uint256 chainlinkPrice, uint8 chainlinkDecimals, Ver memory v)
+        private
+        view
+    {
         address pyth = _ca(Kind.PythOracle, 0, v);
         bytes32 feedId = _c(Kind.PythFeedId, 0, v);
         if (pyth == address(0) || feedId == bytes32(0)) return;
@@ -587,7 +701,7 @@ contract PriceGuardReader is PriceGuardState {
         uint256 deviationBps = (absDelta * BPS) / chainlinkPrice;
         uint256 maxDev = uint256(_c(Kind.PythMaxDeviationBps, 0, v));
         if (deviationBps > maxDev) {
-            revert OracleCrossCheckDivergence(chainlinkPrice, pythScaled, deviationBps, maxDev);
+            revert OracleCrossCheckDivergence(asset, chainlinkPrice, pythScaled, deviationBps, maxDev);
         }
     }
     // slither-disable-end pyth-unchecked-confidence
@@ -627,6 +741,167 @@ contract PriceGuardReader is PriceGuardState {
         uint256 down = uint256(-net);
         if (down > 30) return 0;
         return magnitude / (10 ** down);
+    }
+
+    // ─── The per-asset cross-check (#4009, PRC-111, PRC-112) ─────────────
+
+    /// @dev A cross-check setting, or its default while unset.
+    function _ccSetting(Kind kind, uint64 dflt) private view returns (uint256) {
+        uint256 x = uint256(_cfg[_id(kind, 0)]);
+        return x == 0 ? dflt : x;
+    }
+
+    /// @dev One reading of the cross-check source the guard has set for
+    ///      `asset`. Applies the rule only: nothing is set → nothing checked.
+    ///      A counting reading that agrees confirms the answer, a muted
+    ///      cross-check's included. One that differs refuses the answer at
+    ///      any age, unless the asset's cross-check is muted. An answer older
+    ///      than the general limit and confirmed by no reading is refused
+    ///      {CrossCheckReadingNeeded}, unless it is on a peg, or the read is a
+    ///      close-out's and an announced silence is open.
+    function _enforceCrossCheck(address asset, uint256 primary, uint8 dec, uint256 at, Ver memory v, bool closeOut)
+        private
+        view
+    {
+        bytes32 feedId = _c(Kind.CrossCheckFeed, _w(asset), v);
+        if (feedId == bytes32(0)) return;
+        Reading memory r = _crossCheckReading(feedId, primary, dec, v);
+        if (r.counts) {
+            uint256 maxDev = uint256(_c(Kind.SecondaryMaxDeviationBps, 0, v));
+            if (r.deviationBps <= maxDev) return;
+            // PRC-114: refused at any age, muted or not (a mute only refuses
+            // more, PRC-122); only the reading ceasing to count or a removal
+            // under its announced wait (PRC-213) lifts it.
+            revert OracleCrossCheckDivergence(asset, primary, r.reading, r.deviationBps, maxDev);
+        }
+        if (!_needsReading(primary, dec, at, v)) return;
+        if (closeOut && v.latest && _waitOpen(asset, r)) return;
+        revert CrossCheckReadingNeeded(asset, feedId);
+    }
+
+    /// @dev A cross-check reading. `valid`: positive, sure of itself within
+    ///      the confidence bound and scalable, whatever its age. `counts`:
+    ///      valid, not from the future and fresh within the reading limit
+    ///      (PRM-038). `publishTime` is the newest reading the source holds,
+    ///      as it reports it (0 when it could not be read).
+    struct Reading {
+        bool valid;
+        bool counts;
+        uint256 reading;
+        uint256 deviationBps;
+        uint256 publishTime;
+    }
+
+    // The publishTime and confidence gates are below; both are tested.
+    // slither-disable-start pyth-unchecked-publishtime
+    // slither-disable-start pyth-unchecked-confidence
+    function _crossCheckReading(bytes32 feedId, uint256 primary, uint8 dec, Ver memory v)
+        private
+        view
+        returns (Reading memory r)
+    {
+        address pyth = _ca(Kind.PythOracle, 0, v);
+        if (pyth == address(0)) return r;
+        (bool read, IPyth.Price memory snap) = _readPyth(pyth, feedId);
+        if (!read) return r;
+        r.publishTime = snap.publishTime;
+        if (snap.price <= 0) return r;
+        uint256 mag = uint256(uint64(snap.price));
+        if ((uint256(snap.conf) * BPS) / mag > uint256(_c(Kind.PythConfidenceMaxBps, 0, v))) return r;
+        r.reading = _pythPriceToScale(mag, snap.expo, dec);
+        if (r.reading == 0) return r;
+        r.valid = true;
+        uint256 diff = primary > r.reading ? primary - r.reading : r.reading - primary;
+        r.deviationBps = (diff * BPS) / primary;
+        r.counts = snap.publishTime <= block.timestamp
+            && block.timestamp - snap.publishTime
+                <= _ccSetting(Kind.CrossCheckReadingMaxAge, CROSS_CHECK_READING_MAX_AGE_DEFAULT);
+    }
+    // slither-disable-end pyth-unchecked-confidence
+    // slither-disable-end pyth-unchecked-publishtime
+
+    /// @dev Whether an answer last updated at `at` needs a reading: it is
+    ///      older than the general limit and not on a peg.
+    function _needsReading(uint256 primary, uint8 dec, uint256 at, Ver memory v) private view returns (bool) {
+        if (block.timestamp - at <= _ccSetting(Kind.CrossCheckNeedAfter, CROSS_CHECK_NEED_AFTER_DEFAULT)) {
+            return false;
+        }
+        // safe: an 8-decimal answer within a peg is far below int256's range.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        if (dec == 8 && primary <= uint256(uint128(type(int128).max)) && _answerWithinAnyPeg(int256(primary), 8, v)) {
+            return false;
+        }
+        return true;
+    }
+
+    /// @dev The announced silence of `asset`'s cross-check (PRC-113): when it
+    ///      was noted, and the span a close-out may use the primary in, from
+    ///      one wait [PRM-114] after the notice to two waits after it. Time in
+    ///      the latest sequencer outage window after the notice does not
+    ///      count toward either wait (PRC-115): the span moves later by that
+    ///      overlap, as a loan's late fee does ({LibLoanClock.lateFeeStart}),
+    ///      so it keeps moving while the outage window lasts.
+    function _waitWindow(address asset) private view returns (uint64 notedAt, uint64 opensAt, uint64 closesAt) {
+        notedAt = crossCheckWaitAt[asset];
+        if (notedAt == 0) return (0, 0, 0);
+        uint256 cap = _ccSetting(Kind.CrossCheckWaitCap, CROSS_CHECK_WAIT_CAP_DEFAULT);
+        (uint256 downAt, uint256 windowEnd) = _outageWindow(sequencerFeed());
+        uint256 lo = downAt > notedAt ? downAt : notedAt;
+        uint256 hi = windowEnd < block.timestamp ? windowEnd : block.timestamp;
+        uint256 start = notedAt + (hi > lo ? hi - lo : 0);
+        return (notedAt, uint64(start + cap), uint64(start + 2 * cap));
+    }
+
+    /// @dev The silence noted for `asset` still stands: the source holds no
+    ///      reading that counted when it was published at or after the
+    ///      notice (PRC-113). A valid reading (positive, sure of itself;
+    ///      PRC-111) counts at its own publish time, so one published at or
+    ///      after the notice ends the silence for good, and then confirms or
+    ///      refuses while it is fresh. A non-positive or unsure one ends
+    ///      nothing, and bringing the source's last reading again cannot
+    ///      cancel an announcement: it was published before the notice, which
+    ///      was refused while any reading counted.
+    function _waitStands(uint64 notedAt, Reading memory r) private pure returns (bool) {
+        return notedAt != 0 && !(r.valid && r.publishTime >= notedAt);
+    }
+
+    /// @dev A close-out may use the primary alone now (PRC-113): the silence
+    ///      stands, and now is from one wait after the notice to two waits
+    ///      after it, sequencer outage time not counted (PRC-115). The primary
+    ///      has already passed its own feed's update window.
+    function _waitOpen(address asset, Reading memory r) private view returns (bool) {
+        (uint64 notedAt, uint64 opensAt, uint64 closesAt) = _waitWindow(asset);
+        if (!_waitStands(notedAt, r)) return false;
+        return block.timestamp >= opensAt && block.timestamp <= closesAt;
+    }
+
+    /// @dev {crossCheckState}: read whole, refusing nothing but the primary.
+    ///      A rate-priced token is cross-checked on its underlying: ask about
+    ///      the underlying.
+    function _crossCheckState(address asset) private view returns (CrossCheckState memory st) {
+        LibSafeRead.requireGas(PRICE_READ_GAS);
+        Ver memory v = _latest();
+        (uint256 primary, uint8 dec, uint256 at) = _primaryPrice(asset, v);
+        st.primary = primary;
+        st.primaryUpdatedAt = uint64(at);
+        st.feedId = _c(Kind.CrossCheckFeed, _w(asset), v);
+        st.muted = crossCheckMuted[asset];
+        st.readingMaxAge = uint64(_ccSetting(Kind.CrossCheckReadingMaxAge, CROSS_CHECK_READING_MAX_AGE_DEFAULT));
+        (st.waitNotedAt, st.waitOpensAt, st.waitClosesAt) = _waitWindow(asset);
+        if (st.feedId == bytes32(0) || primary == 0) return st;
+        Reading memory r = _crossCheckReading(st.feedId, primary, dec, v);
+        st.newestPublishTime = r.publishTime > type(uint64).max ? type(uint64).max : uint64(r.publishTime);
+        st.readingCounts = r.counts;
+        st.reading = r.reading;
+        st.deviationBps = r.deviationBps;
+        bool agrees = r.counts && r.deviationBps <= uint256(_c(Kind.SecondaryMaxDeviationBps, 0, v));
+        st.diverging = r.counts && !agrees;
+        st.needed = !agrees && _needsReading(primary, dec, at, v);
+        if (!st.needed) return st;
+        st.waitOpen = _waitOpen(asset, r);
+        bool running = _waitStands(st.waitNotedAt, r) && block.timestamp <= st.waitClosesAt;
+        (, uint256 outageEnd) = _outageWindow(sequencerFeed());
+        st.waitNoteable = !r.counts && !running && outageEnd <= block.timestamp;
     }
 
     /// @dev Every secondary unavailable: accept the primary alone. Any one
@@ -713,7 +988,7 @@ contract PriceGuardReader is PriceGuardState {
         Ver memory v = _latest();
         bytes32 h = _c(Kind.RateBinding, _w(asset), v);
         if (h != bytes32(0)) asset = _rateBinding[h].underlying;
-        (uint256 primary, uint8 dec) = _primaryPrice(asset, v);
+        (uint256 primary, uint8 dec,) = _primaryPrice(asset, v);
         bytes32 symbol = _secondarySymbol(asset, v);
         if (symbol == bytes32(0) || primary == 0) return out;
         for (uint256 i; i < 3; ++i) out[i] = _readSecondary(Source(i), symbol, primary, dec, v);

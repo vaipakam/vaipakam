@@ -14,6 +14,7 @@ import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {LibRiskMath} from "../libraries/LibRiskMath.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
+import {LibCloseOutRead} from "../libraries/LibCloseOutRead.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
@@ -68,14 +69,20 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     error NoPriceFeed();
     /// @notice The feed's answer is older than the freshness rule allows.
     error StalePriceData();
-    /// @notice The Pyth cross-check of the ETH reference price diverged
-    ///         beyond the guard's bound: the price is distrusted.
+    /// @notice A counting cross-check reading of `asset` (or of the ETH
+    ///         reference it rests on) differs beyond the guard's bound: the
+    ///         price is distrusted.
     error OracleCrossCheckDivergence(
+        address asset,
         uint256 chainlinkPrice,
         uint256 pythPrice,
         uint256 deviationBps,
         uint256 maxDeviationBps
     );
+    /// @notice The cross-check is set for `asset`, its answer is older than
+    ///         the general limit and no counting reading confirms it (#4009):
+    ///         a distrusted price. Bring a fresh reading and try again.
+    error CrossCheckReadingNeeded(address asset, bytes32 feedId);
     /// @notice Every secondary source that answered (Tellor, API3, DIA)
     ///         disagreed with the primary price: the price is distrusted.
     error OraclePriceDivergence();
@@ -630,7 +637,27 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
             return (k.price, k.decimals);
         }
         LibPriceGuard.requireReadGas(0);
-        return guard.getAssetPrice{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
+        if (!LibCloseOutRead.active()) return guard.getAssetPrice{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
+        // #4009: inside a close-out entry, an answer refused only for a
+        // missing cross-check reading is asked again as a close-out's.
+        try guard.getAssetPrice{gas: LibPriceGuard.GUARD_READ_GAS}(asset) returns (uint256 p, uint8 d) {
+            return (p, d);
+        } catch (bytes memory reason) {
+            if (reason.length < 4 || bytes4(reason) != CrossCheckReadingNeeded.selector) LibPriceCache.bubble(reason);
+        }
+        LibPriceGuard.requireReadGas(0);
+        return guard.getAssetPriceCloseOut{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
+    }
+
+    /// @notice Whether a step on `asset`'s answer needs a cross-check reading
+    ///         now, as the price guard reads it (#4009); see
+    ///         {IPriceGuard.crossCheckNeeded}. The guard holds the rule.
+    function crossCheckNeeded(address asset)
+        external
+        view
+        returns (bool needed, bytes32 feedId, uint64 maxAgeSec, uint64 newestPublishTime)
+    {
+        return LibPriceGuard.guardForRead().crossCheckNeeded{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
     }
 
     /// @notice #3987 — keep the guard's answers for the two assets `a` and
@@ -1450,6 +1477,16 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         IPriceGuard.PriceStatus st;
         LibPriceGuard.requireReadGas(0);
         (st, price, decimals) = guard.getAssetPriceStatus{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
+        // #4009: inside a close-out entry a distrusted answer is asked again
+        // as a close-out's, which differs only where a cross-check reading is
+        // missing and an announced silence is open. Its refusal stays
+        // distrusted: the ordinary read already found a source.
+        if (st == IPriceGuard.PriceStatus.Divergent && LibCloseOutRead.active()) {
+            LibPriceGuard.requireReadGas(0);
+            try guard.getAssetPriceCloseOut{gas: LibPriceGuard.GUARD_READ_GAS}(asset) returns (uint256 p, uint8 d) {
+                (st, price, decimals) = (IPriceGuard.PriceStatus.Priced, p, d);
+            } catch {}
+        }
         status = PriceStatus(uint8(st));
     }
 

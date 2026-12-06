@@ -161,7 +161,7 @@ library LibPriceGuard {
     ///         hands less (fail closed) until a facet refresh raises it;
     ///         PriceGuardReadBudgetTest holds this at or above the guard's
     ///         figure, by less than 5,000.
-    uint256 internal constant GUARD_READ_GAS = 1_080_000;
+    uint256 internal constant GUARD_READ_GAS = 1_190_000;
 
     /// @dev The cost of the call itself that the 63/64 rule is applied
     ///      after (base and cold-account charges, the calldata), rounded up.
