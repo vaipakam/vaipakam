@@ -52,6 +52,7 @@ contract PriceGuardSafeReadTest is Test {
 
     // ─── 1. A failed primary read is distrusted ──────────────────────────
 
+    /// @custom:spec PRC-010 unit
     function test_AHealthyFeedIsPriced() public {
         MisbehavingPriceSource feed = _feed();
         (uint256 p, uint8 d) = g.getAssetPrice(asset);
@@ -98,6 +99,7 @@ contract PriceGuardSafeReadTest is Test {
 
     // ─── 2. Only no source in the settings is no price ───────────────────
 
+    /// @custom:spec PRC-010 unit
     function test_NoSourceInTheSettingsIsNoPrice() public {
         // The registry has no feed for the asset in either quote.
         vm.expectRevert(IPriceGuard.NoPriceFeed.selector);
@@ -107,6 +109,7 @@ contract PriceGuardSafeReadTest is Test {
 
     // ─── 3. Stale, zero and incomplete primaries are distrusted ──────────
 
+    /// @custom:spec PRC-010 unit
     function test_AStaleOrZeroPrimaryIsDistrusted() public {
         MisbehavingPriceSource feed = _feed();
         feed.setRound(int256(20e8), block.timestamp - 3 days);

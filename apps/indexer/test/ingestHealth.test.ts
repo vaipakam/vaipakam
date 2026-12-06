@@ -70,8 +70,8 @@ describe('readIngestHealth', () => {
       // This DDL has no lifecycle tables (migration 0080), so the check is
       // reported as not readable rather than as zero violations (#2337).
       lifecycle: null,
-      // #3719 — no range cut or refused: the list is empty, with its cap.
-      protectionRoles: { verifyReadCap: 25, basis: expect.stringMatching(/cut or refused/), chains: [] },
+      // No vault record seeded, no log rejected, no range refused: the list is empty.
+      vaultEvents: { basis: expect.stringMatching(/seeded or a log was rejected/), chains: [] },
     });
   });
 
