@@ -430,7 +430,9 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 152 -> 153: FallbackMatchLegFacet, the fallback record's side of an
     // internal match leg, split off RiskMatchLiquidationFacet for EIP-170.
     // Its selector is new (an Add); the two are refreshed together.
-    // 153 -> 154: FlashLoanFacet (#3748). Its selectors are new (Adds).
+    // 153 -> 154: FlashLoanFacet (#3748). Its selectors are new (Adds), so
+    // this script refuses a Diamond that does not already route them
+    // (`PredatesFlashEntryLock`): the facet needs the new Diamond fallback.
     uint256 public constant EXPECTED_FACETS = 154;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
@@ -481,6 +483,25 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     function _requireSlice3Diamond(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(SwapToRepayIntentFacet.getIntentCustody.selector) == address(0)) {
             revert PredatesSlice3FillLock(diamond);
+        }
+    }
+
+    /// @notice #3748 - the target Diamond predates flash lending; see
+    ///         {_requireFlashDiamond}.
+    error PredatesFlashEntryLock(address diamond);
+
+    /// @dev #3748 (FlashLendingDesign section 9): flash lending changes the
+    ///      Diamond contract itself. Its fallback admits the vault's
+    ///      `flashContinue` while the fill lock is held, and a Diamond built
+    ///      before that refuses it (`FillInProgress`), so cutting FlashLoanFacet
+    ///      onto it would make every flash loan fail. No facet cut replaces the
+    ///      fallback, so the chain crosses by fresh deploy only. The marker is
+    ///      the routing of `flashLoan`, which only a Diamond built with the new
+    ///      fallback carries. Called before anything is deployed, so a refused
+    ///      run sends nothing.
+    function _requireFlashDiamond(address diamond) internal view {
+        if (IDiamondLoupe(diamond).facetAddress(FlashLoanFacet.flashLoan.selector) == address(0)) {
+            revert PredatesFlashEntryLock(diamond);
         }
     }
 
@@ -682,6 +703,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "RefreshAllFacetsInPlace: ADMIN_PRIVATE_KEY is not the diamond owner (handover / timelock?)"
         );
         _requireSlice3Diamond(diamond);
+        _requireFlashDiamond(diamond);
         _requireVaultBeaconDiamond(diamond);
         _requirePositionNFTDiamond(diamond);
         // #3272 part 2 - and one from before the price guard.
