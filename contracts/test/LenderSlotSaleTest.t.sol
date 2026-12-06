@@ -25,6 +25,8 @@ import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
+import {DiamondReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
 
 /**
  * @title  LenderSlotSaleTest
@@ -32,6 +34,20 @@ import {LibTestProtection} from "./helpers/LibTestProtection.sol";
  *         §11.7) — a lender sells a loan to an Auto-lend slot that buys
  *         existing loans, at the slot's price, never above par.
  */
+/// @dev Runs the preview's simulated fill under the Diamond guard, as
+///      {LenderCashOutFacet.previewSellNow} does, and returns its revert data.
+contract SimulateProbeFacet is DiamondReentrancyGuard {
+    function probeSimulate(uint256 loanId, address seller, LenderCashOutFacet.CashSource calldata src)
+        external
+        nonReentrant
+        returns (bytes memory ret)
+    {
+        (, ret) = address(this).call(
+            abi.encodeCall(LenderCashOutFacet.simulateSellNowFill, (loanId, seller, seller, src, 0, 0))
+        );
+    }
+}
+
 contract LenderSlotSaleTest is InstantMarketBase {
     uint256 internal constant PRINCIPAL = 1000 ether;
     uint256 internal loanId;
@@ -545,5 +561,103 @@ contract LenderSlotSaleTest is InstantMarketBase {
         );
         assertEq(received, pre[0].received, "the preview is the fill");
         assertEq(_loan(loanId).lender, lender2, "moved");
+    }
+    // ─── #3760 the door's refusals and events named (test gap report) ──
+
+    function _buyingSrc(address owner_) internal pure returns (LenderCashOutFacet.CashSource memory) {
+        return LenderCashOutFacet.CashSource(LenderCashOutFacet.SourceKind.BuyingSlot, owner_, 0, 0);
+    }
+
+    function test_sellNow_doorRefusals() public {
+        _open(900, true);
+        LenderCashOutFacet.CashSource[] memory one = new LenderCashOutFacet.CashSource[](1);
+        one[0] = _buyingSrc(lender2);
+        uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
+
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LenderCashOutFacet.NotLenderPosition.selector, tokenId + 999));
+        LenderCashOutFacet(address(diamond)).sellNow(tokenId + 999, one, 0, 0, until);
+
+        LenderCashOutFacet.CashSource[] memory none = new LenderCashOutFacet.CashSource[](0);
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LenderCashOutFacet.SellNowSourceCount.selector, uint256(0)));
+        LenderCashOutFacet(address(diamond)).sellNow(tokenId, none, 0, 0, until);
+        LenderCashOutFacet.CashSource[] memory nine = new LenderCashOutFacet.CashSource[](9);
+        for (uint256 i; i < 9; ++i) nine[i] = _buyingSrc(lender2);
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LenderCashOutFacet.SellNowSourceCount.selector, uint256(9)));
+        LenderCashOutFacet(address(diamond)).sellNow(tokenId, nine, 0, 0, until);
+
+        // Someone else may not sell the holder's position through the door.
+        LenderCashOutFacet.SourceOutcome[] memory pre =
+            LenderCashOutFacet(address(diamond)).previewSellNow(tokenId, lender2, one, 0);
+        assertFalse(pre[0].filled);
+        assertEq(
+            keccak256(pre[0].reason),
+            keccak256(
+                abi.encodeWithSelector(
+                    LenderCashOutFacet.SourceNeedsHolder.selector, LenderCashOutFacet.SourceKind.BuyingSlot
+                )
+            )
+        );
+
+        // Asking more than any source pays: every fill unwinds, nothing sold.
+        uint256 least = PRINCIPAL * 10;
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LenderCashOutFacet.SellNowBelowLeast.selector, uint256(0), least));
+        LenderCashOutFacet(address(diamond)).sellNow(tokenId, one, least, 0, until);
+    }
+
+    /// @dev The preview's simulated fill always reverts with what it moved.
+    function test_sellNow_simulatedFillCarriesTheAmount() public {
+        _open(900, true);
+        SimulateProbeFacet probe = new SimulateProbeFacet();
+        bytes4[] memory sel = new bytes4[](1);
+        sel[0] = probe.probeSimulate.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut({
+            facetAddress: address(probe), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
+        });
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+        bytes memory ret = SimulateProbeFacet(address(diamond)).probeSimulate(loanId, lender, _buyingSrc(lender2));
+        assertEq(ret.length, 36, "one word carried");
+        assertEq(bytes4(ret), LenderCashOutFacet.SellNowSimulated.selector, "the simulated fill");
+        LenderCashOutFacet.CashSource[] memory one = new LenderCashOutFacet.CashSource[](1);
+        one[0] = _buyingSrc(lender2);
+        LenderCashOutFacet.SourceOutcome[] memory pre =
+            LenderCashOutFacet(address(diamond)).previewSellNow(tokenId, lender, one, 0);
+        uint256 carried;
+        assembly ("memory-safe") {
+            carried := mload(add(ret, 36))
+        }
+        assertEq(carried, pre[0].received, "it carries what the preview reports");
+    }
+
+    function test_sellNow_skipThenFillEvents() public {
+        _open(900, true);
+        LenderCashOutFacet.CashSource[] memory two = new LenderCashOutFacet.CashSource[](2);
+        two[0] = _buyingSrc(makeAddr("noBuyingSlot"));
+        two[1] = _buyingSrc(lender2);
+        vm.recordLogs();
+        vm.prank(lender);
+        (uint256 received,) =
+            LenderCashOutFacet(address(diamond)).sellNow(tokenId, two, 0, 0, uint64(vm.getBlockTimestamp() + 1 hours));
+        assertGt(received, 0);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 skipped;
+        uint256 filled;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == LenderCashOutFacet.SellNowSourceSkipped.selector) ++skipped;
+            if (logs[i].topics[0] == LenderCashOutFacet.SellNowFilled.selector) {
+                ++filled;
+                (LenderCashOutFacet.SourceKind kind, uint256 index, uint256 got,) =
+                    abi.decode(logs[i].data, (LenderCashOutFacet.SourceKind, uint256, uint256, uint256));
+                assertEq(uint8(kind), uint8(LenderCashOutFacet.SourceKind.BuyingSlot));
+                assertEq(index, 1, "the second source took it");
+                assertEq(got, received);
+            }
+        }
+        assertEq(skipped, 1, "the first source is reported skipped");
+        assertEq(filled, 1, "the sale is reported");
     }
 }

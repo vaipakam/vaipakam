@@ -50,6 +50,7 @@ import {DiamondReentrancyGuard} from "../src/libraries/LibReentrancyGuard.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
+import {LibAdvancePayAuth} from "../src/libraries/LibAdvancePayAuth.sol";
 
 /// @dev Test-only: drives the fallback's two final-claim steps through the one
 ///      writer library, as ClaimFacet does before and after the one retry.
@@ -118,6 +119,35 @@ contract LenderSideHarnessFacet is DiamondReentrancyGuard {
  *         another lender's Auto-lend slot, and every arrival for the
  *         position pays the advance first.
  */
+/// @dev #3760 test names: pokes the advance rule's inputs no public entry
+///      can set (a firm due date's absence, a slot's lend-until and a floor
+///      above the advance's rate range).
+contract AdvanceRuleHarnessFacet {
+    function harnessAutoExtendLender(uint256 loanId, bool enabled) external {
+        LibVaipakam.storageSlot().autoExtendLenderCaps[loanId].enabled = enabled;
+    }
+
+    function harnessSlotLendUntil(address owner, address lend, address coll, uint8 slot, uint64 until) external {
+        LibVaipakam.storageSlot().lenderIntent[owner][lend][coll][slot].lendUntil = until;
+    }
+
+    function harnessSlotMinRate(address owner, address lend, address coll, uint8 slot, uint256 rate) external {
+        LibVaipakam.storageSlot().lenderIntent[owner][lend][coll][slot].minRateBps = rate;
+    }
+}
+
+/// @dev The advance's single-use payout authorization, driven directly.
+contract AdvancePayAuthProbe {
+    function consumeWithout(uint256 loanId, uint8 direction, uint256 amount) external {
+        LibAdvancePayAuth.consume(loanId, direction, amount);
+    }
+
+    function consumeAfter(uint256 loanId, uint8 direction, uint256 authorized, uint256 amount) external {
+        LibAdvancePayAuth.authorize(loanId, direction, authorized);
+        LibAdvancePayAuth.consume(loanId, direction, amount);
+    }
+}
+
 contract LenderAdvanceTest is InstantMarketBase {
     uint256 internal constant PRINCIPAL = 1000 ether;
     uint16 internal constant LOAN_RATE = 500;
@@ -1278,5 +1308,317 @@ contract LenderAdvanceTest is InstantMarketBase {
             record, mockCollateralERC20, 1, PRINCIPAL, 500, MAX_INIT_LTV_BPS,
             TERM, MIN_FILL, false, 0, true, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
         );
+    }
+    // ─── #3760 every refusal and event named (the test gap report) ──────
+
+    function _ruleHarness() internal {
+        AdvanceRuleHarnessFacet h = new AdvanceRuleHarnessFacet();
+        bytes4[] memory sel = new bytes4[](3);
+        sel[0] = h.harnessAutoExtendLender.selector;
+        sel[1] = h.harnessSlotLendUntil.selector;
+        sel[2] = h.harnessSlotMinRate.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut({facetAddress: address(h), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel});
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+    }
+
+    function _refusals(address slotOwner, uint256 amount) internal view returns (SaleExitVerdictFacet.SaleRefusal[] memory) {
+        return LenderAdvanceFacet(address(diamond)).previewAdvance(tokenId, lender, slotOwner, 0, amount).refusals;
+    }
+
+    /// @dev The reason `want` is among `rs`, encoded exactly.
+    function _hasReason(SaleExitVerdictFacet.SaleRefusal[] memory rs, bytes memory want) internal pure returns (bool) {
+        for (uint256 i; i < rs.length; ++i) {
+            if (keccak256(rs[i].reason) == keccak256(want)) return true;
+        }
+        return false;
+    }
+
+    /// @dev The reason with selector `sel` is among `rs`.
+    function _hasSelector(SaleExitVerdictFacet.SaleRefusal[] memory rs, bytes4 sel) internal pure returns (bool) {
+        for (uint256 i; i < rs.length; ++i) {
+            if (rs[i].reason.length >= 4 && bytes4(rs[i].reason) == sel) return true;
+        }
+        return false;
+    }
+
+    function _count(Vm.Log[] memory logs, bytes32 topic0) internal pure returns (uint256 n) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics.length != 0 && logs[i].topics[0] == topic0) ++n;
+        }
+    }
+
+    function test_refusal_pairNotEligible() public {
+        _open();
+        address[] memory paa = new address[](1);
+        paa[0] = mockERC20;
+        ConfigFacet(address(diamond)).setPaaAssets(paa);
+        // Off the blue-chip list and below the top liquidity tier.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSignature("getEffectiveLiquidityTier(address)", mockCollateralERC20),
+            abi.encode(uint8(1))
+        );
+        assertTrue(
+            _hasReason(
+                _refusals(lender2, 200 ether),
+                abi.encodeWithSelector(
+                    LenderAdvanceFacet.AdvancePairNotEligible.selector, mockERC20, mockCollateralERC20
+                )
+            )
+        );
+        vm.expectRevert(
+            abi.encodeWithSelector(LenderAdvanceFacet.AdvancePairNotEligible.selector, mockERC20, mockCollateralERC20)
+        );
+        _take(200 ether);
+    }
+
+    function test_refusal_needsInterestByTime() public {
+        _open();
+        LibVaipakam.Loan memory l = _loan(loanId);
+        l.useFullTermInterest = true;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        bytes memory want = abi.encodeWithSelector(LenderAdvanceFacet.AdvanceNeedsInterestByTime.selector, loanId);
+        assertTrue(_hasReason(_refusals(lender2, 200 ether), want));
+        vm.expectRevert(want);
+        _take(200 ether);
+    }
+
+    function test_refusal_loanPastDue() public {
+        _open();
+        LibVaipakam.Loan memory l = _loan(loanId);
+        vm.warp(l.startTime + uint256(l.durationDays) * 1 days);
+        SaleExitVerdictFacet.SaleRefusal[] memory rs = _refusals(lender2, 200 ether);
+        assertTrue(_hasSelector(rs, LenderAdvanceFacet.AdvanceLoanPastDue.selector));
+        vm.expectPartialRevert(LenderAdvanceFacet.AdvanceLoanPastDue.selector);
+        _take(200 ether);
+    }
+
+    function test_refusal_heldUnclaimed() public {
+        _open();
+        TestMutatorFacet(address(diamond)).setHeldForLenderRaw(loanId, 5 ether);
+        bytes memory want =
+            abi.encodeWithSelector(LenderAdvanceFacet.AdvanceHeldUnclaimed.selector, loanId, uint256(5 ether));
+        assertTrue(_hasReason(_refusals(lender2, 200 ether), want));
+        vm.expectRevert(want);
+        _take(200 ether);
+    }
+
+    function test_refusal_sellerClaimOpen() public {
+        _open();
+        _harness();
+        LenderSideHarnessFacet(address(diamond)).harnessSellerClaim(loanId, makeAddr("seller"), 1 ether);
+        bytes memory want =
+            abi.encodeWithSelector(LenderAdvanceFacet.AdvanceSellerClaimOpen.selector, loanId, uint256(1));
+        assertTrue(_hasReason(_refusals(lender2, 200 ether), want));
+        vm.expectRevert(want);
+        _take(200 ether);
+    }
+
+    function test_refusal_needsFirmDueDate() public {
+        _open();
+        _ruleHarness();
+        AdvanceRuleHarnessFacet(address(diamond)).harnessAutoExtendLender(loanId, true);
+        bytes memory want = abi.encodeWithSelector(LenderAdvanceFacet.AdvanceNeedsFirmDueDate.selector, loanId);
+        assertTrue(_hasReason(_refusals(lender2, 200 ether), want));
+        vm.expectRevert(want);
+        _take(200 ether);
+    }
+
+    /// @dev A slot that never consented, and the holder's own slot (the
+    ///      same party, and no consent either).
+    function test_refusal_slotNoConsentAndSameParty() public {
+        _open();
+        address stranger = makeAddr("noConsentSlot");
+        assertTrue(
+            _hasReason(
+                _refusals(stranger, 200 ether),
+                abi.encodeWithSelector(LenderAdvanceFacet.AdvanceSlotNoConsent.selector, stranger, uint8(0))
+            )
+        );
+        SaleExitVerdictFacet.SaleRefusal[] memory own = _refusals(lender, 200 ether);
+        assertTrue(_hasReason(own, abi.encodeWithSelector(LenderAdvanceFacet.AdvanceSameParty.selector, lender)));
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LenderAdvanceFacet.AdvanceSlotNoConsent.selector, stranger, uint8(0)));
+        LenderAdvanceFacet(address(diamond)).takeAdvance(
+            tokenId, stranger, 0, 200 ether, ADVANCE_RATE, 0, uint64(vm.getBlockTimestamp() + 1 hours)
+        );
+    }
+
+    function test_refusal_pastLendUntil() public {
+        _open();
+        _ruleHarness();
+        uint64 until = uint64(vm.getBlockTimestamp() + 1 days);
+        AdvanceRuleHarnessFacet(address(diamond)).harnessSlotLendUntil(lender2, mockERC20, mockCollateralERC20, 0, until);
+        SaleExitVerdictFacet.SaleRefusal[] memory rs = _refusals(lender2, 200 ether);
+        assertTrue(_hasSelector(rs, LenderAdvanceFacet.AdvancePastLendUntil.selector));
+        vm.expectPartialRevert(LenderAdvanceFacet.AdvancePastLendUntil.selector);
+        _take(200 ether);
+    }
+
+    function test_refusal_rateOutOfRange() public {
+        _open();
+        _ruleHarness();
+        uint256 rate = uint256(type(uint16).max) + 1;
+        AdvanceRuleHarnessFacet(address(diamond)).harnessSlotMinRate(lender2, mockERC20, mockCollateralERC20, 0, rate);
+        assertTrue(
+            _hasReason(
+                _refusals(lender2, 200 ether),
+                abi.encodeWithSelector(LenderAdvanceFacet.AdvanceRateOutOfRange.selector, rate)
+            )
+        );
+    }
+
+    function test_refusal_belowSlotMinimum() public {
+        _open();
+        bytes memory want =
+            abi.encodeWithSelector(LenderAdvanceFacet.AdvanceBelowSlotMinimum.selector, uint256(1 ether), MIN_FILL);
+        assertTrue(_hasReason(_refusals(lender2, 1 ether), want));
+        vm.expectRevert(want);
+        _take(1 ether);
+    }
+
+    /// @dev More than the slot may lend and more than its capital: both
+    ///      refusals are collected by the preview.
+    function test_refusal_exposureExceededAndCapitalShort() public {
+        _open();
+        uint256 amount = PRINCIPAL + 1 ether;
+        SaleExitVerdictFacet.SaleRefusal[] memory rs = _refusals(lender2, amount);
+        assertTrue(
+            _hasReason(
+                rs,
+                abi.encodeWithSelector(
+                    LenderAdvanceFacet.AdvanceExposureExceeded.selector, uint256(0), amount, PRINCIPAL
+                )
+            ),
+            "exposure"
+        );
+        assertTrue(
+            _hasReason(rs, abi.encodeWithSelector(LenderAdvanceFacet.AdvanceCapitalShort.selector, PRINCIPAL, amount)),
+            "capital"
+        );
+    }
+
+    function test_refusal_receivedBelowLeast() public {
+        _open();
+        uint256 amount = 200 ether;
+        LenderAdvanceFacet.AdvancePreview memory p =
+            LenderAdvanceFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
+        assertGt(p.fee, 0, "a fee is taken");
+        vm.prank(lender);
+        vm.expectRevert(
+            abi.encodeWithSelector(LenderAdvanceFacet.AdvanceReceivedBelowLeast.selector, p.received, amount)
+        );
+        LenderAdvanceFacet(address(diamond)).takeAdvance(
+            tokenId, lender2, 0, amount, ADVANCE_RATE, amount, uint64(vm.getBlockTimestamp() + 1 hours)
+        );
+    }
+
+    function test_refusal_slotSettings() public {
+        _open();
+        vm.prank(lender2);
+        vm.expectRevert(abi.encodeWithSelector(LenderAdvanceFacet.AdvanceShareOutOfRange.selector, uint16(8501)));
+        LenderAdvanceFacet(address(diamond)).setAdvanceSlot(mockERC20, mockCollateralERC20, 0, true, 8501);
+        vm.prank(makeAddr("noSlot"));
+        vm.expectRevert(LenderAdvanceFacet.AdvanceSlotInactive.selector);
+        LenderAdvanceFacet(address(diamond)).setAdvanceSlot(mockERC20, mockCollateralERC20, 0, true, 0);
+    }
+
+    function test_events_switchSlotAndTake() public {
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit LenderAdvanceFacet.AdvancesEnabledSet(true);
+        vm.prank(owner);
+        LenderAdvanceFacet(address(diamond)).setAdvancesEnabled(true);
+
+        _open();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LenderAdvanceFacet.AdvanceSlotSet(lender2, mockERC20, mockCollateralERC20, 0, true, 5000);
+        vm.prank(lender2);
+        LenderAdvanceFacet(address(diamond)).setAdvanceSlot(mockERC20, mockCollateralERC20, 0, true, 5000);
+        _age();
+        _age();
+
+        uint256 amount = 200 ether;
+        LenderAdvanceFacet.AdvancePreview memory p =
+            LenderAdvanceFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
+        assertEq(p.refusals.length, 0, "open");
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LenderAdvanceFacet.AdvanceTaken(
+            loanId, lender, lender2, 0, mockERC20, amount, p.rateBps, p.fee, p.received
+        );
+        _take(amount);
+    }
+
+    function test_lenderSide_refusals() public {
+        _open();
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LenderSideFacet.AdvanceNotOpen.selector, loanId));
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, 1 ether);
+
+        _take(500 ether);
+        vm.expectRevert(abi.encodeWithSelector(LenderSideFacet.NothingSetAside.selector, loanId));
+        LenderSideFacet(address(diamond)).payAdvance(loanId);
+
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        // The holder's vault holds what the advance paid, less its fee, and
+        // the advance now owes more than that.
+        vm.prank(lender);
+        vm.expectPartialRevert(LenderSideFacet.AdvanceRepayShort.selector);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, type(uint256).max);
+    }
+
+    function test_lenderSide_repayAndPayOutEvents() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        vm.recordLogs();
+        vm.prank(lender);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, 10 ether);
+        assertEq(_count(vm.getRecordedLogs(), LenderSideFacet.AdvanceRepaidByHolder.selector), 1, "repaid by holder");
+
+        vm.recordLogs();
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertGt(
+            _count(vm.getRecordedLogs(), LenderSideFacet.AdvancePaidFromPosition.selector), 0, "paid from position"
+        );
+
+        vm.recordLogs();
+        vm.prank(makeAddr("anyone"));
+        LenderSideFacet(address(diamond)).payAdvance(loanId);
+        assertEq(_count(vm.getRecordedLogs(), LenderSideFacet.AdvancePaidOut.selector), 1, "paid out");
+    }
+
+    function test_lenderSide_inKindSplitEvent() public {
+        _open();
+        _take(300 ether);
+        _fallback(2, 1, 2000 ether);
+        vm.recordLogs();
+        LenderSideHarnessFacet(address(diamond)).harnessSettleInKind(loanId, 2000 ether);
+        assertGt(_count(vm.getRecordedLogs(), LenderSideFacet.AdvanceInKindSplit.selector), 0, "split stated");
+    }
+
+    function test_payAuth_refusesBeyondAuthorization() public {
+        AdvancePayAuthProbe probe = new AdvancePayAuthProbe();
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibAdvancePayAuth.AdvancePayoutNotAuthorized.selector,
+                uint256(7),
+                LibAdvancePayAuth.TO_HOLDER,
+                uint256(1),
+                uint256(0)
+            )
+        );
+        probe.consumeWithout(7, LibAdvancePayAuth.TO_HOLDER, 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibAdvancePayAuth.AdvancePayoutNotAuthorized.selector,
+                uint256(7),
+                LibAdvancePayAuth.REPAYMENT,
+                uint256(11),
+                uint256(10)
+            )
+        );
+        probe.consumeAfter(7, LibAdvancePayAuth.REPAYMENT, 10, 11);
     }
 }
