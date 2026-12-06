@@ -19,7 +19,6 @@ interface IVaultRegistryView {
     function getVaultOwner(address vault) external view returns (address user);
 }
 import {IERC4907} from "./interfaces/IERC4907.sol";
-import {VaultFactoryFacet} from "./facets/VaultFactoryFacet.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {VaultOutflowTypes} from "./vault/VaultOutflowTypes.sol";
 import {ListingEscrow} from "./vault/ListingEscrow.sol";
@@ -223,9 +222,6 @@ contract VaipakamVaultImplementation is
     error NotAuthorized();
     error InvalidAmount();
     error TransferFailed();
-    /// @dev A staticcall into the Diamond for data-read returned
-    ///      `success == false`. Replaces `"Diamond call failed"`.
-    error DiamondCallFailed();
     /// @dev Caller passed a quantity value that would overflow `uint128`
     ///      when packed into a {RentalEntry}. Replaces
     ///      `"quantity overflow"`.
@@ -1304,6 +1300,8 @@ contract VaipakamVaultImplementation is
      *         only Seaport), or the 1inch order protocol. Any other caller,
      *         any other hash, and any revoked hash gets the invalid value.
      *         The `signature` argument is ignored: the vault holds no key.
+     *         While the platform is paused every hash gets the invalid value
+     *         (VLT-066); the orders come back with the unpause.
      */
     function isValidSignature(bytes32 hash, bytes calldata /* signature */)
         external
@@ -1312,10 +1310,21 @@ contract VaipakamVaultImplementation is
     {
         address verifier = _orderVerifier[hash];
         if (verifier == address(0)) return 0xffffffff;
+        // VLT-066: while the platform is paused every order reads as unsigned,
+        // so no order this vault made can fill during the pause, whether or not
+        // its fill calls the platform. An unreadable pause reads as paused.
+        if (_platformPaused()) return 0xffffffff;
         if (msg.sender == verifier || (verifier == SEAPORT && _escrowKey[msg.sender] != bytes32(0))) {
             return 0x1626ba7e;
         }
         return 0xffffffff;
+    }
+
+    /// @dev The platform's pause as the Diamond reports it; a failed or
+    ///      malformed read counts as paused (the safe answer for a signature).
+    function _platformPaused() private view returns (bool) {
+        (bool ok, bytes memory ret) = diamond.staticcall(abi.encodeWithSignature("paused()"));
+        return !ok || ret.length < 32 || abi.decode(ret, (bool));
     }
 
     /// @notice The protocol whose ERC-1271 query this vault answers for
@@ -1323,29 +1332,6 @@ contract VaipakamVaultImplementation is
     function orderVerifier(bytes32 orderHash) external view returns (address) {
         return _orderVerifier[orderHash];
     }
-
-    /**
-     * @notice Gets an offer amount from LibVaipakam via Diamond call.
-     * @dev Example to read shared storage from vault context.
-     * @param offerId The offer ID.
-     * @return amount The offer amount.
-     */
-    function getOfferAmountFromDiamond(
-        uint256 offerId
-    ) external view returns (uint256 amount) {
-        (bool success, bytes memory result) = diamond.staticcall(
-            abi.encodeWithSelector(
-                VaultFactoryFacet.getOfferAmount.selector,
-                offerId
-            )
-        );
-        if (!success) revert DiamondCallFailed();
-        amount = abi.decode(result, (uint256));
-    }
-
-    // function getDiamond() public view returns (address) {
-    //     return diamond;
-    // }
 
     /**
      * @notice Sets the temporary user (renter) of a rented ERC-721.

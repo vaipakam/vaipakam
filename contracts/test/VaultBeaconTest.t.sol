@@ -1035,6 +1035,36 @@ contract VaultBeaconTest is Test {
         assertEq(at, 0, "the slot is free again");
     }
 
+    /// A waiting pin to a version revoked since reads as lapsed: the pending
+    /// read shows nothing, a cancel finds nothing, and a new ask clears it.
+    /// @custom:spec VLT-231 extra
+    function test_aWaitingPinToARevokedVersionReadsAsLapsed() public {
+        _protectAlice();
+        _pinAlice(3);
+        (uint256 target, uint256 at) = beacon.pendingPinOf(vaultA);
+        assertEq(target, 3);
+        assertGt(at, 0, "the pin waits the delay");
+        beacon.proposeRevoke(3, 0);
+        vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
+        beacon.executeRevoke();
+
+        (target, at) = beacon.pendingPinOf(vaultA);
+        assertEq(at, 0, "a waiting pin to revoked code reads as none");
+        assertEq(target, 0);
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NoPinChange.selector, vaultA));
+        beacon.cancelPin(vaultA, EXP, "");
+
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 2, EXP));
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultPinCancelled(vaultA, 3, address(beacon));
+        vm.prank(alice);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(2, EXP, sig);
+        (target, at) = beacon.pendingPinOf(vaultA);
+        assertEq(target, 2, "the new ask waits in its place");
+        assertGt(at, 0);
+    }
+
     // ─── The vault itself ────────────────────────────────────────────────
 
     /// Every vault still refuses a non-Diamond caller, on every version.

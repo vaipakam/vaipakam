@@ -19,7 +19,6 @@ import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibFillLock} from "../src/libraries/LibFillLock.sol";
-import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibSwapToRepayIntentSettlement} from "../src/libraries/LibSwapToRepayIntentSettlement.sol";
 import {IntentConfigFacet} from "../src/facets/IntentConfigFacet.sol";
@@ -759,10 +758,12 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     }
 
     /// @notice I13. A Vaipakam fill nested inside another is refused (the recorded trade-off):
-    ///         #3431 — the inner order's vault signs for the order it hashed (it asks the
-    ///         Diamond nothing), so the LOP proceeds to the inner order's pre-hook, which the
-    ///         Diamond refuses mid-fill (`FillInProgress`); the inner fill reverts and its order
-    ///         stays live.
+    ///         the inner order's vault asks the Diamond whether the platform is paused before it
+    ///         signs (VLT-066, #4268); mid-fill the Diamond refuses that read (`FillInProgress`),
+    ///         an unreadable pause counts as a pause, so the vault reads the inner order as
+    ///         unsigned and the LOP refuses it (`BadSignature`). Its pre-hook, which the Diamond
+    ///         also refuses mid-fill, is never reached. The inner fill reverts and its order stays
+    ///         live.
     function test_I13_aNestedVaipakamFill_isRefused() public {
         uint256 inner = _commitWeth();
         SwapToRepayIntentFacet.FusionOrderRead memory ri = _read(inner);
@@ -783,7 +784,7 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
 
         _fill(ro, abi.encodePacked(address(takerHook)));
 
-        assertEq(takerHook.lastRevertSelector(), LibFillLock.FillInProgress.selector, "the inner fill is refused at its pre-hook");
+        assertEq(takerHook.lastRevertSelector(), MockLopFill.BadSignature.selector, "the inner order reads as unsigned mid-fill");
         assertEq(uint8(_status(outer)), uint8(LibVaipakam.LoanStatus.Repaid), "the outer fill settled");
         assertEq(_read(inner).makerAmount, ri.makerAmount, "the inner order is still live");
     }
@@ -899,15 +900,16 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
         SwapToRepayIntentFacet(address(diamond)).cancelSwapToRepayIntent(loanId);
     }
 
-    /// @notice I15 (owner decision O6). A pause stops fills: the pre-hook refuses while paused, and
-    ///         the same fill clears after the unpause.
+    /// @notice I15 (owner decision O6). A pause stops fills: while paused the vault reads the order
+    ///         as unsigned (VLT-066, #4268), so the LOP refuses it before the pre-hook (which
+    ///         refuses a pause too), and the same fill clears after the unpause.
     function test_I15_aPause_stopsFills() public {
         uint256 loanId = _commitWeth();
         SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
         AdminFacet(address(diamond)).pause();
         _fund(r.takerAmount);
         vm.prank(taker);
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        vm.expectRevert(MockLopFill.BadSignature.selector);
         lopFill.fillContractOrderParsed(_order(r), "", r.makerAmount, taker, r.extension, "");
 
         AdminFacet(address(diamond)).unpause();

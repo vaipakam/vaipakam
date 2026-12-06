@@ -90,6 +90,10 @@
       "actor": "user",
       "message": "5-minute cancel cooldown is in effect for unfilled offers. The countdown on the row shows when the offer becomes cancellable."
     },
+    "CannotHaveVault": {
+      "actor": "user",
+      "message": "No vault can be made for this address: it is the zero address, already a vault, or one of the platform's own addresses. Nothing was created."
+    },
     "CollateralAmountMaxMustBePositive": {
       "actor": "user",
       "message": "Enter a maximum collateral amount greater than zero."

@@ -864,6 +864,17 @@
   },
   {
     "type": "error",
+    "name": "CannotHaveVault",
+    "inputs": [
+      {
+        "name": "who",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "CeremonyExceedsStranded",
     "inputs": [
       {
@@ -1756,6 +1767,11 @@
         "internalType": "uint32"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "EnforcedPause",
+    "inputs": []
   },
   {
     "type": "error",

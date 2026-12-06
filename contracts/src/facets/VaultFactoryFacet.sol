@@ -11,6 +11,8 @@ import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibPausable} from "../libraries/LibPausable.sol";
+import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {BeaconProxy} from "@openzeppelin/contracts/proxy/beacon/BeaconProxy.sol";
 import {VaultBeacon} from "../VaultBeacon.sol";
@@ -117,6 +119,10 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
     ///         sanctioned wallet. Unreachable for real loan parties (they all
     ///         have a vault by close-out time); a defensive backstop.
     error SanctionedRecipientHasNoVault(address recipient);
+    /// @notice VLT-202: `who` cannot have a vault: the zero address, a vault,
+    ///         or one of the platform's own addresses (the Diamond, the vault
+    ///         beacon, the position token core, the treasury).
+    error CannotHaveVault(address who);
 
     /**
      * @notice Records the VaultBeacon every user vault resolves its code
@@ -187,6 +193,13 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         }
         proxy = s.userVaipakamVaults[user];
         if (proxy == address(0)) {
+            // VLT-202 — the public creation step refuses an address that
+            // cannot have a vault, and refuses in a pause. A creation inside
+            // one of the platform's own steps (a self-call) is not refused
+            // here: the steps a pause keeps open (a repayment, a collateral
+            // top-up, PLT-041) create the payer's vault as part of their own
+            // work, and every other step carries its own pause check.
+            if (msg.sender != address(this)) _requirePublicCreation(s, user);
             // #821 — under the receive-side exemption, refuse to CREATE a vault
             // for a SANCTIONED recipient (policy: no vault for a flagged wallet).
             // A clean recipient with no vault yet still gets one created normally;
@@ -208,6 +221,16 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
             emit UserVaultCreated(user, proxy);
         }
     }
+    /// @dev VLT-202 — the refusals of the public creation step.
+    function _requirePublicCreation(LibVaipakam.Storage storage s, address user) private view {
+        LibPausable.requireNotPaused();
+        if (
+            user == address(0) || s.vaultUserOf[user] != address(0) || user == address(this)
+                || user == s.vaultBeacon || user == LibPositionNFT._storage().core
+                || user == LibTreasury.currentOrZero()
+        ) revert CannotHaveVault(user);
+    }
+
     /**
      * @notice The single chokepoint for protocol-side ERC-20 deposits
      *         into a user's vault. Pulls `amount` directly from the
