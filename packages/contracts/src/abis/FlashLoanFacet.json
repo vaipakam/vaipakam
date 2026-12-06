@@ -620,6 +620,11 @@
   },
   {
     "type": "error",
+    "name": "FlashFeeBoundsUnset",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "FlashFeeOutOfRange",
     "inputs": [
       {

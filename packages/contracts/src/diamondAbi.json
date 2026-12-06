@@ -1835,6 +1835,7 @@
 {"type":"error","name":"FlashAssetNotEligible","inputs":[{"name":"asset","type":"address","internalType":"address"}]},
 {"type":"error","name":"FlashCallbackRefused","inputs":[]},
 {"type":"error","name":"FlashContinueRefused","inputs":[]},
+{"type":"error","name":"FlashFeeBoundsUnset","inputs":[]},
 {"type":"error","name":"FlashFeeOutOfRange","inputs":[{"name":"feeBps","type":"uint16","internalType":"uint16"},{"name":"minFeeBps","type":"uint16","internalType":"uint16"},{"name":"maxFeeBps","type":"uint16","internalType":"uint16"}]},
 {"type":"error","name":"FlashLendingDisabled","inputs":[]},
 {"type":"error","name":"FlashReceiverNotContract","inputs":[]},

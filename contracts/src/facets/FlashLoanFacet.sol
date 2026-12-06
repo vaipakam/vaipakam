@@ -103,6 +103,9 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
 
     /// @notice Flash lending is switched off.
     error FlashLendingDisabled();
+    /// @notice Flash lending cannot be turned on before the fee bounds are
+    ///         set ({setFlashFeeBounds}); 0/0 is a setting, never a default.
+    error FlashFeeBoundsUnset();
     /// @notice The asset may not be flash-lent: not in the top liquidity
     ///         tier, the platform token, or switched off by governance.
     error FlashAssetNotEligible(address asset);
@@ -139,15 +142,18 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
     // ─── Settings ─────────────────────────────────────────────────────────
 
     /// @notice Turn flash lending on or off. Off stops new flash loans at
-    ///         once; there is nothing to wind down.
+    ///         once; there is nothing to wind down. On is refused until the
+    ///         fee bounds have been set.
     function setFlashLendingEnabled(bool enabled) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        LibVaipakam.storageSlot().flashCfg.enabled = enabled;
+        LibVaipakam.FlashLendingConfig storage c = LibVaipakam.storageSlot().flashCfg;
+        if (enabled && !c.feeBoundsSet) revert FlashFeeBoundsUnset();
+        c.enabled = enabled;
         emit FlashLendingEnabledSet(enabled);
     }
 
     /// @notice Set the bounds on a lender's fee, 0 <= min <= max <= 100 bps
-    ///         (#4150). Both are 0 until set; the launch configuration sets
-    ///         both to 5. They are tested when a consent is set and
+    ///         (#4150). Until this is first called flash lending cannot be
+    ///         turned on; the launch configuration sets both to 5. They are tested when a consent is set and
     ///         never again: a consent keeps its own fee, so a change here
     ///         reprices no existing consent, and a new consent outside the
     ///         new bounds is refused.
@@ -164,6 +170,7 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         LibVaipakam.FlashLendingConfig storage c = LibVaipakam.storageSlot().flashCfg;
         c.minFeeBps = minFeeBps;
         c.maxFeeBps = maxFeeBps;
+        c.feeBoundsSet = true;
         emit FlashFeeBoundsSet(minFeeBps, maxFeeBps);
     }
 

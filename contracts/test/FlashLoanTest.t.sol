@@ -25,6 +25,7 @@ import {LibTerms} from "../src/libraries/LibTerms.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {LaunchFlash} from "../script/lib/LaunchFlash.sol";
 
 /**
  * @title  FlashLoanTest
@@ -62,13 +63,17 @@ contract FlashLoanTest is InstantMarketBase {
 
     function setUp() public override {
         super.setUp();
+        // Flash lending cannot be turned on before the bounds are set
+        // (#4150). The fee tests below run with the widest bounds; the launch
+        // and zero-fee tests set their own. The platform's part stays at its
+        // default, 0, unless a test sets it.
         vm.prank(owner);
+        vm.expectRevert(FlashLoanFacet.FlashFeeBoundsUnset.selector);
         FlashLoanFacet(address(diamond)).setFlashLendingEnabled(true);
-        // The bounds start at 0/0 (#4150). The fee tests below run with the
-        // widest bounds; the launch and zero-fee tests set their own. The
-        // platform's part stays at its default, 0, unless a test sets it.
         vm.prank(owner);
         FlashLoanFacet(address(diamond)).setFlashFeeBounds(0, 100);
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashLendingEnabled(true);
         lender3 = _newParty("flashLender3");
         ERC20Mock(mockERC20).mint(address(this), 1_000_000 ether);
     }
@@ -895,5 +900,159 @@ contract FlashLoanTest is InstantMarketBase {
         FlashLoanFacet(address(diamond)).flashFee(mockERC20, 1 ether, s);
         vm.expectRevert(abi.encodeWithSelector(FlashLoanFacet.FlashTooManySources.selector, 17, 16));
         FlashLoanFacet(address(diamond)).maxFlashLoan(mockERC20, s);
+    }
+
+    // ─── Gaps named by the test gap report (2026-12-06) ──────────────────
+
+    /// @dev Marks `who` as an aggregator adapter. The mapping sits at
+    ///      member 265 of the Diamond's storage (storage-layout golden file).
+    function _markAdapter(address who) internal {
+        bytes32 slot = keccak256(abi.encode(who, uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 265));
+        vm.store(address(diamond), slot, bytes32(uint256(1)));
+    }
+
+    /// A request for nothing, or from no one, is refused by name.
+    function test_requestInvalid_zeroAmountOrNoSources() public {
+        _flashSlot(lender2, 0, 1_000 ether, 30);
+        _age();
+        vm.expectRevert(FlashLoanFacet.FlashRequestInvalid.selector);
+        _flash(0, _one(lender2));
+        vm.expectRevert(FlashLoanFacet.FlashRequestInvalid.selector);
+        _flash(1 ether, new address[](0));
+    }
+
+    /// An aggregator adapter may not consent to flash lending, and one
+    /// that holds a consent is skipped as blocked.
+    function test_adapterLender_consentRefused_heldConsentSkipped() public {
+        _flashSlot(lender3, 0, 1_000 ether, 30);
+        _flashSlot(lender2, 0, 1_000 ether, 30);
+        _age();
+        _markAdapter(lender3);
+        vm.prank(lender3);
+        vm.expectRevert(FlashLoanFacet.FlashAdapterLender.selector);
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, true, 30, true, type(uint64).max);
+        mode = Mode.Repay;
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashSourceSkipped(0, FlashLoanFacet.FlashSkipOwnerBlocked.selector);
+        _flash(100 ether, _two(lender3, lender2));
+    }
+
+    /// Every skipped source is stated by event with its reason, in the
+    /// caller's order, and the loan itself by one event naming the sources
+    /// used.
+    function test_skips_eachStatedByEvent_thenTheLoan() public {
+        address none = _newParty("flashNoConsent");
+        address fresh = _newParty("flashFresh");
+        address dear = _newParty("flashDear");
+        address empty = _newParty("flashEmpty");
+        address flagged = _newParty("flashFlagged");
+        _fundSlot(none, 0, 1_000 ether);
+        _flashSlot(fresh, 0, 1_000 ether, 30);
+        _flashSlot(dear, 0, 1_000 ether, 90);
+        vm.prank(empty);
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(empty);
+        _consent(empty, 30);
+        _flashSlot(flagged, 0, 1_000 ether, 30);
+        _flashSlot(lender2, 0, 1_000 ether, 30);
+        _age();
+        _consent(fresh, 30);
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(flagged, true);
+
+        address[] memory s = new address[](6);
+        (s[0], s[1], s[2], s[3], s[4], s[5]) = (none, fresh, dear, empty, flagged, lender2);
+        mode = Mode.Repay;
+        uint256 amt = 100 ether;
+        uint256 fee = (amt * 30 + 9_999) / 10_000;
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashSourceSkipped(0, FlashLoanFacet.FlashSkipNoConsent.selector);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashSourceSkipped(1, FlashLoanFacet.FlashSkipConsentTooFresh.selector);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashSourceSkipped(2, FlashLoanFacet.FlashSkipFeeAboveLimit.selector);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashSourceSkipped(3, FlashLoanFacet.FlashSkipNoBalance.selector);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashSourceSkipped(4, FlashLoanFacet.FlashSkipOwnerBlocked.selector);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit FlashLoanFacet.FlashLoan(address(this), mockERC20, 100 ether, fee, 1);
+        FlashLoanFacet(address(diamond)).flashLoan(mockERC20, 100 ether, 50, s, "");
+    }
+
+    /// Each admin setting and a lender's consent are stated by event.
+    function test_settingsAndConsent_statedByEvent() public {
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashLendingEnabledSet(false);
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashLendingEnabled(false);
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashLendingEnabledSet(true);
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashLendingEnabled(true);
+
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashMaxSourcesSet(4);
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashMaxSources(4);
+
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashAssetOffSet(mockERC20, true);
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashAssetOff(mockERC20, true);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit FlashLoanFacet.FlashAssetOffSet(mockERC20, false);
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashAssetOff(mockERC20, false);
+
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit FlashLoanFacet.FlashConsentSet(lender2, mockERC20, true, 30);
+        _consent(lender2, 30);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit FlashLoanFacet.FlashConsentSet(lender2, mockERC20, false, 0);
+        vm.prank(lender2);
+        FlashLoanFacet(address(diamond)).setFlashConsent(mockERC20, false, 0, false, type(uint64).max);
+    }
+
+    // ─── The launch check against the real facets ────────────────────────
+
+    /// @dev The launch check's reads and five probes run against this
+    ///      Diamond's own facets (not a stub): at the launch settings
+    ///      (bounds 5/5, platform part 0) every probe holds, including a
+    ///      consent turned off during a pause, and the platform part reads
+    ///      as set and in force at 0. A platform part set above 0 reads as
+    ///      Differs.
+    function test_launchCheck_realFacets_everyProbeHolds() public {
+        _bounds(5, 5);
+        _flashSlot(lender2, 0, 10_000 ether, 5);
+        _age();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(new MockSanctionsList()));
+        // The probes revert their own state, which drops this suite's mocked
+        // liquidity tier; the asset is made top tier by a setting instead.
+        address[] memory paa = new address[](1);
+        paa[0] = mockERC20;
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setPaaAssets(paa);
+        address[] memory c = new address[](1);
+        c[0] = owner;
+        LaunchFlash.Result[5] memory r = LaunchFlash.probes(address(diamond), mockERC20, lender2, c);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(uint8(r[i].outcome), uint8(LaunchFlash.Outcome.Holds), string.concat("live ", r[i].name, ": ", r[i].detail));
+        }
+        (LaunchFlash.Outcome o,) = LaunchFlash.platformShare(address(diamond), 0);
+        assertEq(uint8(o), uint8(LaunchFlash.Outcome.Holds), "platform part 0");
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashPlatformShare(100);
+        (o,) = LaunchFlash.platformShare(address(diamond), 0);
+        assertEq(uint8(o), uint8(LaunchFlash.Outcome.Differs), "platform part above 0");
+
+        // The same probes hold on a paused Diamond (the state before launch).
+        vm.prank(owner);
+        FlashLoanFacet(address(diamond)).setFlashPlatformShare(0);
+        AdminFacet(address(diamond)).pause();
+        r = LaunchFlash.probes(address(diamond), mockERC20, lender2, c);
+        for (uint256 i; i < 5; ++i) {
+            assertEq(uint8(r[i].outcome), uint8(LaunchFlash.Outcome.Holds), string.concat(r[i].name, ": ", r[i].detail));
+        }
     }
 }

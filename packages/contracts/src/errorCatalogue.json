@@ -802,6 +802,7 @@
     "0x7b8775be": {"signature":"StrandedReturnNothingRecorded(address,uint256)","name":"StrandedReturnNothingRecorded","inputs":[{"name":"remitter","type":"address"},{"name":"remitId","type":"uint256"}],"source":"platform"},
     "0x7b8b933c": {"signature":"ServiceCapacityArmingFloorNotRaised(uint256,uint256)","name":"ServiceCapacityArmingFloorNotRaised","inputs":[{"name":"current","type":"uint256"},{"name":"proposed","type":"uint256"}],"source":"platform"},
     "0x7b9c8916": {"signature":"InvalidReserves()","name":"InvalidReserves","inputs":[],"source":"platform"},
+    "0x7ba17c89": {"signature":"FlashFeeBoundsUnset()","name":"FlashFeeBoundsUnset","inputs":[],"source":"platform","actor":"operator","message":"Flash lending cannot be switched on until the bounds on a lender's fee have been set. Nothing changed."},
     "0x7bc44c8f": {"signature":"IntentDeliveredMismatch(uint256,uint256)","name":"IntentDeliveredMismatch","inputs":[{"name":"actualDelivered","type":"uint256"},{"name":"takingAmount","type":"uint256"}],"source":"platform"},
     "0x7c10fc5f": {"signature":"FullTariffMaxCStarRequired()","name":"FullTariffMaxCStarRequired","inputs":[],"source":"platform"},
     "0x7c17d599": {"signature":"BadNominee(address)","name":"BadNominee","inputs":[{"name":"nominee","type":"address"}],"source":"platform"},

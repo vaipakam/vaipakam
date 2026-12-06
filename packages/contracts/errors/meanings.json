@@ -1276,6 +1276,10 @@
       "actor": "user",
       "message": "The flash fee you chose is outside the range the platform allows (the figures give the range). Choose a fee inside it, then try again."
     },
+    "FlashFeeBoundsUnset": {
+      "actor": "operator",
+      "message": "Flash lending cannot be switched on until the bounds on a lender's fee have been set. Nothing changed."
+    },
     "FlashLendingDisabled": {
       "actor": "user",
       "message": "Flash lending is switched off on this network. Nothing was lent and nothing changed."

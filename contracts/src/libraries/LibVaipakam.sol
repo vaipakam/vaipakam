@@ -1931,6 +1931,12 @@ library LibVaipakam {
         ///      fee, 0 (the default: the lender keeps the whole fee) up to
         ///      the yield fee rate in force. Appended in the same slot.
         uint16 platformShareBps;
+        /// @dev #4150 — true once {FlashLoanFacet.setFlashFeeBounds} has run.
+        ///      The stored bounds are read as they are (0/0 is a real
+        ///      setting, the free path), so this flag, not a zero, says
+        ///      whether they were ever set. Flash lending cannot be turned
+        ///      on before it is. Appended in the same slot.
+        bool feeBoundsSet;
     }
 
     /// @dev #3748 / #3811 — a lender's consent to lend its lending balance
