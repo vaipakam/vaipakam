@@ -1659,6 +1659,11 @@ jobs:
       - name: The wave suite selection
         run: node --test contracts/script/wave-suites.test.mjs
 
+      # The wave suite runner's chunking: a chunk solc cannot lay out ("Tag
+      # too large for reserved space") is split and run again. Stub forge.
+      - name: The wave suite runner
+        run: bash contracts/script/run-wave-suites.test.sh
+
   # The specification's tags and gap report (#3948, CanonicalSpecDesign
   # §10.4). Un-path-gated like the jobs above: a tag lives in a contract
   # test, a contract, an app or a package test, and the job is seconds (only
