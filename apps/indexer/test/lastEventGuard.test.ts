@@ -140,6 +140,10 @@ const CLASSIFICATION: Record<string, Classification> = {
   failed_tx_cursor: PRODUCER_STATE,
   failed_tx_range: PRODUCER_STATE,
   service_build_history: BORN_OFF_CHAIN,
+  // #4201: the agent admits a signed safety step and the relayer records its outcome.
+  safety_step_queue: BORN_OFF_CHAIN,
+  // #4201: the relayer's display copy of its own address, balance, spend and limits.
+  safety_relayer_status: not('the relayer\'s own display copy of its address, balance, spend and limits, read at a block or written by the relayer, never derived from an event'),
 };
 
 function migratedSchema(): DatabaseSync {
