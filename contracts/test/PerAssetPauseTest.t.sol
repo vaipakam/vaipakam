@@ -232,6 +232,7 @@ contract PerAssetPauseTest is Test {
 
     // ─── Creation-path gating: OfferCreateFacet.createOffer ────────────────────
 
+    /// @custom:spec PLT-050 functional
     function test_createOffer_blockedWhenLendingAssetPaused() public {
         AdminFacet(address(diamond)).pauseAsset(assetA);
         LibVaipakam.CreateOfferParams memory p;
@@ -243,6 +244,7 @@ contract PerAssetPauseTest is Test {
         OfferCreateFacet(address(diamond)).createOffer(p, type(uint64).max);
     }
 
+    /// @custom:spec PLT-050 functional
     function test_createOffer_blockedWhenCollateralAssetPaused() public {
         AdminFacet(address(diamond)).pauseAsset(assetB);
         LibVaipakam.CreateOfferParams memory p;
