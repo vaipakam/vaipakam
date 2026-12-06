@@ -2677,7 +2677,7 @@ export const copy = {
     none: B('You hold no Ready balance.'),
     heldLine: B('{{amount}} held as Ready.'),
     heldLineAtMost: B('Up to {{amount}} held as Ready.'),
-    heldNothing: B('Nothing here to move back.'),
+    heldNothing: B('Nothing in {{token}} to move back.'),
     countsUntil: B('{{amount}} counts until {{at}} unless used or renewed.'),
     countsUntilLatest: B('{{amount}} counts now. Some may stop earlier; the last part counts until {{at}}.'),
     countsNoExpiry: B('{{amount}} counts, with no expiry.'),

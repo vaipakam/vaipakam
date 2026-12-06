@@ -11,7 +11,7 @@ import { useState } from 'react';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { useCopy, type CopyAccess } from '../copy/useCopy';
-import { tokenAmount, useTokenMeta } from '../reads/tokens';
+import { assetName, tokenAmount, useTokenMeta } from '../reads/tokens';
 import type { OwnRead } from '../reads/useOwnRead';
 import { formatSpan, formatUtc } from '../ui/format';
 import { useNow } from '../ui/useNow';
@@ -180,7 +180,7 @@ export function ReadySection({ chain, own, ready, safety }: Props) {
               <li key={h.asset} data-testid="ready-asset" data-asset={h.asset} data-status={h.status ?? ''}>
                 <p className="row-head">
                   {h.movable === 0n
-                    ? text('ready.heldNothing')
+                    ? format('ready.heldNothing', { token: assetName(h.asset, meta ?? null) })
                     : format(h.movableExact ? 'ready.heldLine' : 'ready.heldLineAtMost', { amount: amount(h.movable) })}
                 </p>
                 <p className="tier-b" data-testid="ready-counts">
