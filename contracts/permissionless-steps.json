@@ -953,7 +953,7 @@
     },
     "VaipakamFeedRegistry.execute(uint256,struct:VaipakamFeedRegistry.Change[])": {
       "class": "user",
-      "why": "the proposer executes its own feed change after the delay; a change nobody executes leaves the current feeds in place"
+      "why": "the proposer executes its own feed change after the delay (the feed service, ops/feed-registry, executes its own proposals); a change nobody executes leaves the current feeds in place"
     },
     "VaipakamRewardMessenger.initialize(address,address,address,bool,uint256,uint256)": {
       "class": "init",
