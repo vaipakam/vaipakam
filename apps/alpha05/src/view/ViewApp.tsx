@@ -15,11 +15,12 @@ import { getSupportedChain, type SupportedChain } from '../chain/chains';
 import { httpTransports } from '../chain/readTransport';
 import { AGENT, type AgentClient } from '../shared/alerts/agentClient';
 import { useCopy } from '../shared/copy/useCopy';
-import { ASSET_ERC20, positionKey } from '../shared/positions/model';
+import { ASSET_ERC20, loanObligations, positionKey, type Deadlines, type LiveLoanRow } from '../shared/positions/model';
 import { assetName, tokenAmount, type TokenMetaMap } from '../shared/reads/tokenMeta';
-import { formatBps, formatUtc, formatUtcDate } from '../shared/ui/format';
+import { formatBps, formatScaled, formatSpan, formatUtc } from '../shared/ui/format';
 import { openViewLink, secretFromHash, type OpenResult } from '../shared/viewLinks/viewLinks';
 import { offerLine } from '../shared/offers/offerLine';
+import { useNow } from '../shared/ui/useNow';
 import { holdingFigures, type HoldingRow } from '../shared/vault/holdings';
 import { POSITIONS_UNREAD, readViewData, type ViewData } from './viewData';
 
@@ -206,7 +207,10 @@ function LoansSection({ data }: { data: ViewData }) {
                     {l.assetType === ASSET_ERC20 && (
                       <p className="tier-b">{format('positions.loanCollateral', { amount: legAmount(l.collateralAsset, l.collateralAssetType, l.collateralAmount, l.collateralTokenId, meta, format) })}</p>
                     )}
-                    <p className="tier-b">{d === null ? text('viewPage.loanDueUnread') : format('viewPage.loanDue', { date: formatUtcDate(Number(d.maturity)) })}</p>
+                    <ObligationLines row={r} deadlines={d} meta={meta} />
+                    {d?.periodic && !d.periodic.enforced && <p className="tier-b">{text('positions.interestCheckpointsOff')}</p>}
+                    {d && d.pauseCredit > 0n && <p className="tier-b">{format('positions.loanPauseCredit', { credit: formatSpan(Number(d.pauseCredit)) })}</p>}
+                    <p className="tier-b">{r.healthFactor > 0n ? format('positions.loanHealth', { hf: formatScaled(r.healthFactor) }) : text('positions.loanHealthNone')}</p>
                   </li>
                 );
               })}
@@ -299,6 +303,53 @@ function VaultSection({ data }: { data: ViewData }) {
         </>
       )}
     </section>
+  );
+}
+
+/** Both obligations a live loan answers to (`loanObligations`, the Positions
+ *  page's rule): the final due date and, where an enforced interest cadence
+ *  has interest owed, the current checkpoint. Either can let collateral be
+ *  sold first, so neither is hidden behind the other. Worded for a viewer,
+ *  not the owner. */
+function ObligationLines({ row, deadlines, meta }: { row: LiveLoanRow; deadlines: Deadlines | null; meta: TokenMetaMap }) {
+  const { text, format } = useCopy();
+  const nowSec = Math.floor(useNow() / 1000);
+  const o = loanObligations(row, deadlines, nowSec);
+  const l = row.loan;
+  const rental = l.assetType !== ASSET_ERC20;
+  const owed = (v: bigint) => tokenAmount(v, l.principalAsset, meta, format);
+  const s = o.stage;
+  const stage =
+    s.kind === 'fallback'
+      ? text('viewPage.stageFallback')
+      : s.kind === 'deadline-unknown'
+        ? text('viewPage.stageUnknown')
+        : s.kind === 'running' || s.kind === 'due-soon'
+          ? format(rental ? 'viewPage.stageRentalRunning' : 'viewPage.stageRunning', { when: formatUtc(s.dueAt) })
+          : s.kind === 'in-grace'
+            ? format('viewPage.stageInGrace', { due: formatUtc(s.dueAt), graceEnd: formatUtc(s.graceEndsAt) })
+            : format('viewPage.stageGraceOver', { when: formatUtc(s.graceEndedAt) });
+  const i = o.interest;
+  const interest =
+    i === null
+      ? null
+      : i.kind === 'interest-later' || i.kind === 'interest-soon'
+        ? format('viewPage.interestLater', { amount: owed(i.shortfall), when: formatUtc(i.dueAt) })
+        : i.kind === 'interest-in-grace'
+          ? format('viewPage.interestInGrace', { amount: owed(i.shortfall), due: formatUtc(i.dueAt), graceEnd: formatUtc(i.graceEndsAt) })
+          : format('viewPage.interestOverdue', { amount: owed(i.shortfall), when: formatUtc(i.graceEndedAt) });
+  const urgent = (k: string) => k !== 'running' && k !== 'due-soon' && k !== 'interest-later' && k !== 'interest-soon';
+  return (
+    <>
+      <p className={urgent(s.kind) ? 'tier-a' : 'tier-b'} data-testid="view-loan-stage" data-stage={s.kind}>
+        {stage}
+      </p>
+      {i !== null && interest !== null && (
+        <p className={urgent(i.kind) ? 'tier-a' : 'tier-b'} data-testid="view-loan-interest" data-stage={i.kind}>
+          {interest}
+        </p>
+      )}
+    </>
   );
 }
 
