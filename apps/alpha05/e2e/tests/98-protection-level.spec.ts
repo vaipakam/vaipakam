@@ -46,9 +46,10 @@ test('the level reads off, then Basic once protected mode is on, and lists the s
   await expect(level.getByTestId('preset-met')).toHaveAttribute('data-preset', 'basic', { timeout: 60_000 });
 
   // Strong (picked by default above Basic): the recovery address first, then one signer, then the idle period.
+  // The recovery address asked for on the way in is still waiting, so its step says when it applies.
   const kinds = () => level.getByTestId('preset-step').evaluateAll((els) => els.map((e) => e.getAttribute('data-kind')));
   await expect.poll(kinds).toEqual(['recovery', 'inviteSigner', 'readyIdle']);
-  await expect(level.getByTestId('preset-steps')).toContainText('The first one waits twice your delay');
+  await expect(level.getByTestId('preset-steps')).toContainText('Your recovery address applies from');
 
   // Maximum: two signers and co-sign; no Ready balance is held, so no Ready step.
   await level.getByTestId('preset-target-maximum').check();
@@ -76,7 +77,9 @@ test('the checkup rates the account and states what it cannot know', async ({ la
   await expect(page.getByTestId('checkup-signers')).toHaveAttribute('data-state', 'todo');
   await expect(page.getByTestId('checkup-alerts')).toContainText('One linked on another device may exist');
   await expect(page.getByTestId('checkup-phrase')).toContainText('Not available yet');
-  await expect(page.getByTestId('checkup-waiting')).toHaveAttribute('data-state', 'good');
+  // The recovery address asked for on the way in is still waiting out its delay.
+  await expect(page.getByTestId('checkup-waiting')).toHaveAttribute('data-state', 'info');
+  await expect(page.getByTestId('checkup-waiting')).toContainText('waiting; the first applies from');
   await fitsWidth(page);
   expect(flags.sentTransactions).toBe(sent);
 });
