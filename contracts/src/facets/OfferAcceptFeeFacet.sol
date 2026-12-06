@@ -136,7 +136,7 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
             borrower,
             isLenderOffer
                 ? (s.acceptAckActive && s.acceptAckAcceptorFull)
-                : LibFeeEntitlement.offerFullConsented(offerId, borrower),
+                : (offerId != 0 ? LibFeeEntitlement.offerFullConsented(offerId, borrower) : t.creatorFull),
             isLenderOffer
                 ? s.acceptAckAcceptorMaxCStar
                 : t.creatorMaxCStar,

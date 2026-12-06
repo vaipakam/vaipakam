@@ -494,7 +494,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         bytes memory res = _selfCall(
             abi.encodeWithSelector(
                 OfferAcceptFacet.acceptOfferInternal.selector,
-                offerId,
+                LibVaipakam.storageSlot().offers[offerId], // #3851 — the slice, loaded once
                 acceptorConsent,
                 LibCarried.taken(msg.sender)
             )

@@ -23,6 +23,17 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  *           entry open to any caller.
  */
 library LibCarried {
+    /// @notice A reader keyed by a stored offer's id was asked about id zero.
+    ///         Id zero names no stored offer: it is a value built in the call
+    ///         (#3851), whose figures travel in the value or the fill. A
+    ///         reader keyed by id refuses it rather than read an empty row.
+    error StoredOfferIdZero();
+
+    /// @notice Refuse id zero where a stored offer's id is required.
+    function requireStored(uint256 offerId) internal pure {
+        if (offerId == 0) revert StoredOfferIdZero();
+    }
+
     /// @notice What the accept's initiation-fee charge settled, handed to the
     ///         loan's creation in the same call (#3851: an argument, never
     ///         stored). Zero when no fee was charged (a rental, a sale vehicle,
@@ -137,6 +148,35 @@ library LibCarried {
         /// The accept completes a refinance: the net principal is parked for
         /// the payoff instead of delivered.
         bool isRefinanceAccept;
+        /// The creator's Full opt-in as the value carries it. Read only for a
+        /// value built in the call (`offerId == 0`), whose consent has no
+        /// stored record; a stored offer's consent is its stored record.
+        bool creatorFull;
+    }
+
+    /// @notice The accepted offer's figures the Full tariff reads
+    ///         (`FeeEntitlementFacet.chargeFullTariff`). Built only by the
+    ///         accept, from the offer value it read.
+    struct TariffTerms {
+        /// The accepted offer's id, the key of its stored Full-tariff
+        /// consent; zero for a value built in the call, whose consent is
+        /// `creatorFull` below.
+        uint256 offerId;
+        /// The accepted offer is a lender offer (the borrower is the acceptor).
+        bool isLenderOffer;
+        /// The loan's lending asset and term, which price the tariff.
+        address lendingAsset;
+        uint256 durationDays;
+        /// The party who takes the creator's side: the holder of the offer's
+        /// position token, or the creator when it carries none.
+        address creatorHolder;
+        /// The creator's Full opt-in, its most VPFI and whether it may fall
+        /// back to the hold-only tier, as the value carries them.
+        bool creatorFull;
+        uint256 creatorMaxCStar;
+        bool creatorAllowDowngrade;
+        /// The matched lender offer on the book in a match (#1369), else zero.
+        uint256 matchLenderOfferId;
     }
 
     /// @notice The figures the cadence rule reads at origination

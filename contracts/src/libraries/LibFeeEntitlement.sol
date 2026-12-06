@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibCarried} from "./LibCarried.sol";
 import {LibVpfiRecycle} from "./LibVpfiRecycle.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
@@ -212,6 +213,9 @@ library LibFeeEntitlement {
      *         consenting holder's vault.
      */
     function offerFullConsented(uint256 offerId, address party) internal view returns (bool) {
+        // #3851 — a stored offer's record only: a value built in the call
+        // carries its consent itself, and id 0 is never read as "none".
+        LibCarried.requireStored(offerId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage offer = s.offers[offerId];
         address by = s.offerFullTariffBy[offerId];

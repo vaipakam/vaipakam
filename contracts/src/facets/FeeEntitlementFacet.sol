@@ -6,6 +6,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibFeeEntitlement} from "../libraries/LibFeeEntitlement.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -67,9 +68,11 @@ contract FeeEntitlementFacet is IVaipakamErrors {
      *         its fee-entitlement record.
      * @dev    Internal cross-facet entry — `msg.sender` MUST be the Diamond, so
      *         only `OfferAcceptFacet` (behind the accept flow, post-mint) can
-     *         reach it. It self-reads every Full authorization from the durable,
-     *         party-signed artifacts — the CREATOR's from `s.offers[offerId]`
-     *         (`creatorFull` / `creatorMaxCStar` / `creatorAllowFullDowngrade`),
+     *         reach it. It resolves every Full authorization from the durable,
+     *         party-signed artifacts — the CREATOR's from the accepted offer's
+     *         figures the accept carries (`creatorFull` / `creatorMaxCStar` /
+     *         `creatorAllowFullDowngrade`, with the stored consent record for
+     *         an offer on the book, #3851),
      *         the ACCEPTOR's from the `_verifyAndBindAccept` transient injection
      *         (`s.acceptAckAcceptor*`, gated on `acceptAckActive` so a matcher
      *         fill can never inherit a stale direct-accept opt-in) — then maps
@@ -86,27 +89,26 @@ contract FeeEntitlementFacet is IVaipakamErrors {
      *         reward mirror, whatever the tariff switch says, so every such loan
      *         carries its reward cap; on a mirror only a Full opt-in reaches it
      *         (see `OfferAcceptFacet._fullTariffShouldRun`).
-     * @param  offerId            The accepted offer (source of the creator side).
+     * @param  t                  The accepted offer's figures (#3851): its id
+     *                            (zero for a value built in the call), side,
+     *                            asset, term, the creator side's holder and
+     *                            Full authorization, and the matched lender
+     *                            offer on the book in a match (#1369), else 0.
      * @param  loanId             The freshly-minted loan.
      * @param  borrower           The loan's borrowing party.
      * @param  lender             The loan's lending party.
      * @param  effectivePrincipal The filled principal in lending-asset wei.
-     * @param  matchLenderOfferId The matched lender offer when the fill is a
-     *                            match (#1369, carried by the accept since
-     *                            #3851), else zero.
      */
     function chargeFullTariff(
-        uint256 offerId,
+        LibCarried.TariffTerms calldata t,
         uint256 loanId,
         address borrower,
         address lender,
-        uint256 effectivePrincipal,
-        uint256 matchLenderOfferId
+        uint256 effectivePrincipal
     ) external {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Offer storage offer = s.offers[offerId];
         // Accept-time liquidity, NOT the offer-creation snapshot: `LoanFacet`
         // re-checks liquidity at accept and snapshots it onto the loan, and the
         // borrower LIF discount is charged against that same accept-time value.
@@ -117,54 +119,60 @@ contract FeeEntitlementFacet is IVaipakamErrors {
             LibVaipakam.LiquidityStatus.Liquid;
 
         // Party-scoped authorization → borrower/lender by offer side. The
-        // creator signed offer creation (auth on the Offer); the acceptor signed
+        // creator's is carried from the accepted offer's value (its stored
+        // consent record for an offer on the book); the acceptor signed
         // the accept terms (auth in the transient injection). On a Lender offer
         // the acceptor is the borrower; on a Borrower offer the acceptor is the
         // lender. A matcher fill leaves `acceptAckActive == false`, so the
         // acceptor side reads as non-Full — the borrower can never have their
         // vault drained by a keeper they didn't sign for.
-        //
         bool acceptorFull = s.acceptAckActive && s.acceptAckAcceptorFull;
-        bool isLenderOffer = offer.offerType == LibVaipakam.OfferType.Lender;
+        bool isLenderOffer = t.isLenderOffer;
         // #3744 — the creator's side of this loan is taken by the holder of
         // the accepted offer's position token, so that holder is the party
         // whose consent counts and whose vault pays (never another wallet).
-        if (isLenderOffer) lender = LibOfferRefund.holder(offer);
-        else borrower = LibOfferRefund.holder(offer);
+        if (isLenderOffer) lender = t.creatorHolder;
+        else borrower = t.creatorHolder;
+        Auth memory creatorAuth = Auth({
+            offerId: t.offerId,
+            full: t.creatorFull,
+            maxCStar: t.creatorMaxCStar,
+            allowDowngrade: t.creatorAllowDowngrade
+        });
 
-        // #1369 — MATCHED fills. `matchOffers` routes `acceptOfferInternal`
-        // with the BORROWER offer id, so `offer` above is the borrower offer
-        // and the lender's own Full authorization lives on a SEPARATE lender
-        // offer this frame would never read. Left unresolved, the lender side
-        // falls through to the acceptor transient — which a match deliberately
-        // leaves inactive — and a lender who signed Full is resolved as
-        // non-Full: neither charged nor downgraded, silently.
-        //
-        // The match therefore carries the lender offer's id across the hop
-        // (in its fill, passed in here as `matchLenderOfferId`, #3851), and
-        // the lender side reads its authorization from that offer: still a
-        // durable, party-signed artifact, never a copy. It is zero on every
-        // fill that is not a match, so nothing stale can be read.
-        //
-        // Guarded on `!isLenderOffer` as well, so the substitution can only
-        // ever REPLACE the acceptor-transient read. A match accepts the
-        // borrower offer today; were that ever to change, a matched lender
-        // offer keeps reading its own creator authorization, which is already
-        // the correct source for that shape.
-        LibVaipakam.Offer storage lenderAuthOffer = offer;
+        // #1369 — MATCHED fills. A match accepts the BORROWER offer, so the
+        // lender's own Full authorization lives on a SEPARATE lender offer.
+        // Left unresolved, the lender side falls through to the acceptor
+        // transient — which a match deliberately leaves inactive — and a
+        // lender who signed Full is resolved as non-Full: neither charged nor
+        // downgraded, silently. The match carries the lender offer's id
+        // (#3851) when that offer rests on the book, and the lender side
+        // reads its authorization from it: a durable, party-signed artifact.
+        // A lender side built in the call (an Auto-lend slot) carries no
+        // offer and no maker Full, so it keeps the acceptor-transient read,
+        // which a match leaves non-Full. Guarded on `!isLenderOffer` as well,
+        // so the substitution can only ever REPLACE the acceptor-transient
+        // read.
+        Auth memory lenderAuth = creatorAuth;
         bool lenderAuthFromMatch;
-        if (matchLenderOfferId != 0 && !isLenderOffer) {
-            lenderAuthOffer = s.offers[matchLenderOfferId];
+        if (t.matchLenderOfferId != 0 && !isLenderOffer) {
+            LibVaipakam.Offer storage lo = s.offers[t.matchLenderOfferId];
+            lenderAuth = Auth({
+                offerId: t.matchLenderOfferId,
+                full: lo.creatorFull,
+                maxCStar: lo.creatorMaxCStar,
+                allowDowngrade: lo.creatorAllowFullDowngrade
+            });
             lenderAuthFromMatch = true;
             // #3744 — the lender side of a match belongs to the holder of
             // the lender offer's token, so its consent and vault are read.
-            lender = LibOfferRefund.holder(lenderAuthOffer);
+            lender = LibOfferRefund.holder(lo);
         }
 
         (uint256 cStar, bool numeraireOk) = LibFeeEntitlement.computeCStar(
-            offer.lendingAsset,
+            t.lendingAsset,
             effectivePrincipal,
-            offer.durationDays
+            t.durationDays
         );
 
         // Borrower gates on its PRE-MINT free VPFI (snapshotted by
@@ -176,7 +184,7 @@ contract FeeEntitlementFacet is IVaipakamErrors {
         // at-viaIR-budget frame (#1353 PR-5c added the reward-cap stamp below).
         (LibVaipakam.FeeEntitlementMode bMode, uint256 bPaid) = _resolveParty(
             s,
-            /*authOffer=*/ offer,
+            /*auth=*/ creatorAuth,
             loanId,
             borrower,
             /*useAcceptorAuth=*/ isLenderOffer,
@@ -192,7 +200,7 @@ contract FeeEntitlementFacet is IVaipakamErrors {
         // the loan lien is on the borrower's collateral, not the lender's vault.
         (LibVaipakam.FeeEntitlementMode lMode, uint256 lPaid) = _resolveParty(
             s,
-            /*authOffer=*/ lenderAuthOffer,
+            /*auth=*/ lenderAuth,
             loanId,
             lender,
             /*useAcceptorAuth=*/ !isLenderOffer && !lenderAuthFromMatch,
@@ -213,18 +221,18 @@ contract FeeEntitlementFacet is IVaipakamErrors {
             loanId,
             bMode,
             lMode,
-            uint32(offer.durationDays == 0 ? 1 : offer.durationDays),
+            uint32(t.durationDays == 0 ? 1 : t.durationDays),
             bPaid,
             lPaid,
             cStar,
-            offer.lendingAsset
+            t.lendingAsset
         );
     }
 
     /// @dev Resolve + charge ONE party's Full tariff in its own frame. Selects
     ///      the party's signed authorization by side — the ACCEPTOR's from the
     ///      transient `s.acceptAck*` injection when `useAcceptorAuth`, else the
-    ///      CREATOR's from `authOffer`. `authOffer` is the offer that party
+    ///      CREATOR's from `auth`. `auth` is the offer that party
     ///      SIGNED, which on a matched fill is not the offer being accepted
     ///      (#1369) — then resolves hold-eligibility and calls
     ///      {LibFeeEntitlement.resolveAndCharge}. `acceptorFull` is the
@@ -233,9 +241,27 @@ contract FeeEntitlementFacet is IVaipakamErrors {
     ///      because `resolveAndCharge` ignores them when `full == false`.
     ///      Extracted so the caller's at-viaIR-budget frame doesn't carry the
     ///      per-side ternary temporaries.
+    /// @dev One side's Full authorization (#3851): the offer it comes from
+    ///      (zero for a value built in the call) and the figures that offer
+    ///      carries.
+    struct Auth {
+        uint256 offerId;
+        bool full;
+        uint256 maxCStar;
+        bool allowDowngrade;
+    }
+
+    /// @dev Whether `party` gave this side's Full consent: an offer on the
+    ///      book by its stored consent record (#3744); a value built in the
+    ///      call by the opt-in it carries, which its builder checked.
+    function _consented(Auth memory auth, address party) private view returns (bool) {
+        if (auth.offerId != 0) return LibFeeEntitlement.offerFullConsented(auth.offerId, party);
+        return auth.full;
+    }
+
     function _resolveParty(
         LibVaipakam.Storage storage s,
-        LibVaipakam.Offer storage authOffer,
+        Auth memory auth,
         uint256 loanId,
         address party,
         bool useAcceptorAuth,
@@ -253,13 +279,13 @@ contract FeeEntitlementFacet is IVaipakamErrors {
                 // #3744 — a creator-side consent counts only for the wallet
                 // that gave it, while it holds the offer's token, and only when
                 // that wallet is the party this fill charges.
-                useAcceptorAuth ? acceptorFull : LibFeeEntitlement.offerFullConsented(authOffer.id, party),
+                useAcceptorAuth ? acceptorFull : _consented(auth, party),
                 useAcceptorAuth
                     ? s.acceptAckAcceptorMaxCStar
-                    : authOffer.creatorMaxCStar,
+                    : auth.maxCStar,
                 useAcceptorAuth
                     ? s.acceptAckAcceptorAllowFullDowngrade
-                    : authOffer.creatorAllowFullDowngrade,
+                    : auth.allowDowngrade,
                 _holdEligible(s, party, principalLiquid, isBorrowerSide),
                 principalLiquid,
                 partyFreeVpfi,

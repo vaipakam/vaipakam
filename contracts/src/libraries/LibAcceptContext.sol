@@ -28,4 +28,27 @@ library LibAcceptContext {
             a := tload(key)
         }
     }
+
+    bytes32 private constant VALUE_BORROWER = keccak256("vaipakam.accept.valueBorrower");
+
+    /// @notice #3851 — name the borrower of the accept in flight of an offer
+    ///         carried as a value (id 0), which has no record the delivery
+    ///         could derive it from. The accept sets it immediately before
+    ///         its one delivery and clears it (zero) immediately after, so no
+    ///         later step can read it.
+    function setValueBorrower(address borrower) internal {
+        bytes32 key = VALUE_BORROWER;
+        assembly ("memory-safe") {
+            tstore(key, borrower)
+        }
+    }
+
+    /// @notice The borrower {setValueBorrower} named; zero outside that one
+    ///         delivery.
+    function valueBorrower() internal view returns (address b) {
+        bytes32 key = VALUE_BORROWER;
+        assembly ("memory-safe") {
+            b := tload(key)
+        }
+    }
 }

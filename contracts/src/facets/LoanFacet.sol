@@ -260,7 +260,10 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // #951 v2 (Codex #959) — reject a cancelled offer (defense-in-depth; the
         // accept path already screens `offerCancelled`, but initiateLoan is the
         // load-bearing loan-creation chokepoint).
-        if (offer.id == 0 || offer.accepted || s.offerCancelled[offerId]) revert InvalidOffer();
+        // #3851 — id 0 is a side built in the call (the accept refuses it
+        // outside a match): it has no record, so no row keyed by its id is
+        // read for it here or below.
+        if (offer.accepted || (offerId != 0 && s.offerCancelled[offerId])) revert InvalidOffer();
         // Protected account mode — a locked or retired account takes no new
         // position on either side, whichever route opens the loan.
         LibProtectedAccount.requireCanOpen(offer.creator);
@@ -285,7 +288,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // borrower position — it has zero collateral and exists only to
         // transfer the lender relationship.  Skip liquidity, mixed-collateral,
         // and LTV/HF checks for these.
-        bool isLenderSaleVehicle = s.saleOfferToLoanId[offerId] != 0;
+        bool isLenderSaleVehicle = offerId != 0 && s.saleOfferToLoanId[offerId] != 0;
         // #3683 — whatever route opened it, a new loan never lends a token
         // priced by an exchange rate. A sale vehicle carries an existing
         // loan's principal, which this rule already admitted.
@@ -840,10 +843,16 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
 
         uint256 creatorTokenId;
-        if (ctx.fill.isMatch) {
+        // #3851 — a side built in the call has no offer token: its loan token
+        // is minted fresh to its creator, as a match's is to the offer
+        // token's holder.
+        if (ctx.fill.isMatch || offerTokenId == 0) {
             creatorTokenId = LibPositionTokenId.next(s);
             _mintPosition(
-                LibPositionNFT.ownerOf(offerTokenId), creatorTokenId, ctx, creatorIsLender
+                offerTokenId == 0 ? ctx.offerHolder : LibPositionNFT.ownerOf(offerTokenId),
+                creatorTokenId,
+                ctx,
+                creatorIsLender
             );
         } else {
             creatorTokenId = offerTokenId;
@@ -938,7 +947,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
         // #3744 — the offer's keepers were chosen by its token's holder, from
         // that holder's own approved list.
-        _latchOfferKeepersToLoan(loan.id, offerId, ctx.offerHolder);
+        if (offerId != 0) _latchOfferKeepersToLoan(loan.id, offerId, ctx.offerHolder);
     }
 
     /// @dev #957 (#921 item 6) — freeze the treasury-fee + LIF BPS the loan is
@@ -1045,7 +1054,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // The rate agreed before the link is applied; written once, below.
         uint256 agreedRateBps;
         // The sale link this offer opens a lender-sale vehicle for (0 = none).
-        uint256 saleLoanId = LibVaipakam.storageSlot().saleOfferToLoanId[offerId];
+        uint256 saleLoanId = offerId == 0 ? 0 : LibVaipakam.storageSlot().saleOfferToLoanId[offerId];
         if (fill.isMatch) {
             loan.principal = fill.amount;
             agreedRateBps = fill.rateBps;
