@@ -1237,6 +1237,8 @@
       "routeSwapToRepayIntent": "Une enchère de remboursement par la garantie est ouverte sur ce jeton : la garantie est engagée dans un ordre actif pour rembourser le prêt. Le jeton peut encore être transféré, mais après un transfert l'enchère ne peut plus être réglée et ne peut plus qu'être annulée.",
       "routeUnrecognized": "Une route de protocole que cette version de l'application ne reconnaît pas est ouverte sur ce jeton. Un transfert peut l'empêcher de se terminer.",
       "routeUnknown": "Nous n'avons pas pu lire pour l'instant si une route de protocole est ouverte sur ce jeton — revérifiez avant de compter sur un transfert pour la laisser intacte.",
+      "routeDead": "Ce jeton a été déplacé depuis l’ouverture de la route, qui ne peut donc plus aboutir. N’importe qui peut maintenant l’annuler pour la clore.",
+      "routeDeadUnknown": "Nous n’avons pas pu vérifier si cette route peut encore aboutir. Si le jeton a été déplacé depuis son ouverture, elle ne le peut pas et ne peut qu’être annulée.",
       "holderLockLabel": "Verrou du détenteur",
       "holderLocked": "Le détenteur actuel a verrouillé ses NFT de position : ce jeton ne peut pas être transféré tant qu'il ne les a pas déverrouillés, et un déverrouillage attend le délai qu'il a fixé.",
       "holderLockUnknown": "Nous n'avons pas pu lire si le détenteur actuel a verrouillé ses NFT de position — ne comptez pas sur la transférabilité de ce jeton tant que cette lecture n'est pas nette."

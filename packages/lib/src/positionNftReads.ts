@@ -6,6 +6,7 @@
 import {
   PositionRetiredError,
   positionRouteCall,
+  positionRouteDeadCall,
   readPositionOwner,
   type PositionNftSurface,
 } from './positionNft.mjs';
@@ -28,6 +29,20 @@ export async function readPositionRoute(
   blockNumber?: bigint,
 ): Promise<number> {
   return Number(await client.readContract({ ...positionRouteCall(surface, tokenId), blockNumber }));
+}
+
+/** #4245 — whether the `reason` route on `tokenId` can no longer complete
+ *  (see `positionRouteDeadCall`). Throws on any failure, including a Diamond
+ *  that does not serve the read yet, so a caller says it cannot tell rather
+ *  than "still live". */
+export async function readPositionRouteDead(
+  client: ReadClient,
+  surface: PositionNftSurface,
+  tokenId: bigint | number | string,
+  reason: number,
+  blockNumber?: bigint,
+): Promise<boolean> {
+  return Boolean(await client.readContract({ ...positionRouteDeadCall(surface, tokenId, reason), blockNumber }));
 }
 
 /**

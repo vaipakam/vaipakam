@@ -1237,6 +1237,8 @@
       "routeSwapToRepayIntent": "Auf diesem Token ist eine Auktion zur Rückzahlung aus der Sicherheit offen: Die Sicherheit ist in einer aktiven Order zur Rückzahlung des Kredits gebunden. Der Token kann weiterhin übertragen werden, doch nach einer Übertragung kann die Auktion nicht mehr abgewickelt und nur noch storniert werden.",
       "routeUnrecognized": "Auf diesem Token ist eine Protokollroute offen, die diese App-Version nicht erkennt. Eine Übertragung kann ihren Abschluss verhindern.",
       "routeUnknown": "Wir konnten gerade nicht lesen, ob auf diesem Token eine Protokollroute offen ist — prüfen Sie es erneut, bevor Sie sich darauf verlassen, dass eine Übertragung sie unberührt lässt.",
+      "routeDead": "Dieser Token wurde seit dem Öffnen der Route bewegt, daher kann die Route nicht mehr abgeschlossen werden. Jeder kann sie jetzt abbrechen, um sie zu schließen.",
+      "routeDeadUnknown": "Wir konnten nicht prüfen, ob diese Route noch abgeschlossen werden kann. Wurde der Token seit dem Öffnen der Route bewegt, kann sie das nicht, und sie kann nur noch abgebrochen werden.",
       "holderLockLabel": "Sperre des Inhabers",
       "holderLocked": "Der aktuelle Inhaber hat seine Positions-NFTs gesperrt: Dieser Token kann nicht übertragen werden, bis er sie entsperrt, und ein Entsperren wartet die von ihm festgelegte Verzögerung ab.",
       "holderLockUnknown": "Wir konnten nicht lesen, ob der aktuelle Inhaber seine Positions-NFTs gesperrt hat — verlassen Sie sich nicht darauf, dass dieser Token übertragbar ist, bis diese Abfrage ein sauberes Ergebnis liefert."

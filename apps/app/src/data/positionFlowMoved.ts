@@ -8,13 +8,19 @@
  * flow opened. A moved flow can never complete; it stays on chain until it is
  * cancelled.
  *
- * The chain has no view yet that says whether a flow's position moved since
- * it opened (#3323), so the app reads the indexer's verdict, which it derives
- * from the position-NFT transfers it scans. THREE answers, and an unknown is
- * never rounded to either: `'yes'` (moved: the flow can never complete),
- * `'no'` (no move since it opened), `'unknown'` (the indexer did not answer,
- * is an older build, or cannot tell). A surface states `'unknown'` where it
- * matters rather than presenting the flow as certainly live.
+ * #4245 — the CHAIN answers first. For a flow that is a position route (the
+ * lender's sale listing, the borrower's offset, collateral listing and swap
+ * order) the Diamond serves its own rule, `isPositionRouteDead`, the one its
+ * permissionless teardowns apply (#3323 / #3336), so a surface that has
+ * established the route is open asks it ({@link chainRouteVerdict}). The
+ * indexer's verdict, derived from the position-NFT transfers it scans, is the
+ * fallback when that read fails (a node hiccup, or a Diamond that does not
+ * serve the read yet), and the only source for the lists, which do not read
+ * the chain per row. THREE answers, and an unknown is never rounded to
+ * either: `'yes'` (moved: the flow can never complete), `'no'` (no move since
+ * it opened), `'unknown'` (neither source could tell). A surface states
+ * `'unknown'` where it matters rather than presenting the flow as certainly
+ * live.
  */
 import {
   fetchLoanFlows,
@@ -69,4 +75,22 @@ export function boundOfferMoved(
     return { moved: 'yes', offerId: null };
   }
   return { moved: 'unknown', offerId: null };
+}
+
+/**
+ * #4245 — the chain's verdict on a route the caller has ESTABLISHED is open
+ * on the token (the read answers `true` for a token with no route, so it
+ * says nothing on its own about whether a route exists). The chain's answer
+ * wins; when the read fails, the indexer's verdict stands, and with neither
+ * the answer is `'unknown'`. Never throws.
+ */
+export async function chainRouteVerdict(
+  read: () => Promise<boolean>,
+  indexed: FlowMoved,
+): Promise<FlowMoved> {
+  try {
+    return (await read()) ? 'yes' : 'no';
+  } catch {
+    return indexed;
+  }
 }

@@ -15,8 +15,9 @@ import {
   readPositionOwner,
   positionRetiredCall,
   positionRouteCall,
+  positionRouteDeadCall,
 } from './positionNft.mjs';
-import { readPositionHolder, readPositionRoute } from './positionNftReads';
+import { readPositionHolder, readPositionRoute, readPositionRouteDead } from './positionNftReads';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
 const NFT = '0x00000000000000000000000000000000000000e1' as const;
@@ -92,6 +93,32 @@ describe('reads', () => {
       if (a instanceof Error) throw a;
       return a;
     },
+  });
+
+  it('asks the chain whether a route is dead, with the route it names, and throws on a failure (#4245)', async () => {
+    const s = positionNftSurface({ diamond: DIAMOND, positionNFT: NFT });
+    const seen: unknown[] = [];
+    const probe = (answer: unknown) => ({
+      readContract: async (a: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }) => {
+        seen.push([a.functionName, a.args, a.blockNumber]);
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    });
+    expect(positionRouteDeadCall(s, 7, POSITION_ROUTE.EarlyWithdrawalSale)).toMatchObject({
+      address: DIAMOND,
+      functionName: 'isPositionRouteDead',
+      args: [7n, 2],
+    });
+    expect(await readPositionRouteDead(probe(true), s, 3n, POSITION_ROUTE.PrecloseOffset, 9n)).toBe(true);
+    expect(await readPositionRouteDead(probe(false), s, 3n, POSITION_ROUTE.SwapToRepayIntent)).toBe(false);
+    expect(seen).toEqual([
+      ['isPositionRouteDead', [3n, 1], 9n],
+      ['isPositionRouteDead', [3n, 4], undefined],
+    ]);
+    await expect(
+      readPositionRouteDead(probe(new Error('FunctionDoesNotExist')), s, 3n, POSITION_ROUTE.PrecloseOffset),
+    ).rejects.toThrow('FunctionDoesNotExist');
   });
 
   it('reads a route as its ordinal', async () => {

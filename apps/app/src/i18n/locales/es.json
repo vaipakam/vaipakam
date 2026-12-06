@@ -1237,6 +1237,8 @@
       "routeSwapToRepayIntent": "Hay una subasta de pago con garantía abierta sobre este token: la garantía está comprometida en una orden activa para pagar el préstamo. El token todavía puede transferirse, pero tras una transferencia la subasta ya no puede liquidarse y solo puede cancelarse.",
       "routeUnrecognized": "Hay abierta sobre este token una ruta de protocolo que esta versión de la app no reconoce. Una transferencia puede impedir que se complete.",
       "routeUnknown": "Ahora mismo no pudimos leer si hay una ruta de protocolo abierta sobre este token: vuelve a comprobarlo antes de confiar en que una transferencia la deje intacta.",
+      "routeDead": "Este token se ha movido desde que se abrió la ruta, así que la ruta ya no puede completarse. Cualquiera puede cancelarla ahora para cerrarla.",
+      "routeDeadUnknown": "No pudimos comprobar si esta ruta aún puede completarse. Si el token se ha movido desde que se abrió la ruta, no puede, y solo se puede cancelar.",
       "holderLockLabel": "Bloqueo del titular",
       "holderLocked": "El titular actual ha bloqueado sus NFT de posición: este token no puede transferirse hasta que los desbloquee, y un desbloqueo espera el plazo que haya fijado.",
       "holderLockUnknown": "No pudimos leer si el titular actual ha bloqueado sus NFT de posición: no confíes en que este token sea transferible hasta que esta lectura salga limpia."

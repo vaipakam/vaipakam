@@ -2704,6 +2704,11 @@ const copySource = {
       'A protocol route this app version doesn’t recognise is open on this token. A transfer may stop it from completing.',
     routeUnknown:
       'We couldn’t read whether a protocol route is open on this token right now — re-check before relying on a transfer leaving it intact.',
+    // #4245 — this token's own verdict, from the chain's dead-route read.
+    routeDead:
+      'This token has moved since the route opened, so the route can no longer complete. Anyone can now cancel it to close it out.',
+    routeDeadUnknown:
+      'We couldn’t check whether this route can still complete. If the token has moved since the route opened, it can’t, and it can only be cancelled.',
     holderLockLabel: 'Holder lock',
     holderLocked:
       'The current holder has locked their position NFTs: this token can’t be transferred until they unlock, and an unlock waits the delay they set.',
