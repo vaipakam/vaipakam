@@ -741,7 +741,11 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         } else {
             _validate(kind, subject, value);
         }
-        uint64 at = uint64(block.timestamp) + delay;
+        // A cross-check's removal waits its own fixed time, as a secondary
+        // source's does (PRC-213, PRM-040); setting or restoring one waits
+        // the delay (PRM-039).
+        uint64 at = uint64(block.timestamp)
+            + (kind == Kind.CrossCheckFeed && value == bytes32(0) ? SECONDARY_REMOVAL_DELAY : delay);
         p.value = value;
         p.executableAt = at;
         emit ChangeProposed(kind, subject, value, at);

@@ -43,7 +43,8 @@ abstract contract PriceGuardState is IPriceGuard {
     uint64 public constant MIN_DELAY = 7 days;
     uint64 public constant MAX_DELAY = 14 days;
 
-    /// @notice How long a proposed secondary removal waits (#3537). Fixed and
+    /// @notice How long a proposed secondary removal waits (#3537), and a
+    ///         cross-check's removal too (PRC-213, PRM-040; #4009). Fixed and
     ///         the same on every chain: removing a source's refusals is the
     ///         step that loosens the quorum, and 48 hours matches the
     ///         Timelock's unpause, so a wrong source can hold an asset's

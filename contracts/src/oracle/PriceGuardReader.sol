@@ -763,7 +763,12 @@ contract PriceGuardReader is PriceGuardState {
         private
         view
     {
-        bytes32 feedId = _c(Kind.CrossCheckFeed, _w(asset), v);
+        // A removal reaches every price version at once (PRC-213): while the
+        // live setting is removed, no version reads a cross-check. A restore
+        // waits the delay and gives each version back its own.
+        bytes32 id = _id(Kind.CrossCheckFeed, _w(asset));
+        if (_cfg[id] == bytes32(0)) return;
+        bytes32 feedId = v.latest ? _cfg[id] : _valueAt(id, v.g);
         if (feedId == bytes32(0)) return;
         Reading memory r = _crossCheckReading(feedId, primary, dec, v);
         if (r.counts) {

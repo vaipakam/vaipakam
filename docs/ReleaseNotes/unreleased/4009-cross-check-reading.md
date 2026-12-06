@@ -33,7 +33,12 @@ one. New borrows and withdrawals never proceed on an unconfirmed price,
 however long the source is silent.
 
 A differing reading is never lifted by time (PRC-114): it refuses until it
-stops counting, or the cross-check is removed under its announced wait.
+stops counting, or the cross-check is removed under its announced wait. A
+removal waits a fixed 48 hours, the same wait as a secondary source's
+removal and not the guard's delay, and the owner or the guardian may cancel
+it until it is carried out; once carried out it reaches every price version
+at once. Setting or restoring a cross-check waits the guard's delay
+(PRC-213).
 Anyone may record whether such a hold is in progress; the guard then
 announces when it starts, while it continues and when it ends, which the
 keeper's operator alert follows. The guardian can mute an asset's

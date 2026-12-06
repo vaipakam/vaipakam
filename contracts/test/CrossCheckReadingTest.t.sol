@@ -205,7 +205,18 @@ contract CrossCheckReadingTest is Test {
             )
         );
         g.getAssetPrice(asset);
-        _set(PriceGuardState.Kind.CrossCheckFeed, _w(asset), bytes32(0));
+        uint64 at = _proposeRemoval();
+        vm.warp(at);
+        // Still differing, freshly read, the instant the removal is due.
+        _primaryAge(1 minutes);
+        _reading(120e8, 0, block.timestamp);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPriceGuard.OracleCrossCheckDivergence.selector, asset, uint256(PRICE), uint256(120e8), 2000, 500
+            )
+        );
+        g.getAssetPrice(asset);
+        g.executeChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset));
         (uint256 p,) = g.getAssetPrice(asset);
         assertEq(p, uint256(PRICE));
     }
@@ -283,10 +294,109 @@ contract CrossCheckReadingTest is Test {
 
     /// @custom:spec PRC-112 extra
     function test_Removal_LiftsTheNeed() public {
+        uint64 at = _proposeRemoval();
+        vm.warp(at);
         _oldPrimary();
-        _set(PriceGuardState.Kind.CrossCheckFeed, _w(asset), bytes32(0));
+        vm.expectRevert(_needed());
+        g.getAssetPrice(asset);
+        g.executeChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset));
         (uint256 p,) = g.getAssetPrice(asset);
         assertEq(p, uint256(PRICE));
+    }
+
+    // ─── PRC-213: the removal's own wait, its cancel, its reach ──────────
+
+    /// @dev The owner proposes removing the asset's cross-check; returns
+    ///      when it may be carried out.
+    function _proposeRemoval() internal returns (uint64 at) {
+        g.proposeChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset), bytes32(0));
+        (, uint256 when) = g.pendingChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset));
+        // safe: a timestamp.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        at = uint64(when);
+    }
+
+    /// @notice A removal waits its own fixed 48 hours (PRM-040), not the
+    ///         guard's delay, which is raised here past it: one second
+    ///         before, it is refused and the reading is still needed; at the
+    ///         wait's end it is carried out. The proposal is announced with
+    ///         the asset and the time it may be carried out, which the
+    ///         notice to an open loan's parties is built from.
+    /// @custom:spec PRC-213 unit
+    function test_Removal_WaitsItsOwnFixedTime_NotTheDelay() public {
+        g.raiseDelay(10 days);
+        uint64 at = uint64(vm.getBlockTimestamp()) + 48 hours;
+        vm.expectEmit(address(g));
+        emit PriceGuardState.ChangeProposed(PriceGuardState.Kind.CrossCheckFeed, _w(asset), bytes32(0), at);
+        assertEq(_proposeRemoval(), at, "48 hours, not the delay");
+        vm.warp(at - 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                PriceGuardState.NotReady.selector, PriceGuardState.Kind.CrossCheckFeed, _w(asset), at
+            )
+        );
+        g.executeChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset));
+        _oldPrimary();
+        vm.expectRevert(_needed());
+        g.getAssetPrice(asset);
+        vm.warp(at);
+        g.executeChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset));
+        _oldPrimary();
+        (uint256 p,) = g.getAssetPrice(asset);
+        assertEq(p, uint256(PRICE));
+    }
+
+    /// @notice A restore of a removed cross-check waits the guard's delay
+    ///         (PRM-039), not the removal's 48 hours.
+    /// @custom:spec PRC-213 unit
+    function test_Restore_WaitsTheDelay() public {
+        vm.warp(_proposeRemoval());
+        g.executeChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset));
+        _primaryAge(1 minutes);
+        assertEq(g.crossCheckState(asset).feedId, bytes32(0), "removed");
+        g.raiseDelay(10 days);
+        g.proposeChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset), ID);
+        (, uint256 when) = g.pendingChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset));
+        assertEq(when, vm.getBlockTimestamp() + 10 days);
+    }
+
+    /// @notice The guardian may cancel a removal until it is carried out:
+    ///         the need for a reading stays.
+    /// @custom:spec PRC-213 unit
+    function test_Removal_GuardianCancels() public {
+        address guard_ = makeAddr("guardian");
+        g.setGuardian(guard_);
+        uint64 at = _proposeRemoval();
+        vm.warp(at); // due, not carried out
+        vm.prank(guard_);
+        g.cancelChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                PriceGuardState.NothingPending.selector, PriceGuardState.Kind.CrossCheckFeed, _w(asset)
+            )
+        );
+        g.executeChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset));
+        _oldPrimary();
+        vm.expectRevert(_needed());
+        g.getAssetPrice(asset);
+    }
+
+    /// @notice A removal reaches every price version at once: a read pinned
+    ///         to the version before it no longer needs a reading.
+    /// @custom:spec PRC-213 unit
+    function test_Removal_ReachesEveryPriceVersion() public {
+        vm.mockCall(address(registry), abi.encodeWithSelector(bytes4(0x900cf0cf)), abi.encode(uint256(1)));
+        uint64 before = g.epoch();
+        _oldPrimary();
+        vm.expectRevert(_needed());
+        g.getAssetPriceAt(asset, before, 1);
+        uint64 at = _proposeRemoval();
+        vm.warp(at);
+        g.executeChange(PriceGuardState.Kind.CrossCheckFeed, _w(asset));
+        assertGt(g.epoch(), before, "a new version");
+        _oldPrimary();
+        (uint256 p,) = g.getAssetPriceAt(asset, before, 1);
+        assertEq(p, uint256(PRICE), "the older version reads no cross-check");
     }
 
     // ─── Rule set B: the announced silence, close-outs only ─────────────
