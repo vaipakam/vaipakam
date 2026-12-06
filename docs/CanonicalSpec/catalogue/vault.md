@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-258 statements and 15 models owe 7462 obligations:
-49 abuse, 3 deploy, 5031 dimension-pair, 221 extra, 405 functional, 42 invariant, 541 pair, 23 path, 268 process, 416 refused, 108 route, 160 step, 193 unit, 2 walk.
+270 statements and 16 models owe 7822 obligations:
+50 abuse, 3 deploy, 5301 dimension-pair, 233 extra, 417 functional, 43 invariant, 551 pair, 23 path, 284 process, 434 refused, 112 route, 166 step, 203 unit, 2 walk.
 
 ## Statements
 
@@ -42,6 +42,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-011 process` | on at least one path |
 | `VLT-011 extra` | the balance check on every path |
 | `VLT-012 functional queued-payout.not-asked.ask-a-payout.owner` | refused, and nothing changed |
+| `VLT-012 functional withdrawal-held-by-the-limit.not-asked.ask-a-withdrawal-the-limit-holds.owner` | refused, and nothing changed |
+| `VLT-012 process joint.queued-payout+withdrawal-held-by-the-limit` | one path through both lives |
 | `VLT-013 unit` |  |
 | `VLT-013 functional` |  |
 | `VLT-013 process` | on at least one path |
@@ -159,11 +161,12 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-053 extra` | with a lock and with a full queue |
 | `VLT-054 unit` |  |
 | `VLT-054 functional` |  |
-| `VLT-054 process` | on at least one path |
+| `VLT-054 process withdrawal-held-by-the-limit.ask-a-withdrawal-the-limit-holds` |  |
 | `VLT-054 extra` | with a withdrawal just under and just over the threshold, a queued withdrawal that counts, and an account with protection off and on |
 | `VLT-055 unit` |  |
 | `VLT-055 functional` |  |
-| `VLT-055 process` | on at least one path |
+| `VLT-055 process withdrawal-held-by-the-limit.ask-a-withdrawal-the-limit-holds` |  |
+| `VLT-055 process withdrawal-held-by-the-limit.release-in-part-a-room-being-short` |  |
 | `VLT-055 extra` | with each room short in turn, and a release in parts |
 | `VLT-056 invariant` | held through random walks |
 | `VLT-056 abuse VLT-T45` |  |
@@ -556,7 +559,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-184 process vault.lock` |  |
 | `VLT-184 process vault.unlock` |  |
 | `VLT-184 extra` | with the platform's side made to fail, and with too little gas |
-| `VLT-184 process joint.delayed-change+move-into-the-ready-balance+queued-payout+ready-balance+recovery-address+recovery-claim+scheduled-payment+vault` | one path through both lives |
+| `VLT-184 process joint.delayed-change+move-into-the-ready-balance+queued-payout+ready-balance+recovery-address+recovery-claim+scheduled-payment+vault+withdrawal-held-by-the-limit` | one path through both lives |
 | `VLT-185 unit` |  |
 | `VLT-185 functional` |  |
 | `VLT-185 process` | on at least one path |
@@ -999,7 +1002,9 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-513 functional` |  |
 | `VLT-513 process queued-payout.release-after-a-lock-a-replacement-or-the-removal-of-its-destination` |  |
 | `VLT-513 process queued-payout.end-with-a-lock-a-replacement-of-the-owner-wallet-the-removal-of-its-destination-the-clawback-or-a-recovery-claim` |  |
+| `VLT-513 process withdrawal-held-by-the-limit.release-its-recipient-no-longer-allowed` |  |
 | `VLT-513 extra` | with payouts to the owner and to two destinations, each change with the platform's side brought in line afterwards, a payout to a destination queued before a replacement and cancelled, not paid, a destination removed and added again, and an unlock |
+| `VLT-513 process joint.queued-payout+withdrawal-held-by-the-limit` | one path through both lives |
 | `VLT-514 invariant` | held through random walks |
 | `VLT-514 abuse VLT-T40` |  |
 | `VLT-514 extra` | with a release tried twice, early, to another recipient, for more, and after each change of VLT-513 |
@@ -1219,6 +1224,53 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-645 invariant` | held through random walks |
 | `VLT-645 abuse VLT-T44` |  |
 | `VLT-645 extra` | with each case, and every step of the account taken while a claim is open |
+| `VLT-700 unit` |  |
+| `VLT-700 functional` |  |
+| `VLT-700 process withdrawal-held-by-the-limit.ask-a-withdrawal-the-limit-holds` |  |
+| `VLT-700 extra` | with each reason it waits, and a protected account with each of the two waits the later |
+| `VLT-701 functional withdrawal-held-by-the-limit.not-asked.ask-a-withdrawal-the-limit-holds.owner` | refused, and nothing changed |
+| `VLT-701 extra` | on an account with protection off and on, the same withdrawal after a row is released and after one is cancelled, and a repayment arriving while the queue is full |
+| `VLT-702 unit` |  |
+| `VLT-702 functional` |  |
+| `VLT-702 process withdrawal-held-by-the-limit.release-in-part-a-room-being-short` |  |
+| `VLT-702 process withdrawal-held-by-the-limit.release-the-rest` |  |
+| `VLT-702 process withdrawal-held-by-the-limit.release-its-recipient-no-longer-allowed` |  |
+| `VLT-702 extra` | with a flagged recipient, a recipient the vault's record no longer allows, a price not vouched for, each room short in turn, a release by a stranger, and one in a pause before and after the escape route opens, with a room short and no price vouched for |
+| `VLT-703 unit` |  |
+| `VLT-703 functional` |  |
+| `VLT-703 process` | on at least one path |
+| `VLT-703 extra` | with a large held withdrawal released after the window and a small one asked straight after it, a price that rose and one that fell while it waited, a release in parts, a cancel, and a withdrawal read at each end of its window |
+| `VLT-704 invariant` | held through random walks |
+| `VLT-704 abuse VLT-T49` |  |
+| `VLT-704 extra` | with a release asked by each of those parties before the time, each delay shortened after a row is held, and a change of the vault's code while rows wait |
+| `VLT-705 unit` |  |
+| `VLT-705 functional` |  |
+| `VLT-705 process withdrawal-held-by-the-limit.cancel` |  |
+| `VLT-705 extra` | with a cancel by a signer, in a pause, and after a release in part |
+| `VLT-710 unit` |  |
+| `VLT-710 functional` |  |
+| `VLT-710 process withdrawal-held-by-the-limit.end-with-a-lock` |  |
+| `VLT-710 extra` | on an account with protection off: a lock by each of the three, a keeper's lock after its approval is withdrawn, a held withdrawal ended by it, an unlock applied an instant before and after the delay, the delay shortened after an unlock is asked, an unlock cancelled, a lock sent to the vault directly, a signed lock for another vault or another chain, a signed lock used again, and the escape withdrawal while locked |
+| `VLT-720 unit` |  |
+| `VLT-720 functional` |  |
+| `VLT-720 process` | on at least one path |
+| `VLT-720 extra` | with a treasury movement past the room, one with no price vouched for, and a liquidation's swap leg larger than the room |
+| `VLT-721 unit` |  |
+| `VLT-721 functional` |  |
+| `VLT-721 process` | on at least one path |
+| `VLT-721 extra` | with a hold read from its record alone |
+| `VLT-730 unit` |  |
+| `VLT-730 functional` |  |
+| `VLT-730 process` | on at least one path |
+| `VLT-730 extra` | with each line made to pass alone, a leg the platform labels as returning that does not come back within the transaction, and one that comes back in a later transaction |
+| `VLT-740 unit` |  |
+| `VLT-740 functional` |  |
+| `VLT-740 process` | on at least one path |
+| `VLT-740 extra` | with a room in an asset's own units on a token with a price and on one with none, and a step of the platform that tries to write a setting |
+| `VLT-750 unit` |  |
+| `VLT-750 functional` |  |
+| `VLT-750 process` | on at least one path |
+| `VLT-750 extra` | with a withdrawal asked an instant before and after the change, a row of the old unit released after it, a room in an asset's own units and the NFT count across the change, and an escape withdrawal across it |
 
 ## Model: an allowance
 
@@ -7580,3 +7632,318 @@ Owed to the path runner: 719 obligations.
 | `model:recovery-claim dimension-pair due.lapse.platform=paused,network=does-not` |
 | `model:recovery-claim dimension-pair due.lapse.platform=inside-the-wait-after-an-outage,network=reports-its-sequencer` |
 | `model:recovery-claim dimension-pair due.lapse.platform=inside-the-wait-after-an-outage,network=does-not` |
+
+## Model: a withdrawal held by the limit
+
+Owed to the path runner: 308 obligations.
+
+| Obligation |
+| --- |
+| `model:withdrawal-held-by-the-limit step not-asked.ask-a-withdrawal-the-limit-holds` |
+| `model:withdrawal-held-by-the-limit step held.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit step held.release-the-rest` |
+| `model:withdrawal-held-by-the-limit step held.cancel` |
+| `model:withdrawal-held-by-the-limit step held.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit step held.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit refused held.ask-a-withdrawal-the-limit-holds` |
+| `model:withdrawal-held-by-the-limit refused released.ask-a-withdrawal-the-limit-holds` |
+| `model:withdrawal-held-by-the-limit refused cancelled.ask-a-withdrawal-the-limit-holds` |
+| `model:withdrawal-held-by-the-limit refused not-asked.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit refused released.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit refused cancelled.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit refused not-asked.release-the-rest` |
+| `model:withdrawal-held-by-the-limit refused released.release-the-rest` |
+| `model:withdrawal-held-by-the-limit refused cancelled.release-the-rest` |
+| `model:withdrawal-held-by-the-limit refused not-asked.cancel` |
+| `model:withdrawal-held-by-the-limit refused released.cancel` |
+| `model:withdrawal-held-by-the-limit refused cancelled.cancel` |
+| `model:withdrawal-held-by-the-limit refused not-asked.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit refused released.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit refused cancelled.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit refused not-asked.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit refused released.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit refused cancelled.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit pair not-asked.ask-a-withdrawal-the-limit-holds>held.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit pair not-asked.ask-a-withdrawal-the-limit-holds>held.release-the-rest` |
+| `model:withdrawal-held-by-the-limit pair not-asked.ask-a-withdrawal-the-limit-holds>held.cancel` |
+| `model:withdrawal-held-by-the-limit pair not-asked.ask-a-withdrawal-the-limit-holds>held.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit pair not-asked.ask-a-withdrawal-the-limit-holds>held.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit pair held.release-in-part-a-room-being-short>held.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit pair held.release-in-part-a-room-being-short>held.release-the-rest` |
+| `model:withdrawal-held-by-the-limit pair held.release-in-part-a-room-being-short>held.cancel` |
+| `model:withdrawal-held-by-the-limit pair held.release-in-part-a-room-being-short>held.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit pair held.release-in-part-a-room-being-short>held.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit route not-asked.ask-a-withdrawal-the-limit-holds>held.release-the-rest` |
+| `model:withdrawal-held-by-the-limit route not-asked.ask-a-withdrawal-the-limit-holds>held.cancel` |
+| `model:withdrawal-held-by-the-limit route not-asked.ask-a-withdrawal-the-limit-holds>held.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit route not-asked.ask-a-withdrawal-the-limit-holds>held.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=on,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=on,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=on,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=on,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=on,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=on,platform=paused-past-the-escape-period` |

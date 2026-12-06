@@ -2,7 +2,7 @@
 
 A vault holds one owner's assets, and nothing leaves it except as these statements allow.
 Figures are named by parameter id and are in the parameters table (`parameters.md`).
-Sections 1 to 7 are entered. Section 8 follows: the limits on outflow over time.
+Sections 1 to 8 are entered.
 
 ## Section 1: what may leave a vault
 
@@ -3993,7 +3993,7 @@ escape withdrawal to a recovery address in force (VLT-091); and the clawback (VL
 such payout is queued, and released once the account's delay has passed (VLT-510, VLT-511): the
 owner's own withdrawal, on every route that pays a wallet from the vault, and the escape withdrawal
 when no recovery address is in force. Each queued payout and each scheduled payment counts against
-the account's outflow limits (VLT owed: the outflow limits).
+the account's outflow limits (VLT-054, VLT-703).
 
 - **Tests owed:** the defaults for a rule, with each route of the owner's withdrawal, each of the
   three exceptions, a scheduled payment's setting tried at once, and an escape withdrawal with and
@@ -4583,7 +4583,7 @@ names where it pays (VLT-624). It is one step, and once sent it is neither cance
 
 It needs protection on and a recovery address in force. It needs no co-signature (VLT-520), no proof
 from the address at that moment, and no wait: it passes through no queue, and it is not held by the
-outflow limits (VLT owed: the outflow limits). It runs while the account is locked, whoever placed
+outflow limits (VLT-056). It runs while the account is locked, whoever placed
 the lock, and in a replacement's cool-down. In a pause it is refused until the escape route opens
 (VLT-091), and open from then. A flagged owner or trigger is refused, and so is a flagged recovery
 address, the payee (PLT-060). While the screen cannot be read, it stays open for a wallet never
@@ -4943,3 +4943,269 @@ A cell names the statement that decides it. "Open" means the condition does not 
 | Running a claim | Refused (VLT-644) | Open (PLT-051) | PLT-060 (VLT-621) | PLT-060 (VLT-621) | Refused while the screen cannot be read (VLT-644) | Open (PLT-071) | Refused until the wait after the outage (VLT-644) |
 
 Only the clawback, a claim's run and the sweep move an asset out of a vault in this section.
+
+## Section 8: limits on outflow over time
+
+The platform's rules (PLT) and sections 1 to 7 apply throughout and are cited by id.
+Section 1 states the withdrawal limit (VLT-054 to VLT-059) and a vault's own settings of it
+(VLT-094 to VLT-098). This section states the rest: the queue a held withdrawal waits in, its
+release, its count and its cancel, the lock for every account, the platform's room and what it
+counts, the two lines that check the limit, where its settings live, and a change of the unit.
+
+## 8.1 A held withdrawal
+
+### VLT-700 · rule
+
+**Who:** a vault's owner.
+**When:** the withdrawal limit holds a withdrawal (VLT-054, VLT-055).
+
+It waits in the vault's one queue, which also holds a protected account's payouts (VLT-510).
+Its row names the asset, its token id, the amount, the recipient, why it waits, and the time
+from which it may be released. For a protected account that time is the later of the
+account's delay and the withdrawal delay.
+What the row asks for stays in the vault and is held for it, as a queued payout is.
+
+- **Tests owed:** the defaults for a rule, with each reason it waits, and a protected account
+  with each of the two waits the later.
+
+### VLT-701 · refusal
+
+**Who:** a vault's owner.
+**When:** the owner asks a withdrawal the limit would hold while the vault's most rows
+[PRM-090] already wait.
+
+The withdrawal is refused. Nothing moves, and nothing is queued (VLT-053).
+A full queue never refuses or holds back anything paid into the vault, nor anything the
+account owes another party.
+A protected account's payouts count toward the same most (VLT-530).
+
+- **Refused as:** the queue is full, with its most.
+- **Refused for:** owner.
+- **Tests owed:** the defaults for a refusal, on an account with protection off and on, the
+  same withdrawal after a row is released and after one is cancelled, and a repayment arriving
+  while the queue is full.
+
+### VLT-702 · rule
+
+**Who:** anyone.
+**When:** a held withdrawal's time has come.
+
+Anyone may release it (KPR owed: the pass that releases payouts and makes scheduled payments).
+The release checks again that the price is vouched for where the asset has one (VLT-057), and
+that the vault's room and the platform's room allow it; where a room is short it pays what the
+rooms allow, and the row keeps the rest with its time (VLT-055). A flagged recipient is refused
+and the row stays (PLT-060); a row whose recipient the vault's record no longer allows is
+cancelled by its release, as VLT-513 states. In a pause it is released at the later of its time
+and the escape route's opening (VLT-091), as the escape withdrawal is: whole, counted, and
+waiting for no room and no price (VLT-093). A locked vault releases nothing (VLT-710).
+
+- **Tests owed:** the defaults for a rule, with a flagged recipient, a recipient the vault's
+  record no longer allows, a price not vouched for, each room short in turn, a release by a
+  stranger, and one in a pause before and after the escape route opens, with a room short and
+  no price vouched for.
+
+### VLT-703 · rule
+
+**Who:** the platform and the vault.
+**When:** a withdrawal is counted toward the limit's window [PRM-109].
+
+A withdrawal paid at once counts when it pays. A held one counts as waiting while it waits
+(VLT-054), and toward the window when it is released, however long it waited.
+It counts at the larger of its value when it was held and its value when released, and a part
+released counts that share of both.
+A withdrawal stays counted for the whole window and at most one hour longer, never shorter.
+A cancelled withdrawal counts for nothing.
+
+- **Tests owed:** the defaults for a rule, with a large held withdrawal released after the
+  window and a small one asked straight after it, a price that rose and one that fell while it
+  waited, a release in parts, a cancel, and a withdrawal read at each end of its window.
+
+### VLT-704 · never
+
+**Who:** anyone.
+**When:** a withdrawal is held by the limit.
+
+No step releases a held withdrawal before its time, pays it to another recipient, pays more
+than its row has left, or pays it twice. No step changes a held row's recipient or asset, or
+raises its amount.
+A row's time is fixed when it is held. A later change of a setting (the withdrawal delay, a
+protected account's delay) never brings it earlier, and a change of the vault's code keeps
+every row, its time and its recipient.
+Nothing waives the wait: not the owner, a signer, governance, the pause wallet, a keeper or a
+change of code.
+
+- **Against:** VLT-T49.
+- **Watch:** every release is at or after its row's time as fixed when it was held, to its
+  row's recipient, for no more than the row had left.
+- **Tests owed:** the defaults for a never, with a release asked by each of those parties
+  before the time, each delay shortened after a row is held, and a change of the vault's code
+  while rows wait.
+
+### VLT-705 · rule
+
+**Who:** a vault's owner, or any of its signers.
+**When:** a held withdrawal waits.
+
+The owner or a signer may cancel it at once, in a pause too.
+What it held is free balance again, and it counts for nothing (VLT-703).
+
+- **Tests owed:** the defaults for a rule, with a cancel by a signer, in a pause, and after a
+  release in part.
+
+### Model: a withdrawal held by the limit
+
+**States:**
+
+- Not asked (start): no withdrawal of this row waits.
+- Held: the row waits, in whole or for what a release in part left.
+- Released (end): all of it was paid to its recipient.
+- Cancelled (end): by the owner or a signer, by a lock, or by its release to a recipient gone.
+
+**Steps:**
+
+| From | Step | Who | Guarded by | To |
+| --- | --- | --- | --- | --- |
+| Not asked | Ask a withdrawal the limit holds | The owner | VLT-054, VLT-055, VLT-700, VLT-701 | Held |
+| Held | Release in part, a room being short | Anyone | VLT-055, VLT-702, VLT-704 | Held |
+| Held | Release the rest | Anyone | VLT-702, VLT-704 | Released |
+| Held | Cancel | The owner or a signer | VLT-705 | Cancelled |
+| Held | Release, its recipient no longer allowed | Anyone | VLT-513, VLT-702 | Cancelled |
+| Held | End with a lock | The platform, with the lock | VLT-710 | Cancelled |
+
+**Refusals out of state:**
+
+| Step | Refused by |
+| --- | --- |
+| Ask a withdrawal the limit holds | A full queue, VLT-701. A locked vault, VLT-710. More than the free balance, VLT-012. A flagged owner or recipient, PLT-060 for flagged owner; flagged destination |
+| Release in part, a room being short | Before its time, VLT-704. A price not vouched for, VLT-057. A flagged recipient, PLT-060 for flagged destination. A locked vault, or a pause before the escape opens, VLT-702 |
+| Release the rest | As a release in part, VLT-702, VLT-704 |
+| Release, its recipient no longer allowed | Before its time, VLT-704. A locked vault, VLT-702 |
+| Cancel | By anyone but the owner or a signer, or once released, VLT-705 |
+| End with a lock | A lock applied in part, VLT-184 |
+
+**Dimensions:**
+
+| Dimension | Values | Named by |
+| --- | --- | --- |
+| Why it waits | The withdrawal delay; a room short; both | VLT-054, VLT-055 |
+| The asset | A token with a price; a token with none; an NFT | VLT-057 |
+| Protection | Off; on | VLT-700 |
+| The platform | Running; paused; paused past the escape period | VLT-702 |
+
+## 8.2 A lock, for every account
+
+### VLT-710 · rule
+
+**Who:** a vault's owner, any of its signers, or a keeper the owner approved for locking only.
+**When:** a vault whose protection is off is locked, or asked to unlock.
+
+Every vault may be locked, protection on or off, as VLT-420 states; a keeper's lock counts only
+while the owner's approval stands. A lock ends every held withdrawal (VLT-705's cancel, made by
+the lock) and every payout that waits (VLT-513). While locked, no withdrawal to a wallet is
+asked or released, the escape withdrawal included (VLT-422).
+With protection off, an unlock is asked by the owner and applies once the withdrawal delay
+[PRM-108] in force when it was asked has passed, never a shorter one set later. The owner or a
+signer may cancel it meanwhile, and a lock placed again ends it. The vault takes a signed lock
+directly, naming the vault and the chain, so a fault in the platform cannot refuse one.
+
+- **Tests owed:** the defaults for a rule, on an account with protection off: a lock by each of
+  the three, a keeper's lock after its approval is withdrawn, a held withdrawal ended by it, an
+  unlock applied an instant before and after the delay, the delay shortened after an unlock is
+  asked, an unlock cancelled, a lock sent to the vault directly, a signed lock for another vault
+  or another chain, a signed lock used again, and the escape withdrawal while locked.
+
+## 8.3 The platform's room
+
+### VLT-720 · rule
+
+**Who:** the platform.
+**When:** an asset leaves for a wallet, the treasury or an incentive.
+
+The platform's room for an asset [PRM-112] counts every withdrawal to a wallet, from every
+vault, and every treasury and incentive movement. It holds only withdrawals.
+A treasury or incentive movement is counted and completes, and never waits for a price: with
+none vouched for it empties the room for that asset.
+A swap leg, a marketplace leg and a loan for one transaction (VLT-043), each back in the vault
+within its transaction as the vault's own records show (VLT-730), are not counted.
+
+- **Tests owed:** the defaults for a rule, with a treasury movement past the room, one with no
+  price vouched for, and a liquidation's swap leg larger than the room.
+
+### VLT-721 · rule
+
+**Who:** the platform.
+**When:** the platform's room holds a withdrawal.
+
+Each hold is published with the asset, the amount, its row and the room left.
+The room never pauses the platform (VLT-058). Holding that lasts is one of the signals the
+pause watcher reads, and any pause is the watcher's own bounded step
+(KPR owed: the pause watcher).
+
+- **Tests owed:** the defaults for a rule, with a hold read from its record alone.
+
+## 8.4 Two lines
+
+### VLT-730 · rule
+
+**Who:** the platform, then the vault.
+**When:** a withdrawal to a wallet is measured against the limit.
+
+The limit is checked twice, as every movement is (VLT-004): by the platform, and by the vault
+on its own records. The vault keeps its own window, its own rooms and its own queue, and reads
+the limit's settings from their own record (VLT-740), never from the platform's.
+The vault decides on its own records whether a movement goes uncounted (VLT-720), and only when
+it is back in the vault within the same transaction. The platform's label alone never makes it
+uncounted. A fault in either line alone never lets a withdrawal skip its wait, pass more than
+the other line's room, or be paid to another recipient.
+
+- **Tests owed:** the defaults for a rule, with each line made to pass alone, a leg the platform
+  labels as returning that does not come back within the transaction, and one that comes back
+  in a later transaction.
+
+## 8.5 The settings
+
+### VLT-740 · rule
+
+**Who:** governance.
+**When:** the limit's settings are read or changed.
+
+The limit's settings are kept in their own record, which only governance changes, within the
+bounds of VLT-059. No step of the platform writes them, and both lines read them there.
+Governance may add, for one asset, a room counted in that asset's own units beside its room in
+the unit of account. It binds whether or not the asset has a price, and it only tightens.
+A token with no price and no such room has no room: its liens bound it, and it counts nothing
+toward the threshold (VLT-057).
+
+- **Tests owed:** the defaults for a rule, with a room in an asset's own units on a token with
+  a price and on one with none, and a step of the platform that tries to write a setting.
+
+## 8.6 A change of the unit
+
+### VLT-750 · rule
+
+**Who:** a vault's owner, and governance.
+**When:** the unit of account changes (PRC-402).
+
+The limit's settings convert at the change's rate, as every figure in the unit does: a change
+of unit never sets them anew (PRC-404).
+Every room in the unit starts again empty at the change and refills from then.
+Until the window [PRM-109] and one hour more have passed since the change, and no row valued in
+the old unit waits, every withdrawal of an asset that has a price is held, never refused.
+A row valued in the old unit is valued again in the new one when it is released.
+
+- **Tests owed:** the defaults for a rule, with a withdrawal asked an instant before and after
+  the change, a row of the old unit released after it, a room in an asset's own units and the
+  NFT count across the change, and an escape withdrawal across it.
+
+## Outcome under each condition of the platform (section 8)
+
+A cell names the statement that decides it. "Open" means the condition does not refuse the step.
+
+| Step | Paused | Asset paused | Caller flagged | Screen cannot be read | Terms not current |
+| --- | --- | --- | --- | --- | --- |
+| Cancelling a held withdrawal | Open (VLT-705) | Open | Open | Open | Open (PLT-071) |
+| A lock, protection off | Open (VLT-413, VLT-710) | Open | Open | Open | Open (PLT-071) |
+| Asking for, cancelling or applying an unlock, protection off | Open (VLT-413, VLT-710) | Open | Open | Open | Open (PLT-071) |
+
+Only the release of a held withdrawal moves an asset out of a vault in this section, and its
+outcomes are section 1's for the release of a queued payout.

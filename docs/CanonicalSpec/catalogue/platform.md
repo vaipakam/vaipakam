@@ -6,8 +6,8 @@ Every test the PLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-42 statements and 0 models owe 206 obligations:
-15 abuse, 27 extra, 76 functional, 10 invariant, 27 path, 25 process, 24 unit, 2 walk.
+42 statements and 0 models owe 209 obligations:
+15 abuse, 27 extra, 79 functional, 10 invariant, 27 path, 25 process, 24 unit, 2 walk.
 
 ## Statements
 
@@ -91,6 +91,9 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-060 functional queued-payout.queued.release.flagged-owner` | refused, and nothing changed |
 | `PLT-060 functional queued-payout.queued.release.flagged-destination` | refused, and nothing changed |
 | `PLT-060 functional queued-payout.queued.release.flagged-caller` | refused, and nothing changed |
+| `PLT-060 functional withdrawal-held-by-the-limit.not-asked.ask-a-withdrawal-the-limit-holds.flagged-owner` | refused, and nothing changed |
+| `PLT-060 functional withdrawal-held-by-the-limit.not-asked.ask-a-withdrawal-the-limit-holds.flagged-destination` | refused, and nothing changed |
+| `PLT-060 functional withdrawal-held-by-the-limit.held.release-in-part-a-room-being-short.flagged-destination` | refused, and nothing changed |
 | `PLT-060 functional flagged-holder` | refused, and nothing changed |
 | `PLT-060 functional flagged-lender` | refused, and nothing changed |
 | `PLT-060 functional flagged-borrower` | refused, and nothing changed |
@@ -104,7 +107,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-060 functional flagged-integrator` | refused, and nothing changed |
 | `PLT-060 functional flagged-recovery-address` | refused, and nothing changed |
 | `PLT-060 extra` | on every such step |
-| `PLT-060 process joint.queued-payout+vault` | one path through both lives |
+| `PLT-060 process joint.queued-payout+vault+withdrawal-held-by-the-limit` | one path through both lives |
 | `PLT-061 path running` | from every state it names, through running, to the outcome it promises; states not split |
 | `PLT-061 path paused` | from every state it names, through paused by a repayment, to the outcome it promises; states not split |
 | `PLT-061 path asset-paused` | from every state it names, through asset-paused, to the outcome it promises; states not split |
