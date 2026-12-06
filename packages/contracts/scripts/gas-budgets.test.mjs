@@ -5,17 +5,20 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { compareBudgets, fullGas, guardReadCost, instantCosts, largestInstantCount, readMeasurements, sourceRuleCost, withGuardReadCost, main, budgetRaises } from '../../../contracts/script/check-gas-budgets.mjs';
+import { compareBudgets, forgeRefusals, parseForgeVersion, fullGas, guardReadCost, instantCosts, largestInstantCount, readMeasurements, sourceRuleCost, withGuardReadCost, main, budgetRaises } from '../../../contracts/script/check-gas-budgets.mjs';
 
 const R = 'the measured figure on the first suite run, with mocked oracles';
-const budgets = (actions, extra = {}) => ({ blocking: false, lowerAt: 0.8, actions, ...extra });
-const m = (gas) => ({ gas, slotsWritten: 1, slotsRead: 1, facetCalls: 0, events: 1 });
+// The pinned meter, and a version string as the cheatcode reports it.
+const PIN = { version: '1.8.6', commit: '6bad0a66de7c', reason: 'the forge CI pins for the release gate' };
+const FV = '1.8.6+6bad0a66de.1792605371.dist';
+const budgets = (actions, extra = {}) => ({ blocking: false, lowerAt: 0.8, forge: PIN, actions, ...extra });
+const m = (gas) => ({ gas, slotsWritten: 1, slotsRead: 1, facetCalls: 0, events: 1, forge: FV });
 
 /** Attaches a guard rig whose one read costs `gas` with no source calls. */
 // A rig whose read costs `gas` above the suite guard's own read (100).
 const withRig = (meas, gas) => {
-  Object.defineProperty(meas, '__guardRig', { value: { reads: [{ read: 'r', gas: gas + 100, sourceCalls: {} }] }, enumerable: false });
-  return Object.defineProperty(meas, '__guardSuiteRead', { value: { read: 's', gas: 100 }, enumerable: false });
+  Object.defineProperty(meas, '__guardRig', { value: { reads: [{ read: 'r', gas: gas + 100, sourceCalls: {}, forge: FV }] }, enumerable: false });
+  return Object.defineProperty(meas, '__guardSuiteRead', { value: { read: 's', gas: 100, forge: FV }, enumerable: false });
 };
 
 test('over a budget is a finding; well under asks for a lower budget; within is quiet', () => {
@@ -86,7 +89,7 @@ test('the source rule: reads at their measured cost, one budget in hand, the ski
   // first 110,000; 2: 210,000 (+100,000); 4: 440,000 (+115,000 each); skips +5,000 and +55,000.
   assert.deepEqual(c, { first: 110_000, perFill: 115_000, skip: 55_000 });
   assert.equal(sourceRuleCost(c, 2, 1, 50_000), 110_000 + 115_000 + 55_000 + 50_000);
-  Object.defineProperty(meas, '__instantConfig', { value: { defaultBound: 3, topBound: 6, maxSources: 3 }, enumerable: false });
+  Object.defineProperty(meas, '__instantConfig', { value: { defaultBound: 3, topBound: 6, maxSources: 3, forge: FV }, enumerable: false });
   const rows = Object.fromEntries(Object.keys(meas).map((k) => [k, { gas: 2_000_000, reason: R }]));
   const f = compareBudgets(budgets(rows, { instantBorrow: { ...ib, maxSources: 4 } }), meas).findings.filter((x) => /bound of|accepts a list/.test(x));
   // bound 2: 330k; bound 3: 445k; bound 6: 110k + 575k + 55k + 50k = 790k: all within 800k. A list of 3 = 2 + 1.
@@ -104,7 +107,7 @@ test('the source rule: a code list cap above the bound plus the skip allowance i
     networkTxGasLimits: { eth: { gas: 10_000_000, why: 'x' } },
   };
   const meas = withRig({ ib_1: m(100), ib_2: m(200), ib_1_skip: m(150) }, 1);
-  Object.defineProperty(meas, '__instantConfig', { value: { defaultBound: 2, topBound: 2, maxSources: 16 }, enumerable: false });
+  Object.defineProperty(meas, '__instantConfig', { value: { defaultBound: 2, topBound: 2, maxSources: 16, forge: FV }, enumerable: false });
   const rows = Object.fromEntries(Object.keys(meas).map((k) => [k, { gas: 1_000, reason: R }]));
   assert.ok(compareBudgets(budgets(rows, { instantBorrow: ib }), meas).findings.some((x) => /accepts a list of 16 sources, over the bound 2 plus the skip allowance 1/.test(x)));
   const noRig = { ib_1: m(100), ib_2: m(200), ib_1_skip: m(150) };
@@ -165,4 +168,33 @@ test('the source rule counts the calls that price an asset, not the guard\'s oth
   const ib = { guardReadCost: 1_000 };
   assert.equal(fullGas(ib, { gas: 10_000, guardReads: 9, guardPriceReads: 2 }), 12_000);
   assert.equal(fullGas(ib, { gas: 10_000, guardReads: 9 }), 19_000, 'an older measurement without the split counts every call');
+});
+
+test('the meter is pinned: a measurement on another forge, or naming none, is refused and nothing is compared', () => {
+  const rows = { a: { gas: 100, reason: R }, b: { gas: 100, reason: R } };
+  assert.deepEqual(compareBudgets(budgets(rows), { a: m(90), b: m(90) }).refusals, []);
+  const other = { ...m(1_000), forge: '1.5.1+b0a9dd9ced.1700000000.dist' };
+  const r = compareBudgets(budgets(rows), { a: other, b: m(90) });
+  assert.equal(r.refusals.length, 1);
+  assert.match(r.refusals[0], /^a: measured on forge 1\.5\.1+.*set on forge 1\.8\.6 \(6bad0a66de7c\)/);
+  assert.deepEqual(r.findings, [], 'over budget on another meter is not compared');
+  const none = { ...m(90) };
+  delete none.forge;
+  assert.match(compareBudgets(budgets(rows), { a: none, b: m(90) }).refusals[0], /^a: measured with no forge version/);
+  // Same release, another build: refused too.
+  assert.match(compareBudgets(budgets(rows), { a: { ...m(90), forge: '1.8.6-nightly+0123456789.1.dist' }, b: m(90) }).refusals[0], /measured on forge 1\.8\.6-nightly/);
+  // A whole stale run is one line.
+  const many = Object.fromEntries(['p', 'q', 'r', 's', 't'].map((k) => [k, { ...m(1), forge: 'old' }]));
+  assert.match(forgeRefusals(budgets({}), many)[0], /^p, q, r and 2 more: measured on forge old/);
+});
+
+test('the pin itself is required, and the config files the suite writes are checked too', () => {
+  const noPin = { blocking: false, actions: { a: { gas: 100, reason: R } } };
+  assert.match(compareBudgets(noPin, { a: m(90) }).refusals[0], /must pin the forge/);
+  assert.match(forgeRefusals({ forge: { ...PIN, reason: 'x' } }, {})[0], /forge pin needs a reason/);
+  const meas = withRig({ a: m(90) }, 1);
+  Object.defineProperty(meas, '__instantConfig', { value: { defaultBound: 2, topBound: 2, maxSources: 2 }, enumerable: false });
+  assert.deepEqual(forgeRefusals(budgets({}), meas), ['config/instant.json: measured with no forge version (an older suite run?); measure again on forge 1.8.6 (6bad0a66de7c)']);
+  assert.deepEqual(parseForgeVersion(FV), { version: '1.8.6', commit: '6bad0a66de' });
+  assert.equal(parseForgeVersion(undefined), undefined);
 });
