@@ -3750,6 +3750,26 @@ contract DefaultedFacetTest is Test {
         );
     }
 
+    /// @dev The vault's own opening refuses by name when the collection
+    ///      refuses its user-role copy, naming the collection and the token;
+    ///      a clearing on the same collection only logs.
+    function test_rentalForward_refusedOpeningIsNamed_clearingOnlyLogs() public {
+        createAndAcceptOffer(mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 10 ether, 1500 ether, 30, 1, 1);
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        _misbehaveFromNow(1);
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(VaipakamVaultImplementation.RenterForwardRefused.selector, mockNft721, uint256(1))
+        );
+        VaipakamVaultImplementation(vault).setUser(mockNft721, 1, makeAddr("renter2"), uint64(block.timestamp + 1 days));
+
+        vm.expectEmit(true, true, false, false, vault);
+        emit VaipakamVaultImplementation.RenterForwardFailed(mockNft721, 1);
+        vm.prank(address(diamond));
+        VaipakamVaultImplementation(vault).setUser(mockNft721, 1, address(0), 0);
+        assertEq(VaipakamVaultImplementation(vault).userOf(mockNft721, 1), address(0), "the record is cleared");
+    }
+
     function test_rentalForward_starvedCallIsRefusedByName() public {
         uint256 loanId = createAndAcceptOffer(
             mockNft721, mockERC20, LibVaipakam.AssetType.ERC721, 10 ether, 1500 ether, 30, 1, 1

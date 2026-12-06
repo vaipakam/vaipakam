@@ -231,6 +231,50 @@ contract VaultProtectionTest is SetupTest {
         assertEq(t.balanceOf(dest), 1 ether, "a finalized destination is paid");
     }
 
+    /// @dev #3379 B3 — the vault's own check on an owner outflow
+    ///      (`VaultLedger.requireOwnerFree`): it takes only what its record
+    ///      shows free (tracked less liened less held), and for an ERC-20 no
+    ///      more than its balance less those two. Asking one unit more is
+    ///      refused by name with the figure it found.
+    function test_anOwnerOutflowTakesOnlyWhatTheVaultRecordShowsFree() public {
+        ERC20Mock t = new ERC20Mock("T", "T", 18);
+        t.mint(address(vault), 10 ether);
+        vm.startPrank(address(diamond));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (0, address(t), 0, 10 ether, true)));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (1, address(t), 0, 4 ether, true)));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (2, address(t), 0, 3 ether, true)));
+        vm.stopPrank();
+        P.allow(address(diamond), acct, acct, dest, DELAY);
+        VaultOutflowTypes.Outflow memory o;
+        o.class_ = VaultOutflowTypes.OutflowClass.OwnerAllowlisted;
+        o.kind = VaultOutflowTypes.AssetKind.ERC20;
+        o.asset = address(t);
+        o.to = dest;
+
+        o.amount = 3 ether + 1;
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(VaultLedger.OutflowExceedsFree.selector, address(t), 0, 3 ether + 1, 3 ether)
+        );
+        vault.transferOut(o);
+
+        // The balance binds when it is below the record: 1 left after the
+        // 7 the liens and holds keep, though the record still says 3.
+        vm.prank(address(vault));
+        t.transfer(makeAddr("elsewhere"), 2 ether);
+        o.amount = 1 ether + 1;
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(VaultLedger.OutflowExceedsFree.selector, address(t), 0, 1 ether + 1, 1 ether)
+        );
+        vault.transferOut(o);
+
+        o.amount = 1 ether;
+        vm.prank(address(diamond));
+        vault.transferOut(o);
+        assertEq(t.balanceOf(dest), 1 ether, "exactly the free amount is paid");
+    }
+
     function test_3415_aDestinationVerifiesItself() public {
         P.call(address(diamond), acct, acct, abi.encodeCall(VaultProtection.addAllowlisted, (dest, P.direct(acct))));
         assertFalse(vault.allowEntry(dest).verified);

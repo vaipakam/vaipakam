@@ -322,6 +322,7 @@ contract MeasuredDeliveryTest is SetupTest {
     ///         back to vault).
     /// @dev    Kills: the row, the snapshot or the lien naming the recorded
     ///         collateral, and the return deposit drawing on `OTHER`.
+    /// @custom:spec VLT-070 extra
     function test_FallbackEntry_CustodyIsWhatTheVaultHolds() public {
         _scaffold(true);
         _chargesFee(col, address(0));
@@ -412,6 +413,8 @@ contract MeasuredDeliveryTest is SetupTest {
     ///         lender's claim, at what that vault received, so the claim pays.
     /// @dev    Kills: the claim naming the recorded collateral, which the
     ///         lender's vault cannot pay (the claim reverts).
+    /// @custom:spec VLT-070 functional
+    /// @custom:spec VLT-070 extra
     function test_InKindDefault_LenderClaimIsWhatTheVaultReceived() public {
         _scaffold(false);
         _pastGrace();
@@ -931,6 +934,7 @@ contract MeasuredDeliveryTest is SetupTest {
 
     /// @notice A vault fee never refuses: the treasury accrues, and the host
     ///         returns, what reached it, while the vault gives up the whole fee.
+    /// @custom:spec VLT-070 unit
     function test_TreasuryFeeHost_VaultFeeAccruesWhatArrived() public {
         ERC20Mock(mockERC20).mint(bVault, 10 ether);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(borrower, mockERC20, 10 ether);
