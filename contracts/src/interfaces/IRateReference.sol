@@ -116,7 +116,6 @@ interface IRateReference {
         SeriesState state;
         bool holding;
         uint32 prev;
-        uint32 openLoans;
         uint64 openedAt;
         uint64 lastUpdate;
         uint64 holdingSince;
@@ -177,7 +176,6 @@ interface IRateReference {
     /// @notice The platform settings, read for new loans and limits only.
     struct Settings {
         uint8 stalenessIntervals;
-        uint8 maxLiveSeries;
         uint32 shortWindow;
         uint32 mediumWindow;
         uint32 longWindow;
@@ -200,25 +198,8 @@ interface IRateReference {
         BandAboveBps,
         BandBelowBps,
         BandMinDistanceBps,
-        MaxLiveSeries,
         OpenSeries,
-        Unmute,
-        AddLevel,
-        RetireLevel
-    }
-
-    /// @notice A standard cap or floor level of a lending asset
-    ///         (`FloatingRateCapFloorLevelsDesign.md`). Its rate never
-    ///         changes once added; open loans signed it.
-    struct Level {
-        address asset;
-        uint16 rateBps;
-        bool isCap;
-        /// @dev No new loan may open on a retired level; it keeps accruing
-        ///      while any loan on it is open.
-        bool retired;
-        /// @dev Open loans on this level, across every series.
-        uint32 openLoans;
+        Unmute
     }
 
     // ─── Events ──────────────────────────────────────────────────────────
@@ -253,25 +234,10 @@ interface IRateReference {
     event SeriesOpened(address indexed asset, uint32 indexed seriesId, uint32 prev);
     /// @notice A proposed series was cancelled before it opened.
     event SeriesCancelled(address indexed asset, uint32 indexed seriesId);
-    /// @notice A series is no longer written: it is not the newest and has
-    ///         no open loans.
+    /// @notice A series is no longer written: a newer series of its asset
+    ///         opened. Its checkpoints stay readable.
     event SeriesRetired(address indexed asset, uint32 indexed seriesId);
-    /// @notice The Diamond moved a series' open-loan count.
-    event SeriesLoanCount(uint32 indexed seriesId, uint32 openLoans);
     /// @notice A source was muted (at once) or unmuted (after the delay).
-    /// @notice A level was added to `asset`'s list.
-    event LevelAdded(address indexed asset, uint32 indexed levelId, uint16 rateBps, bool isCap);
-    /// @notice A level was retired: no new loan may open on it.
-    event LevelRetired(address indexed asset, uint32 indexed levelId);
-    /// @notice A level is no longer accrued: it is retired and no loan on it
-    ///         is open.
-    event LevelUntracked(address indexed asset, uint32 indexed levelId);
-    /// @notice A level's running total on a series changed in an update:
-    ///         the excess above a cap, or the shortfall below a floor, times
-    ///         seconds, 1e18-scaled.
-    event LevelAccrued(uint32 indexed seriesId, uint32 indexed levelId, uint256 total);
-    /// @notice The open-loan count of a level on a series changed.
-    event LevelLoanCount(uint32 indexed seriesId, uint32 indexed levelId, uint32 openLoans);
     event SourceMuted(address indexed asset, bytes32 indexed sourceKey, address by);
     event SourceUnmuted(address indexed asset, bytes32 indexed sourceKey);
     event ChangeProposed(Kind indexed kind, bytes32 indexed subject, bytes32 value, uint64 executableAt);
@@ -291,8 +257,7 @@ interface IRateReference {
 
     /// @notice The read side (term average, linked rate, band), a
     ///         stateless companion this reference deployed: an
-    ///         {IRateReferenceReads}. Split off so the levels fit (#3337
-    ///         part 2, levels ruling 6).
+    ///         {IRateReferenceReads}, split off for size.
     function READS() external view returns (address);
 
     /// @notice The platform settings.
@@ -306,36 +271,4 @@ interface IRateReference {
 
     /// @notice `asset`'s newest series id; 0 when it has no reference.
     function newestSeries(address asset) external view returns (uint32);
-
-    // ─── The Diamond's two entries (part 2 calls them) ───────────────────
-
-    /// @notice Count a floating loan opened on `asset`'s newest series with
-    ///         cap level `capId` and floor level `floorId` (0 = none). The
-    ///         Diamond only. Refuses an unknown, retired or wrong-side level,
-    ///         a floor not below the effective cap (the cap level, or with
-    ///         none the series' ceiling) and a stale or holding series.
-    /// @return seriesId   The series the loan reads for its whole life.
-    /// @return clamped    The loan's clamped sum now ({clampedSum}): its
-    ///                    snapshot.
-    /// @return ceilingBps The series' ceiling, an uncapped loan's cap.
-    function noteLoanOpened(address asset, uint32 capId, uint32 floorId)
-        external
-        returns (uint32 seriesId, uint256 clamped, uint16 ceilingBps);
-
-    /// @notice Count a floating loan on `seriesId` with those levels closed.
-    ///         The Diamond only.
-    function noteLoanClosed(uint32 seriesId, uint32 capId, uint32 floorId) external;
-
-    /// @notice The one running sum a floating loan reads, at the present
-    ///         second: `index - excess above the cap + shortfall below the
-    ///         floor` on `seriesId` (level 0 = none). The interest on a
-    ///         principal between two moments is the difference of this sum,
-    ///         as for the index, and equals `clamp(reference, floor, cap)`
-    ///         accrued exactly.
-    /// @return clamped    The sum, 1e18-scaled rate times seconds.
-    /// @return ceilingBps The series' ceiling, an uncapped loan's cap.
-    function clampedSum(uint32 seriesId, uint32 capId, uint32 floorId)
-        external
-        view
-        returns (uint256 clamped, uint16 ceilingBps);
 }

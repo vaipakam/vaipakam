@@ -27,9 +27,12 @@ import {RateReferenceReads} from "./RateReferenceReads.sol";
  *           (its sources, update interval, minimum spacing, step limit,
  *           agreement tolerance and ceiling) with its own reference, index,
  *           held time and checkpoints. A change of any of them opens a new
- *           series by a delayed change; an open loan reads only the series it
- *           opened on, so no configuration change ever alters what it accrues
- *           (#3437). The newest series is the asset's reference.
+ *           series by a delayed change, so no configuration change alters the
+ *           figure behind an average already measured. An asset has one live
+ *           series, its reference, and at most one pending: opening the new
+ *           one retires the old at once (#4173). A retired series is no
+ *           longer written; its checkpoints stay readable, and a long window
+ *           continues back through it.
  *         - **The quorum.** An update reads every source of the series. While
  *           any of them is muted the reference holds. Otherwise a new
  *           reference needs three or more readings whose median has at least
@@ -95,12 +98,6 @@ contract RateReference is IRateReference, Ownable2Step {
     ///         plausibly cross.
     uint256 public constant MAX_CONTINUE_HOPS = 8;
 
-    /// @notice Cap levels, and floor levels, open for new loans per asset.
-    uint256 public constant MAX_OPEN_LEVELS = 4;
-    /// @notice Cap levels, and floor levels, accrued per asset: open ones and
-    ///         retired ones a loan still reads. Bounds the update's writes.
-    uint256 public constant MAX_TRACKED_LEVELS = 8;
-
     /// @notice The term (days) of each row of the term-average weight table.
     uint256 private constant ROWS = 5;
 
@@ -126,8 +123,6 @@ contract RateReference is IRateReference, Ownable2Step {
 
     // ─── Identity ────────────────────────────────────────────────────────
 
-    /// @notice The Diamond, the only caller of the loan-count entries.
-    address public immutable DIAMOND;
     /// @notice True when this chain may set a delay below {MIN_DELAY}.
     bool public immutable TESTNET;
     /// @notice The read side (term average, linked rate, band), deployed by
@@ -151,27 +146,12 @@ contract RateReference is IRateReference, Ownable2Step {
     mapping(address => uint32) public newestSeries;
     /// @notice The series of `asset` proposed and not yet opened (0 = none).
     mapping(address => uint32) public pendingSeries;
-    /// @dev The series of an asset the update writes: the newest and every
-    ///      older one with open loans. A pending series is written too, from
-    ///      {pendingSeries}.
-    mapping(address => uint32[]) private _live;
 
     /// @notice Whether a source of an asset is muted, by
     ///         {sourceKey}(asset, source).
     mapping(bytes32 => bool) public muted;
     /// @dev The asset a source key belongs to, for the unmute event.
     mapping(bytes32 => address) private _unmuteAsset;
-
-    /// @notice Level count; level ids start at 1 (0 = none).
-    uint32 public levelCount;
-    mapping(uint32 => Level) private _levels;
-    /// @dev Per asset, the levels an update accrues, both sides.
-    mapping(address => uint32[]) private _tracked;
-    /// @dev Per series and level, the running excess (cap) or shortfall
-    ///      (floor), 1e18-scaled rate times seconds.
-    mapping(uint32 => mapping(uint32 => uint256)) private _levelTotal;
-    /// @dev Per series and level, the open loans.
-    mapping(uint32 => mapping(uint32 => uint32)) private _levelLoans;
 
     struct Pending {
         bytes32 value;
@@ -184,7 +164,6 @@ contract RateReference is IRateReference, Ownable2Step {
 
     error ZeroAddress();
     error NotOwnerOrGuardian(address caller);
-    error NotDiamond(address caller);
     error RenounceDisabled();
     error DelayOutOfRange(uint256 delay, uint256 min, uint256 max);
     error InvalidChange(Kind kind, bytes32 subject, bytes32 value);
@@ -193,24 +172,10 @@ contract RateReference is IRateReference, Ownable2Step {
     error NotReady(Kind kind, bytes32 subject, uint64 executableAt);
     error InvalidSeriesConfig(uint8 field);
     error SeriesPendingForAsset(address asset, uint32 seriesId);
-    error TooManyLiveSeries(address asset, uint256 live, uint256 max);
     error NoStartingReference(address asset, Outcome outcome);
     error NoReference(address asset);
     error SeriesNotWarm(uint32 seriesId, uint64 lastUpdate, bool holding);
-    error SeriesNotLive(uint32 seriesId);
-    error NoOpenLoans(uint32 seriesId);
     error WindowOutOfRange(uint256 window);
-    error UnknownLevel(uint32 levelId);
-    error LevelNotOpen(uint32 levelId);
-    error LevelWrongSide(uint32 levelId, bool isCap);
-    error LevelForOtherAsset(uint32 levelId, address asset);
-    error FloorNotBelowCap(uint16 floorBps, uint16 capBps);
-    error SeriesStale(uint32 seriesId, uint64 lastUpdate, bool holding);
-    /// @notice A level addition refused: 1 rate out of range, 2 the side's
-    ///         open list is full, 3 the side's tracked list is full, 4 it
-    ///         would cross a tracked level of the other side, 5 the side
-    ///         already has an open level at that rate.
-    error LevelRefused(address asset, uint16 rateBps, bool isCap, uint8 reason);
     error UnknownSource(address asset, bytes32 sourceKey);
     /// @notice Too little gas was left to give a source read its whole
     ///         budget. Raise the transaction's gas limit; nothing was read.
@@ -220,12 +185,10 @@ contract RateReference is IRateReference, Ownable2Step {
 
     /// @param owner_    The chain's admin (the Timelock takes it at handover).
     /// @param guardian_ The Pauser Safe.
-    /// @param diamond_  The Diamond, the only caller of the loan counts.
     /// @param delay_    The starting delay, within the chain's bounds.
-    constructor(address owner_, address guardian_, address diamond_, uint64 delay_) Ownable(owner_) {
-        if (guardian_ == address(0) || diamond_ == address(0)) revert ZeroAddress();
+    constructor(address owner_, address guardian_, uint64 delay_) Ownable(owner_) {
+        if (guardian_ == address(0)) revert ZeroAddress();
         TESTNET = TestnetChains.isTestnet(block.chainid);
-        DIAMOND = diamond_;
         READS = address(new RateReferenceReads(this));
         _checkDelay(delay_);
         delay = delay_;
@@ -234,7 +197,6 @@ contract RateReference is IRateReference, Ownable2Step {
         emit DelaySet(0, delay_);
         _settings = Settings({
             stalenessIntervals: 3,
-            maxLiveSeries: 3,
             shortWindow: 24 hours,
             mediumWindow: 7 days,
             longWindow: 30 days,
@@ -248,18 +210,14 @@ contract RateReference is IRateReference, Ownable2Step {
 
     // ─── The update ──────────────────────────────────────────────────────
 
-    /// @notice Update every series of `asset` that is written: the newest,
-    ///         each older one with open loans, and a proposed one waiting to
-    ///         open. Anyone may call. A series updated less than its minimum
-    ///         spacing ago is left as it is.
+    /// @notice Update the series of `asset` that are written: the newest
+    ///         and a proposed one waiting to open. Anyone may call. A series
+    ///         updated less than its minimum spacing ago is left as it is.
     function update(address asset) external {
-        uint32[] storage live = _live[asset];
-        uint256 n = live.length;
+        uint32 n = newestSeries[asset];
         uint32 p = pendingSeries[asset];
         if (n == 0 && p == 0) revert NoReference(asset);
-        for (uint256 i; i < n; ++i) {
-            _updateSeries(live[i]);
-        }
+        if (n != 0) _updateSeries(n);
         if (p != 0) _updateSeries(p);
     }
 
@@ -277,7 +235,6 @@ contract RateReference is IRateReference, Ownable2Step {
         if (live_) {
             s.index += uint256(s.referenceRate) * dt;
             s.held += uint64(_heldOver(s.holding, dt, c.interval));
-            _accrueLevels(id, s.asset, s.referenceRate, dt);
         }
 
         // 2. The quorum.
@@ -320,31 +277,6 @@ contract RateReference is IRateReference, Ownable2Step {
 
         // 4. Checkpoints, for a series that has an index.
         if (live_) _checkpoint(id, s);
-    }
-
-    /// @dev Accrue every tracked level of `asset` on series `id` over `dt`
-    ///      at the reference in force `r`. Writes only a level the reference
-    ///      is beyond, and the list rule keeps every floor below every cap,
-    ///      so at most one side writes: eight writes at most.
-    function _accrueLevels(uint32 id, address asset, uint256 r, uint256 dt) private {
-        uint32[] storage t = _tracked[asset];
-        uint256 n = t.length;
-        for (uint256 i; i < n; ++i) {
-            uint32 lv = t[i];
-            uint256 add = _beyond(_levels[lv], r) * dt;
-            if (add != 0) {
-                uint256 total = _levelTotal[id][lv] + add;
-                _levelTotal[id][lv] = total;
-                emit LevelAccrued(id, lv, total);
-            }
-        }
-    }
-
-    /// @dev How far `r` is beyond a level: above a cap, or below a floor.
-    function _beyond(Level storage l, uint256 r) private view returns (uint256) {
-        uint256 lv = uint256(l.rateBps) * BPS;
-        if (l.isCap) return r > lv ? r - lv : 0;
-        return lv > r ? lv - r : 0;
     }
 
     /// @dev Seconds of `dt` that count as held: all of them while holding,
@@ -457,14 +389,12 @@ contract RateReference is IRateReference, Ownable2Step {
     ///         configuration. The first reference is measured now and must
     ///         come from an agreeing quorum; from here to execution it is
     ///         updated under the step limit like any other. Refused while
-    ///         another series of the asset is pending, and when opening it
-    ///         would pass the bound on live series.
+    ///         another series of the asset is pending.
     /// @return id The proposed series.
     function proposeSeries(address asset, SeriesConfig calldata cfg) external onlyOwner returns (uint32 id) {
         if (asset == address(0)) revert ZeroAddress();
         if (pendingSeries[asset] != 0) revert SeriesPendingForAsset(asset, pendingSeries[asset]);
         _validateConfig(asset, cfg);
-        _requireLiveRoom(asset);
 
         id = ++seriesCount;
         SeriesConfig storage c = _config[id];
@@ -515,29 +445,16 @@ contract RateReference is IRateReference, Ownable2Step {
         if (cfg.ceilingBps == 0 || cfg.ceilingBps > CEILING_BPS_MAX) revert InvalidSeriesConfig(7);
     }
 
-    /// @dev Opening one more series must keep the asset within the bound:
-    ///      every older series with open loans, plus the newest if it has
-    ///      loans (it stays written), plus the new one.
-    function _requireLiveRoom(address asset) private view {
-        uint32[] storage live = _live[asset];
-        uint256 keep;
-        for (uint256 i; i < live.length; ++i) {
-            if (_series[live[i]].openLoans != 0) ++keep;
-        }
-        uint256 max = _settings.maxLiveSeries;
-        if (keep + 1 > max) revert TooManyLiveSeries(asset, keep + 1, max);
-    }
-
     /// @dev Open a pending series: it becomes the asset's newest, its index
     ///      starts at zero, and the previous newest's index and held time
-    ///      now are kept so a long window may continue into it.
+    ///      now are kept so a long window may continue into it. The previous
+    ///      newest is retired in the same step: no longer written.
     ///      The pending series must have been kept current through the
     ///      delay (#3782 review): its last update agreed and is within the
     ///      staleness limit. Otherwise opening would stamp an old reading as
     ///      fresh, since the index starts from this moment.
     function _openSeries(address asset, uint32 id) private {
         if (pendingSeries[asset] != id) revert InvalidChange(Kind.OpenSeries, _w(asset), bytes32(uint256(id)));
-        _requireLiveRoom(asset);
         Series storage s = _series[id];
         if (s.holding || block.timestamp - s.lastUpdate > _staleAfter(id)) {
             revert SeriesNotWarm(id, s.lastUpdate, s.holding);
@@ -557,176 +474,9 @@ contract RateReference is IRateReference, Ownable2Step {
         s.lastUpdate = uint64(block.timestamp);
         pendingSeries[asset] = 0;
         newestSeries[asset] = id;
-        _live[asset].push(id);
         _checkpoint(id, s);
         emit SeriesOpened(asset, id, prev);
-        if (prev != 0 && _series[prev].openLoans == 0) _retire(asset, prev);
-    }
-
-    /// @dev Stop writing `id`: no longer the newest and no open loans.
-    function _retire(address asset, uint32 id) private {
-        uint32[] storage live = _live[asset];
-        uint256 n = live.length;
-        for (uint256 i; i < n; ++i) {
-            if (live[i] == id) {
-                live[i] = live[n - 1];
-                live.pop();
-                emit SeriesRetired(asset, id);
-                return;
-            }
-        }
-    }
-
-    // ─── The Diamond's loan counts ───────────────────────────────────────
-
-    /// @inheritdoc IRateReference
-    function noteLoanOpened(address asset, uint32 capId, uint32 floorId)
-        external
-        returns (uint32 id, uint256 clamped, uint16 ceilingBps)
-    {
-        if (msg.sender != DIAMOND) revert NotDiamond(msg.sender);
-        id = newestSeries[asset];
-        if (id == 0) revert NoReference(asset);
-        Series storage s = _series[id];
-        if (s.holding || block.timestamp - s.lastUpdate > _staleAfter(id)) {
-            revert SeriesStale(id, s.lastUpdate, s.holding);
-        }
-        ceilingBps = _config[id].ceilingBps;
-        uint16 capBps = ceilingBps;
-        if (capId != 0) capBps = _openLevel(capId, asset, true).rateBps;
-        if (floorId != 0) {
-            uint16 floorBps = _openLevel(floorId, asset, false).rateBps;
-            if (floorBps >= capBps) revert FloorNotBelowCap(floorBps, capBps);
-        }
-        uint32 n = ++s.openLoans;
-        emit SeriesLoanCount(id, n);
-        _countLevel(id, capId, true);
-        _countLevel(id, floorId, true);
-        (clamped,) = clampedSum(id, capId, floorId);
-    }
-
-    /// @inheritdoc IRateReference
-    function noteLoanClosed(uint32 id, uint32 capId, uint32 floorId) external {
-        if (msg.sender != DIAMOND) revert NotDiamond(msg.sender);
-        Series storage s = _series[id];
-        if (s.state != SeriesState.Live) revert SeriesNotLive(id);
-        if (s.openLoans == 0) revert NoOpenLoans(id);
-        _countLevel(id, capId, false);
-        _countLevel(id, floorId, false);
-        uint32 n = --s.openLoans;
-        emit SeriesLoanCount(id, n);
-        if (n == 0 && newestSeries[s.asset] != id) _retire(s.asset, id);
-    }
-
-    /// @dev A level a new loan may open on: known, of `asset`, on the
-    ///      named side, not retired.
-    function _openLevel(uint32 levelId, address asset, bool isCap) private view returns (Level storage l) {
-        l = _levels[levelId];
-        if (l.asset == address(0)) revert UnknownLevel(levelId);
-        if (l.asset != asset) revert LevelForOtherAsset(levelId, asset);
-        if (l.isCap != isCap) revert LevelWrongSide(levelId, l.isCap);
-        if (l.retired) revert LevelNotOpen(levelId);
-    }
-
-    /// @dev Move a level's open-loan counts (per series and in total) by
-    ///      one. A retired level whose last loan closes stops being tracked.
-    function _countLevel(uint32 id, uint32 levelId, bool opened) private {
-        if (levelId == 0) return;
-        Level storage l = _levels[levelId];
-        uint32 n = _levelLoans[id][levelId];
-        if (opened) {
-            ++n;
-            ++l.openLoans;
-        } else {
-            if (n == 0) revert NoOpenLoans(id);
-            --n;
-            if (--l.openLoans == 0 && l.retired) _untrack(l.asset, levelId);
-        }
-        _levelLoans[id][levelId] = n;
-        emit LevelLoanCount(id, levelId, n);
-    }
-
-    // ─── Levels ──────────────────────────────────────────────────────────
-
-    /// @notice Propose adding a cap or floor level at `rateBps` to `asset`'s
-    ///         list, behind the delay. Checked now and again at execution.
-    function proposeLevel(address asset, uint16 rateBps, bool isCap) external onlyOwner {
-        bytes32 subject = _levelSubject(asset, rateBps, isCap);
-        _checkLevel(asset, rateBps, isCap);
-        _propose(Kind.AddLevel, subject, subject);
-    }
-
-    /// @notice Propose retiring `levelId`, behind the delay.
-    function proposeRetireLevel(uint32 levelId) external onlyOwner {
-        Level storage l = _levels[levelId];
-        if (l.asset == address(0)) revert UnknownLevel(levelId);
-        if (l.retired) revert LevelNotOpen(levelId);
-        bytes32 subject = bytes32(uint256(levelId));
-        _propose(Kind.RetireLevel, subject, subject);
-    }
-
-    function _levelSubject(address asset, uint16 rateBps, bool isCap) private pure returns (bytes32) {
-        return bytes32(uint256(uint160(asset)) | (uint256(rateBps) << 160) | (isCap ? uint256(1) << 176 : 0));
-    }
-
-    /// @dev The list rule (design section 4): a rate within the protocol
-    ///      maximum, room on the side's open and tracked lists, no open twin,
-    ///      and every tracked floor below every tracked cap.
-    function _checkLevel(address asset, uint16 rateBps, bool isCap) private view {
-        if (rateBps == 0 || rateBps > CEILING_BPS_MAX) revert LevelRefused(asset, rateBps, isCap, 1);
-        uint32[] storage t = _tracked[asset];
-        uint256 n = t.length;
-        uint256 open;
-        uint256 tracked;
-        for (uint256 i; i < n; ++i) {
-            Level storage l = _levels[t[i]];
-            if (l.isCap == isCap) {
-                ++tracked;
-                if (!l.retired) {
-                    ++open;
-                    if (l.rateBps == rateBps) revert LevelRefused(asset, rateBps, isCap, 5);
-                }
-            } else if (isCap ? l.rateBps >= rateBps : l.rateBps <= rateBps) {
-                revert LevelRefused(asset, rateBps, isCap, 4);
-            }
-        }
-        if (open >= MAX_OPEN_LEVELS) revert LevelRefused(asset, rateBps, isCap, 2);
-        if (tracked >= MAX_TRACKED_LEVELS) revert LevelRefused(asset, rateBps, isCap, 3);
-    }
-
-    function _addLevel(bytes32 subject) private {
-        uint256 v = uint256(subject);
-        address asset = address(uint160(v));
-        // safe: packed by {_levelSubject}.
-        // forge-lint: disable-next-line(unsafe-typecast)
-        uint16 rateBps = uint16(v >> 160);
-        bool isCap = (v >> 176) & 1 == 1;
-        _checkLevel(asset, rateBps, isCap);
-        uint32 id = ++levelCount;
-        _levels[id] = Level({asset: asset, rateBps: rateBps, isCap: isCap, retired: false, openLoans: 0});
-        _tracked[asset].push(id);
-        emit LevelAdded(asset, id, rateBps, isCap);
-    }
-
-    function _retireLevel(uint32 levelId) private {
-        Level storage l = _levels[levelId];
-        if (l.retired) revert LevelNotOpen(levelId);
-        l.retired = true;
-        emit LevelRetired(l.asset, levelId);
-        if (l.openLoans == 0) _untrack(l.asset, levelId);
-    }
-
-    function _untrack(address asset, uint32 levelId) private {
-        uint32[] storage t = _tracked[asset];
-        uint256 n = t.length;
-        for (uint256 i; i < n; ++i) {
-            if (t[i] == levelId) {
-                t[i] = t[n - 1];
-                t.pop();
-                emit LevelUntracked(asset, levelId);
-                return;
-            }
-        }
+        if (prev != 0) emit SeriesRetired(asset, prev);
     }
 
     // ─── Mutes ───────────────────────────────────────────────────────────
@@ -788,12 +538,6 @@ contract RateReference is IRateReference, Ownable2Step {
         } else if (kind == Kind.Unmute) {
             muted[subject] = false;
             emit SourceUnmuted(_unmuteAsset[subject], subject);
-        } else if (kind == Kind.AddLevel) {
-            _addLevel(subject);
-        } else if (kind == Kind.RetireLevel) {
-            // safe: a level id written by {proposeRetireLevel}.
-            // forge-lint: disable-next-line(unsafe-typecast)
-            _retireLevel(uint32(uint256(subject)));
         } else if (kind == Kind.Delay) {
             uint64 d = uint64(uint256(value));
             emit DelaySet(delay, d);
@@ -883,7 +627,6 @@ contract RateReference is IRateReference, Ownable2Step {
         uint256 v = uint256(value);
         bool ok;
         if (kind == Kind.StalenessIntervals) ok = v >= 2 && v <= 12;
-        else if (kind == Kind.MaxLiveSeries) ok = v >= 2 && v <= 4;
         else if (kind == Kind.ShortWindow) ok = v >= 12 hours && v <= CONTINUE_ABOVE;
         else if (kind == Kind.MediumWindow) ok = v >= 3 days && v <= 14 days;
         else if (kind == Kind.LongWindow) ok = v >= 14 days && v <= 60 days;
@@ -915,7 +658,6 @@ contract RateReference is IRateReference, Ownable2Step {
         // safe: every value below is range-checked by `_validate`.
         // forge-lint: disable-start(unsafe-typecast)
         if (kind == Kind.StalenessIntervals) st.stalenessIntervals = uint8(v);
-        else if (kind == Kind.MaxLiveSeries) st.maxLiveSeries = uint8(v);
         else if (kind == Kind.ShortWindow) st.shortWindow = uint32(v);
         else if (kind == Kind.MediumWindow) st.mediumWindow = uint32(v);
         else if (kind == Kind.LongWindow) st.longWindow = uint32(v);
@@ -957,53 +699,6 @@ contract RateReference is IRateReference, Ownable2Step {
     ///      own update intervals.
     function _staleAfter(uint32 id) private view returns (uint256) {
         return uint256(_settings.stalenessIntervals) * _config[id].interval;
-    }
-
-    /// @inheritdoc IRateReference
-    function clampedSum(uint32 seriesId, uint32 capId, uint32 floorId)
-        public
-        view
-        returns (uint256 clamped, uint16 ceilingBps)
-    {
-        Series storage s = _series[seriesId];
-        if (s.state != SeriesState.Live) revert SeriesNotLive(seriesId);
-        SeriesConfig storage c = _config[seriesId];
-        ceilingBps = c.ceilingBps;
-        (clamped,) = _accruedTo(s, c.interval, block.timestamp);
-        uint256 dt = block.timestamp - s.lastUpdate;
-        uint256 r = s.referenceRate;
-        if (capId != 0) {
-            Level storage l = _seriesLevel(capId, s.asset, true);
-            clamped -= _levelTotal[seriesId][capId] + _beyond(l, r) * dt;
-        }
-        if (floorId != 0) {
-            Level storage l = _seriesLevel(floorId, s.asset, false);
-            clamped += _levelTotal[seriesId][floorId] + _beyond(l, r) * dt;
-        }
-    }
-
-    /// @dev A level of `asset` on the named side, retired or not.
-    function _seriesLevel(uint32 levelId, address asset, bool isCap) private view returns (Level storage l) {
-        l = _levels[levelId];
-        if (l.asset == address(0)) revert UnknownLevel(levelId);
-        if (l.asset != asset) revert LevelForOtherAsset(levelId, asset);
-        if (l.isCap != isCap) revert LevelWrongSide(levelId, l.isCap);
-    }
-
-    /// @notice A level's record.
-    function levelOf(uint32 levelId) external view returns (Level memory) {
-        return _levels[levelId];
-    }
-
-    /// @notice The levels an update accrues for `asset`: open ones and
-    ///         retired ones a loan still reads.
-    function trackedLevels(address asset) external view returns (uint32[] memory) {
-        return _tracked[asset];
-    }
-
-    /// @notice A level's stored running total and open loans on a series.
-    function levelOnSeries(uint32 seriesId, uint32 levelId) external view returns (uint256 total, uint32 openLoans) {
-        return (_levelTotal[seriesId][levelId], _levelLoans[seriesId][levelId]);
     }
 
     /// @inheritdoc IRateReference
@@ -1091,8 +786,6 @@ contract RateReference is IRateReference, Ownable2Step {
         return (false, none);
     }
 
-
-
     /// @notice A series' measured state.
     function seriesOf(uint32 id) external view returns (Series memory) {
         return _series[id];
@@ -1101,11 +794,6 @@ contract RateReference is IRateReference, Ownable2Step {
     /// @notice A series' fixed configuration.
     function configOf(uint32 id) external view returns (SeriesConfig memory) {
         return _config[id];
-    }
-
-    /// @notice The series of `asset` the update writes (a pending one aside).
-    function liveSeries(address asset) external view returns (uint32[] memory) {
-        return _live[asset];
     }
 
     /// @notice Series `id`'s checkpoint for UTC hour `hour` (`at` 0 = none).
