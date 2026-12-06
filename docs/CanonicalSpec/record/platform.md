@@ -20,7 +20,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 
 | Id | Mark | Sources | Approved |
 | --- | --- | --- | --- |
-| PLT-001 | K | Owner decision 2026-11-19 ("all to the vault, one Withdraw"). PD "2. The rule", item 1, and "4.2 Own action, or someone else's" | afeaf51a8287a43f |
+| PLT-001 | K | Owner decision 2026-11-19 ("all to the vault, one Withdraw"). PD "2. The rule", item 1, and "4.2 Own action, or someone else's", including its third case (an offer's leftover, #3744, owner decision 2026-11-18). The offer sentence added with text approved by the owner on 2026-12-06, 03:10 UTC. | dbf21e15dcf21bb3 |
 | PLT-002 | K | PD "2. The rule", item 2; "4.3 One door to a wallet"; "4.6", the rows for the recovery address and a caller's unspent fee. Changed with section 7: an account's recovery address is paid from that account only by the steps of a recovery, which it cites (VLT-624). Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. | 43ff89d54575a440 |
 | PLT-003 | K | PD "2. The rule", item 3, and "4.6" (the last paragraph for the protected payee). OP "3.7.4", the row for an integrator's or a referred user's share: a budget set from the opening fee, paid to a vault. Changed by the owner decision of 2026-12-02 (15:26 UTC) on the opening fee: the invited borrower's part is a reduction of the fee charged, not a payment. Text approved by the owner on 2026-12-06, 00:12 UTC. | 6b6b7aa83a52cc1a |
 | PLT-004 | K | PD "4.1": "No step names a payee" | edc27ee9cfde63fe |

@@ -14,6 +14,9 @@ Figures are named by parameter id and are in the parameters table (`parameters.m
 The amount is paid into a vault.
 It is free balance at once when the party's own step releases it.
 When someone else's step pays it, it is held for the position and its holder collects it.
+When someone else's step ends an offer's claim on what it set aside (a match, a fill, or the
+cleanup of an expired offer), the rest is free at once in the vault of the offer token's holder,
+or held for that token, to collect, where that holder cannot be paid.
 For an amount owed to a position, the party is whoever holds that position's token at that moment.
 
 - **Tests owed:** the defaults for a rule, and a place on every path that pays a party.
