@@ -245,7 +245,6 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // the step pays the caller nothing, it is the actor.
   ['FallbackFinishedInKind', ['caller']],
   // ── A wallet's own settings and consents.
-  ['AutoLendConsentChanged', ['user']],
   ['AutoOptInOnNewLoanChanged', ['user']],
   ['DefaultAutoRefinanceCapsChanged', ['user']],
   ['KeeperAccessUpdated', ['user']],

@@ -431,7 +431,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ReplacementScheduled: { label: 'Wallet replacement scheduled', category: 'other', priority: 40 },
   ReplacementCancelled: { label: 'Wallet replacement cancelled', category: 'other', priority: 40 },
   PrimaryReplaced: { label: 'Wallet replaced', category: 'other', priority: 70 },
-  AutoLendConsentChanged: { label: 'Auto-lend setting updated', category: 'other', priority: 40 },
   AutoOptInOnNewLoanChanged: { label: 'Automatic refinance setting for new loans updated', category: 'other', priority: 40 },
   DefaultAutoRefinanceCapsChanged: { label: 'Default automatic refinance limits updated', category: 'other', priority: 40 },
   KeeperAccessUpdated: { label: 'Keeper access setting updated', category: 'other', priority: 40 },

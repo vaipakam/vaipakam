@@ -2308,7 +2308,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SellNowSourceSkipped: 'A buyer that did not fill; nothing moved.',
   SellNowFilled: 'Names which buyer filled a sale; the sale’s own event in the same transaction (LoanSold, LoanSoldToSlot or InstantTakenOver) states the amounts.',
   // Consents and settings.
-  AutoLendConsentChanged: 'A consent; moves nothing.',
   AutoOptInOnNewLoanChanged: 'A setting; moves nothing.',
   CosignRequirementSet: 'A setting; moves nothing.',
   DefaultAutoRefinanceCapsChanged: 'A setting; moves nothing.',

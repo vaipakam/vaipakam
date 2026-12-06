@@ -112,7 +112,7 @@ describe('readProtocolKnobGetters', () => {
               return { status: 'success', result: 15n * 10n ** 17n };
             case 'getPreNotifyDays':
               return { status: 'success', result: 3 };
-            case 'getAutoLendEnabled':
+            case 'getAutoRefinanceEnabled':
               return { status: 'success', result: false };
             case 'getTreasury':
               return { status: 'success', result: '0x00000000000000000000000000000000000000aa' };
@@ -138,7 +138,7 @@ describe('readProtocolKnobGetters', () => {
     expect(r.values).toEqual({
       minHealthFactor: '1500000000000000000',
       preNotifyDays: '3',
-      autoLendEnabled: false,
+      autoRefinanceEnabled: false,
       treasury: '0x00000000000000000000000000000000000000aa',
     });
     // No artifact: no labelled getter can be bound, so all are unreported;
