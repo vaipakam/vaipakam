@@ -332,6 +332,24 @@
         "namespace_id": "1010",
         "simple": { "limit": 5, "period": 60 },
       },
+      {
+        // #4207 — the owner's signed read-only link requests: create,
+        // list and withdraw. A person makes a few at a time; this bounds
+        // the signature work a caller spraying bodies can cause.
+        "name": "VIEW_LINK_WRITE_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "1014",
+        "simple": { "limit": 20, "period": 60 },
+      },
+      {
+        // #4207 — opening a read-only link. A viewer opens one link and
+        // the page refreshes now and then; 30/min/IP is ample for that
+        // and, with a 32-byte secret, leaves guessing hopeless.
+        "name": "VIEW_LINK_OPEN_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "1015",
+        "simple": { "limit": 30, "period": 60 },
+      },
     ],
   },
 

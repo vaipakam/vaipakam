@@ -183,6 +183,11 @@ interface BaseEnv {
   DIAG_RECORD_RATELIMIT?: RateLimitBinding;
   // #2754 — per-IP gate on the signed alert writes (`PUT /thresholds`,
   // link, unlink, test alert), taken before any signature work.
+  /** #4207 — the owner's signed read-only link requests (create, list,
+   *  withdraw), per caller. */
+  VIEW_LINK_WRITE_RATELIMIT?: RateLimitBinding;
+  /** #4207 — opening a read-only link, per caller; bounds guessing. */
+  VIEW_LINK_OPEN_RATELIMIT?: RateLimitBinding;
   ALERT_WRITE_RATELIMIT?: RateLimitBinding;
   // T-086 step 14 — per-IP gate on `POST /opensea/listing`. The
   // expected call rate is one POST per borrower-driven

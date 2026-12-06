@@ -1637,6 +1637,7 @@ DELETE FROM webhook_deliveries; \
 DELETE FROM prenotify_pass; \
 DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
+DELETE FROM view_links; \
 DELETE FROM protected_lock_requests; \
 DELETE FROM protected_lock_readiness; \
 DELETE FROM alert_channel_changes; \
@@ -1681,6 +1682,11 @@ has one stated cost: a request a wallet signed in the last eleven minutes
 before the clear could be presented once more until its signature ages out.
 Every such request is one its wallet did sign, for the action it names, and
 the agent's per-IP write limit still applies.
+
+`view_links` (#4207) holds the owners' read-only access links. It is
+deliberately not archived, so a restore never brings back a link its owner
+withdrew. Clearing it has one stated cost: every link stops opening, and an
+owner who wants one again makes a new link and shares it.
 
 `protected_lock_requests` (#3088) holds the Telegram `LOCK` requests the
 agent recorded for the keeper. The keeper acts on a request within an hour
