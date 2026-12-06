@@ -10,6 +10,23 @@ import {VaultLedger} from "../src/vault/VaultLedger.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {LibVaultLedger} from "../src/libraries/LibVaultLedger.sol";
+import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+
+/// @dev Runs the Diamond-side ledger library over its own storage.
+contract LedgerLibHarness {
+    function adjust(address user, uint8 figure, address asset, uint256 tokenId, uint256 amount, bool up) external {
+        LibVaultLedger.adjust(user, figure, asset, tokenId, amount, up);
+    }
+
+    function figures(address user, address asset, uint256 tokenId) external view returns (uint256, uint256, uint256) {
+        return LibVaultLedger.figures(user, asset, tokenId);
+    }
+
+    function setVault(address user, address vault) external {
+        LibVaipakam.storageSlot().userVaipakamVaults[user] = vault;
+    }
+}
 import {LibTestProtection as P} from "./helpers/LibTestProtection.sol";
 
 /// @dev A contract wallet that approves exactly the digests its acct key
@@ -114,6 +131,76 @@ contract VaultProtectionTest is SetupTest {
         vm.prank(acct);
         vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerNotDiamond.selector, acct));
         vault.ledger(write);
+    }
+
+    /// @dev #3379 B3 — a write names a known figure and never lowers one
+    ///      past what it holds: the record refuses loudly rather than
+    ///      saturating, so a drifted booking upstream shows.
+    function test_theLedgerRefusesAnUnknownFigureAndAnUnderflow() public {
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultLedger.LedgerFigureUnknown.selector, uint8(3)));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (3, mockERC20, 0, 1 ether, true)));
+
+        vm.prank(address(diamond));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (1, mockERC20, 0, 2 ether, true)));
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(VaultLedger.LedgerUnderflow.selector, uint8(1), mockERC20, uint256(0), 3 ether, 2 ether)
+        );
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (1, mockERC20, 0, 3 ether, false)));
+        // Lowering by exactly what it holds is fine.
+        vm.prank(address(diamond));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (1, mockERC20, 0, 2 ether, false)));
+    }
+
+    /// @dev #3379 B3 — the vault's own check on an outflow to its owner:
+    ///      free is what the platform put in less liens and held amounts,
+    ///      and for an ERC-20 never more than the balance less those two.
+    function test_theVaultsOwnFreeCheckRefusesMoreThanTheRecordOrTheBalance() public {
+        ERC20Mock t = new ERC20Mock("T", "T", 18);
+        t.mint(address(vault), 10 ether);
+        vm.startPrank(address(diamond));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (0, address(t), 0, 10 ether, true)));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (1, address(t), 0, 3 ether, true)));
+        vault.ledger(abi.encodeCall(VaultLedger.adjust, (2, address(t), 0, 1 ether, true)));
+        vm.stopPrank();
+        // Record: 10 put in, 3 liened, 1 held, so 6 free.
+        vault.ledger(abi.encodeCall(VaultLedger.requireOwnerFree, (true, address(t), 0, 6 ether)));
+        vm.expectRevert(
+            abi.encodeWithSelector(VaultLedger.OutflowExceedsFree.selector, address(t), uint256(0), 7 ether, 6 ether)
+        );
+        vault.ledger(abi.encodeCall(VaultLedger.requireOwnerFree, (true, address(t), 0, 7 ether)));
+
+        // The balance falls below the record: room is 6 - 4 = 2.
+        vm.prank(address(vault));
+        t.transfer(address(0xdead), 4 ether);
+        vm.expectRevert(
+            abi.encodeWithSelector(VaultLedger.OutflowExceedsFree.selector, address(t), uint256(0), 3 ether, 2 ether)
+        );
+        vault.ledger(abi.encodeCall(VaultLedger.requireOwnerFree, (true, address(t), 0, 3 ether)));
+    }
+
+    /// @dev #3379 B3 — the Diamond side of the record: a booking for an
+    ///      account with no vault, and a record that cannot be read, are
+    ///      refused by name.
+    function test_theDiamondRefusesABookingWithNoVaultAndAnUnreadableRecord() public {
+        LedgerLibHarness h = new LedgerLibHarness();
+        address nobody = makeAddr("noVault");
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLedger.LedgerVaultMissing.selector, nobody));
+        h.adjust(nobody, 0, mockERC20, 0, 1 ether, true);
+        // A zero amount books nothing and asks for no vault.
+        h.adjust(nobody, 0, mockERC20, 0, 0, true);
+        // No vault reads as zeros.
+        (uint256 tr,,) = h.figures(nobody, mockERC20, 0);
+        assertEq(tr, 0);
+        // A "vault" that has no record entry cannot be read.
+        h.setVault(nobody, address(t0()));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLedger.LedgerReadFailed.selector, nobody));
+        h.figures(nobody, mockERC20, 0);
+    }
+
+    function t0() private returns (ERC20Mock) {
+        return new ERC20Mock("Z", "Z", 18);
     }
 
     function test_onlyTheOwnerKeyAddsADestination() public {

@@ -437,7 +437,8 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
     }
 
     /// @notice D13. The setting reads the default while unset, is bounded
-    ///         [14, 90], and is ADMIN_ROLE only.
+    ///         [14, 90], is stated by event when set, and is ADMIN_ROLE
+    ///         only.
     function test_D13_settingBoundsAndRole() public {
         FallbackCustodyFacet f = FallbackCustodyFacet(address(diamond));
         assertEq(f.getFallbackEndWaitDays(), LibFallbackEnd.DEFAULT_WAIT_DAYS, "the default while unset");
@@ -451,6 +452,8 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         emit FallbackCustodyFacet.FallbackEndWaitDaysSet(14);
         f.setFallbackEndWaitDays(14);
         assertEq(f.getFallbackEndWaitDays(), 14, "the lower bound is allowed");
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit FallbackCustodyFacet.FallbackEndWaitDaysSet(90);
         f.setFallbackEndWaitDays(90);
         assertEq(f.getFallbackEndWaitDays(), 90, "the upper bound is allowed");
         vm.prank(stranger);

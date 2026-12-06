@@ -20,6 +20,7 @@ import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
+import {LibBatchCredit} from "../src/libraries/LibBatchCredit.sol";
 
 /// @title PayoutDestinationRuleTest
 /// @notice The payout rule (owner decision 2026-11-19,
@@ -137,6 +138,8 @@ contract PayoutDestinationRuleTest is SetupTest {
         uint256 creatorFree0 = _free(lender);
         uint256 creatorWallet0 = _wallet(lender);
         uint256 holderWallet0 = _wallet(newHolder);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit OfferCancelFacet.OfferEscrowReturned(offerId, _token(offerId), newHolder, mockERC20, 0, PRINCIPAL);
         vm.prank(newHolder);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
         assertEq(_free(newHolder), PRINCIPAL, "free in the holder's vault");
@@ -175,6 +178,8 @@ contract PayoutDestinationRuleTest is SetupTest {
 
         vm.warp(uint256(deadline) + 1);
         uint256 creatorFree0 = _free(lender);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit OfferCancelFacet.OfferRefundHeld(offerId, token, newHolder, mockERC20, 0, PRINCIPAL);
         vm.prank(stranger);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
         assertEq(
@@ -197,6 +202,8 @@ contract PayoutDestinationRuleTest is SetupTest {
         OfferCancelFacet(address(diamond)).collectOfferRefund(token, 0, mockERC20, 0);
 
         (uint256 stateBefore,,) = VaipakamNFTFacet(address(diamond)).positionState(token);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit OfferCancelFacet.OfferRefundCollected(token, newHolder, mockERC20, 0, PRINCIPAL);
         vm.prank(newHolder);
         OfferCancelFacet(address(diamond)).collectOfferRefund(token, 0, mockERC20, 0);
         assertEq(_free(newHolder), PRINCIPAL, "collected into the holder's free balance");
@@ -212,6 +219,18 @@ contract PayoutDestinationRuleTest is SetupTest {
             abi.encodeWithSelector(OfferCancelFacet.NothingHeldForOfferToken.selector, token, mockERC20, uint256(0))
         );
         OfferCancelFacet(address(diamond)).collectOfferRefund(token, 0, mockERC20, 0);
+    }
+
+    /// @dev #3744 — the refund entry is the Diamond's own: an outside
+    ///      caller, the creator included, is refused by name.
+    function test_refundEntry_refusesAnOutsideCaller() public {
+        uint256 offerId = _createLenderOffer(0);
+        vm.prank(lender);
+        vm.expectRevert(OfferCancelFacet.OfferRefundOnlyDiamond.selector);
+        OfferCancelFacet(address(diamond)).refundOfferEscrow(offerId, 0, mockERC20, 0, PRINCIPAL, true);
+        vm.prank(stranger);
+        vm.expectRevert(OfferCancelFacet.OfferRefundOnlyDiamond.selector);
+        OfferCancelFacet(address(diamond)).refundOfferEscrow(offerId, 0, mockERC20, 0, PRINCIPAL, false);
     }
 
     /// @dev Test 2 / 4 — a protected creator's cancel queues nothing and uses
@@ -399,5 +418,33 @@ contract PayoutDestinationRuleTest is SetupTest {
         assertEq(amount, PRINCIPAL);
         assertTrue(queuedId != 0, "queued");
         assertEq(_wallet(lender), wallet0, "nothing paid yet");
+    }
+
+    /// @dev The "and withdraw" figure's batch does not nest: a second open
+    ///      inside an open batch is refused by name, and a closed batch
+    ///      opens again.
+    function test_batchCredit_doesNotNest() public {
+        BatchCreditHarness h = new BatchCreditHarness();
+        vm.expectRevert(LibBatchCredit.BatchAlreadyOpen.selector);
+        h.openTwice(lender);
+        assertTrue(h.openCloseOpen(lender), "a closed batch opens again");
+    }
+}
+
+/// @dev Drives {LibBatchCredit} inside one call, where its transient slots
+///      live.
+contract BatchCreditHarness {
+    function openTwice(address who) external {
+        LibBatchCredit.open(who);
+        LibBatchCredit.open(who);
+    }
+
+    function openCloseOpen(address who) external returns (bool) {
+        LibBatchCredit.open(who);
+        LibBatchCredit.close();
+        LibBatchCredit.open(who);
+        bool ok = LibBatchCredit.owner() == who;
+        LibBatchCredit.close();
+        return ok;
     }
 }
