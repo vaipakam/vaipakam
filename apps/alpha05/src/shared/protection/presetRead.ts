@@ -77,7 +77,10 @@ export function postureFacts(safety: SafetyFacts | null, signers: SignerFacts | 
   const mode = safety?.mode && safety.mode !== 'absent' ? safety.mode : null;
   const recovery = safety?.recovery ?? null;
   return {
-    enabled: mode === null ? null : mode.enabled && !mode.retired,
+    // Retirement is not "off": the account stays protected for good, and
+    // only this wallet's say over it ended.
+    enabled: mode === null ? null : mode.enabled,
+    retired: mode === null ? null : mode.retired,
     recoveryInForce: recovery === null ? null : recovery.inForce !== null,
     recoveryPendingAt: recovery?.pending ? recovery.pendingAt : 0,
     locked: mode === null ? null : mode.locked,
@@ -96,9 +99,9 @@ export function postureFacts(safety: SafetyFacts | null, signers: SignerFacts | 
 
 /** Every change waiting on the account, with its date, soonest first:
  *  the mode's own changes, the recovery address, the Ready idle period, a
- *  signer addition (its date is when it can apply), a signer removal and a
- *  payout destination being added. */
-export type WaitingChange = { kind: PendingChange | 'recovery' | 'readyIdle' | 'signerAdd' | 'signerRemove' | 'destinationAdd'; at: number };
+ *  Ready top-up, a signer addition (its date is when it can apply), a
+ *  signer removal and a payout destination being added. */
+export type WaitingChange = { kind: PendingChange | 'recovery' | 'readyIdle' | 'readyTopUp' | 'signerAdd' | 'signerRemove' | 'destinationAdd'; at: number };
 
 export function waitingChanges(
   safety: SafetyFacts | null,
@@ -110,6 +113,7 @@ export function waitingChanges(
   const out: WaitingChange[] = mode ? pendingChanges(mode).map((p) => ({ kind: p.change, at: p.at })) : [];
   if (safety?.recovery?.pending) out.push({ kind: 'recovery', at: safety.recovery.pendingAt });
   if (ready?.pendingIdle) out.push({ kind: 'readyIdle', at: ready.pendingIdle.at });
+  for (const h of ready?.held ?? []) if (h.pending > 0n) out.push({ kind: 'readyTopUp', at: h.pendingAt });
   for (const p of signers?.pending ?? []) out.push({ kind: 'signerAdd', at: p.maturesAt });
   for (const a of signers?.signers ?? []) if (a.removeAt !== 0) out.push({ kind: 'signerRemove', at: a.removeAt });
   for (const d of destinations?.pending ?? []) out.push({ kind: 'destinationAdd', at: d.maturesAt });
@@ -130,6 +134,8 @@ export function waitingComplete(
     safety.recovery !== null &&
     ready !== null &&
     ready.idle !== null &&
+    ready.held !== null &&
+    ready.complete &&
     signers !== null &&
     signers.signers !== null &&
     signers.pending !== null &&

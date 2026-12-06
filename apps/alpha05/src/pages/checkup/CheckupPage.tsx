@@ -54,7 +54,7 @@ export function CheckupPage() {
   // At Maximum the next steps are the ones still open there (a Ready
   // balance to move back, or one that could not be read), as on the
   // Protection page.
-  const next: Preset | null = met.kind === 'preset' ? (met.preset === 'maximum' ? 'maximum' : PRESETS[PRESETS.indexOf(met.preset) + 1]) : 'basic';
+  const next: Preset | null = met.kind === 'retired' ? null : met.kind === 'preset' ? (met.preset === 'maximum' ? 'maximum' : PRESETS[PRESETS.indexOf(met.preset) + 1]) : 'basic';
   const nextSteps = next === null ? [] : stepsToward(next, facts);
   const waiting = waitingChanges(safety.data, readyRead.data, signers.data, dests.data);
   const held = readyRead.data?.held ?? [];
@@ -103,7 +103,7 @@ export function CheckupPage() {
             {next !== null && nextSteps.length > 0 && (
               <p className="tier-b" data-testid="checkup-next" data-kind={nextSteps[0].kind}>
                 {format(met.kind === 'preset' && met.preset === next ? 'checkup.nextFinish' : 'checkup.nextStep', { preset: text(NAME[next]) })}{' '}
-                <Link to="/protection#preset-title">{text('checkup.openLevel')}</Link>
+                <Link to={`/protection?preset=${next}#preset-title`}>{text('checkup.openLevel')}</Link>
               </p>
             )}
           </section>
