@@ -265,6 +265,38 @@ describe('the fee relayer (#4201)', () => {
     expect(reserved.ledger()[0]).toMatchObject({ reserved_fee_wei: (gasPart + 7_000n).toString() });
   });
 
+  it('keeps the balance floor against fees still reserved by earlier runs, on any day (Codex #4260 r3)', async () => {
+    const s = setup();
+    const fee = 100_000n * 10n ** 9n;
+    // An earlier day's send, broadcast and not yet mined: the balance read at
+    // latest still holds its fee, so only the ledger knows it is spoken for.
+    const held = 10n ** 18n - 10n ** 16n - fee + 1n;
+    s.priv.db
+      .prepare(
+        `INSERT INTO safety_relayer_send (chain_id, diamond, day, queue_id, digest, signer, kind, reserved_fee_wei, outcome, tx_hash, created_at)
+         VALUES (?, ?, '2000-01-01', 99, ?, ?, 0, ?, 'sent', ?, ?)`,
+      )
+      .run(CHAIN, DIAMOND.toLowerCase(), '0x' + 'ab'.repeat(32), RELAYER.toLowerCase(), held.toString(), '0x' + 'cd'.repeat(32), NOW);
+    enqueue(s.shared.db, await signed(1n));
+    const { chain, sent } = fakeChain();
+    await s.run(chain);
+    expect(sent).toEqual([]);
+    expect(s.queue()[0].reason).toContain('balance is too low');
+
+    // With one wei less held, the same send fits.
+    const t = setup();
+    t.priv.db
+      .prepare(
+        `INSERT INTO safety_relayer_send (chain_id, diamond, day, queue_id, digest, signer, kind, reserved_fee_wei, outcome, tx_hash, created_at)
+         VALUES (?, ?, '2000-01-01', 99, ?, ?, 0, ?, 'sent', ?, ?)`,
+      )
+      .run(CHAIN, DIAMOND.toLowerCase(), '0x' + 'ab'.repeat(32), RELAYER.toLowerCase(), (held - 1n).toString(), '0x' + 'cd'.repeat(32), NOW);
+    enqueue(t.shared.db, await signed(1n));
+    const second = fakeChain();
+    await t.run(second.chain);
+    expect(second.sent.length).toBe(1);
+  });
+
   it('applies its limits: per send, per day, per signer and the kept balance', async () => {
     const perSend = setup({ max_fee_per_send_wei: '1' });
     enqueue(perSend.shared.db, await signed(1n));

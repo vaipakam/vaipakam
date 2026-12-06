@@ -20,6 +20,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
+import { isRevertError } from '@vaipakam/lib/swapRoutes';
 import type { SafetyStep } from '@vaipakam/lib/safetyStep';
 import { rpcSafetyStepReader } from '@vaipakam/lib/safetyStepAdmission';
 import type { RelayerChain, RelayerQuote } from '../src/safetyRelayer';
@@ -73,8 +74,12 @@ export function safetyRelayerChain(opts: {
       try {
         gas = await client.estimateGas({ account: account.address, to: opts.diamond, data });
       } catch (err) {
-        const why = summarizeFailure(err);
-        return { ok: false, reason: why };
+        // Only the chain executing the call and answering no is a refusal of
+        // the step. Anything else (a timeout, a rate limit, a node that did
+        // not answer) says nothing about the step, so it throws and the row
+        // stays queued for the next run (Codex #4260 r3).
+        if (!isRevertError(err)) throw err;
+        return { ok: false, reason: summarizeFailure(err) };
       }
       const capped = (gas * (100n + GAS_HEADROOM_PCT)) / 100n;
       const fees = await client.estimateFeesPerGas();

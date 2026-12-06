@@ -169,6 +169,22 @@ async function readSpend(keeperDb: D1Database, chainId: number, day: string): Pr
   return { spent, bySigner };
 }
 
+/** Every fee the relayer has reserved on this network and not yet settled
+ *  (rows still `reserved` or `sent`, on any day and any Diamond, since they
+ *  all pay from the one relayer account). The balance read at `latest` does
+ *  not yet show these, so the floor is checked against the balance less them
+ *  (Codex #4260 r3). Run after settlement, so a send whose receipt is
+ *  readable no longer counts. */
+export async function readOutstanding(keeperDb: D1Database, chainId: number): Promise<bigint> {
+  const { results } = await keeperDb
+    .prepare(`SELECT reserved_fee_wei FROM safety_relayer_send WHERE chain_id = ? AND outcome IN ('reserved', 'sent')`)
+    .bind(chainId)
+    .all<{ reserved_fee_wei: string }>();
+  let out = 0n;
+  for (const r of results ?? []) out += BigInt(r.reserved_fee_wei);
+  return out;
+}
+
 async function writeDisplay(
   deps: SafetyRelayerDeps,
   chain: RelayerChain,
@@ -262,6 +278,10 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
   let balance = await balanceRead();
   if (balance === null) return idle('the relayer balance could not be read');
   let { spent, bySigner } = await readSpend(deps.keeperDb, chain.chainId, day);
+  // What the balance can still pay: the balance less every fee reserved by
+  // an earlier run and not yet settled. This run's sends come off it as they
+  // are reserved.
+  let available = balance - (await readOutstanding(deps.keeperDb, chain.chainId));
 
   const { results } = await deps.db
     .prepare(
@@ -358,7 +378,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
       await refuse(`the relayer has reached its daily spending limit on this network (${limits.maxSpendPerDayWei} wei); the step can be sent directly`);
       continue;
     }
-    if (balance - fee < limits.minBalanceWei) {
+    if (available - fee < limits.minBalanceWei) {
       await refuse('the relayer balance is too low to send this step; the step can be sent directly');
       continue;
     }
@@ -423,6 +443,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
     sends += 1;
     spent += fee;
     balance -= fee;
+    available -= fee;
     bySigner.set(signer, (bySigner.get(signer) ?? 0) + 1);
   }
 
