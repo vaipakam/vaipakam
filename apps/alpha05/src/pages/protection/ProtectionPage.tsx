@@ -13,6 +13,9 @@ import { SignersSection } from '../../shared/protection/Signers';
 import { SignRecovery } from '../../shared/protection/SignRecovery';
 import { parseRecoveryRequest } from '../../shared/protection/recovery';
 import { readSignerFacts } from '../../shared/protection/signers';
+import { ProtectionLevel } from '../../shared/protection/ProtectionLevel';
+import { readReadyPosture } from '../../shared/protection/presetRead';
+import { readSafetyFacts } from '../../shared/protection/safety';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { OwnStamp } from '../../shared/ui/OwnStamp';
 
@@ -27,7 +30,8 @@ const NO_BOOK_ACCOUNT = '0x0000000000000000000000000000000000000000' as Hex;
  * with `?signer=` opens the accepting side of a signer request, for the
  * wallet that was asked; a link with `rr_*` opens the signing side of a
  * recovery address request (#3246 part 2). Protected mode itself and locking stay on the
- * Vault page.
+ * Vault page. The protection level (#3345) opens the page: the preset the
+ * account meets now and the steps toward the one the reader picks.
  */
 export function ProtectionPage() {
   const { text } = useCopy();
@@ -43,6 +47,8 @@ export function ProtectionPage() {
   const diamond = chain?.diamondAddress ?? NO_BOOK_ACCOUNT;
   const facts = useOwnRead(['protection', 'destinations', diamond], (c) => readDestinationFacts(c, diamond, own!.account), { enabled: ready });
   const signers = useOwnRead(['protection', 'signers', diamond], (c) => readSignerFacts(c, diamond, own!.account), { enabled: ready });
+  const safety = useOwnRead(['protection', 'safety', diamond], (c) => readSafetyFacts(c, diamond, own!.account), { enabled: ready });
+  const readyBalance = useOwnRead(['protection', 'ready', diamond], (c) => readReadyPosture(c, diamond, own!.account), { enabled: ready });
   const book = useAddressBook(chain?.chainId ?? 0, own?.account ?? NO_BOOK_ACCOUNT);
   const known = useKnownAddresses({
     chainId: chain?.chainId ?? 0,
@@ -63,7 +69,8 @@ export function ProtectionPage() {
       {connected && chain === null && <p className="tier-b">{text('positions.unsupportedChain')}</p>}
       {ready && (
         <>
-          <OwnStamp reads={[facts, signers]} />
+          <OwnStamp reads={[facts, signers, safety, readyBalance]} />
+          <ProtectionLevel safety={safety} signers={signers} ready={readyBalance} destinations={facts} />
           <DestinationsSection chain={chain} own={own} facts={facts} book={book} />
           <SignersSection chain={chain} own={own} facts={signers} book={book} />
           <AddressBookSection chain={chain} own={own} known={known} />
