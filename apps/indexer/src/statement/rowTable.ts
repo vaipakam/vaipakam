@@ -2109,6 +2109,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   InternalMatchRefusedShortDelivery: 'A match that did not happen.',
   // Listings.
   AutoListOptOutCleared: 'A setting; moves nothing.',
+  AutoListOptedOut: 'A setting; moves nothing.',
   PrepayListingPosted: 'A listing; moves nothing.',
   PrepayListingUpdated: 'A listing; moves nothing.',
   PrepayListingCanceled: 'A listing removed; moves nothing.',

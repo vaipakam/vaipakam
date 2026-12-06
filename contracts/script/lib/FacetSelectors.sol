@@ -579,12 +579,14 @@ library FacetSelectors {
     ///         (`getSaleExitVerdictFacetSelectors`) return it, and
     ///         `RedeploySelectorParityTest` pins it to the compiled ABI.
     function saleExitVerdict() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](4);
+        s = new bytes4[](5);
         s[0] = SaleExitVerdictFacet.saleExitVerdict.selector;
         s[1] = SaleExitVerdictFacet.requireSaleExitOpen.selector;
         s[2] = SaleExitVerdictFacet.requireSaleAdmission.selector;
         // #3308 — the loan's linked sale listing.
         s[3] = SaleExitVerdictFacet.getLoanSaleOffer.selector;
+        // #3188 — the loan's linked preclose offset.
+        s[4] = SaleExitVerdictFacet.getLoanOffsetOffer.selector;
     }
 
     /// @notice Full external selector surface of {SellerClaimFacet} (7).

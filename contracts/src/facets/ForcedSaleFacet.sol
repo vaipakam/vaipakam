@@ -520,14 +520,14 @@ contract ForcedSaleFacet is IVaipakamErrors {
             uint256 expected = LibFallback.expectedSwapOutput(
                 address(this), loan.collateralAsset, loan.principalAsset, sold
             );
-            b = LibEntitlement.liquidatorIncentiveBps(loan.collateralAsset, proceeds, expected);
+            b = LibEntitlement.liquidatorIncentiveBps(loan, proceeds, expected);
         }
         uint256 base = proceeds < debt ? proceeds : debt;
         sp.bonus = (base * b) / LibVaipakam.BASIS_POINTS;
         uint256 rest = proceeds - sp.bonus;
         sp.lender = rest < debt ? rest : debt;
         rest -= sp.lender;
-        uint256 feeDue = (debt * LibVaipakam.cfgLiquidationHandlingFeeBps()) / LibVaipakam.BASIS_POINTS;
+        uint256 feeDue = (debt * LibVaipakam.effectiveLiquidationHandlingFeeBps(loan)) / LibVaipakam.BASIS_POINTS;
         sp.fee = rest < feeDue ? rest : feeDue;
         sp.extra = rest - sp.fee;
     }

@@ -76,6 +76,7 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['TreasuryShareParked', ['owner']],
   ['TreasuryShareReleased', ['owner']],
   ['AutoListOptOutCleared', ['clearedBy']],
+  ['AutoListOptedOut', ['optedOutBy']],
   ['LenderBackstopOptInSet', ['lenderNftOwner']],
   ['CollateralAdded', ['borrower']],
   ['PartialCollateralWithdrawn', ['borrower']],

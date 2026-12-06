@@ -1170,8 +1170,8 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         uint256 proceeds,
         uint256 expectedProceeds
     ) private view returns (uint256 afterFees, uint256 lateFee, uint256 bonus, uint256 handlingFee) {
-        uint256 b = LibEntitlement.liquidatorIncentiveBps(loan.collateralAsset, proceeds, expectedProceeds);
-        uint256 k = LibVaipakam.BASIS_POINTS + b + LibVaipakam.cfgLiquidationHandlingFeeBps();
+        uint256 b = LibEntitlement.liquidatorIncentiveBps(loan, proceeds, expectedProceeds);
+        uint256 k = LibVaipakam.BASIS_POINTS + b + LibVaipakam.effectiveLiquidationHandlingFeeBps(loan);
         // #2731 — the slice must pay the segment's interest in full: the
         // accrual clock restarts, so interest a short slice left unpaid would
         // be forgiven. A keeper turned away sells a larger slice or

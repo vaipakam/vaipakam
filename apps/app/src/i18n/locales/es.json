@@ -2898,6 +2898,7 @@
         "AutoExtendBorrowerCapsChanged": "Límites de extensión automática actualizados",
         "AutoExtendLenderCapsChanged": "Límites de extensión automática actualizados",
         "AutoListOptOutCleared": "Listado automático en periodo de gracia activado",
+        "AutoListOptedOut": "Listado automático en periodo de gracia desactivado",
         "AutoRefinanceCapsChanged": "Límites de refinanciación automática actualizados",
         "BorrowingReserveFunded": "Reserva del grupo de préstamos depositada",
         "BorrowingReserveWithdrawn": "Reserva del grupo de préstamos retirada",

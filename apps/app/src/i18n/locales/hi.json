@@ -2898,6 +2898,7 @@
         "AutoExtendBorrowerCapsChanged": "स्वचालित विस्तार सीमाएँ अपडेट की गईं",
         "AutoExtendLenderCapsChanged": "स्वचालित विस्तार सीमाएँ अपडेट की गईं",
         "AutoListOptOutCleared": "छूट अवधि में स्वचालित लिस्टिंग चालू",
+        "AutoListOptedOut": "छूट अवधि में स्वचालित लिस्टिंग बंद",
         "AutoRefinanceCapsChanged": "स्वचालित पुनर्वित्त सीमाएँ अपडेट की गईं",
         "BorrowingReserveFunded": "बॉरोइंग रिज़र्व जमा किया गया",
         "BorrowingReserveWithdrawn": "बॉरोइंग रिज़र्व निकाला गया",

@@ -241,6 +241,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // Emitted even when the opt-out was already clear (a documented no-op
   // confirmation), so the label states the resulting setting, not a change.
   AutoListOptOutCleared: { label: 'Automatic grace-period listing on', category: 'loan-modify', priority: 40 },
+  AutoListOptedOut: { label: 'Automatic grace-period listing off', category: 'loan-modify', priority: 40 },
   AutoRefinanceCapsChanged: { label: 'Automatic refinance limits updated', category: 'loan-modify', priority: 40 },
   // #2814 — the borrower's earmarked top-up for an extension. The draw is
   // the companion of `LoanExtended` in the same transaction, so it rides

@@ -1017,6 +1017,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         bool isSaleVehicle
     ) private {
         loan.treasuryFeeBpsAtInit = uint16(LibVaipakam.cfgTreasuryFeeBps());
+        // #3534 — the close-out settings that move money on a forced sale.
+        loan.liquidationHandlingFeeBpsAtInit = uint16(LibVaipakam.cfgLiquidationHandlingFeeBps());
+        loan.maxLiquidatorIncentiveBpsAtInit = uint16(LibVaipakam.cfgMaxLiquidatorIncentiveBps());
         // The 0.1% LIF is charged by `OfferAcceptFacet` ONLY on a fresh ERC-20
         // origination (inside its `assetType == ERC20` branch). Two accept
         // paths never pay it: a lender-sale-vehicle accept (Codex #989 P3 — a

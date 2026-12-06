@@ -2763,12 +2763,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// T-090 — Borrower-initiated swap-to-repay facet selectors.
     function _getSwapToRepayFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         s[0] = SwapToRepayFacet.swapToRepayFull.selector;
         // #2317 — read-only sizing preview for the full close-out.
         s[1] = SwapToRepayFacet.previewSwapToRepayFull.selector;
         // #3752 — the same close-out on the holder's exit instruction.
         s[2] = SwapToRepayFacet.swapToRepayFullByInstruction.selector;
+        // #3186 — what the partial route would book now.
+        s[3] = SwapToRepayFacet.previewSwapToRepayPartial.selector;
     }
 
     /// #2416 — the partial swap-to-repay route (split off SwapToRepayFacet).
@@ -3455,7 +3457,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// @dev The claim reads, split off ClaimFacet along its read / write seam.
     function _getClaimViewSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](8);
         s[0] = ClaimViewFacet.getClaimableAmount.selector;
         s[1] = ClaimViewFacet.getClaimable.selector;
         s[2] = ClaimViewFacet.getFallbackSnapshot.selector;
@@ -3464,6 +3466,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[5] = ClaimViewFacet.getOwedAtInternalMatch.selector; // #2427
         // #3340 — the party a side's frozen payout was recorded for.
         s[6] = ClaimViewFacet.getFrozenClaimant.selector;
+        // #3183 — what is held for the lender position, and for whom.
+        s[7] = ClaimViewFacet.getHeldForLender.selector;
     }
 
     function _getAddCollateralSelectors() internal pure returns (bytes4[] memory s) {
@@ -3643,7 +3647,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      facet's bytecode within solc's jump-table reservation
     ///      budget.
     function _getNFTPrepayListingSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](11);
+        s = new bytes4[](14);
         s[0] = NFTPrepayListingFacet.postPrepayListing.selector;
         s[1] = NFTPrepayListingFacet.updatePrepayListing.selector;
         s[2] = NFTPrepayListingFacet.cancelPrepayListing.selector;
@@ -3669,6 +3673,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[8] = NFTPrepayListingFacet.getPrepayListingAutoListOptedOut.selector;
         // #2984 — the sync's own party set, read by the keeper's backstop.
         s[10] = NFTPrepayListingFacet.prepaySaleListingParties.selector;
+        // #3182 — the holder's own opt-out; #3185 — the two settings' reads.
+        s[11] = NFTPrepayListingFacet.optOutOfAutoList.selector;
+        s[12] = NFTPrepayListingFacet.getPrepayListingDutchGraceMargin.selector;
+        s[13] = NFTPrepayListingFacet.getPrepayListingAutoListConduit.selector;
     }
 
     /// @dev T-086 Round-5 Block B (#309) — `NFTPrepayDutchListingFacet`

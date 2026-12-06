@@ -488,6 +488,54 @@ contract NFTPrepayAutoListFacetTest is SetupTest {
         );
     }
 
+    /// #3182 — the holder may opt out before any listing exists, and the
+    /// opt-out is stated by an event.
+    function test_optOutOfAutoList_holderSetsFlagAndEmits() public {
+        _scaffoldActiveLoan();
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit NFTPrepayListingFacet.AutoListOptedOut(LOAN_ID, borrowerHolder);
+        vm.prank(borrowerHolder);
+        NFTPrepayListingFacet(address(diamond)).optOutOfAutoList(LOAN_ID);
+        assertTrue(
+            NFTPrepayListingFacet(address(diamond)).getPrepayListingAutoListOptedOut(LOAN_ID),
+            "opted out"
+        );
+    }
+
+    function test_optOutOfAutoList_revertsForNonHolder() public {
+        _scaffoldActiveLoan();
+        vm.prank(keeperCaller);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                NFTPrepayListingFacet.NotPositionHolder.selector, LOAN_ID, keeperCaller, borrowerHolder
+            )
+        );
+        NFTPrepayListingFacet(address(diamond)).optOutOfAutoList(LOAN_ID);
+    }
+
+    /// #3185 — the Dutch grace margin and the auto-list conduit are readable,
+    /// with the margin actually in force and whether the conduit can be used.
+    function test_autoListSettings_readable() public {
+        (uint256 configured, uint256 effective) =
+            NFTPrepayListingFacet(address(diamond)).getPrepayListingDutchGraceMargin();
+        assertEq(configured, 3600);
+        assertEq(effective, 3600);
+        (bytes32 key, bool ready) = NFTPrepayListingFacet(address(diamond)).getPrepayListingAutoListConduit();
+        assertEq(key, conduitKey);
+        assertTrue(ready, "approved conduit");
+
+        vm.startPrank(owner);
+        ConfigFacet(address(diamond)).setPrepayListingDutchGraceMarginSec(0);
+        ConfigFacet(address(diamond)).setPrepayListingAutoListConduitKey(bytes32(0));
+        vm.stopPrank();
+        (configured, effective) = NFTPrepayListingFacet(address(diamond)).getPrepayListingDutchGraceMargin();
+        assertEq(configured, 0);
+        assertEq(effective, 3600, "unset reads as the protocol default");
+        (key, ready) = NFTPrepayListingFacet(address(diamond)).getPrepayListingAutoListConduit();
+        assertEq(key, bytes32(0));
+        assertFalse(ready, "no key, not ready");
+    }
+
     // ─── 5. §18.5 B-cond completeness ───────────────────────────────────
 
     // (round-3.13's `test_autoList_dutchDoesNotRotateWhenAtFloorAtStart`

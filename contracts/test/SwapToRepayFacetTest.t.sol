@@ -21,6 +21,7 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {VPFIDiscountFacet} from "../src/facets/VPFIDiscountFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
+import {LibPartialSwapPlan} from "../src/libraries/LibPartialSwapPlan.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
@@ -315,6 +316,53 @@ contract SwapToRepayFacetTest is SetupTest {
         // Principal plus its fee fit in what the swap left after the interest.
         assertLt(retired + lateFee, 250 ether, "inside the swap output");
         assertGt(retired + lateFee, 240 ether, "and uses the rest of it (the interest is a few ether)");
+    }
+
+    /// #3186 — the preview sizes the legs by the entry's own rule: at a 1:1
+    /// fill it shows the principal the sale then retires, to the wei.
+    function test_previewSwapToRepayPartial_matchesTheSale() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
+        adapter1.setOutputMultiplierBps(10_000);
+        LibPartialSwapPlan.Preview memory p =
+            SwapToRepayFacet(address(diamond)).previewSwapToRepayPartial(1, 250 ether);
+        assertEq(p.refusal.length, 0, "not refused");
+        assertGt(p.expectedProceeds, 0, "priced");
+        assertLt(p.minProceeds, p.expectedProceeds, "floor below the expectation");
+        assertGt(p.principalAtMin, 0, "a sale at the floor still retires principal");
+        assertLe(p.principalAtMin, p.plan.principal, "and no more than at the expectation");
+        assertEq(p.plan.treasuryShare + p.plan.lenderShare, p.plan.interest, "interest split whole");
+        assertEq(
+            p.expectedProceeds,
+            p.plan.interest + p.plan.principal + p.borrowerRemainder,
+            "every unit of the proceeds is placed"
+        );
+        assertEq(p.remainingPrincipal, LOAN_PRINCIPAL - p.plan.principal, "principal left");
+
+        vm.prank(borrowerEoa);
+        SwapToRepayPartialFacet(address(diamond)).swapToRepayPartial(
+            1, 250 ether, _adapterTryList(1), type(uint64).max
+        );
+        if (p.expectedProceeds == 250 ether) {
+            assertEq(
+                LoanFacet(address(diamond)).getLoanDetails(1).principal,
+                p.remainingPrincipal,
+                "the sale retires what the preview showed"
+            );
+        }
+    }
+
+    /// #3186 — the preview names the entry's refusal instead of reverting.
+    function test_previewSwapToRepayPartial_refusals() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ false, /* useFullTermInterest */ false);
+        LibPartialSwapPlan.Preview memory p =
+            SwapToRepayFacet(address(diamond)).previewSwapToRepayPartial(1, 250 ether);
+        assertEq(p.refusal, abi.encodeWithSelector(SwapToRepayPartialFacet.PartialRepayNotAllowed.selector));
+
+        _scaffoldLoan(2, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
+        p = SwapToRepayFacet(address(diamond)).previewSwapToRepayPartial(2, LOAN_COLLATERAL);
+        assertEq(p.refusal, abi.encodeWithSelector(SwapToRepayPartialFacet.PartialWouldRetireFullPrincipal.selector));
+        p = SwapToRepayFacet(address(diamond)).previewSwapToRepayPartial(2, 0);
+        assertEq(p.refusal, abi.encodeWithSelector(IVaipakamErrors.InvalidAmount.selector));
     }
 
     function test_swapToRepayPartial_RevertWhen_AllowsPartialRepayFalse() public {

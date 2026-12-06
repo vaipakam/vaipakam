@@ -7182,6 +7182,7 @@ const copySource = {
       AutoExtendBorrowerCapsChanged: 'Automatic extension limits updated',
       AutoExtendLenderCapsChanged: 'Automatic extension limits updated',
       AutoListOptOutCleared: 'Automatic grace-period listing on',
+      AutoListOptedOut: 'Automatic grace-period listing off',
       AutoRefinanceCapsChanged: 'Automatic refinance limits updated',
       BorrowingReserveFunded: 'Borrowing reserve funded',
       BorrowingReserveWithdrawn: 'Borrowing reserve withdrawn',

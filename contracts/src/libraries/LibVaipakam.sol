@@ -2684,6 +2684,14 @@ library LibVaipakam {
         // its rate is partly a copy of the reference, so figures built from
         // the platform's own loans leave it out. Set once at origination.
         bool rateFromLink;
+        // #3534 — the two close-out settings that move money on a forced
+        // sale, STAMPED at origination so a later retune never re-prices an
+        // open loan: the treasury's liquidation handling fee and the protocol
+        // cap on the liquidator's incentive. Read only through
+        // {effectiveLiquidationHandlingFeeBps} / {effectiveMaxLiquidatorIncentiveBps}.
+        // Append-only tail fields.
+        uint16 liquidationHandlingFeeBpsAtInit;
+        uint16 maxLiquidatorIncentiveBpsAtInit;
     }
 
     /**
@@ -11597,6 +11605,26 @@ library LibVaipakam {
     ) internal view returns (uint256) {
         uint16 atInit = loan.treasuryFeeBpsAtInit;
         return atInit == 0 ? LEGACY_TREASURY_FEE_BPS : uint256(atInit);
+    }
+
+    /// @dev #3534 — the liquidation handling fee `loan` originated under, from
+    ///      its `liquidationHandlingFeeBpsAtInit` stamp. Every origination
+    ///      stamps it (the live setting never reads as zero), so a zero stamp
+    ///      means a record written without origination; it reads the protocol
+    ///      default, never the live setting, so no retune reaches an open loan.
+    function effectiveLiquidationHandlingFeeBps(Loan storage loan) internal view returns (uint256) {
+        uint16 atInit = loan.liquidationHandlingFeeBpsAtInit;
+        return atInit == 0 ? LIQUIDATION_HANDLING_FEE_BPS : uint256(atInit);
+    }
+
+    /// @dev #3534 — the protocol cap on the liquidator's incentive `loan`
+    ///      originated under, from its `maxLiquidatorIncentiveBpsAtInit`
+    ///      stamp; a zero stamp reads the protocol default, as above. The
+    ///      collateral's own ceiling (`assetRiskParams.liqBonusBps`) still
+    ///      lowers it where set.
+    function effectiveMaxLiquidatorIncentiveBps(Loan storage loan) internal view returns (uint256) {
+        uint16 atInit = loan.maxLiquidatorIncentiveBpsAtInit;
+        return atInit == 0 ? MAX_LIQUIDATOR_INCENTIVE_BPS : uint256(atInit);
     }
 
     /// @dev Phase 1 follow-up — auto-pause duration (seconds) used by

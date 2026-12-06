@@ -2898,6 +2898,7 @@
         "AutoExtendBorrowerCapsChanged": "Grenzen für automatische Verlängerung aktualisiert",
         "AutoExtendLenderCapsChanged": "Grenzen für automatische Verlängerung aktualisiert",
         "AutoListOptOutCleared": "Automatisches Listing in der Nachfrist aktiv",
+        "AutoListOptedOut": "Automatisches Listing in der Nachfrist aus",
         "AutoRefinanceCapsChanged": "Grenzen für automatische Refinanzierung aktualisiert",
         "BorrowingReserveFunded": "Kreditgruppenreserve aufgefüllt",
         "BorrowingReserveWithdrawn": "Kreditgruppenreserve abgehoben",

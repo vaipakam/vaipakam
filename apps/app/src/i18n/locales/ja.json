@@ -2898,6 +2898,7 @@
         "AutoExtendBorrowerCapsChanged": "自動延長の上限を更新",
         "AutoExtendLenderCapsChanged": "自動延長の上限を更新",
         "AutoListOptOutCleared": "猶予期間中の自動出品：有効",
+        "AutoListOptedOut": "猶予期間中の自動出品：無効",
         "AutoRefinanceCapsChanged": "自動借り換えの上限を更新",
         "BorrowingReserveFunded": "借入グループのリザーブを入金",
         "BorrowingReserveWithdrawn": "借入グループのリザーブを出金",

@@ -1673,7 +1673,7 @@ contract RedeployFacets is Script {
 
     /// @dev The claim reads, mirrors `DeployDiamond._getClaimViewSelectors`.
     function _claimViewSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](8);
         s[0] = ClaimViewFacet.getClaimableAmount.selector;
         s[1] = ClaimViewFacet.getClaimable.selector;
         s[2] = ClaimViewFacet.getFallbackSnapshot.selector;
@@ -1681,6 +1681,8 @@ contract RedeployFacets is Script {
         s[4] = ClaimViewFacet.getOwedAtDefault.selector; // #2374
         s[5] = ClaimViewFacet.getOwedAtInternalMatch.selector; // #2427
         s[6] = ClaimViewFacet.getFrozenClaimant.selector; // #3340
+        // #3183 — what is held for the lender position, and for whom.
+        s[7] = ClaimViewFacet.getHeldForLender.selector;
     }
 
     /// @dev #779 — the prior hand-list carried only 15 of ProfileFacet's 25

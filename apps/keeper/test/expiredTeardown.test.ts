@@ -25,6 +25,7 @@ import {
   prepayDue,
   runExpiredTeardown,
   saleDue,
+  offsetDue,
   teardownEvent,
   teardownOnce,
 } from '../src/expiredTeardown';
@@ -277,6 +278,15 @@ describe('what is due', () => {
     expect(intentDue(undefined, 50n, 999n)).toBeUndefined();
   });
 
+  it('a preclose offset past its expiry (#3188), never a sale listing or an accepted offset', () => {
+    const o = { offerType: 0, accepted: false, expiresAt: 100n };
+    expect(offsetDue(o, 100n)).toBe('its offset window ended');
+    expect(offsetDue(o, 99n)).toBeNull();
+    expect(offsetDue({ ...o, offerType: 1 }, 999n), 'a sale listing has its own step').toBeNull();
+    expect(offsetDue({ ...o, accepted: true }, 999n), 'mid-completion').toBeNull();
+    expect(offsetDue({ ...o, expiresAt: 0n }, 999n), 'no expiry, only its creator').toBeNull();
+  });
+
   it('a sale listing past its expiry or on a closed loan, never an offset or an accepted sale', () => {
     const o = { offerType: 1, accepted: false, expiresAt: 100n };
     expect(saleDue(o, 0, 100n)).toBe('expired');
@@ -335,7 +345,7 @@ describe('a run', () => {
     d.loans.set(6n, loan()); // live loan, sale expired: due
     d.loans.set(7n, loan()); // live loan, sale not expired
     d.loans.set(8n, loan({ status: 1 })); // closed loan, sale left standing: due
-    d.loans.set(9n, loan({ status: 1 })); // closed loan with an offset offer only
+    d.loans.set(9n, loan({ status: 1 })); // closed loan with an expired offset offer: due (#3188)
     d.loans.set(10n, loan({ status: 1 })); // accepted sale, mid-completion
     d.offers.set(20n, sale(6n));
     d.offers.set(21n, sale(7n, { expiresAt: NOW + 3600n }));
@@ -343,15 +353,17 @@ describe('a run', () => {
     d.offers.set(23n, sale(9n, { offerType: 0 }));
     d.offers.set(24n, sale(10n, { accepted: true }));
     d.offers.set(25n, { offerType: 0, accepted: false, expiresAt: 0n, linkedLoanId: 0n }); // an ordinary offer
+    d.offers.set(26n, sale(7n, { offerType: 0, expiresAt: NOW + 3600n })); // an offset still inside its window
 
     const r = await run();
-    const expected = ['cancelExpiredPrepayListing:1', 'teardownStaleSaleListing:6', 'teardownStaleSaleListing:8', 'cancelExpiredIntent:4'];
+    const expected = ['cancelExpiredPrepayListing:1', 'teardownStaleSaleListing:6', 'teardownStaleSaleListing:8', 'cancelOffer:23', 'cancelExpiredIntent:4'];
     expect(d.sent).toEqual(expected);
     expect(d.simulated, 'nothing that is not due reaches the contract').toEqual(expected);
     expect(r.steps.prepay).toMatchObject({ due: 1, torndown: ['loan 1 order 0xabababab'] });
     expect(r.steps.sale).toMatchObject({ due: 2, torndown: ['loan 6 offer 20', 'loan 8 offer 22'] });
     expect(r.steps.intent).toMatchObject({ due: 1, torndown: ['loan 4 order 0xabababab'] });
-    expect(r.offers).toEqual({ read: 6, total: 6 });
+    expect(r.steps.vehicle).toMatchObject({ due: 1 });
+    expect(r.offers).toEqual({ read: 7, total: 7 });
     expect(r.refused.size).toBe(0);
     const line = describeReport(r);
     expect(line).toContain('sale[due=2 torn-down=loan 6 offer 20,loan 8 offer 22]');

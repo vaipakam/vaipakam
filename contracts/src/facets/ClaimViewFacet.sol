@@ -304,4 +304,37 @@ contract ClaimViewFacet {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         return lenderSide ? s.sanctionsLockedLenderClaimant[loanId] : s.sanctionsLockedBorrowerClaimant[loanId];
     }
+
+    /// @notice What is held for a loan's lender position while the loan runs
+    ///         (#3183): every lender share an open loan pays (interest, a
+    ///         partial repayment, a rental day) is held in the stored lender's
+    ///         vault for the position holder's claim, never paid to a wallet.
+    /// @dev    When the holder was a confirmed flagged party at a payment,
+    ///         `frozenFor` names that party and the amount is released only
+    ///         once it reads clean, whoever holds the position then. The held
+    ///         amount is also stated per payment by `LenderPaymentHeld`.
+    /// @param  loanId        The loan.
+    /// @return asset         The asset it is held in: the principal asset for
+    ///         an ERC-20 loan, the prepay asset for an NFT rental; zero when
+    ///         nothing is held.
+    /// @return amount        What is held now.
+    /// @return frozenFor     The flagged party it is reserved for, or zero.
+    /// @return releasableNow True when something is held and either nothing
+    ///         is frozen or the recorded party reads clean now; a claim may
+    ///         still be refused for the caller's own reasons.
+    function getHeldForLender(uint256 loanId)
+        external
+        view
+        returns (address asset, uint256 amount, address frozenFor, bool releasableNow)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        amount = s.heldForLender[loanId];
+        if (amount == 0) return (address(0), 0, address(0), false);
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        asset = loan.assetType == LibVaipakam.AssetType.ERC20 ? loan.principalAsset : loan.prepayAsset;
+        frozenFor = s.sanctionsLockedLenderClaimant[loanId];
+        releasableNow =
+            frozenFor == address(0) ||
+            LibVaipakam.sanctionsStatus(frozenFor) == LibVaipakam.SanctionsRead.Clean;
+    }
 }

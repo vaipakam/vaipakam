@@ -699,6 +699,8 @@
     "L|vaipakam@20[uint256]|25|8|uint16|loans[].initLtvCapBpsAtInit",
     "L|vaipakam@20[uint256]|26|0|uint64|loans[].lifTermOrigin",
     "L|vaipakam@20[uint256]|26|12|bool|loans[].rateFromLink",
+    "L|vaipakam@20[uint256]|26|13|uint16|loans[].liquidationHandlingFeeBpsAtInit",
+    "L|vaipakam@20[uint256]|26|15|uint16|loans[].maxLiquidatorIncentiveBpsAtInit",
     "L|vaipakam@20[uint256]|26|8|uint32|loans[].lifPaidDays",
     "L|vaipakam@20[uint256]|2|0|address|loans[].lender",
     "L|vaipakam@20[uint256]|2|20|enum LibVaipakam.LiquidityStatus|loans[].principalLiquidity",

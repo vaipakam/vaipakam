@@ -26,6 +26,7 @@ import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
+import {LibPartialSwapPlan} from "../libraries/LibPartialSwapPlan.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
@@ -387,65 +388,35 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
 
 
         // ── Accrued-interest split + partial bound ───────────────────
-        // Pass-2 A3 (#1191) — CREDIT any periodic-settled interest so the swap
-        // partial charges only the UNSETTLED accrual (else it re-charges the
-        // periodic auto-liquidation's already-settled days — the audit's M1 /
-        // its SwapToRepay twin). Netted here; the stale `interestSettled` is
-        // zeroed at the accrual-clock reset below (the #915 credit+zero pattern).
-        // #3779 — the segment's gross, kept for the one restart writer below.
-        uint256 segmentGross = LibEntitlement.accruedInterestToTime(loan, block.timestamp);
-        (uint256 accrued, ) = LibEntitlement.splitSettledInterest(loan, segmentGross);
-
-        // Must at least cover the accrued interest.
-        if (outputAmount < accrued) revert InsufficientProceeds();
-        // What is left pays principal and, past the due date, the late fee on
-        // that principal together (`principal : lateFee = BPS : lateFeeBps`),
-        // so retiring the principal in parts owes what retiring it whole
-        // would. The fee itself is the one late-fee rule on the principal
-        // retired ({LibVaipakam.lateFeeOnPrincipal}); a rounding unit left
-        // over is the borrower's surplus. The fee is booked as interest from
-        // here on, and the principal left keeps its own.
-        uint256 partialPrincipal = ((outputAmount - accrued) * LibVaipakam.BASIS_POINTS)
-            / (LibVaipakam.BASIS_POINTS + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp));
-        if (partialPrincipal == 0) revert InsufficientProceeds();
-        uint256 lateFee = LibVaipakam.lateFeeOnPrincipal(loan, partialPrincipal, block.timestamp);
-        accrued += lateFee;
-        (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(loan, accrued);
-
-        // Codex round-1 P2 #3 — reject swaps that would retire the
-        // full principal; borrower must use `swapToRepayFull` for
-        // close-out side-effects.
-        if (partialPrincipal >= loan.principal)
-            revert PartialWouldRetireFullPrincipal();
-
-        uint256 minPartial = (loan.principal *
-            s.assetRiskParams[loan.principalAsset].minPartialBps) /
-            LibVaipakam.BASIS_POINTS;
-        if (partialPrincipal < minPartial) revert InsufficientPartialAmount();
+        // #3186 — sized by the one rule {LibPartialSwapPlan.plan}, which
+        // `SwapToRepayFacet.previewSwapToRepayPartial` runs on the expected proceeds.
+        (LibPartialSwapPlan.Refusal why, uint256 segmentGross, LibPartialSwapPlan.Plan memory plan) =
+            LibPartialSwapPlan.plan(loan, outputAmount);
+        LibPartialSwapPlan.revertFor(why);
 
         // ── Lender Yield Fee discount (§F2 / #1354 / #1383) ──────────
         // swap-to-repay-partial does NOT consolidate `loan.lender` — the lender
         // payout below resolves the CURRENT lender-NFT holder — so the discount
         // is keyed on that holder, not the (possibly stale) `loan.lender`. The
-        // shift is treasury→lender, so `partialPrincipal` (already computed) and
+        // shift is treasury→lender, so `plan.principal` (already computed) and
         // the borrower surplus (below) are invariant.
         {
             address settlingLender = LibPositionNFT.ownerOf(loan.lenderTokenId);
             (uint256 lenderExtra, uint256 newTreasury) = _resolveLenderYieldFee(
                 loanId,
                 settlingLender,
-                accrued,
-                treasuryShare
+                plan.interest,
+                plan.treasuryShare
             );
             if (lenderExtra > 0) {
-                lenderShare += lenderExtra;
-                treasuryShare = newTreasury;
+                plan.lenderShare += lenderExtra;
+                plan.treasuryShare = newTreasury;
             }
         }
 
         // ── Settle waterfall — diamond-held pattern ──────────────────
         // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(loan.principalAsset, treasuryShare, LibFeeFloor.interest(accrued, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        LibFacet.transferToTreasury(loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest, LibVaipakam.effectiveTreasuryFeeBps(loan)));
 
         // #3629 — the lender side's part is held for the lender position:
         // open seller claims first, out of the interest, then the rest into
@@ -454,33 +425,33 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // wallet, so a stale `loan.lender` (this path does not consolidate)
         // only names the custody vault, and a flagged holder no longer blocks
         // the borrower's own repayment: the claim is fail-closed instead.
-        // #2440 — the loan is booked below as repaid by `partialPrincipal` and
+        // #2440 — the loan is booked below as repaid by `plan.principal` and
         // paid through now, and this is the borrower's own choice, so the
         // payout must arrive in full; a short arrival is refused.
-        uint256 lenderTotal = lenderShare + partialPrincipal;
+        uint256 lenderTotal = plan.lenderShare + plan.principal;
         LibDelivery.requireFull(
             loan.principalAsset,
             lenderTotal,
             LibCloseoutFreeze.holdActiveLenderResident(
-                s, loanId, loan, loan.principalAsset, lenderTotal, accrued, lenderShare
+                s, loanId, loan, loan.principalAsset, lenderTotal, plan.interest, plan.lenderShare
             )
         );
 
-        // Any leftover principal (above accrued + partialPrincipal) is the
+        // Any leftover principal (above plan.interest + plan.principal) is the
         // borrower's: #3629 — held on the loan's surplus row in the stored
         // borrower's vault, for the borrower-position holder's claim
         // (`ClaimFacet.claimHeldForBorrower` while the loan is open, or the
         // borrower claim at loan end), never paid to a wallet. Refused unless
         // it all arrived (a voluntary flow).
-        uint256 surplus = outputAmount - treasuryShare - lenderTotal;
+        uint256 surplus = outputAmount - plan.treasuryShare - lenderTotal;
         LibCloseoutFreeze.holdBorrowerSurplus(
             s, loanId, loan, LibPositionNFT.ownerOf(loan.borrowerTokenId), surplus
         );
 
         // ── Loan state updates ───────────────────────────────────────
         // #1808 — through the ledger's single writer (checkpoint first).
-        // `partialPrincipal < loan.principal` is pinned above.
-        LibInterestLedger.reducePrincipal(s, loan, partialPrincipal, partialPrincipal);
+        // `plan.principal < loan.principal` is pinned above.
+        LibInterestLedger.reducePrincipal(s, loan, plan.principal, plan.principal);
         unchecked {
             // Codex round-1 P1 #4 — reduce collateralAmount so HF /
             // default / claim logic reflects true post-swap backing.
@@ -547,15 +518,15 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
             actor,
             actualCollateralConsumed,
             outputAmount,
-            partialPrincipal,
+            plan.principal,
             adapterUsed
         );
-        if (lateFee != 0) {
+        if (plan.lateFee != 0) {
             emit PartialRepayLateFee(
-                loanId, partialPrincipal, lateFee, LibLoanClock.lateFeeStart(loan, block.timestamp)
+                loanId, plan.principal, plan.lateFee, LibLoanClock.lateFeeStart(loan, block.timestamp)
             );
         }
-        return (actualCollateralConsumed, outputAmount, partialPrincipal);
+        return (actualCollateralConsumed, outputAmount, plan.principal);
     }
 
     /// @dev #407 PR 4 round-1 Codex P1 #3 (2026-06-12) — consolidated

@@ -1311,10 +1311,11 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](3);
+        selectors = new bytes4[](4);
         selectors[0] = SwapToRepayFacet.swapToRepayFull.selector;
         selectors[1] = SwapToRepayFacet.previewSwapToRepayFull.selector;
         selectors[2] = SwapToRepayFacet.swapToRepayFullByInstruction.selector;
+        selectors[3] = SwapToRepayFacet.previewSwapToRepayPartial.selector;
     }
 
     /// #2416 — the partial swap-to-repay route (split off SwapToRepayFacet).
@@ -3598,7 +3599,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](11);
+        selectors = new bytes4[](14);
         selectors[0] = NFTPrepayListingFacet.postPrepayListing.selector;
         selectors[1] = NFTPrepayListingFacet.updatePrepayListing.selector;
         selectors[2] = NFTPrepayListingFacet.cancelPrepayListing.selector;
@@ -3615,6 +3616,9 @@ contract HelperTest {
         selectors[9] = NFTPrepayListingFacet.syncPrepaySaleListing.selector;
         // #2984 — the sync's own party set (keeper backstop read).
         selectors[10] = NFTPrepayListingFacet.prepaySaleListingParties.selector;
+        selectors[11] = NFTPrepayListingFacet.optOutOfAutoList.selector; // #3182
+        selectors[12] = NFTPrepayListingFacet.getPrepayListingDutchGraceMargin.selector; // #3185
+        selectors[13] = NFTPrepayListingFacet.getPrepayListingAutoListConduit.selector; // #3185
         return selectors;
     }
 
