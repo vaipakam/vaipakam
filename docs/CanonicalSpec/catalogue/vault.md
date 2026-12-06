@@ -1242,7 +1242,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-703 extra` | with a large held withdrawal released after the window and a small one asked straight after it, a price that rose and one that fell while it waited, a release in parts, a cancel, and a withdrawal read at each end of its window |
 | `VLT-704 invariant` | held through random walks |
 | `VLT-704 abuse VLT-T49` |  |
-| `VLT-704 extra` | with a release asked by each of those parties before the time, each delay shortened after a row is held, and a change of the vault's code while rows wait |
+| `VLT-704 extra` | with a release asked by each of those parties before the time, each delay shortened after a row is held, the account's delay raised after one is held, and a change of the vault's code while rows wait |
 | `VLT-705 unit` |  |
 | `VLT-705 functional` |  |
 | `VLT-705 process withdrawal-held-by-the-limit.cancel` |  |

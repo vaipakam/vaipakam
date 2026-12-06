@@ -5028,18 +5028,18 @@ A cancelled withdrawal counts for nothing.
 No step releases a held withdrawal before its time, pays it to another recipient, pays more
 than its row has left, or pays it twice. No step changes a held row's recipient or asset, or
 raises its amount.
-A row's time is fixed when it is held. A later change of a setting (the withdrawal delay, a
-protected account's delay) never brings it earlier, and a change of the vault's code keeps
-every row, its time and its recipient.
+A row's time is set when it is held. A later change of a setting (the withdrawal delay, a
+protected account's delay) never brings it earlier, though a raise of the account's delay
+makes it later (VLT-510). A change of the vault's code keeps every row, its time and recipient.
 Nothing waives the wait: not the owner, a signer, governance, the pause wallet, a keeper or a
 change of code.
 
 - **Against:** VLT-T49.
-- **Watch:** every release is at or after its row's time as fixed when it was held, to its
+- **Watch:** every release is at or after its row's time as set when it was held, to its
   row's recipient, for no more than the row had left.
 - **Tests owed:** the defaults for a never, with a release asked by each of those parties
-  before the time, each delay shortened after a row is held, and a change of the vault's code
-  while rows wait.
+  before the time, each delay shortened after a row is held, the account's delay raised after
+  one is held, and a change of the vault's code while rows wait.
 
 ### VLT-705 · rule
 

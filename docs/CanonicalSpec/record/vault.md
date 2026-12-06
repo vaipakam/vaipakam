@@ -293,9 +293,9 @@ section 8 at commit `fd82367df8`.
 | VLT-701 | N | New. OL "8" (the 16-row bound stays; a full queue refuses only the owner's own new withdrawal). The owner's decision of 2026-12-02, 16:21 UTC. Approved by the owner on 2026-12-06, 05:16 UTC. | e74e1d32c530bcc8 |
 | VLT-702 | N | New. OL "8" (release by anyone after its time, both lines re-check, release in parts) and "7". The design thread's ruling of 2026-12-06 on the build's fit: a recipient no longer allowed ends the row as VLT-513 states; in a pause the release is the escape's (VLT-093). Approved by the owner on 2026-12-06, 05:16 UTC. | 4f6a1adcefc759c1 |
 | VLT-703 | N | New. OL "5" and "6"; the owner's decision of 2026-12-02, 16:21 UTC (counted at release, at the larger of the two values). Approved by the owner on 2026-12-06, 05:16 UTC. | 4b58483c653ac9c8 |
-| VLT-704 | N | New. OL "7" and "8"; the owner's decision of 2026-12-02, 16:21 UTC (no wallet may release a held withdrawal early). Raised by threat VLT-T49. Approved by the owner on 2026-12-06, 05:16 UTC. | c76ee637440edaa2 |
+| VLT-704 | N | New. OL "7" and "8"; the owner's decision of 2026-12-02, 16:21 UTC (no wallet may release a held withdrawal early). Raised by threat VLT-T49. Approved by the owner on 2026-12-06, 05:16 UTC. Changed: a row's time is set when it is held and a raise of a protected account's delay makes it later, as VLT-510 states, where it said the time was fixed. Changed with the owner's approval of 2026-12-06, 14:21 UTC. | ab15aa7243adf602 |
 | VLT-705 | N | New. OL "8" (cancel). Approved by the owner on 2026-12-06, 05:16 UTC. | 790cb6bca3520784 |
-| VLT-710 | N | New. OL "8" (a lock for every account; an unprotected unlock waits the withdrawal delay). The owner's answer of 2026-12-06, 05:16 UTC, to the one point put to him. Approved by the owner on 2026-12-06, 05:16 UTC. | 71d0320a00fecba8 |
+| VLT-710 | N | New. OL "8" (a lock for every account; an unprotected unlock waits the withdrawal delay). The owner's answer of 2026-12-06, 05:16 UTC, to the one point put to the owner. Approved by the owner on 2026-12-06, 05:16 UTC. | 71d0320a00fecba8 |
 | VLT-720 | N | New. OL "3", "5" and "7"; the owner's decision of 2026-12-02, 16:21 UTC (treasury and incentive movements counted, never held, never waiting for a price). Approved by the owner on 2026-12-06, 05:16 UTC. | 9430fef1e6a558ca |
 | VLT-721 | N | New. OL "7"; the owner's decision of 2026-12-02, 16:05 UTC (the line never pauses; holding is a signal the pause watcher reads). Approved by the owner on 2026-12-06, 05:16 UTC. | a26e44fb901234be |
 | VLT-730 | N | New. OL "7" (two lines, each on its own state). Approved by the owner on 2026-12-06, 05:16 UTC. | 5f6d276bba930b52 |
@@ -326,9 +326,9 @@ section 8 at commit `fd82367df8`.
   "Refused for:" line, and VLT-050 and VLT-064 their "Holds through:" line. Those two lines are
   form only: each names what the statement's own words, and the statements it cites, already
   cover.
-- Section 8 was approved by the owner on 2026-12-06 at 05:16 UTC, with his answer to the one
-  point put to him: every account may be locked, and with protection off an unlock waits the
-  withdrawal delay. It was read by the security reviewers and by the vault's builders first.
+- Section 8 was approved by the owner on 2026-12-06 at 05:16 UTC, with the answer to the one
+  point put to the owner: every account may be locked, and with protection off an unlock waits
+  the withdrawal delay. It was read by the security reviewers and by the vault's builders first.
   PRM-090 now names the rows of a vault's queue, for any account, as section 8 states.
 
 ## Changed after an approval
@@ -403,6 +403,9 @@ owner's confirmation. Each was read for conflict before it was entered.
   that use the account's delay.
 - With section 8 entered, VLT-500 and VLT-621 cite it in place of the owed form "the outflow
   limits": VLT-500 cites VLT-054 and VLT-703, and VLT-621 cites VLT-056. The rules are unchanged.
+- VLT-704 says a held row's time is set when it is held, never brought earlier, and made later
+  by a raise of a protected account's delay (VLT-510), where it said the time was fixed. The
+  owner approved the change on 2026-12-06, 14:21 UTC.
 
 ## Mistakes answered
 
