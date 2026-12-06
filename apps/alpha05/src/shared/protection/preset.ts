@@ -147,10 +147,17 @@ export function stepsToward(target: Preset, f: PostureFacts, strongIdleSeconds: 
   if (f.enabled === null || f.locked === null) return [{ kind: 'unread' }];
   if (f.locked) return [{ kind: 'unlockFirst' }];
   const steps: PresetStep[] = [];
-  if (!f.enabled) steps.push({ kind: 'enable' });
+  // Protected mode switches on only once a recovery address is asked for
+  // (`VaultProtection.enable` refuses `RecoveryRequired`); a waiting one is
+  // enough to switch on, while a signer needs one in force.
+  if (!f.enabled) {
+    if (f.recoveryInForce === null) steps.push({ kind: 'unread' });
+    else if (!f.recoveryInForce && f.recoveryPendingAt === 0) steps.push({ kind: 'recovery', pendingAt: 0 });
+    steps.push({ kind: 'enable' });
+  }
   if (target !== 'basic') {
     if (f.recoveryInForce === null) steps.push({ kind: 'unread' });
-    else if (!f.recoveryInForce) steps.push({ kind: 'recovery', pendingAt: f.recoveryPendingAt });
+    else if (!f.recoveryInForce && !steps.some((s) => s.kind === 'recovery')) steps.push({ kind: 'recovery', pendingAt: f.recoveryPendingAt });
     const need = SIGNERS_NEEDED[target];
     if (f.signers === null || f.pendingSigners === null) steps.push({ kind: 'unread' });
     else if (f.signers < need) steps.push({ kind: 'inviteSigner', more: need - f.signers, waiting: f.pendingSigners });
@@ -160,7 +167,11 @@ export function stepsToward(target: Preset, f: PostureFacts, strongIdleSeconds: 
   else if (target !== 'maximum' && f.requireCosign) steps.push({ kind: 'cosignOff' });
   if (target === 'maximum') {
     if (f.readyHeld === null) steps.push({ kind: 'unread' });
-    else if (f.readyHeld.length > 0) steps.push({ kind: 'releaseReady' });
+    else {
+      if (f.readyHeld.length > 0) steps.push({ kind: 'releaseReady' });
+      // An asset the vault list could not reach may still hold Ready.
+      if (!f.readyComplete) steps.push({ kind: 'unread' });
+    }
   } else if (f.readyIdleSeconds === null) {
     steps.push({ kind: 'unread' });
   } else if (target === 'basic' && f.readyIdleSeconds !== 0) {

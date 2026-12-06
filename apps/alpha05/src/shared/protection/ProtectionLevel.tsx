@@ -15,11 +15,11 @@ import type { OwnRead } from '../reads/useOwnRead';
 import { tokenAmount, useTokenMeta } from '../reads/tokens';
 import { formatSpan, formatUtc } from '../ui/format';
 import { PRESETS, presetMet, stepsToward, type Preset, type PresetStep } from './preset';
+import { levelLine, PRESET_NAME as NAME } from './presetText';
 import { postureFacts, waitingChanges, type ReadyPosture } from './presetRead';
 import { changeText, type SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
 
-const NAME: Record<Preset, CopyKey> = { basic: 'preset.nameBasic', strong: 'preset.nameStrong', maximum: 'preset.nameMaximum' };
 const DESC: Record<Preset, CopyKey> = { basic: 'preset.descBasic', strong: 'preset.descStrong', maximum: 'preset.descMaximum' };
 
 interface Props {
@@ -41,12 +41,7 @@ export function ProtectionLevel({ safety, signers, ready }: Props) {
   const steps = stepsToward(target, facts);
   const readyAmounts = held.map((h) => tokenAmount(h.amount + h.pending, h.asset, meta, format)).join(', ');
 
-  let metLine: string;
-  if (met.kind === 'off') metLine = text('preset.metOff');
-  else if (met.kind === 'unknown') metLine = text('preset.metUnknown');
-  else if (met.kind === 'custom') metLine = text('preset.metCustom');
-  else if (met.preset === 'maximum' && held.length > 0) metLine = format('preset.metMaximumReady', { amounts: readyAmounts });
-  else metLine = format('preset.met', { preset: text(NAME[met.preset]) });
+  const metLine = levelLine(met, ready.data, readyAmounts, copy);
 
   return (
     <section className="home-section protection-level" aria-labelledby="preset-title" data-testid="preset">
@@ -56,7 +51,7 @@ export function ProtectionLevel({ safety, signers, ready }: Props) {
         {metLine}
       </p>
       {ready.data !== null && !ready.data.complete && <p className="tier-a">{text('preset.readyIncomplete')}</p>}
-      {ready.data === null && ready.state === 'failed' && <p className="tier-a">{text('preset.readyUnread')}</p>}
+      {((ready.data === null && ready.state === 'failed') || (ready.data !== null && ready.data.held === null)) && <p className="tier-a">{text('preset.readyUnread')}</p>}
       {waiting.length > 0 && (
         <>
           <h3>{text('preset.waitingTitle')}</h3>

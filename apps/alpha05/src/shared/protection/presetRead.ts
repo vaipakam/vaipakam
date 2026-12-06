@@ -29,7 +29,10 @@ export interface ReadyPosture {
   pendingIdle: { seconds: number; at: number } | null;
   bounds: { min: number; max: number } | null;
   /** Assets holding a Ready balance now or a top-up waiting; null when
-   *  unread. */
+   *  unread. `pending` is a top-up still waiting at the read's block: once
+   *  its time has passed, `getReadyBalance` still reports it as pending
+   *  until a write folds it, while `effective` already counts it (or not,
+   *  if the balance expired), so it is never added a second time. */
   held: { asset: Hex; amount: bigint; pending: bigint; pendingAt: number }[] | null;
   /** Whether every asset in the vault was looked at. */
   complete: boolean;
@@ -42,7 +45,8 @@ export async function readReadyPosture(c: PublicClient, diamond: Hex, account: H
   const at = { blockNumber: holdings.block };
   const read = <T>(functionName: string, args: readonly unknown[]) =>
     answerOrNull(c.readContract({ address: diamond, abi: READY, functionName, args, ...at }) as Promise<T>);
-  const [settings, bounds] = await Promise.all([
+  const [block, settings, bounds] = await Promise.all([
+    c.getBlock({ blockNumber: holdings.block }),
     read<readonly [number | bigint, number | bigint, number | bigint, boolean]>('getReadySettings', [account]),
     read<readonly [number | bigint, number | bigint]>('getReadyIdleBounds', []),
   ]);
@@ -53,7 +57,8 @@ export async function readReadyPosture(c: PublicClient, diamond: Hex, account: H
     : assets
         .map((asset, i) => {
           const v = views[i] as ReadyView;
-          return { asset, amount: v.effective, pending: v.pending, pendingAt: Number(v.pendingAt) };
+          const waiting = BigInt(v.pendingAt) > block.timestamp;
+          return { asset, amount: v.effective, pending: waiting ? v.pending : 0n, pendingAt: waiting ? Number(v.pendingAt) : 0 };
         })
         .filter((r) => r.amount > 0n || r.pending > 0n);
   return {

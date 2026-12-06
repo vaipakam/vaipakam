@@ -6,7 +6,9 @@ import { useKnown } from '../../shared/alerts/useKnown';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { presetMet, PRESETS, stepsToward, type Preset } from '../../shared/protection/preset';
 import { postureFacts, readReadyPosture, waitingChanges } from '../../shared/protection/presetRead';
+import { PRESET_NAME as NAME, levelLine } from '../../shared/protection/presetText';
 import { readSafetyFacts } from '../../shared/protection/safety';
+import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
 import { readSignerFacts } from '../../shared/protection/signers';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { formatUtc } from '../../shared/ui/format';
@@ -14,7 +16,6 @@ import { OwnStamp } from '../../shared/ui/OwnStamp';
 
 type Hex = `0x${string}`;
 const NONE = '0x0000000000000000000000000000000000000000' as Hex;
-const NAME: Record<Preset, CopyKey> = { basic: 'preset.nameBasic', strong: 'preset.nameStrong', maximum: 'preset.nameMaximum' };
 
 /** One checkup row: its state and where it is changed. `unknown` is a fact
  *  the app could not read, never shown as set or unset. */
@@ -32,7 +33,8 @@ const STATE: Record<RowState, CopyKey> = { good: 'checkup.stateGood', todo: 'che
  * phrase is not built yet (#3346).
  */
 export function CheckupPage() {
-  const { text, format } = useCopy();
+  const copy = useCopy();
+  const { text, format } = copy;
   const { status, chainId } = useAccount();
   const connected = status === 'connected';
   const chain = connected ? getSupportedChain(chainId) : null;
@@ -47,15 +49,15 @@ export function CheckupPage() {
 
   const facts = postureFacts(safety.data, signers.data, readyRead.data);
   const met = presetMet(facts);
-  const next: Preset | null = met.kind === 'preset' ? (met.preset === 'maximum' ? null : PRESETS[PRESETS.indexOf(met.preset) + 1]) : 'basic';
+  // At Maximum the next steps are the ones still open there (a Ready
+  // balance to move back, or one that could not be read), as on the
+  // Protection page.
+  const next: Preset | null = met.kind === 'preset' ? (met.preset === 'maximum' ? 'maximum' : PRESETS[PRESETS.indexOf(met.preset) + 1]) : 'basic';
   const nextSteps = next === null ? [] : stepsToward(next, facts);
   const waiting = waitingChanges(safety.data, readyRead.data);
-
-  let rating: string;
-  if (met.kind === 'off') rating = text('preset.metOff');
-  else if (met.kind === 'unknown') rating = text('preset.metUnknown');
-  else if (met.kind === 'custom') rating = text('preset.metCustom');
-  else rating = format('preset.met', { preset: text(NAME[met.preset]) });
+  const held = readyRead.data?.held ?? [];
+  const meta = useTokenMeta(held.map((h) => h.asset)).data;
+  const rating = levelLine(met, readyRead.data, held.map((h) => tokenAmount(h.amount + h.pending, h.asset, meta, format)).join(', '), copy);
 
   const recovery = safety.data?.recovery ?? null;
   const recoveryRow: [RowState, string] =
@@ -74,7 +76,14 @@ export function CheckupPage() {
         : ['good', format(facts.signers === 1 ? 'checkup.signersOne' : 'checkup.signersMany', { count: String(facts.signers) })];
   const alertRow: [RowState, string] = known.telegram?.state === 'confirmed' ? ['good', text('checkup.alertSeen')] : ['info', text('checkup.alertNotSeen')];
   const waitingRow: [RowState, string] =
-    safety.data === null || readyRead.data === null
+    // Every source of a waiting change must have been read, or "none
+    // waiting" would be a guess: the mode's own changes, the recovery
+    // address and the Ready idle period.
+    safety.data === null ||
+    readyRead.data === null ||
+    safety.data.mode === null ||
+    safety.data.recovery === null ||
+    readyRead.data.idle === null
       ? ['unknown', text('checkup.waitingUnread')]
       : waiting.length === 0
         ? ['good', text('checkup.waitingNone')]
@@ -96,7 +105,7 @@ export function CheckupPage() {
             </p>
             {next !== null && nextSteps.length > 0 && (
               <p className="tier-b" data-testid="checkup-next" data-kind={nextSteps[0].kind}>
-                {format('checkup.nextStep', { preset: text(NAME[next]) })}{' '}
+                {format(met.kind === 'preset' && met.preset === next ? 'checkup.nextFinish' : 'checkup.nextStep', { preset: text(NAME[next]) })}{' '}
                 <Link to="/protection#preset-title">{text('checkup.openLevel')}</Link>
               </p>
             )}
