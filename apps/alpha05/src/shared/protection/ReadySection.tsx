@@ -96,7 +96,10 @@ export function ReadySection({ chain, own, ready, safety }: Props) {
     );
   }
 
-  const nowSec = Math.floor(nowMs / 1000);
+  // The chain's clock, carried forward from the read's block: a top-up can
+  // be cancelled until the block time passes its date, whatever the
+  // browser's clock says.
+  const nowSec = r.chainNow + Math.max(0, Math.floor((nowMs - r.readAt) / 1000));
   let idleLine: string;
   if (r.idle === null) idleLine = text('ready.idleUnread');
   else if (r.idle === 0) idleLine = text('ready.idleNoneLine');
@@ -108,6 +111,7 @@ export function ReadySection({ chain, own, ready, safety }: Props) {
       <p className="row-head" data-testid="ready-idle" data-idle={r.idle === null ? '' : String(r.idle)}>
         {idleLine}
       </p>
+      {r.idle !== null && r.idle !== 0 && <p className="tier-b">{text('ready.idleExtended')}</p>}
       {r.pendingIdle !== null && (
         <p className="tier-b" data-testid="ready-idle-waiting">
           {r.pendingIdle.seconds === 0

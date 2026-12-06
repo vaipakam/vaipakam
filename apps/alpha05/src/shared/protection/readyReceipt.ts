@@ -37,7 +37,10 @@ export function readyReceipt(r: ReadyReview, copy: Copy): Receipt {
         binding: true,
       });
       if (f.idle === null) unread.push(text('ready.idleUnread'));
-      consequences.push(c.idle === 0 ? text('ready.idleOffWhat') : format('ready.idleWhat', { span: formatSpan(c.idle) }));
+      // An extension sets a date of its own (`LibReadyBalance`: the later of
+      // last use plus the period and that date), which a new period leaves.
+      if (c.idle === 0) consequences.push(text('ready.idleOffWhat'));
+      else consequences.push(format('ready.idleWhat', { span: formatSpan(c.idle) }), text('ready.idleExtended'));
       if (waits === true) consequences.push(text('ready.idleWaitsWhy'));
       if (f.pendingIdle !== null && f.pendingIdle !== 'unread' && f.pendingIdle.seconds !== c.idle) consequences.push(text('ready.idleReplaces'));
       if (f.pendingIdle === 'unread') unread.push(text('ready.idleUnread'));

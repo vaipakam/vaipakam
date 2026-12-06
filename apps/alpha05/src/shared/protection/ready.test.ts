@@ -144,6 +144,12 @@ describe('readyReceipt', () => {
     expect(unread.rows.find((x) => x.label === 'ready.rowApplies')!.value.kind).toBe('unknown');
   });
 
+  it('says an extension keeps its own date whatever the new idle period', () => {
+    const r = readyReceipt(review({ action: 'setIdle', idle: DAY }), copy);
+    expect(r.consequences).toEqual(expect.arrayContaining(['ready.idleExtended']));
+    expect(readyReceipt(review({ action: 'setIdle', idle: 0 }), copy).consequences).not.toContain('ready.idleExtended');
+  });
+
   it('names the whole amount a release moves, a matured top-up included', () => {
     const r = readyReceipt(review({ action: 'release', asset: ASSET }, { asset: av({ effective: 5n, stored: 5n, pending: 2n, pendingAt: NOW - 1 }) }), copy);
     expect(r.rows[0].value).toEqual({ kind: 'amount', asset: ASSET, amount: 7n });

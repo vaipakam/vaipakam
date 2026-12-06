@@ -42,6 +42,10 @@ export interface ReadyPosture {
   held: ReadyHeld[] | null;
   /** Whether every asset in the vault was looked at. */
   complete: boolean;
+  /** The read's block time (unix seconds) and when the read was made
+   *  (ms), so a surface can carry the chain's clock forward. */
+  chainNow: number;
+  readAt: number;
 }
 
 export interface ReadyHeld {
@@ -107,6 +111,8 @@ export async function readReadyPosture(c: PublicClient, diamond: Hex, account: H
     bounds: bounds === null ? null : { min: Number(bounds[0]), max: Number(bounds[1]) },
     held,
     complete: holdings.listComplete && holdings.positionsComplete,
+    chainNow: now,
+    readAt: Date.now(),
   };
 }
 
