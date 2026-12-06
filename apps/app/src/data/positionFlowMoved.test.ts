@@ -59,10 +59,23 @@ describe("#4245 — a single-position screen states a route's fate only from the
 
 describe('#4245 — list rows use the indexer only', () => {
   it('keeps the three values, and an unbound row has none', () => {
-    expect(listRowMoved({ movedSinceOpened: true })).toBe('yes');
-    expect(listRowMoved({ movedSinceOpened: false })).toBe('no');
-    expect(listRowMoved({ movedSinceOpened: null })).toBe('unknown');
-    expect(listRowMoved(undefined)).toBe('unknown');
-    expect(listRowMoved(null)).toBeNull();
+    expect(listRowMoved({ positionFlow: { movedSinceOpened: true } })).toBe('yes');
+    expect(listRowMoved({ positionFlow: { movedSinceOpened: false } })).toBe('no');
+    expect(listRowMoved({ positionFlow: { movedSinceOpened: null } })).toBe('unknown');
+    expect(listRowMoved({ positionFlow: null })).toBeNull();
+  });
+
+  it('an older worker that omits the verdict is unknown unless the row is known unbound', () => {
+    // Omitted verdict, no markers at all: cannot place the row.
+    expect(listRowMoved({})).toBe('unknown');
+    // A refinance request, a sale or an offset vehicle: bound, verdict unknown.
+    expect(listRowMoved({ refinanceTargetLoanId: 7 })).toBe('unknown');
+    expect(listRowMoved({ refinanceTargetLoanId: 0, isSaleVehicle: true })).toBe('unknown');
+    expect(listRowMoved({ refinanceTargetLoanId: 0, isOffsetVehicle: true })).toBe('unknown');
+    // Refinance target not read: unknown, never "not a refinance".
+    expect(listRowMoved({ refinanceTargetLoanId: null })).toBe('unknown');
+    // Known to be no refinance request and no vehicle: bound to nothing.
+    expect(listRowMoved({ refinanceTargetLoanId: 0 })).toBeNull();
+    expect(listRowMoved({ refinanceTargetLoanId: 0, isSaleVehicle: false, isOffsetVehicle: false })).toBeNull();
   });
 });

@@ -38,7 +38,7 @@
       "notRecorded": "Non enregistré",
       "partial": "Offre partiellement exécutée : utilisez le bureau des taux pour apparier la liquidité restante.",
       "positionMoved": "Cette demande de refinancement ne peut plus être acceptée : la position emprunteur qu’elle concerne a été déplacée depuis sa publication.",
-      "positionUnknown": "Nous ne pouvons pas dire si cette demande de refinancement peut encore être acceptée : sa position emprunteur a peut-être été déplacée depuis sa publication. La vérification a lieu avant tout envoi.",
+      "positionUnknown": "Nous ne pouvons pas dire si ceci peut encore être accepté : s’il est lié à une position de prêt, celle-ci a peut-être été déplacée depuis sa publication. La vérification a lieu avant tout envoi.",
       "own": "Votre propre offre",
       "refinance": "Demande de refinancement : vérifiez la garantie et les conditions du prêt existant.",
       "collateralFloor": "La garantie affichée de l'emprunteur est le minimum engagé ; vérifiez toute la fourchette avant de signer.",
@@ -2034,7 +2034,7 @@
       "notTakeablePartial": "Une partie de cette offre a déjà été acceptée, le reste ne peut donc pas être accepté directement ici.",
       "notTakeableNft": "Cette offre utilise un NFT comme prêt ou comme garantie, ce qui ne peut pas être accepté directement ici.",
       "notTakeableMoved": "Elle ne peut plus être acceptée : la position de prêt à laquelle elle est liée a été déplacée vers un autre portefeuille (ou est partie puis revenue) depuis sa publication, et elle ne peut aboutir que tant que cette position n’a pas bougé.",
-      "notTakeableUnknown": "Nous ne pouvons pas dire si ceci peut encore être accepté : la position de prêt liée a peut-être été déplacée depuis sa publication. La vérification a lieu avant tout envoi.",
+      "notTakeableUnknown": "Nous ne pouvons pas dire si ceci peut encore être accepté : s’il est lié à une position de prêt, celle-ci a peut-être été déplacée depuis sa publication. La vérification a lieu avant tout envoi.",
       "filters": {
         "showLabel": "Afficher",
         "sideAll": "Tout",

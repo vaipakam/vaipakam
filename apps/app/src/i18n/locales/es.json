@@ -38,7 +38,7 @@
       "notRecorded": "Sin registrar",
       "partial": "Oferta parcialmente cubierta: usa la mesa de tasas para cruzar la liquidez restante.",
       "positionMoved": "Esta solicitud de refinanciación ya no se puede aceptar: la posición de prestatario a la que corresponde se ha movido desde que se publicó.",
-      "positionUnknown": "No podemos saber si esta solicitud de refinanciación aún se puede aceptar: su posición de prestatario puede haberse movido desde que se publicó. La revisión lo comprueba antes de enviar nada.",
+      "positionUnknown": "No podemos saber si esto aún se puede aceptar: si está ligado a una posición de préstamo, esa posición puede haberse movido desde que se publicó. La revisión lo comprueba antes de enviar nada.",
       "own": "Tu propia oferta",
       "refinance": "Solicitud de refinanciación: revisa la garantía y las condiciones del préstamo existente.",
       "collateralFloor": "La garantía del prestatario mostrada es el mínimo comprometido; revisa el rango completo antes de firmar.",
@@ -2034,7 +2034,7 @@
       "notTakeablePartial": "Parte de esta oferta ya se ha aceptado, así que el resto no se puede aceptar directamente aquí.",
       "notTakeableNft": "Esta oferta usa un NFT como préstamo o como garantía, y eso no se puede aceptar directamente aquí.",
       "notTakeableMoved": "Ya no se puede aceptar: la posición de préstamo a la que está vinculada se ha movido a otra wallet (o se fue y volvió) desde que se publicó, y solo puede completarse mientras esa posición no se haya movido.",
-      "notTakeableUnknown": "No podemos saber si esto aún se puede aceptar: la posición de préstamo a la que está ligado puede haberse movido desde que se publicó. La revisión lo comprueba antes de enviar nada.",
+      "notTakeableUnknown": "No podemos saber si esto aún se puede aceptar: si está ligado a una posición de préstamo, esa posición puede haberse movido desde que se publicó. La revisión lo comprueba antes de enviar nada.",
       "filters": {
         "showLabel": "Mostrar",
         "sideAll": "Todo",

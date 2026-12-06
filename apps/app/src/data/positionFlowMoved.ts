@@ -95,10 +95,32 @@ export async function chainRouteVerdict(read: () => Promise<boolean>): Promise<F
   }
 }
 
-/** #4245 — the list rows' verdict: the indexer's, with `'unknown'` for a
- *  row the indexer cannot place (a bound flow whose verdict is null, or an
- *  older worker that sends none). `null` for a row bound to no position. */
-export function listRowMoved(flow: { movedSinceOpened: boolean | null } | null | undefined): FlowMoved | null {
+/** The fields of an indexed offer row {@link listRowMoved} reads. */
+export interface ListRowFlowFields {
+  positionFlow?: { movedSinceOpened: boolean | null } | null;
+  isSaleVehicle?: boolean;
+  isOffsetVehicle?: boolean;
+  refinanceTargetLoanId?: number | null;
+}
+
+/**
+ * #4245 — a list row's verdict: the indexer's, with `'unknown'` for a row it
+ * cannot place. `null` only for a row KNOWN to be bound to no position.
+ *
+ * - `positionFlow: null` — bound to no position: `null`.
+ * - `positionFlow` present — its three-valued verdict (`null` inside reads
+ *   unknown).
+ * - `positionFlow` absent (an older worker, which defines the absence as
+ *   UNKNOWN) — the row is placed from the older markers: `null` only when
+ *   they show it is no refinance request (`refinanceTargetLoanId === 0`) and
+ *   neither a sale nor an offset vehicle; otherwise `'unknown'`, so an
+ *   omitted field never reads as certainly takeable.
+ */
+export function listRowMoved(row: ListRowFlowFields): FlowMoved | null {
+  const flow = row.positionFlow;
   if (flow === null) return null;
-  return flowMovedOf(flow?.movedSinceOpened);
+  if (flow !== undefined) return flowMovedOf(flow.movedSinceOpened);
+  const knownUnbound =
+    row.refinanceTargetLoanId === 0 && row.isSaleVehicle !== true && row.isOffsetVehicle !== true;
+  return knownUnbound ? null : 'unknown';
 }

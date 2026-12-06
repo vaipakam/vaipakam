@@ -39,11 +39,11 @@ function OfferCard({ offer }: { offer: IndexedOffer }) {
   const partial = BigInt(offer.amountFilled || '0') !== 0n;
   // #3205 — a refinance request whose borrower position moved since it was
   // posted can never be taken: said on the card, with no review button.
-  const rowMoved = listRowMoved(offer.positionFlow);
+  const rowMoved = listRowMoved(offer);
   const moved = rowMoved === 'yes';
   // #4245 — a bound request the indexer cannot place is stated as unknown,
   // never presented as certainly takeable; the review checks.
-  const unknown = rowMoved === 'unknown' && offer.positionFlow !== undefined;
+  const unknown = rowMoved === 'unknown';
   return <article className="card marketplace-offer">
     <div className="marketplace-offer-heading">
       <strong>{formatBpsAsPercent(marketplaceRate(offer))} <small>{copy.marketplace.apr}</small></strong>

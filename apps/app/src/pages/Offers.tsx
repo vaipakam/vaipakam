@@ -137,11 +137,11 @@ function OfferRow({
   // #3205 — a sale listing, offset offer or refinance request whose loan
   // position moved since it was posted can never complete. The row stays
   // and says so; no button is offered for it.
-  const rowMoved = listRowMoved(offer.positionFlow);
+  const rowMoved = listRowMoved(offer);
   const positionMoved = rowMoved === 'yes';
   // #4245 — a position-bound row the indexer cannot place is stated as
   // unknown, never presented as certainly takeable; the review checks.
-  const positionUnknown = rowMoved === 'unknown' && offer.positionFlow !== undefined;
+  const positionUnknown = rowMoved === 'unknown';
   const acceptable =
     notMine &&
     !positionMoved &&

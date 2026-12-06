@@ -38,7 +38,7 @@
       "notRecorded": "Not recorded",
       "partial": "Partially filled — use the rate desk to match remaining liquidity.",
       "positionMoved": "This refinance request can no longer be taken: the borrower position it is for has moved since it was posted.",
-      "positionUnknown": "We can’t tell whether this refinance request can still be taken: its borrower position may have moved since it was posted. The review checks before anything is sent.",
+      "positionUnknown": "We can’t tell whether this can still be taken: if it is tied to a loan position, that position may have moved since it was posted. The review checks before anything is sent.",
       "own": "Your own offer",
       "refinance": "Refinance request — review existing collateral and loan terms.",
       "collateralFloor": "Borrower collateral shown is the committed minimum; review the full range before signing.",
@@ -2691,7 +2691,7 @@
       "notTakeablePartial": "Part of this offer is already taken, so the rest can’t be taken directly here.",
       "notTakeableNft": "This offer uses an NFT as the loan or its collateral, which can’t be taken directly here.",
       "notTakeableMoved": "This can no longer be taken: the loan position it is tied to has moved to another wallet (or away and back) since it was posted, and it can complete only while that position has not moved.",
-      "notTakeableUnknown": "We can’t tell whether this can still be taken: the loan position it is tied to may have moved since it was posted. The review checks before anything is sent.",
+      "notTakeableUnknown": "We can’t tell whether this can still be taken: if it is tied to a loan position, that position may have moved since it was posted. The review checks before anything is sent.",
       "filters": {
         "showLabel": "Show",
         "sideAll": "Everything",
