@@ -47,7 +47,6 @@ contract VaultCreate2Test is SetupTest {
     ///         initialized by whoever deployed it with a forged owner record.
     ///         It passes a code-hash test but sits at no owner's derived
     ///         address, so a holder payout to it is refused at the vault.
-    /// @custom:spec VLT-210 unit
     function test_aLookAlikeVaultIsNotGenuine() public {
         address v = _vaultOf(alice);
         address beacon = VaultFactoryFacet(address(diamond)).getVaultBeacon();

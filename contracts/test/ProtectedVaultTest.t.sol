@@ -306,7 +306,6 @@ contract ProtectedVaultTest is Test {
         _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, thief);
     }
 
-    /// @custom:spec VLT-170 functional
     function testAdoptCreditsLedgerAndThenWithdraws() public {
         token.mint(_vault(user), 50 ether);
         uint256 deadline = block.timestamp + 1 hours;
@@ -321,7 +320,6 @@ contract ProtectedVaultTest is Test {
         assertEq(token.balanceOf(user), 1_030 ether);
     }
 
-    /// @custom:spec VLT-170 functional
     function testAdoptAnNftThatArrivedByPlainTransfer() public {
         address v = _vault(user);
         vm.prank(user);
@@ -343,7 +341,6 @@ contract ProtectedVaultTest is Test {
         _depo().adoptUntracked(K20, address(token), 0, 6 ether, source, deadline, sig);
     }
 
-    /// @custom:spec VLT-173 extra
     function testAdoptFromSanctionedSourceBansAndCreditsNothing() public {
         token.mint(_vault(user), 50 ether);
         sanctionsList.setFlagged(source, true);
@@ -358,7 +355,6 @@ contract ProtectedVaultTest is Test {
         assertFalse(ProfileFacet(address(diamond)).isSanctionedAddress(user));
     }
 
-    /// @custom:spec VLT-172 functional untracked-asset.untracked.adopt-source-clean.owner
     function testAdoptRefusesReplayExpiryAndOracleOutage() public {
         token.mint(_vault(user), 50 ether);
         uint256 deadline = block.timestamp + 1 hours;
@@ -1034,7 +1030,6 @@ contract ProtectedVaultTest is Test {
 
     // ─── The escape route ────────────────────────────────────────────────
 
-    /// @custom:spec VLT-050 functional paused
     function testEscapeOpensOnlyAfterTheGraceOfAManualPause() public {
         _deposit20(10 ether);
         AdminFacet(address(diamond)).pause();
@@ -1129,7 +1124,6 @@ contract ProtectedVaultTest is Test {
         assertEq(nextPause, 7 days);
     }
 
-    /// @custom:spec VLT-091 extra
     function testAChangeDuringAPauseDoesNotMoveItsEscape() public {
         _deposit20(10 ether);
         AdminFacet admin = AdminFacet(address(diamond));
@@ -1157,7 +1151,6 @@ contract ProtectedVaultTest is Test {
         assertTrue(_pay().isEscapeOpen());
     }
 
-    /// @custom:spec VLT-091 extra
     function testLengtheningDuringAPauseDoesNotCloseItsEscape() public {
         _deposit20(10 ether);
         AdminFacet admin = AdminFacet(address(diamond));
@@ -1743,7 +1736,6 @@ contract ProtectedVaultTest is Test {
     ///      with, which is what `eth_estimateGas` finds, still lands its
     ///      platform side: a gas limit that would starve the best-effort
     ///      application is refused instead of locking without it.
-    /// @custom:spec VLT-184 extra
     function testTheLeastGasALockSucceedsWithStillAppliesIt() public {
         _deposit20(10 ether);
         _enable();
@@ -1796,7 +1788,6 @@ contract ProtectedVaultTest is Test {
     ///      platform side: any refusal of the application (here, the shape of
     ///      the Diamond's reentrancy guard) reverts the lock with it, and the
     ///      queued payout stays queued under an unlocked vault.
-    /// @custom:spec VLT-184 extra
     function testALockIsRefusedWhenItsPlatformSideIsRefused() public {
         _deposit20(10 ether);
         _enable();

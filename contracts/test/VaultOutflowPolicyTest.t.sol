@@ -190,7 +190,6 @@ contract VaultOutflowPolicyTest is SetupTest {
 
     /// @notice A holder payout reaches only the vault whose own owner record
     ///         is the position's holder: another genuine vault is refused.
-    /// @custom:spec VLT-211 extra
     function test_theVaultRefusesAHolderPayoutToANonHolderVault() public {
         uint256 tokenId = 77_001;
         vm.prank(address(diamond));
@@ -402,7 +401,6 @@ contract VaultOutflowPolicyTest is SetupTest {
     ///         a protocol the Diamond is configured with, but that the code
     ///         does not fix, is refused at the vault's grant. The vault reads
     ///         no registry and asks the Diamond nothing to decide it.
-    /// @custom:spec VLT-240 extra
     function test_theVaultRefusesAnOrderProtocolTheDiamondConfiguredButItsCodeDoesNotFix() public {
         address lop = makeAddr("configuredLop");
         address fixedLop = makeAddr("fixedLop");

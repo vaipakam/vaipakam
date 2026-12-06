@@ -166,7 +166,6 @@ contract VaultBeaconTest is Test {
     // ─── One central version ─────────────────────────────────────────────
 
     /// One executed current-version proposal changes the code every unpinned vault runs.
-    /// @custom:spec VLT-221 functional
     function test_executedProposalMovesEveryUnpinnedVault() public {
         assertEq(_marker(vaultA), 1);
         assertEq(_marker(vaultB), 1);
@@ -195,7 +194,6 @@ contract VaultBeaconTest is Test {
     /// #3421 — the code delay is 7 days, longer than the longest payout
     /// delay a protected account may choose, and the Diamond's pin-delay cap
     /// stays below it. If either side moves, this fails before a deploy does.
-    /// @custom:spec VLT-223 unit
     function test_codeDelayOutlastsEveryProtectedPayoutDelay() public view {
         assertEq(beacon.MIN_CODE_DELAY(), 7 days, "the code delay");
         assertGt(beacon.MIN_CODE_DELAY(), uint256(LibProtectedAccount.MAX_DELAY),
@@ -279,7 +277,6 @@ contract VaultBeaconTest is Test {
 
     /// A pinned vault keeps its version across a current-version change, and
     /// moves to the current one when its version is revoked.
-    /// @custom:spec VLT-230 extra
     function test_pinHoldsAcrossAChange_andRevokeMovesIt() public {
         _pinAlice(3);
         assertEq(_marker(vaultA), 3, "pinned to 3");
@@ -568,7 +565,6 @@ contract VaultBeaconTest is Test {
     /// A facet calling the beacon directly with a valid owner signature can
     /// neither execute a pin before its time nor after a cancel, nor lower
     /// the pin delay before the current delay has passed.
-    /// @custom:spec VLT-232 unit
     function test_validSignatureCannotSkipTheBeaconsDelay() public {
         _protectAlice();
         uint256 d = beacon.pinDelay(vaultA);
