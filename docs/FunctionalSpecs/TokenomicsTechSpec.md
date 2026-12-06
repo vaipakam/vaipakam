@@ -15,9 +15,18 @@
 > and overridden by this banner.
 
 This specification consolidates the dated release notes from 2026-08-13
-through 2026-11-22, inclusive, and retains later recorded intent decisions.
+through 2026-12-03, inclusive, and retains later recorded intent decisions.
 Formulas are explained as financial rules; implementation evidence belongs
 in the [audit](../procedures/FunctionalSpecsCodeVsDocsAudit.md).
+
+Initial mainnet lending declares the platform token and its cross-chain
+transport **not installed**. Token and reward rules in this document govern
+the later token and rewards phase; their launch prerequisites are not a claim
+that the initial lending launch carries them. A testnet may still carry the
+token. Declared absence, a disabled feature, and an unread state are distinct.
+No installed token means no holding discount, while other substantiated fee
+reductions still apply. [December 1](../ReleaseNotes/ReleaseNotes-2026-12-01.md)
+records the launch list and supported deployment without that stack.
 
 ## 1. Token Overview
 
@@ -25,7 +34,7 @@ in the [audit](../procedures/FunctionalSpecsCodeVsDocsAudit.md).
 - **Symbol:** `VPFI`
 - **Total Supply Cap:** `230,000,000` VPFI
 - **Initial Mint:** `23,000,000` VPFI
-- **Initial Mint Location:** minted on canonical `Base` deployment at launch
+- **Initial Mint Location:** canonical Base at the token and rewards phase launch
 - **Primary Purpose:** protocol and governance token for Vaipakam
 
 Primary uses:
@@ -148,19 +157,22 @@ and the rest is genuinely earmarked for others.
 
 ---
 
-## Functional consolidation through November 22, 2026
+<a id="functional-consolidation-through-november-22-2026"></a>
+
+## Functional consolidation through December 3, 2026
 
 The [corpus source map](README.md#release-note-consolidation-august-13-through-november-15-2026)
 accounts for the dated references. Later recorded owner decisions remain in
 force. The rules below complement the detailed economics and transport rules.
 
 - Reward allocation is mint headroom, not a funded payment promise. Canonical
-  launch requires an actually delivered, readable reward funding balance;
+  reward-phase launch requires an actually delivered, readable reward funding balance;
   an unread or unfunded canonical launch is refused. Mirrors use their own
   delivered batches, not an invented requirement to seed the canonical pool.
-- Every token loan on Base and reward mirrors records its lifetime fee-linked
-  cap regardless of Full tariff choice. Recording it charges no tariff to a
-  party who did not opt in. The first unpause waits for the armed day and
+- Where the reward package is installed, every reward-eligible token loan on
+  Base and reward mirrors records its lifetime fee-linked cap regardless of
+  Full tariff choice. Recording it charges no tariff to a
+  party who did not opt in. Reward-phase activation waits for the armed day and
   running clock; mirrors must receive Base's activation broadcast first.
 - Claims share one deterministic work allowance across both loan sides and
   backlog preparation and resolution. At most thirty finalized days is an
@@ -397,9 +409,10 @@ Distribution rules:
     armed, fee-linked reward uncapped.
   - At the November 22 source cutoff, no deployment has armed the cutover;
     recording caps alone therefore changes no current reward-day payout.
-    Canonical first unpause requires the cutover armed and the reward clock
-    running, with the day reached; mirrors need the activation broadcast.
-    This is a launch prerequisite, not evidence that launch has happened.
+    Canonical reward-phase activation requires the cutover armed and the reward
+    clock running, with the day reached; mirrors need the activation broadcast.
+    This is a reward-phase prerequisite, not evidence of its activation or
+    of a token at the initial lending launch.
   - Before arming, every reward-eligible open token loan on Base and mirrors
     must have its required stamp. Unstamped rental and sale-vehicle paths are
     not silently assigned a token-loan cap. An intentionally ineligible token
@@ -1059,8 +1072,8 @@ rev 15):
 >   mirrors must be stamped before cutover is armed. Backfill cannot leave an
 >   eligible open loan permanently uncapped or erase earned legacy rewards.
 >   The cutover activates jointly with the daily share cap and settlement
->   sweep. Fresh canonical launch also waits for the running reward clock
->   and the armed day to be reached; mirror activation must be delivered.
+>   sweep. Canonical reward-phase activation also waits for the running reward
+>   clock and the armed day to be reached; mirror activation must be delivered.
 > - **Tier timing — pinned at acceptance:** because the borrower LIF is
 >   taken as an **origination cash haircut**, the borrower's effective
 >   discount tier for that LIF is resolved **at accept/match**, not at
@@ -2019,3 +2032,30 @@ Additional references: [November 19](../ReleaseNotes/ReleaseNotes-2026-11-19.md)
 (fees and their recipients), [November 20](../ReleaseNotes/ReleaseNotes-2026-11-20.md)
 (vault-only rewards), and [November 22](../ReleaseNotes/ReleaseNotes-2026-11-22.md)
 (kept-fee caps, expiry completion, renewal, and typed authenticated transport).
+
+## Vault collection, withdrawal, and phase evidence
+
+- Rewards and collected salary credit the beneficiary's free vault balance.
+  The VPFI exit is that token's ordinary Withdraw, with the same free-balance
+  bound, pause rules, sanctions check, and protected payout queue. A capital
+  or reserve release is not an already-completed wallet withdrawal.
+- A supported batch can collect and withdraw only its caller's net credit
+  per asset, capped again by what is currently free. Existing balance is not
+  swept. The batch figure grants no new authority and is ineffective outside
+  the batch. A contract capability does not establish that every app already
+  offers it as one prompt.
+- Non-party fee incentives, including the inviter's wallet share and the
+  integrator's vault share, retain their distinct authority and protected
+  redirection. An invited borrower's share reduces the charged fee; it is
+  not a payment shown as income. Ordinary offer-match and internal-loan-match
+  incentives have different bases and must not be conflated.
+- [Activity Statements](ActivityStatements.md) specifies recorded payment
+  history and event-time valuation. Missing event amounts or source coverage
+  cannot establish paid fees, zero rewards, or a complete claimed total.
+- The launch list and live evidence decide installed, off, and unknown. The
+  initial mainnet deployment neither invents a cross-chain pool nor requires
+  unused reward configuration. Installing token or transport later does not
+  itself arm reward distribution or a keeper pass.
+
+Additional sources: [December 1](../ReleaseNotes/ReleaseNotes-2026-12-01.md)
+and [December 2](../ReleaseNotes/ReleaseNotes-2026-12-02.md).

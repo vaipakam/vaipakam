@@ -1,6 +1,6 @@
 # Vault and Protected Account Functional Specification
 
-This document consolidates the vault decisions in the November 2–22, 2026
+This document consolidates the vault decisions in the November 2–December 3, 2026
 release notes, while retaining later recorded intent. It defines intended
 behavior; a dated release or a deployed contract does not establish that a keeper duty is armed or an app capability
 is available. The keeper's dedicated Cloudflare database and Oracle Cloud VM
@@ -37,6 +37,48 @@ The functional summaries below retain that precedence.
   happens only inside a protocol action that already refuses to be
   re-entered, so a recipient or spender cannot call back into the protocol
   mid-move. A move attempted outside such an action is refused.
+
+- Each vault records its own tracked holdings, liens, and protected queued
+  payouts. Platform checks and the vault's withdrawal checks read that one
+  record, rather than independent totals that can drift. The free depository
+  credit record remains with the platform until the receipt work is delivered;
+  this boundary does not prove signed opening terms or complete payment receipts.
+- Moving from the earlier ledger requires a fresh deployment. Open liens
+  cannot be moved in place into an empty new vault ledger.
+
+## Collect, take back, and Withdraw
+
+- Loan and offer entitlements, returned capital and reserves, rewards, and
+  collected salary reach the entitled account's vault. Amounts owed to a
+  position follow its current token holder; unused reserves follow their
+  depositor. They are not paid to an original party merely because its vault
+  funded or held them.
+- A release within that same vault drops its exact lien or reservation and
+  credits no more than is physically held unencumbered. Nothing moves to a
+  wallet or enters a protected payout queue. Taking back capital, cancelling
+  an offer, or reducing it therefore means free balance in the entitled vault,
+  not a withdrawal already completed.
+- Held position receipts and past seller interest keep their collection step
+  and the entitled party's sanctions screen. A held or refused receipt is
+  never described as delivered. A recovered account's unused capital can be
+  freed by anyone, then reaches its recovery address through the sweep.
+- Only the owner's Withdraw and a matured protected payout's release reach a
+  user's wallet. Claiming or freeing value under someone else's transaction
+  cannot consume that user's queue room. Ready never refills from a release.
+- In a supported batch the final withdrawal can use exactly the caller's net
+  credits in that batch per asset, bounded again by what is withdrawable now.
+  Debits lower that figure; outside a batch it grants nothing. Existing free
+  funds are not swept merely because a claim credited the same asset.
+  Protected withdrawals retain their delay and lock.
+- The batch capability does not establish that each app already offers one
+  confirmation. A refused optional withdrawal leaves the successful collection's
+  credit in the vault where the batch permits that failure; the outcome names
+  each part separately.
+- Non-party service payments retain their explicitly stated exceptions,
+  including liquidator, matcher, keeper, and inviter payments, with protected
+  redirection where applicable. Recovery sweeps, protocol destinations, and a
+  caller's own unspent native fee have their distinct rules. These exceptions
+  are not another way to pay a position holder's entitlement to a wallet.
 
 ## Independent boundaries on value leaving a vault
 
@@ -83,7 +125,11 @@ The functional summaries below retain that precedence.
   account without moving it; an ordinary withdrawal then follows the usual
   payout and protection rules. Adoption replaces the old direct stuck-token
   recovery payout.
-- The owner declares the source and signs the acknowledgement. Source
+- The owner declares the source and signs the acknowledgement. The protocol
+  accepts ordinary key signatures and standard contract-wallet signatures,
+  with the same account nonce and deadline. An invalid or malformed declaration
+  is refused by name; a supported contract account is not a single-key-only
+  exception. Source
   sanctions screening, the recovery ban, and its automatic lifting remain
   applicable. A replaced account cannot currently adopt, even though its
   replacement controller can manage other assets; the app states that gap.
@@ -156,10 +202,13 @@ The functional summaries below retain that precedence.
   from on-chain destination authorization.
 - A lock cancels queued payouts, applies the position-NFT holder lock, and
   blocks new payouts and positions, including taking a lender position by sale or a borrower
-  obligation by handover. It does not block loan servicing. A settlement to
-  a locked owner stays in the vault instead of preventing settlement.
-- An owner's voluntary depository withdrawal, VPFI withdrawal, or release of
-  surplus collateral to their own account ends paid, queued, or refused.
+  obligation by handover. Cash repayment can still reduce debt and a
+  settlement remains held in the vault. Selling collateral to repay, including
+  an already-committed order, is refused while the account has the applicable
+  vault, retired-account, or unqualified holder lock.
+- An owner's voluntary Withdraw, including VPFI, ends paid, queued, or refused.
+  Releasing surplus collateral instead credits free vault balance; it does
+  not itself promise a wallet payment or consume queue room.
   A lock or full queue cannot produce a successful voluntary withdrawal that
   silently pays and queues nothing. A settlement may retain value safely;
   the app distinguishes that hold from a payment or queued withdrawal.
@@ -422,10 +471,13 @@ The exit from a locked protected account (#3246 part 2; design:
   long. Results distinguish paid, queued, held settlement, refused, and
   unresolved outcomes. A recovery signer may open another account to accept
   the role or perform authorized protection and recovery actions.
-- Terms acceptance never blocks taking one's own free assets out, releasing
-  an existing payout, requesting an unlock, or increasing protection.
-  Deposits, adding a destination or signer, and account replacement remain
-  subject to the Terms gate.
+- Terms acceptance never gates vault creation, deposits including VPFI and
+  Ready, or any account safety setting in either direction. This includes
+  locks and unlocks, delays, signers, payout addresses, protection on or off,
+  replacement proposals and approvals or cancellation, recovery addresses and
+  claims, and position-lock delays. A new Terms notice can remain informational.
+  New positions, standing commitments, and reserve funding retain their own
+  gate. An unread protection call still refuses rather than guessing safety.
 - Release and matured-change calls remain permissionless. The separately
   armed keeper service processes them on its minute schedule with independent
   work shares; a due item can wait several runs on a busy chain. A payout to
@@ -446,15 +498,36 @@ The exit from a locked protected account (#3246 part 2; design:
   (owner decision #3177, 2026-11-05). Lock, payout, and replacement alerts disclose the request code
   and route to the current manager. Detailed limits and retry rules are in
   [Keeper Operations](KeeperOperations.md#locking-a-protected-vault-from-telegram-and-owner-alerts).
-- At the Stage B2 boundary, app, alpha site, and keeper protection actions
-  use direct vault transactions. Contract support for relayed changes does
-  not imply those surfaces offer it. Until Stage B4 indexes vault events,
-  the keeper finalizes only changes with discoverable ledger rows, and owner
-  alerts for locks and proposed replacements do not fire. Other alert channels
-  and payout processing are not described as a substitute for those alerts.
+- App and keeper protection controls have independent coverage from relay
+  support. The authenticated vault-role inbox reads are bounded and can lose
+  a range when its inbox write fails; they are not a complete archived replay.
+  Keeper owner alerts cover locks, payouts, proposed replacement, and queued
+  borrowing gathers under their own disarmed switch. Other delayed settings,
+  signer and destination additions, and looser exit settings remain outside
+  those alerts. Unread borrowing ownership holds its queued-gather notice
+  for retry. [Keeper Operations](KeeperOperations.md) states the limits.
 - Protected-mode contracts and the all-asset tracked ledger require a fresh
   deployment; old tracked ERC-20 balances are not migrated. Testnet deployment
   is distinct from arming any keeper protection, lock, or alert duty.
+
+## Deposit protection offers and borrowing changes
+
+- Both apps offer optional protection after the deposit that creates a vault,
+  with Set up now and Remind me later. The explanation states Protected balance,
+  Ready starting at none, the withdrawal delay, and the recovery address's own
+  proof. Choosing an offer alone changes no setting on chain.
+- An unprotected wallet receives one later reminder on this network only when
+  its vault is known to be worth at least 1,000 numeraire units. A partial sum
+  can trigger only if its lower bound already meets that value; otherwise the
+  result is unknown. No fast signer-funded Ready route is promised while it
+  is not delivered.
+- A protected borrowing's delayed gather names the loan, borrowing, changed
+  settings, initiator, and earliest time, with cancellation while it waits.
+  A lock or replacement cancels waiting gathers and pending exits, including
+  matured but unapplied exits; unlocking requires fresh requests.
+  [Borrowing Operations](BorrowingOperations.md) supplies the membership rules.
+- Alpha05's account-replacement safety screens remain unbuilt at this source
+  cutoff. Their future arrival must keep the same Terms-free safety rule.
 
 ## Sources
 
@@ -485,3 +558,8 @@ Additional sources: [November 19](../ReleaseNotes/ReleaseNotes-2026-11-19.md)
 for claim routing and position authority; [November 20](../ReleaseNotes/ReleaseNotes-2026-11-20.md)
 for the optional recovery-address claim. The [November 22](../ReleaseNotes/ReleaseNotes-2026-11-22.md)
 closing-mode rules are in the [platform specification](ProjectDetailsREADME.md#closing-mode-and-backstop-exposure).
+
+Additional sources: [November 29](../ReleaseNotes/ReleaseNotes-2026-11-29.md),
+[December 1](../ReleaseNotes/ReleaseNotes-2026-12-01.md),
+[December 2](../ReleaseNotes/ReleaseNotes-2026-12-02.md), and
+[December 3](../ReleaseNotes/ReleaseNotes-2026-12-03.md).

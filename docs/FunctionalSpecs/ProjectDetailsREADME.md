@@ -10,9 +10,11 @@ Vaipakam is a decentralized, non-custodial, vault-to-vault lending and borrowing
 
 <a id="current-functional-consolidation-through-2026-11-15"></a>
 
-## Current Functional Consolidation Through 2026-11-22
+<a id="current-functional-consolidation-through-2026-11-22"></a>
 
-The dated release notes from 2026-08-13 through 2026-11-22, inclusive,
+## Current Functional Consolidation Through 2026-12-03
+
+The dated release notes from 2026-08-13 through 2026-12-03, inclusive,
 are consolidated into the relevant sections below. Later recorded intent
 decisions already present in this specification remain in force. The following
 platform-wide rules apply across the lifecycle:
@@ -24,8 +26,9 @@ platform-wide rules apply across the lifecycle:
   but do not restart the term or remove pause credit. An authorized extension
   or obligation handover follows its own explicit term-change rules.
 - Fallback-pending loans remain curable until the lender finalizes the fallback
-  claim. Borrowers can cure by fully repaying or by restoring sufficient
-  collateral where that path is available.
+  claim or another terminal fallback resolution, including its dated finish.
+  Borrowers can cure by fully repaying or restoring sufficient collateral
+  while that resolution remains open.
 - Offset preclose settles the outgoing lender only when the replacement
   completes. Posting a pending offset does not prepay principal, so cancellation
   cannot strand a payoff or create a later double payment.
@@ -274,6 +277,12 @@ platform-wide rules apply across the lifecycle:
 
 ## Closing mode and backstop exposure
 
+The backstop is retired from intended service. Its fixed vault address and
+retained controls are not evidence of an enabled or funded recovery service.
+The testnet plan leaves its fill duty off; contract removal is separate work.
+The Role A and Role B rules below describe retained controls, not a promise
+of backstop liquidity.
+
 - Closing mode is independent of global pause. The Pauser or governance may
   enable it immediately; the Unpauser or governance may disable it. Repeating
   enable does not reset its start time.
@@ -290,8 +299,8 @@ platform-wide rules apply across the lifecycle:
 - Held-payment recommit and final auto-roll refuse in closing mode, without
   adding a Terms gate of their own. The owner can claim instead. Previews show
   closing mode before Terms. Dedicated sale-exit preview coverage, app
-  disarming, and keeper prechecks remain follow-ups; current automation may
-  attempt a recommit or roll that the contract refuses.
+  disarming retain their stated surface limits. A keeper serving a Closing
+  network stands down opening passes while its debt-reducing work continues.
 - Role A backstop lending has a per-asset UTC-day cap, default 20% of its
   capital and governed between 5% and 50%; zero cannot mean unlimited. Capital
   includes waiting funds across pairs and outstanding principal. Every route
@@ -302,8 +311,9 @@ platform-wide rules apply across the lifecycle:
   capital, share, used amount, remaining room, and day end. First eligible
   caller wins room; oldest-first is the reference keeper's policy, not a
   protocol promise. Two UTC days can permit twice the daily share in a rolling
-  twenty-four hours. Role B does not use this cap. App and keeper support for
-  the new counter remain follow-ups.
+  twenty-four hours. Role B does not use this cap. The keeper reads daily room
+  and passes over offers that do not fit; its fill duty remains disarmed and
+  the retirement decision does not authorize arming it.
 
 ## External rate reference and matching boundaries
 
@@ -322,8 +332,9 @@ platform-wide rules apply across the lifecycle:
 - A fixed rate outside the reference band requires explicit acknowledgement
   on creation, editing, signing, acceptance, and instant borrowing. A deployment
   without the reference series cannot claim one is running: series are opened
-  separately, hourly keeper updates remain unbuilt and disarmed, and the band
-  is a separate read until it joins the main preview.
+  separately. The hourly keeper update is built but ships disarmed, and the
+  band is a separate read until it joins the main preview. Mainnet launch
+  declares the reference not installed; test sources are testnet-only.
 - An ordinary lender offer may accept either choice for partial repayment and
   prepayment listing, fixed at creation or in its signed terms. The matched
   borrower chooses the resulting terms; direct acceptance follows the lender's
@@ -349,14 +360,14 @@ platform-wide rules apply across the lifecycle:
 - Repayment reserves and collateral reserves stay their depositor's property
   in every loan state. A collateral reserve is not collateral until moved:
   it raises no health factor and cannot be seized in liquidation. The payment
-  reserve, formerly described as an extension reserve, can fund extension,
-  periodic interest, and near-due repayment under the separate instruction
-  rules. Owner-set instructions are capped by the reserve, permissionless to
+  reserve belongs to a [borrowing](BorrowingOperations.md), shared by its
+  eligible member loans, and can fund extension, periodic interest, and
+  near-due repayment under the common ordering rules. Owner-set instructions are capped by the reserve, permissionless to
   execute, and offer no caller-selected amount or reward.
 - Near-due repayment instructions and auto-extension/refinance limits are
   mutually exclusive. Extension draws the payment reserve first. Wallet
   funding is supported; funding these reserves from protected vault balance
-  is not yet built. Keeper instruction executors remain off and unbuilt.
+  is not yet built. Borrowing instruction executors are built and ship off.
 - The keeper's extension funding precheck does not yet include the added-term
   initiation fee. An extension can therefore fail its funding check on chain;
   the service cannot claim it reliably pre-skipped every underfunded extension.
@@ -388,11 +399,14 @@ platform-wide rules apply across the lifecycle:
 - Alpha05 shows the selected immutable Terms, fingerprint, privacy notice,
   and risks before Connect. After connection it requests the account's own
   acceptance before loading wallet data. Low gas and unavailable acceptance
-  have explicit needs and holds; close-out-only access and disconnect remain
-  available. An acceptance for one network cannot stand in for another.
+  have explicit needs and holds; choosing to use the app without accepting
+  keeps deposits, vault creation, every safety setting in either direction,
+  repayment, closing, claims, and withdrawals available. The connection review
+  is dismissible by that choice, not a new gate on those actions. An acceptance for one network cannot stand in for another.
 - Risk-access raises wait forty-eight hours by default on mainnet, never less
   than one hour; public test networks use ten minutes and local tests may use
-  zero. Mainnet launch refuses zero. Reductions are immediate. These are risk
+  zero. Mainnet launch requires the full forty-eight hours; governance may
+  shorten the wait afterwards through its delayed route, never below one hour. Reductions are immediate. These are risk
   access waits, separate from governance and vault-code delays.
 
 
@@ -1124,64 +1138,29 @@ An offer may be created two ways, both reaching the same on-chain offer state:
   authorized (via the platform's per-user keeper-approval mechanism, with a
   dedicated "fill a standing intent" action) may fill it; an intent left open —
   the default — is fillable by any solver.
-- **Funding an intent (working capital).** Separately from registering the
-  terms, a lender funds an intent by moving capital from their wallet into their
-  own vault, where it is **locked to that intent** — the same way creating an
-  offer pre-commits its principal. Locked intent capital is the pool a solver's
-  fills draw from; because it is locked rather than loose vault balance, no other
-  withdrawal path can reach it. The lender may top it up in stages and may
-  **withdraw the un-lent remainder back to their wallet** at any time — the exit
-  stays available even after the intent is cancelled, so capital is never
-  stranded. Crucially, this exit can only ever return *un-lent* locked capital:
-  the proceeds of a loan that has repaid are a **separate** balance the lender
-  collects with their loan-position NFT, so the withdrawal door can never reach —
-  and never double-pay — money already owed as a repayment claim. A fill can
-  never lend more capital than the lender has funded; an under-funded intent
-  cannot be filled until more is added. The platform's own VPFI may be an
-  intent's lending asset like any other priced ERC-20: it may be registered,
-  funded, filled and withdrawn. VPFI an intent holds sits in the lender's own
-  vault, as an offer's escrowed principal does, so it counts toward the
-  lender's fee-discount tier while it is there and leaves that tier the moment
-  a fill lends it out or the lender withdraws it.
-- **On-chain intent discovery.** The protocol maintains an enumerable feed of
-  funded, active lender intents so solvers can discover fillable liquidity from
-  chain state rather than reconstructing it from historical events. An intent
-  appears in this feed only while it is both active and funded, and it drops out
-  when cancelled or when its un-lent funded capital reaches zero. The registry
-  must be re-synced anywhere intent capital or active status changes, including
-  registration, cancellation, funding, withdrawal, fills that draw capital,
-  auto-roll re-commitments, and direct backstop seeding. The paginated read view
-  should return each active intent's bounds, current live principal, un-lent
-  funded capital, and whether the intent requires solver authorization, so a
-  keeper can size and skip candidates without trusting an off-chain index.
-- **Several intents per pair (#3626).** A lender may hold up to eight standing
-  intents on the same lending and collateral pair, numbered 0 to 7, so one
-  wallet can run a rate ladder (for example some capital at a low floor and some
-  at a higher one) or keep money with different end dates apart. Each is a full,
-  independent intent: its own funded capital, exposure cap, rate floor, maximum
-  LTV, longest term, smallest fill, lend-until time, pro-rata choice and
-  priority-routing opt-in. Nothing is shared or pooled between them. Every
-  intent action and read names the intent it acts on, and every intent event
-  states which one. A fill draws from the one intent the filler names, and the
-  loan remembers it: the exposure that loan holds is released from, and an
-  auto-roll returns its proceeds to, that same intent. The protocol never
-  chooses between a lender's intents; the reference keeper tries the one with
-  the lowest rate floor first, so a ladder fills from its cheapest rung up.
-  Because an intent fill is priced at the middle of the rate overlap, a
-  higher-floor intent refuses borrowers whose ceiling is below its floor and
-  raises the loan's rate only when its floor is above the borrower's own lowest
-  rate; the app states this rather than promising that a higher rung earns more.
-  The protocol's own backstop and the yield-aggregator adapters use intent 0
-  only. Moving un-lent capital between two intents is a withdrawal from one and
-  a funding of the other.
-- **Per-owner intent discovery.** Separately from the global funded-active feed,
-  the protocol should expose a paginated per-owner intent view that lists every
-  standing intent a lender can manage, including paused intents that still hold
-  reserved capital. A per-owner row should include the pair, bounds, un-lent
-  funded capital, live principal already out on loans, and an active/paused flag.
-  The key should drop out only when the intent is inactive and has zero reserved
-  capital. Borrowers have no equivalent intent list because borrower demand is
-  expressed through offers.
+- **Funding Auto-lend.** Each lender has one lending balance per lending asset,
+  shared across that owner's slots. Slots hold terms, never separately funded
+  pots. Permitted free vault balance funds first, then the wallet supplies the
+  rest. Taking back unused capital releases the owner's free vault balance,
+  and a separate Withdraw reaches a wallet. Stopping the last slot leaves
+  capital discoverable. The exact rules are in [Lending Balances](LendingBalances.md).
+- **On-chain intent discovery.** Discovery enumerates funded balances with
+  at least one active minimum fill they can cover, and each owner's terms.
+  A keeper plans every subsequent fill of that owner against the balance
+  left by earlier fills. Terms and capital have independent lifetimes.
+- **Several intents per pair.** Numbered slots retain their independent rate,
+  LTV, term, exposure, minimum-fill, end-time, interest-mode, and permission
+  bounds. Their capital is shared per lending asset, across pairs. The active
+  slot and closing-day bounds, including the default sixteen active slots,
+  are in [Lending Balances](LendingBalances.md#capital-and-terms). A fill names
+  one slot; the protocol does not reserve extra capital for another slot that
+  could consume the same balance. Backstop and aggregator routing retains its
+  designated slot; a retained backstop address does not revive that service.
+- **Per-owner intent discovery.** A lender can inspect manageable terms and
+  each asset's set-aside balance independently. Stopped or ended settings are
+  labelled; missing slot history does not prove that all outstanding loans
+  were found. A balance with no listed slot still has an asset card and an
+  exit, rather than disappearing from the user's inventory.
 - **Exiting an intent-funded loan releases its exposure at the exit.** A loan
   originated from a standing intent counts against that intent's live-principal
   cap for as long as the lender holds it. When the lender exits by selling the
@@ -1276,9 +1255,9 @@ An offer may be created two ways, both reaching the same on-chain offer state:
   takeover into an intent adds only outstanding principal. Claims do not
   release capacity a second time. Unused exposure is not funded capital.
 - **Zero-gap auto-roll.** When an intent loan is fully repaid, its proceeds can
-  be redeployed automatically instead of being paid to a wallet: the returned
-  principal **and** interest are re-committed straight back into the intent's
-  working capital, so the next match lends the compounded amount again with no
+  be recommitted rather than collected into free balance: the returned
+  principal **and** interest are re-committed straight back into the shared
+  lending balance, so the next match can use that returned capital again with no
   manual claim-and-refund step. Rolling is authorized either by the lender
   themselves or by a keeper the lender granted a dedicated "auto-roll my repaid
   intent loans" permission (separate from the "fill my intent" permission, so a
@@ -1302,11 +1281,12 @@ An offer may be created two ways, both reaching the same on-chain offer state:
   paginated read view returning only the fully-repaid ones whose intent can still
   take a roll (active, and inside its lend-until time) — the roll candidates —
   each with its originating owner, asset pair, and original fill amount (the
-  exposure the roll frees; the amount re-committed is the loan's lender claim). A loan
+  historical fill, not exposure held until claim; the amount re-committed is
+  the loan's lender claim). A loan
   joins the registry when a fill records its intent origin and leaves it when that
   origin is cleared (a normal claim or a roll), so the registry never grows
   unboundedly. The view is keyed off the recorded origin, so a sold position is
-  still listed; the roll itself then rejects it (per the sold-position guard
+  possibly still listed; the roll itself rejects a sold position (per the sold-position guard
   above) and authorisation keys off the recorded owner.
 - **External aggregator access (ERC-4626).** A yield aggregator can supply capital
   through a standard ERC-4626 vault interface: it is provisioned its own adapter
@@ -1323,8 +1303,9 @@ An offer may be created two ways, both reaching the same on-chain offer state:
   principal-only wind-down and a recovery path for loans that resolve outside the
   normal auto-roll.
 
-- **Treasury-seeded backstop, counterparty-of-last-resort (Role A).** Governance
-  may run an optional, protocol-funded backstop that steps in as the lender when a
+- **Retained backstop controls, Role A (retired service).** The retained
+  protocol-funded backstop contract can step in only if expressly funded and
+  enabled; it is not part of intended service. Its controls describe acting as the lender when a
   borrow offer would otherwise sit unmatched. The backstop is funded only from
   treasury capital, holds it in its own isolated vault (never commingled with user
   deposits), and is off by default behind two independent kill-switches (a master
@@ -1379,8 +1360,8 @@ An offer may be created two ways, both reaching the same on-chain offer state:
   always retains their ordinary self-service claim — the cash exit is strictly an
   additional option. When the warehoused collateral is later sold back to cash or
   written off, a governance action records the realized return and frees the
-  exposure headroom. Both backstop roles remain inert until governance enables and
-  seeds them; the pooled-LP / first-loss variant is a separate later effort.
+  exposure headroom. Both retained roles are disabled under the retirement decision; a deployed
+  address is not a funded recovery promise or approval to restore the service.
 
 ### Lenders:
 
@@ -1428,7 +1409,7 @@ An offer may be created two ways, both reaching the same on-chain offer state:
     inside a required time window (a specified expiry); past the
     deadline the offer lapses via the same lazy-expiry path GTT
     offers use, and the unmatched remainder is cleanable by any
-    caller via `cancelOffer` with the refund routed to the creator.
+    caller via `cancelOffer` with the return credited to the current offer holder's vault.
 - `fillMode` is **immutable for the offer's lifetime**. The
   in-place offer modification surface (`OfferMutateFacet`) does not
   touch this field — changing fill mode mid-life would alter the
@@ -1486,60 +1467,33 @@ An offer may be created two ways, both reaching the same on-chain offer state:
 
 ### Offer modification — in-place edit without cancel-and-re-post
 
-- A creator may modify their own **unaccepted** offer's principal
-  range (`amount` / `amountMax`), rate range
-  (`interestRateBps` / `interestRateBpsMax`), or collateral range
-  (`collateralAmount` / `collateralAmountMax`) without taking the
-  offer off the book.
-- The three field clusters can be updated individually via
-  `setOfferAmount` / `setOfferRate` / `setOfferCollateral`, or all
-  in one transaction via `modifyOffer` (atomic combined helper).
-- The post-modification offer must satisfy the **same invariants**
-  `createOffer` enforces: positive amount / collateral, range
-  ordering (`amountMax >= amount`, etc.), `interestRateBpsMax <=
-  MAX_INTEREST_BPS`, lender single-value collateral
-  (equal minimum and maximum collateral amounts), a rental's and an
-  all-or-nothing offer's single-value amount, per-asset pause, and
-  sanctions screening on the creator. Create and modify apply one
-  shared definition of a well-formed offer, so no edit can produce an
-  offer a create would have refused.
-- An ERC-20 loan offer against ERC-20 collateral always carries a
-  positive collateral amount, at create and through every edit. The
-  only offer allowed to carry none is the protocol's own lender-sale
-  vehicle (lender early withdrawal, "Option 2: Create a New Offer
-  Through the Borrower-Offer Path"), whose collateral is the
-  linked live loan's; no creator can post a zero-collateral offer
-  directly, so a lender can never fund a loan backed by nothing, even
-  against illiquid collateral that is valued at zero.
-- An edit to an offer that was opted into the treasury backstop
-  withdraws that opt-in (see the backstop rule above).
-- Partial-fill bound: the new ceiling cannot fall below the portion
-  already committed to live loans — `amountMax >= amountFilled` and
-  `collateralAmountMax >= collateralAmountFilled`. The remaining
-  unfilled capacity stays the difference between these two.
-- Vault deltas: shrinking `amountMax` on a lender ERC-20 offer
-  refunds the unused portion to the creator's wallet; growing it
-  pulls the additional principal. Symmetric for `collateralAmountMax`
-  on a borrower ERC-20 offer (vs. `collateralAsset`). Borrower
-  NFT-rental offers see the delta in `prepayAsset` when `amount`
-  changes (the daily rental amount multiplied by the duration, plus the rental buffer). Other
-  offer shapes update storage with no vault movement.
-- Principal-lock tracking: a lender ERC-20 offer's principal lock
-  (§3) moves in lock-step with each `amountMax` delta — a downward
-  edit releases the refunded portion **before** the refund leaves
-  the vault (so the refund is never blocked by the offer's own
-  lock), and an upward edit grows the lock by exactly the extra
-  principal pulled in. The post-edit remainder stays locked.
-- **No Loan Initiation Fee** is charged on a modify; LIF applies to
-  loan initiation only.
-- Already-accepted offers are terminal — modification reverts.
-- See `docs/DesignsAndPlans/OfferModificationDesign.md` for the
-  delta matrix, alternatives table, and failure-mode coverage.
+- The current offer-token holder may change an unaccepted offer's principal,
+  rate, or collateral ranges, separately or atomically. Increasing backed
+  amounts additionally requires its original creator still to hold the token,
+  because the increase pulls that creator's funds.
+- Every edit preserves creation's validity rules: positive required amounts,
+  ordered ranges, the protocol rate ceiling, single-value fields where the
+  offer shape requires them, asset-pause guards, and the required party screens.
+  A normal token loan keeps positive collateral; a sale vehicle's existing
+  collateral is its explicit exception.
+- A ceiling cannot fall below the portion already filled. Only the unfilled
+  remainder changes. The corresponding lien grows exactly with extra funding
+  or falls before a release; unrelated withdrawals cannot take live backing.
+- A reduction frees the unused portion in the current holder's vault, or holds
+  it for that holder when delivery cannot complete. It is not a wallet refund.
+  Rates alone move no funds. An edit clears a retained backstop opt-in without
+  reviving the retired service.
+- Accepted offers are terminal and cannot be edited. Fill mode, lifetime, and
+  unsupported lifecycle changes retain their own rules. Modification charges
+  no initiation fee; a future loan does. The approved
+  [modification design](../DesignsAndPlans/OfferModificationDesign.md) supplies
+  the remaining shape constraints, subject to current holder authority.
 
 ### Offer expiry (GTT) — optional time-bound offers
 
 - An offer is **Good-Till-Cancelled (GTC) by default**: it stays open
-  on the order book indefinitely until its creator cancels it.
+  on the order book until its current token holder cancels it or another
+  valid terminal action ends it.
 - An offer **may optionally carry an absolute deadline** (`expiresAt`
   unix-seconds), in which case it behaves as a **Good-Till-Time (GTT)**
   offer: at and after the deadline the offer can no longer be
@@ -1648,6 +1602,39 @@ It has two bounds.
 - All offer details are recorded on-chain for transparency and immutability.
 - Wherever the frontend lets a borrower create an offer or accept an offer for ERC-20 borrowing, it must communicate the `Loan Initiation Fee` in plain language before submission. The disclosure should make clear that the fee is charged in the lending asset at loan initiation and is deducted before net proceeds reach the borrower.
 - Wherever the frontend lets a user create or accept an offer, it must require a single mandatory Risk Disclosures and Vaipakam Terms acknowledgement before submission. That acknowledgement must cover both the liquid-asset abnormal-market fallback and, when applicable, the illiquid full-collateral-in-kind path. If the consent is not given, the transaction must revert / not proceed.
+
+### Offer holders, refunds, and funding records
+
+- An open offer's rights follow its position token: cancellation, editing,
+  reduction, price guards, keeper choices, staging, and collection-offer
+  reductions belong to the current holder or authorized replacement manager.
+  Raising its amount additionally requires the original creator still to hold
+  the token, since it pulls more from that creator's wallet.
+- Cancellation, expiry or dead-route cleanup, size reduction, unused fill
+  collateral, collection backing, and a pre-loan collateral sale return value
+  to the token holder's free vault balance. Original funding stays in the
+  creator's vault until spent or released; custody is not refund entitlement.
+- When a different holder cannot receive a return, it stays reserved for that
+  token in the funding vault and is collected by the holder later. Cleanup by
+  someone else is not blocked and never reports held value as paid. Anyone may
+  still clear eligible expired, dead, or recovered-account offers.
+- A fill assigns each loan side to its offer token's current holder. Net
+  principal, borrower holding discount, Terms, sanctions, and NFT rental use
+  follow the borrower holder. The lender holder receives the lender token;
+  the loan records separately whose vault funded principal or collateral.
+  Screening applies to creator, holder, and counterparty as required, and
+  both sides cannot be assigned to one owner.
+- Full-tariff consent binds the holder and the offer token's transfer count.
+  Any move, including away and back, ends it; the fill uses standard tariff
+  until valid consent is given. Another holder's vault never funds old consent.
+- A refinance request is the exception: its creator must still hold both the
+  loan's borrower token and the request token, with their recorded identities
+  and transfer counts unchanged. Moving the request ends its authority and
+  loan hold; its creator cancels it and releases any fresh pledge and permit.
+- Opening records name funding parties and current holders separately. Both
+  holders receive their loan notice; a different creator receives an additional
+  notice that its offer funded a position held by someone else. An unchanged
+  holder gets one notice, not duplicates.
 
 ### NFT Minting for Offers
 
@@ -1808,14 +1795,15 @@ Vaipakam mints unique NFTs to represent offers, enhancing traceability and user 
     - `claimAsBorrower`
     - all admin, treasury, NFT-ownership, vault-upgrade, pause, oracle-admin, and role-management functions must remain role-gated / owner-gated rather than keeper-executable
   - **Keeper-initiation state-changing functions (Phase 1, per-action opt-in):**
-    - `precloseDirect`
-    - `transferObligationViaOffer` (including the offset variant it settles)
+    - Borrower early close, obligation handover, and offset initiation are
+      holder or replacement-manager actions, with no keeper delegation.
     - `createLoanSaleOffer` (sale-listing initiation)
     - (Refinance is NOT in this list. Since the owner decision of 2026-10-28 (#3042) every refinance completes inside the acceptance or match that fills the borrower-position holder's refinance-tagged offer, so there is no later refinance step for a keeper to initiate, and no keeper permission bit for one.)
     - These strategic flows may be **initiated** by a whitelisted keeper on the consenting party's behalf, but only when that party has granted the keeper the matching narrow per-action permission bit (`KEEPER_ACTION_*`) — one bit per flow, never a blanket grant. Every keeper initiation stays bounded by the granting party's configured caps and the protocol kill-switches, executes strictly within the granting party's role, and can never make the keeper a loan party nor route funds, collateral, or claim rights to the keeper itself. Without the specific opt-in bit, each of these functions behaves as party-only. (`addCollateral` deliberately stays party-only and is not keeper-initiable.)
   - **Keeper-optional state-changing functions (Phase 1):**
     - `completeLoanSale`
-    - `completeOffset`
+    - Offset completion is internal to atomic acceptance, with no separate
+      externally callable completion action.
     - `extendLoanInPlace`, only when both current position-NFT holders have active, non-stale caps that permit the proposed terms; a keeper may send it only while the auto-extend switch is on, while the borrower-position holder may send it directly whatever the switch says (#3175)
     - any future keeper-enabled function must be explicitly documented as deterministic, already-authorized, and non-discretionary before it is added to this list
   - **Role-scoped keeper rule for Phase 1:**
@@ -1850,8 +1838,16 @@ Vaipakam mints unique NFTs to represent offers, enhancing traceability and user 
       - logs and audit trails should make it clear which external address executed the action and under which consent path it was allowed
 - **Auto-Lifecycle Consent and Keeper Actions:**
   - Auto-lend, auto-refinance, and auto-extend are opt-in convenience surfaces layered on top of the existing offer, refinance, and keeper-authority model. They must default off for every user, loan, and fresh deployment.
-  - Auto-lend is a per-user surface for passive lending, expressed through the standing **lender-intent** layer rather than fixed-duration offer posting. A lender configures an intent on a lending-asset and collateral-asset pair with their own bounds — maximum exposure, minimum fill size, minimum rate floor, maximum initial LTV, and maximum loan term, plus an optional lend-until time and an optional pro-rata opt-in (see "Lend-until time" and "Pro-rata opt-in" in the standing-intent section) — funds working capital, and records the auto-lend consent marker. The protocol keeper then fills matching borrower demand within those bounds and, when the lender delegates the dedicated auto-roll authority, redeploys fully-repaid intent loans straight back into the lender's capital. Enabling in the supported app commits terms, selected consents, keeper authority, and funding atomically; failure leaves no partially enabled funded slot. The reviewed consent precedes usable capital. The dapp must reflect both governing kill switches honestly: the auto-lend consent switch gates the consent step, and the intent-fill switch governs whether keeper fills may execute yet (an intent may be registered and funded while filling is paused, and begins filling automatically once governance re-enables it). Auto-lend remains opt-in, default-off, and is not guaranteed lending execution. Because the auto-lend consent marker carries no on-chain fill enforcement, **pausing genuinely stops fills by cancelling (de-listing) the standing intent** — not merely clearing the marker; the lender's un-lent capital stays reserved and is either resumable (re-enabling re-registers the intent without re-funding) or withdrawable to the wallet at any time. A full stop withdraws the un-lent capital and cancels the intent. A lender may hold **multiple** standing intents at once — up to eight per lending and collateral pair (#3626) — and the platform exposes a **per-owner enumeration** of them so the lender can see and manage all of their intents in one place, including **paused** intents that still hold reserved capital (an active intent is distinguishable from a paused one). This per-owner listing is lender-only: the intent layer is a lender-side construct, so there is no borrower-side intent to enumerate (borrowers participate through the offer book).
-  - **Instant market common ledger (#3656, design §8).** The platform keeps running totals for every lending asset, and for every lending and collateral pair, readable by anyone. **Declared** is the sum of the largest exposure of every active Auto-lend intent whose fill window is still open: it is what lenders have offered, not what is in their vaults now. A paused or cancelled intent declares nothing, and funding or withdrawing capital does not change it. An intent with a lend-until time stops filling one day before that time, and it leaves Declared at the end of that UTC day without anyone sending a transaction, so the figure is exact as of the start of the current UTC day and the app labels it that way. **Lent** is three figures: the open principal of every ERC-20 loan that is active or awaiting a fallback settlement, from any route; the part of it held by Auto-lend intents; and the part opened through the instant market. Both fall as principal is repaid and drop to nothing when the loan closes, not when the lender later claims; the intent figure follows the loan's current intent origin: a sale out of the intent takes the loan out of it, and a takeover into an intent brings it in, so "how full" stays true. Whether the instant market opened a loan is fixed when it opens. **Available** (#3714) is, for the same intents, the sum of what each could lend now: the lesser of the capital reserved under it (held under a lien in the lender's own vault) and its unused exposure (its largest exposure less the principal it has out), counted as nothing when that is below its smallest fill. A cancelled intent, or one whose window has closed, counts nothing available while its open loans still count as lent. Every step that changes an intent's terms, its reserved capital or its principal out moves Available in the same transaction, and a window that closes leaves it at the end of its closing UTC day, so Available too is exact as of the start of the current UTC day. An intent counts from the moment it is set even though a fill waits the minimum terms age, at most a minute. Available is a figure of reserved capital, not a reading of vault balances: a fill that finds the vault short is refused and never lends more than is there, and the borrow preview is the binding answer for one borrow. An intent's principal out is always exactly the outstanding principal of the open loans it holds: it falls as principal is repaid, drops to nothing when a loan is repaid in full, defaults or is written off, leaves with a sale, a consolidation to a new holder or a takeover out, and joins the incoming intent at the principal outstanding on a takeover. That principal out also bounds the intent's largest exposure. "How full" a market is reads as the principal lent out of intents divided by that principal plus Available, so it never passes 100%; Declared stays as the limit lenders set. Every total equals the sum over the intents and loans it covers after every step.
+  - Auto-lend is opt-in lending through term slots backed by the owner's one
+    balance per asset. Setup commits its reviewed terms, permissions, and
+    funding atomically where supported. Pausing a setting stops its fills;
+    unlent money remains in the shared balance until taken back as free vault
+    funds. The [lending balance](LendingBalances.md) specification governs
+    funding, execution order, inventory coverage, and market totals.
+  - **Instant market ledger.** Set aside, Available, and Lent are per lending
+    asset, with each shared balance counted once. A pair retains Lent only.
+    Declared is not an available-capital total. The exact quantities and their
+    UTC-day and preview limitations are in [Lending Balances](LendingBalances.md#market-accounting).
   - **Instant borrow (#3656, design §3–§4).** An Auto-lend intent's owner may give its intent three instant-market consents: fills from a borrower's direct request at the intent's own minimum rate, renewal of its instant-market loans in place, and takeover of another lender's instant-market loan at face value. They need an active intent that takes interest by time and is not limited to authorized solvers, the instant market switched on, and a pair whose two assets are both blue-chip; setting the intent's terms again clears them, and a borrower fill waits the same minimum age after the consents are given as after the terms are set. A borrower then borrows in one transaction: they name the pair, the amount wanted, the collateral offered, the term, the highest rate they accept, whether they want partial repayment, the sources (Auto-lend intents with the fills consent, or standing lender offers whose interest runs by time) cheapest first, each named at most once (a request naming the same intent or offer twice is refused, since a source can only be filled once), and the least total they must receive. The platform fills the sources in order, up to eight fills by default (governance sets 2 to 16). Each fill is its own loan with one lender, opened through the same origination checks as every loan, at that source's own price: the intent's minimum rate or the offer's rate. A source that refuses, for any reason, is skipped and reported with its reason; the whole transaction fails only if what was received is below the stated least. Collateral is shared across the loans in proportion to principal, the last loan taking the remainder; it comes from free collateral in the borrower's vault first and then from the wallet, the share of anything not filled is not taken, and the summary states how much came from each place. The principal arrives in the borrower's own vault, less the initiation fee, and the borrower is never paid a share of their own fee: with no matcher, the whole fee goes to the treasury. The loans share a group number stated in one summary event with every loan, amount, rate and collateral share and every skipped source. A group is a label: each loan keeps its own collateral, health factor and liquidation, and nothing cross-defaults. Only fixed-rate loans are offered until floating rates exist. The request also carries the borrower's own acknowledgement that a fixed rate is far from the term average (#3713): once the shared term-average check exists, a fixed-rate instant borrow at a rate outside the band around the term average is refused without it; until then it is carried and nothing depends on it. With the instant market switched off every new entry refuses and existing loans keep their rules. Anyone can read, for a pair, whether the instant market is switched on and whether the pair qualifies (two different assets, both blue-chip), each stated apart, by the same rule the consents and the borrow enforce (#3761), so an app can tell ahead of time whether a lend form may offer instant borrowing. Before borrowing, and before any token approval, anyone can read for a named borrower what the borrow would take from the sources (#3761): it refuses with the borrow's own reason anything the borrow refuses before looking at a source, then sizes each source by the rule a fill sizes by (its principal, its price and its collateral share), reports each refused source with the fill's own reason, and splits the collateral between what the borrower may spend at once in the vault and what would come from the wallet. It does not run the loan checks a fill runs when it opens its loan (health factor, loan-to-value, risk access, the counterparty's screens, the ageing and price-move rules), nor the deadline and the pause, and says so; a fill those checks refuse is skipped by the borrow, which may then lend less than the read showed. The binding answer for one borrow remains a simulation of the borrow itself.
   - **Takeover at face value (#3656, design §7).** A lender may leave an instant-market loan by handing it to another lender's Auto-lend intent that gave the takeover consent. It is started by the lender position's holder, or by a keeper holding their direct-sale mandate, and needs everything a direct sale needs: the loan active and before its due date, outside the claim cooldown, not in a fallback, and no other sale route open. The loan must take interest by time, and nothing may be held for the lender position. The incoming intent must admit the loan as if it were opened now: the loan's rate at or above the intent's minimum, its repayment terms acceptable, its due date within the intent's longest term and its lend-until time, its loan-to-value now within the intent's largest initial loan-to-value, room in the intent's exposure, and funded capital in the intent at least equal to the principal outstanding. It must also pass the same new-loan risk check an accept runs, read as it stands today: its loan-to-value within the cap a new loan on that collateral gets now, and its health factor at or above today's admission floor for a new loan (the floor the platform's settings give now, in whichever risk regime is on), never a fixed default. The incoming lender passes sanctions, the position-move screen, country and KYC against the borrower, and risk access, and is neither the holder nor the borrower. The incoming intent's capital pays exactly the principal outstanding into the outgoing holder's vault, measured on arrival. The lender position moves on the same loan record, and the outgoing holder's earned and unpaid interest stays theirs as a seller claim, paid first from the borrower's next interest payment. The borrower signs nothing, none of the loan's terms change, and no fee is charged because no loan is opened. The common ledger keeps the loan as instant and lent from an intent, now the incoming one. Anyone can read, for a named caller, loan, incoming lender and intent, whether the takeover would be accepted now and the principal the incoming intent would pay (#3761); it runs the takeover's own admission, so the two cannot disagree, returns a refusal as the takeover's own reason, and leaves out only the deadline, the pause and a keeper's capacity charge. Renewal of instant-market loans in place waits for the per-loan reserve (#3681); until then a loan ends at its due date.
   - Auto-refinance caps are borrower-controlled offer-posting terms. A borrower may set default caps that are copied into new loans, or set per-loan caps directly. Default cap copying must remain disabled for illiquid ERC-20 collateral and NFT-collateral loans; those positions may be enrolled only through explicit per-loan borrower action because failure to find a match can transfer the full collateral in-kind. Keeper-driven refinance may proceed only when the replacement borrower offer is explicitly tagged with the target loan id, the cap setter is still the current borrower-position NFT holder, and the replacement terms satisfy the capped rate and expiry before the offer can be accepted.
@@ -1873,11 +1869,12 @@ Vaipakam mints unique NFTs to represent offers, enhancing traceability and user 
   - `extendLoanInPlace` extends an active loan without minting new position NFTs and without creating a new offer. It must be blocked for a keeper acting for the borrower when the auto-extend switch is off (the borrower-position holder extending directly is never blocked by that switch, #3175), when the loan is inactive, when the extension would not extend the loan, when it would make the loan defaultable sooner (its new end plus the grace its new duration earns must not fall before the loan's current grace end, since a shorter new term can land in a smaller grace bucket), outside the loan's extension window, when the loan is past the permitted grace boundary, when periodic-interest cadence requires settlement first, or when the asset type is unsupported.
   - **Extension window (#2738):** a loan may be extended in place only near the end of the term both parties agreed: from three days before its effective (pause-adjusted) maturity, and never within its first day, until its effective grace end. An extension re-terms the loan (interest settled, start reset, rate moved within the caps), so it must never happen early in the term just because both sides have caps set. The window is a protocol rule, not a keeper policy: it binds every caller, and the platform exposes each active loan's window so keepers and other readers never recompute it. A pause moves the window with the loan's other deadlines.
   - On a valid auto-extend, accrued interest from the old loan window is settled first: treasury receives the configured yield-fee share and the lender receives the remainder. The borrower-side funds are sourced from the current borrower-position holder's vault, and the keeper may receive only the configured gas-based keeper reward.
-  - The borrower-position holder funds that charge through an explicit **payment reserve**: they deposit the loan's principal asset from their wallet into their own vault, recorded and earmarked for that loan's authorized payments, including extensions. The reserve is not free balance, so no other withdrawal can reach it, and no repayment, default, liquidation or collateral release takes it. An extension draws the current holder's reserve first, then any other free balance they hold in that asset, and states how much came from each. If the two together do not cover the charge, the extension is refused and takes nothing. The extension never pulls from the holder's wallet, so it needs no standing token approval.
-    - Only the current borrower-position holder may fund a loan's reserve, and only while the loan is active and an ERC-20 loan. Since #3681 this reserve is the loan's **payment reserve**, which the standing instructions also draw (see Standing Instructions below), so a loan on a periodic-interest cadence may hold one too. The auto-extend switch does not stop funding, because the borrower's own direct extension stays open while it is off and draws on the same reserve (#3175). Funding is refused for a sanctioned caller and for a paused asset.
-    - The reserve belongs to whoever deposited it. They may withdraw any unused part to their wallet at any time, whatever the loan's state and whether or not they still hold the position. A sanctioned depositor cannot withdraw. If the borrower position moves to someone else, the new holder funds their own reserve: an extension draws only the current holder's reserve.
-    - Anyone can read, for a loan and a wallet, the wallet's reserve, its other free balance in the loan's principal asset (for a wallet in protected mode, only its Ready balance, the most an extension may draw beyond the reserve), what an extension would charge now, and what it would charge at the end of the extension window. The second figure is the most an extension of the current term can cost. Both use the same charge rule the extension applies, and both include the largest added initiation fee an extension within both sides' limits can charge (the fee for extending to the latest end both sides allow, never above the borrower's fee limit), so funding that covers a figure covers every extension the limits allow. Both read zero for a loan that cannot be extended. The app shows the holder these figures before they rely on auto-extend.
-  - Sanctions screening applies to auto-lifecycle setters and keeper-driven execution. For auto-extend, the keeper, current borrower-position holder, and current lender-position holder must all pass sanctions screening.
+  - Extension funding is a borrowing's shared payment reserve, not a private
+    pot per loan. The reserve's payment obligations are kept back first; only
+    the earliest-due eligible loan may use the extension remainder. Other
+    permitted free funds can cover the rest. The depositor takes unused funds
+    back into its own free vault balance. [Borrowing Operations](BorrowingOperations.md)
+    specifies membership, manager authority, and the shared draw order.
   - Admin / governance kill switches must independently control auto-lend opt-in, keeper-driven auto-refinance, and auto-extend. The auto-refinance switch covers the automated refinance completions (a keeper acting for the borrower, and the range-order matcher); it does not block a lender directly accepting a borrower's refinance-tagged offer, and the app must state when the switch is off rather than hide it. The auto-extend switch is defined the same way (owner decision 2026-11-05, #3175): it stops only the keeper-driven extension, and a borrower-position holder extending in place directly within both sides' caps, or funding the extension reserve, is never blocked by it; a defect in the extension itself is stopped by the global pause. A lender has no direct extension route. Wherever the app offers or shows a refinance request it states the automatic-matching posture in every case — on, off (including when the order matcher's own switch is off), the whole protocol paused, or not currently known (still loading, or the latest read failed) — and never shows silence, which would imply automation is available. That statement claims only what the app has read: it says the switch does not stop a lender accepting directly, never that such an accept will succeed. Users must always be able to revoke their own consent even while a feature is disabled.
   - **Feature kill-switches (aggregators, keepers, swap venues, peer data).** Governance must be able to pause each of the following independently, with every switch defaulting to active (so a fresh deployment behaves unchanged) and settable by admin now / the governance timelock after handover:
     - The external yield-aggregator-adapter feature — both onboarding a new aggregator and filling an existing aggregator's standing intent — pausable without freezing ordinary user lending intents or the backstop.
@@ -2655,9 +2652,24 @@ Watcher and notification support:
 - **Liquidation:** The borrower's collateral is liquidated through the configured swap-adapter failover path to recover the outstanding loan amount (principal + accrued interest + late fees + liquidation penalty/fee). Interest already forwarded to the lender via periodic auto-liquidation is credited against the accrued interest so it is never charged to the borrower — or paid to the lender — a second time. This applies uniformly to every forced-close path: Health-Factor liquidation (single and split route), time-based default, and the in-kind fallback split, matching the voluntary-close paths.
 - **Internal-Liquidation Matching:** When enabled, the liquidation path should first try to clear distressed loans against other distressed loans with opposing asset directions before using external aggregators. Eligible legs include active distressed loans and fallback-pending loans when the relevant assets can be priced by the oracle. A two-loan match can clear one loan's principal with the other loan's collateral and vice versa through protocol-controlled custody. A three-loan cycle may also clear an asset loop where each loan's collateral is the next loan's principal asset. This path avoids DEX slippage and aggregator fees because both legs are priced by the protocol oracle and settled internally.
 - **Internal-Match Priority Window:** Internal matching has a configurable priority window above the snapshotted liquidation threshold. While a distressed loan is inside that window, every external liquidation route should be blocked when the internal-match switch is enabled, giving keepers time to find a matching counterparty: the full liquidation (once no internal match was found), the partial liquidation, the split liquidation and the liquidator-buys-at-discount liquidation all ask the same rule, and the discount route's preview reports the window as the reason it cannot run, so a keeper never plans a run the platform would refuse. Once LTV rises beyond the priority window, the external liquidation path reopens so bad-debt protection is not delayed indefinitely.
-- **Internal-Match Incentive and Surplus Handling:** The internal matcher may receive a bounded per-leg incentive from each matched notional amount. The incentive must be lower than the typical external liquidation cost surface and must be range-bounded by governance. Any residual borrower collateral after a partial internal match remains claimable through the ordinary borrower claim path. Likewise, a **full** internal-match close of an over-collateralized loan (where the match consumes less collateral than the borrower pledged) must leave the over-collateralization residual **protected** — its collateral protection retained (not torn down and freed) — and recorded as claimable through the ordinary borrower claim path, owed to the current holder of the borrower position. The residual must not be freely withdrawable by the stored loan record's original borrower once the position has been transferred away (the same transferred-position drain protection that governs proper closes — see §2207). This applies to both the active-loan full-close and the fallback-rescue full-close. Retrieving this residual is a **borrower-side** action: it closes the borrower position but does not by itself settle the loan, which remains in the internally-matched terminal state until the lender side also closes. The lender side of an internal match closes through the **ordinary lender claim path**: the lender's matched proceeds are recorded as a lender claim owed to the **current** holder of the lender position (which matters once that position has been transferred away — the proceeds sit in the recorded lender's vault, held for the position holder's claim, and are not freely withdrawable by the stored loan record's original lender). Claiming pays the current holder, closes the lender position record, and settles the loan once **both** sides have cleared. The two claims are symmetric and order-independent: a borrower residual claim alone does not settle the loan while the lender proceeds are still unclaimed, and a lender claim alone does not settle it while a borrower residual is still owed; an exactly-collateralized (zero-residual) match has no borrower residual, so it settles on the lender claim alone. A fallback-pending loan that has received an extra collateral top-up while awaiting cure is **eligible** for internal matching, settled with top-up-aware accounting. Such a loan's collateral has two parts, both in the borrower's own vault under a collateral lock: the **fallback portion** (the collateral the failed liquidation set aside for the fallback settlement, recorded per loan) and the top-up. Internal-match settlement draws only from the fallback portion; the top-up never participates. Sizing each leg's matchable contribution against its fallback portion keeps the draw bounded by what that loan's fallback record actually holds, so a match can never reach the top-up or anything else in the vault. The top-up stays where it is, locked in the borrower's vault, and is folded into the borrower's residual claim so it is returned to the **current** borrower-position holder (never a stale original borrower if the position was transferred away). On a full match the loan settles to the internally-matched terminal state and the whole remaining collateral — the fallback residual plus the untouched top-up — becomes claimable by that holder; on a partial match the loan stays fallback-pending and its fallback snapshot is scaled against the fallback portion only (see the rescue rule below), leaving the top-up lock intact for a later match or in-kind payout; an exactly-collateralized match (fallback portion fully consumed) settles with only the top-up returned to the holder. The same fallback-portion-only rule governs the speculative collateral re-swap a fallback claim may attempt, so that path is likewise bounded for topped-up loans. (Earlier in the rollout these loans were excluded from internal matching altogether, before the accounting that reconciles a vault-held top-up against the custody draw existed; that exclusion has been replaced by the top-up-aware accounting described here.)
+- **Internal-match fee and surplus.** Each leg pays the lender's debt first.
+  Its fixed fee defaults to 1.5% of debt cleared, governed from zero to 3%,
+  and comes on top from the paying collateral left after that debt. It shrinks
+  before the lender loses recovery. A flagged submitter or any loan party or
+  current position holder in the match earns no fee; nothing is taken for it.
+  Each leg records actual debt, fee, and its reason. The ordinary offer-matching
+  initiation-fee share is a different fee. Borrower surplus stays claimable.
 - **Internal-Matched Terminal State:** A fully internally matched loan should transition from active to a terminal internally matched state. That state must be treated as claim-eligible for the same claim-center and NFT-rights purposes as other terminal loan states, while preserving event and timeline detail that the loan closed through internal matching rather than external swap liquidation.
-- **Fallback-Pending Internal-Match Rescue:** A fallback-pending loan may be used as an internal-match leg if oracle pricing is available for the assets being compared. Because the loan has already crossed into fallback handling, the ordinary active-loan LTV eligibility gate is not relevant for that leg. The loan's fallback collateral already sits in the borrower's own vault under a lock, so a matched leg draws exactly the matched amount (the receiving lender's part and the matcher's incentive together) out of that vault under the same custody and accounting rules as an ordinary leg, and both the lock and the loan's recorded fallback portion fall by exactly that amount — charged to the loan that pays the leg, never to the loan that receives it. A full fallback-pending match should replace the collateral-denominated at-fallback claim records with the principal-asset matched proceeds recorded as a lender claim (owed to the current lender-position holder), move the loan to the internally matched terminal state, forfeit any treasury entitlement that existed only because the loan was in fallback, and leave any borrower residual in the ordinary borrower claim lane (the residual is already in the borrower's vault, so nothing moves back: it returns to the ordinary collateral lock). A partial fallback-pending match should leave the loan fallback-pending, proportionally reduce the recorded fallback snapshot and claim records to the remaining residual — the reduced lender, treasury and borrower shares adding up exactly to the fallback collateral left in the vault, with the borrower's share taking any rounding remainder, so no unit is left owned by nobody — and allow later matches or fallback claims to use that reduced state.
+- **Fallback-pending internal-match rescue.** A matched fallback leg pays
+  accrued interest on the loan clock and the applicable cure late fee on the
+  principal cleared, then principal, without a fallback bonus. Interest is
+  booked once through ordinary treasury and seller-interest rules. Full cure
+  retires the fallback record and leaves unused collateral for the borrower
+  claim. A partial leaves positive principal and rescales the frozen unpaid
+  entry interest, bonus, and collateral shares to what remains. The treasury's
+  fallback collateral share is separate from its share of paid interest;
+  those amounts never offset each other. Exhausted or unusable dust collateral
+  closes with the due and principal shortfall explicitly recorded.
 - **Swap Failover:** The liquidation caller supplies a ranked try-list of swap adapter calls. Production routing may include 0x Settler, 1inch v6, Uniswap V3, and Balancer V2. The Diamond tries routes in the submitted order and falls back to the next route if a venue reverts, returns insufficient output, or becomes stale. A forced close requires at least one **registered** swap adapter AND a non-empty try-list of **enabled** routes: if the deployment has no swap adapter registered at all (an operator misconfiguration), or the caller's try-list would attempt no enabled route, the forced close **reverts** (`NoSwapAdaptersConfigured` / `NoEnabledSwapRoute`) rather than silently routing into the in-kind collateral fallback with zero DEX attempts. The Fallback Claim Model below therefore engages per-loan only after the configured routes are actually attempted and fail — never because routes are simply absent. (Owner decision 2026-07-11, spec-review item L-i: a zero-adapter deployment must fail loud, not fall through; complements the S9 / #1005 empty-try-list hardening.)
 - **Fallback needs time, not one transaction (#3538):** The caller writes every route's data, so a single attempted route can be made to fail on purpose. A forced close (Health-Factor liquidation or time-based default) whose routes all fail therefore moves the loan into the in-kind fallback only when an earlier forced close of the same loan also failed at least **10 minutes** before, from any caller. Until then the failed sale is undone: no collateral leaves the borrower's vault, the loan stays Active, and the protocol only records the failure and announces when the fallback would open. Anyone with a working route may sell the collateral at market in between. A record whose last failure is more than **one day** old is ignored, so a loan that recovered and later becomes liquidatable again starts a new record. The app and the keeper can read where a loan stands (failures recorded, when the fallback opens).
 - **Split-Route Liquidation:** The protocol may expose a permissionless split-route liquidation entry point where the caller supplies a list of a route and the collateral amount assigned to it legs whose amounts sum exactly to the loan's total collateral. The Diamond executes the legs sequentially and accepts the transaction only if every leg, measured by what actually arrives at the Diamond, delivers at least the oracle-derived floor scaled to that leg's share of the collateral, and the combined output clears the same floor required for a single-route liquidation. A floor on the total alone is not enough: the caller writes each leg's route, so one leg could pay its output elsewhere while another leg carries the whole floor, and the lender and borrower would lose that leg's proceeds. Any failed leg, any leg below its share of the floor, or insufficient combined output must revert the whole transaction; partial split settlement is not allowed.
@@ -2669,10 +2681,11 @@ Watcher and notification support:
 - **Optional Per-Asset Initiation-LTV Ceiling (#2696):** Any ERC-20 that passes the liquidity test may back a liquid loan without per-asset configuration. What bounds a new loan's LTV is the loan-admission health-factor floor against the collateral's tier liquidation threshold and, where depth-tiered LTV is on, the tier's maximum initiation LTV (a Tier-0 collateral then admits no new borrow). Governance may additionally set a per-asset initiation-LTV ceiling to tighten one asset further; the effective cap is then the lower of that ceiling and the tier cap. An asset with no ceiling set is not refused and is not treated as a 0% ceiling: it simply has no extra per-asset limit (each loan records the cap it was admitted under, which is 100% when neither a ceiling nor a tier cap applied, so later collateral withdrawals stay bounded by the health-factor floor alone), and the risk view states that no ceiling is set. A ceiling, once set, can be changed within its bounds but not set back to zero. The per-asset liquidation-bonus cap is optional in the same way: unset means no per-asset cap beyond the global one.
 - **Per-Tier Liquidation Thresholds:** Liquidation thresholds should be tier-specific rather than per-asset. Defaults should preserve a risk gradient across tiers, with deeper assets receiving higher liquidation thresholds and thinner assets receiving lower thresholds. The default thresholds are 80% for Tier 1 (the thinnest liquidity, so it is liquidated earliest to leave the widest cushion for slippage, handling, and the liquidator bonus), 85% for Tier 2, and 90% for Tier 3 (the deepest liquidity, which can safely tolerate the highest pre-liquidation LTV because it sells quickly with low slippage). Governance may tune the tier thresholds only within bounded ranges and must preserve cross-tier ordering so Tier 1 remains at least as conservative as Tier 2, and Tier 2 at least as conservative as Tier 3. An asset that is liquid but too thin to be classified into any tier (it cannot absorb the Tier-1 depth probe) is treated as untierable and receives the most conservative Tier-1 threshold, never a deeper tier's more permissive one.
 - **Collateral Concentration (#3685):** The platform keeps, for each ERC-20 collateral asset, the amount of it pledged under live collateral liens across all loans (fallback custody included, until it is claimed or sold). Its concentration ratio is that amount's value at the oracle price divided by the sale size the asset's current liquidity tier is measured at. Two governed thresholds apply to it, in multiples of that size: Caution (default 5, bounded 2 to 20) and High (default 10, above Caution and at most 50). Governance may give one asset tighter thresholds, never looser ones, and the tighter of the asset's and the platform's values always applies. The response applies to new loans only, judged when the loan opens, and never refuses a loan: at or above Caution the interface warns, and the loan records that its collateral was at Caution (or High) when it opened, which makes it ineligible for the shortfall reserve; at or above High the loan-opening LTV cap is held to the next lower tier's cap (for the lowest liquid tier, that tier's cap less a governed step, default 10 percentage points, bounded 5 to 25), in both the depth-tiered and the untiered regime, with no change to the health-factor floor. Where that lowered cap is not below what the regime already allows, nothing is lowered, and every view and preview that reports the level says whether the lowered cap actually binds, so the interface never claims a lower cap that does not apply. Every loan-opening path (accept, match, intent fill, refinance) and every preview reads the cap through the same rule, so a loan the lowered cap refuses is refused with the existing LTV reason and a preview never quotes it. An open loan is never changed by a later rise in the ratio. A per-asset view reports the pledged amount and value, the depth reference, the ratio, the thresholds in force, the level, the cap a loan opening now would get and whether the lowered cap binds; when the price cannot be read it says the value and level are unknown rather than reporting zero as a fact.
-- **Standing Instructions (#3681):** The holder of a loan's borrower position may authorise, once and within limits, payments out of their own vault for that loan, so a falling price, a periodic interest date or the due date does not cost them liquidation, a forced sale or a default charge while they are away.
-  - **The loan reserve.** Per loan and depositor, two balances in the depositor's own vault: the payment reserve in the lending asset (the same reserve an automatic extension draws its charge from) and the collateral reserve in the collateral asset. Only the current borrower-position holder may fund either, from their wallet, while the loan is active and an ERC-20 loan; funding is refused for a sanctioned wallet and for a paused asset, and the collateral reserve is offered only for a liquid, priced ERC-20 collateral. The reserve is not free balance: no offer, intent, claim or other withdrawal can take it. The depositor may withdraw any unused part at any time, whatever the loan's state, as an ordinary vault payout (a protected account's delay applies). Repayment by any other route, default and liquidation never touch it. The collateral reserve is not collateral: no liquidation or default can seize it and it counts for nothing in the health factor or the pledged total until an instruction moves it into the loan. The reserve follows the depositor, not the position. Funding a reserve from an existing protected balance is not offered; funding is from the wallet only.
-  - **The instructions.** The borrower-position holder (or their account's manager) may switch on any of three, and clear them at any time. Each is refused where it could not run: (1) **Keep my loan healthy**, with a trigger and a target health factor within governed, platform-wide bounds (trigger 1.05 to 1.45 by default, target above the trigger by at least a margin, 0.05 by default, and at most 2.0), only on a loan whose two legs are liquid ERC-20s; (2) **Pay my interest**, only on a loan with a periodic-interest cadence; (3) **Repay at the due date**, with how long before the due date it may run (zero to one day). A loan's due date has one plan: the repay instruction and the automatic-extension or automatic-refinance limits cannot stand together, and whichever is set second is refused until the first is cleared.
-  - **Running them.** Anyone may run each instruction; the caller chooses no amount and receives nothing. (1) runs only below the trigger and moves from the collateral reserve into the loan's collateral, in the same vault, the least amount that brings the health factor back to the target, or the whole reserve if that is less, at most once per governed interval (one hour by default). (2) runs from the current period's end and pays the period's unpaid interest from the payment reserve, all of it or as much as the reserve holds; a payment that brings the period to fully paid closes it in the same transaction, and after a part payment the periodic settlement sells collateral only for the rest. (3) runs from the chosen time before the due date until grace ends and repays the loan in full from the payment reserve exactly as a manual repayment would (the same amounts, the late fee if past the due date); a lender or treasury leg the token refuses (a frozen lender vault or treasury) parks as it does in a manual repayment: it stays in the holder's vault under a lien for that payee, the reserve is reduced by the full amount so its depositor cannot withdraw the parked part, the loan closes, and the lender's later claim pays it; a reserve short of the full amount changes nothing and states how much is missing. An instruction runs only while the wallet that set it still holds the position, and is skipped, changing nothing and stating why, when that holder changed, the reserve is empty or short, a preclose offset, collateral sale listing, refinance request or swap-to-repay order is live, the price cannot be read, the platform or the asset is paused, the owner's protected account is locked or replaced, for (1), the reserve's owner is sanctions-flagged (adding collateral by hand is refused to a flagged holder; paying interest and repaying stay open), or, for (2), a delivery of the payment was refused (mid-loan interest does not park, so the whole payment is undone). A keeper learns that last reason before sending from the executor's preview, which runs the payment and undoes it. The loan's reserve view states, per instruction, the reason a run would be skipped right now on the holder, pause, account and busy-loan checks (and, for the top-up, the sanctions check), and whether the position must first be consolidated into the holder's vault, so a keeper never pays for a run that would only be skipped and the app can show the reason before anything runs. Every executor is keeper-backed and each keeper step ships unarmed; the app must say, per instruction, whether this deployment runs it.
+- **Standing instructions.** Settings and payment and collateral reserves
+  belong to a borrowing. Deterministic top-up and payment walks choose order,
+  not the caller. A fourth instruction can sell a loan's collateral to close
+  or reduce it before liquidation. [Borrowing Operations](BorrowingOperations.md)
+  governs funding, delays, skip rules, late fees, and independent activation.
   - **Interest paid in the middle of a loan is booked one way, whatever paid it.** Whether the periodic settlement's forced sale or the pay-my-interest instruction pays it, the treasury takes its share of that interest at the loan's stamped rate (less the lender's yield-fee discount), the lender side receives the rest (open seller claims first), and what arrived counts as interest settled on the loan, so it leaves the remaining debt, the health factor and the amount due at repayment, and is never charged again. On a sale that recovers less than the interest owed, the lender side receives up to its net interest before the treasury receives anything. Each path closes the period once.
 - **Discounted Liquidation Preview:** The platform publishes, per loan, what a discounted liquidation would do if run now: whether it can run — and if not, the first reason it cannot, in the order the liquidation checks (the protocol is paused, the master switch is off, the loan is not active, the sequencer is unhealthy, the loan is healthy, the collateral has no liquidity tier, or a price is unavailable) — and, when it can, the debt the liquidator pays, the collateral delivered to the recipient, and the surplus left for the borrower's claim, with the tier and its discount. The figures come from the same rule the liquidation charges and seizes by, so a reading in the same transaction is exactly what the liquidation then does; read earlier, the debt can only have grown by the block that settles. One exception is stated rather than hidden: a collateral token that delivers less than it sends. The recipient then receives the seizure less the token's shortfall, and when the borrower position has changed hands, the liquidation's earlier move of the collateral to the new holder can shrink the pledge, so where the seizure was capped at the whole pledge, the liquidator and the borrower's surplus both receive less than previewed. The preview cannot know that shortfall in advance, so for such a token its seizure is an upper bound on what arrives. It does not judge who calls: the caller's and recipient's sanctions screens and the liquidator's funds are checked by the liquidation itself. A distrusted price fails the preview as it would fail the liquidation.
 - **Internal-Match Kill Switch:** Internal matching must default off on fresh deployments and must be independently controllable from the discounted-liquidation path and the depth-tiered-LTV switch. Disabling the internal-match switch should immediately restore the ordinary external liquidation behavior.
@@ -2761,6 +2774,28 @@ Watcher and notification support:
 - The record is stated only when it is the whole of what matching cleared. It is marked incomplete, with no figures, when any step ran while the loan was in the full-collateral fallback (such a step settles on the fallback's own basis, which the default record describes), or when the lender had already been paid in part before the first recorded step (a step taken before the protocol kept this record, or a preclose or offset). A loan closed by a single step before the protocol kept this record has no record at all.
 - The record is reported only while the loan stands internally matched. A loan that is matched in part and then repaid or defaults never reaches that state from active, and once the claims settle the loan, the record has done its job. The history stays public as an event.
 - The record is public, so any surface can show a lender-position holder what matching cleared and what it paid, from figures the protocol itself substantiates.
+
+### Dated fallback completion
+
+- Entering fallback records a thirty-day wait by default, governed between
+  fourteen and ninety days and fixed for that episode. Paused time does not
+  count; an end within sequencer outage or recovery moves to that window's end.
+  A cure ends the episode. A top-up that does not cure or a partial match does
+  not restart it; a later fresh fallback records its own wait.
+- After its live date anyone can finish the loan in kind, using the recorded
+  split without another price, swap, match, or caller reward. The loan becomes
+  Defaulted; each holder collects its own part. The lender loses the retry
+  opportunity if this finish wins first, and the backstop request lapses.
+- Lender and borrower claims keep their sanctions holds. A token-refused lender
+  leg stays reserved for collection. A refused treasury leg stays under its own
+  lien, never in the borrower's payout, and anyone may release it later. Its
+  parked amount is separate from the finish event's actually paid treasury
+  amount. The hypothetical parked-open-lender guard still refuses a finish.
+- The current date comes only from the protocol's live view; the index cannot
+  freeze it. The index records the default, clears stale listings and orders,
+  and notifies both holders of claims, not the caller as a loan party.
+  [Keeper Operations](KeeperOperations.md) describes the separately disarmed
+  finish and notice services; neither the date nor deployment promises a send.
 
 ### NFT Status Updates on Default/Liquidation
 
@@ -3507,6 +3542,54 @@ For clarity and implementation consistency, every preclose or early-withdrawal o
 
 ## 10. Governance and VPFI Token Rollout
 
+### Launch posture and governance waits
+
+- Initial mainnet lending declares the platform token, its transport, and the
+  rate reference not installed. Their rewards-phase requirements do not imply
+  that they are installed for initial lending. A feature can be on, off, or not
+  installed; an unanswered or unread row cannot pass handover or launch.
+  Half-installed stacks and unexpected pool or lane records are refused.
+- The launch list, live chain, deployment record, handover, and daily check
+  must agree. Declared absence reaches app copy without inventing a zero
+  balance. Test-only rate sources never deploy on mainnet. Floating-rate loans
+  are not adopted for now; market-linked limits on fixed loans remain distinct.
+- Mainnet launch requires the full forty-eight-hour risk-access wait. Governance
+  may later shorten it through its delayed route, never below one hour.
+- The standard governance delay is seven days. Exact pause-lifting calls with
+  no value use the forty-eight-hour restart delay; a batch qualifies only if
+  every item does. Starting a launch is not a restart.
+- An urgent operation needs the Pauser's approval of that exact operation
+  before governance queues it. Approval is single-use, expires after three
+  days, may be withdrawn unused, and counts only while its original approver
+  retains the role. Revocation permanently voids old approvals, including after
+  a later regrant. Proposer and urgent approver cannot be the same account;
+  independent Safe signers remain an off-chain requirement.
+- Standard and restart floors can only rise, with standard at most thirty days
+  and restart no greater than standard. A component's own delay, including the
+  vault registry's code wait, is not shortened by a timelock's faster route.
+- The collateral listing executor is required on every chain, bound to that
+  deployment and marketplace, atomically initialized, with exactly the fixed
+  vault conduit allowed. Handover is two-step and requires timelock acceptance.
+  A missing, wrong, or extra unrevoked conduit refuses handover. Stopping that
+  path uses pause or conduit revocation, not an empty executor address.
+- Sanctions ownership moves to the timelock, old admin add/remove roles end,
+  the governance Safe retains direct removal, and the automated adder and
+  delayed delister retain their specified independent roles. Missing required
+  production identities refuse handover.
+- Closing is a live chain state; Closed is a reviewed deployment record after
+  closing is on and no loan remains open. Offers and unlent capital do not
+  prevent Closed. Safe withdrawals, claims, offer cancellation, and capital
+  release stay available with ownership unchanged. The earliest closing day
+  is unknown while any loan lacks a dated end, and is never a promise.
+- A launched mainnet stays in the network list. The keeper stops all service
+  for a recorded Closed network, while serving debt-reducing work on Closing
+  networks. Reopening first updates the reviewed record and its deployment.
+  The daily check fails on a disagreement, unread evidence, or lost exit path.
+- [Public Data and Diagnostics](PublicDataAndDiagnostics.md#rehearsal-and-launch-evidence)
+  specifies rehearsal identity, explicit old-state abandonment, and the
+  review-findings evidence a launch must pass.
+
+
 VPFI token deployment begins in Phase 1 through the token contract and minting path. VPFI-related fee-utility flows may also be integrated where explicitly described, while governance remains Phase 2 scope. The following section separates token deployment, fee utility, and later governance rollout details.
 
 ### Phase 1 Token Deployment and Minting
@@ -3835,7 +3918,11 @@ or the public address through which users access the protocol.
   - **No zero-delay path to authority (owner decision D1, 2026-10-16, #934):** After handover, no single signer may grant a role, rotate the role root, hand over the Diamond, or replace a facet or the vault implementation without that action waiting out the Timelock's full delay in public. The governance Safe must not hold the role root: a Safe that could grant any role directly could re-grant a Timelock-held role to a hot key (for example the vault-implementation role) or hand the whole Diamond to a new admin in one transaction, which would make the review window advisory rather than a boundary.
   - **Emergency Revoker:** One role, held by the governance Safe after handover, may remove a role from an account immediately, without the Timelock delay, so a compromised hot key (keeper, watcher, pauser) can be cut off during an incident. It can only remove authority: it cannot grant anything, it cannot remove the role root from anyone, and it cannot remove any role from the Diamond owner (the Timelock), so a compromised revoker can neither take governance nor disarm it. Each use is logged with the caller's stated reason. The revoker role is itself granted and removed only by the role root. It is never part of the initial grant to the deployer: the handover grants it directly to the governance Safe, so no handover can leave it behind on a deployer's hot key.
   - **Owner and Role Root Stay Together (#906):** The ERC-173 Diamond owner must always hold the role root. Ownership may be transferred only to a non-zero address that already holds the role root (granted in its own, earlier transaction), and the role root can never be revoked from, or renounced by, the current owner. Ownership therefore cannot be lost to the zero address, cannot land on an address governance has not deliberately made its root admin, and cannot leave the role root behind on a different address. The full handover function (`transferAdmin`) remains the canonical way to move every role and ownership together.
-  - **Timelock Parameters (#938):** The Timelock administers itself and has no external admin. Its minimum delay is at least 48 hours on every Phase-1 mainnet, and the delay can never be lowered below the value it was deployed with — raising it is an ordinary queued operation, lowering it beneath the deploy-time floor is refused. Besides the proposer, an independent canceller (the Pauser Safe) may cancel any queued operation during its delay window, with one exception: a canceller cannot cancel a queued single-call operation that removes that same canceller (a proposer or any other canceller still can), so a captured canceller can never freeze governance by cancelling its own removal (the cost, stated openly, is that a captured proposer can remove the canceller after one public delay; anything it queues before that removal runs stays vetoable, so escaping the veto takes a second full delay); on mainnet this canceller is mandatory, must be a deployed multisig and must differ from the proposer. The canceller is the same Pauser Safe the handover grants the pause role to, named once in the deployment configuration, and the handover refuses a Timelock whose canceller is not that Safe. A scheduled operation has no expiry: once ready it stays executable by anyone until it is run or cancelled, so operators must cancel what will not be executed and monitor the pending-operations list for stale entries.
+  - **Timelock waits.** Production standard changes wait seven days; only
+    exact zero-value restart calls or a separately approved urgent operation
+    can use forty-eight hours. Floors cannot fall, standard delay is at most
+    thirty days, and restart delay cannot exceed it. The launch and authority
+    rules below govern urgent approvals and each independent component's delay.
   - **Vault Code Changes Are a Governed Lever (#897, #3204):** Registering a vault version, making one current or revoking one changes the code behind user vaults, including how funds are released, so each is a Timelock action, and making a version current or revoking one additionally waits the registry's own seven-day delay. Reviewers match a queued registration against audited bytecode by the code hash of the implementation it names. The registry emits one event per step (registered, proposed, set, revoked, cancelled), so the record of what ran is on-chain. The protocol's guarantee is that such a change is public and delayed, not that it is impossible.
   - **Atomic Admin Transfer:** the atomic admin handover should provide a single-transaction role and ERC-173 ownership handoff for the initial deployer/admin. It should grant all grantable roles to the new admin, transfer contract ownership, then revoke the caller's roles in reverse order so `DEFAULT_ADMIN_ROLE` is relinquished last. The caller must hold `DEFAULT_ADMIN_ROLE` AND be the current ERC-173 owner (#2743): holding the role root alone does not let an account take ownership, and with it the right to replace facets, through this function. It rejects zero-address or self-transfer targets. Any later split of `PAUSER_ROLE`, `KYC_ADMIN_ROLE`, or other ops roles to dedicated Safes should happen after this atomic handoff through the normal governance / timelock role-management path.
   - **Bounded Governance Knobs:** Mutable numeric configuration surfaces must have explicit min / max ranges and use a shared typed range error. This includes reward grace windows, interaction caps, fee-discount tier thresholds, liquidation and LTV risk parameters, KYC tier thresholds, oracle staleness, oracle deviation bounds, periodic-interest principal threshold, and periodic / maturity pre-notify lead time. Admin runbooks should list each knob, owner role, default, and permitted range.
@@ -4648,3 +4735,12 @@ claim, matching, fee, position, reserve, and risk decisions remain integrated
 in their domain sections, with the later decisions above applied. Approved
 [canonical sections](../CanonicalSpec/README.md) retain precedence for covered
 behaviour; the consolidation introduces no runtime change.
+
+## Consolidation sources: November 22 through December 3, 2026
+
+The [source map](README.md#release-note-consolidation-november-22-through-december-3-2026)
+continues the earlier consolidation. [Lending Balances](LendingBalances.md),
+[Borrowing Operations](BorrowingOperations.md), and
+[Activity Statements](ActivityStatements.md) give these domains one functional
+home. Approved canonical sections remain authoritative for covered behaviour;
+no runtime behaviour or release-note document changes in this consolidation.

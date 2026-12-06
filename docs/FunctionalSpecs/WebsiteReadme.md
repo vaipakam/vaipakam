@@ -3,7 +3,7 @@
 ## Purpose
 
 This document defines the website and product experience for Vaipakam.
-It consolidates the release notes from 2026-08-13 through 2026-11-22,
+It consolidates the release notes from 2026-08-13 through 2026-12-03,
 inclusive, while retaining later recorded intent decisions.
 It is separate from the repository root `README.md`, which is a product-facing overview. Protocol and workflow detail lives in `apps/www/src/content/whitepaper/Whitepaper.en.md` and the other `docs/FunctionalSpecs/` documents.
 
@@ -17,9 +17,11 @@ The goal of this file is to guide the design and development of:
 - basic and advanced product interaction modes
 - visual design system decisions
 
-## Functional consolidation through November 22, 2026
+<a id="functional-consolidation-through-november-22-2026"></a>
 
-This website spec includes the November 4–22 release decisions. The
+## Functional consolidation through December 3, 2026
+
+This website spec includes the November 4–December 3 release decisions. The
 [alpha05 spec](Alpha05ConnectedApp.md) defines the new connected app, including
 its own Home, Rewards, Rate Desk, rental, and Protection pages. Existing-app
 route descriptions below retain that scope until parity and explicit cutover;
@@ -73,6 +75,34 @@ a new app feature is not evidence that the current app was replaced.
   preserves earlier consolidation and records this continuation. Published
   Terms remain frozen; publication alone does not activate network acceptance.
   Alpha05's connection and consent journey remains defined in its own spec.
+
+- Offer money is described as set aside or locked in its funding vault,
+  with rights and returns following the current offer token holder. An NFT
+  sale's net reaches the entitled vault. A vault is not called a custodian;
+  a statement that funds really occupy another contract for a step stays exact.
+- The product does not guide borrowing against borrowed funds or offer a button
+  for it. User copy avoids the prohibited borrowing-promotion vocabulary,
+  including unrelated uses of the same words. The named support error quote
+  and the reward cycle metric retain their explicit wording exceptions.
+- Initial mainnet lending has no platform token, reward transport, or rate
+  reference installed. Public copy uses the launch declaration and live
+  evidence, keeps unknown separate from not installed, and never promises a
+  holding discount or reward phase is active merely because it is designed.
+  Floating-rate loans are not adopted for now; fixed agreed loan rates and
+  market-linked admission limits are distinct.
+- Governance pages show the seven-day standard wait and forty-eight-hour
+  restart or separately approved urgent path, with independent component waits
+  retained. Closed and Closing networks and their remaining self-service
+  exits are stated as described in the [platform specification](ProjectDetailsREADME.md).
+- Both apps' optional first-deposit protection offer and later one-time value
+  reminder explain Ready, Protected balance, delay, and recovery proof.
+  Deposits and account safety settings never require Terms acceptance, in
+  either direction. New exposure and standing commitments retain their gate.
+- Statement exports, lender waiting facts, market shares, and depth read from
+  their [functional domains](ActivityStatements.md), with incomplete evidence
+  explicit and no forecast or safety verdict. Passkey sign-in and private
+  links remain scoped to [alpha05](Alpha05ConnectedApp.md), with no claim of
+  platform custody, recovery, or endorsement of a private counterparty.
 
 ## Website Goals
 
@@ -1423,3 +1453,6 @@ X - https://x.com/vaipakam
 Github - https://github.com/vaipakam
 Reddit - https://www.reddit.com/user/Vaipakam/
 Discord - https://vaipakam.com/Discord (https://discord.gg/5dTYbQKm69)
+
+The [November 22–December 3 source map](README.md#release-note-consolidation-november-22-through-december-3-2026)
+continues the earlier consolidation. The release notes remain unchanged.
