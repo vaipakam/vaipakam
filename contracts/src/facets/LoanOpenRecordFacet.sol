@@ -104,6 +104,10 @@ contract LoanOpenRecordFacet is IVaipakamErrors {
         // minted, both ids written onto the loan struct.
         d.lenderTokenId = loan.lenderTokenId;
         d.borrowerTokenId = loan.borrowerTokenId;
+        // #3851 — where the loan came from, as the step that built the fill
+        // named it.
+        d.sourceKind = r.sourceKind;
+        d.sourceRef = r.sourceRef;
         // #957 (#921 item 6) — the frozen fee bps, so log-only consumers get
         // the loan's real economics without a `getLoanDetails` read-back.
         d.treasuryFeeBpsAtInit = loan.treasuryFeeBpsAtInit;

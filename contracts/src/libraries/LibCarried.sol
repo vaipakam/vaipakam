@@ -83,6 +83,13 @@ library LibCarried {
         uint256 chargeLoanId;
         /// The integrator the accept's charge settled for ({Charge}), or zero.
         address integrator;
+        /// Where the loan came from ({LibVaipakam.LoanSource}). Set by the
+        /// step that built the fill; a direct accept leaves it Accept and
+        /// loan creation names the accepted offer.
+        LibVaipakam.LoanSource sourceKind;
+        /// The reference the kind gives meaning to; zero on a direct accept
+        /// (loan creation fills in the accepted offer's id).
+        bytes32 sourceRef;
     }
 
     /// @notice The figures the origination rate reads
@@ -158,6 +165,9 @@ library LibCarried {
         /// The health factor the opening gate computed, zero when the gate
         /// does not apply (a leg is not liquid).
         uint256 healthFactorAtInit;
+        /// Where the loan came from, and its reference ({Fill.sourceKind}).
+        LibVaipakam.LoanSource sourceKind;
+        bytes32 sourceRef;
     }
 
     /// @notice The empty fill a direct accept carries.

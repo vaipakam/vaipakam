@@ -402,7 +402,12 @@ library LibOfferMatchExecute {
             lenderOfferId: lenderOfferId,
             taker: address(0),
             chargeLoanId: 0,
-            integrator: address(0)
+            integrator: address(0),
+            // #3851 — a match of two stored offers names its lender offer.
+            // A builder that fills from a slot, a signed offer or a
+            // collection names its own source (stage 2 value path).
+            sourceKind: LibVaipakam.LoanSource.BookMatch,
+            sourceRef: bytes32(lenderOfferId)
         });
 
         // T-407-C (#566) — decrement the lender's offer-principal lock

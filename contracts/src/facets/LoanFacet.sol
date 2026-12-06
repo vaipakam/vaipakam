@@ -144,6 +144,11 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // current NFT holder is then tracked via ERC-721 Transfer.
         uint256 lenderTokenId;
         uint256 borrowerTokenId;
+        // #3851 — where the loan came from and its reference
+        // ({LibVaipakam.LoanSource}): a loan opened from an offer that was
+        // never stored carries offer id 0, so this names its origin.
+        LibVaipakam.LoanSource sourceKind;
+        bytes32 sourceRef;
         // #957 (#921 item 6) — the fee bps this loan was ORIGINATED under,
         // snapshotted at init. Carried on the companion event so event-sourced
         // consumers (frontend IndexedDB, watcher D1, subgraph) reconstruct the
@@ -375,7 +380,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         unchecked {
             loanId = ++s.nextLoanId;
         }
-        s.offerIdToLoanId[offerId] = loanId;
+        // #3851 — a never-stored offer has id 0: no id-keyed row is written
+        // for it (the 0 row stays empty for every reader).
+        if (offerId != 0) s.offerIdToLoanId[offerId] = loanId;
 
         // Pack call-site parameters into a struct so the downstream helper
         // takes one arg instead of six — keeps stack pressure manageable
@@ -438,7 +445,12 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
                         LibCarried.OpenRecord({
                             chargeLoanId: fill.chargeLoanId,
                             integrator: fill.integrator,
-                            healthFactorAtInit: healthFactorAtInit
+                            healthFactorAtInit: healthFactorAtInit,
+                            sourceKind: fill.sourceKind,
+                            // A direct accept names the offer it accepted.
+                            sourceRef: fill.sourceKind == LibVaipakam.LoanSource.Accept
+                                ? bytes32(offerId)
+                                : fill.sourceRef
                         })
                     )
                 ),

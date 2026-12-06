@@ -1210,6 +1210,25 @@ library LibVaipakam {
     }
 
     /**
+     * @notice Where a loan came from (#3851), stated on its opening event
+     *         with a reference whose meaning the kind sets.
+     * @dev    Accept: a direct accept of a stored offer (reference = that
+     *         offer's id). BookMatch: a match of two stored offers
+     *         (reference = the lender offer's id). Slot: a fill from an
+     *         Auto-lend slot (reference = the slot number). SignedOffer: a
+     *         fill of an offer signed off the book (reference = the signed
+     *         offer's hash). CollectionParent: a fill of a collection offer
+     *         (reference = the parent offer's id). Append-only.
+     */
+    enum LoanSource {
+        Accept,
+        BookMatch,
+        Slot,
+        SignedOffer,
+        CollectionParent
+    }
+
+    /**
      * @notice Enum for loan statuses.
      * @dev Active during term, Repaid on successful closure, Defaulted on failure, Settled after both parties claim.
      */
