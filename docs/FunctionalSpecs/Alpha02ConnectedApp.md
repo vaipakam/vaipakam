@@ -2538,9 +2538,12 @@ is the borrower's own money.
   close-out recovers goes to whoever holds the lender's position for that loan
   at the moment it executes, so a holder who has since transferred or sold the
   position is told plainly that it is no longer theirs.
-- Closing out is not presented as a wallet payment. Lender recovery is
-  credited to the current holder's free vault balance, or held for that
-  holder when delivery cannot complete; Withdraw is a separate action.
+- Closing out is not presented as a wallet payment or a free-balance credit.
+  Recovered lender proceeds remain reserved for the lender position, including
+  after internal matching. Its current holder must Collect them; successful
+  collection credits that holder's free vault balance, while a refused
+  collection remains held. Withdraw follows separately. Delivery into custody
+  alone never makes the claim withdrawable.
   An internal match may separately pay an eligible outside submitter its
   collateral-funded incentive. Parties and holders on any matched loan and
   flagged callers receive no matcher fee. This fee comes on top of lender
