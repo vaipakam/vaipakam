@@ -12,6 +12,8 @@ const OTHER: Hex = '0x4444444444444444444444444444444444444444';
 
 const sent: { to: Hex }[] = [];
 vi.mock('wagmi/actions', () => ({
+  // #3434: the delegation read before a send; no client here, so no delegation is read.
+  getPublicClient: () => undefined,
   getAccount: () => ({ status: 'connected', address: WALLET, chainId: 1 }),
   writeContract: vi.fn(async (_c: unknown, req: { args: [Hex, bigint] }) => {
     sent.push({ to: req.args[0] });

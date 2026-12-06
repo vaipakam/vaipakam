@@ -30,6 +30,24 @@ export const copy = {
     build: B('Build {{hash}} · {{time}}'),
     serviceReference: B('Reference {{reference}}: quote it if you contact support.'),
   },
+  delegation: {
+    unknown: A(
+      'This wallet has an EIP-7702 delegation to {{delegate}} on {{chain}}. That contract can act for the wallet, including on your vault. If you did not set it up, do not sign anything; remove it in your wallet.',
+    ),
+    changed: A('The delegation changed from {{before}} to {{delegate}} since you confirmed it.'),
+    gate: A('Until you confirm it, this app asks for no signature and sends nothing from this wallet.'),
+    confirm: B('I set this delegation'),
+    confirmFailed: A('The confirmation was not kept: {{reason}}'),
+    confirmed: B('Delegated to {{delegate}}, which you confirmed.'),
+    unread: A('Whether this wallet is delegated to a contract could not be read on {{chain}}.'),
+    refused: A(
+      'The wallet {{account}} is delegated to a contract you have not confirmed here ({{delegate}}), so nothing was signed or sent. If you set it up, confirm it in the wallet notice while that wallet is connected.',
+    ),
+    why: C(
+      'An EIP-7702 delegation makes a key wallet run a contract\'s code. One signature in any app can set it, and the contract can then act for the wallet. This app checks the wallet before every signature and stops for a delegation you have not confirmed. It never asks you to sign a delegation itself.',
+      'wallet',
+    ),
+  },
   help: {
     why: B('Why?'),
     close: B('Close'),
@@ -1342,6 +1360,7 @@ export const copy = {
     confirmCost: A('The most it can cost in network fees: {{amount}} {{coin}}, paid from the account.'),
     confirmExpiry: B('If it is not sent by {{time}}, it expires.'),
     confirmSecond: B('Your second signer signs after the passkey.'),
+    confirmDelegationUnread: A('Whether the wallet {{wallet}} is delegated to a contract could not be read on {{chain}}. A delegated wallet runs that contract’s code, which can act for it. Decline if you are not sure.'),
     confirmNoRelay: A('No relay is set up for this network. After you sign, send the signed step from any ordinary wallet.'),
     approve: B('Approve with passkey'),
     decline: B('Decline'),
@@ -1373,6 +1392,8 @@ export const copy = {
     ownerRowOnChain: A('On this network the chain shows {{owner}} as an added owner, threshold {{threshold}}, which this device has not recorded. Record it only if you added it.'),
     foundOwner: A('On {{chain}} this account also has an added owner: {{owner}}, threshold {{threshold}}.'),
     ownerRecord: B('Record it on this device'),
+    ownerRowDelegationUnread: A('Whether {{owner}} is delegated to a contract could not be read on {{network}}. A delegated wallet runs that contract’s code, which can act for it. Nothing has been signed. Try again, or go on only if you are sure.'),
+    ownerRunAnyway: B('Go on with {{network}} without that check'),
     ownerRowUnreadable: B('This network could not be read, so nothing was changed here.'),
     ownerIsAccount: B('That is the account itself, so it cannot be its own owner.'),
     ownerIsSigner: B('That is the passkey signer contract, so it cannot be added.'),

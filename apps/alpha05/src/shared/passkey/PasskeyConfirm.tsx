@@ -91,6 +91,7 @@ function ConfirmDialog({ pending, finish }: { pending: Pending; finish: (ok: boo
           </p>
           <p className="tier-b">{format('passkey.confirmExpiry', { time: formatUtc(pending.req.draft.validity.validUntil) })}</p>
           {pending.req.second !== null && <p className="tier-b">{text('passkey.confirmSecond')}</p>}
+          <UnreadDelegation wallets={pending.req.unreadDelegation} chain={chain?.name ?? `chain ${chainId}`} />
           {!pending.req.relayAvailable && (
             <Notice tone="info" tier="A">
               {text('passkey.confirmNoRelay')}
@@ -112,6 +113,7 @@ function ConfirmDialog({ pending, finish }: { pending: Pending; finish: (ok: boo
           <pre className="passkey-message" data-testid="passkey-confirm-message">
             {pending.req.preview}
           </pre>
+          <UnreadDelegation wallets={pending.req.unreadDelegation} chain={chain?.name ?? `chain ${chainId}`} />
           <p className="actions">
             <button type="button" className="btn btn-primary" onClick={() => answer(true)} data-testid="passkey-confirm-approve">
               {text('passkey.approve')}
@@ -160,5 +162,21 @@ function ConfirmDialog({ pending, finish }: { pending: Pending; finish: (ok: boo
         </>
       )}
     </dialog>
+  );
+}
+
+/** #3434: a wallet in this step whose delegation could not be read. The step
+ *  is not stopped for it, so the confirmation says it, before the passkey. */
+function UnreadDelegation({ wallets, chain }: { wallets: readonly string[]; chain: string }) {
+  const { format } = useCopy();
+  if (wallets.length === 0) return null;
+  return (
+    <Notice tone="warn" tier="A">
+      {wallets.map((w) => (
+        <p key={w} data-testid="passkey-confirm-delegation-unread">
+          {format('passkey.confirmDelegationUnread', { wallet: w, chain })}
+        </p>
+      ))}
+    </Notice>
   );
 }
