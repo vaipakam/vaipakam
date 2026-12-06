@@ -259,6 +259,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // The guard in activityView.test.ts derives the set from the ABI.
   AutoDailyDeducted: { label: 'Daily rental fee paid', category: 'loan-repay', priority: 50 },
   AutoExtendBorrowerCapsChanged: { label: 'Automatic extension limits updated', category: 'loan-modify', priority: 40 },
+  TermAfterContinuingSet: { label: 'Term after continuing set', category: 'loan-modify', priority: 40 },
   AutoExtendLenderCapsChanged: { label: 'Automatic extension limits updated', category: 'loan-modify', priority: 40 },
   // Emitted even when the opt-out was already clear (a documented no-op
   // confirmation), so the label states the resulting setting, not a change.
@@ -329,6 +330,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   IntentCalmCheckSet: { label: 'Auto-lend price check changed', category: 'loan-modify', priority: 40 },
   LenderIntentIntegratorNamed: { label: 'Auto-lend integrator named', category: 'loan-modify', priority: 40 },
   LenderIntentRateTermsSet: { label: 'Auto-lend rate link set', category: 'loan-modify', priority: 40 },
+  RelendReturnsSet: { label: 'Auto-lend setting to lend again what comes back changed', category: 'loan-modify', priority: 40 },
   IntegratorShareSettled: { label: 'Integrator fee share settled', category: 'loan-open', priority: 15 },
   ReferralShareSettled: { label: 'Referral fee share settled', category: 'loan-open', priority: 15 },
   InviterBound: { label: 'Invitation accepted', category: 'other', priority: 40 },
