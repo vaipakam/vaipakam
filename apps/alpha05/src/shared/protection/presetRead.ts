@@ -17,6 +17,7 @@ import { readyAssetView, releasableReady, type RawReadyView, type ReadyStatus } 
 import { readVaultHoldings } from '../vault/holdings';
 import { pendingChanges, type PendingChange, type SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
+import type { DestinationFacts } from './destinations';
 import type { PostureFacts } from './preset';
 
 type Hex = `0x${string}`;
@@ -129,22 +130,34 @@ export function postureFacts(safety: SafetyFacts | null, signers: SignerFacts | 
 
 /** Every change waiting on the account, with its date, soonest first:
  *  the mode's own changes, the recovery address, the Ready idle period, a
- *  signer addition (its date is when it can apply) and a signer removal. */
-export type WaitingChange = { kind: PendingChange | 'recovery' | 'readyIdle' | 'signerAdd' | 'signerRemove'; at: number };
+ *  signer addition (its date is when it can apply), a signer removal and a
+ *  payout destination being added. */
+export type WaitingChange = { kind: PendingChange | 'recovery' | 'readyIdle' | 'signerAdd' | 'signerRemove' | 'destinationAdd'; at: number };
 
-export function waitingChanges(safety: SafetyFacts | null, ready: ReadyPosture | null, signers: SignerFacts | null): WaitingChange[] {
+export function waitingChanges(
+  safety: SafetyFacts | null,
+  ready: ReadyPosture | null,
+  signers: SignerFacts | null,
+  destinations: DestinationFacts | null,
+): WaitingChange[] {
   const mode = safety?.mode && safety.mode !== 'absent' ? safety.mode : null;
   const out: WaitingChange[] = mode ? pendingChanges(mode).map((p) => ({ kind: p.change, at: p.at })) : [];
   if (safety?.recovery?.pending) out.push({ kind: 'recovery', at: safety.recovery.pendingAt });
   if (ready?.pendingIdle) out.push({ kind: 'readyIdle', at: ready.pendingIdle.at });
   for (const p of signers?.pending ?? []) out.push({ kind: 'signerAdd', at: p.maturesAt });
   for (const a of signers?.signers ?? []) if (a.removeAt !== 0) out.push({ kind: 'signerRemove', at: a.removeAt });
+  for (const d of destinations?.pending ?? []) out.push({ kind: 'destinationAdd', at: d.maturesAt });
   return out.sort((a, b) => a.at - b.at);
 }
 
 /** Whether every source of a waiting change was read, so an empty list
  *  means none waits rather than none seen. */
-export function waitingComplete(safety: SafetyFacts | null, ready: ReadyPosture | null, signers: SignerFacts | null): boolean {
+export function waitingComplete(
+  safety: SafetyFacts | null,
+  ready: ReadyPosture | null,
+  signers: SignerFacts | null,
+  destinations: DestinationFacts | null,
+): boolean {
   return (
     safety !== null &&
     safety.mode !== null &&
@@ -153,6 +166,8 @@ export function waitingComplete(safety: SafetyFacts | null, ready: ReadyPosture 
     ready.idle !== null &&
     signers !== null &&
     signers.signers !== null &&
-    signers.pending !== null
+    signers.pending !== null &&
+    destinations !== null &&
+    (destinations.mode === 'absent' || destinations.pending !== null)
   );
 }

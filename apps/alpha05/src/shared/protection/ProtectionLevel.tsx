@@ -19,6 +19,7 @@ import { levelLine, PRESET_NAME as NAME } from './presetText';
 import { countingReady, postureFacts, waitingChanges, type ReadyPosture, type WaitingChange } from './presetRead';
 import { changeText, type SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
+import type { DestinationFacts } from './destinations';
 
 const DESC: Record<Preset, CopyKey> = { basic: 'preset.descBasic', strong: 'preset.descStrong', maximum: 'preset.descMaximum' };
 
@@ -26,9 +27,10 @@ interface Props {
   safety: OwnRead<SafetyFacts>;
   signers: OwnRead<SignerFacts>;
   ready: OwnRead<ReadyPosture>;
+  destinations: OwnRead<DestinationFacts>;
 }
 
-export function ProtectionLevel({ safety, signers, ready }: Props) {
+export function ProtectionLevel({ safety, signers, ready, destinations }: Props) {
   const copy = useCopy();
   const { text, format } = copy;
   const facts = postureFacts(safety.data, signers.data, ready.data);
@@ -36,7 +38,7 @@ export function ProtectionLevel({ safety, signers, ready }: Props) {
   const held = countingReady(ready.data?.held ?? null) ?? [];
   const meta = useTokenMeta(held.map((h) => h.asset)).data;
   const [target, setTarget] = useState<Preset>(() => (met.kind === 'preset' && met.preset !== 'maximum' ? PRESETS[PRESETS.indexOf(met.preset) + 1] : 'strong'));
-  const waiting = waitingChanges(safety.data, ready.data, signers.data);
+  const waiting = waitingChanges(safety.data, ready.data, signers.data, destinations.data);
   const mode = safety.data?.mode && safety.data.mode !== 'absent' ? safety.data.mode : null;
   const steps = stepsToward(target, facts);
   const readyAmounts = held.map((h) => tokenAmount(h.amount + h.pending, h.asset, meta, format)).join(', ');
@@ -51,6 +53,8 @@ export function ProtectionLevel({ safety, signers, ready }: Props) {
         return text('preset.waitSignerAdd');
       case 'signerRemove':
         return text('preset.waitSignerRemove');
+      case 'destinationAdd':
+        return text('preset.waitDestinationAdd');
       default:
         return changeText(k, mode, copy);
     }

@@ -7,6 +7,7 @@ import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { presetMet, PRESETS, stepsToward, type Preset } from '../../shared/protection/preset';
 import { countingReady, postureFacts, readReadyPosture, waitingChanges, waitingComplete } from '../../shared/protection/presetRead';
 import { PRESET_NAME as NAME, levelLine } from '../../shared/protection/presetText';
+import { readDestinationFacts } from '../../shared/protection/destinations';
 import { readSafetyFacts } from '../../shared/protection/safety';
 import { tokenAmount, useTokenMeta } from '../../shared/reads/tokens';
 import { readSignerFacts } from '../../shared/protection/signers';
@@ -44,6 +45,7 @@ export function CheckupPage() {
   const account = own?.account ?? NONE;
   const safety = useOwnRead(['protection', 'safety', diamond], (c) => readSafetyFacts(c, diamond, account), { enabled: ready });
   const signers = useOwnRead(['protection', 'signers', diamond], (c) => readSignerFacts(c, diamond, account), { enabled: ready });
+  const dests = useOwnRead(['protection', 'destinations', diamond], (c) => readDestinationFacts(c, diamond, account), { enabled: ready });
   const readyRead = useOwnRead(['protection', 'ready', diamond], (c) => readReadyPosture(c, diamond, account), { enabled: ready });
   const known = useKnown(chain?.chainId ?? 0, account);
 
@@ -54,7 +56,7 @@ export function CheckupPage() {
   // Protection page.
   const next: Preset | null = met.kind === 'preset' ? (met.preset === 'maximum' ? 'maximum' : PRESETS[PRESETS.indexOf(met.preset) + 1]) : 'basic';
   const nextSteps = next === null ? [] : stepsToward(next, facts);
-  const waiting = waitingChanges(safety.data, readyRead.data, signers.data);
+  const waiting = waitingChanges(safety.data, readyRead.data, signers.data, dests.data);
   const held = countingReady(readyRead.data?.held ?? null) ?? [];
   const meta = useTokenMeta(held.map((h) => h.asset)).data;
   const rating = levelLine(met, readyRead.data, held.map((h) => tokenAmount(h.amount + h.pending, h.asset, meta, format)).join(', '), copy);
@@ -78,7 +80,7 @@ export function CheckupPage() {
   const waitingRow: [RowState, string] =
     // Every source of a waiting change must have been read, or "none
     // waiting" would be a guess.
-    !waitingComplete(safety.data, readyRead.data, signers.data)
+    !waitingComplete(safety.data, readyRead.data, signers.data, dests.data)
       ? ['unknown', text('checkup.waitingUnread')]
       : waiting.length === 0
         ? ['good', text('checkup.waitingNone')]
@@ -92,7 +94,7 @@ export function CheckupPage() {
       {connected && chain === null && <p className="tier-b">{text('positions.unsupportedChain')}</p>}
       {ready && (
         <>
-          <OwnStamp reads={[safety, signers, readyRead]} />
+          <OwnStamp reads={[safety, signers, readyRead, dests]} />
           <section className="home-section" aria-labelledby="checkup-rating" data-testid="checkup-rating">
             <h2 id="checkup-rating">{text('checkup.ratingTitle')}</h2>
             <p className="row-head" data-testid="checkup-level" data-kind={met.kind} data-preset={met.kind === 'preset' ? met.preset : ''}>

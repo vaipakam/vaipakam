@@ -71,7 +71,7 @@ export function ProtectionPage() {
       {ready && (
         <>
           <OwnStamp reads={[facts, signers, safety, readyBalance]} />
-          <ProtectionLevel safety={safety} signers={signers} ready={readyBalance} />
+          <ProtectionLevel safety={safety} signers={signers} ready={readyBalance} destinations={facts} />
           <DestinationsSection chain={chain} own={own} facts={facts} book={book} />
           <SignersSection chain={chain} own={own} facts={signers} book={book} />
           <ReadySection chain={chain} own={own} ready={readyBalance} safety={safety} />

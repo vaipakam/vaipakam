@@ -109,8 +109,8 @@ export function presetMet(f: PostureFacts): PresetMet {
 
 /** One step toward a target, in the order it can be taken.
  * - `enable`: switch protected mode on (the Vault page's safety card).
- * - `unlockFirst`: the account is locked; nothing changes until it is
- *   unlocked.
+ * - `unlockFirst`: the account is locked and a step below needs it
+ *   unlocked; listed first, beside the steps a lock does not refuse.
  * - `recovery`: set a recovery address; `pendingAt` when a request already
  *   waits (a first one waits twice the delay).
  * - `inviteSigner`: ask `more` other wallets to accept as signers; each waits
@@ -151,7 +151,6 @@ export function idleChangeWaits(from: number, to: number): boolean {
  *  extra signers never block a lower preset. */
 export function stepsToward(target: Preset, f: PostureFacts, strongIdleSeconds: number = STRONG_DEFAULT_IDLE_SECONDS): PresetStep[] {
   if (f.enabled === null || f.locked === null) return [{ kind: 'unread' }];
-  if (f.locked) return [{ kind: 'unlockFirst' }];
   const steps: PresetStep[] = [];
   // Protected mode switches on only once a recovery address is asked for
   // (`VaultProtection.enable` refuses `RecoveryRequired`); a waiting one is
@@ -188,5 +187,27 @@ export function stepsToward(target: Preset, f: PostureFacts, strongIdleSeconds: 
     else steps.push({ kind: 'readyIdle', seconds: strongIdleSeconds, waits: idleChangeWaits(f.readyIdleSeconds, strongIdleSeconds) });
   }
   // One `unread` says enough.
-  return steps.filter((s, i) => s.kind !== 'unread' || steps.findIndex((t) => t.kind === 'unread') === i);
+  const out = steps.filter((s, i) => s.kind !== 'unread' || steps.findIndex((t) => t.kind === 'unread') === i);
+  // A lock refuses only a loosening (a new recovery address, a signer
+  // invite, co-sign off, a Ready idle change); co-sign on, a release and a
+  // cancel go ahead while locked. Unlock comes first only when needed.
+  return f.locked && out.some(needsUnlock) ? [{ kind: 'unlockFirst' }, ...out] : out;
+}
+
+/** Whether a step is refused while the account is locked
+ *  (`VaultProtectionBase._loosenable`, `ProtectedAccountFacet._requireLoosenable`,
+ *  `ReadyBalanceFacet._requireOwnerOpen`). A recovery request already
+ *  waiting needs nothing more. */
+export function needsUnlock(s: PresetStep): boolean {
+  switch (s.kind) {
+    case 'recovery':
+      return s.pendingAt === 0;
+    case 'inviteSigner':
+    case 'cosignOff':
+    case 'readyIdle':
+    case 'enable':
+      return true;
+    default:
+      return false;
+  }
 }
