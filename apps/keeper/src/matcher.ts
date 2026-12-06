@@ -59,6 +59,8 @@ import {
   LenderIntentViewFacetABI,
   ClaimViewFacetABI,
   ConfigFacetABI,
+  AggregatorAdapterFactoryFacetABI,
+  AggregatorAdapterImplementationABI,
   DIAMOND_ABI_VIEM,
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
@@ -1667,6 +1669,102 @@ export function rollStepFor(loan: RollableIntentLoan, recommitArmed: boolean): '
   return recommitArmed && loan.held > 0n ? 'recommit' : 'skip';
 }
 
+/** Who owns a roll-pass loan, as far as routing its step goes: an ordinary
+ *  wallet (the step goes to the Diamond under the owner's keeper delegation),
+ *  an aggregator adapter whose keeper is this wallet (the step goes through the
+ *  adapter's own forwarder), an adapter run by another keeper (left to it), or
+ *  unread this run (left for the next run). */
+export type RollOwnerKind = 'wallet' | 'adapter' | 'otherAdapter' | 'unread';
+
+/** Where a roll-pass step is sent. */
+export interface RollRoute {
+  address: Address;
+  abi: Abi;
+  functionName: 'rollIntentLoan' | 'recommitHeldToIntent' | 'rollLoan' | 'recommitHeld';
+}
+
+/** The ABI of an aggregator adapter's keeper forwarders. */
+const ADAPTER_ABI = AggregatorAdapterImplementationABI as Abi;
+
+/**
+ * Where a roll-pass step goes, or null when this keeper does not send it.
+ * An aggregator adapter cannot grant the Diamond's keeper delegation, so its
+ * slot loans are rolled and re-committed through the adapter's own
+ * `rollLoan` / `recommitHeld`, which only the adapter's keeper (or its
+ * principal) may call. Pure; pinned by the tests.
+ */
+export function rollRouteFor(
+  step: 'roll' | 'recommit',
+  owner: RollOwnerKind,
+  loanOwner: Address,
+  diamond: Address,
+): RollRoute | null {
+  if (owner === 'wallet') {
+    return {
+      address: diamond,
+      abi: MATCHER_ABI,
+      functionName: step === 'roll' ? 'rollIntentLoan' : 'recommitHeldToIntent',
+    };
+  }
+  if (owner === 'adapter') {
+    return {
+      address: loanOwner,
+      abi: ADAPTER_ABI,
+      functionName: step === 'roll' ? 'rollLoan' : 'recommitHeld',
+    };
+  }
+  return null;
+}
+
+/**
+ * Classify each distinct loan owner ({@link RollOwnerKind}): one batch asks the
+ * Diamond which owners are aggregator adapters, a second asks each adapter for
+ * its keeper. An owner whose answer did not read is `unread`, so its loans
+ * wait for the next run rather than being sent on a guess.
+ */
+export async function readRollOwnerKinds(
+  ctx: KeeperContext,
+  owners: readonly Address[],
+  solver: Address,
+): Promise<Map<string, RollOwnerKind>> {
+  const out = new Map<string, RollOwnerKind>();
+  const distinct = [...new Set(owners.map((o) => o.toLowerCase()))] as Address[];
+  if (distinct.length === 0) return out;
+  const isAdapter = await batchedRead(
+    ctx.client,
+    distinct.map((o) => ({
+      address: ctx.diamond,
+      abi: AggregatorAdapterFactoryFacetABI as Abi,
+      functionName: 'isAggregatorAdapter',
+      args: [o],
+    })),
+    `roll pass chain=${ctx.chainId} adapter owners`,
+    undefined,
+    'unread',
+  );
+  const adapters: Address[] = [];
+  distinct.forEach((o, i) => {
+    const r = isAdapter[i];
+    if (r?.status !== 'success') out.set(o, 'unread');
+    else if (r.result === true) adapters.push(o);
+    else out.set(o, 'wallet');
+  });
+  if (adapters.length === 0) return out;
+  const keepers = await batchedRead(
+    ctx.client,
+    adapters.map((a) => ({ address: a, abi: ADAPTER_ABI, functionName: 'keeper' })),
+    `roll pass chain=${ctx.chainId} adapter keepers`,
+    undefined,
+    'unread',
+  );
+  adapters.forEach((a, i) => {
+    const r = keepers[i];
+    if (r?.status !== 'success') out.set(a, 'unread');
+    else out.set(a, String(r.result).toLowerCase() === solver.toLowerCase() ? 'adapter' : 'otherAdapter');
+  });
+  return out;
+}
+
 /**
  * Collect ALL fully-repaid intent loans from the on-chain registry up front.
  * Paged into memory (not rolled mid-page) because a successful roll REMOVES the
@@ -1723,15 +1821,16 @@ async function readVpfiToken(ctx: KeeperContext): Promise<string | null> {
 async function submitRoll(
   ctx: KeeperContext,
   loanId: bigint,
-  functionName: 'rollIntentLoan' | 'recommitHeldToIntent' = 'rollIntentLoan',
+  route: RollRoute,
 ): Promise<{ ok: boolean; unauthorized: boolean }> {
   const account = ctx.wallet.account;
   if (!account) return { ok: false, unauthorized: false };
+  const { functionName } = route;
   let hash: Hex;
   try {
     hash = await ctx.wallet.writeContract({
-      address: ctx.diamond,
-      abi: MATCHER_ABI,
+      address: route.address,
+      abi: route.abi,
       functionName,
       args: [loanId],
       account,
@@ -1771,7 +1870,7 @@ async function submitRoll(
     return { ok: false, unauthorized: false };
   }
   console.log(
-    `[matcher] chain=${ctx.chainId} ${functionName === 'rollIntentLoan' ? 'intent-rolled' : 'held-recommitted'} loan=${Number(loanId)} tx=${hash}`,
+    `[matcher] chain=${ctx.chainId} ${functionName === 'rollIntentLoan' || functionName === 'rollLoan' ? 'intent-rolled' : 'held-recommitted'} loan=${Number(loanId)}${route.address === ctx.diamond ? '' : ` via adapter ${route.address}`} tx=${hash}`,
   );
   return { ok: true, unauthorized: false };
 }
@@ -1816,12 +1915,20 @@ async function runIntentRollPass(
   // proceeds stay reserved until the position holder claims them. One read
   // leaves every such loan to its owner without an estimate each.
   const vpfiToken = await readVpfiToken(ctx);
+  // An aggregator adapter's slot loans go through the adapter's own
+  // forwarders, and only when this wallet is that adapter's keeper.
+  const ownerKinds = await readRollOwnerKinds(
+    ctx,
+    rollable.map((l) => l.owner),
+    ctx.wallet.account.address,
+  );
 
   let submits = submitsUsed;
   let rolled = 0;
   let declinedDust = 0;
   let leftToClaim = 0;
   let recommitted = 0;
+  let otherKeeper = 0;
   const unauthorizedOwners = new Set<string>();
   for (const loan of rollable) {
     if (submits >= MAX_SUBMITS_PER_TICK || overBudget()) break;
@@ -1830,7 +1937,14 @@ async function runIntentRollPass(
     // step is armed; a repaid loan is rolled as before.
     const step = rollStepFor(loan, recommitArmed);
     if (step === 'skip') continue;
-    const functionName = step === 'roll' ? 'rollIntentLoan' : 'recommitHeldToIntent';
+    const kind = ownerKinds.get(loan.owner.toLowerCase()) ?? 'unread';
+    const route = rollRouteFor(step, kind, loan.owner, ctx.diamond);
+    if (route === null) {
+      // Another keeper's adapter, or an owner not read this run.
+      if (kind === 'otherAdapter') otherKeeper += 1;
+      continue;
+    }
+    const functionName = route.functionName;
     if (vpfiToken !== null && loan.lendingAsset.toLowerCase() === vpfiToken) {
       leftToClaim += 1;
       continue;
@@ -1849,8 +1963,8 @@ async function runIntentRollPass(
     let feeWei: bigint;
     try {
       feeWei = await estimateTxFeeWei(ctx.client, ctx.chainId, {
-        address: ctx.diamond,
-        abi: MATCHER_ABI,
+        address: route.address,
+        abi: route.abi,
         functionName,
         args: [loan.loanId],
         account: ctx.wallet.account,
@@ -1916,7 +2030,7 @@ async function runIntentRollPass(
       continue;
     }
     submits += 1;
-    const res = await submitRoll(ctx, loan.loanId, functionName);
+    const res = await submitRoll(ctx, loan.loanId, route);
     if (res.ok) {
       if (step === 'roll') rolled += 1;
       else recommitted += 1;
@@ -1924,9 +2038,9 @@ async function runIntentRollPass(
       unauthorizedOwners.add(loan.owner.toLowerCase());
     }
   }
-  if (rolled > 0 || recommitted > 0 || declinedDust > 0 || leftToClaim > 0) {
+  if (rolled > 0 || recommitted > 0 || declinedDust > 0 || leftToClaim > 0 || otherKeeper > 0) {
     console.log(
-      `[matcher] chain=${ctx.chainId} roll pass: ${rolled} loan(s) rolled, ${recommitted} open loan(s) re-committed their held payments, ${declinedDust} worth less than ${ROLL_MIN_VALUE_TO_GAS}x their gas left for their owners, ${leftToClaim} that settle through their owner's claim (${rollable.length} candidate(s))`,
+      `[matcher] chain=${ctx.chainId} roll pass: ${rolled} loan(s) rolled, ${recommitted} open loan(s) re-committed their held payments, ${declinedDust} worth less than ${ROLL_MIN_VALUE_TO_GAS}x their gas left for their owners, ${leftToClaim} that settle through their owner's claim, ${otherKeeper} owned by an adapter another keeper runs (${rollable.length} candidate(s))`,
     );
   }
 }

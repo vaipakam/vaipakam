@@ -1,0 +1,481 @@
+/**
+ * Signed safety steps (#4201): the fee relayer.
+ *
+ * Design: `docs/DesignsAndPlans/SignedSafetyStepDesign.md` §5. A position
+ * holder signs one typed message for one step on one loan (repay, add
+ * collateral, claim into the vault). The agent checks it and writes it to the
+ * shared queue (`safety_step_queue`); this module, run by its own unit beside
+ * the keeper with its own key (`keeper-host.mjs --safety-relayer`), sends it
+ * and pays the network fee.
+ *
+ * Every queued row is untrusted. Before it sends, the relayer:
+ *   1. reads the stored message back and confirms the row's columns are the
+ *      message's own (network, Diamond, signer, nonce, digest);
+ *   2. applies the one admission rule the agent applied
+ *      (`@vaipakam/lib/safetyStepAdmission`): Diamond, deadline, signature
+ *      (a contract wallet's through a read call), unused nonce;
+ *   3. applies its own limits, from the keeper's PRIVATE database, which no
+ *      other Worker can write: the most one send may cost, the most a day's
+ *      sends may cost, the most sends for one signer in a day, and the
+ *      balance it keeps;
+ *   4. simulates the real call from its own address, and sends only a call
+ *      that would run.
+ * A row stopped at any step is marked with the reason in words, which the app
+ * reads back. Every send is reserved in the private ledger at its worst-case
+ * fee BEFORE it goes out and settled with the fee paid once the receipt is
+ * read, so a crash in between only overcounts the day's spend.
+ *
+ * Disarmed by default: without `SAFETY_RELAYER_ENABLED` nothing is read from
+ * the queue and nothing is sent; the relayer still writes its display copy,
+ * marked not armed, so the agent refuses to queue and the app offers "send it
+ * yourself". The entries are open to anyone, so a holder never depends on it.
+ *
+ * The send needs SafetyStepFacet's ABI, which is bound from the compiled
+ * facet once it exists (never typed by hand). Until then the chain client is
+ * unbound, and the relayer says so in its display copy and sends nothing.
+ */
+import type { Address, Hex } from 'viem';
+import { parseSafetyStep, safetyStepDigest, type SafetyStep } from '@vaipakam/lib/safetyStep';
+import { admitSafetyStep, describeSafetyRefusal, type SafetyStepReader } from '@vaipakam/lib/safetyStepAdmission';
+import { assertGuardedWriteLanded, epochWriteGuard } from './epochFence';
+
+/** Queued rows read per network per run. */
+export const QUEUE_PAGE = 20;
+/** Sends per network per run: a burst is spread over minutes, so a fee
+ *  spike or a bad batch cannot spend a day's limit in one run. */
+export const MAX_SENDS_PER_RUN = 5;
+/** A row taken for sending with no transaction recorded this long ago is
+ *  settled from the nonce: the relayer stopped mid-send. */
+export const STALE_SENDING_SEC = 10 * 60;
+
+/** The operator's limits for one network, from the private database. */
+export interface RelayerLimits {
+  maxFeePerSendWei: bigint;
+  maxSpendPerDayWei: bigint;
+  maxSendsPerSigner: number;
+  minBalanceWei: bigint;
+}
+
+/** What one send would cost, or why the call would not run. */
+export type RelayerQuote = { ok: true; gas: bigint; maxFeePerGas: bigint } | { ok: false; reason: string };
+
+/** The chain side of one network. The real one (`host/safetyRelayerChain.ts`)
+ *  binds SafetyStepFacet's ABI; tests use a fake. */
+export interface RelayerChain {
+  chainId: number;
+  diamond: Address;
+  relayer: Address;
+  reader: SafetyStepReader;
+  /** Null when this build cannot send yet, with the reason. */
+  unbound: string | null;
+  balance(): Promise<bigint>;
+  /** Simulate the step's entry from the relayer; the gas it needs and the
+   *  max fee per gas a send would offer, or the refusal decoded in words. */
+  quote(step: SafetyStep): Promise<RelayerQuote>;
+  send(step: SafetyStep, gas: bigint, maxFeePerGas: bigint): Promise<Hex>;
+  /** 'pending' while not mined. */
+  receipt(hash: Hex): Promise<'pending' | { status: 'success' | 'reverted'; feeWei: bigint }>;
+}
+
+export interface SafetyRelayerDeps {
+  /** The shared database: the queue and the display copy. */
+  db: D1Database;
+  /** The keeper's private database: the limits and the spend ledger. */
+  keeperDb: D1Database;
+  chains: RelayerChain[];
+  armed: boolean;
+  nowSec(): number;
+  log(line: string): void;
+}
+
+interface QueueRow {
+  id: number;
+  chain_id: number;
+  diamond: string;
+  kind: string;
+  signer: string;
+  nonce: string;
+  digest: string;
+  wire: string;
+  status: string;
+  tx_hash: string | null;
+  updated_at: number;
+}
+
+export function utcDay(sec: number): string {
+  return new Date(sec * 1000).toISOString().slice(0, 10);
+}
+
+/** One relayer run over every network. */
+export async function runSafetyRelayer(deps: SafetyRelayerDeps): Promise<void> {
+  for (const chain of deps.chains) {
+    try {
+      await runChain(deps, chain);
+    } catch (err) {
+      deps.log(`[safety-relayer] network ${chain.chainId}: run stopped: ${(err as Error).message}`);
+    }
+  }
+}
+
+/** The operator's limits for this network AND this Diamond. A fresh Diamond
+ *  starts with none, so the relayer sends nothing to it until the operator
+ *  sets them again: limits approved for one deployment never carry over. */
+async function readLimits(keeperDb: D1Database, chainId: number, diamond: Address): Promise<RelayerLimits | null> {
+  const row = await keeperDb
+    .prepare(
+      `SELECT max_fee_per_send_wei, max_spend_per_day_wei, max_sends_per_signer, min_balance_wei
+         FROM safety_relayer_limits WHERE chain_id = ? AND diamond = ?`,
+    )
+    .bind(chainId, diamond.toLowerCase())
+    .first<{ max_fee_per_send_wei: string; max_spend_per_day_wei: string; max_sends_per_signer: number; min_balance_wei: string }>();
+  if (!row) return null;
+  try {
+    return {
+      maxFeePerSendWei: BigInt(row.max_fee_per_send_wei),
+      maxSpendPerDayWei: BigInt(row.max_spend_per_day_wei),
+      maxSendsPerSigner: Number(row.max_sends_per_signer),
+      minBalanceWei: BigInt(row.min_balance_wei),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Today's spend on one network and each signer's sends today. */
+async function readSpend(keeperDb: D1Database, chainId: number, day: string): Promise<{ spent: bigint; bySigner: Map<string, number> }> {
+  const { results } = await keeperDb
+    .prepare(`SELECT signer, reserved_fee_wei, fee_wei, outcome FROM safety_relayer_send WHERE chain_id = ? AND day = ?`)
+    .bind(chainId, day)
+    .all<{ signer: string; reserved_fee_wei: string; fee_wei: string | null; outcome: string }>();
+  let spent = 0n;
+  const bySigner = new Map<string, number>();
+  for (const r of results ?? []) {
+    if (r.outcome === 'not-sent') continue;
+    spent += BigInt(r.fee_wei ?? r.reserved_fee_wei);
+    bySigner.set(r.signer, (bySigner.get(r.signer) ?? 0) + 1);
+  }
+  return { spent, bySigner };
+}
+
+async function writeDisplay(
+  deps: SafetyRelayerDeps,
+  chain: RelayerChain,
+  shown: { armed: boolean; balance: bigint | null; spent: bigint; day: string; limits: RelayerLimits | null; note: string | null },
+): Promise<void> {
+  const limits = shown.limits
+    ? {
+        maxFeePerSendWei: shown.limits.maxFeePerSendWei.toString(),
+        maxSpendPerDayWei: shown.limits.maxSpendPerDayWei.toString(),
+        maxSendsPerSigner: shown.limits.maxSendsPerSigner,
+        minBalanceWei: shown.limits.minBalanceWei.toString(),
+      }
+    : null;
+  // Guarded in the statement (epochFence.ts): the indexer resets this
+  // chain's rows when its Diamond changes, so the copy is written only while
+  // the indexer is settled on the Diamond this relayer was started for.
+  const guard = epochWriteGuard(chain.chainId);
+  const result = await deps.db
+    .prepare(
+      `INSERT INTO safety_relayer_status
+         (chain_id, relayer, armed, balance_wei, spent_today_wei, spend_day, limits_json, note, updated_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.where}
+       ON CONFLICT (chain_id) DO UPDATE SET
+         relayer = excluded.relayer, armed = excluded.armed, balance_wei = excluded.balance_wei,
+         spent_today_wei = excluded.spent_today_wei, spend_day = excluded.spend_day,
+         limits_json = excluded.limits_json, note = excluded.note, updated_at = excluded.updated_at`,
+    )
+    .bind(
+      chain.chainId,
+      chain.relayer.toLowerCase(),
+      shown.armed ? 1 : 0,
+      shown.balance === null ? null : shown.balance.toString(),
+      shown.spent.toString(),
+      shown.day,
+      JSON.stringify(limits),
+      shown.note,
+      deps.nowSec(),
+      ...guard.binds,
+    )
+    .run();
+  assertGuardedWriteLanded(result, `safety_relayer_status for chain ${chain.chainId}`);
+}
+
+/** Move one queue row from `from` to `to`. False when the row was not in
+ *  `from`, or when the statement's epoch guard refused it (the indexer is no
+ *  longer settled on this chain's Diamond): either way nothing changed, and a
+ *  row that could not be taken for sending is never sent. */
+async function markRow(
+  db: D1Database,
+  chainId: number,
+  id: number,
+  from: string,
+  to: string,
+  reason: string | null,
+  now: number,
+  txHash?: Hex,
+): Promise<boolean> {
+  const guard = epochWriteGuard(chainId);
+  const r = await db
+    .prepare(
+      `UPDATE safety_step_queue SET status = ?, reason = ?, tx_hash = COALESCE(?, tx_hash), updated_at = ?
+        WHERE id = ? AND status = ? AND ${guard.where}`,
+    )
+    .bind(to, reason, txHash ?? null, now, id, from, ...guard.binds)
+    .run();
+  return (r.meta?.changes ?? 0) > 0;
+}
+
+async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<void> {
+  const now = deps.nowSec();
+  const day = utcDay(now);
+  const limits = await readLimits(deps.keeperDb, chain.chainId, chain.diamond);
+  const { spent: spentAtStart } = await readSpend(deps.keeperDb, chain.chainId, day);
+  const balanceRead = async () => {
+    try {
+      return await chain.balance();
+    } catch {
+      return null;
+    }
+  };
+
+  const idle = async (note: string) => {
+    await writeDisplay(deps, chain, { armed: false, balance: await balanceRead(), spent: spentAtStart, day, limits, note });
+  };
+  if (!deps.armed) return idle('not armed (SAFETY_RELAYER_ENABLED is unset)');
+  if (chain.unbound !== null) return idle(chain.unbound);
+  if (limits === null) return idle('no limits are set for this network and Diamond, so nothing is sent');
+
+  await settleSending(deps, chain, now);
+
+  let balance = await balanceRead();
+  if (balance === null) return idle('the relayer balance could not be read');
+  let { spent, bySigner } = await readSpend(deps.keeperDb, chain.chainId, day);
+
+  const { results } = await deps.db
+    .prepare(
+      `SELECT id, chain_id, diamond, kind, signer, nonce, digest, wire, status, tx_hash, updated_at
+         FROM safety_step_queue
+        WHERE chain_id = ? AND diamond = ? AND status = 'queued'
+        ORDER BY id LIMIT ?`,
+    )
+    .bind(chain.chainId, chain.diamond.toLowerCase(), QUEUE_PAGE)
+    .all<QueueRow>();
+
+  let sends = 0;
+  for (const row of results ?? []) {
+    if (sends >= MAX_SENDS_PER_RUN) break;
+    const refuse = (reason: string) => markRow(deps.db, chain.chainId, row.id, 'queued', 'refused', reason, now);
+
+    // 1. The row is the message's own.
+    let parsedWire: unknown;
+    try {
+      parsedWire = JSON.parse(row.wire);
+    } catch {
+      parsedWire = null;
+    }
+    const parsed = parseSafetyStep(parsedWire);
+    if ('refused' in parsed) {
+      await refuse(`the stored message does not read as a safety step (${parsed.refused.field} ${parsed.refused.problem})`);
+      continue;
+    }
+    const step = parsed.step;
+    if (
+      step.chainId !== row.chain_id ||
+      step.diamond.toLowerCase() !== row.diamond ||
+      step.kind !== row.kind ||
+      step.message.signer.toLowerCase() !== row.signer ||
+      step.message.nonce.toString() !== row.nonce ||
+      safetyStepDigest(step) !== row.digest
+    ) {
+      await refuse('the queue row does not match its own message');
+      continue;
+    }
+    if (step.message.deadline < BigInt(now)) {
+      await markRow(deps.db, chain.chainId, row.id, 'queued', 'expired', `the deadline ${step.message.deadline} passed before it was sent`, now);
+      continue;
+    }
+
+    // 2. The admission rule, again.
+    const admission = await admitSafetyStep(step, {
+      nowSec: BigInt(now),
+      diamondFor: (id) => (id === chain.chainId ? chain.diamond : undefined),
+      reader: chain.reader,
+      // The agent took the message when its deadline was at most an hour
+      // ahead; the relayer re-checks only that it has not passed.
+      maxDeadlineAheadSec: Number.MAX_SAFE_INTEGER,
+    });
+    if (!admission.ok) {
+      const r = admission.refused;
+      if (r.code === 'unavailable' || r.code === 'limited') {
+        deps.log(`[safety-relayer] network ${chain.chainId}: row ${row.id} left queued: ${describeSafetyRefusal(r)}`);
+        continue;
+      }
+      if (r.code === 'expired') {
+        await markRow(deps.db, chain.chainId, row.id, 'queued', 'expired', describeSafetyRefusal(r), now);
+      } else {
+        await refuse(describeSafetyRefusal(r));
+      }
+      continue;
+    }
+
+    // 3. The relayer's limits.
+    const signer = row.signer;
+    if ((bySigner.get(signer) ?? 0) >= limits.maxSendsPerSigner) {
+      await refuse(`this holder has had ${limits.maxSendsPerSigner} sponsored steps today on this network, the relayer's limit; the step can be sent directly`);
+      continue;
+    }
+
+    // 4. The real call, simulated from the relayer.
+    let quote: RelayerQuote;
+    try {
+      quote = await chain.quote(step);
+    } catch (err) {
+      deps.log(`[safety-relayer] network ${chain.chainId}: row ${row.id} left queued: the simulation could not run (${(err as Error).message})`);
+      continue;
+    }
+    if (!quote.ok) {
+      await refuse(`the step would not run now: ${quote.reason}`);
+      continue;
+    }
+    const fee = quote.gas * quote.maxFeePerGas;
+    if (fee > limits.maxFeePerSendWei) {
+      await refuse(`the network fee now (up to ${fee} wei) is above the relayer's limit for one step (${limits.maxFeePerSendWei} wei); the step can be sent directly`);
+      continue;
+    }
+    if (spent + fee > limits.maxSpendPerDayWei) {
+      await refuse(`the relayer has reached its daily spending limit on this network (${limits.maxSpendPerDayWei} wei); the step can be sent directly`);
+      continue;
+    }
+    if (balance - fee < limits.minBalanceWei) {
+      await refuse('the relayer balance is too low to send this step; the step can be sent directly');
+      continue;
+    }
+
+    // Reserve, take the row, send.
+    const reserved = await deps.keeperDb
+      .prepare(
+        `INSERT INTO safety_relayer_send
+           (chain_id, diamond, day, queue_id, digest, signer, kind, reserved_fee_wei, outcome, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'reserved', ?)
+         ON CONFLICT (chain_id, diamond, digest) DO NOTHING`,
+      )
+      .bind(chain.chainId, row.diamond, day, row.id, row.digest, signer, row.kind, fee.toString(), now)
+      .run();
+    if ((reserved.meta?.changes ?? 0) === 0) {
+      await refuse('this message was already sent once by the relayer');
+      continue;
+    }
+    if (!(await markRow(deps.db, chain.chainId, row.id, 'queued', 'sending', null, now))) {
+      await settleLedger(deps.keeperDb, chain, row.digest, 'not-sent', 0n, now);
+      continue;
+    }
+    let hash: Hex;
+    try {
+      hash = await chain.send(step, quote.gas, quote.maxFeePerGas);
+    } catch (err) {
+      await settleLedger(deps.keeperDb, chain, row.digest, 'not-sent', 0n, now);
+      await markRow(deps.db, chain.chainId, row.id, 'sending', 'refused', `the send failed and nothing went out (${(err as Error).message})`, now);
+      continue;
+    }
+    await deps.keeperDb
+      .prepare(`UPDATE safety_relayer_send SET tx_hash = ?, outcome = 'sent' WHERE chain_id = ? AND diamond = ? AND digest = ?`)
+      .bind(hash, chain.chainId, row.diamond, row.digest)
+      .run();
+    {
+      // The transaction is out: the ledger above holds its hash whatever
+      // happens here. A refused guard means the indexer moved off this
+      // Diamond, whose rows it is about to reset, so it is logged, not thrown.
+      const guard = epochWriteGuard(chain.chainId);
+      const r = await deps.db
+        .prepare(`UPDATE safety_step_queue SET tx_hash = ?, updated_at = ? WHERE id = ? AND ${guard.where}`)
+        .bind(hash, now, row.id, ...guard.binds)
+        .run();
+      if ((r.meta?.changes ?? 0) === 0) deps.log(`[safety-relayer] network ${chain.chainId}: row ${row.id} sent (${hash}) but not marked: the indexer's epoch moved`);
+    }
+    deps.log(`[safety-relayer] network ${chain.chainId}: sent ${row.kind} for row ${row.id} (${hash}, up to ${fee} wei)`);
+    sends += 1;
+    spent += fee;
+    balance -= fee;
+    bySigner.set(signer, (bySigner.get(signer) ?? 0) + 1);
+  }
+
+  await writeDisplay(deps, chain, { armed: true, balance, spent, day, limits, note: null });
+}
+
+async function settleLedger(
+  keeperDb: D1Database,
+  chain: RelayerChain,
+  digest: string,
+  outcome: 'landed' | 'reverted' | 'not-sent',
+  feeWei: bigint,
+  now: number,
+): Promise<void> {
+  await keeperDb
+    .prepare(
+      `UPDATE safety_relayer_send SET outcome = ?, fee_wei = ?, settled_at = ?
+        WHERE chain_id = ? AND diamond = ? AND digest = ?`,
+    )
+    .bind(outcome, feeWei.toString(), now, chain.chainId, chain.diamond.toLowerCase(), digest)
+    .run();
+}
+
+/** Read the receipts of rows already sent, and settle rows the relayer took
+ *  but stopped before recording a transaction. */
+async function settleSending(deps: SafetyRelayerDeps, chain: RelayerChain, now: number): Promise<void> {
+  const { results } = await deps.db
+    .prepare(
+      `SELECT id, chain_id, diamond, kind, signer, nonce, digest, wire, status, tx_hash, updated_at
+         FROM safety_step_queue WHERE chain_id = ? AND diamond = ? AND status = 'sending' ORDER BY id`,
+    )
+    .bind(chain.chainId, chain.diamond.toLowerCase())
+    .all<QueueRow>();
+  for (const row of results ?? []) {
+    if (row.tx_hash) {
+      const r = await chain.receipt(row.tx_hash as Hex);
+      if (r === 'pending') continue;
+      if (r.status === 'success') {
+        await settleLedger(deps.keeperDb, chain, row.digest, 'landed', r.feeWei, now);
+        await markRow(deps.db, chain.chainId, row.id, 'sending', 'landed', null, now);
+      } else {
+        await settleLedger(deps.keeperDb, chain, row.digest, 'reverted', r.feeWei, now);
+        await markRow(deps.db, chain.chainId, row.id, 'sending', 'failed', 'the transaction was sent and reverted; the step did not run', now);
+      }
+      continue;
+    }
+    if (now - row.updated_at < STALE_SENDING_SEC) continue;
+    // Taken with no transaction recorded: the relayer stopped mid-send, and
+    // a transaction may still be out. Nothing can be concluded until the
+    // message's deadline has passed, after which the entry refuses it; then
+    // the nonce says whether the step ran. The reservation stays counted
+    // either way, since a send may have been paid for.
+    const parsed = parseSafetyStep((() => {
+      try {
+        return JSON.parse(row.wire);
+      } catch {
+        return null;
+      }
+    })());
+    if ('step' in parsed && parsed.step.message.deadline >= BigInt(now)) continue;
+    let used: boolean;
+    try {
+      used = await chain.reader.nonceUsed(row.signer as Address, BigInt(row.nonce));
+    } catch {
+      continue;
+    }
+    await deps.keeperDb
+      .prepare(`UPDATE safety_relayer_send SET outcome = 'unknown', settled_at = ? WHERE chain_id = ? AND diamond = ? AND digest = ?`)
+      .bind(now, chain.chainId, chain.diamond.toLowerCase(), row.digest)
+      .run();
+    await markRow(
+      deps.db,
+      chain.chainId,
+      row.id,
+      'sending',
+      used ? 'unknown' : 'expired',
+      used
+        ? "the step's nonce is spent, so it ran or was cancelled, but the relayer stopped before recording its own transaction"
+        : 'the relayer stopped before it could send, and the deadline has passed; the step did not run',
+      now,
+    );
+  }
+}

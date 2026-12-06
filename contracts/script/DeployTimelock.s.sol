@@ -73,7 +73,13 @@ import {Signers, Signer} from "./lib/Signers.sol";
  *                                  the handover re-checks that the Timelock
  *                                  it hands the Diamond to has it.
  *                                  It is also the one urgent approver
- *                                  (URGENT_APPROVER_ROLE).
+ *                                  (URGENT_APPROVER_ROLE), but only when
+ *                                  TIMELOCK_URGENT_APPROVER is true.
+ *        - TIMELOCK_URGENT_APPROVER : optional; unset it is false on a
+ *                                  production chain (the timelock goes live
+ *                                  with no urgent approver, every fix waits
+ *                                  the standard delay) and true elsewhere.
+ *                                  See HandoverPlan.noUrgentApprover.
  */
 contract DeployTimelock is Script {
     uint256 internal constant DEFAULT_MIN_DELAY = 48 hours;
@@ -97,6 +103,9 @@ contract DeployTimelock is Script {
     /// @param diamond     The chain's Diamond (`addresses.json` `.diamond`):
     ///                    the only target of the timelock's restart list. It
     ///                    must route every restart selector.
+    /// @param noUrgentApprover True: the timelock is built with no urgent
+    ///                    approver (HandoverPlan.noUrgentApprover). False:
+    ///                    the Pauser Safe is the one urgent approver.
     struct Config {
         uint256 deployerKey;
         uint256 minDelay;
@@ -106,6 +115,7 @@ contract DeployTimelock is Script {
         address canceller;
         address revoker;
         address diamond;
+        bool noUrgentApprover;
     }
 
     function run() external returns (address timelock) {
@@ -132,6 +142,7 @@ contract DeployTimelock is Script {
         c.canceller = vm.envOr("PAUSER_ADDRESS", address(0));
         c.revoker = vm.envOr("EMERGENCY_REVOKER_ADDRESS", address(0));
         c.diamond = Deployments.readDiamond();
+        c.noUrgentApprover = HandoverPlan.noUrgentApprover(Deployments.requiresProductionGovernance());
     }
 
     /// @notice Checks `c` and deploys the Timelock. Every refusal happens
@@ -202,9 +213,13 @@ contract DeployTimelock is Script {
         address[] memory cancellers = new address[](1);
         cancellers[0] = canceller;
 
+        // The Pauser Safe is the independent canceller, and the one urgent
+        // approver unless the timelock goes live without one; the timelock
+        // refuses an approver that proposes.
+        address[] memory urgentApprovers = c.noUrgentApprover ? new address[](0) : cancellers;
+        console.log("Urgent approver:", c.noUrgentApprover ? "none (every fix waits the standard delay)" : "the Pauser Safe");
+
         Signers.start(deployer);
-        // The Pauser Safe is both the independent canceller and the one
-        // urgent approver; the timelock refuses an approver that proposes.
         VaipakamTimelock tl = new VaipakamTimelock(
             minDelay,
             c.standardDelay,
@@ -212,7 +227,7 @@ contract DeployTimelock is Script {
             proposers,
             executors,
             cancellers, // self-administered by construction — no admin argument
-            cancellers
+            urgentApprovers
         );
         vm.stopBroadcast();
 

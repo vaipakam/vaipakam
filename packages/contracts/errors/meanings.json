@@ -1254,6 +1254,88 @@
     "SourceNeedsHolder": {
       "actor": "user",
       "message": "Only the position holder can sell through this buyer."
+    },
+    "FlashAdapterLender": {
+      "actor": "user",
+      "message": "An aggregator adapter cannot offer flash loans: the money in its lending balance belongs to the people it acts for. Nothing changed."
+    },
+    "FlashAssetNotEligible": {
+      "actor": "user",
+      "message": "This asset cannot be flash-lent: flash lending covers only assets in the top liquidity tier that are not switched off, and never the platform token. Nothing was lent."
+    },
+    "FlashCallbackRefused": {
+      "actor": "user",
+      "message": "The borrowing contract did not confirm the flash loan with the standard answer, so the whole loan was undone. Nothing was lent."
+    },
+    "FlashContinueRefused": {
+      "actor": "nobody",
+      "message": "A flash loan step was called out of order, outside the flash loan that expected it. The platform refused it and nothing changed. Please report it with the transaction.",
+      "internal": true
+    },
+    "FlashFeeOutOfRange": {
+      "actor": "user",
+      "message": "The flash fee you chose is outside the range the platform allows (the figures give the range). Choose a fee inside it, then try again."
+    },
+    "FlashLendingDisabled": {
+      "actor": "user",
+      "message": "Flash lending is switched off on this network. Nothing was lent and nothing changed."
+    },
+    "FlashLoanInProgress": {
+      "actor": "user",
+      "message": "A flash loan is open in this transaction, and nothing else on the platform may run until it is repaid. Repay the flash loan first."
+    },
+    "FlashOutcomeRefused": {
+      "actor": "user",
+      "message": "The flash loan was undone because the borrower did not end it correctly: the receiver did not get the whole amount, or the lender's vault was not repaid the amount plus its fee. Nothing was lent."
+    },
+    "FlashReceiverNotContract": {
+      "actor": "user",
+      "message": "A flash loan is lent to the calling contract, which must repay within the same transaction, so an ordinary wallet cannot take one. Nothing was lent."
+    },
+    "FlashRequestInvalid": {
+      "actor": "user",
+      "message": "The flash loan request named no amount or no lenders. Name an amount and at least one lender, then try again."
+    },
+    "FlashRunning": {
+      "actor": "nobody",
+      "message": "A vault was asked to move money while it had funds out on a flash loan or a swap. The vault refused and nothing changed. Please report it with the transaction.",
+      "internal": true
+    },
+    "FlashSelfLending": {
+      "actor": "user",
+      "message": "A flash loan cannot borrow from your own lending balance. Remove yourself from the lenders named, then try again."
+    },
+    "FlashShort": {
+      "actor": "user",
+      "message": "The lenders named, together, cannot lend the whole amount right now (the figures say how much they can). Ask for less or name more lenders. Nothing was lent."
+    },
+    "FlashSkipConsentTooFresh": {
+      "actor": "user",
+      "message": "This lender was skipped: its flash lending agreement is too new and becomes usable after the waiting period."
+    },
+    "FlashSkipFeeAboveLimit": {
+      "actor": "user",
+      "message": "This lender was skipped: its flash fee is above the highest fee the borrower would pay."
+    },
+    "FlashSkipNoBalance": {
+      "actor": "user",
+      "message": "This lender was skipped: it has no lending balance in this asset to lend."
+    },
+    "FlashSkipNoConsent": {
+      "actor": "user",
+      "message": "This lender was skipped: it has not agreed to flash lending in this asset."
+    },
+    "FlashSkipOwnerBlocked": {
+      "actor": "user",
+      "message": "This lender was skipped: its account cannot lend right now (lending turned off, a flagged or locked account, no vault, or not current on the Terms)."
+    },
+    "FlashSourceRepeated": {
+      "actor": "user",
+      "message": "The flash loan named the same lender twice. Name each lender once, then try again."
+    },
+    "FlashTooManySources": {
+      "actor": "user",
+      "message": "The flash loan named more lenders than one flash loan may use. Name fewer lenders, then try again."
     }
   }
 }

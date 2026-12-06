@@ -82,6 +82,7 @@ import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
+import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
@@ -429,7 +430,8 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 152 -> 153: FallbackMatchLegFacet, the fallback record's side of an
     // internal match leg, split off RiskMatchLiquidationFacet for EIP-170.
     // Its selector is new (an Add); the two are refreshed together.
-    uint256 public constant EXPECTED_FACETS = 153;
+    // 153 -> 154: FlashLoanFacet (#3748). Its selectors are new (Adds).
+    uint256 public constant EXPECTED_FACETS = 154;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1640,6 +1642,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name),
             _getFallbackMatchLegSelectors()
         );
+        items[153] = Item("flashLoanFacet", ArtifactDeploy.deploy(type(FlashLoanFacet).name), _getFlashLoanFacetSelectors());
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` moved here from ConfigFacet (EIP-170).

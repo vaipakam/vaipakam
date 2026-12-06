@@ -81,6 +81,7 @@
     "ExitInstructionSettingsFacet",
     "EarlyWithdrawalSettleFacet",
     "RewardStagingViewFacet",
+    "FlashLoanFacet",
     "ClaimFacet",
     "ClaimViewFacet",
     "LenderIntentViewFacet",

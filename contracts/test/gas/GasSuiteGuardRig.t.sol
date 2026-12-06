@@ -201,6 +201,7 @@ contract GasSuiteGuardRig is Test {
         string memory o = name;
         string memory calls;
         for (uint256 i; i < KINDS.length; ++i) calls = vm.serializeUint(string.concat(name, ".calls"), KINDS[i], k[i]);
+        vm.serializeString(o, "forge", vm.getFoundryVersion());
         vm.serializeString(o, "read", name);
         vm.serializeUint(o, "gas", gas);
         string memory json = vm.serializeString(o, "sourceCalls", calls);

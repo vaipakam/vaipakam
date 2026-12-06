@@ -319,6 +319,10 @@ abstract contract GasSuiteBase is SetupTest {
     function _write(string memory action, Measured memory m) internal {
         string memory o = action;
         vm.serializeString(o, "action", action);
+        // The meter: gas figures differ between forge versions, so every
+        // measurement names the forge that took it, and the budget check
+        // refuses one taken on another version than budgets.json pins.
+        vm.serializeString(o, "forge", vm.getFoundryVersion());
         vm.serializeUint(o, "gas", m.gas);
         vm.serializeUint(o, "slotsWritten", m.slotsWritten);
         vm.serializeUint(o, "slotsRead", m.slotsRead);

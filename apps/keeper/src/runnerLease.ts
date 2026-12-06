@@ -83,6 +83,9 @@ export async function claimRunnerLease(
   holder: string | undefined,
   ttlMs: number = LEASE_TTL_MS,
   maxTermMs: number = LEASE_MAX_TERM_MS,
+  /** The lease's name: `keeper` for the keeper, `safety-relayer` for the
+   *  fee relayer (#4201), which runs as its own unit with its own key. */
+  lease: string = LEASE_NAME,
 ): Promise<LeaseClaim> {
   if (holder === undefined || holder.trim() === '') {
     return {
@@ -116,14 +119,14 @@ export async function claimRunnerLease(
             OR keeper_runner_lease.expires_at > excluded.renewed_at + ?4
          RETURNING acquired_at, renewed_at`,
       )
-      .bind(LEASE_NAME, holder, ttlMs, maxTermMs)
+      .bind(lease, holder, ttlMs, maxTermMs)
       .first<{ acquired_at: number; renewed_at: number }>();
     if (row !== null) {
       return { held: true, acquired: Number(row.acquired_at) === Number(row.renewed_at) };
     }
     const other = await db
       .prepare('SELECT holder, expires_at FROM keeper_runner_lease WHERE lease = ?1')
-      .bind(LEASE_NAME)
+      .bind(lease)
       .first<{ holder: string; expires_at: number }>();
     if (other === null) {
       // Released between the two statements; the next tick claims it.

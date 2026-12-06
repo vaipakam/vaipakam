@@ -136,6 +136,9 @@ contract HandoverGateTest is Test {
         bool executorOtherSeaport; // security review: the executor serves a Seaport the vault code does not
         bool strayConduit; // security review: the executor's owner approved a second conduit
         bool strayConduitRevoked; // ... and revoked it afterwards
+        bool noUrgentApprover; // launch posture (2026-12-01): the Timelock has no urgent approver, and the plan says so
+        bool gateExpectsNoApprover; // the Timelock names the Pauser Safe, but the gate is told there is none
+        bool gateExpectsApprover; // the Timelock has none, but the gate is told the Pauser Safe approves
     }
 
     function setUp() public {
@@ -178,6 +181,59 @@ contract HandoverGateTest is Test {
         (string[] memory failures, string[] memory notChecked) = _evaluate(_build(_none()));
         _assertNoFailures(failures);
         assertEq(notChecked.length, 0, "nothing should be left notChecked");
+    }
+
+    // ─── The urgent route at launch (owner decision 2026-12-01) ───────────
+
+    /// @notice The launch posture: the Timelock has no urgent approver, so
+    ///         every fix waits the standard delay, and the gate accepts it.
+    function test_NoUrgentApprover_Passes() public {
+        Twist memory t;
+        t.noUrgentApprover = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertNoFailures(failures);
+        assertFalse(timelock.hasRole(HandoverPlan.URGENT_APPROVER_ROLE, pauserSafe));
+    }
+
+    /// @notice A Timelock that still lets the Pauser Safe approve an urgent
+    ///         fix fails a gate told the route is off.
+    function test_UrgentApproverPresentButOff_Fails() public {
+        Twist memory t;
+        t.gateExpectsNoApprover = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "URGENT_APPROVER_ROLE");
+    }
+
+    /// @notice A Timelock with no urgent approver fails a gate told the
+    ///         Pauser Safe approves.
+    function test_UrgentApproverMissingButOn_Fails() public {
+        Twist memory t;
+        t.gateExpectsApprover = true;
+        (string[] memory failures,) = _evaluate(_build(t));
+        _assertContains(failures, "URGENT_APPROVER_ROLE");
+    }
+
+    /// @notice The handover itself refuses, before the admin gives anything
+    ///         up, a Timelock whose urgent approver disagrees with the
+    ///         setting.
+    function test_Handover_RefusesAnApproverTheSettingTurnsOff() public {
+        _build(_none());
+        Handover.Config memory c;
+        c.adminKey = ADMIN_KEY;
+        c.admin = admin;
+        c.governanceSafe = governanceSafe;
+        c.pauserSafe = pauserSafe;
+        c.diamond = address(diamond);
+        c.timelock = address(timelock);
+        c.botHolders = new address[](3);
+        c.noUrgentApprover = true;
+        HandoverProbe probe = new HandoverProbe();
+        vm.expectRevert(
+            bytes(
+                "timelock grants URGENT_APPROVER_ROLE to PAUSER_ADDRESS but TIMELOCK_URGENT_APPROVER is off - redeploy it with DeployTimelock"
+            )
+        );
+        probe.exec(c);
     }
 
     // ─── Deploy step 4: the listing executor and the sanctions list ───────
@@ -781,7 +837,10 @@ contract HandoverGateTest is Test {
         address[] memory executors = new address[](1); // open executor
         address[] memory cancellers = new address[](1);
         cancellers[0] = pauserSafe;
-        timelock = new VaipakamTimelock(DELAY, DELAY, address(diamond), proposers, executors, cancellers, cancellers);
+        bool built = t.noUrgentApprover || t.gateExpectsApprover; // the Timelock has no urgent approver
+        timelock = new VaipakamTimelock(
+            DELAY, DELAY, address(diamond), proposers, executors, cancellers, built ? new address[](0) : cancellers
+        );
 
         messenger = CrossChainGuardianHarness(
             address(
@@ -884,6 +943,7 @@ contract HandoverGateTest is Test {
         c.vpfiToken = address(vpfiToken);
         c.cctRegistry = address(cctRegistry);
         if (t.withSanctionsList && !t.adminKeepsAdder) c.sanctionsList = address(sanctionsList);
+        c.noUrgentApprover = built;
         new HandoverProbe().exec(c);
 
         // The Safe-scheduled acceptances.
@@ -927,6 +987,7 @@ contract HandoverGateTest is Test {
         inp.sanctionsList = t.withSanctionsList ? address(sanctionsList) : address(0);
         inp.sanctionsAdder = t.withSanctionsList ? sanctionsAdder : address(0);
         inp.sanctionsDelistingTimelock = t.withSanctionsList ? delistingTimelock : address(0);
+        inp.noUrgentApprover = t.noUrgentApprover || t.gateExpectsNoApprover;
     }
 
     function _targets() internal view returns (HandoverPlan.Target[] memory t) {
