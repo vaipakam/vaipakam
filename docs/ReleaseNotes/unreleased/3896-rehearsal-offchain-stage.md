@@ -37,11 +37,16 @@ in this mode so the actors are now impersonated too, the flows registered
 their prices in a mock registry the price guard no longer accepts (they now use
 the chain's own feed registry, as the testnet rig does), and a staged module
 looked for forge's log of its last stage in the default folder rather than the
-run's. After the fixes, five of the eleven modules pass in full. The other six
-stop at one of their own checks, each written for an earlier rule (the
-matcher's share, the opening fee, where a sale's surplus goes, a refusal's
-error, an intent preview, a period's lender share); those flows are being
-brought up to date separately.
+run's. Six of the eleven modules then stopped at one of their own checks,
+each written for an earlier rule: the matcher's share (now sized on the fee
+above the treasury floor), the opening fee (now the rate by term), where a
+swap-to-repay's surplus and lender share go (held in the parties' vaults), the
+refusal a former holder gets on a preclose, the lending-balance top-up (which
+draws the vault's free balance first) and a slot fill (which needs two hours of
+price checkpoints). Those flows are updated here, and all eleven modules now
+pass on the local node. A mainnet rehearsal does not run the flows yet: its
+forks keep the feed registry's and price guard's production delays, so the
+stage is recorded as not covered there (#4295).
 
 Advances #3896. Still to come under that card: the cross-chain smoke (one
 reward day across chains and the platform token sent to a mirror and back)
