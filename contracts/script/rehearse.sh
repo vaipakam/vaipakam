@@ -55,12 +55,19 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #   7. readback  the end state against the desired file the plan's first
 #                line names (script/readback.mjs, #3893); a plan with no
 #                desired file is not covered, so its verdict is never green
-#   8. compare   nothing outside the scratch folder changed
-#   9. verdict   commit, tree digest, input digest, plan digest, chain set,
+#   8. offchain  after the readback, on the state it read: the indexer's
+#                local database built from zero, then on each fork the real
+#                indexer pass and one tick of every keeper pass (#3894), then
+#                the Workers' publish steps as dry runs. It may change the
+#                forks (bot keys funded and granted their roles, blocks
+#                mined) and the report lists what it changed. A plan with no
+#                bundle (no abi-sync step) or no desired file is not covered
+#   9. compare   nothing outside the scratch folder changed
+#  10. verdict   commit, tree digest, input digest, plan digest, chain set,
 #                fork blocks and time; the report lists the limits
 #
-# The relay between forks (#3892) and the off-chain runners (#3894, #3895)
-# join as stages when they land; until then the report names each as not run.
+# alpha05's subset (#3895) and the smoke flows join as stages when they land;
+# until then the report names each as not run.
 #
 # Testable with stubs (rehearse.test.sh): every external command is reached
 # through a variable (RH_FORGE, RH_NODE, RH_DEPLOY_SCRIPT, RH_PREDEPLOY, …),
@@ -123,6 +130,13 @@ mkdir -p "$LOGS"
 RELAY_STATE="$SCRATCH/relay"
 RH_RELAY="${RH_RELAY:-pnpm --silent --dir $REPO_ROOT --filter @vaipakam/anvil-harness exec tsx src/forkRelayCli.ts}"
 HAS_RELAY=0
+# The off-chain stage (#3894 runners, wired by #3896): the indexer's local
+# database, the per-fork indexer pass and keeper tick, and the Workers' publish
+# dry runs. Each is reached through a variable so the driver's tests stub it.
+RH_INDEXER_DB="${RH_INDEXER_DB:-pnpm --silent --dir $REPO_ROOT --filter @vaipakam/indexer run migrate:rehearsal}"
+RH_OFFCHAIN="${RH_OFFCHAIN:-pnpm --silent --dir $REPO_ROOT --filter @vaipakam/keeper run rehearsal:offchain}"
+RH_PUBLISH_DRY="${RH_PUBLISH_DRY:-pnpm --silent --dir $REPO_ROOT --filter @vaipakam/keeper run rehearsal:publish-dry}"
+RH_OFFCHAIN_SUMMARY="${RH_OFFCHAIN_SUMMARY:-$SCRIPT_DIR/rehearsal-offchain-summary.mjs}"
 
 # ── The chain registry: slug → chain id and the RPC variable to fork from.
 # The same table as the deploy scripts' (deploy-testnet.sh, deploy-mainnet.sh).
@@ -149,6 +163,7 @@ STAGES_RUN=()
 DESIRED=""
 DESIRED_SHA=""
 READBACK_SUMMARY=""
+OFFCHAIN_SUMMARY=""
 declare -A FORK_URL FORK_BLOCK
 CHAINS=()
 STEP_LINES=()
@@ -234,7 +249,11 @@ JSON
     fi
     echo "## Not run in this rehearsal"
     [ "$HAS_RELAY" = 1 ] || echo "- The relay between forks: the plan has no relay step, so no cross-chain message was delivered."
-    echo "- The indexer, keeper and app against the forks, and the smoke flows (#3894, #3895, #3896)."
+    case " ${STAGES_RUN[*]+"${STAGES_RUN[*]}"} " in
+      *" offchain "*) : ;;
+      *) echo "- The indexer and keeper against the forks, and the Workers' publish dry runs: the run stopped before the off-chain stage." ;;
+    esac
+    echo "- alpha05's scenario subset against the forks (#3895), and the smoke flows on chain and across chains (#3896)."
     echo
     echo "## Limits (design section 10)"
     echo "- A fork is one chain's state at one block: real sequencers, mempools, gas markets and outside actors are absent."
@@ -261,6 +280,11 @@ JSON
       echo "$READBACK_SUMMARY"
       echo
       echo "Every row: \`$VAIPAKAM_REHEARSAL_ROOT/readback.json\`"
+      echo
+    fi
+    if [ -n "$OFFCHAIN_SUMMARY" ]; then
+      echo "## Off-chain stage (#3894)"
+      echo "$OFFCHAIN_SUMMARY"
       echo
     fi
     echo "## Logs"
@@ -605,7 +629,54 @@ else
   log "  ✓ $READBACK_SUMMARY"
 fi
 
-# ── 8. compare ─────────────────────────────────────────────────────────
+# ── 8. offchain ────────────────────────────────────────────────────────
+# After the readback, so the readback reads the state the steps left (design
+# section 7). The runners read the run's own bundle, which the plan's abi-sync
+# step builds in the scratch folder, and the desired file's arming list.
+stage offchain
+BUNDLE="$SCRATCH/.bundle/contracts-pkg/src/deployments.json"
+if [ -z "$DESIRED" ]; then
+  UNCOVERED+=("the off-chain stage (#3894): the plan names no desired file, so no keeper pass has an arming list")
+  log "  ✗ the off-chain stage needs the desired file's arming list; not run"
+elif [ ! -f "$BUNDLE" ]; then
+  UNCOVERED+=("the off-chain stage (#3894): the plan built no deployments bundle (no abi-sync step), so the indexer and keeper have nothing to read")
+  log "  ✗ no deployments bundle in the run folder; the off-chain stage cannot run"
+else
+  offchain_env=(VAIPAKAM_REHEARSAL=1 VAIPAKAM_REHEARSAL_ROOT="$VAIPAKAM_REHEARSAL_ROOT" VAIPAKAM_REHEARSAL_DESIRED_STATE="$desired_abs")
+  if ! (cd "$CONTRACTS_DIR" && env "${offchain_env[@]}" $RH_INDEXER_DB) 2>&1 | rh_redact > "$LOGS/offchain-d1.log"; then
+    tail -20 "$LOGS/offchain-d1.log" | sed 's/^/      /' | tee -a "$LOGS/driver.log"
+    FAILED_STAGE="offchain (the indexer's local database)"
+    exit 1
+  fi
+  log "  ✓ the indexer's local database built from zero"
+  offchain_failed=()
+  for c in "${CHAINS[@]}"; do
+    # Every chain runs even after a failed one, so the report covers them all.
+    if (cd "$CONTRACTS_DIR" && env "${offchain_env[@]}" VAIPAKAM_REHEARSAL_RPC_URL="${FORK_URL[$c]}" $RH_OFFCHAIN) 2>&1 \
+        | rh_redact > "$LOGS/offchain-$c.log"; then
+      log "  ✓ $c: the indexer adopted the Diamond and every keeper pass ran its tick"
+    else
+      offchain_failed+=("$c")
+      log "  ✗ $c: the off-chain stage failed (logs/offchain-$c.log)"
+    fi
+  done
+  publish_ok=1
+  if (cd "$CONTRACTS_DIR" && env "${offchain_env[@]}" $RH_PUBLISH_DRY) 2>&1 | rh_redact > "$LOGS/publish-dry.log"; then
+    log "  ✓ the Workers' publish steps ran as dry runs"
+  else
+    publish_ok=0
+    log "  ✗ a Worker's publish dry run failed (logs/publish-dry.log)"
+  fi
+  OFFCHAIN_SUMMARY=$("$RH_NODE" "$RH_OFFCHAIN_SUMMARY" "$SCRATCH" "${CHAINS[@]}" 2>&1 | rh_redact) \
+    || OFFCHAIN_SUMMARY="${OFFCHAIN_SUMMARY:-the reports of the stage could not be read}"
+  if [ "${#offchain_failed[@]}" -gt 0 ]; then
+    FAILED_STAGE="offchain (${offchain_failed[*]})"
+    exit 1
+  fi
+  [ "$publish_ok" = 1 ] || { FAILED_STAGE="offchain (publish dry runs)"; exit 1; }
+fi
+
+# ── 9. compare ─────────────────────────────────────────────────────────
 stage compare
 "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.after.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT"
 "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" compare "$SCRATCH/tree.before.json" "$SCRATCH/tree.after.json" 2>&1 \
