@@ -11,6 +11,19 @@
  *   SlotLedgerSet            the slot's live principal
  *   InstantSlotSet           the slot's instant-market consents
  *   LendingBalanceSet        the lender's lending balance and open room
+ *   LendingBalanceWaitingSince  how long that balance has waited (#4160)
+ *   SlotFillWaitingSince     a fill from a slot and the wait it counted (#4160)
+ *
+ * TURN-TAKING (#4160). A slot's turn among the slots at its rate comes from
+ * how long its money has waited: the later of its owner's lending balance's
+ * waiting-since time and the time the slot's terms were set
+ * (`LibLendingBalance.fillWaitingSince`). The book keeps both halves from the
+ * events: the balance's time from `LendingBalanceWaitingSince`, which states
+ * it whole, and the terms time as the block time of the slot's
+ * `LenderIntentSet` (the contract stamps `termsSetAt` with that block's
+ * time). A terms time the index does not hold is stored as NULL and read as
+ * unknown, never as zero. Each slot fill is kept as its own row
+ * (`slot_fill`), the record the fairness report reads.
  *
  * WRITE RULE. Each group of columns keeps the (block, log index) of the event
  * that last wrote it, and a group is replaced only by a later event, so a
@@ -41,6 +54,10 @@ export interface BookLog {
   /** Optional: an event replayed from `activity_events` does not carry it. */
   transactionIndex?: number | null;
   logIndex: number;
+  /** The block's time, unix seconds; null or absent when not known. */
+  blockAt?: number | null;
+  /** The transaction, for the fill record; absent on a replay that lacks it. */
+  transactionHash?: string | null;
 }
 
 /** The events that write the book. */
@@ -51,6 +68,8 @@ export const BOOK_EVENTS = [
   'SlotLedgerSet',
   'InstantSlotSet',
   'LendingBalanceSet',
+  'LendingBalanceWaitingSince',
+  'SlotFillWaitingSince',
 ] as const;
 type BookEvent = (typeof BOOK_EVENTS)[number];
 const BOOK_EVENT_SET: ReadonlySet<string> = new Set(BOOK_EVENTS);
@@ -75,11 +94,17 @@ export type SlotTermsRow = SlotKey &
     maxDurationDays: number | null;
     minFill: string | null;
     lendUntil: number | null;
+    /** The block time of the terms event: the contract's `termsSetAt`
+     *  for a new set of terms; null for an end, or when not known. */
+    termsSetAt: number | null;
   };
 export type SlotLinkRow = SlotKey & Position & { linkKind: number; linkMarginBps: number };
 export type SlotLiveRow = SlotKey & Position & { live: string };
 export type SlotInstantRow = SlotKey & Position & { fills: 0 | 1 };
 export type BalanceRow = Position & { owner: string; lendingAsset: string; balance: string; openRoom: string };
+export type WaitingRow = Position & { owner: string; lendingAsset: string; waitingSince: number };
+export type FillRow = SlotKey &
+  Position & { loanId: string; waitingSince: number; blockAt: number | null; txHash: string | null };
 
 export interface BookRows {
   terms: SlotTermsRow[];
@@ -87,6 +112,8 @@ export interface BookRows {
   live: SlotLiveRow[];
   instant: SlotInstantRow[];
   balance: BalanceRow[];
+  waiting: WaitingRow[];
+  fills: FillRow[];
 }
 
 const lower = (v: unknown): string => String(v).toLowerCase();
@@ -102,7 +129,7 @@ const time = (v: unknown): number => {
 
 /** The book rows a scan's events describe, each group in chain order. */
 export function bookRows(logs: readonly BookLog[]): BookRows {
-  const out: BookRows = { terms: [], link: [], live: [], instant: [], balance: [] };
+  const out: BookRows = { terms: [], link: [], live: [], instant: [], balance: [], waiting: [], fills: [] };
   for (const log of logs) {
     if (!BOOK_EVENT_SET.has(log.eventName)) continue;
     const a = log.args;
@@ -119,6 +146,24 @@ export function bookRows(logs: readonly BookLog[]): BookRows {
         lendingAsset: lower(a.lendingAsset),
         balance: dec(a.balance),
         openRoom: dec(a.openRoom),
+      });
+      continue;
+    }
+    if (name === 'LendingBalanceWaitingSince') {
+      out.waiting.push({ ...pos, owner: lower(a.owner), lendingAsset: lower(a.lendingAsset), waitingSince: time(a.waitingSince) });
+      continue;
+    }
+    if (name === 'SlotFillWaitingSince') {
+      out.fills.push({
+        ...pos,
+        owner: lower(a.lender),
+        lendingAsset: lower(a.lendingAsset),
+        collateralAsset: lower(a.collateralAsset),
+        slot: Number(a.slot),
+        loanId: dec(a.loanId),
+        waitingSince: time(a.waitingSince),
+        blockAt: log.blockAt ?? null,
+        txHash: log.transactionHash ?? null,
       });
       continue;
     }
@@ -139,6 +184,7 @@ export function bookRows(logs: readonly BookLog[]): BookRows {
           maxDurationDays: Number(a.maxDurationDays),
           minFill: dec(a.minFillAmount),
           lendUntil: time(a.lendUntil),
+          termsSetAt: log.blockAt ?? null,
         });
         break;
       case 'LenderIntentCancelled':
@@ -151,6 +197,7 @@ export function bookRows(logs: readonly BookLog[]): BookRows {
           maxDurationDays: null,
           minFill: null,
           lendUntil: null,
+          termsSetAt: null,
         });
         break;
       case 'LenderIntentRateTermsSet':
@@ -210,8 +257,8 @@ function slotUpsert(cols: readonly string[], vals: readonly string[], b: string,
 const j = (field: string) => `json_extract(value, '$.${field}')`;
 
 export const UPSERT_TERMS = slotUpsert(
-  ['active', 'max_exposure', 'min_rate_bps', 'max_duration_days', 'min_fill', 'lend_until'],
-  [j('active'), j('maxExposure'), j('minRateBps'), j('maxDurationDays'), j('minFill'), j('lendUntil')],
+  ['active', 'max_exposure', 'min_rate_bps', 'max_duration_days', 'min_fill', 'lend_until', 'terms_set_at'],
+  [j('active'), j('maxExposure'), j('minRateBps'), j('maxDurationDays'), j('minFill'), j('lendUntil'), j('termsSetAt')],
   'terms_block',
   'terms_log',
 );
@@ -233,6 +280,35 @@ export const UPSERT_BALANCE = `INSERT INTO lending_balance
   WHERE excluded.block_number > lending_balance.block_number
      OR (excluded.block_number = lending_balance.block_number AND excluded.log_index > lending_balance.log_index)`;
 
+/** #4160 — the balance's waiting-since time, as its latest event stated it. */
+export const UPSERT_WAITING = `INSERT INTO lending_waiting_since
+    (chain_id, owner, lending_asset, waiting_since, block_number, log_index, updated_at,
+     last_event_block, last_event_tx_index, last_event_log_index)
+  SELECT ?1, ${j('owner')}, ${j('lendingAsset')}, ${j('waitingSince')},
+         ${j('blockNumber')}, ${j('logIndex')}, ?2, ${POS_VALS}
+    FROM json_each(?3) WHERE true
+  ON CONFLICT (chain_id, owner, lending_asset) DO UPDATE SET
+    waiting_since = excluded.waiting_since,
+    block_number = excluded.block_number, log_index = excluded.log_index,
+    updated_at = excluded.updated_at,
+    ${LAST_EVENT_UPSERT_SET}
+  WHERE excluded.block_number > lending_waiting_since.block_number
+     OR (excluded.block_number = lending_waiting_since.block_number
+         AND excluded.log_index > lending_waiting_since.log_index)`;
+
+/** #4160 — one row per slot fill, keyed by the event's position, so a
+ *  re-scan writes the same row again. A block time or transaction learned
+ *  later fills a NULL in; a known one is never replaced. */
+export const INSERT_FILL = `INSERT INTO slot_fill
+    (chain_id, block_number, log_index, loan_id, lender, lending_asset, collateral_asset, slot,
+     waiting_since, block_at, tx_hash, updated_at, last_event_block, last_event_tx_index, last_event_log_index)
+  SELECT ?1, ${j('blockNumber')}, ${j('logIndex')}, ${j('loanId')}, ${j('owner')}, ${j('lendingAsset')},
+         ${j('collateralAsset')}, ${j('slot')}, ${j('waitingSince')}, ${j('blockAt')}, ${j('txHash')}, ?2, ${POS_VALS}
+    FROM json_each(?3) WHERE true
+  ON CONFLICT (chain_id, block_number, log_index) DO UPDATE SET
+    block_at = COALESCE(slot_fill.block_at, excluded.block_at),
+    tx_hash = COALESCE(slot_fill.tx_hash, excluded.tx_hash)`;
+
 interface Statement {
   bind(...values: unknown[]): Statement;
 }
@@ -252,17 +328,35 @@ function upserts(db: BookDb, chainId: number, rows: BookRows, now: number): Stat
   add(UPSERT_LIVE, rows.live);
   add(UPSERT_INSTANT, rows.instant);
   add(UPSERT_BALANCE, rows.balance);
+  add(UPSERT_WAITING, rows.waiting);
+  add(INSERT_FILL, rows.fills);
   return out;
 }
 
 /** Fold one scan's book events in, in one batch, so a failure leaves every
  *  update or none. Returns the events applied. */
-export async function recordAutoLendBook(db: BookDb, chainId: number, logs: readonly BookLog[], now: number): Promise<number> {
-  const rows = bookRows(logs);
+export async function recordAutoLendBook(
+  db: BookDb,
+  chainId: number,
+  logs: readonly BookLog[],
+  now: number,
+  blockTimestamps?: ReadonlyMap<bigint, number>,
+): Promise<number> {
+  const rows = bookRows(
+    blockTimestamps ? logs.map((l) => ({ ...l, blockAt: blockTimestamps.get(l.blockNumber) ?? null })) : logs,
+  );
   const statements = upserts(db, chainId, rows, now);
   if (statements.length === 0) return 0;
   await db.batch(statements);
-  return rows.terms.length + rows.link.length + rows.live.length + rows.instant.length + rows.balance.length;
+  return (
+    rows.terms.length +
+    rows.link.length +
+    rows.live.length +
+    rows.instant.length +
+    rows.balance.length +
+    rows.waiting.length +
+    rows.fills.length
+  );
 }
 
 /** The cursor kind that marks a chain's book as seeded from history. */
@@ -274,9 +368,9 @@ export const BOOK_SEED_PROGRESS_KIND = 'auto_lend_book_seed_progress';
 export const BOOK_SEED_PAGE = 500;
 /** What one seed pass costs at most, counted per statement as D1 meters a
  *  batch: the state read and the page read (2); then either the whole-block
- *  read, the five group upserts and the progress write (7), or the five
- *  upserts, the seeded mark and the progress delete (7). Nine either way. */
-export const BOOK_SEED_PASS_COST: Cost = { external: 0, d1Queries: 9 };
+ *  read, the seven group writes and the progress write (9), or the seven
+ *  writes, the seeded mark and the progress delete (9). Eleven either way. */
+export const BOOK_SEED_PASS_COST: Cost = { external: 0, d1Queries: 11 };
 
 export type BookSeedStep =
   | { state: 'seeded' }
@@ -288,6 +382,8 @@ interface SeedEventRow {
   log_index: number;
   kind: string;
   args_json: string;
+  block_at: number | null;
+  tx_hash: string | null;
 }
 
 const KIND_LIST = BOOK_EVENTS.map((k) => `'${k}'`).join(', ');
@@ -326,7 +422,7 @@ export async function seedAutoLendBook(
     (
       await db
         .prepare(
-          `SELECT block_number, log_index, kind, args_json FROM activity_events
+          `SELECT block_number, log_index, kind, args_json, block_at, tx_hash FROM activity_events
             WHERE chain_id = ? AND kind IN (${KIND_LIST}) AND block_number > ? AND block_number <= ?
             ORDER BY block_number, log_index
             LIMIT ?`,
@@ -345,7 +441,7 @@ export async function seedAutoLendBook(
         (
           await db
             .prepare(
-              `SELECT block_number, log_index, kind, args_json FROM activity_events
+              `SELECT block_number, log_index, kind, args_json, block_at, tx_hash FROM activity_events
                 WHERE chain_id = ? AND kind IN (${KIND_LIST}) AND block_number = ?
                 ORDER BY log_index`,
             )
@@ -362,6 +458,8 @@ export async function seedAutoLendBook(
       args: JSON.parse(r.args_json) as Record<string, unknown>,
       blockNumber: BigInt(r.block_number),
       logIndex: r.log_index,
+      blockAt: r.block_at ?? null,
+      transactionHash: r.tx_hash ?? null,
     })),
   );
   const writes = upserts(db as unknown as BookDb, chainId, mapped, now) as unknown as D1PreparedStatement[];

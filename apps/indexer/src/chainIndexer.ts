@@ -2953,7 +2953,7 @@ async function runChainPass(
     // instant consent, and each lender's balance and open room, folded from
     // the market ledger's own events. Its two tables only; a later event
     // replaces a group of columns, an older one never.
-    await recordAutoLendBook(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
+    await recordAutoLendBook(env.DB, chainId, logs, Math.floor(Date.now() / 1000), blockTimestamps);
     // #1131 Rate Desk phase 3 — signed-offer book lifecycle. Reconciles the
     // off-chain `signed_offers` rows against the on-chain fill/cancel/nonce
     // events. Runs after the offer/loan passes; it touches only its own table.
