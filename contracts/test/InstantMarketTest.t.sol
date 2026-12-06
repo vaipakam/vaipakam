@@ -292,6 +292,7 @@ contract InstantMarketTest is InstantMarketBase {
     /// @dev A slot without the consent, and one dearer than the limit, are
     ///      skipped and reported; the fill comes from the next source.
     function test_skipsUnfitSourcesAndReports() public {
+        vm.chainId(42161); // a bound of 3, so a list of 3 fits (#3985)
         _slot(lender, 500, 1000 ether, false); // no instant consent
         _slot(lender2, 600, 1000 ether, true);
         address dear = _newParty("dearLender");
@@ -314,6 +315,7 @@ contract InstantMarketTest is InstantMarketBase {
     ///      between vault and wallet, and needs no approval; the borrow then
     ///      opens exactly the fills it showed.
     function test_previewShowsTheBorrowSourceBySource() public {
+        vm.chainId(42161); // a bound of 3, so a list of 3 fits (#3985)
         _slot(lender, 500, 1000 ether, false); // no instant consent
         _slot(lender2, 600, 1000 ether, true);
         address dear = _newParty("previewDearLender");
@@ -452,6 +454,7 @@ contract InstantMarketTest is InstantMarketBase {
     /// @dev #3761 — a request naming one source twice is refused by the
     ///      borrow and by its preview alike, for a slot and for an offer.
     function test_repeatedSourceRefused() public {
+        vm.chainId(42161); // a bound of 3, so a list of 3 fits (#3985)
         _slot(lender, 500, 1000 ether, true);
         _age();
         InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](3);
@@ -655,8 +658,10 @@ contract InstantMarketTest is InstantMarketBase {
             (uint256 limit, uint256 txLimit, uint256 baseGas, uint256 perFillGas) =
                 InstantMarketFacet(address(diamond)).getInstantFillLimit();
             assertEq(txLimit, ids[k] == 42161 ? 32_000_000 : 16_777_216, "network limit");
-            assertLe(baseGas + limit * perFillGas, txLimit * 8000 / 10_000, "the limit fits");
-            assertGt(baseGas + (limit + 1) * perFillGas, txLimit * 8000 / 10_000, "one more would not");
+            (,, uint256 skips, uint256 perSkipGas) = InstantMarketFacet(address(diamond)).getInstantSourceLimit();
+            uint256 room = txLimit * 8000 / 10_000;
+            assertLe(baseGas + limit * perFillGas + skips * perSkipGas, room, "the limit fits, skips included");
+            assertGt(baseGas + (limit + 1) * perFillGas + skips * perSkipGas, room, "one more would not");
 
             vm.startPrank(owner);
             vm.expectRevert(
@@ -691,6 +696,49 @@ contract InstantMarketTest is InstantMarketBase {
         (, uint8 maxFills) = InstantMarketFacet(address(diamond)).getInstantMarketConfig();
         assertLt(limit7825, limit32, "the two limits differ");
         assertEq(maxFills, limit7825, "read down to this network's limit");
+    }
+
+    /// @dev #3985 — a request names at most the fill bound in force plus
+    ///      the skip allowance, on every network and under a lowered bound;
+    ///      the borrow and its preview refuse a longer list alike.
+    function test_sourceListBoundedByFillBoundPlusSkips() public {
+        uint256[3] memory ids = [uint256(1), 8453, 42161];
+        for (uint256 k; k < ids.length; ++k) {
+            vm.chainId(ids[k]);
+            (uint256 maxSources, uint256 maxFills, uint256 skips,) =
+                InstantMarketFacet(address(diamond)).getInstantSourceLimit();
+            (uint256 limit,,,) = InstantMarketFacet(address(diamond)).getInstantFillLimit();
+            assertEq(maxFills, limit, "the default bound is the limit");
+            assertEq(skips, 1, "one skip until the root fix");
+            assertEq(maxSources, maxFills + skips, "bound plus allowance");
+        }
+        assertEq(_sourceLimitAt(8453), 2, "EIP-7825: one fill, one skip");
+        assertEq(_sourceLimitAt(42161), 4, "32M: three fills, one skip");
+
+        vm.chainId(42161);
+        vm.prank(owner);
+        InstantMarketFacet(address(diamond)).setInstantMaxFills(1);
+        (uint256 lowered,,,) = InstantMarketFacet(address(diamond)).getInstantSourceLimit();
+        assertEq(lowered, 2, "a lowered bound lowers the list");
+
+        _slot(lender, 500, 1000 ether, true);
+        _age();
+        InstantFillFacet.InstantSource[] memory srcs = new InstantFillFacet.InstantSource[](3);
+        srcs[0] = _src(lender);
+        srcs[1] = _offerSrc(7);
+        srcs[2] = _offerSrc(8);
+        InstantMarketFacet.InstantBorrowRequest memory req = _req(500 ether, 1000 ether, 700, 1);
+        bytes memory refusal = abi.encodeWithSelector(InstantMarketFacet.InstantTooManySources.selector, 3, 2);
+        vm.expectRevert(refusal);
+        InstantMarketFacet(address(diamond)).previewBorrowInstant(req, srcs, taker);
+        vm.prank(taker);
+        vm.expectRevert(refusal);
+        InstantMarketFacet(address(diamond)).borrowInstant(req, srcs);
+    }
+
+    function _sourceLimitAt(uint256 id) internal returns (uint256 maxSources) {
+        vm.chainId(id);
+        (maxSources,,,) = InstantMarketFacet(address(diamond)).getInstantSourceLimit();
     }
 
     function test_fillIsDiamondInternal() public {

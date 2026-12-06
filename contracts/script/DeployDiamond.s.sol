@@ -3119,7 +3119,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `InstantMarketFacet` — the instant market (#3656):
     ///      settings, the slot consents, the instant borrow and its views.
     function _getInstantMarketSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
+        s = new bytes4[](10);
         s[0] = InstantMarketFacet.setInstantMarketEnabled.selector;
         s[1] = InstantMarketFacet.setInstantMaxFills.selector;
         s[2] = InstantMarketFacet.getInstantMarketConfig.selector;
@@ -3129,6 +3129,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[6] = InstantMarketFacet.instantPairEligible.selector;
         s[7] = InstantMarketFacet.previewBorrowInstant.selector;
         s[8] = InstantMarketFacet.getInstantFillLimit.selector;
+        s[9] = InstantMarketFacet.getInstantSourceLimit.selector;
     }
 
     /// @dev Selectors for `InstantFillFacet` — one instant-borrow fill
