@@ -39,11 +39,19 @@ areas. So the work is split:
 
 ## 3. A line, and where the lines are kept
 
-The decisions are kept in one file beside the reports, `contracts/refactor-reports/interface.json`,
-keyed by the entry exactly as its report prints it, like the reports' ledger. A check refuses a
-report entry with no decision, and a decision whose entry no report lists. The tables of this
-document's line sections are rendered from that file, so the document and the reports cannot
-drift apart.
+The decisions are kept in one file beside the reports, `contracts/refactor-reports/interface.json`
+(#4275), in two parts. The tables of this document's line sections are rendered from that file,
+so the document and the reports cannot drift apart.
+
+- **Report lines**, keyed by the entry exactly as its report prints it, like the reports'
+  ledger. The check refuses a report entry with no decision, and a decision whose entry no
+  report lists.
+- **Found lines**, for a change no report lists: the reports find violations, not the whole
+  interface, so a second emit site for one change (V6), a settings event missing a value (V4),
+  or a change found necessary during the pass has no report entry. Each is keyed by the event,
+  error or stored field it changes, as the compiled interface names it, and says how it was
+  found. The check refuses a found line whose subject the compiled interface does not have, and
+  one whose subject a report line already decides, so no item gets two decisions.
 
 A decision records:
 
@@ -156,7 +164,7 @@ reads its lines before the pass, and the line records when.
    coverage check passes.
 3. The lines are rendered into this document, and each consumer reads its lines.
 4. The pass implements them. A change found necessary during the pass is added to the decisions
-   file first.
+   file first, as a found line.
 5. At the end of the pass the interface is frozen (design section 8.2), and the reports become
    blocking checks.
 
@@ -189,7 +197,7 @@ consumer read its lines before the pass begins.
 | Part | Needs a contract change | When |
 | --- | --- | --- |
 | This frame | No | Now |
-| The decisions file, its coverage check and the rendering of the line tables | No | Before the tag |
+| The decisions file, its coverage check and the rendering of the line tables (#4275) | No | Before the tag |
 | Filling the decisions from the reports on the tagged commit | No | At the tag |
 | Each consumer's read of its lines | No | At the tag, before the pass |
 | The pass | Yes | After the tag |
