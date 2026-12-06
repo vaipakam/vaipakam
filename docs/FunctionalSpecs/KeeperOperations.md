@@ -1782,7 +1782,8 @@ dependency is never turned into an empty queue or a successful run.
   active slots, borrowing instructions including exit, and held-side extension
   or due-date refinance limits, including pending protected limits. Partial
   reads are unknown and retried, not a wallet with no exposure.
-- Each affected wallet not already accepted is told once per version and
+- Each affected wallet without an acceptance valid for the announced minimum
+  is told once per version and
   effective UTC date, with only its own affected actions and continuing exits.
   A withdrawn and reannounced date is a new notice. Existing instructions run
   as set; changing a standing commitment can require acceptance while switching

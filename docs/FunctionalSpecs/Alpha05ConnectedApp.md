@@ -232,7 +232,8 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   choices are ready a few seconds after landing. Changing a slot's terms
   sends its instant consents again in the same transaction, or states them
   cleared when the new terms cannot carry them. Free vault balance is never
-  lent by any of this.
+  lent by a terms-only change; the funding portion names the permitted
+  vault-funded part and wallet-funded remainder.
 - Auto-lend has no end date unless the lender states one: "Lend for a set
   period" is a choice, off at the start. Re-lending a repayment is
   pre-selected only where the platform's keeper reports that step running on
@@ -729,8 +730,8 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
 - Settings show Terms acceptance as current version and fingerprint, not
   accepted, or unread. The connection journey below collects acceptance
   before wallet data, with the explicit option to use the app without accepting.
-  Deposits and all safety settings remain available alongside repayment,
-  claims, and withdrawals are never held for Terms. Browser records can be
+  Deposits, all safety settings, repayments, claims, and withdrawals remain
+  available without current acceptance. Browser records can be
   counted and downloaded without exporting wallet sessions. Erasing disconnects
   first and removes shared preferences, local records, and saved app code,
   states failures, and leaves chain, provider, and wallet-held data unaffected.
@@ -988,8 +989,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
 ## Private loans by link
 
 - The Desk ticket can sign an order for one named wallet without publishing it
-  in the shared book. It holds no platform promise about either party. One
-  signature produces a link, copy action, and scannable code; order and signature
+  in the shared book. Private describes the invitation, not confidential
+  on-chain loan terms or ownership. It holds no platform promise about either
+  party. One signature produces a link, copy action, and scannable code; order and signature
   stay in the link fragment, without a server holding the link in transit.
 - The encoding must reproduce exactly the canonical signed terms. A changed
   link cannot validate as the maker's original order. Before presenting a maker

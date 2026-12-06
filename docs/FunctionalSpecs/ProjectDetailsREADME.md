@@ -1511,16 +1511,14 @@ An offer may be created two ways, both reaching the same on-chain offer state:
   is created, and must lie within one year from creation. Out-of-bounds
   values are rejected by the create call. The chosen value is immutable
   for the life of the offer.
-- A GTT offer that has lapsed is **cleanable by anyone** via the same
-  `cancelOffer` entry point. The cleaner pays gas; the refund (locked
-  principal for a lender offer, locked collateral or rental prepay
-  for a borrower offer) always flows back to the original creator,
-  never to the cleaner. The cleaner gets no protocol-level kickback —
-  the only economic incentive is the SSTORE-clear gas-refund discount
-  on their own transaction, which is bounded by EIP-3529.
-- A GTC offer (no expiry) is cancellable **only** by its
-  creator, exactly as before. The widened access gate applies only
-  to expired GTT offers.
+- An expired offer is cleanable by anyone. The cleaner pays gas and earns
+  no protocol reward. Backing is returned to the current offer token holder's
+  free vault balance, or held for that token if delivery cannot complete,
+  never paid to the cleaner or assigned to a creator that no longer holds it.
+- An ordinary unexpired offer is cancelled by its current holder or authorized
+  manager. Other documented dead-route and recovered-account cleanup rules
+  remain permissionless; having no expiry does not make its original creator
+  the permanent owner of cancellation rights.
 - The frontend may surface the expiry as quick presets (Never / 1 day
   / 7 days / 30 days / custom) on the create form, and render an
   "expires in …" / "expired — anyone can clean up" decoration on
@@ -1779,33 +1777,36 @@ Vaipakam mints unique NFTs to represent offers, enhancing traceability and user 
   - A keeper acts on terms the delegating party set beforehand, never on a price of its own choosing. In particular, a keeper that starts a lender's early-exit listing may list only at the loan's own rate or below: a higher listing rate makes the seller pay the difference to the buyer out of the sale, and that choice belongs to the position holder alone. Every grant, change of a keeper's action set (stating what it was before) and per-loan or per-offer keeper switch names the owner it acts for, so the owner can be told about it.
   - Liquidation remains the exception: any address may trigger liquidation whenever the protocol liquidation conditions are met, for both basic users and advanced users. Liquidation must not depend on keeper whitelists.
   - The protocol should distinguish between `permissionless`, `party-only`, `keeper-initiation` (per-action opt-in), and `keeper-optional` execution classes at the function level rather than using a single broad MEV / bot flag.
-  - **Permissionless state-changing functions (Phase 1):**
-    - `triggerLiquidation`: always permissionless because it is a protocol-safety action
-    - `triggerDefault`: permissionless once the documented default conditions are met
-    - `repayLoan`: permissionless full repayment is allowed, but repayment does not transfer collateral rights; collateral remains tied to the borrower-side Vaipakam NFT
-    - `autoDeductDaily`: may remain permissionless because it is a deterministic rental-maintenance action with no caller discretion over pricing or settlement terms
-    - `matchOffers`: permissionless when the Range Orders matching kill-switch is enabled, because the function can only execute a valid match between two consenting on-chain offers and pays a configured matcher fee to the caller
-  - **Party-only state-changing functions (Phase 1):**
-    - `createOffer`
-    - `acceptOffer`
-    - `cancelOffer`
-    - `addCollateral`
-    - `repayPartial`
-    - `claimAsLender`
-    - `claimAsBorrower`
-    - all admin, treasury, NFT-ownership, vault-upgrade, pause, oracle-admin, and role-management functions must remain role-gated / owner-gated rather than keeper-executable
-  - **Keeper-initiation state-changing functions (Phase 1, per-action opt-in):**
-    - Borrower early close, obligation handover, and offset initiation are
-      holder or replacement-manager actions, with no keeper delegation.
-    - `createLoanSaleOffer` (sale-listing initiation)
-    - (Refinance is NOT in this list. Since the owner decision of 2026-10-28 (#3042) every refinance completes inside the acceptance or match that fills the borrower-position holder's refinance-tagged offer, so there is no later refinance step for a keeper to initiate, and no keeper permission bit for one.)
-    - These strategic flows may be **initiated** by a whitelisted keeper on the consenting party's behalf, but only when that party has granted the keeper the matching narrow per-action permission bit (`KEEPER_ACTION_*`) — one bit per flow, never a blanket grant. Every keeper initiation stays bounded by the granting party's configured caps and the protocol kill-switches, executes strictly within the granting party's role, and can never make the keeper a loan party nor route funds, collateral, or claim rights to the keeper itself. Without the specific opt-in bit, each of these functions behaves as party-only. (`addCollateral` deliberately stays party-only and is not keeper-initiable.)
-  - **Keeper-optional state-changing functions (Phase 1):**
-    - `completeLoanSale`
-    - Offset completion is internal to atomic acceptance, with no separate
-      externally callable completion action.
-    - `extendLoanInPlace`, only when both current position-NFT holders have active, non-stale caps that permit the proposed terms; a keeper may send it only while the auto-extend switch is on, while the borrower-position holder may send it directly whatever the switch says (#3175)
-    - any future keeper-enabled function must be explicitly documented as deterministic, already-authorized, and non-discretionary before it is added to this list
+  - **Permissionless and outside-payer actions:**
+    - Eligible liquidation, time default, rental maintenance, ordinary matching,
+      dated fallback finish, and execution of the owner's bounded instructions
+      retain their individual guards; the caller cannot select another payee.
+    - Full and permitted partial repayment, and payment of accrued interest,
+      are open to a payer outside the lender side. An outside payer's sanctions
+      refusal differs from the borrower holder's debt-reducing payment.
+  - **Party-controlled actions:**
+    - Offer creation and acceptance require their acting parties. Ordinary
+      offer cancellation belongs to the current token holder or its manager;
+      eligible expiry and dead-route cleanup remain open to anyone.
+    - Collateral addition and loan claims retain current holder or authorized
+      manager authority, without a keeper's general right to claim.
+    - Borrower direct early close, obligation handover, and offset initiation
+      are holder or replacement-manager only. Stored keeper flags do not
+      authorize them. Administrative, ownership, vault, and oracle powers keep
+      their own role restrictions.
+  - **Keeper initiation:**
+    - A lender's sale listing may be initiated only under its narrow explicit
+      mandate and bounds. This permission grants no borrower early-close power,
+      ownership, collateral, or ability to redirect a payout.
+    - Refinance and offset completion occur inside the acceptance or match
+      filling the holder's request. No later external keeper-completion step
+      substitutes for the holder's request or its atomic settlement.
+  - **Keeper-optional completion:**
+    - Authorized lender-sale completion and in-place extension follow their
+      own conditions. An extension needs both current holders' non-stale
+      limits and the keeper switch when a keeper sends it; a holder's direct
+      route retains its own authorization. No new discretionary power follows
+      merely from being recorded as an approved keeper.
   - **Role-scoped keeper rule for Phase 1:**
     - keepers are delegated role-managers for the consenting lender-side or borrower-side role
     - lender-approved keepers may execute only lender-side keeper-enabled actions
@@ -1848,8 +1849,32 @@ Vaipakam mints unique NFTs to represent offers, enhancing traceability and user 
     asset, with each shared balance counted once. A pair retains Lent only.
     Declared is not an available-capital total. The exact quantities and their
     UTC-day and preview limitations are in [Lending Balances](LendingBalances.md#market-accounting).
-  - **Instant borrow (#3656, design §3–§4).** An Auto-lend intent's owner may give its intent three instant-market consents: fills from a borrower's direct request at the intent's own minimum rate, renewal of its instant-market loans in place, and takeover of another lender's instant-market loan at face value. They need an active intent that takes interest by time and is not limited to authorized solvers, the instant market switched on, and a pair whose two assets are both blue-chip; setting the intent's terms again clears them, and a borrower fill waits the same minimum age after the consents are given as after the terms are set. A borrower then borrows in one transaction: they name the pair, the amount wanted, the collateral offered, the term, the highest rate they accept, whether they want partial repayment, the sources (Auto-lend intents with the fills consent, or standing lender offers whose interest runs by time) cheapest first, each named at most once (a request naming the same intent or offer twice is refused, since a source can only be filled once), and the least total they must receive. The platform fills the sources in order, up to eight fills by default (governance sets 2 to 16). Each fill is its own loan with one lender, opened through the same origination checks as every loan, at that source's own price: the intent's minimum rate or the offer's rate. A source that refuses, for any reason, is skipped and reported with its reason; the whole transaction fails only if what was received is below the stated least. Collateral is shared across the loans in proportion to principal, the last loan taking the remainder; it comes from free collateral in the borrower's vault first and then from the wallet, the share of anything not filled is not taken, and the summary states how much came from each place. The principal arrives in the borrower's own vault, less the initiation fee, and the borrower is never paid a share of their own fee: with no matcher, the whole fee goes to the treasury. The loans share a group number stated in one summary event with every loan, amount, rate and collateral share and every skipped source. A group is a label: each loan keeps its own collateral, health factor and liquidation, and nothing cross-defaults. Only fixed-rate loans are offered until floating rates exist. The request also carries the borrower's own acknowledgement that a fixed rate is far from the term average (#3713): once the shared term-average check exists, a fixed-rate instant borrow at a rate outside the band around the term average is refused without it; until then it is carried and nothing depends on it. With the instant market switched off every new entry refuses and existing loans keep their rules. Anyone can read, for a pair, whether the instant market is switched on and whether the pair qualifies (two different assets, both blue-chip), each stated apart, by the same rule the consents and the borrow enforce (#3761), so an app can tell ahead of time whether a lend form may offer instant borrowing. Before borrowing, and before any token approval, anyone can read for a named borrower what the borrow would take from the sources (#3761): it refuses with the borrow's own reason anything the borrow refuses before looking at a source, then sizes each source by the rule a fill sizes by (its principal, its price and its collateral share), reports each refused source with the fill's own reason, and splits the collateral between what the borrower may spend at once in the vault and what would come from the wallet. It does not run the loan checks a fill runs when it opens its loan (health factor, loan-to-value, risk access, the counterparty's screens, the ageing and price-move rules), nor the deadline and the pause, and says so; a fill those checks refuse is skipped by the borrow, which may then lend less than the read showed. The binding answer for one borrow remains a simulation of the borrow itself.
-  - **Takeover at face value (#3656, design §7).** A lender may leave an instant-market loan by handing it to another lender's Auto-lend intent that gave the takeover consent. It is started by the lender position's holder, or by a keeper holding their direct-sale mandate, and needs everything a direct sale needs: the loan active and before its due date, outside the claim cooldown, not in a fallback, and no other sale route open. The loan must take interest by time, and nothing may be held for the lender position. The incoming intent must admit the loan as if it were opened now: the loan's rate at or above the intent's minimum, its repayment terms acceptable, its due date within the intent's longest term and its lend-until time, its loan-to-value now within the intent's largest initial loan-to-value, room in the intent's exposure, and funded capital in the intent at least equal to the principal outstanding. It must also pass the same new-loan risk check an accept runs, read as it stands today: its loan-to-value within the cap a new loan on that collateral gets now, and its health factor at or above today's admission floor for a new loan (the floor the platform's settings give now, in whichever risk regime is on), never a fixed default. The incoming lender passes sanctions, the position-move screen, country and KYC against the borrower, and risk access, and is neither the holder nor the borrower. The incoming intent's capital pays exactly the principal outstanding into the outgoing holder's vault, measured on arrival. The lender position moves on the same loan record, and the outgoing holder's earned and unpaid interest stays theirs as a seller claim, paid first from the borrower's next interest payment. The borrower signs nothing, none of the loan's terms change, and no fee is charged because no loan is opened. The common ledger keeps the loan as instant and lent from an intent, now the incoming one. Anyone can read, for a named caller, loan, incoming lender and intent, whether the takeover would be accepted now and the principal the incoming intent would pay (#3761); it runs the takeover's own admission, so the two cannot disagree, returns a refusal as the takeover's own reason, and leaves out only the deadline, the pause and a keeper's capacity charge. Renewal of instant-market loans in place waits for the per-loan reserve (#3681); until then a loan ends at its due date.
+  - **Instant borrow.** An eligible blue-chip pair must be enabled, and an
+    intent must take interest by time without a restricted-solver gate to give
+    instant-fill, renewal, and takeover consents. Resetting terms clears those
+    consents and restarts their minimum age. A consent is not evidence that
+    the corresponding renewal capability is built.
+    The borrower names amount, collateral, term, rate ceiling, partial-payment
+    choice, unique sources in its chosen order, and a least accepted total.
+    Refused sources are skipped with reasons; a smaller total refuses the
+    transaction. Every accepted source opens one independently admitted loan.
+    The maximum number actually opened is the measured network ceiling in
+    [Lending Balances](LendingBalances.md#discovery-and-execution), not a
+    governance-selectable eight-to-sixteen range. More source candidates may
+    be supplied, but cannot raise that ceiling.
+    Each slot spends only its owner's remaining shared balance and exposure;
+    a standing offer uses its own terms and fill size. Collateral is allocated
+    proportionally, with the last loan taking the rounding remainder, from
+    permitted free vault funds first and the wallet for the rest. Unfilled
+    collateral is not taken. Net principal reaches the borrower holder's vault,
+    after actual fees; the borrower receives no self-matcher share. Referral,
+    integrator, treasury, and reserve allocations retain their own fee rules.
+    Loans belong to the borrowing named or created by the request, not merely
+    a label. Each keeps its own lender, collateral, health, and deadlines.
+    Fixed-rate band acknowledgement and current reference availability follow
+    their own rules. Floating loans are not adopted; an enabled instant market
+    does not introduce a floating rate or automatically renew a loan.
+  - **Takeover at face value (#3656, design §7).** A lender may leave an instant-market loan by handing it to another lender's Auto-lend intent that gave the takeover consent. It is started by the lender position's holder, or by a keeper holding their direct-sale mandate, and needs everything a direct sale needs: the loan active and before its due date, outside the claim cooldown, not in a fallback, and no other sale route open. The loan must take interest by time, and nothing may be held for the lender position. The incoming intent must admit the loan as if it were opened now: the loan's rate at or above the intent's minimum, its repayment terms acceptable, its due date within the intent's longest term and its lend-until time, its loan-to-value now within the intent's largest initial loan-to-value, room in the intent's exposure, and funded capital in the intent at least equal to the principal outstanding. It must also pass the same new-loan risk check an accept runs, read as it stands today: its loan-to-value within the cap a new loan on that collateral gets now, and its health factor at or above today's admission floor for a new loan (the floor the platform's settings give now, in whichever risk regime is on), never a fixed default. The incoming lender passes sanctions, the position-move screen, country and KYC against the borrower, and risk access, and is neither the holder nor the borrower. The incoming intent's capital pays exactly the principal outstanding into the outgoing holder's vault, measured on arrival. The lender position moves on the same loan record, and the outgoing holder's earned and unpaid interest stays theirs as a seller claim, paid first from the borrower's next interest payment. The borrower signs nothing, none of the loan's terms change, and no fee is charged because no loan is opened. The common ledger keeps the loan as instant and lent from an intent, now the incoming one. Anyone can read, for a named caller, loan, incoming lender and intent, whether the takeover would be accepted now and the principal the incoming intent would pay (#3761); it runs the takeover's own admission, so the two cannot disagree, returns a refusal as the takeover's own reason, and leaves out only the deadline, the pause and a keeper's capacity charge. Renewal of instant-market loans in place waits for the borrowing payment reserve (#3681); until then a loan ends at its due date.
   - Auto-refinance caps are borrower-controlled offer-posting terms. A borrower may set default caps that are copied into new loans, or set per-loan caps directly. Default cap copying must remain disabled for illiquid ERC-20 collateral and NFT-collateral loans; those positions may be enrolled only through explicit per-loan borrower action because failure to find a match can transfer the full collateral in-kind. Keeper-driven refinance may proceed only when the replacement borrower offer is explicitly tagged with the target loan id, the cap setter is still the current borrower-position NFT holder, and the replacement terms satisfy the capped rate and expiry before the offer can be accepted.
   - Auto-refinance is best-effort. Caps and posted offers do not guarantee that a compatible lender will accept before the grace boundary, so borrowers remain responsible for monitoring the loan and repaying or refinancing manually when needed.
   - Borrower-direct refinance remains available without auto-refinance caps because the borrower-position NFT holder is acting directly for their own position.
@@ -2768,12 +2793,29 @@ Watcher and notification support:
 
 ### Record of What Internal Matching Cleared (owner decision 2026-10-07, #2427)
 
-- When internal matching closes an ERC-20 loan from active, the protocol records, in the loan's principal asset, what the matching cleared from it and what the matches paid the lender side. A loan cannot be recorded at the default record's moment: matching reduces the principal before the loan closes, so by then the debt is gone.
-- Matching can clear a loan in several steps while it stays active, each step moving the smaller of the loan's principal and the counterparty's collateral. The record therefore adds up every step. Each step contributes the debt it discharged, measured on the same basis as the default record and at the step's own time: the principal it moved, the interest accrued on that principal that will now never be charged, and the late fee on it. Repayments made between steps are not matching and are not counted.
-- The record states the GROSS debt cleared (principal, interest, late fee) and, separately, what the matches paid the lender side: each step's moved principal less the matcher's fee. Interest and late fees are never charged when a loan closes this way, and no protocol share is taken on this path, so the whole gap between the principal cleared and the lender's proceeds is the matcher's fee.
-- The record is stated only when it is the whole of what matching cleared. It is marked incomplete, with no figures, when any step ran while the loan was in the full-collateral fallback (such a step settles on the fallback's own basis, which the default record describes), or when the lender had already been paid in part before the first recorded step (a step taken before the protocol kept this record, or a preclose or offset). A loan closed by a single step before the protocol kept this record has no record at all.
-- The record is reported only while the loan stands internally matched. A loan that is matched in part and then repaid or defaults never reaches that state from active, and once the claims settle the loan, the record has done its job. The history stays public as an event.
-- The record is public, so any surface can show a lender-position holder what matching cleared and what it paid, from figures the protocol itself substantiates.
+- The record accumulates the debt each match actually clears at that leg's
+  time: interest, applicable late fee, and principal. Ordinary repayments
+  between match legs are separate payments, not extra matching recovery.
+- Gross debt cleared, actual lender recovery, matcher fee, and principal left
+  unpaid are distinct figures. Interest and late fees are charged and booked
+  through the normal treasury, discount, and seller-claim rules. The matcher
+  fee comes on top from paying collateral after lender priority; it is not
+  deducted from principal owed to the lender. A recovery gap cannot be called
+  a matcher fee merely because the figures differ.
+- Fallback legs use the current cure basis without a fallback bonus. Their
+  paid interest and treasury share stay separate from any remaining in-kind
+  fallback division. A loan closed with exhausted or unusable collateral
+  records its remaining due and unpaid principal rather than calling it fully
+  recovered.
+- Only complete substantiated history yields complete figures. Missing earlier
+  match or payment evidence is explicitly incomplete, never filled with zero.
+  A fallback leg is not described using the retired no-interest basis.
+- The live record is reported while the loan stands internally matched. A
+  partial match followed by repayment or default is not labelled a wholly
+  internally matched close. Once its claims settle, public event history
+  retains what matching actually cleared and paid. Recovery displays use these
+  recorded figures, not principal minus an assumed fee formula.
+
 
 ### Dated fallback completion
 
@@ -3567,6 +3609,19 @@ For clarity and implementation consistency, every preclose or early-withdrawal o
 - Standard and restart floors can only rise, with standard at most thirty days
   and restart no greater than standard. A component's own delay, including the
   vault registry's code wait, is not shortened by a timelock's faster route.
+- The timelock is self-administered, with no external administrator bypass.
+  Its independent canceller is the Pauser Safe, mandatory on mainnet as a
+  deployed multisig distinct from the proposer. It can veto but not propose.
+  Handover verifies it is the same Safe that receives pause authority.
+- A canceller cannot veto the queued single-call operation removing that same
+  canceller; the proposer or another canceller still can. A captured canceller
+  therefore cannot freeze governance by blocking its own removal. The cost is
+  explicit: a captured proposer can remove the canceller after the public
+  delay, but earlier queued operations remain vetoable, so escaping that veto
+  takes a second full delay. A batch has no blanket self-removal exception.
+- A ready scheduled operation has no expiry and can be executed by anyone
+  until executed or cancelled. Operators must cancel abandoned operations and
+  monitor the pending list; neither delay floor nor a veto disappears silently.
 - The collateral listing executor is required on every chain, bound to that
   deployment and marketplace, atomically initialized, with exactly the fixed
   vault conduit allowed. Handover is two-step and requires timelock acceptance.

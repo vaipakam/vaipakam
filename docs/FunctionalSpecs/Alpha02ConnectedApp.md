@@ -5335,12 +5335,13 @@ Its intended behaviour, as the test oracle for this surface:
   account to accept the role, cancel, co-sign, lock, and propose or
   approve a move. When the app cannot check whether the wallet manages a
   moved account it says so, rather than implying it manages none.
-- The Terms gate never blocks a protected-account write that takes the
-  user's own free assets out, releases a payout they already asked for,
-  asks to unlock, or protects the account (a lock, a cancellation, a
-  co-signature, removing a payout address, turning protection on).
-  Depositing, adding a payout address or a signer, and moving the account
-  stay behind it.
+- The Terms gate never blocks vault creation, any deposit including VPFI
+  and Ready, taking free assets out, releasing an existing payout, or any
+  account-safety change in either direction. This includes locks and unlocks,
+  protection and delay changes, payout addresses, signers, recovery settings
+  and claims, and account replacement proposals, approvals, or cancellation.
+  New positions and standing commitments retain their own acceptance gate;
+  unread safety evidence still refuses the action.
 - Advanced mode surfaces keeper permissions as the protocol's
   three-switch opt-in: a master switch, per-keeper action grants,
   and a per-loan switch on each loan's page — all off by default,
@@ -5464,9 +5465,11 @@ Its intended behaviour, as the test oracle for this surface:
   operator's live review drives judge a review's initiation fee by the
   same rule at the new loan's term, read from the protocol. The user's own
   open offers can be repriced or resized in place in one transaction —
-  only by their creator; a bought offer position is view-only — and an
-  amend that increases the locked amount asks for the token approval
-  first. A partly-filled open offer states its fill progress honestly —
+  by the current offer-token holder or authorized manager. A purchased offer
+  is actionable under the same holder rules. An increase in locked backing
+  additionally requires the original creator still holding the token and its
+  exact funding approval; decreases release the current holder's free vault
+  balance, or remain reserved for that holder when delivery is refused. A partly-filled open offer states its fill progress honestly —
   a rounded percentage that never reads as fully empty or fully filled
   when it is neither, alongside how much size remains. Recent fills for
   the market are listed honestly: a market with

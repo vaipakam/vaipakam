@@ -141,7 +141,8 @@ ranking, financial classification, or advice.
   lending balance only while an eligible active slot can fill and the recorded
   Auto-lend switch is on. Absence of an enabling record counts as off.
 - Ranges count their upper amount, collection offers their remaining loans,
-  and signed originals once through their valid deadline. An offer's money
+  and signed originals once through their valid deadline. Signed Waiting is
+  the signed commitment, not proof that it was funded at that sample. An offer's money
   follows its position holder, using the retained historical token identity.
   Slot capital never also backs an ordinary offer in this calculation.
 - The share is the sum of sampled Lent divided by the sum of Lent plus Waiting

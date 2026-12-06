@@ -91,7 +91,8 @@ A described capability does not establish deployment or keeper activation.
 - The pair view separates slots, on-book offers, and signed offers. Term
   ranges are up to seven days, eight to thirty, thirty-one to ninety,
   ninety-one to 180, 181 to 365, and over 365 days. A slot appears in every
-  applicable range up to its longest term and end window; the same capital
+  applicable range up to its longest term, at most 365 days for slot depth,
+  and its end window; the same capital
   appearing in alternative ranges is not additional capital.
 - Within a pair and range the index counts an owner's balance once, allocating
   it to lowest-rate slots first, respecting minimum fills. The page discloses
@@ -99,7 +100,9 @@ A described capability does not establish deployment or keeper activation.
 - Fixed-rate rows have running totals and a chart from those rows. Market-linked
   terms appear at their floor as at least that rate, outside the fixed running
   totals. An offer whose link is unknown cannot be presented as fixed.
-- Each source names its indexed block and time, counts lenders and offers
+- Signed-offer amounts are commitments whose money is checked when taken,
+  not reserved funds proven available at the displayed block. Each source
+  names its indexed block and time, counts lenders and offers
   without listing addresses, and states lag, incomplete backfill, and unread
   source state. Records newer than the completed scan or with an unknown read
   block hold the affected answer back. Oversized books are too large, never a
@@ -134,7 +137,9 @@ A described capability does not establish deployment or keeper activation.
   writes no replacement figure. Signed cancellation time is observed time and
   can lag the chain.
 - The market's Auto-lend share is per asset across pairs over thirty days.
-  Each day samples slot principal and Available from a chain-settled block.
+  Each day samples slot principal and Available with the source block, time,
+  and whether the chain confirmed it settled; an estimated reading is not
+  presented as confirmed.
   It averages the daily shares, rounding down. Missing days are omitted, days
   with no money have no share, fewer than twenty usable days is insufficient,
   and a latest reading older than yesterday withholds the figure.
