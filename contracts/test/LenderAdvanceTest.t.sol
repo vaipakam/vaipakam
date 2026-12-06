@@ -367,6 +367,66 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(a.setAside, 0, "nothing left set aside");
     }
 
+    /// @dev A payout that fails for want of gas never defers: a named gas
+    ///      refusal under it reverts the holder's step by name.
+    function test_payoutStarvedByName_revertsTheStep() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeCall(LenderSideFacet.payOutAtTake, (loanId)),
+            abi.encodeWithSignature("PriceReadOutOfGas()")
+        );
+        vm.prank(lender);
+        vm.expectRevert(LenderSideFacet.AdvancePayoutOutOfGas.selector);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+    }
+
+    /// @dev A payout that simply runs out never defers either: at the least
+    ///      gas the holder's step succeeds with, the payout ran, and no gas
+    ///      figure produces a deferral.
+    function test_payoutStarvedRaw_neverDefers() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        bytes memory data = abi.encodeCall(ClaimFacet.claimAsLender, (loanId));
+
+        uint256 lo = 50_000;
+        uint256 hi = 5_000_000;
+        while (hi - lo > 1_000) {
+            uint256 mid = (lo + hi) / 2;
+            uint256 snap = vm.snapshotState();
+            vm.prank(lender);
+            (bool ok,) = address(diamond).call{gas: mid}(data);
+            vm.revertToState(snap);
+            if (ok) hi = mid;
+            else lo = mid;
+        }
+        for (uint256 g = hi > 20_000 ? hi - 20_000 : 0; g <= hi + 20_000; g += 500) {
+            uint256 snap = vm.snapshotState();
+            vm.recordLogs();
+            vm.prank(lender);
+            (bool ok,) = address(diamond).call{gas: g}(data);
+            Vm.Log[] memory logs = vm.getRecordedLogs();
+            if (ok) {
+                for (uint256 i; i < logs.length; ++i) {
+                    assertTrue(
+                        logs[i].topics[0] != LenderSideFacet.AdvancePayoutDeferred.selector,
+                        "a gas figure must not defer the payout"
+                    );
+                }
+                (LibVaipakam.Advance memory a,) = _advance();
+                assertEq(a.setAside, 0, "the payout ran with the step");
+            }
+            vm.revertToState(snap);
+        }
+    }
+
     /// @dev §10.14: switching advances off refuses new ones; an open one runs
     ///      to its end.
     function test_switchOffLetsAnOpenAdvanceRun() public {

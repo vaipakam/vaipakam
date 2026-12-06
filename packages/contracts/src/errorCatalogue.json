@@ -1561,6 +1561,7 @@
     "0xf13a8061": {"signature":"SupplementalFundedRecordMissing(uint256,uint32)","name":"SupplementalFundedRecordMissing","inputs":[{"name":"dayId","type":"uint256"},{"name":"chainId","type":"uint32"}],"source":"platform"},
     "0xf157bd81": {"signature":"RefinanceTargetNotBorrower()","name":"RefinanceTargetNotBorrower","inputs":[],"source":"platform"},
     "0xf1762695": {"signature":"TreasuryUnset()","name":"TreasuryUnset","inputs":[],"source":"platform"},
+    "0xf1c00690": {"signature":"AdvancePayoutOutOfGas()","name":"AdvancePayoutOutOfGas","inputs":[],"source":"platform","actor":"user","message":"The transaction did not carry enough gas for the payment owed on this position's advance, which runs in the same step. Nothing was changed. Send it again with a higher gas limit."},
     "0xf1f4be3d": {"signature":"InvalidRecycleMarginBps(uint256,uint256)","name":"InvalidRecycleMarginBps","inputs":[{"name":"bps","type":"uint256"},{"name":"maxAllowed","type":"uint256"}],"source":"platform"},
     "0xf234000b": {"signature":"InvalidRecycleSurplusMultiple(uint16,uint16)","name":"InvalidRecycleSurplusMultiple","inputs":[{"name":"multiple","type":"uint16"},{"name":"maxAllowed","type":"uint16"}],"source":"platform"},
     "0xf23d20ce": {"signature":"StagingPriorityUsed(bytes32,bytes32)","name":"StagingPriorityUsed","inputs":[{"name":"key","type":"bytes32"},{"name":"batchId","type":"bytes32"}],"source":"platform"},

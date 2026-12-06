@@ -24,6 +24,11 @@
       "message": "The part repayment from a collateral sale could not read the rule that sizes it. This is a fault in the platform, not something the caller did. Nothing was moved. Please report it with the transaction.",
       "internal": true
     },
+    "AdvancePayoutOutOfGas": {
+      "actor": "user",
+      "message": "The transaction did not carry enough gas for the payment owed on this position's advance, which runs in the same step. Nothing was changed. Send it again with a higher gas limit.",
+      "internal": false
+    },
     "AlreadyRecorded": {
       "actor": "nobody",
       "message": "The marketplace listing record refused an order the platform built itself (its order was already recorded, or its record was missing). The listing step checks this before it reaches the record, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
