@@ -15,6 +15,7 @@ const NAME = PRESET_NAME;
 export function levelLine(met: PresetMet, ready: ReadyPosture | null, readyAmounts: string, copy: Pick<CopyAccess, 'text' | 'format'>): string {
   const { text, format } = copy;
   if (met.kind === 'off') return text('preset.metOff');
+  if (met.kind === 'retired') return text('preset.metRetired');
   if (met.kind === 'unknown') return text('preset.metUnknown');
   if (met.kind === 'custom') return text('preset.metCustom');
   if (met.preset === 'maximum') {

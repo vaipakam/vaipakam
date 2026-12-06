@@ -45,8 +45,11 @@ export const STRONG_DEFAULT_IDLE_SECONDS = 7 * 86_400;
 /** The facts a preset is judged on. Each is null when it could not be
  *  read; a preset that needs an unread fact is never claimed as met. */
 export interface PostureFacts {
-  /** Protected mode on (and not retired). */
+  /** Protected mode on. */
   enabled: boolean | null;
+  /** This wallet was replaced: the account stays protected for good, but
+   *  this wallet can no longer manage it (no preset applies to it). */
+  retired: boolean | null;
   /** A recovery address in force; `recoveryPendingAt` when a request waits
    *  (0 = none). */
   recoveryInForce: boolean | null;
@@ -76,7 +79,7 @@ export const SIGNERS_NEEDED: Record<Preset, number> = { basic: 0, strong: 1, max
 
 /** What the account meets now. `custom` is protected mode on but no
  *  preset's rules met; `unknown` is a fact unread that decides it. */
-export type PresetMet = { kind: 'off' } | { kind: 'unknown' } | { kind: 'custom' } | { kind: 'preset'; preset: Preset };
+export type PresetMet = { kind: 'off' } | { kind: 'retired' } | { kind: 'unknown' } | { kind: 'custom' } | { kind: 'preset'; preset: Preset };
 
 function idleInRange(f: PostureFacts): boolean | null {
   if (f.readyIdleSeconds === null || f.readyIdleBounds === null) return null;
@@ -96,6 +99,7 @@ export function meets(p: Preset, f: PostureFacts): boolean | null {
 
 /** The strongest preset the account meets now. */
 export function presetMet(f: PostureFacts): PresetMet {
+  if (f.retired === true) return { kind: 'retired' };
   if (f.enabled === false) return { kind: 'off' };
   if (f.enabled === null) return { kind: 'unknown' };
   let undecided = false;
@@ -124,6 +128,8 @@ export function presetMet(f: PostureFacts): PresetMet {
  *   it; the owner or a signer).
  * - `readyIdle`: set the Ready idle period to `seconds` (0 = no expiry);
  *   `waits` when the change is a lengthening or a switch-off.
+ * - `retired`: this wallet was replaced and manages nothing; the steps
+ *   are the new wallet's to take.
  * - `unread`: a fact the step depends on could not be read. */
 export type PresetStep =
   | { kind: 'enable' }
@@ -135,6 +141,7 @@ export type PresetStep =
   | { kind: 'readyIdle'; seconds: number; waits: boolean }
   | { kind: 'releaseReady' }
   | { kind: 'cancelTopUp' }
+  | { kind: 'retired' }
   | { kind: 'unread' };
 
 /** Whether moving the idle period from `from` to `to` waits the delay
@@ -150,6 +157,7 @@ export function idleChangeWaits(from: number, to: number): boolean {
  *  the target forbids (Basic's idle period, co-sign for Basic and Strong);
  *  extra signers never block a lower preset. */
 export function stepsToward(target: Preset, f: PostureFacts, strongIdleSeconds: number = STRONG_DEFAULT_IDLE_SECONDS): PresetStep[] {
+  if (f.retired === true) return [{ kind: 'retired' }];
   if (f.enabled === null || f.locked === null) return [{ kind: 'unread' }];
   const steps: PresetStep[] = [];
   // Protected mode switches on only once a recovery address is asked for

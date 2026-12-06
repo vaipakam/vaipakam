@@ -9,7 +9,7 @@
  * outcome it cannot deliver (design ruling 2026-12-06).
  */
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import type { OwnRead } from '../reads/useOwnRead';
 import { tokenAmount, useTokenMeta } from '../reads/tokens';
@@ -37,7 +37,19 @@ export function ProtectionLevel({ safety, signers, ready, destinations }: Props)
   const met = presetMet(facts);
   const held = countingReady(ready.data?.held ?? null) ?? [];
   const meta = useTokenMeta(held.map((h) => h.asset)).data;
-  const [target, setTarget] = useState<Preset>(() => (met.kind === 'preset' && met.preset !== 'maximum' ? PRESETS[PRESETS.indexOf(met.preset) + 1] : 'strong'));
+  // A link naming a level (the checkup's "see the steps") opens on it, so
+  // finishing Maximum never lands on a weaker level's steps.
+  const [params] = useSearchParams();
+  const asked = params.get('preset');
+  const [target, setTarget] = useState<Preset>(() =>
+    PRESETS.includes(asked as Preset)
+      ? (asked as Preset)
+      : met.kind === 'preset' && met.preset !== 'maximum'
+        ? PRESETS[PRESETS.indexOf(met.preset) + 1]
+        : met.kind === 'preset'
+          ? 'maximum'
+          : 'strong',
+  );
   const waiting = waitingChanges(safety.data, ready.data, signers.data, destinations.data);
   const mode = safety.data?.mode && safety.data.mode !== 'absent' ? safety.data.mode : null;
   const steps = stepsToward(target, facts);
@@ -51,6 +63,8 @@ export function ProtectionLevel({ safety, signers, ready, destinations }: Props)
         return text('preset.waitReadyIdle');
       case 'signerAdd':
         return text('preset.waitSignerAdd');
+      case 'readyTopUp':
+        return text('preset.waitReadyTopUp');
       case 'signerRemove':
         return text('preset.waitSignerRemove');
       case 'destinationAdd':
@@ -179,6 +193,9 @@ function StepRow({ step }: { step: PresetStep }) {
       break;
     case 'cancelTopUp':
       body = <>{text('preset.stepCancelTopUp')} {readyLink}</>;
+      break;
+    case 'retired':
+      body = <>{text('preset.stepRetired')}</>;
       break;
     case 'unread':
       body = <>{text('preset.stepUnread')}</>;

@@ -6,6 +6,7 @@ import type { SignerFacts } from './signers';
 const DAY = 86_400;
 const base: PostureFacts = {
   enabled: true,
+  retired: false,
   recoveryInForce: true,
   recoveryPendingAt: 0,
   locked: false,
@@ -116,6 +117,10 @@ describe('stepsToward', () => {
   });
   it('asks for an unlock before anything else on a locked account', () => {
     expect(stepsToward('strong', f({ locked: true, readyIdleSeconds: 7 * DAY }))).toEqual([{ kind: 'unlockFirst' }, { kind: 'inviteSigner', more: 1, waiting: 0 }]);
+  });
+  it('reads a replaced wallet as retired, never as off, and lists no step for it', () => {
+    expect(presetMet(f({ retired: true }))).toEqual({ kind: 'retired' });
+    expect(stepsToward('strong', f({ retired: true }))).toEqual([{ kind: 'retired' }]);
   });
   it('asks for no unlock when only tightening steps remain', () => {
     expect(stepsToward('maximum', f({ locked: true, signers: 2 }))).toEqual([{ kind: 'cosignOn' }]);
