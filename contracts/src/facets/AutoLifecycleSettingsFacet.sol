@@ -52,10 +52,6 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
  */
 contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
     // ─── Events ──────────────────────────────────────────────────────
-    /// @notice Emitted when a user toggles their auto-lend opt-in.
-    /// @custom:event-category state-change/consent
-    event AutoLendConsentChanged(address indexed user, bool enabled);
-
     /// @notice Emitted when a borrower toggles the "auto-populate
     ///         refinance caps on every new loan" convenience flag.
     /// @custom:event-category state-change/consent
@@ -120,39 +116,6 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
     error InvalidCaps();
     /// @notice Returned when the loan isn't Active.
     error LoanNotActive();
-    /// @notice T-092 #508 — the admin auto-lend kill switch is off.
-    error AutoLendDisabled();
-
-    // ─── Auto-lend (per-user flag; no contract enforcement) ──────────
-
-    /// @notice Toggle whether the dapp may auto-post standing offers on
-    ///         the caller's behalf when vault deposits land.
-    /// @dev    Single boolean opt-in marker. The contract itself does
-    ///         NOT auto-post; the dapp reads this flag to decide.
-    ///         Keepers pick up the resulting offers via the existing
-    ///         `OfferMatchFacet.matchOffers` matcher.
-    function setAutoLendConsent(bool enabled)
-        external
-        nonReentrant
-        whenNotPaused
-    {
-        LibVaipakam._assertNotSanctioned(msg.sender);
-        // T-092 #508 — admin kill switch. While
-        // `cfgAutoLendEnabled` is false, users may revoke (disable)
-        // their consent but not opt IN. Existing `true` flags stay
-        // in storage so re-enabling the feature doesn't force every
-        // user to re-consent.
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (enabled && !s.protocolCfg.cfgAutoLendEnabled) {
-            revert AutoLendDisabled();
-        }
-        s.autoLendConsent[msg.sender] = enabled;
-        emit AutoLendConsentChanged(msg.sender, enabled);
-    }
-
-    function getAutoLendConsent(address user) external view returns (bool) {
-        return LibVaipakam.storageSlot().autoLendConsent[user];
-    }
 
     // ─── Auto-refinance (per-user convenience + per-loan caps) ───────
 

@@ -1578,7 +1578,10 @@ library LibVaipakam {
         // again if a bug surfaces. Setters live on `ConfigFacet`
         // (admin-only; migrates to `TimelockController` on the
         // governance handover path).
-        bool cfgAutoLendEnabled;
+        /// @dev #3691 — retired: the old auto-lend opt-in switch, superseded
+        ///      by the funded standing intent (Auto-lend). Never written or read;
+        ///      it keeps its place in the struct.
+        bool retiredAutoLendEnabled;
         bool cfgAutoRefinanceEnabled;
         bool cfgAutoExtendEnabled;
         // ── #393 v1 — LenderIntentVault master kill-switch ────────────
@@ -5389,11 +5392,10 @@ library LibVaipakam {
         // else can route the borrower into a worse rate or longer
         // obligation than they agreed to.
 
-        /// @notice Per-user auto-lend opt-in marker. No contract
-        ///         enforcement — the dapp reads it to decide whether
-        ///         to auto-post standing offers when vault deposits
-        ///         land. Default false.
-        mapping(address => bool) autoLendConsent;
+        /// @dev #3691 — retired: the old per-user auto-lend opt-in marker,
+        ///      superseded by the funded standing intent (Auto-lend). Never
+        ///      written or read; it keeps its place.
+        mapping(address => bool) retiredAutoLendConsent;
 
         /// @notice Per-user convenience: when true, every new loan
         ///         the user originates as borrower has its

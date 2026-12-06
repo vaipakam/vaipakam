@@ -37,10 +37,6 @@
       "class": "user",
       "why": "an ERC-20 transfer the holder approved"
     },
-    "AutoLifecycleSettingsFacet.setAutoLendConsent(bool)": {
-      "class": "user",
-      "why": "the user's own consent"
-    },
     "AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan(bool)": {
       "class": "user",
       "why": "the user's own setting"

@@ -92,8 +92,6 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
 
     /// @notice T-092 (#508) — auto-lifecycle admin kill switches.
     /// @custom:event-category informational/config
-    event AutoLendEnabledSet(bool enabled);
-    /// @custom:event-category informational/config
     event AutoRefinanceEnabledSet(bool enabled);
     /// @custom:event-category informational/config
     event AutoExtendEnabledSet(bool enabled);
@@ -597,22 +595,10 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     }
 
     /// ─── T-092 (#508) — auto-lifecycle admin kill switches ──────────
-    /// All three default `false` on a fresh deploy. Setters live on
+    /// Both default `false` on a fresh deploy (#3691 retired the auto-lend
+    /// switch: Auto-lend is the funded standing intent). Setters live on
     /// AdminFacet (not ConfigFacet) because ConfigFacet's runtime
     /// bytecode is already near the EIP-170 24,576-byte ceiling.
-
-    /// @notice Toggle whether users may opt INTO auto-lend
-    ///         (`AutoLifecycleFacet.setAutoLendConsent(true)`).
-    ///         When `false`, attempting to enable consent reverts;
-    ///         already-consented users stay consented but the dapp
-    ///         gates the auto-post behaviour on this flag too.
-    function setAutoLendEnabled(bool enabled)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.storageSlot().protocolCfg.cfgAutoLendEnabled = enabled;
-        emit AutoLendEnabledSet(enabled);
-    }
 
     /// @notice Toggle the AUTOMATED refinance completion route. When
     ///         `false`, the range-order matcher filling a refinance-tagged
@@ -646,16 +632,12 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
         emit AutoExtendEnabledSet(enabled);
     }
 
-    /// @notice Codex round-1 P2 — getter trio so the dapp + keeper
+    /// @notice Codex round-1 P2 — getter pair so the dapp + keeper
     ///         bots can decide whether to surface / submit the
     ///         relevant auto-lifecycle action. Matches the
     ///         `getPartialFillEnabled` precedent (write-only flags
     ///         would force consumers to simulate failed sends to
     ///         discover state).
-    function getAutoLendEnabled() external view returns (bool) {
-        return LibVaipakam.storageSlot().protocolCfg.cfgAutoLendEnabled;
-    }
-
     function getAutoRefinanceEnabled() external view returns (bool) {
         return LibVaipakam.storageSlot().protocolCfg.cfgAutoRefinanceEnabled;
     }

@@ -2094,7 +2094,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getAdminSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](47);
+        s = new bytes4[](45);
         s[0] = AdminFacet.getTreasury.selector;
         s[1] = AdminFacet.setZeroExProxy.selector;
         s[2] = AdminFacet.setallowanceTarget.selector;
@@ -2121,40 +2121,38 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[19] = AdminFacet.autoPause.selector;
         s[20] = AdminFacet.pausedUntil.selector;
         // T-092 (#508) — auto-lifecycle admin kill switches.
-        s[21] = AdminFacet.setAutoLendEnabled.selector;
-        s[22] = AdminFacet.setAutoRefinanceEnabled.selector;
-        s[23] = AdminFacet.setAutoExtendEnabled.selector;
+        s[21] = AdminFacet.setAutoRefinanceEnabled.selector;
+        s[22] = AdminFacet.setAutoExtendEnabled.selector;
         // Codex round-1 P2 — getters.
-        s[24] = AdminFacet.getAutoLendEnabled.selector;
-        s[25] = AdminFacet.getAutoRefinanceEnabled.selector;
-        s[26] = AdminFacet.getAutoExtendEnabled.selector;
+        s[23] = AdminFacet.getAutoRefinanceEnabled.selector;
+        s[24] = AdminFacet.getAutoExtendEnabled.selector;
         // #633 — per-venue swap-adapter pause + feature kill-switches.
-        s[27] = AdminFacet.setSwapAdapterDisabled.selector;
-        s[28] = AdminFacet.isSwapAdapterDisabled.selector;
-        s[29] = AdminFacet.setAggregatorAdaptersPaused.selector;
-        s[30] = AdminFacet.setKeepersPaused.selector;
-        s[31] = AdminFacet.setPeerLtvReadsPaused.selector;
-        s[32] = AdminFacet.keepersPaused.selector;
+        s[25] = AdminFacet.setSwapAdapterDisabled.selector;
+        s[26] = AdminFacet.isSwapAdapterDisabled.selector;
+        s[27] = AdminFacet.setAggregatorAdaptersPaused.selector;
+        s[28] = AdminFacet.setKeepersPaused.selector;
+        s[29] = AdminFacet.setPeerLtvReadsPaused.selector;
+        s[30] = AdminFacet.keepersPaused.selector;
         // #395 — graduated partial-liquidation sizing (Approach A).
-        s[33] = AdminFacet.setPartialLiquidationSizing.selector;
-        s[34] = AdminFacet.getPartialLiquidationSizing.selector;
-        s[35] = AdminFacet.getMaxPartialLiquidationCloseFactorBps.selector;
-        s[36] = AdminFacet.unpauseIfPauseEpoch.selector;
+        s[31] = AdminFacet.setPartialLiquidationSizing.selector;
+        s[32] = AdminFacet.getPartialLiquidationSizing.selector;
+        s[33] = AdminFacet.getMaxPartialLiquidationCloseFactorBps.selector;
+        s[34] = AdminFacet.unpauseIfPauseEpoch.selector;
         // #945 — the gated first unpause (the launch).
-        s[37] = AdminFacet.launch.selector;
+        s[35] = AdminFacet.launch.selector;
         // #668 / #935 — the pause-interval log the loan clock reads.
-        s[38] = AdminFacet.pausedSecondsAt.selector;
-        s[39] = AdminFacet.getPauseIntervals.selector;
+        s[36] = AdminFacet.pausedSecondsAt.selector;
+        s[37] = AdminFacet.getPauseIntervals.selector;
         // #2744 — the cooldown between auto-pause windows.
-        s[40] = AdminFacet.autoPauseCooldownSeconds.selector;
-        s[41] = AdminFacet.autoPauseAvailableAt.selector;
-        s[42] = AdminFacet.setAutoPauseCooldownSeconds.selector;
+        s[38] = AdminFacet.autoPauseCooldownSeconds.selector;
+        s[39] = AdminFacet.autoPauseAvailableAt.selector;
+        s[40] = AdminFacet.setAutoPauseCooldownSeconds.selector;
         // #1637 — reads for the two kill switches.
-        s[43] = AdminFacet.aggregatorAdaptersPaused.selector;
-        s[44] = AdminFacet.peerLtvReadsPaused.selector;
+        s[41] = AdminFacet.aggregatorAdaptersPaused.selector;
+        s[42] = AdminFacet.peerLtvReadsPaused.selector;
         // #3173 — the bounded escape period.
-        s[45] = AdminFacet.setEscapeGraceSeconds.selector;
-        s[46] = AdminFacet.getEscapeGraceSeconds.selector;
+        s[43] = AdminFacet.setEscapeGraceSeconds.selector;
+        s[44] = AdminFacet.getEscapeGraceSeconds.selector;
     }
 
     function _getProfileSelectors() internal pure returns (bytes4[] memory s) {
@@ -2938,22 +2936,20 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///         refinance caps + per-loan + per-side extend caps. Split out of
     ///         AutoLifecycleFacet in #3410.
     function _getAutoLifecycleSettingsSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
-        s[0] = AutoLifecycleSettingsFacet.setAutoLendConsent.selector;
-        s[1] = AutoLifecycleSettingsFacet.getAutoLendConsent.selector;
-        s[2] = AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan.selector;
-        s[3] = AutoLifecycleSettingsFacet.getAutoOptInOnNewLoan.selector;
-        s[4] = AutoLifecycleSettingsFacet.setDefaultAutoRefinanceCaps.selector;
-        s[5] = AutoLifecycleSettingsFacet.getDefaultAutoRefinanceCaps.selector;
-        s[6] = AutoLifecycleSettingsFacet.setAutoRefinanceCaps.selector;
-        s[7] = AutoLifecycleSettingsFacet.getAutoRefinanceCaps.selector;
-        s[8] = AutoLifecycleSettingsFacet.setAutoExtendBorrowerCaps.selector;
-        s[9] = AutoLifecycleSettingsFacet.getAutoExtendBorrowerCaps.selector;
-        s[10] = AutoLifecycleSettingsFacet.setAutoExtendLenderCaps.selector;
-        s[11] = AutoLifecycleSettingsFacet.getAutoExtendLenderCaps.selector;
-        s[12] = AutoLifecycleSettingsFacet.getExtendFunding.selector;
+        s = new bytes4[](12);
+        s[0] = AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan.selector;
+        s[1] = AutoLifecycleSettingsFacet.getAutoOptInOnNewLoan.selector;
+        s[2] = AutoLifecycleSettingsFacet.setDefaultAutoRefinanceCaps.selector;
+        s[3] = AutoLifecycleSettingsFacet.getDefaultAutoRefinanceCaps.selector;
+        s[4] = AutoLifecycleSettingsFacet.setAutoRefinanceCaps.selector;
+        s[5] = AutoLifecycleSettingsFacet.getAutoRefinanceCaps.selector;
+        s[6] = AutoLifecycleSettingsFacet.setAutoExtendBorrowerCaps.selector;
+        s[7] = AutoLifecycleSettingsFacet.getAutoExtendBorrowerCaps.selector;
+        s[8] = AutoLifecycleSettingsFacet.setAutoExtendLenderCaps.selector;
+        s[9] = AutoLifecycleSettingsFacet.getAutoExtendLenderCaps.selector;
+        s[10] = AutoLifecycleSettingsFacet.getExtendFunding.selector;
         // #3760 — moved off AutoLifecycleFacet (EIP-170 room).
-        s[13] = AutoLifecycleSettingsFacet.getAutoExtendLendUntil.selector;
+        s[11] = AutoLifecycleSettingsFacet.getAutoExtendLendUntil.selector;
     }
 
     /// @notice #407 PR 2 (2026-06-12) — encumbrance mutate facet
