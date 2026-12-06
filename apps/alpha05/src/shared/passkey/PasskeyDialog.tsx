@@ -10,6 +10,7 @@ import type { OperationDraft } from '../../chain/passkey/operation';
 import { accountAddress, type AccountPlan } from '../../chain/passkey/safeSetup';
 import { planOf, readPending, readRecord, recordOf, withAdded, writePending, writeRecord, type PasskeyAccountRecord } from '../../chain/passkey/store';
 import { readAddedOwner } from './ownerChange';
+import { requireKnownDelegation } from '../tx/delegation';
 import { isMainnetChain, rpcProxyOrigin } from '../../chain/endpoints';
 import { getSupportedChain, SUPPORTED_CHAINS } from '../../chain/chains';
 import { useCopy, type CopyKey } from '../copy/useCopy';
@@ -242,7 +243,14 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
         routes,
         signers: {
           passkey: async (h) => (await assertPasskey(h, credentialId)).signature,
-          second: plan.second === null ? null : await injectedSecond(plan.second).then((s) => ({ address: s.address, signTypedData: (td) => s.signTypedData(td as never) })),
+          second:
+            plan.second === null
+              ? null
+              : await injectedSecond(plan.second).then(async (s) => {
+                  // #3434: no signature from a co-signer delegated to a contract not confirmed here.
+                  await requireKnownDelegation((a) => client.getCode(a), chain.chainId, s.address);
+                  return { address: s.address, signTypedData: (td) => s.signTypedData(td as never) };
+                }),
         },
         selfSend: (req) => confirmer().selfSend({ chainId: chain.chainId, ...req }),
       });

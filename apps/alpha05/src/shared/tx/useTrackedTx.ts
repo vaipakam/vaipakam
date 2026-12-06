@@ -30,6 +30,7 @@ import { refusalFromError } from '../eligibility/refusal';
 import { cleanUpAfterEffect, cleanUpAfterNoEffect } from './cleanUp';
 import { summarize, type LegOutcome } from './outcome';
 import { liveIdentity, sendReviewed, WalletMoved } from './walletGuard';
+import { requireKnownDelegationFor } from './delegation';
 import { readRevertCause, revertSentence, type RevertReader } from './revertCause';
 import { IllegalTransition, transition, type TxEvent } from './track';
 import { useTxEntry, useTxStore, type Frozen, type Submission } from './txStore';
@@ -242,6 +243,7 @@ export function useTrackedTx(opts: TrackedTxOptions): TrackedTx {
         send: opts.send,
         precheck: async () => {
           await requireAccountCode(config, opts.chainId, opts.account);
+          await requireKnownDelegationFor(config, opts.chainId, opts.account);
           viaAccount = sendsAccountTxIds(config);
         },
         failure: (e) =>

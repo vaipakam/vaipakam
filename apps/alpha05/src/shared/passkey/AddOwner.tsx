@@ -14,6 +14,7 @@ import { isMainnetChain, rpcProxyOrigin } from '../../chain/endpoints';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import { ownerChangeDraft, ownerProofTypedData, ownerRefusal, PROOF_LIFETIME_SECONDS, proofRefusal, readAddedOwner, runOwnerChange, type ChainOwner, type OwnerRefusal } from './ownerChange';
+import { requireKnownDelegation } from '../tx/delegation';
 
 type Address = `0x${string}`;
 
@@ -148,6 +149,8 @@ export function AddOwner() {
       if (!eth) throw new Error(text('passkey.secondNone'));
       const now = Number((await c.getBlock()).timestamp);
       const expiry = BigInt(now + PROOF_LIFETIME_SECONDS);
+      // #3434: no proof from a wallet delegated to a contract not confirmed here.
+      await requireKnownDelegation((a) => c.getCode(a), id, owner);
       const wallet = createWalletClient({ account: owner, transport: custom(eth) });
       const signature = await wallet.signTypedData({ account: owner, ...ownerProofTypedData({ account, chainId: id, owner, threshold, expiry }) });
       const proof = { owner, threshold, chainId: id, expiry, signature };

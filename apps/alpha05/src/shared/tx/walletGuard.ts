@@ -8,6 +8,7 @@
 import { hashMessage, hashTypedData, type TypedData, type TypedDataDefinition } from 'viem';
 import type { Config } from 'wagmi';
 import { requireAccountCode, settleAccountSignature } from './accountWallet';
+import { requireKnownDelegationFor } from './delegation';
 import { getAccount, signMessage, signTypedData, type SignMessageParameters, type SignTypedDataParameters } from 'wagmi/actions';
 
 type Hex = `0x${string}`;
@@ -57,6 +58,7 @@ export async function signTypedDataFor<const typedData extends TypedData | Recor
 ): Promise<Hex> {
   assertLiveWallet(config, chainId, parameters.account);
   await requireAccountCode(config, chainId, parameters.account);
+  await requireKnownDelegationFor(config, chainId, parameters.account);
   const signature = await signTypedData(config, parameters as SignTypedDataParameters<typedData, primaryType>);
   const hash = () => hashTypedData(parameters as unknown as TypedDataDefinition);
   return settleAccountSignature(config, chainId, parameters.account, signature.length <= 2 ? hash() : '0x', signature, () => assertLiveWallet(config, chainId, parameters.account));
@@ -66,6 +68,7 @@ export async function signTypedDataFor<const typedData extends TypedData | Recor
 export async function signMessageFor(config: Config, chainId: number, parameters: SignMessageParameters & { account: Hex }): Promise<Hex> {
   assertLiveWallet(config, chainId, parameters.account);
   await requireAccountCode(config, chainId, parameters.account);
+  await requireKnownDelegationFor(config, chainId, parameters.account);
   const signature = await signMessage(config, parameters);
   return settleAccountSignature(config, chainId, parameters.account, signature.length <= 2 ? hashMessage(parameters.message) : '0x', signature, () => assertLiveWallet(config, chainId, parameters.account));
 }

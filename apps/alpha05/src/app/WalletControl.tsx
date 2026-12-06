@@ -9,6 +9,7 @@ import { shortAddress } from '../shared/ui/format';
 import { Notice } from '../shared/ui/Notice';
 import { ConnectTerms } from '../shared/terms/ConnectTerms';
 import { PasskeyDialog } from '../shared/passkey/PasskeyDialog';
+import { DelegationNotice } from '../shared/tx/DelegationNotice';
 
 /**
  * The wallet control in the shell (matrix ACC-01, ACC-03): connect, the
@@ -81,6 +82,7 @@ export function WalletControl() {
         />
       )}
       {passkey && <PasskeyDialog onClose={() => setPasskey(false)} />}
+      {status === 'connected' && address && chain !== null && <DelegationNotice account={address} chain={chain} />}
       {unsupported && (
         <Notice tone="danger" tier="A">
           {format('wallet.unsupported', { chains: supportedChainNames() })}{' '}
