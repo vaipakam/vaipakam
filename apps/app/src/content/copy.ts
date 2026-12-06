@@ -7436,6 +7436,8 @@ const copySource = {
       LendingBalanceSet: 'Auto-lend balance updated',
       LendingBalanceWithdrawn: 'Withdrawn from Auto-lend balance',
       SlotLedgerSet: 'Amount an Auto-lend slot has lent updated',
+      LendingBalanceWaitingSince: 'Auto-lend balance waiting time updated',
+      SlotFillWaitingSince: 'Auto-lend slot lent, with how long its money waited',
       PerkPurchased: 'Perk bought with VPFI',
       PerkCreditConsumed: 'Perk credit used',
       RewardEntryHorizonStamped: 'Reward claim window started',

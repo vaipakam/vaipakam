@@ -3111,6 +3111,8 @@
         "LendingBalanceSet": "Auto-lend 잔액 업데이트됨",
         "LendingBalanceWithdrawn": "Auto-lend 잔액에서 인출됨",
         "SlotLedgerSet": "Auto-lend 슬롯의 대출 금액 업데이트됨",
+        "LendingBalanceWaitingSince": "Auto-lend 잔액 대기 시간 업데이트됨",
+        "SlotFillWaitingSince": "Auto-lend 슬롯 대출, 자금 대기 시간 기록됨",
         "PerkPurchased": "VPFI로 혜택 구매됨",
         "PerkCreditConsumed": "혜택 크레딧 사용됨",
         "RewardEntryHorizonStamped": "리워드 청구 기간 시작됨",

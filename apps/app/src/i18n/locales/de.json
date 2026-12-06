@@ -3111,6 +3111,8 @@
         "LendingBalanceSet": "Auto-lend-Guthaben aktualisiert",
         "LendingBalanceWithdrawn": "Vom Auto-lend-Guthaben abgehoben",
         "SlotLedgerSet": "Von einem Auto-lend-Slot verliehener Betrag aktualisiert",
+        "LendingBalanceWaitingSince": "Wartezeit des Auto-lend-Guthabens aktualisiert",
+        "SlotFillWaitingSince": "Auto-lend-Slot hat verliehen, mit der Wartezeit seines Geldes",
         "PerkPurchased": "Perk mit VPFI gekauft",
         "PerkCreditConsumed": "Perk-Guthaben verwendet",
         "RewardEntryHorizonStamped": "Anspruchsfrist für eine Belohnung begonnen",

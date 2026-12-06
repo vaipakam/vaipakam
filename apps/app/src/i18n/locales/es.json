@@ -3111,6 +3111,8 @@
         "LendingBalanceSet": "Saldo de Auto-lend actualizado",
         "LendingBalanceWithdrawn": "Retirado del saldo de Auto-lend",
         "SlotLedgerSet": "Importe prestado por un espacio de Auto-lend actualizado",
+        "LendingBalanceWaitingSince": "Tiempo de espera del saldo de Auto-lend actualizado",
+        "SlotFillWaitingSince": "Un espacio de Auto-lend prestó, con cuánto esperó su dinero",
         "PerkPurchased": "Ventaja comprada con VPFI",
         "PerkCreditConsumed": "Crédito de ventaja usado",
         "RewardEntryHorizonStamped": "Comenzó el plazo para reclamar una recompensa",

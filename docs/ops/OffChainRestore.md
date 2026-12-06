@@ -1602,6 +1602,8 @@ DELETE FROM loan_principal_at_match; \
 DELETE FROM offer_position_token; \
 DELETE FROM auto_lend_slot; \
 DELETE FROM lending_balance; \
+DELETE FROM lending_waiting_since; \
+DELETE FROM slot_fill; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
 DELETE FROM loan_participants; \

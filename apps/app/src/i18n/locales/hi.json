@@ -3111,6 +3111,8 @@
         "LendingBalanceSet": "Auto-lend बैलेंस अपडेट किया गया",
         "LendingBalanceWithdrawn": "Auto-lend बैलेंस से निकाला गया",
         "SlotLedgerSet": "Auto-lend स्लॉट द्वारा उधार दी गई राशि अपडेट की गई",
+        "LendingBalanceWaitingSince": "Auto-lend शेष की प्रतीक्षा अवधि अपडेट की गई",
+        "SlotFillWaitingSince": "Auto-lend स्लॉट ने उधार दिया, उसके धन की प्रतीक्षा अवधि सहित",
         "PerkPurchased": "VPFI से पर्क खरीदा गया",
         "PerkCreditConsumed": "पर्क क्रेडिट उपयोग हुआ",
         "RewardEntryHorizonStamped": "रिवॉर्ड की क्लेम अवधि शुरू हुई",

@@ -118,5 +118,6 @@
   "0139_offer_position_token.sql",
   "0140_auto_lend_book.sql",
   "0144_view_links.sql",
-  "0145_user_vaults_and_vault_events.sql"
+  "0145_user_vaults_and_vault_events.sql",
+  "0146_lender_turns.sql"
 ]

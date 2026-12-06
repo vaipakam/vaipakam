@@ -167,6 +167,8 @@ export const CLASSIFICATION = {
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
   auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
   lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
+  lending_waiting_since: { class: 'replay-derived', reason: 'each lender\'s lending balance waiting-since time per asset, folded from LendingBalanceWaitingSince alone (#4160)' },
+  slot_fill: { class: 'replay-derived', reason: 'one row per Auto-lend slot fill and the wait it counted, from SlotFillWaitingSince alone (#4160)' },
   user_vaults: {
     class: 'replay-derived',
     reason: 'the vault the factory created for each account, read off UserVaultCreated alone; the emitter record vault-emitted events are checked against',

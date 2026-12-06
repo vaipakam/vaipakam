@@ -3111,6 +3111,8 @@
         "LendingBalanceSet": "Auto-lend 残高を更新",
         "LendingBalanceWithdrawn": "Auto-lend 残高から引き出し",
         "SlotLedgerSet": "Auto-lend スロットの貸出額を更新",
+        "LendingBalanceWaitingSince": "Auto-lend 残高の待機時間を更新",
+        "SlotFillWaitingSince": "Auto-lend スロットが貸出（資金の待機時間を記録）",
         "PerkPurchased": "VPFI で特典を購入",
         "PerkCreditConsumed": "特典クレジットを使用",
         "RewardEntryHorizonStamped": "報酬の請求期間が開始",

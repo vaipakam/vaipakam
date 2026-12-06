@@ -88,7 +88,7 @@ export function handleLendBookPreflight(): Response {
  * count these rows apart. Stub rows are left out of every read and so of the
  * count.
  */
-export function offerReadUnplaced(route: 'lend-book' | 'asset-depth'): Response {
+export function offerReadUnplaced(route: 'lend-book' | 'asset-depth' | 'offer-turns'): Response {
   return json(
     {
       error: `${route}-offer-unplaced`,

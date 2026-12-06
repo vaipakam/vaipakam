@@ -3111,6 +3111,8 @@
         "LendingBalanceSet": "Auto-lend 余额已更新",
         "LendingBalanceWithdrawn": "已从 Auto-lend 余额提取",
         "SlotLedgerSet": "Auto-lend 位已出借金额已更新",
+        "LendingBalanceWaitingSince": "Auto-lend 余额等待时间已更新",
+        "SlotFillWaitingSince": "Auto-lend 位已出借，并记录其资金等待时长",
         "PerkPurchased": "已用 VPFI 购买权益",
         "PerkCreditConsumed": "已使用权益额度",
         "RewardEntryHorizonStamped": "奖励领取期已开始",

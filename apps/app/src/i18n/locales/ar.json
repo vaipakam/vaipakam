@@ -3111,6 +3111,8 @@
         "LendingBalanceSet": "تم تحديث رصيد Auto-lend",
         "LendingBalanceWithdrawn": "تم السحب من رصيد Auto-lend",
         "SlotLedgerSet": "تم تحديث المبلغ الذي أقرضته خانة Auto-lend",
+        "LendingBalanceWaitingSince": "تم تحديث مدة انتظار رصيد Auto-lend",
+        "SlotFillWaitingSince": "أقرضت خانة Auto-lend، مع مدة انتظار أموالها",
         "PerkPurchased": "تم شراء ميزة بـ VPFI",
         "PerkCreditConsumed": "تم استخدام رصيد ميزة",
         "RewardEntryHorizonStamped": "بدأت فترة المطالبة بمكافأة",

@@ -471,6 +471,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LendingBalanceSet: { label: 'Auto-lend balance updated', category: 'offer', priority: 50 },
   LendingBalanceWithdrawn: { label: 'Withdrawn from Auto-lend balance', category: 'offer', priority: 50 },
   SlotLedgerSet: { label: 'Amount an Auto-lend slot has lent updated', category: 'offer', priority: 50 },
+  LendingBalanceWaitingSince: { label: 'Auto-lend balance waiting time updated', category: 'offer', priority: 50 },
+  SlotFillWaitingSince: { label: 'Auto-lend slot lent, with how long its money waited', category: 'offer', priority: 50 },
   PerkPurchased: { label: 'Perk bought with VPFI', category: 'other', priority: 60 },
   PerkCreditConsumed: { label: 'Perk credit used', category: 'other', priority: 12 },
   RewardEntryHorizonStamped: { label: 'Reward claim window started', category: 'other', priority: 30 },
