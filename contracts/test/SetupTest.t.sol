@@ -614,7 +614,7 @@ contract SetupTest is Test {
         treasuryFacet = TreasuryFacet(ArtifactDeploy.deploy(type(TreasuryFacet).name));
         payrollFacet = PayrollFacet(ArtifactDeploy.deploy(type(PayrollFacet).name));
         vpfiTokenFacet = VPFITokenFacet(ArtifactDeploy.deploy(type(VPFITokenFacet).name));
-        testMutatorFacet = new TestMutatorFacet();
+        testMutatorFacet = TestMutatorFacet(ArtifactDeploy.deploy(type(TestMutatorFacet).name));
         configFacet = ConfigFacet(ArtifactDeploy.deploy(type(ConfigFacet).name));
         numeraireConfigFacet = NumeraireConfigFacet(ArtifactDeploy.deploy(type(NumeraireConfigFacet).name));
         // #168 Track A — Phase-2 facet quartet construction (cut below).
@@ -696,10 +696,14 @@ contract SetupTest is Test {
         rewardCommitmentFacet = RewardCommitmentFacet(ArtifactDeploy.deploy(type(RewardCommitmentFacet).name));
         repatriationFacet = RepatriationFacet(ArtifactDeploy.deploy(type(RepatriationFacet).name));
         rewardReporterFacet = RewardReporterFacet(ArtifactDeploy.deploy(type(RewardReporterFacet).name));
-        helperTest = new HelperTest();
+        helperTest = HelperTest(ArtifactDeploy.deploy(type(HelperTest).name));
 
         // Deploy vault impl
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        vaultImpl = VaipakamVaultImplementation(
+            ArtifactDeploy.deploy(
+                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none())
+            )
+        );
 
         // Cut facets into diamond. #229 closes the test-vs-prod drift
         // that #168 Track A narrowed: 28 → 37 cut[] entries, matching

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {RewardClaimFacet} from "../src/facets/RewardClaimFacet.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
@@ -32,7 +33,7 @@ contract InteractionRewardDailyCapTest is SetupTest {
     function setUp() public {
         setupHelper();
 
-        VPFIToken impl = new VPFIToken();
+        VPFIToken impl = VPFIToken(ArtifactDeploy.deploy(type(VPFIToken).name));
         ERC1967Proxy proxy = new ERC1967Proxy(
             address(impl),
             abi.encodeCall(
