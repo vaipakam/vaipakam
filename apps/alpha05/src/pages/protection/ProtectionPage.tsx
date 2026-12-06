@@ -14,6 +14,7 @@ import { SignRecovery } from '../../shared/protection/SignRecovery';
 import { parseRecoveryRequest } from '../../shared/protection/recovery';
 import { readSignerFacts } from '../../shared/protection/signers';
 import { ProtectionLevel } from '../../shared/protection/ProtectionLevel';
+import { ReadySection } from '../../shared/protection/ReadySection';
 import { readReadyPosture } from '../../shared/protection/presetRead';
 import { readSafetyFacts } from '../../shared/protection/safety';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
@@ -73,6 +74,7 @@ export function ProtectionPage() {
           <ProtectionLevel safety={safety} signers={signers} ready={readyBalance} destinations={facts} />
           <DestinationsSection chain={chain} own={own} facts={facts} book={book} />
           <SignersSection chain={chain} own={own} facts={signers} book={book} />
+          <ReadySection chain={chain} own={own} ready={readyBalance} safety={safety} />
           <AddressBookSection chain={chain} own={own} known={known} />
           <p className="tier-b">
             <Link to="/vault">{text('protection.backToVault')}</Link>

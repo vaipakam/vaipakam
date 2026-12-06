@@ -5,7 +5,7 @@ import { useOwnStateClient } from '../../chain/ownRail';
 import { useKnown } from '../../shared/alerts/useKnown';
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { presetMet, PRESETS, stepsToward, type Preset } from '../../shared/protection/preset';
-import { postureFacts, readReadyPosture, waitingChanges, waitingComplete } from '../../shared/protection/presetRead';
+import { countingReady, postureFacts, readReadyPosture, waitingChanges, waitingComplete } from '../../shared/protection/presetRead';
 import { PRESET_NAME as NAME, levelLine } from '../../shared/protection/presetText';
 import { readDestinationFacts } from '../../shared/protection/destinations';
 import { readSafetyFacts } from '../../shared/protection/safety';
@@ -57,7 +57,7 @@ export function CheckupPage() {
   const next: Preset | null = met.kind === 'retired' ? null : met.kind === 'preset' ? (met.preset === 'maximum' ? 'maximum' : PRESETS[PRESETS.indexOf(met.preset) + 1]) : 'basic';
   const nextSteps = next === null ? [] : stepsToward(next, facts);
   const waiting = waitingChanges(safety.data, readyRead.data, signers.data, dests.data);
-  const held = readyRead.data?.held ?? [];
+  const held = countingReady(readyRead.data?.held ?? null) ?? [];
   const meta = useTokenMeta(held.map((h) => h.asset)).data;
   const rating = levelLine(met, readyRead.data, held.map((h) => tokenAmount(h.amount + h.pending, h.asset, meta, format)).join(', '), copy);
 

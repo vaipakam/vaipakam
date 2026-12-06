@@ -13,6 +13,7 @@
 import type { Abi, PublicClient } from 'viem';
 import { ReadyBalanceFacetABI } from '@vaipakam/contracts/abis';
 import { answerOrNull } from '../reads/answer';
+import { readyAssetView, releasableReady, type RawReadyView, type ReadyStatus } from './ready';
 import { readVaultHoldings } from '../vault/holdings';
 import { pendingChanges, type PendingChange, type SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
@@ -29,17 +30,44 @@ export interface ReadyPosture {
   /** A waiting change of the idle period and when it applies. */
   pendingIdle: { seconds: number; at: number } | null;
   bounds: { min: number; max: number } | null;
-  /** Assets holding a Ready balance now or a top-up waiting; null when
-   *  unread. `pending` is a top-up still waiting at the read's block: once
-   *  its time has passed, `getReadyBalance` still reports it as pending
-   *  until a write folds it, while `effective` already counts it (or not,
-   *  if the balance expired), so it is never added a second time. */
-  held: { asset: Hex; amount: bigint; pending: bigint; pendingAt: number }[] | null;
+  /** Assets holding a Ready balance (counting or not) or a top-up waiting;
+   *  null when unread. `amount` is what counts now. `movable` is what moving
+   *  it back would move at the read's block (`releasableReady`; an expired
+   *  part moves nothing), `movableExact` false when that is only the most.
+   *  `pending` is a top-up still waiting at the read's block: once its time
+   *  has passed, `getReadyBalance` still reports it as pending until a write
+   *  folds it, while `effective` already counts it (or not, if the balance
+   *  expired), so it is never added a second time. `readyUntil` (0 = no
+   *  expiry) and `status` say why a balance counts nothing (VLT-332). */
+  held: ReadyHeld[] | null;
   /** Whether every asset in the vault was looked at. */
   complete: boolean;
+  /** The read's block time (unix seconds) and when the read was made
+   *  (ms), so a surface can carry the chain's clock forward. */
+  chainNow: number;
+  readAt: number;
 }
 
-type ReadyView = { effective: bigint; stored: bigint; pending: bigint; pendingAt: bigint | number };
+export interface ReadyHeld {
+  asset: Hex;
+  amount: bigint;
+  movable: bigint;
+  movableExact: boolean;
+  pending: bigint;
+  pendingAt: number;
+  readyUntil: number;
+  /** True when a stored amount and a matured top-up share `readyUntil`,
+   *  which is the later of their two dates: the earlier part may stop
+   *  counting before it, on a date the read cannot give. */
+  untilIsLatest: boolean;
+  status: ReadyStatus | null;
+}
+
+/** The held rows that count toward a preset: a balance counting now or a
+ *  top-up waiting. */
+export function countingReady(held: ReadyPosture['held']): NonNullable<ReadyPosture['held']> | null {
+  return held === null ? null : held.filter((h) => h.amount > 0n || h.pending > 0n);
+}
 
 export async function readReadyPosture(c: PublicClient, diamond: Hex, account: Hex): Promise<ReadyPosture> {
   const holdings = await readVaultHoldings(c, diamond, account, { erc20: [], nfts: [], loanIds: [], complete: true });
@@ -52,22 +80,39 @@ export async function readReadyPosture(c: PublicClient, diamond: Hex, account: H
     read<readonly [number | bigint, number | bigint]>('getReadyIdleBounds', []),
   ]);
   const assets = holdings.rows.filter((r) => r.standard === 'erc20').map((r) => r.asset);
-  const views = await Promise.all(assets.map((asset) => read<ReadyView>('getReadyBalance', [account, asset])));
+  const views = await Promise.all(assets.map((asset) => read<RawReadyView>('getReadyBalance', [account, asset])));
+  const now = Number(block.timestamp);
   const held = views.some((v) => v === null)
     ? null
     : assets
-        .map((asset, i) => {
-          const v = views[i] as ReadyView;
-          const waiting = BigInt(v.pendingAt) > block.timestamp;
-          return { asset, amount: v.effective, pending: waiting ? v.pending : 0n, pendingAt: waiting ? Number(v.pendingAt) : 0 };
+        .map((asset, i): ReadyHeld & { stored: bigint } => {
+          const v = readyAssetView(views[i] as RawReadyView);
+          const waiting = v.pendingAt > now;
+          const moves = releasableReady(v, now);
+          return {
+            asset,
+            amount: v.effective,
+            movable: moves.amount,
+            movableExact: moves.exact,
+            pending: waiting ? v.pending : 0n,
+            pendingAt: waiting ? v.pendingAt : 0,
+            readyUntil: v.readyUntil,
+            untilIsLatest: v.stored > 0n && v.pending > 0n && !waiting,
+            status: v.status,
+            stored: v.stored + (waiting ? 0n : v.pending),
+          };
         })
-        .filter((r) => r.amount > 0n || r.pending > 0n);
+        // A recorded balance that counts nothing stays listed, with why.
+        .filter((r) => r.stored > 0n || r.amount > 0n || r.pending > 0n)
+        .map(({ stored: _stored, ...r }) => r);
   return {
     idle: settings === null ? null : Number(settings[0]),
     pendingIdle: settings === null || !settings[3] ? null : { seconds: Number(settings[1]), at: Number(settings[2]) },
     bounds: bounds === null ? null : { min: Number(bounds[0]), max: Number(bounds[1]) },
     held,
     complete: holdings.listComplete && holdings.positionsComplete,
+    chainNow: now,
+    readAt: Date.now(),
   };
 }
 

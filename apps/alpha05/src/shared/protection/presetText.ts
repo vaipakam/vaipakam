@@ -4,7 +4,7 @@
  */
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import type { Preset, PresetMet } from './preset';
-import type { ReadyPosture } from './presetRead';
+import { countingReady, type ReadyPosture } from './presetRead';
 
 export const PRESET_NAME: Record<Preset, CopyKey> = { basic: 'preset.nameBasic', strong: 'preset.nameStrong', maximum: 'preset.nameMaximum' };
 const NAME = PRESET_NAME;
@@ -19,7 +19,7 @@ export function levelLine(met: PresetMet, ready: ReadyPosture | null, readyAmoun
   if (met.kind === 'unknown') return text('preset.metUnknown');
   if (met.kind === 'custom') return text('preset.metCustom');
   if (met.preset === 'maximum') {
-    const held = ready?.held ?? null;
+    const held = countingReady(ready?.held ?? null);
     if (held !== null && held.length > 0) return format('preset.metMaximumReady', { amounts: readyAmounts });
     if (held === null || !ready!.complete) return text('preset.metMaximumReadyUnknown');
   }

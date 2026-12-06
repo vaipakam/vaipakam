@@ -16,7 +16,7 @@ import { tokenAmount, useTokenMeta } from '../reads/tokens';
 import { formatSpan, formatUtc } from '../ui/format';
 import { PRESETS, presetMet, stepsToward, type Preset, type PresetStep } from './preset';
 import { levelLine, PRESET_NAME as NAME } from './presetText';
-import { postureFacts, waitingChanges, waitingComplete, type ReadyPosture, type WaitingChange } from './presetRead';
+import { countingReady, postureFacts, waitingChanges, waitingComplete, type ReadyPosture, type WaitingChange } from './presetRead';
 import { changeText, type SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
 import type { DestinationFacts } from './destinations';
@@ -35,7 +35,7 @@ export function ProtectionLevel({ safety, signers, ready, destinations }: Props)
   const { text, format } = copy;
   const facts = postureFacts(safety.data, signers.data, ready.data);
   const met = presetMet(facts);
-  const held = ready.data?.held ?? [];
+  const held = countingReady(ready.data?.held ?? null) ?? [];
   const meta = useTokenMeta(held.map((h) => h.asset)).data;
   // A link naming a level (the checkup's "see the steps") opens on it, so
   // finishing Maximum never lands on a weaker level's steps. Until the
@@ -168,6 +168,11 @@ function StepRow({ step }: { step: PresetStep }) {
       {text('preset.goSigners')}
     </a>
   );
+  const readyLink = (
+    <a href="#ready-title" className="step-link">
+      {text('preset.goReady')}
+    </a>
+  );
   let body;
   switch (step.kind) {
     case 'enable':
@@ -205,15 +210,15 @@ function StepRow({ step }: { step: PresetStep }) {
       body = (
         <>
           {step.seconds === 0 ? text('preset.stepReadyIdleOff') : format(step.waits ? 'preset.stepReadyIdleWaits' : 'preset.stepReadyIdle', { span: formatSpan(step.seconds) })}{' '}
-          {text('preset.readyNotYet')}
+          {readyLink}
         </>
       );
       break;
     case 'releaseReady':
-      body = <>{text('preset.stepReleaseReady')} {text('preset.readyNotYet')}</>;
+      body = <>{text('preset.stepReleaseReady')} {readyLink}</>;
       break;
     case 'cancelTopUp':
-      body = <>{text('preset.stepCancelTopUp')} {text('preset.readyNotYet')}</>;
+      body = <>{text('preset.stepCancelTopUp')} {readyLink}</>;
       break;
     case 'retired':
       body = <>{text('preset.stepRetired')}</>;
