@@ -412,12 +412,46 @@ The answer is a distrusted price, of the unconfirmed kind, and the step is refus
 It can be tried again with a reading. A preview says so before a party signs (PRC-014).
 A mute of the cross-check does not lift it. A muted cross-check's reading still confirms here:
 it shows the answer is not stale, and casts no vote.
-Only a removal under its announced wait lifts it (PRC-213).
+Only a removal under its announced wait lifts it (PRC-213), or, for a close-out alone, the
+silence wait of PRC-113.
 
 - **Refused as:** a fresh reading from the cross-check is needed for this asset.
 - **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with no reading, a reading that confirms, a
   muted cross-check whose reading confirms, and a removed one.
+
+### PRC-113 · rule
+
+**Who:** anyone, and a close-out: a liquidation, a default for time, and the split of a loan left
+in the fallback state.
+**When:** PRC-112 refuses for an asset, and no reading that counts exists.
+
+Anyone may announce that the cross-check is silent for the asset. The announcement is refused while
+a reading that counts exists. It records its time, and says so in an event. Once the cross-check
+silence wait [PRM-114] has passed since the announcement, and for as long again, a close-out may go
+ahead on the primary answer, where that answer is inside its own feed's update window and the cross-
+check has published nothing since the announcement. A reading brought after the announcement ends
+it. One that confirms lets the step go ahead as usual; one that differs refuses (PRC-111). After the
+second wait the announcement has lapsed, and is made again. No other step goes ahead on it: a new
+loan and a withdrawal stay refused.
+
+- **Tests owed:** the defaults for a rule, with an announcement refused while a reading counts,
+  a close-out an instant before and after the wait and after twice the wait, a reading after the
+  announcement that confirms and one that differs, a primary answer outside its window, and a
+  new loan after the wait.
+
+### PRC-114 · never
+
+**Who:** any step that needs a price.
+**When:** a cross-check reading counts and differs from the primary answer (PRC-111).
+
+No passing of time lifts the refusal.
+It ends only when the reading no longer counts, or by a mute or a removal under their own rules.
+
+- **Against:** PRC-T06.
+- **Watch:** no step goes ahead on a primary answer while a reading that counts differs from it.
+- **Tests owed:** the defaults for a never, with a differing reading kept fresh past the silence
+  wait, and an announcement made while it counts.
 
 ## 2.4 Secondary sources
 
