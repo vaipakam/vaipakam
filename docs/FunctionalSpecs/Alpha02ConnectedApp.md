@@ -2391,12 +2391,13 @@ is the borrower's own money.
   and is never paid to a wallet the sanctions oracle has flagged. The surface
   says which of those applies to the viewer, or that it does not yet know, and
   names no amount. Because a settlement against an opposing position may be
-  reached instead, and that route pays its submitter a matcher incentive
-  straight to the submitting wallet, the surface also states that payment as
-  conditional on the match, for the viewer's own wallet, wherever it says a
-  match may appear and the viewer can submit. That incentive is a share of the
-  settled amount and can round down to nothing, which the surface says rather
-  than promising a payment.
+  reached instead, the surface describes a matcher incentive only for an
+  eligible outside submitter. A party or current position holder on any
+  matched loan, or a sanctions-flagged caller, earns none. The fee is paid
+  from collateral on top of lender recovery and is cut before any lender
+  loss; it is never subtracted from the principal owed to the lender. It can
+  round to zero. Any direct payment is disclosed for the viewer's own wallet
+  without promising an incentive merely because that wallet can submit.
 - Aggregator prices are requested with the protocol's own effective
   liquidation slippage ceiling, read from the protocol at confirm time, not
   with a figure the app or its quote service assumes. When that ceiling cannot
@@ -2537,14 +2538,15 @@ is the borrower's own money.
   close-out recovers goes to whoever holds the lender's position for that loan
   at the moment it executes, so a holder who has since transferred or sold the
   position is told plainly that it is no longer theirs.
-- Closing out is not presented as payment. It ends the loan; what the lender is
-  owed becomes claimable afterwards through the ordinary claim route — with one
-  stated exception. Where the protocol settles the position against an opposing
-  one, it pays whoever submitted the transaction an incentive directly to that
-  wallet, deducted from the settled amount rather than added to it. A surface
-  that says nothing reaches the wallet by itself is wrong twice over on that
-  route: about the payment, and about the amount left to claim. Both are
-  disclosed.
+- Closing out is not presented as a wallet payment. Lender recovery is
+  credited to the current holder's free vault balance, or held for that
+  holder when delivery cannot complete; Withdraw is a separate action.
+  An internal match may separately pay an eligible outside submitter its
+  collateral-funded incentive. Parties and holders on any matched loan and
+  flagged callers receive no matcher fee. This fee comes on top of lender
+  recovery and is reduced before lender loss, not deducted from the amount
+  owed to the lender. The surface discloses each destination and any held
+  or unpaid amount rather than implying that all proceeds reach a wallet.
 - A surface must not describe an amount as depending on a valuation the route
   does not perform. An overdue rental makes an already-paid, fixed sum
   claimable; a settlement against an opposing position returns the lent asset
@@ -4847,8 +4849,9 @@ Its intended behaviour, as the test oracle for this surface:
   aloud, because the person's approval is definitely cleared and only
   might have been restored. The review states what is paid
   now, that the exact figure is computed on-chain at execution, that
-  the borrower's collateral is returned straight to their wallet in
-  the same transaction (no separate claim step exists for it), and
+  the borrower's collateral becomes free in the current holder's own
+  vault, or remains held for that holder if delivery is refused. Taking
+  that free balance to a wallet is a separate Withdraw. The review states
   that a failed check aborts the whole handover leaving the loan
   unchanged. After a successful handover the page treats the
   borrower's involvement as ended.
@@ -4882,9 +4885,11 @@ Its intended behaviour, as the test oracle for this surface:
   the standing approval or wallet balance no longer covers the
   completion pull (with a restore action for the approval), and
   cancellation (available after the protocol's cancel cooldown,
-  judged by chain time), which unlocks the position, returns the
-  lending money straight to the wallet, and removes the standing
-  payoff approval — but never silently: because a token's spending
+  judged by chain time), which unlocks the position and releases the
+  lending money to the current holder's free vault balance, or holds it
+  for that holder if delivery is refused. A separate Withdraw takes free
+  funds to the wallet. Cancellation also reviews the standing payoff
+  approval — but never silently: because a token's spending
   approval is a single shared authorization whose SIZE cannot identify
   which commitments rest on it, the app does not automatically remove
   it, and instead states plainly that the approval is still standing

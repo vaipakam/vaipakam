@@ -1234,13 +1234,13 @@ Keeper UX requirements:
 - wherever the create-offer or accept-offer flow lets a user enable keeper / third-party execution for that position, the UI must also clearly state that this position-level flag is not sufficient by itself: the relevant user must separately enable keeper access in the advanced keeper settings at the user/profile level, otherwise approved keepers still cannot execute that user's role-entitled actions
 - the UI should make it clear that keeper enablement is two-layered: a position may allow keeper execution, but a keeper can act for a given lender-side or borrower-side role only if that side's user-level keeper opt-in and whitelist are also active in advanced settings
 - after loan initiation, the website/app should still allow each user to enable or disable keeper access later at the individual loan level from advanced settings for that user's own side of existing loans, even if keeper access was not enabled during offer creation or offer acceptance
-- per-offer keeper toggles should live on `/app/offers/:offerId` for the offer creator while the offer is still active, using the position-level setter and explaining that user-level keeper opt-in and whitelist gates must also be active
+- per-offer keeper toggles should live on the active offer detail for its current token holder or authorized manager, explaining that user-level keeper opt-in and whitelist gates must also be active
 - per-loan keeper toggles should live on Loan Details for each current Vaipakam NFT holder's own side of the loan, using the loan-level setter and showing an empty-state link to Keeper Settings when no keeper addresses are whitelisted
 - offer-list rows should not carry a separate `Manage keepers` shortcut once the detail page exposes the per-offer controls; list rows should direct users into the relevant offer detail when position-specific management is needed
 - keeper surfaces should warn when the global master switch is off, because per-offer or per-loan toggles alone do not authorize execution
 - future keeper settings should allow users to choose which operation classes each keeper may perform, with scopes at the global user level, per keeper address, per offer, and per loan
 - auto-extend should appear as its own keeper action class once supported. Granting an `all actions` style permission should clearly include extension only after the protocol's action mask includes that bit.
-- early withdrawal, borrower preclose, and auto-extension paths may be opened to keepers only when the relevant operation is explicitly allowed for that keeper and scope
+- lender early withdrawal and auto-extension retain their own narrow keeper permissions and bounds. Borrower direct early close, obligation handover, and offset initiation belong to the current holder or authorized replacement manager; keeper flags do not authorize them, and offset completion has no separate recovery action
 
 Strategic-flow transfer-lock UX requirements:
 
