@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {console} from "forge-std/console.sol";
 import {LenderIntentViewFacet} from "../../src/facets/LenderIntentViewFacet.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
+import {Signers} from "../lib/Signers.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibMetricsTypes} from "../../src/libraries/LibMetricsTypes.sol";
 import {LibOfferMatch} from "../../src/libraries/LibOfferMatch.sol";
@@ -207,7 +208,7 @@ contract PositiveFlowsLenderIntent is PositiveFlowsStaged {
     // ─── Helpers ──────────────────────────────────────────────────────────
 
     function _setIntentSwitch(bool enabled) internal {
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         LenderIntentFacet(diamond).setLenderIntentEnabled(enabled);
         vm.stopBroadcast();
         require(LenderIntentFacet(diamond).isLenderIntentEnabled() == enabled, "the intent switch should land");

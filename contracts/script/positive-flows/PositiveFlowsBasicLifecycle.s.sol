@@ -108,7 +108,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
         uint256 offerId = _kept(OFFER);
         uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
         console.log("Loan initiated, loanId:", loanId);
-        _repayInFull(adminKey, loanId);
+        _repayInFull(adminSigner, loanId);
         console.log("Admin (third party) repaid the loan");
         _claimBoth(lenderKey, borrowerKey, loanId);
     }

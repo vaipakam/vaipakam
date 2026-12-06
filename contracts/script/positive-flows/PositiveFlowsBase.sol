@@ -31,6 +31,7 @@ import {MockPoolPricing} from "../lib/MockPoolPricing.sol";
 import {FixedRateSwapAdapter} from "../mocks/FixedRateSwapAdapter.sol";
 import {RevertProbe} from "../lib/RevertProbe.sol";
 import {RehearsalChain} from "../lib/RehearsalChain.sol";
+import {Signers, Signer} from "../lib/Signers.sol";
 import {RefinancePayoffFacet} from "../../src/facets/RefinancePayoffFacet.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {LibPermit2} from "../../src/libraries/LibPermit2.sol";
@@ -122,7 +123,8 @@ import {RefinancePayoffPermitHelper} from "../../test/helpers/RefinancePayoffPer
  *         {PositiveFlowsTimed}'s longer waits (#3574). Every other module runs
  *         as a simulation (no `--broadcast`) until it is staged.
  *
- *         Env vars: DEPLOYER_PRIVATE_KEY, ADMIN_PRIVATE_KEY, ADMIN_ADDRESS,
+ *         Env vars: DEPLOYER_PRIVATE_KEY, ADMIN_PRIVATE_KEY, ADMIN_ADDRESS
+ *         (in a deploy rehearsal DEPLOYER_ADDRESS and ADMIN_ADDRESS, no key),
  *         LENDER_PRIVATE_KEY, LENDER_ADDRESS, BORROWER_PRIVATE_KEY,
  *         BORROWER_ADDRESS, NEW_LENDER_PRIVATE_KEY, NEW_LENDER_ADDRESS,
  *         NEW_BORROWER_PRIVATE_KEY, NEW_BORROWER_ADDRESS. Optional:
@@ -131,17 +133,21 @@ import {RefinancePayoffPermitHelper} from "../../test/helpers/RefinancePayoffPer
  */
 abstract contract PositiveFlowsBase is Script {
     // ── Actors ──────────────────────────────────────────────────────────
-    // deployerKey funds nothing on the Diamond and holds no role after the
-    // handover; it deploys and mints the mocks. adminKey signs every
-    // role-gated call and funds the participants' gas.
+    // The deployer funds nothing on the Diamond and holds no role after the
+    // handover; it deploys and mints the mocks. The admin signs every
+    // role-gated call and funds the participants' gas. Both are roles, so
+    // they sign through {Signers}: with their keys on a local node or a live
+    // chain, and in a deploy rehearsal as their real addresses, which the
+    // fork has impersonated, with no key read (#3896). The other actors are
+    // test accounts whose keys are made for the run.
     address internal diamond;
     address internal admin;
     address internal lender;
     address internal borrower;
     address internal newLender;
     address internal newBorrower;
-    uint256 internal deployerKey;
-    uint256 internal adminKey;
+    Signer internal deployerSigner;
+    Signer internal adminSigner;
     uint256 internal lenderKey;
     uint256 internal borrowerKey;
     uint256 internal newLenderKey;
@@ -328,9 +334,9 @@ abstract contract PositiveFlowsBase is Script {
     // ─── Setup ────────────────────────────────────────────────────────────
 
     function _loadEnv() internal {
-        deployerKey = vm.envUint("DEPLOYER_PRIVATE_KEY");
-        adminKey = vm.envUint("ADMIN_PRIVATE_KEY");
-        admin = vm.envAddress("ADMIN_ADDRESS");
+        deployerSigner = Signers.role("DEPLOYER");
+        adminSigner = Signers.role("ADMIN");
+        admin = adminSigner.addr;
         lenderKey = vm.envUint("LENDER_PRIVATE_KEY");
         lender = vm.envAddress("LENDER_ADDRESS");
         borrowerKey = vm.envUint("BORROWER_PRIVATE_KEY");
@@ -416,7 +422,7 @@ abstract contract PositiveFlowsBase is Script {
         // pre-check must see each token's CREATE before a later call
         // approves it, or it aborts with "transaction to address with no
         // code".
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         usdc = new ERC20Mock("Mock USDC", "mUSDC", 6);
         weth = new ERC20Mock("Mock WETH", "mWETH", 18);
         illiquidToken = new ERC20Mock("Illiquid Token", "ILLIQ", 18);
@@ -466,7 +472,7 @@ abstract contract PositiveFlowsBase is Script {
     ///      every participant's gas. Every write is idempotent.
     function _pointDiamond() private {
         // ── Role-gated config and gas (admin) ────────────────────────────
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         // 0.05 ETH covers a full module on an L2 or a local Anvil.
         _fundIfNeeded(lender, 0.05 ether);
         _fundIfNeeded(borrower, 0.05 ether);
@@ -669,6 +675,16 @@ abstract contract PositiveFlowsBase is Script {
     /// @dev `key` repays the whole USDC debt of `loanId`.
     function _repayInFull(uint256 key, uint256 loanId) internal {
         vm.startBroadcast(key);
+        _repayInFullBroadcasting(loanId);
+    }
+
+    /// @dev {_repayInFull} signed by a role (the admin as a third party).
+    function _repayInFull(Signer memory s, uint256 loanId) internal {
+        Signers.start(s);
+        _repayInFullBroadcasting(loanId);
+    }
+
+    function _repayInFullBroadcasting(uint256 loanId) private {
         uint256 repayAmt = RepayFacet(diamond).calculateRepaymentAmount(loanId);
         usdc.approve(diamond, _repayAllowance(loanId, repayAmt));
         RepayFacet(diamond).repayLoan(loanId);
@@ -713,14 +729,14 @@ abstract contract PositiveFlowsBase is Script {
         internal
         returns (FixedRateSwapAdapter adapter, LibSwap.AdapterCall[] memory route)
     {
-        vm.startBroadcast(deployerKey);
-        adapter = new FixedRateSwapAdapter(vm.addr(deployerKey), diamond);
+        Signers.start(deployerSigner);
+        adapter = new FixedRateSwapAdapter(deployerSigner.addr, diamond);
         // 1e18 WETH at WETH_PRICE_E8 (8 decimals) buys that many 6-decimal USDC.
         adapter.setRate(address(weth), address(usdc), uint256(WETH_PRICE_E8) * 1e6 / 1e8, 1e18);
         usdc.mint(address(adapter), 10 * LOAN_AMOUNT);
         vm.stopBroadcast();
 
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         AdminFacet(diamond).addSwapAdapter(address(adapter));
         vm.stopBroadcast();
         address[] memory adapters = AdminFacet(diamond).getSwapAdapters();
@@ -752,7 +768,7 @@ abstract contract PositiveFlowsBase is Script {
     }
 
     function _removeFixedRateAdapter(FixedRateSwapAdapter adapter) internal {
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         AdminFacet(diamond).removeSwapAdapter(address(adapter));
         vm.stopBroadcast();
     }

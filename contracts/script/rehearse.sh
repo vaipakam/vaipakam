@@ -62,12 +62,18 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #                forks (bot keys funded and granted their roles, blocks
 #                mined) and the report lists what it changed. A plan with no
 #                bundle (no abi-sync step) or no desired file is not covered
-#   9. compare   nothing outside the scratch folder changed
-#  10. verdict   commit, tree digest, input digest, plan digest, chain set,
+#   9. smoke     the staged positive-flow modules on each fork, with test
+#                actors whose keys are made for the run, the roles signing
+#                as their impersonated addresses, and every wait a step of
+#                the one clock. They point the Diamond at their own mock
+#                prices and tokens; the report lists what they changed
+#  10. compare   nothing outside the scratch folder changed
+#  11. verdict   commit, tree digest, input digest, plan digest, chain set,
 #                fork blocks and time; the report lists the limits
 #
-# alpha05's subset (#3895) and the smoke flows join as stages when they land;
-# until then the report names each as not run.
+# alpha05's subset (#3895) and the cross-chain smoke (one reward day and the
+# platform token's round trip) join as stages when they land; until then the
+# report names each as not run.
 #
 # Testable with stubs (rehearse.test.sh): every external command is reached
 # through a variable (RH_FORGE, RH_NODE, RH_DEPLOY_SCRIPT, RH_PREDEPLOY, …),
@@ -137,6 +143,14 @@ RH_INDEXER_DB="${RH_INDEXER_DB:-pnpm --silent --dir $REPO_ROOT --filter @vaipaka
 RH_OFFCHAIN="${RH_OFFCHAIN:-pnpm --silent --dir $REPO_ROOT --filter @vaipakam/keeper run rehearsal:offchain}"
 RH_PUBLISH_DRY="${RH_PUBLISH_DRY:-pnpm --silent --dir $REPO_ROOT --filter @vaipakam/keeper run rehearsal:publish-dry}"
 RH_OFFCHAIN_SUMMARY="${RH_OFFCHAIN_SUMMARY:-$SCRIPT_DIR/rehearsal-offchain-summary.mjs}"
+# The smoke stage's flows on chain (#3896): the staged positive-flow modules,
+# each run on each fork by its own runner. RH_SMOKE_MODULES narrows the list
+# (space-separated module names) for looking into one; a narrowed run's
+# verdict is never green. Unset, every staged module runs.
+RH_SMOKE_RUN="${RH_SMOKE_RUN:-$SCRIPT_DIR/lib/rehearsal-smoke-module.sh}"
+RH_FLOWS_DIR="${RH_FLOWS_DIR:-$SCRIPT_DIR/positive-flows}"
+RH_CLOCK_CMD="${RH_CLOCK_CMD:-bash $SCRIPT_DIR/lib/rehearsal-clock.sh}"
+RH_CAST="${RH_CAST:-cast}"
 
 # ── The chain registry: slug → chain id and the RPC variable to fork from.
 # The same table as the deploy scripts' (deploy-testnet.sh, deploy-mainnet.sh).
@@ -164,6 +178,8 @@ DESIRED=""
 DESIRED_SHA=""
 READBACK_SUMMARY=""
 OFFCHAIN_SUMMARY=""
+SMOKE_ROWS=()
+SMOKE_CHANGES=()
 declare -A FORK_URL FORK_BLOCK
 CHAINS=()
 STEP_LINES=()
@@ -253,7 +269,12 @@ JSON
       *" offchain "*) : ;;
       *) echo "- The indexer and keeper against the forks, and the Workers' publish dry runs: the run stopped before the off-chain stage." ;;
     esac
-    echo "- alpha05's scenario subset against the forks (#3895), and the smoke flows on chain and across chains (#3896)."
+    echo "- alpha05's scenario subset against the forks (#3895)."
+    echo "- The cross-chain smoke: one reward day closed, finalized and broadcast from Base and received on each mirror, and the platform token sent to a mirror and back (#3896)."
+    case " ${STAGES_RUN[*]+"${STAGES_RUN[*]}"} " in
+      *" smoke "*) : ;;
+      *) echo "- The flows on chain: the run stopped before the smoke stage." ;;
+    esac
     echo
     echo "## Limits (design section 10)"
     echo "- A fork is one chain's state at one block: real sequencers, mempools, gas markets and outside actors are absent."
@@ -285,6 +306,16 @@ JSON
     if [ -n "$OFFCHAIN_SUMMARY" ]; then
       echo "## Off-chain stage (#3894)"
       echo "$OFFCHAIN_SUMMARY"
+      echo
+    fi
+    if [ "${#SMOKE_ROWS[@]}" -gt 0 ]; then
+      echo "## Smoke flows on chain (#3896)"
+      echo "| Chain | Module | Result | Log |"
+      echo "| --- | --- | --- | --- |"
+      printf '%s\n' "${SMOKE_ROWS[@]}"
+      echo
+      echo "What the stage changed on the forks:"
+      printf -- '- %s\n' "${SMOKE_CHANGES[@]+"${SMOKE_CHANGES[@]}"}"
       echo
     fi
     echo "## Logs"
@@ -676,7 +707,70 @@ else
   [ "$publish_ok" = 1 ] || { FAILED_STAGE="offchain (publish dry runs)"; exit 1; }
 fi
 
-# ── 9. compare ─────────────────────────────────────────────────────────
+# ── 9. smoke ───────────────────────────────────────────────────────────
+# The staged positive flows on each fork (design section 7, "Flows on
+# chain"). The roles (the deployer deploys the flows' mocks, the admin points
+# the Diamond at them) sign as their impersonated addresses through Signers;
+# the four test actors are keys made here, funded on the fork, and never
+# written anywhere (their variable names end in PRIVATE_KEY, so the redactor
+# replaces them in every log). Every wait moves every fork (lib/rehearsal-clock.sh).
+stage smoke
+smoke_modules=()
+if [ -n "${RH_SMOKE_MODULES:-}" ]; then
+  read -r -a smoke_modules <<<"$RH_SMOKE_MODULES"
+  # A narrowed run is for looking into a module; it never stands for the deploy.
+  UNCOVERED+=("the smoke stage ran only the modules RH_SMOKE_MODULES named (${smoke_modules[*]}), not every staged module")
+else
+  while IFS= read -r m; do smoke_modules+=("$(basename "$m" .s.sol)"); done \
+    < <(grep -l "is PositiveFlowsStaged" "$RH_FLOWS_DIR"/*.s.sol | sort)
+fi
+[ "${#smoke_modules[@]}" -gt 0 ] || { FAILED_STAGE="smoke (no staged flow module found)"; exit 1; }
+smoke_failed=()
+clock_urls=$(fork_urls)
+clock_urls="${clock_urls% }"
+for c in "${CHAINS[@]}"; do
+  url="${FORK_URL[$c]}"
+  # Keys made for this chain's run. Exported under *_PRIVATE_KEY names so the
+  # redactor knows their values; the module helper hands them to the actors
+  # after rehearsal_enter pins every key variable to zero.
+  funded=("$DEPLOYER_ADDRESS" "$ADMIN_ADDRESS")
+  for actor in LENDER BORROWER NEW_LENDER NEW_BORROWER; do
+    kv="SMOKE_${actor}_PRIVATE_KEY"
+    key=$($RH_CAST wallet new --json | jq -r '.[0].private_key')
+    [ -n "$key" ] && [ "$key" != null ] || { FAILED_STAGE="smoke (making the $actor key)"; exit 1; }
+    printf -v "$kv" '%s' "$key"
+    export "${kv?}"
+    funded+=("$($RH_CAST wallet address --private-key "$key")")
+  done
+  for who in "${funded[@]}"; do
+    # 100 of the native coin each: a module's gas, with room.
+    if ! $RH_CAST rpc --rpc-url "$url" anvil_setBalance "$who" 0x56BC75E2D63100000 >/dev/null 2>&1; then
+      FAILED_STAGE="smoke (funding $who on $c)"; exit 1
+    fi
+  done
+  SMOKE_CHANGES+=("$c: the deployer, the admin and four test actors made for the run each set to 100 of the native coin (${funded[*]})")
+  for m in "${smoke_modules[@]}"; do
+    mlog="$LOGS/smoke-$c-$m.log"
+    if (cd "$CONTRACTS_DIR" && RH_ENV_FILE="$RH_ENV_FILE" RH_CLOCK_URLS="$clock_urls" STAGED_CLOCK_CMD="$RH_CLOCK_CMD" \
+          $RH_SMOKE_RUN "$url" "$m") 2>&1 | rh_redact > "$mlog"; then
+      SMOKE_ROWS+=("| $c | $m | passed | logs/$(basename "$mlog") |")
+      log "  ✓ $c: $m"
+    else
+      SMOKE_ROWS+=("| $c | $m | **failed** | logs/$(basename "$mlog") |")
+      smoke_failed+=("$c:$m")
+      log "  ✗ $c: $m failed (logs/$(basename "$mlog"))"
+      tail -8 "$mlog" | sed 's/^/      /' | tee -a "$LOGS/driver.log"
+    fi
+  done
+  SMOKE_CHANGES+=("$c: the Diamond and its price guard pointed at the flows' own mock tokens, price feeds, pool and sanctions list, and the positions the flows opened and closed")
+done
+SMOKE_CHANGES+=("every fork: the clock moved by the flows' waits, ending at $($RH_CAST block latest --field timestamp --rpc-url "${FORK_URL[${CHAINS[0]}]}" 2>/dev/null || echo unknown)")
+if [ "${#smoke_failed[@]}" -gt 0 ]; then
+  FAILED_STAGE="smoke (${smoke_failed[*]})"
+  exit 1
+fi
+
+# ── 10. compare ────────────────────────────────────────────────────────
 stage compare
 "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" snapshot "$SCRATCH/tree.after.json" --scratch "contracts/$VAIPAKAM_REHEARSAL_ROOT"
 "$RH_NODE" "$SCRIPT_DIR/rehearsal-tree.mjs" compare "$SCRATCH/tree.before.json" "$SCRATCH/tree.after.json" 2>&1 \

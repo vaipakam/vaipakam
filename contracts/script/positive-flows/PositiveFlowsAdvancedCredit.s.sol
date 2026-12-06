@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {console} from "forge-std/console.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
+import {Signers} from "../lib/Signers.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibAcceptTerms} from "../../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "../../test/helpers/LibAcceptTestSigner.sol";
@@ -380,7 +381,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
     }
 
     function _setAutoRefinance(bool enabled) internal {
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         AdminFacet(diamond).setAutoRefinanceEnabled(enabled);
         vm.stopBroadcast();
         require(AdminFacet(diamond).getAutoRefinanceEnabled() == enabled, "the auto-refinance switch should land");
@@ -1012,9 +1013,9 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         // admission floor while leaving it ABOVE the 1e18 liquidation
         // trigger — the case that proves the floor is the ADMISSION
         // standard, not merely "not liquidatable yet".
-        // deployerKey, not adminKey: the mock feed is owner-gated to the
+        // The deployer, not the admin: the mock feed is owner-gated to the
         // account that deployed it in `_deployMocksAndConfigure`.
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         _setWethPriceConsistently(1500e8);
         vm.stopBroadcast();
 
@@ -1058,7 +1059,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
 
         // Restore the price and run the SAME sale for real: it must now
         // settle, proving the refusal above was the floor and nothing else.
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         _setWethPriceConsistently(2000e8);
         vm.stopBroadcast();
 
@@ -1141,7 +1142,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
             LibAcceptTestSigner.buildSaleTerms(diamond, vm.addr(lenderKey), saleOfferId, true, loanId);
         bytes memory _ssig26 = LibAcceptTestSigner.sign(diamond, _ts26, lenderKey);
 
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         _setWethPriceConsistently(1500e8);
         vm.stopBroadcast();
 
@@ -1179,7 +1180,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         );
         console.log("Sub-floor listing accept refused with SalePositionBelowSolvencyFloor");
 
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         _setWethPriceConsistently(2000e8);
         vm.stopBroadcast();
 

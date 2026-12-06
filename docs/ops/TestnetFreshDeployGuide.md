@@ -390,6 +390,14 @@ rehearsed, and lists what the stage changed on the forks. A plan with no
 `abi-sync` step builds no bundle for these runners, so its verdict is never
 green.
 
+Then the smoke stage runs every staged positive-flow module on each fork. The
+deployer and the admin sign as their impersonated addresses; the four test
+actors get keys made for the run, which no log shows. Every wait of a flow
+moves every fork, so the run keeps one clock. The flows point the Diamond at
+their own mock tokens and prices, which is why they run last, after the
+readback and the off-chain stage. `RH_SMOKE_MODULES` narrows the list to look
+into one module; a narrowed run's verdict is never green.
+
 **The rehearsal gates the real deploy (#3896).** Keep the plan file the
 rehearsal ran. The contracts phase of a fresh deploy takes it with `--plan`
 and refuses unless a green verdict under `deployments/.forge-test/rehearsal/`

@@ -715,7 +715,7 @@ abstract contract PositiveFlowsStaged is PositiveFlowsBase {
     /// @dev Every account a stage may sign with, by the name a refusal uses.
     function _actors() private view returns (string[6] memory names, address[6] memory actors) {
         names = ["deployer", "admin", "lender", "borrower", "newLender", "newBorrower"];
-        actors = [vm.addr(deployerKey), admin, lender, borrower, newLender, newBorrower];
+        actors = [deployerSigner.addr, admin, lender, borrower, newLender, newBorrower];
     }
 
     /// @dev The wait between two steps: the longer of the minimum terms age

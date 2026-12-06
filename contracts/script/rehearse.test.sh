@@ -74,7 +74,32 @@ echo "{\"results\":[{\"worker\":\"@vaipakam/keeper\",\"ok\":$ok,\"exit\":$([ $ok
   > "$VAIPAKAM_REHEARSAL_ROOT/reports/publish-dry.json"
 [ "$ok" = true ]
 S
-chmod +x "$WORK/bin/stub-ok" "$WORK/deploy" "$WORK/bin/d1" "$WORK/bin/offchain" "$WORK/bin/publish"
+# The smoke stage's stubs (#3896): cast answers the key, address, balance and
+# block calls offline; the module runner records what it was handed and
+# prints a test key, which the redactor must replace. STUB_SMOKE_FAIL=<module>
+# and STUB_FUND_FAIL make one fail.
+cat > "$WORK/bin/cast" <<'S'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "wallet new") printf '[{"address":"0x0","private_key":"0x%064x"}]\n' "$RANDOM$RANDOM$RANDOM" ;;
+  "wallet address") k="${4#0x}"; echo "0x${k: -40}" ;;
+  "block latest") echo 1700000000 ;;
+  rpc*) echo "$*" >> "$STUB_CAST_LOG"; [ -z "${STUB_FUND_FAIL:-}" ] ;;
+  *) exit 3 ;;
+esac
+S
+cat > "$WORK/bin/smoke" <<'S'
+#!/usr/bin/env bash
+echo "SMOKE url=$1 module=$2 clock=$STAGED_CLOCK_CMD urls=$RH_CLOCK_URLS root=$VAIPAKAM_REHEARSAL_ROOT"
+echo "LENDER KEY $SMOKE_LENDER_PRIVATE_KEY"
+[ "${STUB_SMOKE_FAIL:-}" = "$2" ] && { echo "stage reverted"; exit 1; }
+exit 0
+S
+mkdir -p "$WORK/flows"
+echo 'contract FlowsA is PositiveFlowsStaged {}' > "$WORK/flows/FlowsA.s.sol"
+echo 'contract FlowsB is PositiveFlowsStaged {}' > "$WORK/flows/FlowsB.s.sol"
+echo 'contract NotStaged {}' > "$WORK/flows/NotStaged.s.sol"
+chmod +x "$WORK/bin/stub-ok" "$WORK/deploy" "$WORK/bin/d1" "$WORK/bin/offchain" "$WORK/bin/publish" "$WORK/bin/cast" "$WORK/bin/smoke"
 printf 'DEPLOYER_ADDRESS=0x3333333333333333333333333333333333333333\nADMIN_ADDRESS=0x4444444444444444444444444444444444444444\nDEPLOYER_PRIVATE_KEY=0xnotloaded\nBASE_SEPOLIA_RPC_URL=https://p.example/v2/SECRETKEY\nCCIP_ROUTER_BASE_SEPOLIA="0x00000000000000000000000000000000000000a0" # the router\n' > "$WORK/.env"
 
 fails=0
@@ -91,6 +116,7 @@ drive() {
   OUT=$(env "$@" RH_SKIP_FORKS=1 RH_FAKE_FORKS="base-sepolia=http://127.0.0.1:1 arb-sepolia=http://127.0.0.1:2" \
     RH_FORGE="$WORK/bin/stub-ok" RH_PREDEPLOY="$WORK/bin/stub-ok" RH_LAYOUT_GUARD="$WORK/bin/stub-ok.mjs" \
     RH_NODE=node RH_DEPLOY_SCRIPT="$WORK/deploy" RH_ENV_FILE="$WORK/.env" RH_READBACK="$WORK/bin/readback.mjs" \
+    RH_CAST="$WORK/bin/cast" RH_SMOKE_RUN="$WORK/bin/smoke" RH_FLOWS_DIR="$WORK/flows" STUB_CAST_LOG="$WORK/cast.log" \
     RH_INDEXER_DB="${RH_INDEXER_DB:-$WORK/bin/d1}" RH_OFFCHAIN="${RH_OFFCHAIN:-$WORK/bin/offchain}" RH_PUBLISH_DRY="${RH_PUBLISH_DRY:-$WORK/bin/publish}" \
     bash "$HERE/rehearse.sh" --plan "$WORK/plan-$name" --run "t-$name-$$" 2>&1)
   RC=$?
@@ -158,6 +184,34 @@ grep -q "Publish dry runs: 1 of 1 Worker(s) built, nothing published" "$RUNDIR/r
   && ok "the report carries the publish dry runs" || bad "publish dry runs not reported"
 ! grep -q "the run stopped before the off-chain stage" "$RUNDIR/report.md" \
   && ok "a run that reached the stage does not list it as not run" || bad "the stage is listed as not run"
+
+# The smoke stage (#3896).
+grep -q "SMOKE url=http://127.0.0.1:2 module=FlowsB clock=.*rehearsal-clock.sh urls=http://127.0.0.1:1 http://127.0.0.1:2 root=deployments/.forge-test/rehearsal/t-good-$$" "$RUNDIR/logs/smoke-arb-sepolia-FlowsB.log" \
+  && ok "each flow module runs on each fork, with the all-forks clock" || bad "smoke: $(head -1 "$RUNDIR/logs/smoke-arb-sepolia-FlowsB.log" 2>/dev/null)"
+[ ! -e "$RUNDIR/logs/smoke-base-sepolia-NotStaged.log" ] && ok "only the staged modules run" || bad "a module that is not staged ran"
+if grep -q "LENDER KEY \${SMOKE_LENDER_PRIVATE_KEY}" "$RUNDIR/logs/smoke-base-sepolia-FlowsA.log" && ! grep -rqE "LENDER KEY 0x[0-9a-f]{64}" "$RUNDIR"; then
+  ok "the actors' keys made for the run never reach a log"
+else
+  bad "an actor key reached a log: $(grep 'LENDER KEY' "$RUNDIR/logs/smoke-base-sepolia-FlowsA.log")"
+fi
+grep -q "| base-sepolia | FlowsA | passed |" "$RUNDIR/report.md" && grep -q "four test actors made for the run" "$RUNDIR/report.md" \
+  && ok "the report lists each flow's result and what the stage changed" || bad "no smoke section in the report"
+! grep -q "the run stopped before the smoke stage" "$RUNDIR/report.md" && ok "a run that reached the smoke stage does not list it as not run" || bad "smoke listed as not run"
+
+drive smokefail "$GOOD" STUB_SMOKE_FAIL=FlowsA
+[ "$RC" -ne 0 ] && grep -q '"failedStage": "smoke (base-sepolia:FlowsA arb-sepolia:FlowsA)"' "$RUNDIR/verdict.json" \
+  && [ -f "$RUNDIR/logs/smoke-arb-sepolia-FlowsB.log" ] \
+  && ok "a failing flow fails the run, named by chain and module, after every flow ran" || bad "a failing flow: rc $RC $(grep failedStage "$RUNDIR/verdict.json")"
+grep -q "| base-sepolia | FlowsA | \*\*failed\*\* |" "$RUNDIR/report.md" && ok "the report marks the failed flow" || bad "failed flow not marked"
+
+drive narrowed "$GOOD" RH_SMOKE_MODULES=FlowsA
+[ "$RC" -ne 0 ] && grep -q "the smoke stage ran only the modules RH_SMOKE_MODULES named (FlowsA)" "$RUNDIR/report.md" \
+  && [ ! -f "$RUNDIR/logs/smoke-base-sepolia-FlowsB.log" ] \
+  && ok "a narrowed smoke run runs only its modules and is never green" || bad "a narrowed smoke run passed: rc $RC"
+
+drive fundfail "$GOOD" STUB_FUND_FAIL=1
+[ "$RC" -ne 0 ] && grep -q '"failedStage": "smoke (funding' "$RUNDIR/verdict.json" \
+  && ok "an actor that cannot be funded stops the stage" || bad "a funding failure passed: rc $RC"
 
 drive offfail "$GOOD" STUB_OFFCHAIN_FAIL=base-sepolia
 [ "$RC" -ne 0 ] && grep -q '"failedStage": "offchain (base-sepolia)"' "$RUNDIR/verdict.json" \

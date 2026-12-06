@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {ForcedSalePreviewFacet} from "../../src/facets/ForcedSalePreviewFacet.sol";
 import {console} from "forge-std/console.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
+import {Signers} from "../lib/Signers.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../../src/libraries/LibSwap.sol";
 import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
@@ -461,13 +462,13 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
     // ─── Helpers ──────────────────────────────────────────────────────────
 
     function _setPeriodicSwitch(bool on) internal {
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         NumeraireConfigFacet(diamond).setPeriodicInterestEnabled(on);
         vm.stopBroadcast();
     }
 
     function _setFinerCadenceThreshold(uint256 value) internal {
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         NumeraireConfigFacet(diamond).setMinPrincipalForFinerCadence(value);
         vm.stopBroadcast();
     }
