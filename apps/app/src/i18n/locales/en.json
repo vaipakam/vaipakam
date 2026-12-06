@@ -1394,6 +1394,8 @@
       "routeSwapToRepayIntent": "A repay-from-collateral auction is open on this token: collateral is committed to a live order to repay the loan. The token can still be transferred, but after a transfer the auction can no longer settle and can only be cancelled.",
       "routeUnrecognized": "A protocol route this app version doesn’t recognise is open on this token. A transfer may stop it from completing.",
       "routeUnknown": "We couldn’t read whether a protocol route is open on this token right now — re-check before relying on a transfer leaving it intact.",
+      "routeDead": "This token has moved since the route opened, so the route can no longer complete. Anyone can now cancel it to close it out.",
+      "routeDeadUnknown": "We couldn’t check whether this route can still complete. If the token has moved since the route opened, it can’t, and it can only be cancelled.",
       "holderLockLabel": "Holder lock",
       "holderLocked": "The current holder has locked their position NFTs: this token can’t be transferred until they unlock, and an unlock waits the delay they set.",
       "holderLockUnknown": "We couldn’t read whether the current holder has locked their position NFTs — don’t rely on this token being transferable until this reads clean.",
