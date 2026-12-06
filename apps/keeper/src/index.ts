@@ -50,23 +50,16 @@
  *      optimisation could read candidate pairs from the indexer's
  *      `offers` table via the shared D1 binding.
  *
- *   4. `runLiquidityConfidence(env)` — depth-tiered-LTV liquidity-
- *      confidence relay (liquidityConfidence.ts; §4.4 step 5 of
- *      docs/DesignsAndPlans/MarketRateWidgetAndDepthTieredLTV.md). Per
- *      chain: for each ERC-20 collateral asset in an active loan, ask
- *      the 0x / 1inch aggregators what a liquidator would net for a sell
- *      of each tier size, derive the aggregator-confirmed tier (best
- *      route over the on-chain PAA list, ≤ `liquiditySlippageBps`), and
- *      walk a D1-backed confidence counter — promote the on-chain
- *      `keeperTier(asset)` one step only after `LIQ_CONFIDENCE_MIN_CHECKS`
- *      consecutive eligible ticks spanning ≥ `LIQ_CONFIDENCE_MIN_WINDOW_DAYS`
- *      days; demote immediately on degradation; never above the on-chain
- *      ceiling. Tier-3 promotion additionally needs the "battle-tested
- *      elsewhere" advisory: the asset enabled as collateral on Aave v3 or
- *      Compound v3, backed by CoinGecko market cap or volume. Fourth consumer of the
- *      signing key (`isKeeperEnabled`); also gated on `depthTieredLtvEnabled`
- *      for the *submit* — the counter is tracked in D1 regardless so the
- *      catch-up after the switch flips is fast.
+ *   4. `runLiquidityConfidence(env)` — the confidence-tier pass
+ *      (liquidityConfidence.ts, rule in tierEvidence.ts, approved
+ *      2026-11-29). Per chain: for each ERC-20 collateral asset in an active
+ *      loan, ask the 0x / 1inch routes what a sale of each tier's test size
+ *      would net; step `keeperTier(asset)` up one at a time only after the
+ *      routes and the chain's own measurement have confirmed the depth for
+ *      the time at depth (24 hours; 7 days for the top tier), and down at
+ *      once. Outside market data only holds the top tier back. Sends need
+ *      `LIQUIDITY_TIER_ENABLED`, the signing key and `depthTieredLtvEnabled`;
+ *      the evidence is kept regardless.
  *
  *   5. `runLiquidator(env)` — autonomous-liquidation pass
  *      (liquidator.ts). Per chain: enumerate **every** active loan via

@@ -87,6 +87,19 @@
   },
   {
     "type": "function",
+    "name": "COLLECTION_CALL_GAS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "CONDUIT",
     "inputs": [],
     "outputs": [
@@ -2013,6 +2026,25 @@
   },
   {
     "type": "event",
+    "name": "RenterForwardFailed",
+    "inputs": [
+      {
+        "name": "nftContract",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "tokenId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "VaultGrantClosed",
     "inputs": [
       {
@@ -2198,6 +2230,11 @@
   },
   {
     "type": "error",
+    "name": "CollectionCallGasShort",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "DiamondCallFailed",
     "inputs": []
   },
@@ -2310,6 +2347,22 @@
     "type": "error",
     "name": "QuantityOverflow",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "RenterForwardRefused",
+    "inputs": [
+      {
+        "name": "nftContract",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

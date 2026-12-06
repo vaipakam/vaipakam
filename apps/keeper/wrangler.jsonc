@@ -492,6 +492,13 @@
   //     intervals after its last update and every rate link is refused.
   //     Simulated first. Permissionless; moves no value and pays only gas.
   //     Ships unset.
+  //   - SEQUENCER_RECORD_ENABLED — 'true' arms the #4003 sequencer record
+  //     pass, every minute: PriceGuard.recordSequencerState() when the
+  //     record would open or close an unreadable-sequencer episode (the feed
+  //     could not be read at its full bound, or reads again). Without it the
+  //     loan clock knows such an outage only from a default or liquidation
+  //     that recorded it. Simulated first. Permissionless; moves no value and
+  //     pays only gas. Ships unset.
   //   - EXIT_RUNNER_ENABLED — 'true' arms the #3752 exit-runner pass, every
   //     minute: for each active loan whose borrower set an exit instruction,
   //     previewExit and, when the run is due with no skip, runExit (close) or
@@ -518,6 +525,12 @@
   //     keyed by contract address, written to the shared asset_ranking table
   //     the app's asset trust tiers read. A failed day keeps the last good
   //     list. Off-chain only; sends no transaction. Ships unset.
+  //   - MARKET_DATA_COINGECKO_ENABLED / MARKET_DATA_COINPAPRIKA_ENABLED /
+  //     MARKET_DATA_DEFILLAMA_ENABLED — #4077, one switch per outside
+  //     market-data source, shared by every pass that reads it; on a mainnet
+  //     keeper a source also needs its key (COINGECKO_API_KEY,
+  //     COINPAPRIKA_API_KEY, DEFILLAMA_API_KEY, machine env file only) or it
+  //     is refused. All ship unset.
   //   - REWARD_STAGING_UPKEEP_ENABLED — 'true' arms the #3097 reward staging
   //     upkeep pass, hourly: prepareStagedDay / reserveStagedDay /
   //     resolveStagedDayPage for open staging records, reserveDomainPage /

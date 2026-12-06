@@ -24,17 +24,18 @@ import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
  *      ── Keeper-accessible surface (Phase 6) ────────────────────────────────
  *      Keeper authority is gated per-action via
  *      {requireKeeperFor(action, loan, lenderSide)} against the relevant
- *      NFT holder's `approvedKeeperActions` bitmask. Two actions are
- *      accepted at these two entry points:
+ *      NFT holder's `approvedKeeperActions` bitmask. One loan-keyed action
+ *      is accepted today:
  *
- *        EarlyWithdrawalFacet.createLoanSaleOffer    → INIT_EARLY_WITHDRAW
- *        EarlyWithdrawalSettleFacet.completeLoanSale       → COMPLETE_LOAN_SALE
+ *        AutoLifecycleFacet.extendLoanInPlace          → EXTEND
  *
  *      (K1, KeeperApprovalsReviewDesign section 4, took the early close
  *      out of automation: `precloseDirect`, `transferObligationViaOffer`
  *      and `offsetWithNewOffer` take the borrower position's holder only,
- *      and the external `completeOffset` is gone. INIT_PRECLOSE and
- *      COMPLETE_OFFSET grant nothing until the setter refuses them.)
+ *      and the external `completeOffset` is gone. K2 (#3790) did the same
+ *      for the lender's listing: `createLoanSaleOffer` takes the lender
+ *      position's holder only, and the external `completeLoanSale` is gone.
+ *      Their four bits are retired and `approveKeeper` refuses them.)
  *
  *      (#3042 retired `RefinanceFacet.refinanceLoan` → REFINANCE: a
  *      refinance now completes only inside the accept of its tagged offer.)

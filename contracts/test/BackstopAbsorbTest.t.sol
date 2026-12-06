@@ -511,6 +511,8 @@ contract BackstopAbsorbTest is SetupTest {
                 treasuryPrincipalDue: tDue,
                 active: active,
                 retryAttempted: retried,
+                rateNum: 0,
+                rateDen: 0,
                 lenderBonusDue: 0
             })
         );
@@ -540,6 +542,8 @@ contract BackstopAbsorbTest is SetupTest {
                 treasuryPrincipalDue: tDue,
                 active: active,
                 retryAttempted: retried,
+                rateNum: 0,
+                rateDen: 0,
                 lenderBonusDue: 0
             })
         );

@@ -178,8 +178,9 @@ contract PauseGatingTest is SetupTest {
     }
 
     function test_pause_completeLoanSale() public {
+        vm.prank(address(diamond));
         vm.expectRevert(LibPausable.EnforcedPause.selector);
-        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSale(0);
+        EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(0);
     }
 
     // ── PartialWithdrawalFacet ──────────────────────────────────────────────

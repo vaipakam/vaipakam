@@ -373,6 +373,59 @@ contract LenderIntentCapitalTest is SetupTest {
         assertEq(_capital(), 0, "left the balance");
     }
 
+    /// @dev VLT-091 twin of the test above on the owner's ordinary Withdraw:
+    ///      an account without protected mode is held by the pause until the
+    ///      escape opens, then paid to its own wallet.
+    function test_ordinaryWithdraw_duringPause_unprotected_onlyOnceTheEscapeOpens() public {
+        ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
+        vm.startPrank(lender);
+        ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
+        VaultDepositoryFacet(address(diamond)).depositToVault(0, mockERC20, 0, PRINCIPAL);
+        vm.stopPrank();
+        assertFalse(ProtectedAccountFacet(address(diamond)).isProtectionOn(lender), "not protected");
+        vm.prank(owner);
+        AdminFacet(address(diamond)).pause();
+        vm.prank(lender);
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, PRINCIPAL, lender);
+
+        vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+        vm.prank(lender);
+        uint256 queued =
+            VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, PRINCIPAL, lender);
+        assertEq(queued, 0, "paid at once");
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + PRINCIPAL, "paid through the escape");
+    }
+
+    /// @dev VLT-091 — a protected account with a recovery address in force:
+    ///      the escape on the lending route pays that address, not the owner.
+    function test_withdraw_duringEscape_protectedWithRecovery_paysTheRecoveryAddress() public {
+        address recovery = LibTestProtection.recoveryOf(lender);
+        LibTestProtection.requestRecovery(
+            address(diamond), lender, lender, LibTestProtection.recoveryKey(lender)
+        );
+        vm.warp(vm.getBlockTimestamp() + 2 * 2 days);
+        LibTestProtection.enable(address(diamond), lender, 2 days);
+        assertTrue(ProtectedAccountFacet(address(diamond)).isProtectionOn(lender), "protected");
+        _setIntent();
+        _fund(PRINCIPAL);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).pause();
+        vm.prank(lender);
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+
+        vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+        uint256 recoveryBefore = ERC20(mockERC20).balanceOf(recovery);
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        assertEq(ERC20(mockERC20).balanceOf(recovery), recoveryBefore + PRINCIPAL, "recovery address paid");
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "owner wallet not paid");
+        assertEq(_capital(), 0, "left the balance");
+    }
+
     function _replaceLender(address nominee) internal {
         LibTestProtection.enableWithNfts(address(diamond), lender, 2 days);
         address[3] memory signers = [makeAddr("is1"), makeAddr("is2"), makeAddr("is3")];

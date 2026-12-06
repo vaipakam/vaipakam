@@ -607,6 +607,29 @@ describe('statement rows: review round 1 (#4106)', () => {
     expect(proceeds.amount).toBe('990');
   });
 
+  it('states an advance once on each side: taken, set aside from the position or repaid, and paid to the slot owner', () => {
+    const rows = (w: string, events: StatementEvent[]) =>
+      buildStatement(input(w, events)).rows.map((r) => [r.kind, r.direction, r.amount, r.fee]);
+    const taken = ev('AdvanceTaken', { holder: LENDER, slotOwner: BUYER, slot: 0, asset: USDC, amount: '1000', rateBps: '500', fee: '2', received: '998' });
+    expect(rows(LENDER, [taken])).toEqual([['Advance received', 'in', '1000', '2']]);
+    expect(rows(BUYER, [taken])).toEqual([['Advance lent', 'out', '1000', null]]);
+
+    // A repayment while the slot owner is flagged is set aside in the holder's vault: the set-aside states it, once.
+    const tx = '0x' + '7'.repeat(64);
+    const flagged = [
+      ev('AdvancePaidFromPosition', { asset: USDC, interestPart: '5', principalPart: '95', principalStillOwed: '905', interestStillOwed: '0' }, { tx }),
+      ev('AdvanceRepaidByHolder', { holder: LENDER, asset: USDC, paid: '100' }, { tx }),
+    ];
+    expect(rows(LENDER, flagged)).toEqual([['Advance repaid from a loan payment', 'out', '100', null]]);
+    // A plain repayment goes straight to the slot owner: the holder's repayment and the slot owner's receipt.
+    const plain = [
+      ev('AdvancePaidOut', { slotOwner: BUYER, asset: USDC, setAside: '100', delivered: '99', treasuryCut: '1' }, { tx }),
+      ev('AdvanceRepaidByHolder', { holder: LENDER, asset: USDC, paid: '100' }, { tx }),
+    ];
+    expect(rows(LENDER, plain)).toEqual([['Advance repaid', 'out', '100', null]]);
+    expect(rows(BUYER, plain)).toEqual([['Advance repayment received', 'in', '100', '1']]);
+  });
+
   it('gives a plain fallback hand-over to the lender token holder, not to the stored lender the event names', () => {
     const e = ev('FallbackCustodyMoved', { asset: WETH, amount: '5', move: FALLBACK_MOVE.ToLender, counterparty: LENDER });
     const out = custodyOut(WETH, '5');

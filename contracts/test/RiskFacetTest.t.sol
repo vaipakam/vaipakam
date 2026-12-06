@@ -4961,7 +4961,7 @@ contract RiskFacetTest is Test {
         // Mark sequencer unhealthy — the partial path's first check.
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
             abi.encode(false)
         );
 
@@ -5027,6 +5027,11 @@ contract RiskFacetTest is Test {
         // Flip the discount-path master kill-switch ON.
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);
         // Sequencer healthy.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
+            abi.encode(true)
+        );
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
@@ -5123,7 +5128,7 @@ contract RiskFacetTest is Test {
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
             abi.encode(false)
         );
         vm.expectRevert(RiskDiscountedLiquidationFacet.SequencerUnhealthy.selector);
@@ -5138,7 +5143,7 @@ contract RiskFacetTest is Test {
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
             abi.encode(true)
         );
         // HF = 1.5e18 (loan-init floor) → fails HF<1 gate.
@@ -5161,7 +5166,7 @@ contract RiskFacetTest is Test {
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector),
+            abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
             abi.encode(true)
         );
         vm.mockCall(
@@ -5559,6 +5564,7 @@ contract RiskFacetTest is Test {
         TestMutatorFacet(address(diamond)).setTierLiqDiscountBpsRaw(1500, 1000, 800);
 
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);
+        vm.mockCall(address(diamond), abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector), abi.encode(true));
         vm.mockCall(address(diamond), abi.encodeWithSelector(OracleFacet.sequencerHealthy.selector), abi.encode(true));
         vm.mockCall(
             address(diamond),

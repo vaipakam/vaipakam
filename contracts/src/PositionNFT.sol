@@ -358,6 +358,14 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
         }
     }
 
+    /// @notice `holder`'s lock count: it rises on every lock, so a standing
+    ///         permission stamped with it ends at the next lock and is not
+    ///         revived when the lock lifts (#3790 K2, a lender's sale
+    ///         instruction).
+    function lockEpochOf(address holder) external view returns (uint256) {
+        return _locks[holder].epoch;
+    }
+
     /// @notice Whether `holder`'s tokens are locked now.
     function isLocked(address holder) public view returns (bool) {
         return _locks[holder].locked;

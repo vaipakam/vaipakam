@@ -322,6 +322,12 @@ interface BaseEnv {
    *  next run. Permissionless; the reference forms the value from its own
    *  sources, moves no value and the keeper pays only gas. */
   RATE_REFERENCE_UPDATE_ENABLED?: string;
+  /** #4003 — arms the sequencer record pass: every minute, per chain whose
+   *  price guard has a sequencer feed, `recordSequencerState()` on the guard
+   *  when the record would open an unreadable-sequencer episode or close
+   *  one, so the loan clock knows how long the feed could not be read.
+   *  Permissionless; moves no value and pays only gas. */
+  SEQUENCER_RECORD_ENABLED?: string;
   /** #3752 — arms the exit-runner pass: every minute, per chain, for each
    *  active loan whose borrower set an exit instruction, reads
    *  `previewExit` and, when the run is due with no skip, sends
@@ -352,6 +358,26 @@ interface BaseEnv {
    *  trust tiers. Off-chain only: reads two public APIs, sends no
    *  transaction. */
   ASSET_RANKINGS_ENABLED?: string;
+
+  // Market-data sources (#4077). `secret_text` like the flags above. One
+  // switch per outside source, shared by every pass that reads it, because a
+  // plan is bought from one source at a time. On a keeper that serves a
+  // mainnet a source switched on also needs its key; without one it is
+  // refused by name, at start-up and on every run (`marketDataSources.ts`).
+  // A source off is read by no pass: each treats it as a failed read.
+  /** 'true' switches CoinGecko on: the asset rankings and the confidence
+   *  tier's market-size reads. Key: {@link Env.COINGECKO_API_KEY}. */
+  MARKET_DATA_COINGECKO_ENABLED?: string;
+  /** 'true' switches CoinPaprika on: the asset rankings. Key:
+   *  {@link Env.COINPAPRIKA_API_KEY}. */
+  MARKET_DATA_COINPAPRIKA_ENABLED?: string;
+  /** 'true' switches DeFiLlama on: the confidence tier's collateral-listing
+   *  read. Key: {@link Env.DEFILLAMA_API_KEY}. */
+  MARKET_DATA_DEFILLAMA_ENABLED?: string;
+  /** 'true' arms the confidence-tier pass's `setKeeperTier` sends (in
+   *  addition to KEEPER_ENABLED). The pass measures and keeps its evidence
+   *  either way. */
+  LIQUIDITY_TIER_ENABLED?: string;
 
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the protocol upkeep pass (in addition to KEEPER_ENABLED):
@@ -451,26 +477,28 @@ interface BaseEnv {
   /** Highest gas limit × fee per gas: the most one send's fee can cost. */
   GAS_MAX_TX_FEE_WEI?: string;
 
-  // Depth-tiered-LTV liquidity-confidence relay knobs
-  // (`liquidityConfidence.ts`, §4.4 step 5). Both default
-  // conservatively when unset; demotion is always immediate.
-  /** consecutive eligible-to-promote ticks required before a step up (default 5) */
-  LIQ_CONFIDENCE_MIN_CHECKS?: string;
-  /** wall-clock days that eligible streak must also span (default 3) */
-  LIQ_CONFIDENCE_MIN_WINDOW_DAYS?: string;
-  // Tier-3 "battle-tested elsewhere" advisory in
-  // `liquidityConfidence.ts::battleTestedElsewhere`: signal ① required, plus
-  // one of ② / ③ (#2746). All thresholds in plain USD; all optional with
-  // sensible defaults.
-  /** Signal ① — min USD TVL of an Aave v3 / Compound v3 pool that enables the
+  // The confidence-tier rule's times (`liquidityConfidence.ts`, approved
+  // 2026-11-29). Each is bounded so the approved figure is the weakest a
+  // deployment can set; a value out of bounds reads as the default.
+  /** Hours of confirmed depth before a step below the top tier (24..720,
+   *  default 24). */
+  LIQ_CONFIDENCE_STEP_HOURS?: string;
+  /** Days of confirmed depth before the step to the top tier (7..90,
+   *  default 7). */
+  LIQ_CONFIDENCE_TOP_STEP_DAYS?: string;
+  /** The longest gap, in minutes, between runs with evidence whose time still
+   *  counts (1..60, default 15). */
+  LIQ_CONFIDENCE_INTERVAL_MINUTES?: string;
+  /** How many seconds into its minute a run may start, at random (5..40,
+   *  default 20). */
+  LIQ_CONFIDENCE_JITTER_SECONDS?: string;
+  // The outside checks' thresholds (`outsideTierSources.ts`), plain USD.
+  /** DeFiLlama — min USD TVL of an Aave v3 / Compound v3 pool that enables the
    *  asset as collateral. Default $10M. */
   LIQ_TIER3_MIN_TVL_USD?: string;
-  /** Disable signal ① entirely (`1` / `true`). It is the required signal, so
-   *  with it disabled no asset is promoted to Tier 3. Default off. */
-  LIQ_TIER3_DISABLE_DEFI_LISTING?: string;
-  /** Signal ② — min USD circulating market cap (CoinGecko). Default $1B. */
+  /** CoinGecko — min USD circulating market cap. Default $1B. */
   LIQ_TIER3_MIN_MCAP_USD?: string;
-  /** Signal ③ — min USD 24h trading volume (CoinGecko). Default $50M/day. */
+  /** CoinGecko — min USD 24h trading volume. Default $50M/day. */
   LIQ_TIER3_MIN_VOL_USD?: string;
 
   /** Liquidator-hardening — minimum bps improvement (split-sum vs
@@ -569,6 +597,13 @@ export interface WorkerEnv extends BaseEnv {
   // Aggregator API keys — server-side liquidation quoting.
   ZEROEX_API_KEY?: SecretBinding;
   ONEINCH_API_KEY?: SecretBinding;
+  // #4077 — market-data keys, one per outside source: a paid plan's key,
+  // which is what gives the right to use the source on a mainnet. Not bound
+  // on the Worker, which declines every invocation; the machine sets them in
+  // its env file.
+  COINGECKO_API_KEY?: SecretBinding;
+  COINPAPRIKA_API_KEY?: SecretBinding;
+  DEFILLAMA_API_KEY?: SecretBinding;
   // Autonomous-keeper EOA signing key. The ONLY Worker that holds a
   // signing key (staging plan §2 least-privilege contract).
   KEEPER_PRIVATE_KEY?: SecretBinding;
@@ -605,6 +640,9 @@ export const SECRET_BINDING_KEYS = [
   'PUSH_CHANNEL_PK',
   'ZEROEX_API_KEY',
   'ONEINCH_API_KEY',
+  'COINGECKO_API_KEY',
+  'COINPAPRIKA_API_KEY',
+  'DEFILLAMA_API_KEY',
   'KEEPER_PRIVATE_KEY',
   'PRIVATE_TX_RPCS',
 ] as const satisfies readonly (keyof WorkerEnv)[];
@@ -668,12 +706,17 @@ export const PLAIN_VAR_KEYS = [
   'TERMS_ALERT_DAILY_BUDGET',
   'PRICE_CHECKPOINT_ENABLED',
   'RATE_REFERENCE_UPDATE_ENABLED',
+  'SEQUENCER_RECORD_ENABLED',
   'EXIT_RUNNER_ENABLED',
   'STANDING_TOPUP_ENABLED',
   'STANDING_PAYMENTS_ENABLED',
   'FALLBACK_END_ENABLED',
   'FALLBACK_FINISH_ENABLED',
   'ASSET_RANKINGS_ENABLED',
+  'MARKET_DATA_COINGECKO_ENABLED',
+  'MARKET_DATA_COINPAPRIKA_ENABLED',
+  'MARKET_DATA_DEFILLAMA_ENABLED',
+  'LIQUIDITY_TIER_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
   'REWARD_ZEROED_DAY_WINDOW_DAYS',
@@ -686,10 +729,11 @@ export const PLAIN_VAR_KEYS = [
   'GAS_MAX_FEE_PER_GAS_WEI',
   'GAS_MAX_PRIORITY_FEE_PER_GAS_WEI',
   'GAS_MAX_TX_FEE_WEI',
-  'LIQ_CONFIDENCE_MIN_CHECKS',
-  'LIQ_CONFIDENCE_MIN_WINDOW_DAYS',
+  'LIQ_CONFIDENCE_STEP_HOURS',
+  'LIQ_CONFIDENCE_TOP_STEP_DAYS',
+  'LIQ_CONFIDENCE_INTERVAL_MINUTES',
+  'LIQ_CONFIDENCE_JITTER_SECONDS',
   'LIQ_TIER3_MIN_TVL_USD',
-  'LIQ_TIER3_DISABLE_DEFI_LISTING',
   'LIQ_TIER3_MIN_MCAP_USD',
   'LIQ_TIER3_MIN_VOL_USD',
   'SPLIT_MIN_IMPROVEMENT_BPS',
@@ -756,6 +800,10 @@ export interface Env extends BaseEnv {
   PUSH_CHANNEL_PK?: string;
   ZEROEX_API_KEY?: string;
   ONEINCH_API_KEY?: string;
+  /** #4077 — the market-data sources' keys. Never logged or stored. */
+  COINGECKO_API_KEY?: string;
+  COINPAPRIKA_API_KEY?: string;
+  DEFILLAMA_API_KEY?: string;
   KEEPER_PRIVATE_KEY?: string;
   /** #3240 — the one secret whose failed read is NOT collapsed to unset
    *  ({@link readSecretOrFailure}): unset means "every chain sends publicly",
@@ -819,6 +867,9 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
       PUSH_CHANNEL_PK: raw.PUSH_CHANNEL_PK,
       ZEROEX_API_KEY: raw.ZEROEX_API_KEY,
       ONEINCH_API_KEY: raw.ONEINCH_API_KEY,
+      COINGECKO_API_KEY: raw.COINGECKO_API_KEY,
+      COINPAPRIKA_API_KEY: raw.COINPAPRIKA_API_KEY,
+      DEFILLAMA_API_KEY: raw.DEFILLAMA_API_KEY,
       KEEPER_PRIVATE_KEY: raw.KEEPER_PRIVATE_KEY,
     }),
     readSecretOrFailure('PRIVATE_TX_RPCS', raw.PRIVATE_TX_RPCS),
@@ -884,12 +935,17 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     TERMS_ALERT_DAILY_BUDGET: raw.TERMS_ALERT_DAILY_BUDGET,
     PRICE_CHECKPOINT_ENABLED: raw.PRICE_CHECKPOINT_ENABLED,
     RATE_REFERENCE_UPDATE_ENABLED: raw.RATE_REFERENCE_UPDATE_ENABLED,
+    SEQUENCER_RECORD_ENABLED: raw.SEQUENCER_RECORD_ENABLED,
     EXIT_RUNNER_ENABLED: raw.EXIT_RUNNER_ENABLED,
     STANDING_TOPUP_ENABLED: raw.STANDING_TOPUP_ENABLED,
     STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
     FALLBACK_END_ENABLED: raw.FALLBACK_END_ENABLED,
     FALLBACK_FINISH_ENABLED: raw.FALLBACK_FINISH_ENABLED,
     ASSET_RANKINGS_ENABLED: raw.ASSET_RANKINGS_ENABLED,
+    MARKET_DATA_COINGECKO_ENABLED: raw.MARKET_DATA_COINGECKO_ENABLED,
+    MARKET_DATA_COINPAPRIKA_ENABLED: raw.MARKET_DATA_COINPAPRIKA_ENABLED,
+    MARKET_DATA_DEFILLAMA_ENABLED: raw.MARKET_DATA_DEFILLAMA_ENABLED,
+    LIQUIDITY_TIER_ENABLED: raw.LIQUIDITY_TIER_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
     REWARD_ZEROED_DAY_WINDOW_DAYS: raw.REWARD_ZEROED_DAY_WINDOW_DAYS,
@@ -902,10 +958,11 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     GAS_MAX_FEE_PER_GAS_WEI: raw.GAS_MAX_FEE_PER_GAS_WEI,
     GAS_MAX_PRIORITY_FEE_PER_GAS_WEI: raw.GAS_MAX_PRIORITY_FEE_PER_GAS_WEI,
     GAS_MAX_TX_FEE_WEI: raw.GAS_MAX_TX_FEE_WEI,
-    LIQ_CONFIDENCE_MIN_CHECKS: raw.LIQ_CONFIDENCE_MIN_CHECKS,
-    LIQ_CONFIDENCE_MIN_WINDOW_DAYS: raw.LIQ_CONFIDENCE_MIN_WINDOW_DAYS,
+    LIQ_CONFIDENCE_STEP_HOURS: raw.LIQ_CONFIDENCE_STEP_HOURS,
+    LIQ_CONFIDENCE_TOP_STEP_DAYS: raw.LIQ_CONFIDENCE_TOP_STEP_DAYS,
+    LIQ_CONFIDENCE_INTERVAL_MINUTES: raw.LIQ_CONFIDENCE_INTERVAL_MINUTES,
+    LIQ_CONFIDENCE_JITTER_SECONDS: raw.LIQ_CONFIDENCE_JITTER_SECONDS,
     LIQ_TIER3_MIN_TVL_USD: raw.LIQ_TIER3_MIN_TVL_USD,
-    LIQ_TIER3_DISABLE_DEFI_LISTING: raw.LIQ_TIER3_DISABLE_DEFI_LISTING,
     LIQ_TIER3_MIN_MCAP_USD: raw.LIQ_TIER3_MIN_MCAP_USD,
     LIQ_TIER3_MIN_VOL_USD: raw.LIQ_TIER3_MIN_VOL_USD,
     SPLIT_MIN_IMPROVEMENT_BPS: raw.SPLIT_MIN_IMPROVEMENT_BPS,
@@ -929,6 +986,9 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PUSH_CHANNEL_PK: secrets.PUSH_CHANNEL_PK,
     ZEROEX_API_KEY: secrets.ZEROEX_API_KEY,
     ONEINCH_API_KEY: secrets.ONEINCH_API_KEY,
+    COINGECKO_API_KEY: secrets.COINGECKO_API_KEY,
+    COINPAPRIKA_API_KEY: secrets.COINPAPRIKA_API_KEY,
+    DEFILLAMA_API_KEY: secrets.DEFILLAMA_API_KEY,
     KEEPER_PRIVATE_KEY: secrets.KEEPER_PRIVATE_KEY,
     PRIVATE_TX_RPCS: privateTxRpcs,
     // RPC_ZKEVM intentionally unset — Polygon zkEVM is out of scope.
@@ -942,8 +1002,41 @@ export interface ChainConfig {
   diamond: string;
 }
 
+/** The RPC settings {@link chainMeta} reads. */
+type ChainRpcSettings = Pick<
+  Env,
+  | 'RPC_BASE'
+  | 'RPC_ETH'
+  | 'RPC_ARB'
+  | 'RPC_OP'
+  | 'RPC_ZKEVM'
+  | 'RPC_BNB'
+  | 'RPC_BASE_SEPOLIA'
+  | 'RPC_SEPOLIA'
+  | 'RPC_ARB_SEPOLIA'
+  | 'RPC_OP_SEPOLIA'
+  | 'RPC_BNB_TESTNET'
+>;
+
+/**
+ * #4077 — the MAINNETS this keeper has an RPC for, by name. A setting that
+ * must differ on a mainnet keeper (the market-data sources' keys) reads
+ * this rather than a deployment record, so it holds before a Diamond is
+ * recorded and on a host whose secrets are still plain strings. An RPC set
+ * to an empty string counts as unset. A chain counts as a mainnet unless
+ * {@link chainMeta} marks it a testnet, so a chain added there without the
+ * mark is treated as the stricter case.
+ */
+export function mainnetRpcChainNames(env: ChainRpcSettings): string[] {
+  return chainMeta(env)
+    .filter((m) => typeof m.rpc === 'string' && m.rpc.trim() !== '' && m.testnet !== true)
+    .map((m) => m.name);
+}
+
 /** The chains the keeper knows, with the RPC each would use. */
-function chainMeta(env: Env): { id: number; name: string; rpc: string | undefined }[] {
+function chainMeta(
+  env: ChainRpcSettings,
+): { id: number; name: string; rpc: string | undefined; testnet?: true }[] {
   return [
     // Mainnets — included once both the deployment artifact and the
     // matching RPC secret land.
@@ -954,11 +1047,11 @@ function chainMeta(env: Env): { id: number; name: string; rpc: string | undefine
     { id: 1101, name: 'Polygon zkEVM', rpc: env.RPC_ZKEVM },
     { id: 56, name: 'BNB Chain', rpc: env.RPC_BNB },
     // Testnets — pre-mainnet phase indexes these too.
-    { id: 84532, name: 'Base Sepolia', rpc: env.RPC_BASE_SEPOLIA },
-    { id: 11155111, name: 'Sepolia', rpc: env.RPC_SEPOLIA },
-    { id: 421614, name: 'Arbitrum Sepolia', rpc: env.RPC_ARB_SEPOLIA },
-    { id: 11155420, name: 'Optimism Sepolia', rpc: env.RPC_OP_SEPOLIA },
-    { id: 97, name: 'BNB Testnet', rpc: env.RPC_BNB_TESTNET },
+    { id: 84532, name: 'Base Sepolia', rpc: env.RPC_BASE_SEPOLIA, testnet: true },
+    { id: 11155111, name: 'Sepolia', rpc: env.RPC_SEPOLIA, testnet: true },
+    { id: 421614, name: 'Arbitrum Sepolia', rpc: env.RPC_ARB_SEPOLIA, testnet: true },
+    { id: 11155420, name: 'Optimism Sepolia', rpc: env.RPC_OP_SEPOLIA, testnet: true },
+    { id: 97, name: 'BNB Testnet', rpc: env.RPC_BNB_TESTNET, testnet: true },
   ];
 }
 

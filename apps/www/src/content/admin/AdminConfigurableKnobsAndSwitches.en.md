@@ -627,8 +627,16 @@ budget may only tighten the default, never extend it.
 ### Stable-token feed override
 
 Per-symbol reference feed for a stable peg (entry `StableRef`, keyed by a
-symbol of 1 to 10 characters; zero removes it). At most 16 are held.
+symbol of 1 to 10 characters; zero removes it). At most 3 are held
+(`MAX_STABLE_REFS`), so a peg read stays inside its gas bound (#4003).
 Address-only.
+
+Adding a 4th peg is two steps, not one. First remove a peg you no longer
+need (set its entry to zero). The removed symbol keeps its place while any
+version a read may still be answered at can read its feed, so the slot frees
+only once that removal is at or below the guard's floor, that is, after the
+floor wait has passed. Only then does the new symbol's change take a slot;
+a change that lands before then is refused with `TooManyStableRefs`.
 
 ### Sequencer uptime feed
 

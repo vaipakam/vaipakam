@@ -34,7 +34,7 @@ async function checkpoint(sc: Scenario, assets: Hex[]): Promise<void> {
     abi: CHECKPOINT,
     functionName: 'checkpointHourlyPrices',
     args: [assets],
-    gas: 1_000_000n,
+    gas: 4_000_000n,
     chain: null,
     account: w.account!,
   });
