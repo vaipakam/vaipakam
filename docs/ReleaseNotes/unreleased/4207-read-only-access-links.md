@@ -1,4 +1,4 @@
-## alpha05 and agent — read-only access links (PR #<n>)
+## alpha05 and agent — read-only access links (PR #4257)
 
 An owner can now give an accountant, a partner or a co-owner a link that opens a read-only view of the owner's address on one network: its loans, its open offers and its vault holdings. The page the link opens loads no wallet code at all, so it has nothing to sign with; the build walks every chunk that page can load and fails if any of it is a wallet library or the app's own wallet setup.
 
