@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Abi, AbiEvent, AbiParameter } from 'viem';
-import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
 import { POSITION_NFT_INDEXED_EVENTS } from './positionNft.mjs';
 import { activityActor, actorAttributedKinds } from './activityActor';
 import {
@@ -31,7 +31,13 @@ const tupleHasAddress = (p: Param): boolean =>
  */
 const EVENTS: Map<string, readonly Param[]> = (() => {
   const out = new Map<string, Param[]>();
-  for (const item of [...(DIAMOND_ABI_VIEM as Abi), ...(POSITION_NFT_INDEXED_EVENTS as Abi)]) {
+  // Plus the events a protected account's vault emits, which the indexer
+  // reads by topic and writes to the same ledger (vaultEventScan.ts).
+  for (const item of [
+    ...(DIAMOND_ABI_VIEM as Abi),
+    ...(POSITION_NFT_INDEXED_EVENTS as Abi),
+    ...(VaultProtectionABI as Abi),
+  ]) {
     if (item.type !== 'event') continue;
     const inputs = (item as AbiEvent).inputs as readonly Param[];
     const merged = out.get(item.name) ?? [];
@@ -102,6 +108,16 @@ describe('activityParticipants — the rule', () => {
     expect(
       activityParticipants('SwapToRepayIntentLotPulled', { borrower: A, vault: B }),
     ).not.toContain(B);
+  });
+
+  it("files a vault-emitted event under its account, never under whoever acted on it", () => {
+    expect(activityParticipants('VaultLocked', { account: A, by: B })).toEqual([A.toLowerCase()]);
+    expect(activityParticipants('SignerAddRequested', { account: A, signer: B, by: B })).toEqual([A.toLowerCase()]);
+    // A wallet that takes the account is a party.
+    expect(activityParticipants('ReplacementProposed', { account: A, nominee: B, by: A })).toEqual([A.toLowerCase(), B]);
+    expect(activityParticipants('RecoveryClaimRequested', { account: A, recovery: B })).toEqual([A.toLowerCase(), B]);
+    // A retired signing nonce is the vault's own bookkeeping.
+    expect(activityParticipants('NonceBurned', { account: A, key: B })).toEqual([]);
   });
 
   it('never reads an Object.prototype member as an entry', () => {

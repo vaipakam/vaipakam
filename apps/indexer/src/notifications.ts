@@ -906,6 +906,9 @@ const REPLAYED_KINDS: ReadonlySet<string> = new Set([
   // #3719 — the terms and protection rows, and the loan-opened details the
   // `loan_matched` row's terms bag is read from.
   ...TERMS_ALERT_EVENTS,
+  // The vault's manager or recovery change: the archive holds it since the
+  // vault-event scan writes the emitter-checked rows (vaultEventScan.ts).
+  'ProtectionRoleChanged',
   'LoanInitiatedDetails',
   // #3808 — the events that close a waiting gather's row.
   'BorrowingLoanAdded',
