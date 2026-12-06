@@ -207,7 +207,7 @@ export const LENIENT_SITES = [
   {
     site: "src/facets/IntentPreviewFacet.sol:IntentPreviewFacet.previewIntent",
     uses: 2,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code is a follow-up).",
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
   {
     site: "src/facets/LenderIntentFacet.sol:LenderIntentFacet.setLenderIntentPriority",
@@ -267,7 +267,7 @@ export const LENIENT_SITES = [
   {
     site: "src/facets/OfferMatchFacet.sol:OfferMatchFacet.previewMatch",
     uses: 1,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code is a follow-up).",
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
   {
     site: "src/facets/OfferParallelSaleFacet.sol:OfferParallelSaleFacet._syncRecipientFlag",
@@ -282,12 +282,12 @@ export const LENIENT_SITES = [
   {
     site: "src/facets/OfferPreviewFacet.sol:OfferPreviewFacet._previewAcceptCore",
     uses: 3,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code is a follow-up).",
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
   {
     site: "src/facets/OfferPreviewFacet.sol:OfferPreviewFacet._signedBlock",
     uses: 1,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code is a follow-up).",
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
   {
     site: "src/facets/OfferPriceGuardFacet.sol:OfferPriceGuardFacet._holderRefusal",
@@ -452,7 +452,7 @@ export const LENIENT_SITES = [
   {
     site: "src/libraries/LibOfferMatch.sol:LibOfferMatch.previewIntent",
     uses: 2,
-    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code is a follow-up).",
+    reason: "Preview: reports a flag only; an outage is stated by the entry's own refusal (distinct code: #4293).",
   },
   {
     site: "src/libraries/LibPrepayListingWiring.sol:LibPrepayListingWiring.assertListingAuthorized",

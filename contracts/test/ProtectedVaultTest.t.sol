@@ -378,6 +378,55 @@ contract ProtectedVaultTest is Test {
         _depo().adoptUntracked(K20, address(token), 0, 10 ether, source, deadline, sig);
     }
 
+    // ─── VLT-173 / PLT-065: the banned source through an outage ─────────
+
+    /// @dev An adoption from a flagged source registers the SOURCE as
+    ///      confirmed flagged, so while the screen cannot be read the account
+    ///      still cannot move a position; an opening step is refused as an
+    ///      outage; a withdrawal stays open. Clearing the source lifts it.
+    function testBannedSourceHoldsThroughOutageAndLiftsWhenCleared() public {
+        _deposit20(20 ether);
+        token.mint(_vault(user), 50 ether);
+        sanctionsList.setFlagged(source, true);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes memory sig = _adoptSig(address(token), K20, 0, source, 50 ether, deadline);
+        vm.prank(user);
+        _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);
+        assertTrue(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(source), "source registered");
+        assertFalse(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(user), "the wallet's own entry untouched");
+        _mintTo(user, 1);
+
+        sanctionsList.setRevertOnRead(true);
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, user));
+        _core().transferFrom(user, friend, 1);
+        vm.prank(user);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _depo().depositToVault(K20, address(token), 0, 1 ether);
+
+        sanctionsList.setRevertOnRead(false);
+        sanctionsList.setFlagged(source, false);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(source);
+        assertFalse(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(source), "source cleared");
+        sanctionsList.setRevertOnRead(true);
+        vm.prank(user);
+        _core().transferFrom(user, friend, 1);
+        assertEq(_core().ownerOf(1), friend);
+    }
+
+    /// @dev PLT-065: a wallet's own withdrawal stays open while the screen
+    ///      cannot be read; a deposit (new money in) is refused.
+    function testOutageRefusesDepositButNotWithdrawal() public {
+        _deposit20(20 ether);
+        sanctionsList.setRevertOnRead(true);
+        vm.prank(user);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _depo().depositToVault(K20, address(token), 0, 1 ether);
+        uint256 before = token.balanceOf(user);
+        _queue(5 ether, user);
+        assertEq(token.balanceOf(user), before + 5 ether, "withdrawal paid");
+    }
+
     // ─── #3780: a contract wallet adopts through ERC-1271 ────────────────
 
     uint256 constant WALLET_OWNER_KEY = 0xB0B;
