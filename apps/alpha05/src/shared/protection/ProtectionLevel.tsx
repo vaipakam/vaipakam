@@ -38,18 +38,22 @@ export function ProtectionLevel({ safety, signers, ready, destinations }: Props)
   const held = countingReady(ready.data?.held ?? null) ?? [];
   const meta = useTokenMeta(held.map((h) => h.asset)).data;
   // A link naming a level (the checkup's "see the steps") opens on it, so
-  // finishing Maximum never lands on a weaker level's steps.
+  // finishing Maximum never lands on a weaker level's steps. Until the
+  // reader picks one, the default follows the posture as it loads: the next
+  // level above the one met, so a Maximum account read late is never shown
+  // a weaker level's steps.
   const [params] = useSearchParams();
   const asked = params.get('preset');
-  const [target, setTarget] = useState<Preset>(() =>
-    PRESETS.includes(asked as Preset)
+  const [picked, setTarget] = useState<Preset | null>(null);
+  const target: Preset =
+    picked ??
+    (PRESETS.includes(asked as Preset)
       ? (asked as Preset)
       : met.kind === 'preset' && met.preset !== 'maximum'
         ? PRESETS[PRESETS.indexOf(met.preset) + 1]
         : met.kind === 'preset'
           ? 'maximum'
-          : 'strong',
-  );
+          : 'strong');
   const waiting = waitingChanges(safety.data, ready.data, signers.data, destinations.data);
   const mode = safety.data?.mode && safety.data.mode !== 'absent' ? safety.data.mode : null;
   const steps = stepsToward(target, facts);
