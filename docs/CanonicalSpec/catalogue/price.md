@@ -6,8 +6,8 @@ Every test the PRC statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-228 statements and 7 models owe 3569 obligations:
-82 abuse, 2259 dimension-pair, 223 extra, 193 functional, 54 invariant, 93 pair, 203 process, 216 refused, 28 route, 62 step, 156 unit.
+231 statements and 7 models owe 3580 obligations:
+83 abuse, 2259 dimension-pair, 226 extra, 195 functional, 55 invariant, 93 pair, 205 process, 216 refused, 28 route, 62 step, 158 unit.
 
 ## Statements
 
@@ -99,6 +99,17 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-111 extra` | with a reading that agrees, one that refuses, one too old, one too unsure, and an older signed reading brought after a newer one |
 | `PRC-112 functional` | refused, and nothing changed |
 | `PRC-112 extra` | with no reading, a reading that confirms, a muted cross-check whose reading confirms, and a removed one |
+| `PRC-113 unit` |  |
+| `PRC-113 functional` |  |
+| `PRC-113 process` | on at least one path |
+| `PRC-113 extra` | with an announcement refused while a reading counts, a close-out an instant before and after the wait and after twice the wait, a reading after the announcement that confirms and one that differs, a primary answer outside its window, the source's last stale reading brought again after the announcement, and a new loan after the wait |
+| `PRC-114 invariant` | held through random walks |
+| `PRC-114 abuse PRC-T06` |  |
+| `PRC-114 extra` | with a differing reading kept fresh past the silence wait, an announcement made while it counts, a mute while it differs, and the two events |
+| `PRC-115 unit` |  |
+| `PRC-115 functional` |  |
+| `PRC-115 process` | on at least one path |
+| `PRC-115 extra` | with an outage inside the wait, one inside the second wait, and a network with no sequencer |
 | `PRC-120 unit` |  |
 | `PRC-120 functional` |  |
 | `PRC-120 process` | on at least one path |
