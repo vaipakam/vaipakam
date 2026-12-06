@@ -102,8 +102,10 @@ export function postureFacts(safety: SafetyFacts | null, signers: SignerFacts | 
  *  the mode's own changes, the recovery address, the Ready idle period, a
  *  Ready top-up, a signer addition (its date is when it can apply), a
  *  signer removal, a payout destination being added, an unlock of the
- *  position tokens and a scheduled replacement of the wallet. */
-export type WaitingChange = { kind: PendingChange | 'recovery' | 'readyIdle' | 'readyTopUp' | 'signerAdd' | 'signerRemove' | 'destinationAdd' | 'nftUnlock' | 'replacement'; at: number };
+ *  position tokens, and the vault's own waiting operations (a wallet
+ *  replacement, a recovery-claim setting, an open recovery claim, a move of
+ *  the position tokens to the new wallet). */
+export type WaitingChange = { kind: PendingChange | 'recovery' | 'readyIdle' | 'readyTopUp' | 'signerAdd' | 'signerRemove' | 'destinationAdd' | 'nftUnlock' | 'replacement' | 'claimSetting' | 'claim' | 'positionMove'; at: number };
 
 export function waitingChanges(
   safety: SafetyFacts | null,
@@ -115,7 +117,13 @@ export function waitingChanges(
   const out: WaitingChange[] = mode ? pendingChanges(mode).map((p) => ({ kind: p.change, at: p.at })) : [];
   if (mode && mode.nftLock === true && mode.nftUnlockAt !== 0) out.push({ kind: 'nftUnlock', at: mode.nftUnlockAt });
   if (safety?.recovery?.pending) out.push({ kind: 'recovery', at: safety.recovery.pendingAt });
-  if (safety?.replacement?.nominee) out.push({ kind: 'replacement', at: safety.replacement.readyAt });
+  const v = safety?.vaultPending;
+  if (v) {
+    if (v.replacementAt !== 0) out.push({ kind: 'replacement', at: v.replacementAt });
+    if (v.claimSettingAt !== 0) out.push({ kind: 'claimSetting', at: v.claimSettingAt });
+    if (v.claimRunnableAt !== 0) out.push({ kind: 'claim', at: v.claimRunnableAt });
+    if (v.positionMoveAt !== 0) out.push({ kind: 'positionMove', at: v.positionMoveAt });
+  }
   if (ready?.pendingIdle) out.push({ kind: 'readyIdle', at: ready.pendingIdle.at });
   for (const h of ready?.held ?? []) if (h.pending > 0n) out.push({ kind: 'readyTopUp', at: h.pendingAt });
   for (const p of signers?.pending ?? []) out.push({ kind: 'signerAdd', at: p.maturesAt });
@@ -139,7 +147,7 @@ export function waitingComplete(
     // unlock may be waiting unseen.
     (safety.mode === 'absent' || safety.mode.nftLock !== null) &&
     safety.recovery !== null &&
-    safety.replacement !== null &&
+    safety.vaultPending !== null &&
     ready !== null &&
     ready.idle !== null &&
     ready.held !== null &&
