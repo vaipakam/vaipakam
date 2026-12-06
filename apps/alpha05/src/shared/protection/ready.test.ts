@@ -1,7 +1,7 @@
-import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, maxUint256, type Abi, type Log } from 'viem';
+import { decodeFunctionData, encodeAbiParameters, encodeEventTopics, encodeFunctionData, type Abi, type Log } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { ReadyBalanceFacetABI } from '@vaipakam/contracts/abis';
-import { idleWaits, measureReady, READY_TO_PROTECTED, readyBlockers, readyCall, releasableReady, type ReadyAssetView, type ReadyChoice, type ReadyFacts, type ReadyReview } from './ready';
+import { idleWaits, measureReady, READY_TO_PROTECTED, readyBlockers, readyCall, releasableReady, reviewedRelease, type ReadyAssetView, type ReadyChoice, type ReadyFacts, type ReadyReview } from './ready';
 import { readyReceipt } from './readyReceipt';
 
 type Hex = `0x${string}`;
@@ -64,7 +64,8 @@ describe('readyCall', () => {
     expect(decodeFunctionData({ abi: READY, data: encode(set) }).args).toEqual([3 * DAY]);
     const rel = readyCall({ action: 'release', asset: ASSET }, ME, DIAMOND);
     expect(rel.functionName).toBe('releaseReady');
-    expect(rel.args).toEqual([ME, ASSET, maxUint256]);
+    expect(rel.args).toEqual([ME, ASSET, 0n]);
+    expect(readyCall({ action: 'release', asset: ASSET }, ME, DIAMOND, 7n).args).toEqual([ME, ASSET, 7n]);
     expect(readyCall({ action: 'cancelTopUp', asset: ASSET }, ME, DIAMOND).args).toEqual([ME, ASSET]);
   });
 });
@@ -123,6 +124,14 @@ describe('releasableReady', () => {
     // Both parts under one date: the counted figure decides when it is not capped.
     expect(releasableReady(av({ stored: 5n, pending: 3n, pendingAt: NOW - 1, effective: 3n, readyUntil: NOW + DAY }), NOW)).toEqual({ amount: 3n, exact: true });
     expect(releasableReady(av({ stored: 5n, pending: 3n, pendingAt: NOW - 1, effective: 4n, free: 4n, readyUntil: NOW + DAY }), NOW)).toEqual({ amount: 8n, exact: false });
+  });
+});
+
+describe('reviewedRelease', () => {
+  it('sends the amount reviewed at the read, never a top-up that matures later', () => {
+    expect(reviewedRelease(review({ action: 'release', asset: ASSET }, { asset: av({ stored: 5n, effective: 5n, pending: 2n, pendingAt: NOW + 10 }) }))).toBe(5n);
+    expect(reviewedRelease(review({ action: 'release', asset: ASSET }, { asset: null }))).toBeNull();
+    expect(first(review({ action: 'release', asset: ASSET }, { asset: null }))).toBe('ready.balanceUnread');
   });
 });
 

@@ -19,7 +19,7 @@
  *
  * The app never moves a Ready balance except by the reader's own step.
  */
-import { maxUint256, parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
+import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { AdminFacetABI, ReadyBalanceFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
@@ -178,12 +178,22 @@ export function idleWaits(current: number, next: number): boolean {
 }
 
 /** The call that runs the choice; every one goes to the Diamond. */
-export function readyCall(choice: ReadyChoice, account: Hex, diamond: Hex) {
+/** The amount a release was reviewed at: what `releasableReady` gives at
+ *  the review's own block. The call sends exactly this, never "all", so a
+ *  top-up that matures while the wallet is open stays in Ready instead of
+ *  joining a move the reader did not see; the facet caps it at what still
+ *  counts when it lands. Null when the balance or the clock was unread. */
+export function reviewedRelease(r: Pick<ReadyReview, 'facts'>): bigint | null {
+  const a = r.facts.asset;
+  return a === null || r.facts.chainNow === null ? null : releasableReady(a, r.facts.chainNow).amount;
+}
+
+export function readyCall(choice: ReadyChoice, account: Hex, diamond: Hex, releaseAmount: bigint = 0n) {
   switch (choice.action) {
     case 'setIdle':
       return { address: diamond, abi: READY, functionName: 'setReadyIdlePeriod', args: [choice.idle] as readonly unknown[] };
     case 'release':
-      return { address: diamond, abi: READY, functionName: 'releaseReady', args: [account, choice.asset, maxUint256] as readonly unknown[] };
+      return { address: diamond, abi: READY, functionName: 'releaseReady', args: [account, choice.asset, releaseAmount] as readonly unknown[] };
     case 'cancelTopUp':
       return { address: diamond, abi: READY, functionName: 'cancelReadyTopUp', args: [account, choice.asset] as readonly unknown[] };
   }
@@ -196,7 +206,7 @@ export async function readReadyReview(own: OwnStateClient, diamond: Hex, choice:
   const facts = await own.read((c: PublicClient) => readReadyFacts(c, diamond, account, choiceAsset(choice))).then((x) => x.value);
   const base: ReadyReview = { identity, choice, facts, dryRun: null, readAt: Date.now() };
   if (readyBlockers(base, copy).length > 0) return base;
-  const call = readyCall(choice, account, diamond);
+  const call = readyCall(choice, account, diamond, reviewedRelease(base) ?? 0n);
   const dry = await askThrough(own, (c) => c.simulateContract({ ...call, account }));
   return { ...base, dryRun: dry.kind === 'answered' ? null : dry.kind === 'reverted' ? refusalFromError(dry.error) : 'unread', readAt: Date.now() };
 }
@@ -226,7 +236,9 @@ export function readyBlockers(r: ReadyReview, copy: Copy): string[] {
     }
     case 'release': {
       const a = f.asset;
-      if (a !== null && now !== null && releasableReady(a, now).amount === 0n)
+      // The amount sent is the reviewed one, so it must have been read.
+      if (a === null || f.chainNow === null) return [text('ready.balanceUnread')];
+      if (releasableReady(a, f.chainNow).amount === 0n)
         return [a.status === 'expired' && a.readyUntil > 0 ? format('ready.expiredNothing', { at: formatUtc(a.readyUntil) }) : text('ready.nothingHeld')];
       break;
     }

@@ -52,6 +52,10 @@ export interface ReadyHeld {
   pending: bigint;
   pendingAt: number;
   readyUntil: number;
+  /** True when a stored amount and a matured top-up share `readyUntil`,
+   *  which is the later of their two dates: the earlier part may stop
+   *  counting before it, on a date the read cannot give. */
+  untilIsLatest: boolean;
   status: ReadyStatus | null;
 }
 
@@ -89,6 +93,7 @@ export async function readReadyPosture(c: PublicClient, diamond: Hex, account: H
             pending: waiting ? v.pending : 0n,
             pendingAt: waiting ? v.pendingAt : 0,
             readyUntil: v.readyUntil,
+            untilIsLatest: v.stored > 0n && v.pending > 0n && !waiting,
             status: v.status,
             stored: v.stored + (waiting ? 0n : v.pending),
           };

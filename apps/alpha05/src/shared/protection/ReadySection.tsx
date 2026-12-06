@@ -220,6 +220,7 @@ export function ReadySection({ chain, own, ready, safety }: Props) {
  */
 function countsLine(h: ReadyHeld, amount: (n: bigint) => string, copy: Pick<CopyAccess, 'text' | 'format'>): string {
   const { text, format } = copy;
+  if (h.amount > 0n && h.readyUntil > 0 && h.untilIsLatest) return format('ready.countsUntilLatest', { amount: amount(h.amount), at: formatUtc(h.readyUntil) });
   if (h.amount > 0n) return h.readyUntil > 0 ? format('ready.countsUntil', { amount: amount(h.amount), at: formatUtc(h.readyUntil) }) : format('ready.countsNoExpiry', { amount: amount(h.amount) });
   switch (h.status) {
     case 'expired':

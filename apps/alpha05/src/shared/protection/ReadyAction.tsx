@@ -13,7 +13,7 @@ import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
 import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
-import { measureReady, readReadyReview, readyBlockers, readyCall, readyChanged, type ReadyAction, type ReadyChoice, type ReadyReview } from './ready';
+import { measureReady, readReadyReview, readyBlockers, readyCall, readyChanged, reviewedRelease, type ReadyAction, type ReadyChoice, type ReadyReview } from './ready';
 import { readyReceipt } from './readyReceipt';
 
 type Hex = `0x${string}`;
@@ -78,7 +78,9 @@ export function ReadyActionFlow({ chain, own, storeKey, choice, onClose }: Props
       const stop = (reason: string): never => {
         throw new StatedRefusal({ code: 'ReadyStopped', reason, reopensAt: null, remedy: null });
       };
-      const call = readyCall(choice, own.account, diamond);
+      const amount = reviewedRelease(review);
+      if (choice.action === 'release' && (amount === null || amount === 0n)) return stop(text('ready.balanceUnread'));
+      const call = readyCall(choice, own.account, diamond, amount ?? 0n);
       const dry = await askThrough(own, (c) => c.simulateContract({ ...call, account: own.account }));
       if (dry.kind === 'reverted') return stop(format('safety.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
