@@ -14,7 +14,7 @@ import type { PublicClient } from 'viem';
 import { ASSET_ERC20, OFFER_TYPE_LENDER } from '../positions/model';
 import { ZERO_ADDRESS, type StoredOffer } from './acceptTerms';
 import type { BookKind } from './book';
-import { readLinkedLoanId, readOffer, readOfferState, type OfferState } from './reads';
+import { readLinkedLoanId, readOffer, readOfferRouteDead, readOfferState, type OfferState } from './reads';
 
 type Hex = `0x${string}`;
 
@@ -29,6 +29,10 @@ export type OfferDetail =
       purpose: Exclude<BookKind, 'refinance-unknown'>;
       /** The running loan a loan-sale or offset offer is tied to; 0 otherwise. */
       linkedLoanId: bigint;
+      /** #4245 — for an open loan-sale, offset or refinance offer, whether
+       *  the route it is bound to is dead (it can never complete, and anyone
+       *  may cancel it); null for every other offer, or when unread. */
+      routeDead: boolean | null;
       block: bigint;
     };
 
@@ -43,7 +47,18 @@ export async function readOfferDetail(client: PublicClient, diamond: Hex, id: bi
   const offer = await readOffer(client, diamond, id, at);
   if (offer.creator.toLowerCase() === ZERO_ADDRESS) return { kind: 'no-terms', id, block };
   const [state, linkedLoanId] = await Promise.all([readOfferState(client, diamond, id, at), readLinkedLoanId(client, diamond, id, at)]);
-  return { kind: 'offer', id, offer, state, purpose: purposeOf(offer, linkedLoanId), linkedLoanId, block };
+  const purpose = purposeOf(offer, linkedLoanId);
+  const routeDead = state === 'open' && purpose !== 'plain' ? await readOfferRouteDead(client, diamond, id, at) : null;
+  return { kind: 'offer', id, offer, state, purpose, linkedLoanId, routeDead, block };
+}
+
+/** #4245 — what the offer's page states about its route: `dead` (it can
+ *  never complete), `unread` (a bound offer whose verdict the chain did not
+ *  give: unknown, never live), or nothing (not open, or a plain offer, which
+ *  is bound to no position). */
+export function detailRouteVerdict(d: Pick<Extract<OfferDetail, { kind: 'offer' }>, 'state' | 'purpose' | 'routeDead'>): 'dead' | 'unread' | null {
+  if (d.state !== 'open' || d.purpose === 'plain') return null;
+  return d.routeDead === true ? 'dead' : d.routeDead === null ? 'unread' : null;
 }
 
 /** What the reader may do with an offer from its detail page. Taking it is
@@ -59,6 +74,9 @@ export type DetailAction =
   | { kind: 'take-request' }
   | { kind: 'cancel' }
   | { kind: 'clean-up' }
+  /** #4245 — an open offer whose route is dead: it can never complete, and
+   *  anyone may cancel it (what it holds goes back to its holder). */
+  | { kind: 'clear-dead' }
   | { kind: 'connect' }
   /** An NFT loan, a loan sale or an offset: not taken in this app yet. */
   | { kind: 'elsewhere'; why: 'nft' | 'loan-sale' | 'offset' }
@@ -71,6 +89,7 @@ export function detailAction(d: Extract<OfferDetail, { kind: 'offer' }>, viewer:
   if (d.state === 'expired') return viewer === null ? { kind: 'connect' } : { kind: 'clean-up' };
   if (d.state !== 'open') return { kind: 'none' };
   if (mine) return { kind: 'cancel' };
+  if (d.routeDead === true) return viewer === null ? { kind: 'connect' } : { kind: 'clear-dead' };
   if (d.purpose === 'loan-sale' || d.purpose === 'offset') return { kind: 'elsewhere', why: d.purpose };
   if (o.assetType !== ASSET_ERC20) {
     if (viewer === null) return { kind: 'connect' };

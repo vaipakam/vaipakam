@@ -7,8 +7,10 @@
  * away and back) since the offer opened. A moved one can never complete; it
  * stays until it is cancelled.
  *
- * The chain has no view of it yet (#3323), so this reads the indexer's
- * verdict (`positionFlow` on `/offers/:id`). Four answers, and an unknown is
+ * This reads the indexer's verdict (`positionFlow` on `/offers/:id`), which
+ * the book's rows use so a page of offers costs no chain read per row. The
+ * chain answers for one offer itself (`isOfferRouteDead`, #3336): the offer
+ * page and the acceptance read that, and it outranks this (#4245). Four answers, and an unknown is
  * never rounded to either side: `moved`, `not-moved`, `not-bound` (the offer
  * is tied to no position) and `unknown` (no indexer, no answer, an older
  * build, or the indexer cannot tell).

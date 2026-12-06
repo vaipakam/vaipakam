@@ -16,7 +16,7 @@
  */
 import type { Abi, PublicClient } from 'viem';
 import { AdminFacetABI, LoanFacetABI, OracleFacetABI, PartialWithdrawalFacetABI, RefinanceFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
-import { positionRouteCallFor, readLiveHolderOrNull } from '../positions/positionNft';
+import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
@@ -49,6 +49,9 @@ export interface TakeBackReview {
   loan: LoanDetails;
   borrowerHolder: Hex | null;
   borrowerLock: number | null;
+  /** #4245 — whether the pending swap-to-repay order can no longer fill;
+   *  null when none is pending or unread. */
+  swapOrderDead: boolean | null;
   paused: boolean | null;
   refinanceLive: boolean | null;
   collateralLiquid: boolean | null;
@@ -87,11 +90,11 @@ export async function readTakeBackReview(
     .read(async (c: PublicClient) => {
       const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId] })) as LoanDetails;
       const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => answerOrNull(c.readContract({ address: diamond, abi, functionName, args }) as Promise<T>);
-      const [borrowerHolder, borrowerLock, paused, refinance, liquidity, maxWithdrawable, healthFactor, ltvBps, protectedAccount, vault] = await Promise.all([
+      const [borrowerHolder, borrowerRoute, paused, refinance, liquidity, maxWithdrawable, healthFactor, ltvBps, protectedAccount, vault] = await Promise.all([
         // #3205: through the position-NFT door (the PositionNFT); a retired
         // token has no holder.
         readLiveHolderOrNull(c, diamond, loan.borrowerTokenId),
-        answerOrNull(c.readContract(positionRouteCallFor(diamond, loan.borrowerTokenId))).then((v) => (v === null ? null : Number(v))),
+        readBorrowerRoute(c, diamond, loan.borrowerTokenId),
         read<boolean>(ADMIN, 'paused'),
         read<readonly [bigint, boolean]>(REFINANCE, 'getRefinanceRequest', [loanId]),
         read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then((v) => (v === null ? null : Number(v))),
@@ -104,7 +107,8 @@ export async function readTakeBackReview(
       return {
         loan,
         borrowerHolder,
-        borrowerLock,
+        borrowerLock: borrowerRoute.lock,
+        swapOrderDead: borrowerRoute.swapOrderDead,
         paused,
         refinanceLive: refinance ? refinance[1] : null,
         collateralLiquid: liquidity === null ? null : liquidity === LIQUID,
@@ -124,6 +128,7 @@ export async function readTakeBackReview(
       paused: facts.paused,
       borrowerHolder: facts.borrowerHolder,
       borrowerLock: facts.borrowerLock,
+      swapOrderDead: facts.swapOrderDead,
       refinanceLive: facts.refinanceLive,
       collateralLiquid: facts.collateralLiquid,
       maxWithdrawable: facts.maxWithdrawable,
@@ -170,7 +175,7 @@ export const TAKE_BACK_STATED_LOAN_FIELDS = [
 export function takeBackChanged(a: TakeBackReview, b: TakeBackReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
   if (TAKE_BACK_STATED_LOAN_FIELDS.some((k) => a.loan[k] !== b.loan[k])) return text('repay.changedLoan');
-  if (a.borrowerHolder !== b.borrowerHolder || a.borrowerLock !== b.borrowerLock || a.paused !== b.paused || a.refinanceLive !== b.refinanceLive)
+  if (a.borrowerHolder !== b.borrowerHolder || a.borrowerLock !== b.borrowerLock || a.swapOrderDead !== b.swapOrderDead || a.paused !== b.paused || a.refinanceLive !== b.refinanceLive)
     return text('repay.changedHolders');
   if (routeChanged(a, b)) return text('payout.changed');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
