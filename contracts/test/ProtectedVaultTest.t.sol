@@ -221,7 +221,6 @@ contract ProtectedVaultTest is Test {
 
     // ─── Depository: deposit and withdraw ────────────────────────────────
 
-    /// @custom:spec VLT-050 functional running
     function testDepositAndWithdrawEveryAssetKind() public {
         _deposit20(100 ether);
         vm.startPrank(user);
@@ -1440,7 +1439,6 @@ contract ProtectedVaultTest is Test {
         assertEq(_depo().withdrawableNow(user, K721, address(nft), 8), 1);
     }
 
-    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.stranger
     function testVaultAcceptsAnNftFromAnotherVaipakamVaultOnly() public {
         address mine = _vault(user);
         address other = _vault(friend);

@@ -237,7 +237,6 @@ contract VaultBeaconTest is Test {
     }
 
     /// The guardian can cancel but never propose, register or execute early.
-    /// @custom:spec VLT-222 functional other-caller.pauser
     function test_guardianCannotProposeOrRegister() public {
         address v4 = address(new VaultImplV2Marker());
         vm.startPrank(guardian);
@@ -367,7 +366,6 @@ contract VaultBeaconTest is Test {
 
     // ─── Registration ────────────────────────────────────────────────────
 
-    /// @custom:spec VLT-222 functional other-caller.stranger
     function test_registerRefusesANonVaultAndANonOwner() public {
         address notVault = address(new NotAVault());
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotAVaultImplementation.selector, notVault));

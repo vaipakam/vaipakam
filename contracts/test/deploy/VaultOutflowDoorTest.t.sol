@@ -30,7 +30,6 @@ contract VaultOutflowDoorTest is Test, DiamondFacetNames {
         ];
     }
 
-    /// @custom:spec VLT-001 extra
     function test_onlyThePolicyHostReachesTheVaultDoors() public view {
         string[153] memory facets = cutFacetNames();
         bytes4[3] memory doors = _doors();

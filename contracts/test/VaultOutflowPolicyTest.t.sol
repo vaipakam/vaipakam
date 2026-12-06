@@ -190,7 +190,6 @@ contract VaultOutflowPolicyTest is SetupTest {
 
     /// @notice A holder payout reaches only the vault whose own owner record
     ///         is the position's holder: another genuine vault is refused.
-    /// @custom:spec VLT-033 unit
     /// @custom:spec VLT-211 extra
     function test_theVaultRefusesAHolderPayoutToANonHolderVault() public {
         uint256 tokenId = 77_001;
@@ -446,7 +445,6 @@ contract VaultOutflowPolicyTest is SetupTest {
     ///         the stored lender's vault cannot be withdrawn by that lender
     ///         (it is never credited to the depository ledger), and the claim
     ///         pays the CURRENT holder's vault, from which the holder withdraws.
-    /// @custom:spec VLT-033 unit
     function test_parkedCustodyIsReservedUntilTheClaimPaysTheHolder() public {
         address storedLender = makeAddr("storedLender");
         address newHolder = makeAddr("newHolder");

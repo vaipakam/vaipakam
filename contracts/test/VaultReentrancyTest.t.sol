@@ -93,8 +93,6 @@ contract VaultReentrancyTest is SetupTest {
     /// @notice The NFT payout hands control to the owner's hook, which
     ///         re-enters a guarded Diamond entry: the whole withdrawal reverts
     ///         and the token stays in the vault.
-    /// @custom:spec VLT-006 functional
-    /// @custom:spec VLT-006 extra
     function test_anNftPayoutHookThatReentersTheDiamondIsRefused() public {
         address v = _vault(address(hookOwner));
         assertEq(nft.ownerOf(7), v, "deposited");

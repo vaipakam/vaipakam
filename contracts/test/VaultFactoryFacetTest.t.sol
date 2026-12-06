@@ -983,7 +983,6 @@ contract VaultFactoryFacetTest is Test {
     // arrives without protocol accounting and would be unrecoverable, so
     // we revert at the receiver hook itself.
 
-    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.stranger
     function testOnERC721ReceivedRevertsForNonDiamondOperator() public {
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
         vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
