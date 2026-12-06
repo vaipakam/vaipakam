@@ -29,6 +29,7 @@ import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {StandingInstructionPlanFacet as Plan} from "./StandingInstructionPlanFacet.sol";
+import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
 
 /**
  * @title StandingInstructionFacet — standing instructions on a borrowing (#3681, Borrowing A).
@@ -264,10 +265,10 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     uint8 internal constant SKIP_LEG_REFUSED = LibStandingInstructions.SKIP_LEG_REFUSED;
     uint8 internal constant SKIP_SANCTIONED = LibStandingInstructions.SKIP_SANCTIONED;
 
-    /// @dev What a step's failure must leave unspent for the failure to count
-    ///      as the step's own: a step that ran out of the gas it was given
-    ///      reverts the whole walk instead, so withholding gas can never turn
-    ///      a payable loan into a skip.
+    /// @dev What the walk itself needs after a failed step to record it and
+    ///      carry on; a step whose failure left less (beside the share
+    ///      `LibGasRefusal.starved` requires) reverts the whole walk instead,
+    ///      so withholding gas can never turn a payable loan into a skip.
     uint256 private constant STEP_GAS_MARGIN = 30_000;
 
     // ─── Errors ──────────────────────────────────────────────────────
@@ -733,11 +734,17 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     }
 
     /// @dev One loan's step as a self-call that unwinds alone. A step that
-    ///      fails with almost no gas left reverts the walk ({StepOutOfGas}),
-    ///      so a caller cannot turn a payable loan into a skip by starving it.
+    ///      failed for want of gas reverts the walk ({StepOutOfGas}), so a
+    ///      caller cannot turn a payable loan into a skip by starving it:
+    ///      a named gas refusal from anywhere under the step (a price read,
+    ///      a settlement leg's allowance), or a step that ran out and left
+    ///      almost nothing of what it was given (`LibGasRefusal.starved`).
+    ///      Any other failure, a distrusted price included, is the step's
+    ///      own and is recorded as a skip.
     function _attempt(bytes memory data) private returns (bool ok, bytes memory ret) {
+        uint256 given = gasleft();
         (ok, ret) = address(this).call(data);
-        if (!ok && gasleft() < STEP_GAS_MARGIN) revert StepOutOfGas();
+        if (!ok && LibGasRefusal.starved(ret, given, STEP_GAS_MARGIN)) revert StepOutOfGas();
     }
 
     function _failed(uint256 loanId, uint8 instruction, bytes memory ret) private {

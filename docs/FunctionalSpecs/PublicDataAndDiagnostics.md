@@ -2,7 +2,7 @@
 
 This document consolidates public evidence and operational disclosure decisions
 from [November 19](../ReleaseNotes/ReleaseNotes-2026-11-19.md) through
-[November 22](../ReleaseNotes/ReleaseNotes-2026-11-22.md), 2026. It complements
+[December 3](../ReleaseNotes/ReleaseNotes-2026-12-03.md), 2026. It complements
 [the platform](ProjectDetailsREADME.md), [the app](Alpha05ConnectedApp.md), and
 [keeper operations](KeeperOperations.md). Approved [canonical sections](../CanonicalSpec/README.md)
 govern covered behaviour. A specified service is not proof that it is deployed,
@@ -169,8 +169,11 @@ that a check has run, or that its history is complete.
   clears stale attribution rather than inheriting it from an older value.
 - Existing rows remain unattributed until refreshed. Signed orders begin as
   signed evidence without an invented chain birth block; replay resets their
-  provenance and reapplies actual events. Reward and recycling provenance
-  remain follow-ups, so the system cannot claim every table is attributed.
+  provenance and reapplies actual events. Reward and recycling ledgers also
+  name their latest contributing event. Every chain-event-derived table carries
+  this provenance or a stated non-event reason. A rebuild from the activity
+  feed has block and log position but no transaction position; that missing
+  detail stays unknown. Attribution does not establish complete older history.
 - Backing measurements distinguish settled, estimated, and not recorded.
   Estimated backing is not confirmed backing. A confirmed measurement can
   replace a newer-block estimate; an estimate cannot displace fresh confirmed
@@ -200,9 +203,10 @@ that a check has run, or that its history is complete.
   checks actual router, token, limit, message, gas, and risk-curse behaviour,
   while disclosing its substitute receiving component; it cannot prove live
   network verification, delay, or manual execution.
-- Gas measurements are bounded observations. The instant-borrow default-sized
-  case still has an open capacity concern; a successful test suite does not
-  establish that every permitted batch fits a network's block capacity.
+- Gas measurements are bounded observations. Instant borrowing uses the
+  network-specific measured loan bound in [Lending Balances](LendingBalances.md).
+  A successful suite does not establish that every larger proposed operation
+  fits a network's transaction capacity.
 - Backups preserve legal-hold decision times, record identities, and ordering.
   Restore rejects invalid rows individually and preserves valid historical
   decisions. All retention tiers have a minimum of eight days; a thirty-one-day
@@ -212,3 +216,122 @@ that a check has run, or that its history is complete.
   the newer credential form. Environment settings are data, never executable
   startup instructions. Loading either accepts the complete permitted settings
   or changes none of them.
+
+## Request references and service failures
+
+- Each indexer or alert-service response has a random ten-character reference,
+  derived from no user identity. A write returns the reference the app sent;
+  a read creates one at the service without adding a custom read request.
+  The browser can read the response reference.
+- A failed or refused request records the service, method, masked route pattern,
+  status, reference and its origin, build, and time. Path identities are replaced
+  by placeholders; queries and network addresses are not read into the record.
+  Success records no service error. All server failures count; client refusals
+  count only from the apps' own origins.
+- The private error record keeps at most twenty-five rows per service per hour
+  and 300 per day, while counters continue to state how many were omitted.
+  Retention defaults to ninety days, bounded from seven to 400. Nightly backup
+  and restore preserve it; no public route serves it. Recording follows the
+  response, so missing record tables cannot change the caller's result.
+- A thrown request still returns the ordinary readable reference and browser
+  access headers. The app displays a reference only for a service failure,
+  never success, a wallet refusal before send, or an ordinary chain read.
+- A write with no response shows its sent reference because it might have
+  arrived. A read with no response has no service-generated reference; a
+  service error without a reference is a different explicitly stated case.
+  A successful chain fallback shows data; if both sources fail, the app
+  distinguishes the service's reference from the chain failure without one.
+- References remain in memory, outside browser storage, review probes, and the
+  app's separate error record. The current app's covered lists and detail
+  pages and the new app's service writes have this support. Protection, vault,
+  approval, and several Desk read panels, the proxy's read reference, and
+  alpha05's failed-read display retain their stated follow-ups. A genuine
+  no-such-loan answer is not reclassified as a failed request.
+
+## Indexed Terms and due-date evidence
+
+- The index replays network publications, announcements, withdrawals, effective
+  changes, and wallet acceptances from the chain. Acceptance has version,
+  fingerprint, time, and transaction; browser state is not an acceptance store.
+  A new deployment rebuilds those records.
+- Standing is evaluated at read time, including a pending change whose date
+  has arrived. A withdrawn version does not count. A record that cannot be
+  read, or a build unable to interpret the complete event set, gives unknown
+  standing, never a guess that no Terms are in force.
+- Ordinary and signed offer books mark a stale maker as not fillable with the
+  reason. Signed orders remain stored and can become fillable after acceptance
+  is indexed. A lender's own sale listing is not blocked by the lister's Terms
+  alone. Current holder checks still apply where an offer token moved.
+- A same-pair, single-UTC-day read reports open loans falling due on that date
+  and outstanding principal. It uses indexed pause-adjusted deadlines, not a
+  fresh calculation from the original term. Sale vehicles, unhealed records,
+  and closed loans are excluded. Unread pause or grace history, or a result
+  beyond the read's bound, withholds the whole answer. A running pause makes
+  dates move; the answer states its time. This is an app read, not a public
+  feed route.
+
+## Observed rate curves
+
+- Each lending asset has seven-, thirty-, ninety-, 180-, and 365-day points.
+  Outside-source term averages and platform-loan evidence are labelled apart,
+  never blended. Each point states its duration range, settings, omissions,
+  and that it is an observed fact rather than advice, forecast, or offer.
+- The platform band uses only eligible repaid loans with confirmed terms and
+  at least three days, weighted by interest actually paid. A linked opening
+  rate or missing opening is excluded. Self-originated loans and unknown
+  opening parties have separate exclusion counts; later sales do not alter
+  that origination test. Multiple addresses cannot prove independent humans.
+- Each point needs at least five lenders and five borrowers. A wallet may
+  supply at most one fifth of weight on either side, with both constraints
+  satisfied on the same weights; infeasible weights withhold the point. The
+  result is a quartile band, not a mean. Look-back is the larger of ninety
+  days and twice the point's term. Settings remain provisional and disclosed.
+- Missing interest evidence from refinance, swap repayment, and partial
+  repayment can lower a loan's weight or exclude it; those omissions are named.
+  The outside-source half is not published by this feed at the source cutoff.
+  That is a feed capability limit, not proof that the separate rate reference
+  or fixed-rate link is unavailable everywhere.
+- The hourly writer refreshes today and yesterday and fills at most seven
+  missing earlier days. Reads use stored history, cached five minutes, with a
+  caller limit that fails closed. A never-computed point states that nothing
+  was counted. Withheld points name a defined reason.
+- Apps validate the same answer shape and show only supplied counts and facts.
+  The page does not invent an unconfirmed-terms count that its answer lacks.
+  Shared lending depth and historical lending figures follow
+  [Lending Balances](LendingBalances.md); wallet statements follow
+  [Activity Statements](ActivityStatements.md).
+
+## Rehearsal and launch evidence
+
+- A fresh live deployment requires a successful rehearsal of the same commit,
+  tree, inputs, plan, chain set, and network, with forks less than twenty-four
+  hours old. Changed desired state or inputs invalidates coverage. An uncovered
+  emergency requires a written reason retained with every deployment record;
+  a local verdict guards mistakes, not an operator intending to bypass it.
+- A relay plan actually installs its supported receiving components on every
+  fork, checks chain identity, and delivers unsent messages in sending order.
+  Installation or delivery failure fails the step. The report names lanes,
+  messages, fee and gas evidence, and limitations. No relay step means no
+  installation or claim that a message was delivered.
+- An ordinary pre-deploy verdict is reusable only for the identical tree,
+  build-tool version, and build settings. The tree includes non-ignored new
+  files and submodule state. Mainnet full regression still runs every time;
+  chain-dependent evidence cannot be cached as a tree-only result. A changed
+  tree during testing, an isolated shard, or a special layout-break run cannot
+  certify an ordinary reusable verdict.
+- Leaving an old test deployment's open offers and loans behind needs the
+  owner's explicit recorded decision and reason in the plan. Absence of that
+  decision preserves the refusal; an old deployment is not silently migrated.
+- Mainnet release and broadcasting gates require review findings closed with
+  fixes present in the launched tree, resolved threads with closing evidence,
+  closed review cards and review-only proposals, and matching coverage and
+  findings reports. Coverage below the required complete result needs the
+  owner's accepted exception. Unread evidence, including missing access,
+  refuses launch. Public results expose verdict and counts; private findings
+  remain private. A successful weekly reporting run is not deployment approval.
+
+Additional sources: [November 23](../ReleaseNotes/ReleaseNotes-2026-11-23.md),
+[November 28](../ReleaseNotes/ReleaseNotes-2026-11-28.md),
+[November 30](../ReleaseNotes/ReleaseNotes-2026-11-30.md), and
+[December 1](../ReleaseNotes/ReleaseNotes-2026-12-01.md) and
+[December 2](../ReleaseNotes/ReleaseNotes-2026-12-02.md).

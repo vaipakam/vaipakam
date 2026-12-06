@@ -14,6 +14,9 @@ Figures are named by parameter id and are in the parameters table (`parameters.m
 The amount is paid into a vault.
 It is free balance at once when the party's own step releases it.
 When someone else's step pays it, it is held for the position and its holder collects it.
+When someone else's step ends an offer's claim on what it set aside (a match, a fill, or the
+cleanup of an expired offer), the rest is free at once in the vault of the offer token's holder,
+or held for that token, to collect, where that holder cannot be paid.
 For an amount owed to a position, the party is whoever holds that position's token at that moment.
 
 - **Tests owed:** the defaults for a rule, and a place on every path that pays a party.
@@ -41,7 +44,8 @@ The caller is paid at their wallet, in the same step:
 one who liquidates, one who buys at a liquidation, one who matches, one who runs a keeper step.
 An inviter is paid a stated part of that one loan's opening fee, once, in the lending asset,
 at their wallet.
-An integrator's part of that fee, and an invited user's, is paid once into a vault.
+An integrator's part of that fee is paid once into a vault.
+An invited borrower's part is a reduction of the fee charged, and nothing is paid.
 A payee whose account has protection on is credited in its vault instead.
 
 - **Tests owed:** the defaults for a rule.

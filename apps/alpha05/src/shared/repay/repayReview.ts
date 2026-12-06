@@ -24,7 +24,7 @@ import { allowanceSteps } from '../tx/approval';
 import { putBackPrompts } from './approvalCap';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { readPayoff, readPayoffAt, type Payoff } from './payoff';
-import { positionRouteCallFor, readLiveHolderOrNull } from '../positions/positionNft';
+import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
 import { answerOrNull } from '../reads/answer';
 
 type Hex = `0x${string}`;
@@ -50,6 +50,9 @@ export interface RepayReview {
    *  fallback. Grace runs from here to `graceEnd`. */
   maturity: bigint | null;
   borrowerLock: number | null;
+  /** #4245 — whether the pending swap-to-repay order can no longer fill;
+   *  null when none is pending or unread. */
+  swapOrderDead: boolean | null;
   /** The refinance request recorded for this loan: its offer id (0n when
    *  none was ever recorded) and whether it still stands by the protocol's
    *  own rule (`getRefinanceRequest`'s `live`: not cancelled, taken,
@@ -76,13 +79,13 @@ export interface RepayReview {
  *  partial repayment's review, which reads the same loan. */
 export async function readLoanFacts(c: PublicClient, diamond: Hex, loanId: bigint) {
   const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId] })) as LoanDetails;
-  const [lenderHolder, borrowerHolder, dates, borrowerLock, refinance] = await Promise.all([
+  const [lenderHolder, borrowerHolder, dates, borrowerRoute, refinance] = await Promise.all([
     readLiveHolderOrNull(c, diamond, loan.lenderTokenId),
     readLiveHolderOrNull(c, diamond, loan.borrowerTokenId),
     loan.status === STATUS_FALLBACK_PENDING
       ? null
       : answerOrNull(c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId] }) as Promise<readonly [bigint, bigint, bigint, bigint]>),
-    answerOrNull(c.readContract(positionRouteCallFor(diamond, loan.borrowerTokenId)).then(Number)),
+    readBorrowerRoute(c, diamond, loan.borrowerTokenId),
     answerOrNull(c.readContract({ address: diamond, abi: REFINANCE, functionName: 'getRefinanceRequest', args: [loanId] }) as Promise<readonly [bigint, boolean]>),
   ]);
   return {
@@ -91,7 +94,8 @@ export async function readLoanFacts(c: PublicClient, diamond: Hex, loanId: bigin
     borrowerHolder,
     graceEnd: dates ? dates[3] : null,
     maturity: dates ? dates[2] : null,
-    borrowerLock,
+    borrowerLock: borrowerRoute.lock,
+    swapOrderDead: borrowerRoute.swapOrderDead,
     refinance: refinance ? { offerId: refinance[0], live: refinance[1] } : null,
   };
 }
@@ -146,6 +150,7 @@ export async function readRepayReview(
       graceEnd: facts.graceEnd,
       chainNow: payoff.chainNow,
       borrowerLock: facts.borrowerLock,
+      swapOrderDead: facts.swapOrderDead,
     },
     account,
     copy,
@@ -160,6 +165,7 @@ export async function readRepayReview(
     graceEnd: facts.graceEnd,
     maturity: facts.maturity,
     borrowerLock: facts.borrowerLock,
+    swapOrderDead: facts.swapOrderDead,
     refinance: facts.refinance,
     payoff,
     capped,
@@ -204,6 +210,7 @@ export function changedBetween(a: RepayReview, b: RepayReview, copy: Pick<CopyAc
     a.lenderHolder !== b.lenderHolder ||
     a.borrowerHolder !== b.borrowerHolder ||
     a.borrowerLock !== b.borrowerLock ||
+    a.swapOrderDead !== b.swapOrderDead ||
     a.graceEnd !== b.graceEnd ||
     a.maturity !== b.maturity ||
     a.refinance?.offerId !== b.refinance?.offerId ||
