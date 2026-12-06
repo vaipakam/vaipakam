@@ -13,8 +13,11 @@
  *   2. Those whose code is compiled INTO other contracts carry the change to
  *      their importers: a library, an abstract contract, an interface or a
  *      file of free types and functions. A concrete contract (a facet, a
- *      standalone contract) does not: it is called, not inlined, so its
- *      importers are unchanged code. Repeat until nothing new is reached.
+ *      standalone contract) carries it only to an importer that creates it
+ *      (`new X`, `type(X).creationCode`), which compiles its code in; an
+ *      importer that only calls it is unchanged code. Repeat until nothing
+ *      new is reached. A source file the change deletes is read from <base>,
+ *      so the suites that name what it declared are still selected.
  *   3. A top-level suite is selected when its own text names a contract,
  *      library or interface declared in a reached file (word match, comments
  *      left out).
@@ -114,6 +117,12 @@ export function carriesToImporters(decls) {
   return decls.some((d) => d.kind !== 'contract');
 }
 
+/** Whether `text` compiles in the creation code of a contract `decls` declares. */
+export function embeds(text, decls) {
+  const body = stripComments(text ?? '');
+  return decls.some(({ name }) => new RegExp(`\\bnew\\s+${name}\\b|\\btype\\(\\s*${name}\\s*\\)\\.(creationCode|runtimeCode)`).test(body));
+}
+
 /**
  * The selection.
  * @param sources   Map path -> text for every .sol under src/ (paths relative to contracts/).
@@ -142,8 +151,13 @@ export function selectSuites(sources, tests, changed, remappings = []) {
     const p = queue.shift();
     if (reached.has(p)) continue;
     reached.add(p);
-    if (!carriesToImporters(decls.get(p))) continue;
-    for (const q of importers.get(p) ?? []) if (!reached.has(q)) queue.push(q);
+    const carries = carriesToImporters(decls.get(p));
+    for (const q of importers.get(p) ?? []) {
+      if (reached.has(q)) continue;
+      // A concrete contract's creation code is compiled into an importer that
+      // creates it (`new X`, `type(X).creationCode`): that importer carries it.
+      if (carries || embeds(sources.get(q), decls.get(p))) queue.push(q);
+    }
   }
   const names = new Map(); // name -> the reached file that declares it
   for (const p of [...reached].sort()) for (const d of decls.get(p)) if (!names.has(d.name)) names.set(d.name, p);
@@ -224,6 +238,11 @@ export function main(argv, { contracts, log = console.log, err = console.error }
   const remappings = existsSync(remapFile) ? parseRemappings(readFileSync(remapFile, 'utf8')) : [];
   const changed = diff.map((f) => f.slice(prefix.length + 1)).filter((rel) => rel.endsWith('.sol'));
   const changedSources = changed.filter((p) => p.startsWith('src/'));
+  const fork = execFileSync('git', ['-C', root, 'merge-base', args.base, head], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  for (const p of changedSources) {
+    if (sources.has(p)) continue; // deleted by the change: analyse it as it was
+    sources.set(p, execFileSync('git', ['-C', root, 'show', `${fork}:${prefix}/${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+  }
   const changedTests = changed.filter((p) => p.startsWith('test/'));
   const suiteCount = [...tests.keys()].filter((p) => /^test\/[^/]+\.t\.sol$/.test(p)).length;
   const picked = selectSuites(sources, tests, changed, remappings);

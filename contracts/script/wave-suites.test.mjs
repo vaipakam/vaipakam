@@ -16,6 +16,9 @@ const SOURCES = new Map([
   ['src/BaseThing.sol', 'abstract contract BaseThing {}'],
   ['src/facets/WFacet.sol', 'import {BaseThing} from "../BaseThing.sol";\ncontract WFacet is BaseThing {}'],
   ['src/vendor/IFeed.sol', 'interface IFeed {}'],
+  ['src/Holder.sol', 'contract Holder {}'],
+  ['src/facets/MakerFacet.sol', 'import {Holder} from "../Holder.sol";\ncontract MakerFacet { function m() external { new Holder(); } }'],
+  ['src/facets/CallerFacet.sol', 'import {Holder} from "../Holder.sol";\ncontract CallerFacet { function c(Holder h) external {} }'],
   ['src/facets/VFacet.sol', 'import {IFeed} from "@vendor/IFeed.sol";\ncontract VFacet {}'],
 ]);
 const REMAP = parseRemappings('@vendor/=src/vendor/\n@oz/=lib/oz/\n');
@@ -26,6 +29,8 @@ const SUITE_TEXT = new Map([
   ['WTest', 'contract WTest { function t() public { WFacet(d); } }'],
   ['LibTest', 'contract LibTest { function t() public { LibA.f(); } }'],
   ['VTest', 'contract VTest { function t() public { VFacet(d); } }'],
+  ['MakerTest', 'contract MakerTest { function t() public { MakerFacet(d); } }'],
+  ['CallerTest', 'contract CallerTest { function t() public { CallerFacet(d); } }'],
   ['SetupLike', 'import "./helpers/Fixture.sol";\ncontract SetupLike {}'],
   ['UsesSetup', 'import {SetupLike} from "./SetupLike.t.sol";\ncontract UsesSetup is SetupLike {}'],
 ]);
@@ -61,6 +66,10 @@ test('a facet change stops at the facet: its importers are not inlined', () => {
 
 test('an abstract base reaches the contracts that inherit it', () => {
   assert.deepEqual(pick(['src/BaseThing.sol']), ['WTest']);
+});
+
+test('a concrete contract reaches the importer that creates it, not one that only calls it', () => {
+  assert.deepEqual(pick(['src/Holder.sol']), ['MakerTest']);
 });
 
 test('a remapped import carries an interface change to its importers', () => {
@@ -101,8 +110,14 @@ test('the CLI reads the change from git and refuses a head that is not checked o
   const errs = [];
   assert.equal(main(['--base', 'HEAD~1', '--why'], { contracts: c, log: (l) => lines.push(l), err: (l) => errs.push(l) }), 0);
   assert.deepEqual(lines, ['XTest\tnames XFacet (src/facets/XFacet.sol)']);
-  assert.match(errs.at(-1), /1 source file\(s\) and 0 test file\(s\) changed; 1 of 8 suites selected/);
+  assert.match(errs.at(-1), /1 source file\(s\) and 0 test file\(s\) changed; 1 of 10 suites selected/);
   assert.equal(main(['--base', 'HEAD~1', '--head', 'HEAD~1'], { contracts: c, log: () => {}, err: () => {} }), 2);
   assert.equal(main(['--head', 'HEAD'], { contracts: c, log: () => {}, err: () => {} }), 2);
+  // A deleted source is read from the fork point, so suites naming it are selected.
+  git('rm', '-q', 'contracts/src/facets/ZFacet.sol');
+  git('commit', '-qm', 'delete');
+  const del = [];
+  assert.equal(main(['--base', 'HEAD~1', '--why'], { contracts: c, log: (l) => del.push(l), err: () => {} }), 0);
+  assert.deepEqual(del, ['ZTest\tnames ZFacet (src/facets/ZFacet.sol)']);
   assert.throws(() => main(['--base', 'no-such-ref'], { contracts: c, log: () => {}, err: () => {} }), /bad revision/);
 });
