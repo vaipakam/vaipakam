@@ -28,14 +28,22 @@ export interface ReadyPosture {
   /** A waiting change of the idle period and when it applies. */
   pendingIdle: { seconds: number; at: number } | null;
   bounds: { min: number; max: number } | null;
-  /** Assets holding a Ready balance now or a top-up waiting; null when
-   *  unread. */
-  held: { asset: Hex; amount: bigint; pending: bigint; pendingAt: number }[] | null;
+  /** Assets holding a Ready balance (counting or not) or a top-up waiting;
+   *  null when unread. `amount` is what counts now, `stored` what is
+   *  recorded: a voided or expired balance is recorded but counts nothing,
+   *  and moving it back still clears it. */
+  held: { asset: Hex; amount: bigint; stored: bigint; pending: bigint; pendingAt: number }[] | null;
   /** Whether every asset in the vault was looked at. */
   complete: boolean;
 }
 
 type ReadyView = { effective: bigint; stored: bigint; pending: bigint; pendingAt: bigint | number };
+
+/** The held rows that count toward a preset: a balance counting now or a
+ *  top-up waiting. */
+export function countingReady(held: ReadyPosture['held']): NonNullable<ReadyPosture['held']> | null {
+  return held === null ? null : held.filter((h) => h.amount > 0n || h.pending > 0n);
+}
 
 export async function readReadyPosture(c: PublicClient, diamond: Hex, account: Hex): Promise<ReadyPosture> {
   const holdings = await readVaultHoldings(c, diamond, account, { erc20: [], nfts: [], loanIds: [], complete: true });
@@ -53,9 +61,9 @@ export async function readReadyPosture(c: PublicClient, diamond: Hex, account: H
     : assets
         .map((asset, i) => {
           const v = views[i] as ReadyView;
-          return { asset, amount: v.effective, pending: v.pending, pendingAt: Number(v.pendingAt) };
+          return { asset, amount: v.effective, stored: v.stored, pending: v.pending, pendingAt: Number(v.pendingAt) };
         })
-        .filter((r) => r.amount > 0n || r.pending > 0n);
+        .filter((r) => r.stored > 0n || r.amount > 0n || r.pending > 0n);
   return {
     idle: settings === null ? null : Number(settings[0]),
     pendingIdle: settings === null || !settings[3] ? null : { seconds: Number(settings[1]), at: Number(settings[2]) },
@@ -80,7 +88,7 @@ export function postureFacts(safety: SafetyFacts | null, signers: SignerFacts | 
     pendingSigners: signers?.pending == null ? null : signers.pending.length,
     readyIdleSeconds: ready?.idle ?? null,
     readyIdleBounds: ready?.bounds ?? null,
-    readyHeld: ready?.held == null ? null : ready.held.map((h) => ({ asset: h.asset, amount: h.amount + h.pending })),
+    readyHeld: ready?.held == null ? null : countingReady(ready.held)!.map((h) => ({ asset: h.asset, amount: h.amount + h.pending })),
     readyComplete: ready?.complete ?? false,
   };
 }

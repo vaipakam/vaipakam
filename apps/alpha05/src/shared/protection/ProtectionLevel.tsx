@@ -15,7 +15,7 @@ import type { OwnRead } from '../reads/useOwnRead';
 import { tokenAmount, useTokenMeta } from '../reads/tokens';
 import { formatSpan, formatUtc } from '../ui/format';
 import { PRESETS, presetMet, stepsToward, type Preset, type PresetStep } from './preset';
-import { postureFacts, waitingChanges, type ReadyPosture } from './presetRead';
+import { countingReady, postureFacts, waitingChanges, type ReadyPosture } from './presetRead';
 import { changeText, type SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
 
@@ -33,7 +33,7 @@ export function ProtectionLevel({ safety, signers, ready }: Props) {
   const { text, format } = copy;
   const facts = postureFacts(safety.data, signers.data, ready.data);
   const met = presetMet(facts);
-  const held = ready.data?.held ?? [];
+  const held = countingReady(ready.data?.held ?? null) ?? [];
   const meta = useTokenMeta(held.map((h) => h.asset)).data;
   const [target, setTarget] = useState<Preset>(() => (met.kind === 'preset' && met.preset !== 'maximum' ? PRESETS[PRESETS.indexOf(met.preset) + 1] : 'strong'));
   const waiting = waitingChanges(safety.data, ready.data);
@@ -117,6 +117,11 @@ function StepRow({ step }: { step: PresetStep }) {
       {text('preset.goSigners')}
     </a>
   );
+  const readyLink = (
+    <a href="#ready-title" className="step-link">
+      {text('preset.goReady')}
+    </a>
+  );
   let body;
   switch (step.kind) {
     case 'enable':
@@ -151,12 +156,12 @@ function StepRow({ step }: { step: PresetStep }) {
       body = (
         <>
           {step.seconds === 0 ? text('preset.stepReadyIdleOff') : format(step.waits ? 'preset.stepReadyIdleWaits' : 'preset.stepReadyIdle', { span: formatSpan(step.seconds) })}{' '}
-          {text('preset.readyNotYet')}
+          {readyLink}
         </>
       );
       break;
     case 'releaseReady':
-      body = <>{text('preset.stepReleaseReady')} {text('preset.readyNotYet')}</>;
+      body = <>{text('preset.stepReleaseReady')} {readyLink}</>;
       break;
     case 'unread':
       body = <>{text('preset.stepUnread')}</>;
