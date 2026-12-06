@@ -2366,7 +2366,7 @@ Keeper 部分在同一个区块读取 `getKeeperAccess`、`getApprovedKeepers`�
 
 ### 协议控制台：读取哪些开关
 
-从设置中读取：`partialFillEnabled`、`lenderIntentEnabled`、`autoLendEnabled` 和 `periodicInterestEnabled`（1a 类），`autoExtendEnabled` 和 `autoRefinanceEnabled`（1b 类），以及 `keepersPaused`（4 类）。本版本只列名称、不读取的有：完整费用费率、求解器容量限制、内部撮合清算与折价清算、抵押品出售挂单、后备支持选择加入、守护者奖励、风险访问门槛、费用折扣价格来源、奖励托管切换以及奖励领取期限。数值来自有效值 getter，因此治理未设置之处适用默认值；为零的利率模型、地址、符号或 id 写作未设置，为零的尘埃下限写作关闭，空的宽限期表写作内置默认值，为零的 `autoPauseAvailableAt` 写作从未。索引无法感知其变更的设置，在从快照显示时会加注。
+从设置中读取：`partialFillEnabled`、`lenderIntentEnabled` 和 `periodicInterestEnabled`（1a 类），`autoExtendEnabled` 和 `autoRefinanceEnabled`（1b 类），以及 `keepersPaused`（4 类）。本版本只列名称、不读取的有：完整费用费率、求解器容量限制、内部撮合清算与折价清算、抵押品出售挂单、后备支持选择加入、守护者奖励、风险访问门槛、费用折扣价格来源、奖励托管切换以及奖励领取期限。数值来自有效值 getter，因此治理未设置之处适用默认值；为零的利率模型、地址、符号或 id 写作未设置，为零的尘埃下限写作关闭，空的宽限期表写作内置默认值，为零的 `autoPauseAvailableAt` 写作从未。索引无法感知其变更的设置，在从快照显示时会加注。
 
 <a id="recover-adopt"></a>
 
