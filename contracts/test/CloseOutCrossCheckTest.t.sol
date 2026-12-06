@@ -178,6 +178,7 @@ contract CloseOutCrossCheckTest is Test {
 
     // ─── After one full wait ─────────────────────────────────────────────
 
+    /// @custom:spec PRC-113 functional
     function test_AfterTheWait_EveryCloseOutEntryReadsThePrimary() public {
         _announceAndWait();
         _assertPriced(LibCloseOutRead.TRIGGER_LIQUIDATION, 0);
@@ -188,6 +189,7 @@ contract CloseOutCrossCheckTest is Test {
         _assertPriced(LibCloseOutRead.TRIGGER_DEFAULT, 0);
     }
 
+    /// @custom:spec PRC-113 functional
     function test_AfterTheWait_DefaultStatusAndFallbackSplitArePriced() public {
         _announceAndWait();
         _assertPriced(LibCloseOutRead.TRIGGER_DEFAULT, 1);
@@ -195,6 +197,7 @@ contract CloseOutCrossCheckTest is Test {
         _assertPriced(LibCloseOutRead.TRIGGER_LIQUIDATION, 2);
     }
 
+    /// @custom:spec PRC-113 extra
     function test_AfterTheWait_ANewBorrowingNeverProceeds() public {
         _announceAndWait();
         _assertRefusedNeeded(ORDINARY);
@@ -206,6 +209,7 @@ contract CloseOutCrossCheckTest is Test {
         OracleFacet(address(diamond)).getAssetPrice(asset);
     }
 
+    /// @custom:spec PRC-113 functional
     function test_BeforeTheWait_CloseOutRefused() public {
         g.noteCrossCheckWait(asset);
         vm.warp(vm.getBlockTimestamp() + 1 hours - 1);
@@ -213,6 +217,7 @@ contract CloseOutCrossCheckTest is Test {
         _assertRefusedNeeded(LibCloseOutRead.TRIGGER_DEFAULT);
     }
 
+    /// @custom:spec PRC-113 functional
     function test_AfterTwoWaits_CloseOutRefusedAgain() public {
         g.noteCrossCheckWait(asset);
         vm.warp(vm.getBlockTimestamp() + 2 hours + 1);
@@ -221,6 +226,7 @@ contract CloseOutCrossCheckTest is Test {
         _assertRefusedNeeded(LibCloseOutRead.TRIGGER_LIQUIDATION);
     }
 
+    /// @custom:spec PRC-113 functional
     function test_AReadingAfterTheNotice_VoidsIt() public {
         g.noteCrossCheckWait(asset);
         // A reading that would confirm, but too old to count by the time the

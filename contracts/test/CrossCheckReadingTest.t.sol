@@ -96,6 +96,7 @@ contract CrossCheckReadingTest is Test {
         assertEq(p, uint256(PRICE));
     }
 
+    /// @custom:spec PRC-112 extra
     function test_OldPrimary_NoReading_RefusedAsDistrustedNeverMissing() public {
         _oldPrimary();
         vm.expectRevert(_needed());
@@ -108,6 +109,8 @@ contract CrossCheckReadingTest is Test {
         assertEq(newest, 0, "nothing brought");
     }
 
+    /// @custom:spec PRC-111 extra
+    /// @custom:spec PRC-112 extra
     function test_OldPrimary_ConfirmingReading_Priced() public {
         _oldPrimary();
         _reading(100_50000000, 0, block.timestamp);
@@ -117,6 +120,7 @@ contract CrossCheckReadingTest is Test {
         assertFalse(needed);
     }
 
+    /// @custom:spec PRC-111 extra
     function test_ReadingTooOld_DoesNotConfirm() public {
         _oldPrimary();
         _reading(P100, 0, block.timestamp - 61);
@@ -124,6 +128,7 @@ contract CrossCheckReadingTest is Test {
         g.getAssetPrice(asset);
     }
 
+    /// @custom:spec PRC-111 extra
     function test_ReadingTooUnsure_DoesNotConfirm() public {
         _oldPrimary();
         _reading(P100, 2e8, block.timestamp); // 2% > the 1% bound
@@ -131,6 +136,7 @@ contract CrossCheckReadingTest is Test {
         g.getAssetPrice(asset);
     }
 
+    /// @custom:spec PRC-111 unit
     function test_NonPositiveReading_DoesNotConfirm() public {
         _oldPrimary();
         _reading(0, 0, block.timestamp);
@@ -146,6 +152,7 @@ contract CrossCheckReadingTest is Test {
 
     // ─── PRC-111: a counting reading that differs ────────────────────────
 
+    /// @custom:spec PRC-111 extra
     function test_DifferingFreshReading_RefusesAtAnyAge() public {
         _primaryAge(1 minutes);
         _reading(120e8, 0, block.timestamp);
@@ -158,16 +165,52 @@ contract CrossCheckReadingTest is Test {
         assertEq(uint8(_status()), uint8(IPriceGuard.PriceStatus.Divergent));
     }
 
+    /// @custom:spec PRC-114 extra
     function test_DifferingReading_NoCloseOutWaitEverLetsItThrough() public {
         _oldPrimary();
         g.noteCrossCheckWait(asset);
         vm.warp(block.timestamp + 61 minutes);
         _oldPrimary();
         _reading(120e8, 0, block.timestamp);
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPriceGuard.OracleCrossCheckDivergence.selector, asset, uint256(PRICE), uint256(120e8), 2000, 500
+            )
+        );
         g.getAssetPriceCloseOut(asset);
     }
 
+    /// @notice No silence can be announced while a differing reading counts
+    ///         (PRC-114): the announcement is refused, so no wait starts.
+    /// @custom:spec PRC-114 extra
+    function test_Divergence_AnnouncementRefusedWhileItCounts() public {
+        _oldPrimary();
+        _reading(120e8, 0, block.timestamp);
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.CrossCheckWaitNotAllowed.selector, asset));
+        g.noteCrossCheckWait(asset);
+        assertEq(g.crossCheckState(asset).waitNotedAt, 0, "no wait started");
+    }
+
+    /// @notice A removal under its wait lifts the refusal of a source that
+    ///         would have disagreed (PRC-114, PRC-122); the ordinary read is
+    ///         priced again.
+    /// @custom:spec PRC-122 extra
+    /// @custom:spec PRC-114 extra
+    function test_Removal_LiftsADifferingReading() public {
+        _primaryAge(1 minutes);
+        _reading(120e8, 0, block.timestamp);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPriceGuard.OracleCrossCheckDivergence.selector, asset, uint256(PRICE), uint256(120e8), 2000, 500
+            )
+        );
+        g.getAssetPrice(asset);
+        _set(PriceGuardState.Kind.CrossCheckFeed, _w(asset), bytes32(0));
+        (uint256 p,) = g.getAssetPrice(asset);
+        assertEq(p, uint256(PRICE));
+    }
+
+    /// @custom:spec PRC-111 extra
     function test_OlderReadingNeverDisplacesNewer() public {
         _oldPrimary();
         _reading(P100, 0, block.timestamp);
@@ -181,6 +224,8 @@ contract CrossCheckReadingTest is Test {
 
     // ─── The mute and the removal ────────────────────────────────────────
 
+    /// @custom:spec PRC-114 extra
+    /// @custom:spec PRC-122 extra
     function test_Mute_DifferingReadingStillRefuses_PRC114() public {
         _primaryAge(1 minutes);
         _reading(120e8, 0, block.timestamp);
@@ -193,6 +238,7 @@ contract CrossCheckReadingTest is Test {
         g.getAssetPrice(asset);
     }
 
+    /// @custom:spec PRC-122 unit
     function test_Mute_DoesNotLiftTheNeed() public {
         g.muteCrossCheck(asset);
         _oldPrimary();
@@ -209,6 +255,8 @@ contract CrossCheckReadingTest is Test {
         g.getAssetPrice(asset);
     }
 
+    /// @custom:spec PRC-112 extra
+    /// @custom:spec PRC-122 extra
     function test_Mute_ReadingStillConfirms() public {
         g.muteCrossCheck(asset);
         _oldPrimary();
@@ -233,6 +281,7 @@ contract CrossCheckReadingTest is Test {
         assertFalse(g.crossCheckMuted(asset));
     }
 
+    /// @custom:spec PRC-112 extra
     function test_Removal_LiftsTheNeed() public {
         _oldPrimary();
         _set(PriceGuardState.Kind.CrossCheckFeed, _w(asset), bytes32(0));
@@ -242,12 +291,14 @@ contract CrossCheckReadingTest is Test {
 
     // ─── Rule set B: the announced silence, close-outs only ─────────────
 
+    /// @custom:spec PRC-113 unit
     function test_Wait_NotAllowedWhileNoReadingIsNeeded() public {
         _primaryAge(1 minutes);
         vm.expectRevert(abi.encodeWithSelector(PriceGuardState.CrossCheckWaitNotAllowed.selector, asset));
         g.noteCrossCheckWait(asset);
     }
 
+    /// @custom:spec PRC-113 extra
     function test_Wait_NotAllowedWhileAReadingCounts() public {
         _oldPrimary();
         _reading(P100, 0, block.timestamp); // counts and confirms: nothing to announce
@@ -255,6 +306,8 @@ contract CrossCheckReadingTest is Test {
         g.noteCrossCheckWait(asset);
     }
 
+    /// @custom:spec PRC-113 extra
+    /// @custom:spec PRC-115 extra
     function test_Wait_CloseOutProceedsAfterOneWait_NotBefore_NotAfterTwo() public {
         _oldPrimary();
         uint64 t = uint64(block.timestamp);
@@ -285,6 +338,7 @@ contract CrossCheckReadingTest is Test {
         g.getAssetPriceCloseOut(asset);
     }
 
+    /// @custom:spec PRC-113 extra
     function test_Wait_ValidReadingAfterTheNoticeVoidsIt() public {
         _oldPrimary();
         uint256 t = block.timestamp;
@@ -299,6 +353,7 @@ contract CrossCheckReadingTest is Test {
         assertEq(g.crossCheckWaitAt(asset), block.timestamp);
     }
 
+    /// @custom:spec PRC-113 unit
     function test_Wait_InvalidReadingAfterTheNoticeDoesNotVoidIt() public {
         _oldPrimary();
         uint256 t = block.timestamp;
@@ -311,6 +366,7 @@ contract CrossCheckReadingTest is Test {
 
     /// @notice Bringing the source's last stale reading again after the
     ///         notice cancels nothing: it was published before the notice.
+    /// @custom:spec PRC-113 extra
     function test_Wait_ReplayedStaleReadingDoesNotCancelIt() public {
         _oldPrimary();
         uint256 t = block.timestamp;
@@ -326,6 +382,7 @@ contract CrossCheckReadingTest is Test {
 
     /// @notice A reading after the notice that differs refuses (PRC-111),
     ///         and keeps refusing while it counts, wait or no wait.
+    /// @custom:spec PRC-113 extra
     function test_Wait_DifferingReadingAfterTheNoticeRefuses() public {
         _oldPrimary();
         uint256 t = block.timestamp;
@@ -343,6 +400,7 @@ contract CrossCheckReadingTest is Test {
 
     /// @notice The primary must still be inside its own feed's update
     ///         window: the wait never lets a stale primary through (PRC-113).
+    /// @custom:spec PRC-113 extra
     function test_Wait_PrimaryOutsideItsWindow_Refused() public {
         _oldPrimary();
         uint256 t = block.timestamp;
@@ -353,6 +411,7 @@ contract CrossCheckReadingTest is Test {
         g.getAssetPriceCloseOut(asset);
     }
 
+    /// @custom:spec PRC-113 unit
     function test_Wait_CannotBeRenotedWhileItStands() public {
         _oldPrimary();
         g.noteCrossCheckWait(asset);
@@ -362,6 +421,8 @@ contract CrossCheckReadingTest is Test {
         g.noteCrossCheckWait(asset);
     }
 
+    /// @custom:spec PRC-115 unit
+    /// @custom:spec PRC-115 extra
     function test_Wait_TimeInASequencerOutageDoesNotCount() public {
         MisbehavingPriceSource seq = new MisbehavingPriceSource(0, block.timestamp - 3 hours, 0);
         LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.SequencerFeed, address(seq));
@@ -390,6 +451,43 @@ contract CrossCheckReadingTest is Test {
         g.getAssetPriceCloseOut(asset);
     }
 
+    /// @notice An outage inside the second wait (PRC-115): the close-out
+    ///         span already open closes later by the outage window's length,
+    ///         so a close-out after the unshifted end is still priced and one
+    ///         after the shifted end is refused.
+    /// @custom:spec PRC-115 extra
+    function test_Wait_OutageInsideTheSecondWait() public {
+        MisbehavingPriceSource seq = new MisbehavingPriceSource(0, block.timestamp - 3 hours, 0);
+        LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.SequencerFeed, address(seq));
+        _oldPrimary();
+        uint256 t = vm.getBlockTimestamp();
+        g.noteCrossCheckWait(asset);
+        vm.warp(t + 1 hours + 5 minutes);
+        _oldPrimary();
+        g.getAssetPriceCloseOut(asset); // inside the span, no outage yet
+        // The sequencer is back up 20 minutes into the span.
+        vm.warp(t + 1 hours + 20 minutes);
+        seq.setRound(0, t + 1 hours + 20 minutes);
+        (, uint256 windowEnd) = g.sequencerOutageWindow();
+        uint256 shift = windowEnd - (t + 1 hours + 20 minutes);
+        assertGt(shift, 0);
+        // At the shifted end (an instant past the unshifted one), with a
+        // primary older than the general limit but answered after the
+        // sequencer came back: still priced; one second later, refused.
+        vm.warp(t + 2 hours + shift);
+        _primaryAge(61 minutes);
+        IPriceGuard.CrossCheckState memory st = g.crossCheckState(asset);
+        assertEq(st.waitClosesAt, t + 2 hours + shift, "the second wait, outage time not counted");
+        assertGt(block.timestamp, windowEnd, "checked after the outage window");
+        (uint256 p,) = g.getAssetPriceCloseOut(asset);
+        assertEq(p, uint256(PRICE));
+        vm.warp(t + 2 hours + shift + 1);
+        _primaryAge(61 minutes);
+        vm.expectRevert(_needed());
+        g.getAssetPriceCloseOut(asset);
+    }
+
+    /// @custom:spec PRC-115 unit
     function test_Wait_NotAllowedDuringAnOutage() public {
         MisbehavingPriceSource seq = new MisbehavingPriceSource(0, block.timestamp - 10 minutes, 0);
         LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.SequencerFeed, address(seq));
@@ -415,6 +513,7 @@ contract CrossCheckReadingTest is Test {
 
     // ─── Divergence hold events ──────────────────────────────────────────
 
+    /// @custom:spec PRC-114 extra
     function test_DivergenceHold_StartsContinuesEnds() public {
         _primaryAge(1 minutes);
         _reading(120e8, 0, block.timestamp);
