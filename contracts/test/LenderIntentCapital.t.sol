@@ -773,7 +773,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
         vm.prank(lender);
-        ProfileFacet(address(diamond)).approveKeeper(solver, LibVaipakam.KEEPER_ACTION_AUTO_ROLL);
+        ProfileFacet(address(diamond)).approveKeeper(solver, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         vm.prank(solver);
         vm.expectRevert(abi.encodeWithSelector(
             LenderIntentFacet.RelendReturnsOff.selector, lender, mockERC20, mockCollateralERC20, uint8(0)

@@ -5,6 +5,7 @@ import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {SetupTest} from "./SetupTest.t.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -117,7 +118,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         address keeper = makeAddr("extendKeeper");
         vm.startPrank(borrower);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_EXTEND);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
         vm.stopPrank();
 
@@ -201,10 +202,41 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         uint256 b = _s().setTermAfterContinuing(0, loanId, 7);
         vm.prank(borrower);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit AutoLifecycleSettingsFacet.TermAfterContinuingSet(b, borrower, borrower, 30, true, 0);
+        vm.recordLogs();
         _s().setTermAfterContinuing(b, 0, 0);
+        _assertTermAfterContinuingSet(b, 30, true);
         (uint16 termDays, bool isDefault) = _s().getTermAfterContinuing(b);
         assertEq(termDays, 30, "the default");
         assertTrue(isDefault, "said to be the default");
+    }
+
+    /// @notice One TermAfterContinuingSet per change, naming who set it, the
+    ///         term in effect and whether it is the default.
+    function test_3934_TermAfterContinuingSet_StatesTheTermInEffect() public {
+        uint256 loanId = _setupExtendableLoan();
+        vm.recordLogs();
+        vm.prank(borrower);
+        uint256 b = _s().setTermAfterContinuing(0, loanId, 7);
+        _assertTermAfterContinuingSet(b, 7, false);
+    }
+
+    function _assertTermAfterContinuingSet(uint256 b, uint16 termDays, bool isDefault) internal {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 topic = AutoLifecycleSettingsFacet.TermAfterContinuingSet.selector;
+        uint256 found;
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter != address(diamond) || logs[i].topics[0] != topic) continue;
+            found++;
+            assertEq(uint256(logs[i].topics[1]), b, "the borrowing");
+            assertEq(address(uint160(uint256(logs[i].topics[2]))), borrower, "the owner");
+            (address setBy, uint16 t, bool d,) = abi.decode(logs[i].data, (address, uint16, bool, uint64));
+            assertEq(setBy, borrower, "set by");
+            assertEq(t, termDays, "the term in effect");
+            assertEq(d, isDefault, "default or chosen");
+        }
+        assertEq(found, 1, "one event per change");
     }
 
     /// @notice #3887 — the in-place extension opens a new term, so it is
@@ -242,7 +274,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         address keeper = makeAddr("extendKeeper3887");
         vm.startPrank(borrower);
         ProfileFacet(address(diamond)).setKeeperAccess(true);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_EXTEND);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
         vm.stopPrank();
 

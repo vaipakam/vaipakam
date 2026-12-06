@@ -162,8 +162,8 @@ contract LenderIntentViewFacet {
     ///         and keeps only rows whose intent can still take capital (active,
     ///         and inside its lend-until time, #3618), keyed off each loan's
     ///         `intentOrigin` (so a sold lender position is still surfaced; the
-    ///         step then rejects it, and the keeper keys AUTO_ROLL auth off
-    ///         `owner`).
+    ///         step then rejects it; since #3934 the step is open to anyone while
+    ///         the slot's `getRelendReturns` setting is on, the owner always).
     /// @param  offset / limit  Window over the registry. `total` is the FULL
     ///         registry size; the keeper pages until `offset >= total`,
     ///         accumulating the rows each page yields.
