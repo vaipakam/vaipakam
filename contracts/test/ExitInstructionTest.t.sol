@@ -1232,6 +1232,48 @@ contract ExitInstructionTest is SetupTest {
         assertEq(_capsInForce().maxRateBps, 2000, "in force once the wait ends");
     }
 
+    /// @dev #3828 — a waiting raise is stated when queued, and stated again
+    ///      when the record catches up (the next write to the limits).
+    function test_11d_raiseQueuedAndApplied_statedByEvent() public {
+        _scaffold(true);
+        _caps(LOAN, 500);
+        _protect();
+        uint256 b = _b();
+        address owner = BorrowingFacet(address(diamond)).getBorrowing(b).owner;
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit LibStandingInstructions.AutoExtendBorrowerCapsChangeQueued(
+            b, owner, address(0), _noLimits(), 0, 0
+        );
+        _caps(LOAN, 2000);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit LibStandingInstructions.AutoExtendBorrowerCapsChangeApplied(b, owner, _noLimits(), 0);
+        _caps(LOAN, 2000);
+    }
+
+    /// @dev #3828 — an owner may have at most `MAX_PENDING_PER_OWNER`
+    ///      borrowings with a change waiting; one more is refused by name.
+    function test_11d_tooManyWaitingChanges_refused() public {
+        _scaffold(true);
+        _caps(LOAN, 500);
+        _protect();
+        address owner = BorrowingFacet(address(diamond)).getBorrowing(_b()).owner;
+        // Fill the owner's waiting list (its array length) to the cap.
+        bytes32 slot = keccak256(abi.encode(owner, uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + 777));
+        vm.store(address(diamond), slot, bytes32(LibBorrowing.MAX_PENDING_PER_OWNER));
+        vm.prank(borrowerEoa);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibBorrowing.TooManyPendingChanges.selector, owner, LibBorrowing.MAX_PENDING_PER_OWNER
+            )
+        );
+        AutoLifecycleSettingsFacet(address(diamond)).setAutoExtendBorrowerCaps(
+            0, LOAN, true, 0, 2000, uint64(vm.getBlockTimestamp() + 365 days), 0
+        );
+    }
+
+    function _noLimits() internal pure returns (LibVaipakam.BorrowerExtendLimits memory l) {}
+
     function test_11d_switchingOn_waitsTheDelay() public {
         _scaffold(true);
         _protect();
