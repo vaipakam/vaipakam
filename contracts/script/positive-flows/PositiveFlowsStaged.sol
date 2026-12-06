@@ -67,7 +67,8 @@ import {FixedRateSwapAdapter} from "../mocks/FixedRateSwapAdapter.sol";
  *         run one module at a time. Matching nonces show the transactions
  *         were mined, not that they succeeded: a transaction that reverts
  *         still uses its nonce. So both also read forge's own log of the
- *         stage's broadcast (`broadcast/<module>.s.sol/<chain>/stage-latest.json`),
+ *         stage's broadcast (`broadcast/<module>.s.sol/<chain>/stage-latest.json`, under
+ *         `FOUNDRY_BROADCAST` when that is set),
  *         tie it to the record by those nonces, and refuse unless every
  *         transaction in it has a receipt and every receipt is a success.
  *
@@ -636,10 +637,14 @@ abstract contract PositiveFlowsStaged is PositiveFlowsBase {
     }
 
     /// @dev Where forge logs this module's last `stage()` broadcast on this
-    ///      chain: `broadcast/<script file>/<chain id>/<function>-latest.json`,
-    ///      relative to `contracts/`. Each module lives in `<moduleName>.s.sol`.
+    ///      chain: `<broadcast folder>/<script file>/<chain id>/<function>-latest.json`.
+    ///      The folder is forge's own: `broadcast/` relative to `contracts/`,
+    ///      or `FOUNDRY_BROADCAST` when that is set (a deploy rehearsal points
+    ///      it into the run's scratch folder, #3896). Each module lives in
+    ///      `<moduleName>.s.sol`.
     function _stageBroadcastLog() private view returns (string memory) {
-        return string.concat("broadcast/", moduleName(), ".s.sol/", vm.toString(block.chainid), "/stage-latest.json");
+        string memory folder = vm.envOr("FOUNDRY_BROADCAST", string("broadcast"));
+        return string.concat(folder, "/", moduleName(), ".s.sol/", vm.toString(block.chainid), "/stage-latest.json");
     }
 
     function _freshRunRemedy() private view returns (string memory) {

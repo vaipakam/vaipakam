@@ -736,7 +736,8 @@ for c in "${CHAINS[@]}"; do
   funded=("$DEPLOYER_ADDRESS" "$ADMIN_ADDRESS")
   for actor in LENDER BORROWER NEW_LENDER NEW_BORROWER; do
     kv="SMOKE_${actor}_PRIVATE_KEY"
-    key=$($RH_CAST wallet new --json | jq -r '.[0].private_key')
+    # Newer cast wraps the list in {"data": [...]}; older cast prints the list.
+    key=$($RH_CAST wallet new --json | jq -r '(.data // .)[0].private_key')
     [ -n "$key" ] && [ "$key" != null ] || { FAILED_STAGE="smoke (making the $actor key)"; exit 1; }
     printf -v "$kv" '%s' "$key"
     export "${kv?}"

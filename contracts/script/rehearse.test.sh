@@ -81,7 +81,7 @@ S
 cat > "$WORK/bin/cast" <<'S'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "wallet new") printf '[{"address":"0x0","private_key":"0x%064x"}]\n' "$RANDOM$RANDOM$RANDOM" ;;
+  "wallet new") printf '{"schema_version":1,"success":true,"data":[{"address":"0x0","private_key":"0x%064x"}]}\n' "$RANDOM$RANDOM$RANDOM" ;;
   "wallet address") k="${4#0x}"; echo "0x${k: -40}" ;;
   "block latest") echo 1700000000 ;;
   rpc*) echo "$*" >> "$STUB_CAST_LOG"; [ -z "${STUB_FUND_FAIL:-}" ] ;;

@@ -17,14 +17,28 @@ contracts="$(cd "$here/../.." && pwd)"
 # Exported before the source: the runner sources rehearsal.sh again, and its
 # forge wrapper unlocks a broadcast only when REHEARSE=1 reaches it.
 export REHEARSE=1
+# The run's actor keys are read BEFORE rehearsal_enter, which pins every
+# variable ending in PRIVATE_KEY to zero (theirs included), and given to the
+# actors after it.
+actors=(LENDER BORROWER NEW_LENDER NEW_BORROWER)
+declare -A actor_key=()
+for a in "${actors[@]}"; do
+  k="SMOKE_${a}_PRIVATE_KEY"
+  [ -n "${!k:-}" ] || { echo "rehearsal-smoke-module.sh: $k is not set; the driver makes the actors' keys" >&2; exit 2; }
+  actor_key[$a]="${!k}"
+done
 # shellcheck source=rehearsal.sh
 source "$here/rehearsal.sh"
 rehearsal_enter "$url" "$contracts" "${RH_ENV_FILE:-$contracts/.env}"
-for a in LENDER BORROWER NEW_LENDER NEW_BORROWER; do
-  k="SMOKE_${a}_PRIVATE_KEY"
-  [ -n "${!k:-}" ] || { echo "rehearsal-smoke-module.sh: $k is not set; the driver makes the actors' keys" >&2; exit 2; }
-  export "${a}_PRIVATE_KEY=${!k}"
-  export "${a}_ADDRESS=$(cast wallet address --private-key "${!k}")"
+# The sourced forge wrapper broadcasts with --unlocked, and forge then sends
+# EVERY transaction unsigned, the ones a flow broadcasts with an actor's key
+# included. So the fork impersonates the actors as it does the roles; their
+# keys still sign what a flow signs off chain (a permit, an offer).
+for a in "${actors[@]}"; do
+  addr="$(cast wallet address --private-key "${actor_key[$a]}")"
+  export "${a}_PRIVATE_KEY=${actor_key[$a]}"
+  export "${a}_ADDRESS=$addr"
+  cast rpc --rpc-url "$url" anvil_impersonateAccount "$addr" >/dev/null
 done
 export RPC_URL="$url"
 cd "$contracts"
