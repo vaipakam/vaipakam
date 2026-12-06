@@ -1009,8 +1009,8 @@ Any figure the platform gives for a vault's balance is a read of the vault.
 | Step | Refused by |
 | --- | --- |
 | Create | A vault that exists is returned and not created again, VLT-200. An address that cannot have a vault, a flagged wallet, or a pause, VLT-202 |
-| Lock | By anyone but the owner, a signer or a keeper the owner approved for locking only, VLT-420. The platform's side is applied whole or the change is refused, VLT-184 |
-| Unlock | By anyone but the owner, before its wait is over, after it lapsed, or cancelled by a signer, VLT-411, VLT-424. As for a lock, VLT-184 |
+| Lock | By anyone but the owner, a signer or a keeper the owner approved for locking only, VLT-420. Never for the platform's side, which is applied whole, then or when brought in line, VLT-184 |
+| Unlock | By anyone but the owner, before its wait is over, after it lapsed, or cancelled by a signer, VLT-411, VLT-424. The platform's side is applied whole or the unlock is refused, VLT-184 |
 | Claw back | By anyone VLT-620 does not name, with protection off or no recovery address in force, in a pause before the escape route opens, or for a flagged party, VLT-623. A claim's run, VLT-644 |
 
 ### Notes on the life of a vault
@@ -2061,12 +2061,15 @@ switching protection on or off, raising the delay, a lock, an unlock, replacing 
 
 The platform's side of the change is applied in the same transaction, or the change is
 refused. A change never reports success with half of it applied.
+A lock alone is never refused for the platform's side: the vault applies it on its own record
+at once (VLT-710). Where the platform's side fails, the lock reports that side as waiting, and
+that side is applied whole when it is brought in line.
 Each lock cancels the work waiting at that lock. A later unlock does not bring it back, and
 an old lock applied late cancels nothing requested after that unlock.
 Anyone may ask the platform to bring its side in line with a vault's record.
 
-- **Tests owed:** the defaults for a rule, with the platform's side made to fail, and with
-  too little gas.
+- **Tests owed:** the defaults for a rule, with the platform's side made to fail for each
+  change, a lock among them, then brought in line, and with too little gas.
 
 ### VLT-185 · rule
 
@@ -3047,7 +3050,7 @@ replaced.
 
 The Ready balance returns to the protected balance, and a move that waits ends, for good
 (VLT-414 for a lock).
-This happens in the same transaction as the change (VLT-184).
+This happens with the platform's side of the change (VLT-184).
 After an unlock the Ready balance is nil, and the owner funds it again, with the wait.
 
 - **Tests owed:** the defaults for a rule, with each of the three changes, a move that had
@@ -3586,11 +3589,11 @@ It stays possible while the platform is paused (VLT-413).
 **Who:** the vault, and the platform's side of a lock.
 **When:** a lock is applied.
 
-In the same transaction (VLT-184): every payout that waits is cancelled (VLT-513); every scheduled
-payment ends (VLT-543); every change that waits or has waited, and the owner's own proposal of a
-replacement, end (VLT-412); the Ready balance returns to the protected balance (VLT-328); the
-account's position tokens are held fast (POS owed: the holder lock); and the owner's standing
-permissions end (VLT-425).
+With the platform's side of the lock (VLT-184): every payout that waits is cancelled (VLT-513);
+every scheduled payment ends (VLT-543); every change that waits or has waited, and the owner's
+own proposal of a replacement, end (VLT-412); the Ready balance returns to the protected balance
+(VLT-328); the account's position tokens are held fast (POS owed: the holder lock); and the
+owner's standing permissions end (VLT-425).
 
 - **For the mistake:** VLT-M30, undo. An unlock opens the account again after the delay, and
   what the lock ended is asked for again.
@@ -5014,7 +5017,8 @@ A withdrawal paid at once counts when it pays. A held one counts as waiting whil
 It counts at the larger of its value when it was held and its value when released, and a part
 released counts that share of both.
 A withdrawal stays counted for the whole window and at most one hour longer, never shorter.
-A cancelled withdrawal counts for nothing.
+A cancel ends what still waits, which then counts for nothing; a part already released stays
+counted.
 
 - **Tests owed:** the defaults for a rule, with a large held withdrawal released after the
   window and a small one asked straight after it, a price that rose and one that fell while it
@@ -5047,7 +5051,8 @@ change of code.
 **When:** a held withdrawal waits.
 
 The owner or a signer may cancel it at once, in a pause too.
-What it held is free balance again, and it counts for nothing (VLT-703).
+What it still held is free balance again and counts for nothing. A part already released stays
+counted (VLT-703).
 
 - **Tests owed:** the defaults for a rule, with a cancel by a signer, in a pause, and after a
   release in part.

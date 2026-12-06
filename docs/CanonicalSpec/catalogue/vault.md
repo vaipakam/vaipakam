@@ -558,7 +558,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-184 functional` |  |
 | `VLT-184 process vault.lock` |  |
 | `VLT-184 process vault.unlock` |  |
-| `VLT-184 extra` | with the platform's side made to fail, and with too little gas |
+| `VLT-184 extra` | with the platform's side made to fail for each change, a lock among them, then brought in line, and with too little gas |
 | `VLT-184 process joint.delayed-change+move-into-the-ready-balance+queued-payout+ready-balance+recovery-address+recovery-claim+scheduled-payment+vault+withdrawal-held-by-the-limit` | one path through both lives |
 | `VLT-185 unit` |  |
 | `VLT-185 functional` |  |
