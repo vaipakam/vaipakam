@@ -10,7 +10,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { safetyStepDigest, safetyStepTypedData, safetyStepWire, type SafetyStep } from '@vaipakam/lib/safetyStep';
 import { disarmEpochFence } from '../src/epochFence';
 import { settleIndexer } from './helpers/epochFence';
-import { MAX_SENDS_PER_RUN, STALE_SENDING_SEC, runSafetyRelayer, utcDay, type RelayerChain, type RelayerQuote } from '../src/safetyRelayer';
+import { MAX_SENDS_PER_RUN, STALE_SENDING_SEC, readOutstanding, runSafetyRelayer, utcDay, type RelayerChain, type RelayerQuote } from '../src/safetyRelayer';
 
 const SHARED =
   readFileSync(new URL('../../indexer/migrations/0143_safety_step_queue.sql', import.meta.url), 'utf8') +
@@ -491,6 +491,34 @@ describe('the fee relayer (#4201)', () => {
     receipts.set(s.ledger()[0].tx_hash as Hex, { status: 'success', feeWei: 4n });
     await s.run(chain, true, NOW + 60);
     expect(s.ledger()[0]).toMatchObject({ outcome: 'landed', fee_wei: '4' });
+  });
+
+  it("settles a retired Diamond's sends on the network, keeping their own Diamond, so they stop counting against the floor", async () => {
+    const s = setup();
+    const OLD = '0x' + 'ee'.repeat(20);
+    const insert = (digest: string, outcome: string, txHash: string | null, txNonce: number | null) =>
+      s.priv.db
+        .prepare(
+          `INSERT INTO safety_relayer_send (chain_id, diamond, day, queue_id, digest, signer, kind, reserved_fee_wei, tx_hash, tx_nonce, outcome, created_at)
+           VALUES (?, ?, ?, 9, ?, ?, 'repay', '100', ?, ?, ?, ?)`,
+        )
+        .run(CHAIN, OLD, utcDay(NOW), digest, holder.address.toLowerCase(), txHash, txNonce, outcome, NOW - STALE_SENDING_SEC - 1);
+    const mined = `0x${'cd'.repeat(32)}` as Hex;
+    insert('0xaa', 'sent', mined, 0);
+    insert('0xbb', 'sent', `0x${'ce'.repeat(32)}`, 1);
+    insert('0xcc', 'reserved', null, null);
+    const { chain, receipts, account } = fakeChain();
+    receipts.set(mined, { status: 'reverted', feeWei: 30n });
+    account.finalized = 2;
+    await s.run(chain);
+    const rows = s.ledger();
+    expect(rows.map((r) => [r.diamond, r.outcome, r.fee_wei])).toEqual([
+      [OLD, 'reverted', '30'],
+      [OLD, 'dropped', '0'],
+      [OLD, 'not-sent', '0'],
+    ]);
+    expect(await readOutstanding(s.priv.d1, CHAIN)).toBe(0n);
+    expect(s.logs.join('\n')).toMatch(/retired Diamond/);
   });
 
   it('keeps a send liable when the finalized nonce cannot be read', async () => {

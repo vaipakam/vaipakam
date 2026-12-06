@@ -37,7 +37,9 @@
 --   dropped   released (0): the account's finalized nonce passed tx_nonce
 --             and the hash has no receipt, so it can never be mined
 -- Today's spend is the sum of each row's fee under that model; the balance
--- floor is checked against the balance less every liable row.
+-- floor is checked against the balance less every liable row. Both, and
+-- settlement, run per network whatever the row's Diamond: the fee is the
+-- one relayer account's, so a retired Diamond's sends still settle.
 CREATE TABLE IF NOT EXISTS safety_relayer_limits (
   chain_id               INTEGER NOT NULL,
   diamond                TEXT    NOT NULL,   -- lower-cased

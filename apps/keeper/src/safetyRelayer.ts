@@ -76,7 +76,9 @@ export const STALE_SENDING_SEC = 10 * 60;
  *             transaction took that nonce and this one can never be mined.
  *
  * So a liability is released only by a receipt or by the account's own nonce,
- * never by a clock or a deadline alone. Every move is a conditional UPDATE
+ * never by a clock or a deadline alone. Liability is the relayer ACCOUNT's, one per
+ * network, so it is counted and settled per network whatever the row's
+ * Diamond; a row keeps its own Diamond when it moves (Codex #4260 r5). Every move is a conditional UPDATE
  * from the one state it leaves, so two runs can never both move a row: in
  * particular a run whose reservation another run released finds its hash
  * record refused and broadcasts nothing.
@@ -324,9 +326,10 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
   };
   if (!deps.armed) return idle('not armed (SAFETY_RELAYER_ENABLED is unset)');
   if (chain.unbound !== null) return idle(chain.unbound);
-  if (limits === null) return idle('no limits are set for this network and Diamond, so nothing is sent');
-
+  // Settlement before the limits: what the relayer account may still owe on
+  // this network is reconciled even while a fresh Diamond has no limits yet.
   await settleSending(deps, chain, now);
+  if (limits === null) return idle('no limits are set for this network and Diamond, so nothing is sent');
 
   let balance = await balanceRead();
   if (balance === null) return idle('the relayer balance could not be read');
@@ -455,7 +458,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
       continue;
     }
     if (!(await markRow(deps.db, chain.chainId, row.id, 'queued', 'sending', null, now))) {
-      await moveLedger(deps.keeperDb, chain, row.digest, 'reserved', 'not-sent', 0n, now);
+      await moveLedger(deps.keeperDb, chain.chainId, row.diamond, row.digest, 'reserved', 'not-sent', 0n, now);
       continue;
     }
     let signedTx: { hash: Hex; raw: Hex; nonce: number };
@@ -463,7 +466,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
       signedTx = await chain.sign(step, quote.gas, quote.maxFeePerGas);
     } catch (err) {
       // Signed locally: a failure here sent nothing.
-      await moveLedger(deps.keeperDb, chain, row.digest, 'reserved', 'not-sent', 0n, now);
+      await moveLedger(deps.keeperDb, chain.chainId, row.diamond, row.digest, 'reserved', 'not-sent', 0n, now);
       await markRow(deps.db, chain.chainId, row.id, 'sending', 'refused', `the transaction could not be prepared and nothing went out (${summarizeFailure(err)})`, now);
       continue;
     }
@@ -517,12 +520,14 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
 }
 
 /** One move of the ledger model: from the state the row is in to the one it
- *  settles to, with the fee that state counts. Conditional on `from`, so a
- *  row already moved by another run is left alone; true when this call moved
- *  it. */
+ *  settles to, with the fee that state counts. Keyed by the row's OWN
+ *  deployment (network, Diamond, digest), which may be a Diamond the relayer
+ *  no longer serves. Conditional on `from`, so a row already moved by another
+ *  run is left alone; true when this call moved it. */
 async function moveLedger(
   keeperDb: D1Database,
-  chain: RelayerChain,
+  chainId: number,
+  diamond: string,
   digest: string,
   from: (typeof LIABLE_OUTCOMES)[number],
   to: (typeof PAID_OUTCOMES)[number] | (typeof RELEASED_OUTCOMES)[number],
@@ -534,7 +539,7 @@ async function moveLedger(
       `UPDATE safety_relayer_send SET outcome = ?, fee_wei = ?, settled_at = ?
         WHERE chain_id = ? AND diamond = ? AND digest = ? AND outcome = ?`,
     )
-    .bind(to, feeWei.toString(), now, chain.chainId, chain.diamond.toLowerCase(), digest, from)
+    .bind(to, feeWei.toString(), now, chainId, diamond, digest, from)
     .run();
   return (r.meta?.changes ?? 0) > 0;
 }
@@ -561,7 +566,14 @@ async function ledgeredStep(db: D1Database, chain: RelayerChain, queueId: number
   return safetyStepDigest(step) === digest ? step : null;
 }
 
-/** Settle every liable row of the ledger model on this network and Diamond.
+/** Settle every liable row of the ledger model on this NETWORK, whatever its
+ *  Diamond (Codex #4260 r5). The liability is the relayer account's, which
+ *  is one per network, and `readOutstanding` counts it network-wide; a row
+ *  left by a retired Diamond is settled the same way, from its receipt or the
+ *  account's nonce, and keeps its own Diamond when it moves. Only the queue
+ *  row of the CURRENT Diamond is updated: an older Diamond's queue rows are
+ *  the indexer's to reset, and its nonce cannot be read through this
+ *  Diamond.
  *  The ledger, which no other Worker can write, says which transaction each
  *  send is (hash and nonce, recorded before the broadcast) and which queue
  *  row it took; the shared queue row's own `tx_hash` is never read.
@@ -577,13 +589,18 @@ async function settleSending(deps: SafetyRelayerDeps, chain: RelayerChain, now: 
   const diamond = chain.diamond.toLowerCase();
   const { results } = await deps.keeperDb
     .prepare(
-      `SELECT queue_id, digest, tx_hash, tx_nonce, outcome, created_at FROM safety_relayer_send
-        WHERE chain_id = ? AND diamond = ? AND ${LIABLE_SQL} ORDER BY id`,
+      `SELECT diamond, queue_id, digest, tx_hash, tx_nonce, outcome, created_at FROM safety_relayer_send
+        WHERE chain_id = ? AND ${LIABLE_SQL} ORDER BY id`,
     )
-    .bind(chain.chainId, diamond)
-    .all<{ queue_id: number; digest: string; tx_hash: string | null; tx_nonce: number | null; outcome: string; created_at: number }>();
+    .bind(chain.chainId)
+    .all<{ diamond: string; queue_id: number; digest: string; tx_hash: string | null; tx_nonce: number | null; outcome: string; created_at: number }>();
   let finalized: number | null | undefined;
   for (const send of results ?? []) {
+    const current = send.diamond === diamond;
+    const conclude = async () => {
+      if (current) await concludeUnsent(deps, chain, send.queue_id, send.digest, now);
+      else deps.log(`[safety-relayer] network ${chain.chainId}: released a send of the retired Diamond ${send.diamond} (queue row ${send.queue_id})`);
+    };
     if (send.outcome === 'sent') {
       if (send.tx_hash === null || send.tx_nonce === null) {
         deps.log(`[safety-relayer] network ${chain.chainId}: a sent row (queue row ${send.queue_id}) has no hash or nonce; its fee stays reserved`);
@@ -605,8 +622,10 @@ async function settleSending(deps: SafetyRelayerDeps, chain: RelayerChain, now: 
         continue;
       }
       if (r !== 'pending') {
-        if (!(await moveLedger(deps.keeperDb, chain, send.digest, 'sent', r.status === 'success' ? 'landed' : 'reverted', r.feeWei, now))) continue;
-        if (r.status === 'success') {
+        if (!(await moveLedger(deps.keeperDb, chain.chainId, send.diamond, send.digest, 'sent', r.status === 'success' ? 'landed' : 'reverted', r.feeWei, now))) continue;
+        if (!current) {
+          deps.log(`[safety-relayer] network ${chain.chainId}: settled a send of the retired Diamond ${send.diamond} from its receipt (${r.status})`);
+        } else if (r.status === 'success') {
           await markRow(deps.db, chain.chainId, send.queue_id, 'sending', 'landed', null, now);
         } else {
           await markRow(deps.db, chain.chainId, send.queue_id, 'sending', 'failed', 'the transaction was sent and reverted; the step did not run', now);
@@ -614,13 +633,13 @@ async function settleSending(deps: SafetyRelayerDeps, chain: RelayerChain, now: 
         continue;
       }
       if (finalized === null || finalized <= Number(send.tx_nonce)) continue;
-      if (!(await moveLedger(deps.keeperDb, chain, send.digest, 'sent', 'dropped', 0n, now))) continue;
-      await concludeUnsent(deps, chain, send.queue_id, send.digest, now);
+      if (!(await moveLedger(deps.keeperDb, chain.chainId, send.diamond, send.digest, 'sent', 'dropped', 0n, now))) continue;
+      await conclude();
       continue;
     }
     if (now - send.created_at < STALE_SENDING_SEC) continue;
-    if (!(await moveLedger(deps.keeperDb, chain, send.digest, 'reserved', 'not-sent', 0n, now))) continue;
-    await concludeUnsent(deps, chain, send.queue_id, send.digest, now);
+    if (!(await moveLedger(deps.keeperDb, chain.chainId, send.diamond, send.digest, 'reserved', 'not-sent', 0n, now))) continue;
+    await conclude();
   }
 }
 
