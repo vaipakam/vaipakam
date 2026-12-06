@@ -1,8 +1,8 @@
 """The path runner's shared half (#3949, CanonicalSpecDesign §10.3).
 
 A model's reference model is a small Python class that knows the model's
-states and figures. This module reads the model's generated path data
-(contracts/test/paths/data/<model>.json), walks every path through the
+states and figures. This module reads the model's paths from the
+catalogue's generator (packages/canonical-spec/bin/paths.mjs), walks every path through the
 reference model, and writes one Solidity test per path, each carrying the
 `@custom:spec` tag of the obligation it answers and, for every step, the
 state and the figures the reference model expects after it. The forge
@@ -17,15 +17,23 @@ Standard library only.
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DATA = HERE.parent / "data"
+REPO = HERE.parents[3]
 
 
 def load(model_key):
-    return json.loads((DATA / f"{model_key}.json").read_text())
+    """The model's paths, from the catalogue's generator (never a copy)."""
+    out = subprocess.run(
+        ["node", str(REPO / "packages/canonical-spec/bin/paths.mjs"), "--print", model_key],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return json.loads(out)
 
 
 def fn_name(path_id):

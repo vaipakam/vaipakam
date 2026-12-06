@@ -53,6 +53,11 @@ test('every step of every path follows the one before it', () => {
   }
 });
 
-test('the committed path data is current', () => {
-  assert.equal(pathsMain([]), 0);
+test('the generator prints a model by its key, and refuses an unknown one', () => {
+  let text = '';
+  assert.equal(pathsMain(['--print', 'allowance'], { out: { write: (t) => (text += t) } }), 0);
+  const doc = JSON.parse(text);
+  assert.equal(doc.model, 'allowance');
+  assert.ok(doc.paths.length > 0);
+  assert.equal(pathsMain(['--print', 'no-such-model'], { out: { write: () => {} } }), 2);
 });

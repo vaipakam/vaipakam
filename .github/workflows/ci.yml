@@ -1693,10 +1693,10 @@ jobs:
       - name: The trace pages and the pull-request check
         run: node --test packages/canonical-spec/test/trace.test.mjs
 
-      # The path runner (#3949, CanonicalSpecDesign §10.3): the path data is
-      # generated from the models, and each runner's tests from its data by
+      # The path runner (#3949, CanonicalSpecDesign §10.3): the paths are
+      # generated from the models, and each runner's tests from those paths by
       # its reference model, so a stale file here is a path not run.
-      - name: The path runner's data and generated tests are current
+      - name: The path runner's generated tests are current
         run: |
           node --test packages/canonical-spec/test/paths.test.mjs
           for ref in contracts/test/paths/reference/*.py; do
