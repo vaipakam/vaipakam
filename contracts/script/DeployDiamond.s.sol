@@ -2926,9 +2926,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///         extension reserve. The consent and caps setters and readers
     ///         moved to {AutoLifecycleSettingsFacet} in #3410.
     function _getAutoLifecycleFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](4);
         s[0] = AutoLifecycleFacet.extendLoanInPlace.selector;
         s[1] = AutoLifecycleFacet.getAutoExtendWindow.selector;
+        // #3934 (K3) — the extension by rule: its preview and plan.
+        s[2] = AutoLifecycleFacet.previewExtension.selector;
+        s[3] = AutoLifecycleFacet.extensionPlan.selector;
     }
 
     /// @notice T-092 Phase 1 (#499) — the auto-lifecycle consent surface:
@@ -2936,7 +2939,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///         refinance caps + per-loan + per-side extend caps. Split out of
     ///         AutoLifecycleFacet in #3410.
     function _getAutoLifecycleSettingsSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](14);
         s[0] = AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan.selector;
         s[1] = AutoLifecycleSettingsFacet.getAutoOptInOnNewLoan.selector;
         s[2] = AutoLifecycleSettingsFacet.setDefaultAutoRefinanceCaps.selector;
@@ -2950,6 +2953,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[10] = AutoLifecycleSettingsFacet.getExtendFunding.selector;
         // #3760 — moved off AutoLifecycleFacet (EIP-170 room).
         s[11] = AutoLifecycleSettingsFacet.getAutoExtendLendUntil.selector;
+        // #3934 (K3) — the due-date plan's term after continuing.
+        s[12] = AutoLifecycleSettingsFacet.setTermAfterContinuing.selector;
+        s[13] = AutoLifecycleSettingsFacet.getTermAfterContinuing.selector;
     }
 
     /// @notice #407 PR 2 (2026-06-12) — encumbrance mutate facet
@@ -3136,7 +3142,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getLenderIntentFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](13);
         s[0] = LenderIntentFacet.setLenderIntent.selector;
         s[1] = LenderIntentFacet.cancelLenderIntent.selector;
         s[2] = LenderIntentFacet.setLenderIntentEnabled.selector;
@@ -3154,11 +3160,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[10] = LenderIntentFacet.getMinIntentFillNumeraire.selector;
         // #3629 — re-commit an open intent loan's held payments.
         s[11] = LenderIntentFacet.recommitHeldToIntent.selector;
+        // #3934 (K3) — the slot's "lend again what comes back".
+        s[12] = LenderIntentFacet.setRelendReturns.selector;
     }
 
     /// @dev The standing-intent reads, split off LenderIntentFacet (EIP-170).
     function _getLenderIntentViewSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](8);
         s[0] = LenderIntentViewFacet.getLenderIntent.selector;
         s[1] = LenderIntentViewFacet.getLenderIntentLivePrincipal.selector;
         // #3811 — an owner's active slots on one lending asset.
@@ -3169,6 +3177,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // per-slot active-intent feed); #625 WI-2c the roll feed.
         s[5] = LenderIntentViewFacet.getFundedBalances.selector;
         s[6] = LenderIntentViewFacet.getRollableIntentLoans.selector;
+        s[7] = LenderIntentViewFacet.getRelendReturns.selector; // #3934 (K3)
     }
 
     function _getRiskAccessFacetSelectors() internal pure returns (bytes4[] memory s) {

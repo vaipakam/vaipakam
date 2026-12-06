@@ -9425,6 +9425,13 @@ library LibVaipakam {
         ///      is, so a part fill keeps the remaining money's place.
         ///      Appended — append-only.
         mapping(address => mapping(address => uint64)) lendingWaitingSince;
+        /// @dev #3934 (K3) — per slot, keyed like `lenderIntent`, the owner's
+        ///      "lend again what comes back" setting: 0 = unset, which follows
+        ///      the default (on for a slot with no end date), 1 = on, 2 = off.
+        ///      Written only by `LenderIntentFacet.setRelendReturns` and cleared
+        ///      by `cancelLenderIntent`; read only through
+        ///      {LibIntentTerms.relendOn}. Appended — append-only.
+        mapping(address => mapping(address => mapping(address => mapping(uint8 => uint8)))) relendReturns;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -9581,6 +9588,12 @@ library LibVaipakam {
         uint256[] loans;
         BorrowerExtendLimits extendCapsPending;
         uint64 extendCapsPendingAt;
+        /// @dev #3934 (K3) — the due-date plan's "term after continuing"
+        ///      (DueDatePlanDesign §3), in days: the base term a loan in the
+        ///      borrowing runs for after an extension. One of the base terms
+        ///      ({LibAutoExtend.isBaseTerm}); 0 = unset, read as
+        ///      {LibAutoExtend.DEFAULT_TERM_DAYS}.
+        uint16 termAfterContinuingDays;
     }
 
     /// @notice Borrowing A — the governed bounds for borrowings. `maxLoans`

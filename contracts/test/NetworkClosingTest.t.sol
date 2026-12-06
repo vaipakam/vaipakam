@@ -400,12 +400,12 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         uint64 since = _close();
         _expectClosing(since);
         vm.prank(borrower);
-        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId, 500, 30);
+        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).startTime, startBefore, "start unchanged");
 
         _reopen();
         vm.prank(borrower);
-        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId, 500, 30);
+        AutoLifecycleFacet(address(diamond)).extendLoanInPlace(loanId);
         assertGt(LoanFacet(address(diamond)).getLoanDetails(loanId).startTime, startBefore, "extended once open");
     }
 

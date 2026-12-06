@@ -95,6 +95,20 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         uint64 settingsVersion
     );
 
+    /// @notice #3934 (K3) — a borrowing's term after continuing changed:
+    ///         the base term its loans run for after an extension. `termDays`
+    ///         is the value in effect; `isDefault` says it is the default
+    ///         because none is chosen.
+    /// @custom:event-category state-change/consent
+    event TermAfterContinuingSet(
+        uint256 indexed borrowingId,
+        address indexed owner,
+        address setBy,
+        uint16 termDays,
+        bool isDefault,
+        uint64 settingsVersion
+    );
+
     /// @notice Emitted when the lender side updates per-loan extend caps.
     /// @custom:event-category state-change/consent
     event AutoExtendLenderCapsChanged(
@@ -114,6 +128,10 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         first (`StandingInstructionFacet.clearStandingInstructions`).
     error DueDatePlanExists(uint256 loanId);
     error InvalidCaps();
+    /// @notice #3934 (K3) — a term after continuing must be one of the base
+    ///         terms the instant market offers ({LibAutoExtend.isBaseTerm}),
+    ///         or 0 for the default.
+    error TermNotABaseTerm(uint16 termDays);
     /// @notice Returned when the loan isn't Active.
     error LoanNotActive();
 
@@ -249,10 +267,11 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         the borrowing, or a loan (its borrowing; for a loan in none,
     ///         one opened for its holder at first use). The caller manages the
     ///         borrowing's owner.
-    /// @dev    Both sides must have enabled limits for a keeper to invoke
-    ///         `extendLoanInPlace`. The executor picks `newRateBps` in
-    ///         `[lender.minRateBps, min(lender, borrower).maxRateBps]` and
-    ///         `newEndTime <= min(borrower, lender).maxNewExpiry`. #3649 —
+    /// @dev    Both sides must have enabled limits for `extendLoanInPlace`
+    ///         to run. #3934 (K3) — it sets the rate by rule inside
+    ///         `[max(both minimums), min(both maximums)]` and the term to the
+    ///         borrowing's term after continuing ({setTermAfterContinuing}),
+    ///         cut to `min(borrower, lender).maxNewExpiry`. #3649 —
     ///         `maxExtensionFee` is the largest added initiation fee, in the
     ///         lending asset, one extension may charge the owner's vault; 0
     ///         admits only an extension that adds no fee. One plan for the
@@ -309,6 +328,38 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         emit AutoExtendBorrowerCapsChanged(
             b, br.owner, msg.sender, enabled, minRateBps, maxRateBps, maxNewExpiry, maxExtensionFee, v
         );
+    }
+
+    /// @notice #3934 (K3) — set a borrowing's term after continuing (the
+    ///         due-date plan's own field, DueDatePlanDesign §3): the base term
+    ///         its loans run for after an extension, one of the base terms the
+    ///         instant market offers, or 0 to follow the default (30 days).
+    ///         Name the borrowing, or a loan (its borrowing; for a loan in
+    ///         none, one opened for its holder at first use). The caller
+    ///         manages the borrowing's owner. It neither sells collateral
+    ///         sooner nor raises a rate, so it applies at once, protected
+    ///         account or not.
+    /// @return b The borrowing set.
+    function setTermAfterContinuing(uint256 borrowingId, uint256 loanId, uint16 termDays)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 b)
+    {
+        LibVaipakam._assertNotSanctioned(msg.sender);
+        if (termDays != 0 && !LibAutoExtend.isBaseTerm(termDays)) revert TermNotABaseTerm(termDays);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        b = LibBorrowing.resolveOrOpen(s, borrowingId, loanId);
+        LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, b);
+        br.termAfterContinuingDays = termDays;
+        (uint16 inEffect, bool isDefault) = LibAutoExtend.termAfterContinuing(br);
+        emit TermAfterContinuingSet(b, br.owner, msg.sender, inEffect, isDefault, LibBorrowing.bumpVersion(br));
+    }
+
+    /// @notice #3934 (K3) — a borrowing's term after continuing in effect,
+    ///         and whether it is the default (none chosen).
+    function getTermAfterContinuing(uint256 borrowingId) external view returns (uint16 termDays, bool isDefault) {
+        return LibAutoExtend.termAfterContinuing(LibVaipakam.storageSlot().borrowings[borrowingId]);
     }
 
     /// @notice The borrower's extension limits that bind `loanId` now: its
@@ -555,9 +606,9 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         `loanId` because of the lend-until time of the intent that made
     ///         it, or 0 when none binds (not an intent loan, no lend-until
     ///         time, or the intent's owner no longer holds the lender
-    ///         position). `extendLoanInPlace` refuses a later end with
-    ///         {AutoExtendPastLendUntil}; a keeper folds this into the caps'
-    ///         expiry bound when it sizes an extension.
+    ///         position). `extendLoanInPlace` cuts the extension's term to it
+    ///         as it does to the caps' latest dates (#3934 K3); its
+    ///         `previewExtension` reports the term that results.
     ///         Moved here from AutoLifecycleFacet (#3760, EIP-170 room),
     ///         beside {getExtendFunding}, the other extension-sizing read;
     ///         selector unchanged.

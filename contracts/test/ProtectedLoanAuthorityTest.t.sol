@@ -133,27 +133,32 @@ contract ProtectedLoanAuthorityTest is SetupTest {
 
         address nominee = makeAddr("borrowerController");
         _retire(borrower, nominee);
-        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
-        vm.warp(opensAt);
 
-        // The retired wallet's consent no longer counts.
+        // The retired wallet's consent no longer counts, and it cannot
+        // consent again.
         assertFalse(_s().getAutoExtendBorrowerCaps(loanId).enabled, "old consent voided");
-        // The old wallet can neither extend nor consent again.
-        vm.prank(borrower);
-        vm.expectRevert(IVaipakamErrors.KeeperAccessRequired.selector);
-        _f().extendLoanInPlace(loanId, 500, 30);
         vm.prank(borrower);
         vm.expectPartialRevert(LibBorrowing.BorrowingNotOwner.selector);
         _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
 
-        // The controller consents and extends; the charge comes from the
-        // account's reserve.
+        // The controller consents. Switching the limits on is a raise, so on
+        // the protected account it waits out the delay (#3681 Borrowing A).
         vm.prank(nominee);
         _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
+        (uint64 opensAt,, ) = _f().getAutoExtendWindow(loanId);
+        vm.warp(opensAt > block.timestamp + DELAY ? opensAt : block.timestamp + DELAY);
         assertTrue(_s().getAutoExtendBorrowerCaps(loanId).enabled, "controller consent counts");
+
+        // The old wallet cannot extend: its run is an automated one (#3934
+        // K3) for a replaced account, which an automated run skips.
+        vm.prank(borrower);
+        vm.expectRevert(AutoLifecycleFacet.BothSideAutoExtendRequired.selector);
+        _f().extendLoanInPlace(loanId);
+
+        // The controller extends; the charge comes from the account's reserve.
         uint256 startBefore = LoanFacet(address(diamond)).getLoanDetails(loanId).startTime;
         vm.prank(nominee);
-        _f().extendLoanInPlace(loanId, 500, 30);
+        _f().extendLoanInPlace(loanId);
         assertGt(LoanFacet(address(diamond)).getLoanDetails(loanId).startTime, startBefore, "extended");
     }
 

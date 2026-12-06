@@ -19,7 +19,6 @@ import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
-import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
@@ -116,6 +115,16 @@ contract LenderIntentFacet is
         uint8 slot
     );
 
+    /// @notice #3934 (K3) — a slot's "lend again what comes back" was set.
+    /// @custom:event-category state-change/consent
+    event RelendReturnsSet(
+        address indexed owner,
+        address indexed lendingAsset,
+        address indexed collateralAsset,
+        uint8 slot,
+        bool enabled
+    );
+
     /// @notice The LenderIntentVault fill-path master kill-switch toggled.
     event LenderIntentEnabledSet(bool enabled);
 
@@ -171,6 +180,10 @@ contract LenderIntentFacet is
     error LenderIntentInvalidBounds();
     /// @notice No active intent exists for the (owner, asset-pair, slot) to cancel.
     error LenderIntentNotActive();
+    /// @notice #3934 (K3) — a caller other than the slot owner ran the roll or
+    ///         the re-commit for a slot that does not lend again what comes
+    ///         back (or whose owner's account is locked or retired).
+    error RelendReturnsOff(address owner, address lendingAsset, address collateralAsset, uint8 slot);
     /// @notice #3626 — `slot` is at or above `LibVaipakam.MAX_INTENT_SLOTS`.
     error LenderIntentSlotOutOfRange(uint8 slot);
     /// @notice A diamond-internal-only entry was called externally.
@@ -452,6 +465,8 @@ contract LenderIntentFacet is
         LibPriorityRouting.writeFlag(s, msg.sender, lendingAsset, collateralAsset, slot, false);
         // #3760 — a cancelled slot advances nothing.
         delete s.advanceSlot[msg.sender][lendingAsset][collateralAsset][slot];
+        // #3934 (K3) — a new intent in the slot starts from the default.
+        delete s.relendReturns[msg.sender][lendingAsset][collateralAsset][slot];
         // #3667 Part B — and buys nothing.
         delete s.buyingSlot[msg.sender][lendingAsset][collateralAsset][slot];
         // A new intent in the slot starts with the calm-price check on.
@@ -460,6 +475,26 @@ contract LenderIntentFacet is
             emit OfferPriceGuardFacet.IntentCalmCheckSet(msg.sender, lendingAsset, collateralAsset, slot, true);
         }
         emit LenderIntentCancelled(msg.sender, lendingAsset, collateralAsset, slot);
+    }
+
+    /// @notice #3934 (K3) — set the caller's live slot's "lend again what comes
+    ///         back": on, anyone may run the roll ({rollIntentLoan}) and the
+    ///         re-commit ({recommitHeldToIntent}) for the slot's loans; off,
+    ///         only the owner may, and what comes back stays free in the
+    ///         owner's lending balance. Unset, a slot with no end date lends
+    ///         again and one with an end date does not
+    ///         ({LibIntentTerms.relendOn}). Kept across {setLenderIntent};
+    ///         cleared by {cancelLenderIntent}.
+    function setRelendReturns(address lendingAsset, address collateralAsset, uint8 slot, bool enabled)
+        external
+        nonReentrant
+        whenNotPaused
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) revert LenderIntentNotActive();
+        s.relendReturns[msg.sender][lendingAsset][collateralAsset][slot] =
+            enabled ? LibIntentTerms.RELEND_ON : LibIntentTerms.RELEND_OFF;
+        emit RelendReturnsSet(msg.sender, lendingAsset, collateralAsset, slot, enabled);
     }
 
     /// @notice #2550 — opt the caller's LIVE intent for the pair into (or out of)
@@ -665,9 +700,11 @@ contract LenderIntentFacet is
     ///         redeployment, instead of paying them to a wallet. The next fill
     ///         of any of the owner's slots on the asset then lends them with no
     ///         manual claim/refund round-trip.
-    /// @dev    Callable by the originating intent OWNER, or a keeper the owner
-    ///         authorized for `KEEPER_ACTION_AUTO_ROLL` (principal-keyed — the
-    ///         authority is "act for this lender"). Hard guards:
+    /// @dev    Callable by the originating intent OWNER always, and by ANYONE
+    ///         while the origin slot lends again what comes back
+    ///         ({setRelendReturns}, #3934 K3; no service-capacity charge, the
+    ///         step being open). It runs once per repaid loan: the claim is
+    ///         consumed. Hard guards:
     ///         - The loan must be cleanly **Repaid**. Defaulted / liquidated /
     ///           fallback loans use the normal claim (their proceeds may be
     ///           collateral-denominated or partial, not re-lendable principal).
@@ -763,14 +800,13 @@ contract LenderIntentFacet is
         // exit rather than re-lien into the paused pair.
         LibFacet.requireAssetNotPaused(io.lendingAsset);
         LibFacet.requireAssetNotPaused(io.collateralAsset);
-        // Authorize the roller for the owner (owner-self or an AUTO_ROLL keeper).
-        if (LibAuth.requireKeeperForPrincipal(
-            LibVaipakam.KEEPER_ACTION_AUTO_ROLL, io.owner
-        )) LibServiceCapacity.chargeKeeper(); // #1219 — one keeper action
+        // #3934 (K3) — the owner, or anyone while the slot lends again what
+        // comes back ({_requireRelendRunner}).
+        _requireRelendRunner(s, io);
         // #1219 review — an aggregator ADAPTER rolling its own intent acts as the
-        // owner, so no keeper is named above; its keeper's action is charged to the
-        // operator bound to the adapter (rule 2; rule 4 when unbound).
-        else if (s.isAggregatorAdapter[msg.sender]) LibServiceCapacity.chargeKeeper();
+        // owner; its keeper's action is charged to the operator bound to the
+        // adapter (rule 2; rule 4 when unbound).
+        if (s.isAggregatorAdapter[msg.sender]) LibServiceCapacity.chargeKeeper();
 
         // #3669 — a lender leg the token refused at settlement waits, liened,
         // in the payer's vault, and the claim pays nothing until it reaches the
@@ -893,8 +929,10 @@ contract LenderIntentFacet is
     ///         proceeds) behind the originating owner's standing intent, so it
     ///         can be lent again while the loan runs, the open-loan counterpart
     ///         of {rollIntentLoan}.
-    /// @dev    Callable by the originating intent owner, or a keeper the owner
-    ///         authorized for `KEEPER_ACTION_AUTO_ROLL`. Guards mirror the roll:
+    /// @dev    Callable by the originating intent owner always, and by anyone
+    ///         while the origin slot lends again what comes back (#3934 K3;
+    ///         once per held payment: the held amount is taken). Guards mirror
+    ///         the roll:
     ///         the loan is Active, the stored lender AND the position holder are
     ///         still the owner, the intent is active with its window open, no
     ///         seller claims ride the loan, VPFI is not the lending asset, and
@@ -927,10 +965,8 @@ contract LenderIntentFacet is
         if (!LibIntentTerms.windowOpen(intent)) revert LenderIntentEnded();
         LibFacet.requireAssetNotPaused(io.lendingAsset);
         LibFacet.requireAssetNotPaused(io.collateralAsset);
-        if (LibAuth.requireKeeperForPrincipal(
-            LibVaipakam.KEEPER_ACTION_AUTO_ROLL, io.owner
-        )) LibServiceCapacity.chargeKeeper();
-        else if (s.isAggregatorAdapter[msg.sender]) LibServiceCapacity.chargeKeeper();
+        _requireRelendRunner(s, io); // #3934 (K3), as the roll
+        if (s.isAggregatorAdapter[msg.sender]) LibServiceCapacity.chargeKeeper();
 
         LibAdvance.requireNoOpenAdvance(s, loanId); // #3760
         (uint256 amount, address asset) = LibLenderSide.takeHeld(s, loanId, loan);
@@ -980,5 +1016,20 @@ contract LenderIntentFacet is
             abi.encodeWithSelector(MarketLedgerFacet.onSlotReleased.selector, loanId),
             IVaipakamErrors.CrossFacetCallFailed.selector
         );
+    }
+
+    /// @dev #3934 (K3) — who may run the roll and the re-commit for a slot's
+    ///      loan: the Diamond itself, the owner's manager (the owner, or its
+    ///      controller once a protected replacement retired it), or anyone
+    ///      while the slot lends again what comes back and the owner's account
+    ///      is neither locked nor retired. Nothing the caller passes changes
+    ///      where the money goes: it is re-liened into the owner's lending
+    ///      balance either way.
+    function _requireRelendRunner(LibVaipakam.Storage storage s, LibVaipakam.IntentOrigin memory io) private view {
+        if (msg.sender == address(this) || msg.sender == LibProtectedAccount.manager(io.owner)) return;
+        LibProtectedAccount.Core memory c = LibProtectedAccount.core(io.owner);
+        if (c.locked || c.retired || !LibIntentTerms.relendOn(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot)) {
+            revert RelendReturnsOff(io.owner, io.lendingAsset, io.collateralAsset, io.slot);
+        }
     }
 }

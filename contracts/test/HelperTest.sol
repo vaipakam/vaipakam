@@ -1463,9 +1463,12 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](4);
         selectors[0] = AutoLifecycleFacet.extendLoanInPlace.selector;
         selectors[1] = AutoLifecycleFacet.getAutoExtendWindow.selector;
+        // #3934 (K3) — the extension by rule: its preview and plan.
+        selectors[2] = AutoLifecycleFacet.previewExtension.selector;
+        selectors[3] = AutoLifecycleFacet.extensionPlan.selector;
     }
 
     /// @notice T-092 Phase 1 (#499) — the auto-lifecycle consent surface,
@@ -1475,7 +1478,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](14);
         selectors[0] = AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan.selector;
         selectors[1] = AutoLifecycleSettingsFacet.getAutoOptInOnNewLoan.selector;
         selectors[2] = AutoLifecycleSettingsFacet.setDefaultAutoRefinanceCaps.selector;
@@ -1489,6 +1492,9 @@ contract HelperTest {
         selectors[10] = AutoLifecycleSettingsFacet.getExtendFunding.selector;
         // #3760 — moved off AutoLifecycleFacet (EIP-170 room).
         selectors[11] = AutoLifecycleSettingsFacet.getAutoExtendLendUntil.selector;
+        // #3934 (K3) — the due-date plan's term after continuing.
+        selectors[12] = AutoLifecycleSettingsFacet.setTermAfterContinuing.selector;
+        selectors[13] = AutoLifecycleSettingsFacet.getTermAfterContinuing.selector;
     }
 
     /// @notice #407 PR 2 (2026-06-12) — encumbrance mutate facet
@@ -1568,7 +1574,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](13);
         selectors[0] = LenderIntentFacet.setLenderIntent.selector;
         selectors[1] = LenderIntentFacet.cancelLenderIntent.selector;
         selectors[2] = LenderIntentFacet.setLenderIntentEnabled.selector;
@@ -1581,6 +1587,7 @@ contract HelperTest {
         selectors[9] = LenderIntentFacet.setMinIntentFillNumeraire.selector; // #2760
         selectors[10] = LenderIntentFacet.getMinIntentFillNumeraire.selector; // #2760
         selectors[11] = LenderIntentFacet.recommitHeldToIntent.selector; // #3629
+        selectors[12] = LenderIntentFacet.setRelendReturns.selector; // #3934 (K3)
         // The reads live on LenderIntentViewFacet ({getLenderIntentViewFacetSelectors}).
     }
 
@@ -1591,7 +1598,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](8);
         selectors[0] = LenderIntentViewFacet.getLenderIntent.selector;
         selectors[1] = LenderIntentViewFacet.getLenderIntentLivePrincipal.selector;
         selectors[2] = LenderIntentViewFacet.getOwnerAssetSlots.selector; // #3811
@@ -1599,6 +1606,7 @@ contract HelperTest {
         selectors[4] = LenderIntentViewFacet.getLenderIntentPriority.selector; // #2550
         selectors[5] = LenderIntentViewFacet.getFundedBalances.selector; // #3811
         selectors[6] = LenderIntentViewFacet.getRollableIntentLoans.selector; // #625 WI-2c
+        selectors[7] = LenderIntentViewFacet.getRelendReturns.selector; // #3934 (K3)
     }
 
     function getRiskAccessFacetSelectors()
