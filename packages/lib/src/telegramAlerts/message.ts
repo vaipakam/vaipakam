@@ -35,6 +35,42 @@ export type FallbackRole = (typeof FALLBACK_ROLES)[number];
 export const FALLBACK_STAGES = ['entered', 'week', 'day'] as const;
 export type FallbackStage = (typeof FALLBACK_STAGES)[number];
 
+/**
+ * #3797 / #4028 — every delayed change to a protected account that the owner
+ * should hear of while there is still time to stop it. Each one waits the
+ * account's delay (or its own wait), and a lock ends each one before it
+ * applies: the vault's epoch drops a signer, allowlist, recovery, claim or
+ * position-move change; a lock clears a lowered delay, a switch-off and an
+ * unlock; and the Diamond cancels a waiting co-sign switch-off, exit
+ * loosening, Ready top-up or idle change by the lock that follows it.
+ *
+ * What each carries beside the time and who asked:
+ * `subject` (an address) for signerAdd, signerRemove, allowlistAdd,
+ * recoveryAddress, recoveryClaim and positionMove; `value` for delayLower and
+ * claimSetting (seconds, at least 1), readyIdle (seconds, 0 = no expiry) and
+ * exitLoosen (the borrowing id); `what` (the asset and amount) for readyTopUp.
+ * Every other field is null.
+ */
+export const CHANGE_KINDS = [
+  'signerAdd',
+  'signerRemove',
+  'allowlistAdd',
+  'delayLower',
+  'protectionOff',
+  'unlock',
+  'cosignOff',
+  'recoveryAddress',
+  'claimSetting',
+  'recoveryClaim',
+  'positionMove',
+  'readyTopUp',
+  'readyIdle',
+  'exitLoosen',
+] as const;
+export type ChangeKind = (typeof CHANGE_KINDS)[number];
+const SUBJECT_CHANGES: readonly ChangeKind[] = ['signerAdd', 'signerRemove', 'allowlistAdd', 'recoveryAddress', 'recoveryClaim', 'positionMove'];
+const VALUE_CHANGES: readonly ChangeKind[] = ['delayLower', 'claimSetting', 'readyIdle', 'exitLoosen'];
+
 /** One message, as the keeper posts it. `wallet` names the vault the message
  *  is about; the agent sends to the chat linked to `wallet` on `chainId`
  *  unless `to` names the wallet whose chat receives it (a protected account's
@@ -51,6 +87,19 @@ export type TelegramAlert =
    *  borrowing's exit instruction can sell its collateral). */
   | { kind: 'gather'; loanId: number; borrowingId: number; by: string; effectiveAt: number }
   | { kind: 'payout'; what: string; recipient: string; releaseAt: number; code: string; lockHint: boolean }
+  /** A delayed change to a protected account ({@link CHANGE_KINDS}): it
+   *  applies no earlier than `effectiveAt`, and a lock ends it. `by` is the
+   *  key that asked, null where the event names none. */
+  | {
+      kind: 'change';
+      change: ChangeKind;
+      subject: string | null;
+      value: number | null;
+      what: string | null;
+      by: string | null;
+      effectiveAt: number;
+      lockHint: boolean;
+    }
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
    *  into force. Sent once per wallet per announcement. */
@@ -137,6 +186,8 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       if (typeof a.code !== 'string' || !CODE.test(a.code)) return null;
       if (typeof a.lockHint !== 'boolean') return null;
       return { kind: 'payout', what: a.what.replace(DOMAIN_DOT, '\u2024'), recipient: a.recipient.toLowerCase(), releaseAt: a.releaseAt, code: a.code, lockHint: a.lockHint };
+    case 'change':
+      return parseChange(a);
     case 'termsAnnounced':
       if (!isInt(a.version, 1, 2 ** 32 - 1) || !isInt(a.effectiveAt, 1, 2 ** 40)) return null;
       if (typeof a.offers !== 'boolean' || typeof a.autoLend !== 'boolean' || typeof a.instructions !== 'boolean' || typeof a.plans !== 'boolean') return null;
@@ -146,6 +197,41 @@ function parseAlert(raw: unknown): TelegramAlert | null {
     default:
       return null;
   }
+}
+
+/** A delayed change: each field present exactly where its change carries it. */
+function parseChange(a: Record<string, unknown>): TelegramAlert | null {
+  if (!(CHANGE_KINDS as readonly unknown[]).includes(a.change)) return null;
+  const change = a.change as ChangeKind;
+  if (!isInt(a.effectiveAt, 1, 2 ** 40) || typeof a.lockHint !== 'boolean') return null;
+  if (a.by !== null && (typeof a.by !== 'string' || !ADDRESS.test(a.by))) return null;
+  let subject: string | null = null;
+  if (SUBJECT_CHANGES.includes(change)) {
+    if (typeof a.subject !== 'string' || !ADDRESS.test(a.subject)) return null;
+    subject = a.subject.toLowerCase();
+  } else if (a.subject !== null) return null;
+  let value: number | null = null;
+  if (VALUE_CHANGES.includes(change)) {
+    const min = change === 'delayLower' || change === 'claimSetting' ? 1 : 0;
+    const max = change === 'exitLoosen' ? Number.MAX_SAFE_INTEGER : 2 ** 32 - 1;
+    if (!isInt(a.value, min, max)) return null;
+    value = a.value;
+  } else if (a.value !== null) return null;
+  let what: string | null = null;
+  if (change === 'readyTopUp') {
+    if (typeof a.what !== 'string' || !PLAIN.test(a.what)) return null;
+    what = a.what.replace(DOMAIN_DOT, '\u2024');
+  } else if (a.what !== null) return null;
+  return {
+    kind: 'change',
+    change,
+    subject,
+    value,
+    what,
+    by: a.by === null ? null : (a.by as string).toLowerCase(),
+    effectiveAt: a.effectiveAt,
+    lockHint: a.lockHint,
+  };
 }
 
 /** What the agent fills in that the keeper does not choose. */
@@ -207,6 +293,11 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
     case 'payout': {
       const when = new Date(a.releaseAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
       return { text: copy.alertPayout(w, c, a.what, a.recipient, when, a.code, a.lockHint), title: copy.pushTitle };
+    }
+    case 'change': {
+      const when = new Date(a.effectiveAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
+      const what = copy.change(a.change, { subject: a.subject, value: a.value, what: a.what });
+      return { text: copy.alertChange(w, c, what, a.by, when, a.lockHint), title: copy.pushTitle };
     }
     case 'termsAnnounced':
       return { text: formatTermsAnnounced(ctx.chainName, a, ctx.appOrigin), title: 'New Terms of use announced' };

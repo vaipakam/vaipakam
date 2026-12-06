@@ -330,6 +330,7 @@ contract IntegratorShareTest is SetupTest {
 
     // ── The share at acceptance ──────────────────────────────────────────
 
+    /// @custom:spec PLT-003 functional
     function test_paid_intoThePayoutVault() public {
         _register(integ, payout, 0, "Acme");
         uint256 offerId = _lenderOffer();

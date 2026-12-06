@@ -116,5 +116,6 @@
   "0137_auto_lend_share_daily.sql",
   "0138_loan_principal_at_match.sql",
   "0139_offer_position_token.sql",
-  "0140_auto_lend_book.sql"
+  "0140_auto_lend_book.sql",
+  "0144_view_links.sql"
 ]
