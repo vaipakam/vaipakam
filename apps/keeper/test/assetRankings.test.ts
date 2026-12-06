@@ -20,10 +20,14 @@ import {
   parseCgMarkets,
   parseCpContracts,
   parseCpTickers,
+  rankingEndpoints,
+  rankingPostures,
   runAssetRankings,
   runAssetRankingsWith,
   type FetchFn,
+  type RankingEndpoint,
 } from '../src/assetRankings';
+import { describePostures, sourcePosture, sourcePostures } from '../src/marketDataSources';
 import { D1_MAX_BOUND_PARAMETERS } from '@vaipakam/lib/d1Binds';
 import { createSharedD1 } from './helpers/schemas';
 import type { SqliteD1 } from './helpers/sqliteD1';
@@ -90,20 +94,38 @@ function sources(overrides: Record<string, unknown | Response> = {}): Record<str
   return { ...out, ...overrides };
 }
 
-function fakeFetch(answers: Record<string, unknown | Response>): { fetchFn: FetchFn; calls: string[] } {
+function fakeFetch(answers: Record<string, unknown | Response>): {
+  fetchFn: FetchFn;
+  calls: string[];
+  headers: Record<string, string>[];
+} {
   const calls: string[] = [];
-  const fetchFn: FetchFn = async (url) => {
+  const headers: Record<string, string>[] = [];
+  const fetchFn: FetchFn = async (url, init) => {
     calls.push(url);
+    headers.push({ ...(init?.headers as Record<string, string> | undefined) });
     const a = answers[url];
     if (a === undefined) return new Response('not found', { status: 404 });
     if (a instanceof Response) return a;
     return new Response(JSON.stringify(a), { status: 200, headers: { 'content-type': 'application/json' } });
   };
-  return { fetchFn, calls };
+  return { fetchFn, calls, headers };
 }
 
-function deps(h: SqliteD1, fetchFn: FetchFn, nowSec = T0, deadlineMs = Date.now() + 600_000) {
-  return { db: h.d1 as unknown as D1Database, fetchFn, deadlineMs, nowSec: () => nowSec };
+/** Both sources switched on, keyless, on a keeper serving no mainnet: the
+ *  public APIs, as a testnet keeper reads them. */
+const PUBLIC_ENDPOINTS: RankingEndpoint[] = rankingEndpoints(
+  rankingPostures({ MARKET_DATA_COINGECKO_ENABLED: 'true', MARKET_DATA_COINPAPRIKA_ENABLED: 'true' }),
+);
+
+function deps(
+  h: SqliteD1,
+  fetchFn: FetchFn,
+  nowSec = T0,
+  deadlineMs = Date.now() + 600_000,
+  endpoints: readonly RankingEndpoint[] = PUBLIC_ENDPOINTS,
+) {
+  return { db: h.d1 as unknown as D1Database, fetchFn, deadlineMs, nowSec: () => nowSec, endpoints };
 }
 
 function rows(h: SqliteD1, source: string, chainId: number) {
@@ -327,6 +349,104 @@ describe('the HTTP read', () => {
   });
 });
 
+describe('which sources run (#4077)', () => {
+  const on = { MARKET_DATA_COINGECKO_ENABLED: 'true', MARKET_DATA_COINPAPRIKA_ENABLED: '1' };
+  const mainnet = { RPC_BASE: 'https://base.example' };
+  const testnet = { RPC_BASE_SEPOLIA: 'https://sepolia.example' };
+
+  it('ships with every source off, and says which switch', () => {
+    const postures = rankingPostures({});
+    expect(postures.map((p) => p.state)).toEqual(['off', 'off']);
+    expect(describePostures(postures)).toBe(
+      'CoinGecko off (MARKET_DATA_COINGECKO_ENABLED unset); CoinPaprika off (MARKET_DATA_COINPAPRIKA_ENABLED unset)',
+    );
+  });
+
+  it('a switch is on only as true or 1, like every pass flag', () => {
+    expect(sourcePosture({ MARKET_DATA_COINGECKO_ENABLED: 'True' }, 'coingecko').state).toBe('off');
+    expect(sourcePosture({ MARKET_DATA_COINGECKO_ENABLED: 'yes' }, 'coingecko').state).toBe('off');
+  });
+
+  it('keeps the public keyless access on a keeper that serves only testnets', () => {
+    for (const p of rankingPostures({ ...on, ...testnet })) {
+      expect(p.state).toBe('on');
+      if (p.state === 'on') {
+        expect(p.endpoint.access).toBe('public');
+        expect(p.endpoint.headers).toEqual({});
+        expect(p.endpoint.url('/x')).toMatch(/^https:\/\/api\.coin(gecko|paprika)\.com\//);
+      }
+    }
+  });
+
+  it('refuses a source switched on without its key on a mainnet keeper, by name', () => {
+    const p = sourcePosture({ ...on, ...testnet, ...mainnet }, 'coingecko');
+    expect(p.state).toBe('refused');
+    if (p.state === 'refused') {
+      expect(p.why).toContain('MARKET_DATA_COINGECKO_ENABLED is on but COINGECKO_API_KEY is unset');
+      expect(p.why).toContain('serves a mainnet (Base)');
+    }
+    // An empty or blank key is no key.
+    expect(sourcePosture({ ...on, ...mainnet, COINGECKO_API_KEY: '  ' }, 'coingecko').state).toBe('refused');
+  });
+
+  it('counts an RPC set to an empty string as unset', () => {
+    expect(sourcePosture({ ...on, RPC_ETH: '' }, 'coinpaprika').state).toBe('on');
+  });
+
+  it('reads a keyed source through its paid API, with the key in a header and never in the description', () => {
+    const settings = { ...on, ...mainnet, COINGECKO_API_KEY: 'cg-secret', COINPAPRIKA_API_KEY: 'cp-secret' };
+    const [cg, cp] = rankingPostures(settings);
+    if (cg.state !== 'on' || cp.state !== 'on') throw new Error('expected both on');
+    expect(cg.endpoint.url('/tickers')).toBe('https://pro-api.coingecko.com/api/v3/tickers');
+    expect(cg.endpoint).toMatchObject({ headers: { 'x-cg-pro-api-key': 'cg-secret' }, access: 'paid' });
+    expect(cp.endpoint.url('/tickers')).toBe('https://api-pro.coinpaprika.com/v1/tickers');
+    expect(cp.endpoint).toMatchObject({ headers: { authorization: 'cp-secret' }, access: 'paid' });
+    const line = describePostures([cg, cp]);
+    expect(line).toBe('CoinGecko on (paid API); CoinPaprika on (paid API)');
+    expect(line).not.toContain('secret');
+  });
+
+  it('sends the key as a header to the paid host, and a failure names no key', async () => {
+    const h = createSharedD1();
+    const [cg] = rankingEndpoints(rankingPostures({ ...on, ...mainnet, COINGECKO_API_KEY: 'cg-secret' }));
+    const { fetchFn, calls, headers } = fakeFetch({});
+    const out = await runAssetRankingsWith(deps(h, fetchFn, T0, Date.now() + 600_000, [cg]));
+    expect(calls[0]).toMatch(/^https:\/\/pro-api\.coingecko\.com\/api\/v3\/coins\/markets\?/);
+    expect(calls.every((u) => !u.includes('cg-secret'))).toBe(true);
+    expect(headers[0]['x-cg-pro-api-key']).toBe('cg-secret');
+    expect(out.every((o) => o.source === 'cg' && o.result === 'failed')).toBe(true);
+    expect(run(h, 'cg', 1)?.detail).not.toContain('cg-secret');
+  });
+
+  it('fetches nothing for a source not in the run, and writes nothing for it', async () => {
+    const h = createSharedD1();
+    const { fetchFn, calls } = fakeFetch(sources());
+    const out = await runAssetRankingsWith(deps(h, fetchFn, T0, Date.now() + 600_000, PUBLIC_ENDPOINTS.slice(0, 1)));
+    expect(out.every((o) => o.source === 'cg' && o.result === 'written')).toBe(true);
+    expect(calls.some((u) => u.startsWith(CP))).toBe(false);
+    expect(run(h, 'cp', 1)).toBeUndefined();
+  });
+});
+
+describe('the shared market-data rule (#4077)', () => {
+  it('puts a DeFiLlama key only in the paid URL and scrubs it from any text', () => {
+    const p = sourcePosture(
+      { MARKET_DATA_DEFILLAMA_ENABLED: 'true', RPC_ETH: 'https://eth.example', DEFILLAMA_API_KEY: 'll/key' },
+      'defillama',
+    );
+    if (p.state !== 'on') throw new Error('expected on');
+    expect(p.endpoint.url('/pools')).toBe('https://pro-api.llama.fi/ll%2Fkey/yields/pools');
+    expect(p.endpoint.headers).toEqual({});
+    expect(p.endpoint.scrub('GET https://pro-api.llama.fi/ll%2Fkey/yields/pools failed (ll/key)')).toBe(
+      'GET https://pro-api.llama.fi/[key]/yields/pools failed ([key])',
+    );
+  });
+
+  it('states every source at start-up, all off as shipped', () => {
+    expect(sourcePostures({}).map((p) => p.state)).toEqual(['off', 'off', 'off']);
+  });
+});
+
 describe('arming', () => {
   it('does nothing while ASSET_RANKINGS_ENABLED is unset', async () => {
     const lines: string[] = [];
@@ -339,5 +459,39 @@ describe('arming', () => {
       console.log = orig;
     }
     expect(lines).toEqual(['[keeper] assetRankings skipped: ASSET_RANKINGS_ENABLED unset']);
+  });
+
+  async function armedRun(extra: Record<string, string>): Promise<string[]> {
+    const lines: string[] = [];
+    const orig = console.log;
+    console.log = (...a: unknown[]) => void lines.push(a.join(' '));
+    try {
+      const env = {
+        KEEPER_ENABLED: 'true',
+        KEEPER_PRIVATE_KEY: `0x${'a'.repeat(64)}`,
+        ASSET_RANKINGS_ENABLED: 'true',
+        ...extra,
+      } as unknown as Env;
+      await runAssetRankings(env, { scheduledTimeMs: undefined, deadlineMs: Date.now() + 1000 });
+    } finally {
+      console.log = orig;
+    }
+    return lines;
+  }
+
+  it('armed with every source off, it fetches nothing and says why', async () => {
+    const lines = await armedRun({});
+    expect(lines).toEqual([
+      '[keeper] assetRankings start',
+      '[keeper] assetRankings: no source runs: CoinGecko off (MARKET_DATA_COINGECKO_ENABLED unset); ' +
+        'CoinPaprika off (MARKET_DATA_COINPAPRIKA_ENABLED unset)',
+    ]);
+  });
+
+  it('on a mainnet keeper, a source switched on without its key is refused and nothing is fetched', async () => {
+    const lines = await armedRun({ MARKET_DATA_COINPAPRIKA_ENABLED: 'true', RPC_ETH: 'https://eth.example' });
+    expect(lines[1]).toMatch(/^\[keeper\] assetRankings: CoinPaprika refused: MARKET_DATA_COINPAPRIKA_ENABLED is on but COINPAPRIKA_API_KEY is unset/);
+    expect(lines[2]).toMatch(/^\[keeper\] assetRankings: no source runs: /);
+    expect(lines).toHaveLength(3);
   });
 });

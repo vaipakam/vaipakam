@@ -22,6 +22,7 @@ import { useEffect, useState } from 'react';
 import { createPublicClient, custom, http, type EIP1193Provider, type PublicClient } from 'viem';
 import { useAccount } from 'wagmi';
 import { getSupportedChain } from './chains';
+import { PASSKEY_CONNECTOR_ID } from './passkey/id';
 import { RPC_PROXY_MAX_BATCH } from '@vaipakam/lib/rpcProxyPolicy';
 
 /** Which source answered an own-state read. */
@@ -103,10 +104,15 @@ export function useOwnStateClient(): OwnStateClient | null {
     let cancelled = false;
     (async () => {
       let provider: EIP1193Provider | null = null;
-      try {
-        provider = (await connector.getProvider({ chainId: chain.chainId })) as EIP1193Provider;
-      } catch {
-        provider = null;
+      // A passkey account has no wallet RPC of its own: its provider forwards
+      // reads to the app's own endpoints, which are already the sources
+      // below. Counting it as "your wallet" would relabel the app's answers.
+      if (connector.id !== PASSKEY_CONNECTOR_ID) {
+        try {
+          provider = (await connector.getProvider({ chainId: chain.chainId })) as EIP1193Provider;
+        } catch {
+          provider = null;
+        }
       }
       if (cancelled) return;
       const sources: OwnStateSource[] = [];

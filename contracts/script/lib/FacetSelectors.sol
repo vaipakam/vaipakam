@@ -48,11 +48,11 @@ import {ForcedSalePreviewFacet} from "../../src/facets/ForcedSalePreviewFacet.so
  *         mechanical follow-up (noted in #778/#779).
  */
 library FacetSelectors {
-    /// @notice Full external selector surface of {OracleFacet} (20).
+    /// @notice Full external selector surface of {OracleFacet} (21).
     /// @dev    #3272 part 2 retired `getSequencerUptimeFeed`: the feed is the
     ///         price guard's `SequencerFeed` entry.
     function oracle() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](20);
+        s = new bytes4[](21);
         s[0] = OracleFacet.checkLiquidity.selector;
         s[1] = OracleFacet.getAssetPrice.selector;
         s[2] = OracleFacet.calculateLTV.selector;
@@ -74,6 +74,9 @@ library FacetSelectors {
         s[18] = OracleFacet.isLiquidityQuoteUsable.selector;
         // #3359 — the close-out depth tier the forced-sale floor reads.
         s[19] = OracleFacet.getCloseOutLiquidityTier.selector;
+        // #4003 — the sequencer check a mutating step makes: it also records
+        // the recovery of an unreadable-sequencer episode.
+        s[20] = OracleFacet.sequencerHealthyRecording.selector;
     }
 
     /// @notice Full external selector surface of {VaultFactoryFacet} (34).
@@ -463,7 +466,7 @@ library FacetSelectors {
         s[4] = OfferPreviewFacet.previewSignedOfferAccept.selector;
     }
 
-    /// @notice Full external selector surface of {FallbackCustodyFacet} (8).
+    /// @notice Full external selector surface of {FallbackCustodyFacet} (9).
     ///
     /// @dev    #1566 slice 2. The fallback flows - entering the fallback, the
     ///         retried swap and the disposal of the fallback collateral - moved
@@ -484,7 +487,7 @@ library FacetSelectors {
     ///         refresh and the tests cannot disagree about the surface, and
     ///         `RedeploySelectorParityTest` pins it to the compiled ABI.
     function fallbackCustody() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](9);
         s[0] = FallbackCustodyFacet.enterFallback.selector;
         s[1] = FallbackCustodyFacet.retryFallbackSwap.selector;
         s[2] = FallbackCustodyFacet.disposeFallbackCustody.selector;
@@ -494,6 +497,8 @@ library FacetSelectors {
         s[5] = FallbackCustodyFacet.getFallbackEnd.selector;
         s[6] = FallbackCustodyFacet.setFallbackEndWaitDays.selector;
         s[7] = FallbackCustodyFacet.getFallbackEndWaitDays.selector;
+        // #3760 — the retry's distribution, moved off ClaimFacet.
+        s[8] = FallbackCustodyFacet.distributeRetryProceeds.selector;
     }
 
     /// @notice Full external selector surface of {SwapAttemptFacet} (1).

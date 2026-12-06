@@ -162,8 +162,8 @@ export function AlertsCard() {
    * keeper and fee-consent revocation, applied to a surface that never
    * touches the chain.
    */
-  function termsBlockEnrolment(): string | null {
-    const v = termsVerdict();
+  async function termsBlockEnrolment(): Promise<string | null> {
+    const v = await termsVerdict();
     if (v === 'ok') return null;
     return v === 'unknown'
       ? copy.errors.termsCheckUnavailable
@@ -198,17 +198,22 @@ export function AlertsCard() {
     // The direction is compared per field against what is stored now;
     // see `addsAlertOptIn` for why the round-8 "is anything still on
     // afterwards" test was the wrong question.
-    if (addsAlertOptIn(prefs, next)) {
-      const blocked = termsBlockEnrolment();
-      if (blocked) {
-        setError(blocked);
-        return;
-      }
-    }
+    //
+    // #4240 — scope and busy are taken BEFORE the Terms check: it can
+    // wait for a read that has not landed yet, and neither a second click
+    // nor a wallet switch in that wait may change what this save is for.
     const mine = currentScope;
     setBusy(true);
     setError(null);
     setNotice(null);
+    if (addsAlertOptIn(prefs, next)) {
+      const blocked = await termsBlockEnrolment();
+      if (blocked) {
+        setError(blocked);
+        setBusy(false);
+        return;
+      }
+    }
     try {
       // dueDateChanged rides through so the field is sent ONLY when
       // this save is the user flipping that toggle — any other save
@@ -251,16 +256,18 @@ export function AlertsCard() {
   }
 
   async function startLink(resume?: PendingAlertRequest) {
-    const blockedLink = termsBlockEnrolment();
-    if (blockedLink) {
-      setError(blockedLink);
-      return;
-    }
+    // #4240 — scope and busy before the Terms check, as in `persist`.
     if (!address) return;
     const mine = currentScope;
     setBusy(true);
     setError(null);
     setNotice(null);
+    const blockedLink = await termsBlockEnrolment();
+    if (blockedLink) {
+      setError(blockedLink);
+      setBusy(false);
+      return;
+    }
     try {
       // Deliberately NO pre-save here: on a fresh device the local
       // prefs are the DEFAULTS, and writing them before the handshake

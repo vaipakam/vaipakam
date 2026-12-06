@@ -169,11 +169,16 @@ abstract contract DiamondFacetNames {
     ///      `ExitInstructionSettingsFacet` (Borrowing A, EIP-170 splits).
     ///      145 → 147 with #3902's splits: `EarlyWithdrawalSettleFacet` and
     ///      `RewardStagingViewFacet` (EIP-170).
-    ///      147 → 148 with `AutoExtendChargeFacet` (the in-place
-    ///      extension's charge, split off AutoLifecycleFacet for EIP-170).
-    ///      148 → 150 with `RateAuctionFacet` and `RateAuctionSettleFacet`
+    ///      147 → 152 with `AutoExtendChargeFacet` (the in-place
+    ///      extension's charge, split off AutoLifecycleFacet for EIP-170),
+    ///      `LenderCashOutFacet`, `LenderAdvanceFacet` and `LenderSideFacet`
+    ///      (#3760) and `PositionWorthFacet` (#3667 part D).
+    ///      152 → 153 with `FallbackMatchLegFacet` (the fallback record's
+    ///      side of an internal match leg, split off
+    ///      RiskMatchLiquidationFacet for EIP-170).
+    ///      153 → 155 with `RateAuctionFacet` and `RateAuctionSettleFacet`
     ///      (#4132, the rate auction).
-    function cutFacetNames() internal pure returns (string[150] memory) {
+    function cutFacetNames() internal pure returns (string[155] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -386,6 +391,14 @@ abstract contract DiamondFacetNames {
             "RewardStagingViewFacet",
             // The in-place extension's charge (EIP-170 split).
             "AutoExtendChargeFacet",
+            "LenderCashOutFacet",
+            "LenderAdvanceFacet",
+            "LenderSideFacet",
+            // The one public read of a position's worth (#3667 part D).
+            "PositionWorthFacet",
+            // The fallback record's side of an internal match leg (EIP-170
+            // split off RiskMatchLiquidationFacet).
+            "FallbackMatchLegFacet",
             // #4132 — the rate auction.
             "RateAuctionFacet",
             "RateAuctionSettleFacet",

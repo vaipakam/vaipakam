@@ -24,6 +24,7 @@ import {LibRateAuction} from "../src/libraries/LibRateAuction.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {Vm} from "forge-std/Vm.sol";
 
 /**
  * @title  RateAuctionTest
@@ -338,9 +339,10 @@ contract RateAuctionTest is SetupTest {
         RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 5_000 ether, vm.getBlockTimestamp() + 1);
         assertEq(_view(id).auction.collateralPosted, COLL + 5_000 ether);
         assertEq(_held(taker, mockCollateralERC20), COLL + 5_000 ether);
-        vm.warp(_view(id).endAt);
+        uint256 endAt = _view(id).endAt;
+        vm.warp(endAt);
         vm.prank(taker);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionFacet.RateAuctionEnded.selector, id, endAt));
         RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
     }
 
@@ -556,10 +558,14 @@ contract RateAuctionTest is SetupTest {
     function test_close_window() public {
         uint256 id = _open(_req());
         _bid(bidderA, id, WANT, 1_000);
-        vm.expectRevert();
+        uint64 closeAt = _view(id).auction.closeAt;
+        vm.expectRevert(
+            abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionNotYetClosable.selector, id, closeAt)
+        );
         _settle().closeRateAuction(id);
-        vm.warp(_view(id).endAt);
-        vm.expectRevert();
+        uint256 endAt = _view(id).endAt;
+        vm.warp(endAt);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionEnded.selector, id, endAt));
         _settle().closeRateAuction(id);
     }
 
@@ -1198,6 +1204,212 @@ contract RateAuctionTest is SetupTest {
             (uint256 opened,,) = _settle().settleRateAuction(id, n);
             emit log_named_uint(labels[k], g - gasleft());
             assertEq(opened, n);
+        }
+    }
+
+    // ─── Named refusals and events (test-gap pass, 2026-12-06) ────────────
+    //
+    // Each refusal and event the rate auction declares is named here by its
+    // selector. The statement ids are the draft's (AUC-0xx); they go in
+    // `@custom:spec` tags once the auction's canonical section is approved,
+    // since the tag check refuses an id the canonical folder does not hold.
+
+    /// How many logs the Diamond emitted with `topic0` since `recordLogs`.
+    function _count(Vm.Log[] memory logs, bytes32 topic0) internal view returns (uint256 n) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter == address(diamond) && logs[i].topics[0] == topic0) ++n;
+        }
+    }
+
+    /// AUC-001: an id that names no auction or no bid is refused by name, on
+    /// both facets.
+    function test_refusal_unknownAuctionAndBid() public {
+        vm.prank(bidderA);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionFacet.RateAuctionNotFound.selector, 999));
+        RateAuctionFacet(address(diamond)).bidRateAuction(999, SMALL, 1_000, vm.getBlockTimestamp() + 1, true, false);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionNotFound.selector, 999));
+        _settle().closeRateAuction(999);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionNotFound.selector, 999));
+        _settle().releaseRateAuctionCollateral(999);
+        vm.prank(bidderA);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionFacet.AuctionBidNotFound.selector, 999));
+        RateAuctionFacet(address(diamond)).improveRateAuctionBid(999, 900, 0, vm.getBlockTimestamp() + 1, false);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.AuctionBidNotFound.selector, 999));
+        _settle().releaseAuctionBid(999);
+    }
+
+    /// AUC-013, AUC-019: only the borrower cancels or adds collateral.
+    function test_refusal_notBorrower() public {
+        uint256 id = _open(_req());
+        vm.prank(bidderA);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionFacet.RateAuctionNotBorrower.selector, id, bidderA));
+        RateAuctionFacet(address(diamond)).cancelRateAuction(id);
+        vm.prank(bidderA);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionFacet.RateAuctionNotBorrower.selector, id, bidderA));
+        RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
+    }
+
+    /// AUC-019, AUC-050: a cancelled auction takes no cancel, collateral or
+    /// close; a closed one takes no second close.
+    function test_refusal_notOpen() public {
+        uint256 id = _open(_req());
+        vm.prank(taker);
+        RateAuctionFacet(address(diamond)).cancelRateAuction(id);
+        uint8 cancelled = LibRateAuction.STATUS_CANCELLED;
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionFacet.RateAuctionNotOpen.selector, id, cancelled));
+        RateAuctionFacet(address(diamond)).cancelRateAuction(id);
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionFacet.RateAuctionNotOpen.selector, id, cancelled));
+        RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
+        vm.warp(_view(id).auction.closeAt);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionNotOpen.selector, id, cancelled));
+        _settle().closeRateAuction(id);
+
+        uint256 id2 = _open(_req());
+        _bid(bidderA, id2, WANT, 1_000);
+        vm.warp(_view(id2).auction.closeAt);
+        _settle().closeRateAuction(id2);
+        vm.expectRevert(
+            abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionNotOpen.selector, id2, LibRateAuction.STATUS_CLOSED)
+        );
+        _settle().closeRateAuction(id2);
+    }
+
+    /// AUC-007, AUC-016: one asset on both sides is not an eligible pair.
+    function test_refusal_pairNotEligible() public {
+        RateAuctionFacet.OpenRequest memory r = _req();
+        r.collateralAsset = mockERC20;
+        vm.prank(taker);
+        vm.expectRevert(
+            abi.encodeWithSelector(RateAuctionFacet.RateAuctionPairNotEligible.selector, mockERC20, mockERC20)
+        );
+        RateAuctionFacet(address(diamond)).openRateAuction(r);
+    }
+
+    /// AUC-060: the one-loan step is the Diamond's own; anyone else is refused,
+    /// and a bid that is not standing to fill is refused even from the Diamond.
+    function test_refusal_settleBidOnlyDiamondAndOnlyToSettle() public {
+        uint256 id = _open(_req());
+        uint256 b = _bid(bidderA, id, 3_000 ether, 1_000);
+        vm.prank(bidderA);
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.RateAuctionSettleOnlyDiamond.selector, bidderA));
+        _settle().settleAuctionBid(id, b);
+        vm.warp(_view(id).auction.closeAt);
+        assertTrue(_settle().closeRateAuction(id), "lapsed");
+        _settle().releaseAuctionBid(b);
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(RateAuctionSettleFacet.AuctionBidNotToSettle.selector, b));
+        _settle().settleAuctionBid(id, b);
+    }
+
+    /// AUC-006, AUC-010 to AUC-015: the open states the auction, its terms,
+    /// its loan limits and the collateral hold; the cancel and the added
+    /// collateral are stated too.
+    function test_events_openCancelAndCollateral() public {
+        vm.recordLogs();
+        uint256 id = _open(_req());
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(_count(logs, RateAuctionFacet.RateAuctionOpened.selector), 1, "opened");
+        assertEq(_count(logs, RateAuctionFacet.RateAuctionTerms.selector), 1, "terms");
+        assertEq(_count(logs, RateAuctionFacet.RateAuctionLoanLimits.selector), 1, "loan limits");
+        assertEq(_count(logs, RateAuctionFacet.AuctionFundsHeld.selector), 1, "collateral held");
+
+        vm.recordLogs();
+        vm.prank(taker);
+        RateAuctionFacet(address(diamond)).addRateAuctionCollateral(id, 1 ether, vm.getBlockTimestamp() + 1);
+        logs = vm.getRecordedLogs();
+        assertEq(_count(logs, RateAuctionFacet.RateAuctionCollateralAdded.selector), 1, "collateral added");
+        assertEq(_count(logs, RateAuctionFacet.AuctionFundsHeld.selector), 1, "added part held");
+
+        vm.recordLogs();
+        vm.prank(taker);
+        RateAuctionFacet(address(diamond)).cancelRateAuction(id);
+        logs = vm.getRecordedLogs();
+        assertEq(_count(logs, RateAuctionFacet.RateAuctionCancelled.selector), 1, "cancelled");
+        assertEq(_count(logs, RateAuctionFacet.AuctionFundsReleased.selector), 1, "collateral released");
+    }
+
+    /// AUC-030, AUC-031, AUC-038, AUC-039: a bid, an improvement and a late
+    /// bid that moves the closing time are each stated.
+    function test_events_bidImproveAndLateBid() public {
+        uint256 id = _open(_req());
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit RateAuctionFacet.AuctionBidPlaced(id, 1, bidderA, 1_000, SMALL);
+        uint256 b = _bid(bidderA, id, SMALL, 1_000);
+
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit RateAuctionFacet.AuctionBidImproved(id, b, 900, SMALL + 100 ether, 100 ether);
+        vm.prank(bidderA);
+        RateAuctionFacet(address(diamond)).improveRateAuctionBid(b, 900, 100 ether, vm.getBlockTimestamp() + 1, false);
+
+        uint64 first = _view(id).auction.firstCloseAt;
+        vm.warp(first - 5 minutes);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit RateAuctionFacet.RateAuctionClosingTimeMoved(id, first + 5 minutes);
+        _bid(bidderB, id, SMALL, 1_000);
+    }
+
+    /// AUC-007, AUC-056a: the switch, the settings and the settle batch are
+    /// each stated when set.
+    function test_events_settingsSet() public {
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit RateAuctionFacet.RateAuctionEnabledSet(false);
+        vm.prank(owner);
+        RateAuctionFacet(address(diamond)).setRateAuctionEnabled(false);
+
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit RateAuctionFacet.RateAuctionSettingsSet(1_000, 50, 1 hours, 1 hours, 0, 8);
+        vm.prank(owner);
+        RateAuctionFacet(address(diamond)).setRateAuctionSettings(1_000, 50, 1 hours, 1 hours, 0, 8);
+
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit RateAuctionSettleFacet.RateAuctionSettleBatchSet(1);
+        vm.prank(owner);
+        _settle().setRateAuctionSettleBatch(1);
+    }
+
+    /// AUC-051: a lapse is stated with the total bid and the least amount.
+    function test_events_lapse() public {
+        uint256 id = _open(_req());
+        _bid(bidderA, id, 3_000 ether, 1_000);
+        vm.warp(_view(id).auction.closeAt);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit RateAuctionSettleFacet.RateAuctionLapsed(id, 3_000 ether, WANT);
+        _settle().closeRateAuction(id);
+    }
+
+    /// AUC-057, AUC-061, AUC-062: each loan settled is stated with its bid,
+    /// and the settle states when every filled bid has had its turn.
+    function test_events_loanOpenedAndSettleFinished() public {
+        uint256 id = _open(_req());
+        uint256 b1 = _bid(bidderA, id, 6_000 ether, 800);
+        uint256 b2 = _bid(bidderB, id, 4_000 ether, 900);
+        vm.warp(_view(id).auction.closeAt);
+        _settle().closeRateAuction(id);
+        vm.recordLogs();
+        _settle().settleRateAuction(id, 2);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 opened = RateAuctionSettleFacet.RateAuctionLoanOpened.selector;
+        assertEq(_count(logs, opened), 2, "one per loan");
+        uint256 seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter != address(diamond) || logs[i].topics[0] != opened) continue;
+            assertEq(uint256(logs[i].topics[1]), id, "auction");
+            uint256 bidId = uint256(logs[i].topics[2]);
+            assertTrue(bidId == b1 || bidId == b2, "a filled bid");
+            assertEq(
+                uint256(logs[i].topics[3]), RateAuctionFacet(address(diamond)).getAuctionBid(bidId).loanId, "its loan"
+            );
+            ++seen;
+        }
+        assertEq(seen, 2);
+        assertEq(_count(logs, RateAuctionSettleFacet.RateAuctionSettleFinished.selector), 1, "finished once");
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != RateAuctionSettleFacet.RateAuctionSettleFinished.selector) continue;
+            (uint256 loansOpened, uint256 skipped) = abi.decode(logs[i].data, (uint256, uint256));
+            assertEq(loansOpened, 2);
+            assertEq(skipped, 0);
         }
     }
 }

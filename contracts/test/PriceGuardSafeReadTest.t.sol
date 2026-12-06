@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {Test} from "forge-std/Test.sol";
+import {PriceGuard} from "../src/oracle/PriceGuard.sol";
+import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
+import {LibSafeRead} from "../src/oracle/LibSafeRead.sol";
+import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
+import {IFeedRegistryPairBase} from "../src/interfaces/IFeedRegistryPairBase.sol";
+import {FeedRegistryInterface} from "@vaipakam-vendor/chainlink/FeedRegistryInterface.sol";
+import {MockChainlinkAggregator} from "./mocks/MockChainlinkAggregator.sol";
+import {MisbehavingPriceSource} from "./mocks/MisbehavingPriceSource.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+
+/**
+ * @title  PriceGuardSafeReadTest
+ * @notice The one rule by which the price guard reads an outside contract
+ *         (#4003, PRC-030, PRC-040, PRC-041, PRC-130). Every source is read
+ *         with a fixed gas bound and its reply taken only at its exact
+ *         length, each word checked against its type. So:
+ *           1. A primary part that cannot be read, in any way, is a
+ *              distrusted price: the read refuses {PrimaryReadFailed} and
+ *              the status reads Divergent, never Unavailable.
+ *           2. Only a guard whose settings name no source reads Unavailable.
+ *           3. A stale, zero or incomplete primary is distrusted too.
+ *           4. A secondary source that fails is no information: the price
+ *              stands, and {secondaryReadings} says the read failed.
+ *           5. A sequencer feed that cannot be read is distrusted: no price
+ *              is vouched for, and the outage counts from now.
+ *           6. A read that could not be handed its whole bound refuses
+ *              {PriceReadOutOfGas} by name.
+ *           7. A source set with a reply of another shape is refused when
+ *              it is set, {SourceShapeRefused}; one that refuses the
+ *              question is accepted.
+ */
+contract PriceGuardSafeReadTest is Test {
+    PriceGuard internal g;
+    address internal registry = makeAddr("registry");
+    address internal asset = makeAddr("asset");
+    MockChainlinkAggregator internal anchor;
+
+    address internal constant USD = LibTestPriceGuard.USD;
+    address internal constant ETH = LibTestPriceGuard.ETH;
+
+    function setUp() public {
+        vm.warp(1_000_000);
+        g = LibTestPriceGuard.deployGuard(address(this));
+        LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.FeedRegistry, registry);
+        anchor = new MockChainlinkAggregator(int256(4000e8), block.timestamp, 8);
+        LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.EthNumeraireFeed, address(anchor));
+    }
+
+    // ─── 1. A failed primary read is distrusted ──────────────────────────
+
+    function test_AHealthyFeedIsPriced() public {
+        MisbehavingPriceSource feed = _feed();
+        (uint256 p, uint8 d) = g.getAssetPrice(asset);
+        assertEq(p, 20e8);
+        assertEq(d, 8);
+        _assertStatus(IPriceGuard.PriceStatus.Priced);
+        assertEq(feed.answer(), int256(20e8));
+    }
+
+    function test_EveryFailedRoundReadIsDistrusted() public {
+        MisbehavingPriceSource feed = _feed();
+        for (uint256 m = 1; m <= uint256(type(MisbehavingPriceSource.Mode).max); ++m) {
+            feed.setModes(MisbehavingPriceSource.Mode(m), MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good);
+            vm.expectRevert(abi.encodeWithSelector(PriceGuardState.PrimaryReadFailed.selector, address(feed)));
+            g.getAssetPrice(asset);
+            _assertStatus(IPriceGuard.PriceStatus.Divergent);
+        }
+    }
+
+    function test_EveryFailedDecimalsReadIsDistrusted() public {
+        MisbehavingPriceSource feed = _feed();
+        for (uint256 m = 1; m <= uint256(type(MisbehavingPriceSource.Mode).max); ++m) {
+            feed.setModes(MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode(m), MisbehavingPriceSource.Mode.Good);
+            vm.expectRevert(abi.encodeWithSelector(PriceGuardState.PrimaryReadFailed.selector, address(feed)));
+            g.getAssetPrice(asset);
+            _assertStatus(IPriceGuard.PriceStatus.Divergent);
+        }
+    }
+
+    function test_AFailedRegistryLookupIsDistrusted() public {
+        MisbehavingPriceSource reg = new MisbehavingPriceSource(0, 0, 0);
+        LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.FeedRegistry, address(reg));
+        MockChainlinkAggregator feed = new MockChainlinkAggregator(int256(20e8), block.timestamp, 8);
+        reg.setFeed(asset, USD, address(feed));
+        assertEq(_priceOf(), 20e8, "a registry that answers well");
+
+        for (uint256 m = 1; m <= uint256(type(MisbehavingPriceSource.Mode).max); ++m) {
+            reg.setModes(MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode(m));
+            vm.expectRevert(abi.encodeWithSelector(PriceGuardState.PrimaryReadFailed.selector, address(reg)));
+            g.getAssetPrice(asset);
+            _assertStatus(IPriceGuard.PriceStatus.Divergent);
+        }
+    }
+
+    // ─── 2. Only no source in the settings is no price ───────────────────
+
+    function test_NoSourceInTheSettingsIsNoPrice() public {
+        // The registry has no feed for the asset in either quote.
+        vm.expectRevert(IPriceGuard.NoPriceFeed.selector);
+        g.getAssetPrice(asset);
+        _assertStatus(IPriceGuard.PriceStatus.Unavailable);
+    }
+
+    // ─── 3. Stale, zero and incomplete primaries are distrusted ──────────
+
+    function test_AStaleOrZeroPrimaryIsDistrusted() public {
+        MisbehavingPriceSource feed = _feed();
+        feed.setRound(int256(20e8), block.timestamp - 3 days);
+        vm.expectRevert(IPriceGuard.StalePriceData.selector);
+        g.getAssetPrice(asset);
+        _assertStatus(IPriceGuard.PriceStatus.Divergent);
+
+        feed.setRound(0, block.timestamp);
+        vm.expectRevert(IPriceGuard.StalePriceData.selector);
+        g.getAssetPrice(asset);
+        _assertStatus(IPriceGuard.PriceStatus.Divergent);
+    }
+
+    function test_AnEthQuotedFeedWithNoEthPriceIsDistrusted() public {
+        PriceGuard bare = LibTestPriceGuard.deployGuard(address(this));
+        LibTestPriceGuard.setAddressOn(bare, PriceGuardState.Kind.FeedRegistry, registry);
+        MockChainlinkAggregator perEth = new MockChainlinkAggregator(int256(5e15), block.timestamp, 18);
+        _mockFeed(asset, ETH, address(perEth));
+
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.PriceRouteIncomplete.selector, asset));
+        bare.getAssetPrice(asset);
+        (IPriceGuard.PriceStatus st,,) = bare.getAssetPriceStatus(asset);
+        assertEq(uint8(st), uint8(IPriceGuard.PriceStatus.Divergent));
+    }
+
+    function test_AnEthQuotedFeedIsPricedThroughTheAnchor() public {
+        MockChainlinkAggregator perEth = new MockChainlinkAggregator(int256(5e15), block.timestamp, 18);
+        _mockFeed(asset, ETH, address(perEth));
+        (uint256 p,) = g.getAssetPrice(asset);
+        assertGt(p, 0);
+        _assertStatus(IPriceGuard.PriceStatus.Priced);
+    }
+
+    // ─── 4. A failed secondary is no information ─────────────────────────
+
+    function test_ASecondaryInAnotherShapeLeavesThePriceStanding() public {
+        _feed();
+        vm.mockCall(
+            registry, abi.encodeCall(IFeedRegistryPairBase.pairBase, (asset, USD)), abi.encode(bytes32("LINK"))
+        );
+        address tellor = makeAddr("tellor");
+        LibTestPriceGuard.etchShapeStub(tellor);
+        _setSource(PriceGuardState.Source.Tellor, tellor);
+
+        // Three words where two are expected: the read fails, the price stands.
+        vm.mockCall(
+            tellor,
+            abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
+            abi.encode(true, abi.encode(uint256(20e18)), block.timestamp - 1 hours)
+        );
+        assertEq(_priceOf(), 20e8, "a secondary that fails is no information");
+        PriceGuardState.SecondaryReading[3] memory r = g.secondaryReadings(asset);
+        assertEq(uint8(r[0]), uint8(PriceGuardState.SecondaryReading.ReadFailed), "tellor read failed");
+        assertEq(uint8(r[1]), uint8(PriceGuardState.SecondaryReading.Unset), "api3 unset");
+        assertEq(uint8(r[2]), uint8(PriceGuardState.SecondaryReading.Unset), "dia unset");
+
+        // The shape it should answer in: it agrees.
+        vm.mockCall(
+            tellor,
+            abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
+            abi.encode(abi.encode(uint256(20e18)), block.timestamp - 1 hours)
+        );
+        r = g.secondaryReadings(asset);
+        assertEq(uint8(r[0]), uint8(PriceGuardState.SecondaryReading.Agree), "tellor agrees");
+    }
+
+    // ─── 5. A sequencer feed that cannot be read is distrusted ───────────
+
+    function test_AnUnreadableSequencerFeedIsDistrusted() public {
+        _feed();
+        MisbehavingPriceSource seq = new MisbehavingPriceSource(0, block.timestamp, 0);
+        // Up since well past the grace period.
+        seq.setRound(0, block.timestamp);
+        vm.warp(block.timestamp + 2 hours);
+        anchor.setRound(int256(4000e8), block.timestamp);
+        MisbehavingPriceSource(_feedAddr).setRound(int256(20e8), block.timestamp);
+        LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.SequencerFeed, address(seq));
+        assertTrue(g.sequencerHealthy());
+        assertEq(_priceOf(), 20e8);
+
+        for (uint256 m = 1; m <= uint256(type(MisbehavingPriceSource.Mode).max); ++m) {
+            seq.setModes(MisbehavingPriceSource.Mode(m), MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good);
+            vm.expectRevert(IPriceGuard.SequencerUnreadable.selector);
+            g.getAssetPrice(asset);
+            _assertStatus(IPriceGuard.PriceStatus.Divergent);
+            assertFalse(g.sequencerHealthy(), "no price is vouched for");
+            // With no failure recorded, the outage counts from now.
+            (uint256 downAt, uint256 windowEnd) = g.sequencerOutageWindow();
+            assertEq(downAt, block.timestamp);
+            assertEq(windowEnd, block.timestamp + g.SEQUENCER_GRACE_PERIOD());
+        }
+
+        // A sequencer that reads down is distrusted too.
+        seq.setModes(MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good);
+        seq.setRound(1, block.timestamp);
+        vm.expectRevert(IPriceGuard.SequencerDown.selector);
+        g.getAssetPrice(asset);
+        _assertStatus(IPriceGuard.PriceStatus.Divergent);
+    }
+
+    // ─── 6. A starved read refuses by name ───────────────────────────────
+
+    function test_AReadHandedTooLittleGasRefusesByName() public {
+        _feed();
+        vm.expectRevert(LibSafeRead.PriceReadOutOfGas.selector);
+        g.getAssetPrice{gas: 600_000}(asset);
+
+        vm.expectRevert(LibSafeRead.PriceReadOutOfGas.selector);
+        g.getAssetPriceStatus{gas: 950_000}(asset);
+
+        // Handed the entry figure, the status read answers.
+        (IPriceGuard.PriceStatus st,,) = g.getAssetPriceStatus{gas: g.GUARD_ENTRY_GAS()}(asset);
+        assertEq(uint8(st), uint8(IPriceGuard.PriceStatus.Priced));
+    }
+
+    // ─── 7. The setter checks a new source's shape ───────────────────────
+
+    function test_ASourceInAnotherShapeIsRefusedWhenSet() public {
+        MisbehavingPriceSource bad = new MisbehavingPriceSource(int256(4000e8), block.timestamp, 8);
+        bad.setModes(MisbehavingPriceSource.Mode.Long, MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good);
+        PriceGuardState.Kind kind = PriceGuardState.Kind.EthNumeraireFeed;
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.SourceShapeRefused.selector, kind, address(bad)));
+        g.proposeChange(kind, bytes32(0), bytes32(uint256(uint160(address(bad)))));
+
+        bad.setModes(MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Wide, MisbehavingPriceSource.Mode.Good);
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.SourceShapeRefused.selector, kind, address(bad)));
+        g.proposeChange(kind, bytes32(0), bytes32(uint256(uint160(address(bad)))));
+
+        // A feed that refuses the question cannot price anything either.
+        bad.setModes(MisbehavingPriceSource.Mode.Revert, MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good);
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.SourceShapeRefused.selector, kind, address(bad)));
+        g.proposeChange(kind, bytes32(0), bytes32(uint256(uint160(address(bad)))));
+    }
+
+    function test_ASecondaryThatRefusesTheQuestionIsAcceptedOneInAnotherShapeIsNot() public {
+        address api3 = makeAddr("api3");
+        LibTestPriceGuard.etchShapeStub(api3);
+        PriceGuardState.Kind kind = PriceGuardState.Kind.SecondarySource;
+        bytes32 subject = bytes32(uint256(PriceGuardState.Source.Api3));
+
+        // One word where two are expected.
+        vm.mockCall(api3, abi.encodeWithSignature("readDataFeedWithDapiNameHash(bytes32)"), abi.encode(uint256(1)));
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.SourceShapeRefused.selector, kind, api3));
+        g.proposeChange(kind, subject, bytes32(uint256(uint160(api3))));
+
+        // A source with no value for the name refuses it: accepted.
+        vm.clearMockedCalls();
+        LibTestPriceGuard.setOn(g, kind, subject, bytes32(uint256(uint160(api3))));
+        assertEq(g.secondarySource(PriceGuardState.Source.Api3), api3);
+    }
+
+    // ─── Helpers ─────────────────────────────────────────────────────────
+
+    address internal _feedAddr;
+
+    /// @dev A well-behaved asset/USD feed at $20, named by the registry.
+    function _feed() internal returns (MisbehavingPriceSource feed) {
+        feed = new MisbehavingPriceSource(int256(20e8), block.timestamp, 8);
+        _feedAddr = address(feed);
+        _mockFeed(asset, USD, address(feed));
+    }
+
+    function _mockFeed(address base, address quote, address feed) internal {
+        vm.mockCall(registry, abi.encodeCall(FeedRegistryInterface.getFeed, (base, quote)), abi.encode(feed));
+    }
+
+    function _setSource(PriceGuardState.Source source, address value) internal {
+        LibTestPriceGuard.setOn(
+            g, PriceGuardState.Kind.SecondarySource, bytes32(uint256(source)), bytes32(uint256(uint160(value)))
+        );
+    }
+
+    function _priceOf() internal view returns (uint256 p) {
+        (p,) = g.getAssetPrice(asset);
+    }
+
+    function _assertStatus(IPriceGuard.PriceStatus want) internal view {
+        (IPriceGuard.PriceStatus st,,) = g.getAssetPriceStatus(asset);
+        assertEq(uint8(st), uint8(want), "status");
+    }
+}

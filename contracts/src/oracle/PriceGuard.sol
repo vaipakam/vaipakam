@@ -18,6 +18,7 @@ import {IRateReader} from "../interfaces/IRateReader.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {PriceGuardState} from "./PriceGuardState.sol";
 import {PriceGuardReader} from "./PriceGuardReader.sol";
+import {LibSafeRead} from "./LibSafeRead.sol";
 
 /**
  * @title  PriceGuard
@@ -138,6 +139,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         guardian = guardian_;
         epoch = 1;
         rateObservation = RATE_OBSERVATION_DEFAULT;
+        sequencerUnknownCap = SEQUENCER_UNKNOWN_CAP_DEFAULT;
         emit GuardianSet(address(0), guardian_);
         emit DelaySet(0, delay_);
         emit EpochAdvanced(1);
@@ -227,12 +229,57 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     }
 
     /// @inheritdoc IPriceGuard
+    function sequencerRecoveryPending() external view returns (bool) {
+        _forward();
+    }
+
+    /// @inheritdoc IPriceGuard
+    /// @dev The read is the guard's one sequencer read ({_round}), whose
+    ///      gas check refuses a starved caller before anything is read, so a
+    ///      failure is only ever recorded for a feed that refused its full
+    ///      bound. A down answer is reported and recorded nowhere: the feed's
+    ///      own round times carry that outage.
+    function recordSequencerState() external returns (uint8 finding) {
+        address feed = sequencerFeed();
+        if (feed == address(0)) return uint8(SequencerFinding.NoFeed);
+        (bool ok, LibSafeRead.Round memory r) = _round(feed);
+        SequencerEpisode memory e = sequencerEpisode;
+        bool open = e.feed == feed && e.failedAt != 0 && e.recoveredAt == 0;
+        if (!ok) {
+            if (!open) {
+                e = SequencerEpisode({feed: feed, failedAt: uint64(block.timestamp), recoveredAt: 0});
+                sequencerEpisode = e;
+            }
+            emit SequencerFault(feed, SequencerFinding.Unreadable, e.failedAt);
+            return uint8(SequencerFinding.Unreadable);
+        }
+        if (open) {
+            sequencerEpisode.recoveredAt = uint64(block.timestamp);
+            emit SequencerReadRecovered(feed, e.failedAt, block.timestamp);
+        }
+        if (r.answer != 0 || r.startedAt == 0 || r.startedAt > block.timestamp) {
+            emit SequencerFault(feed, SequencerFinding.Down, r.startedAt);
+            return uint8(SequencerFinding.Down);
+        }
+        return uint8(SequencerFinding.Up);
+    }
+
+    /// @inheritdoc IPriceGuard
     function sequencerOutageWindowAt(uint64) external view returns (uint256 downAt, uint256 windowEnd) {
         _forward();
     }
 
     /// @inheritdoc IPriceGuard
     function readFeed(address, bool) external view returns (bool ok, uint256 price, uint8 decimals) {
+        _forward();
+    }
+
+    /// @notice What each secondary source's read gives for `asset` now, in
+    ///         {Source} order (#4003): not set, removed, the read failed, no
+    ///         reading, or a reading that agrees or disagrees with the
+    ///         asset's primary price. The daily launch check reads it to
+    ///         report a source that is set but never counts.
+    function secondaryReadings(address) external view returns (SecondaryReading[3] memory) {
         _forward();
     }
 
@@ -669,6 +716,9 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         if (kind == Kind.RateObservation) {
             return _range(kind, subject, value, RATE_OBSERVATION_MIN, RATE_OBSERVATION_MAX);
         }
+        if (kind == Kind.SequencerUnknownCap) {
+            return _range(kind, subject, value, SEQUENCER_UNKNOWN_CAP_MIN, SEQUENCER_UNKNOWN_CAP_MAX);
+        }
         if (kind == Kind.FeedMaxStaleness) {
             _requireAddress(kind, subject, value, subject, false);
             // 0 removes the override; a set override may only be tighter
@@ -718,6 +768,50 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
             // Weth, EthPadFeed, PadNumeraireRateFeed, SequencerFeed, PythOracle: 0 turns it off.
             _requireAddress(kind, subject, value, value, true);
         }
+        _probe(kind, subject, _addr(value));
+    }
+
+    /// @dev A source is set only if a read of it now has the shape the guard
+    ///      expects (#4003), at the proposal and again at the execution, and
+    ///      for the guard's first settings. A feed and the registry must
+    ///      answer in their shape. A cross-check or a secondary source may
+    ///      refuse the question asked (it may have no reading for it), but a
+    ///      reply it does give must have its shape. This is a check made once,
+    ///      not the defence: every read takes a reply only in its shape.
+    function _probe(Kind kind, bytes32 subject, address a) private view {
+        if (a == address(0) || kind == Kind.Weth) return;
+        bool well;
+        if (kind == Kind.FeedRegistry) {
+            (well,) = LibSafeRead.uintWord(a, abi.encodeCall(IVersionedFeedRegistry.epoch, ()), REGISTRY_READ_GAS, 64);
+        } else if (kind == Kind.SequencerFeed) {
+            (well,) = _round(a);
+        } else if (kind == Kind.PythOracle) {
+            (bool success, uint256 size,) = LibSafeRead.readUpTo(
+                a, abi.encodeCall(IPyth.getPriceUnsafe, (_cfg[_id(Kind.PythFeedId, 0)])), PYTH_READ_GAS, 0
+            );
+            well = !success || size == 128;
+        } else if (kind == Kind.SecondarySource) {
+            Source source = Source(uint8(uint256(subject)));
+            (bool named, bytes memory data, uint256 cap, uint256 len) = _secondaryCall(source, bytes32("eth"));
+            if (!named) return;
+            (bool success, uint256 size, bytes memory ret) = LibSafeRead.readUpTo(a, data, cap, len);
+            if (!success) {
+                well = true;
+            } else if (size == len) {
+                (well,,,) = _secondaryReading(source, ret);
+            } else {
+                // Tellor with no reading: `(bytes value, uint256 timestamp)`
+                // holding an empty value, 96 bytes.
+                well = source == Source.Tellor && size == 96 && uint256(LibSafeRead.word(ret, 0)) == 0x40
+                    && uint256(LibSafeRead.word(ret, 2)) == 0;
+            }
+        } else {
+            // A price feed: EthNumeraireFeed, EthPadFeed, PadNumeraireRateFeed,
+            // AssetDirectFeed, StableRef.
+            (well,) = _round(a);
+            if (well) (well,) = _feedDecimals(a);
+        }
+        if (!well) revert SourceShapeRefused(kind, a);
     }
 
     /// @dev A binding for the token `subject` (#3683): the token is a
@@ -786,6 +880,8 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
             rateMuted[_addr(subject)] = false;
         } else if (kind == Kind.RateObservation) {
             rateObservation = uint64(uint256(value));
+        } else if (kind == Kind.SequencerUnknownCap) {
+            sequencerUnknownCap = uint64(uint256(value));
         } else {
             if (kind == Kind.RateBinding) _bindRate(_addr(subject), value);
             else if (kind == Kind.StableRef && value != bytes32(0)) _noteStableRef(subject);
@@ -864,8 +960,6 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         }
     }
 
-    /// @dev Note a newly registered stable-peg symbol. The set never shrinks,
-    ///      so a read at an earlier version can still walk it.
     /// @dev Keep `symbol` among the symbols a peg read walks. At most
     ///      {MAX_STABLE_REFS} are kept, so a read stays bounded. A removed
     ///      symbol stays while any answered version may still read its feed,

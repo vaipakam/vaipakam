@@ -778,6 +778,21 @@
             "name": "chainId",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "advanceOpen",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "advanceOwed",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "claimSplitPending",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }

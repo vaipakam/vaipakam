@@ -124,13 +124,11 @@ contract OracleFacetTest is Test {
         // denominators, named by the registry it records.
         LibTestPriceGuard.installWith(address(diamond), owner, LibTestPriceGuard.identity(mockDenom, makeAddr("ethDenom")));
         LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.FeedRegistry, mockRegistry);
-        // A real registry reverts for a pair it files no feed under. The
-        // mock registry is a one-byte body, which would answer an unmocked
-        // lookup with empty data instead, so every lookup a test does not
-        // mock exactly (the guard's asset/ETH fallback among them) reverts.
-        vm.mockCallRevert(
-            mockRegistry, abi.encodeWithSignature("getFeed(address,address)"), "FeedNotFound"
-        );
+        // The chain's registry answers the zero address for a pair it files
+        // no feed under (VaipakamFeedRegistry), and the mock registry's
+        // stub body does the same for every lookup a test does not mock;
+        // a registry that reverts is a failed read, a distrusted price
+        // (#4003).
         LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.Weth, mockWeth);
         OracleAdminFacet(address(diamond)).setUniswapV3Factory(mockFactory);
         LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.EthNumeraireFeed, mockEthUsdFeed);
@@ -590,7 +588,7 @@ contract OracleFacetTest is Test {
             abi.encodeWithSignature("getFeed(address,address)", mockAsset, mockDenom),
             "FeedNotFound"
         );
-        vm.expectRevert(OracleFacet.NoPriceFeed.selector);
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.PrimaryReadFailed.selector, mockRegistry));
         OracleFacet(address(diamond)).calculateLTV(mockAsset, 1000 ether, mockAsset2, 1000 ether);
     }
 
@@ -738,7 +736,7 @@ contract OracleFacetTest is Test {
             abi.encodeWithSignature("getFeed(address,address)", mockAsset, mockDenom),
             "FeedNotFound"
         );
-        vm.expectRevert(OracleFacet.NoPriceFeed.selector);
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardState.PrimaryReadFailed.selector, mockRegistry));
         OracleFacet(address(diamond)).getAssetPrice(mockAsset);
     }
 
@@ -869,11 +867,7 @@ contract OracleFacetTest is Test {
     }
 
     function testCheckLiquidityOnActiveNetworkIlliquid() public {
-        vm.mockCallRevert(
-            mockRegistry,
-            abi.encodeWithSignature("getFeed(address,address)", mockAsset, mockDenom),
-            "no feed"
-        );
+        _mockRegistryFeed(mockAsset, address(0));
         LibVaipakam.LiquidityStatus status =
             OracleFacet(address(diamond)).checkLiquidityOnActiveNetwork(mockAsset);
         assertEq(uint8(status), uint8(LibVaipakam.LiquidityStatus.Illiquid));

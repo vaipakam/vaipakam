@@ -17,6 +17,11 @@ import {RiskFacet} from "./RiskFacet.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
+/// @dev The advance read MetricsFacet asks (LenderSideFacet, #3760).
+interface ILenderSideRead {
+    function getAdvance(uint256 loanId) external view returns (LibVaipakam.Advance memory a, uint256 interestOwedNow);
+}
+
 /**
  * @title MetricsFacet
  * @author Vaipakam Developer Team
@@ -1750,6 +1755,17 @@ contract MetricsFacet {
         uint256 surplusClaimAmount;      // pending surplus amount; 0 once claimed / none
         uint256 createdAt;               // Unix timestamp from offer.createdAt — display_type "date"
         uint256 chainId;
+        // #3667 part D / #3760 — a lender position with an open advance: what
+        // is owed on it now (its principal and its interest to this moment,
+        // in the principal asset), paid ahead of the holder from what next
+        // arrives for the position. 0 when none is open.
+        bool    advanceOpen;
+        uint256 advanceOwed;
+        // A lender claim recorded but not yet split with an open advance (a
+        // leg still parked in the payer's vault, or a fallback waiting for
+        // its retry): the holder's part is not known until it is, so
+        // `claimableAmount` reads 0 and this says why.
+        bool    claimSplitPending;
     }
 
     /// @notice Full position summary for a Vaipakam position NFT.
@@ -1862,6 +1878,18 @@ contract MetricsFacet {
             // marketplace card.
             s.isClaimable = claim.asset != address(0) && !claim.claimed;
 
+            // An open advance is paid ahead of the holder (#3760). While it
+            // is open a recorded lender row has not been split yet, so the
+            // holder's part is not known: state that, never the whole row.
+            if (s.isLender && vs.advances[s.loanId].open) {
+                s.advanceOpen = true;
+                s.advanceOwed = _advanceOwedNow(s.loanId);
+                if (s.isClaimable) {
+                    s.claimSplitPending = true;
+                    s.claimableAmount = 0;
+                }
+            }
+
             // Borrower-side: the frozen swap-surplus lane (#954 §2.3).
             // Surfaced here so a delisted
             // transferee holder (this NFT's owner) can discover the surplus even
@@ -1891,6 +1919,13 @@ contract MetricsFacet {
                 s.collateralLockedNow = s.collateralAmount;
             }
         }
+    }
+
+    /// @dev What an open advance on `loanId` is owed now: its principal and
+    ///      its interest brought to this moment, from the advance's own read.
+    function _advanceOwedNow(uint256 loanId) private view returns (uint256) {
+        (LibVaipakam.Advance memory a, uint256 interestNow) = ILenderSideRead(address(this)).getAdvance(loanId);
+        return a.principalOwed + interestNow;
     }
 
     /// @dev The identity a retired receipt keeps: the loan's status and the

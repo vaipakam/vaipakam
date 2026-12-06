@@ -9,17 +9,19 @@ import { selectorOf, useCapabilities } from '../../shared/capability/CapabilityC
 import { useCopy } from '../../shared/copy/useCopy';
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
-import { actionsLine, keeperName, keeperReceipt } from '../../shared/keepers/keeperReceipt';
+import { actionsLine, keeperName, keeperReceipt, retiredList } from '../../shared/keepers/keeperReceipt';
 import {
   ALL_ACTIONS,
   CHANGE_SIGNATURES,
   KEEPER_ACTIONS,
   MAX_KEEPERS,
+  RETIRED_MASK,
   PROFILE_ABI,
   changeCall,
   changeLanded,
   changeMoved,
   changeRefusal,
+  liveActions,
   networkKeeper,
   readKeeperSettings,
   widens,
@@ -312,7 +314,8 @@ function KeeperControls({
             <li key={k.keeper} data-keeper={k.keeper.toLowerCase()} data-actions={k.actions} data-testid="settings-keeper-row">
               <p className="tier-a">{keeperName(k.keeper, network, chainName, copy)}</p>
               <p className="tier-b">{actionsLine(k.actions, copy)}</p>
-              {advanced && !paused && <ActionPicker initial={k.actions} submitKey="keepers.saveActions" onSubmit={(actions) => onChoose({ kind: 'actions', keeper: k.keeper, actions })} />}
+              <RetiredNote held={k.actions} advanced={advanced && !paused} />
+              {advanced && !paused && <ActionPicker initial={liveActions(k.actions)} clears={(k.actions & RETIRED_MASK) !== 0} submitKey="keepers.saveActions" onSubmit={(actions) => onChoose({ kind: 'actions', keeper: k.keeper, actions })} />}
               {!paused && (
                 <p className="actions">
                   <button type="button" className="btn" onClick={() => onChoose({ kind: 'revoke', keeper: k.keeper })} data-testid="settings-keeper-revoke">
@@ -331,8 +334,24 @@ function KeeperControls({
   );
 }
 
-/** One checkbox per action, with whose side it drives. */
-function ActionPicker({ initial, submitKey, onSubmit, testId }: { initial: number; submitKey: 'keepers.saveActions' | 'keepers.approve'; onSubmit: (mask: number) => void; testId?: string }) {
+/** Names the retired permissions an older grant still holds, and, where the
+ *  row can be edited, that saving clears them. */
+function RetiredNote({ held, advanced }: { held: number; advanced: boolean }) {
+  const copy = useCopy();
+  const list = retiredList(held, copy);
+  if (list === null) return null;
+  return (
+    <p className="tier-b" data-testid="settings-keeper-retired">
+      {copy.format('keepers.retiredHeld', { list })}
+      {advanced && <> {copy.text('keepers.retiredSaveClears')}</>}
+    </p>
+  );
+}
+
+/** One checkbox per action, with whose side it drives. `clears`: the held
+ *  grant carries retired bits, so a save that keeps the same live actions
+ *  still changes something (it clears them). */
+function ActionPicker({ initial, clears = false, submitKey, onSubmit, testId }: { initial: number; clears?: boolean; submitKey: 'keepers.saveActions' | 'keepers.approve'; onSubmit: (mask: number) => void; testId?: string }) {
   const { text } = useCopy();
   const [mask, setMask] = useState(initial);
   return (
@@ -350,7 +369,7 @@ function ActionPicker({ initial, submitKey, onSubmit, testId }: { initial: numbe
         </label>
       ))}
       <p className="actions">
-        <button type="button" className="btn" disabled={mask === 0 || (mask & ~ALL_ACTIONS) !== 0 || mask === initial} onClick={() => onSubmit(mask)}>
+        <button type="button" className="btn" disabled={mask === 0 || (mask & ~ALL_ACTIONS) !== 0 || (mask === initial && !clears)} onClick={() => onSubmit(mask)}>
           {text(submitKey)}
         </button>
       </p>

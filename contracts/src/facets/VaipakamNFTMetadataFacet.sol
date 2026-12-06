@@ -395,8 +395,18 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
                         s.collateralSymbol
                     )),
                 '"},{"trait_type":"Claimable Now","value":"',
-                s.isClaimable
-                    ? string(abi.encodePacked(_claimText(s), " (terminal)"))
+                s.claimSplitPending
+                    ? "Pending the advance's share"
+                    : s.isClaimable
+                        ? string(abi.encodePacked(_claimText(s), " (terminal)"))
+                        : "None",
+                '"},{"trait_type":"Advance Owed Ahead","value":"',
+                s.advanceOpen
+                    ? string(abi.encodePacked(
+                        _formatDecimal(s.advanceOwed, s.principalDecimals),
+                        ' ',
+                        s.principalSymbol
+                    ))
                     : "None",
                 '"},{"trait_type":"Created At","display_type":"date","value":',
                 s.createdAt.toString(),

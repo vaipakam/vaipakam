@@ -10,13 +10,15 @@
  * do not apply; once on, a co-sign is not offered without a signer, and a
  * request made outside the app is shown with its link and cancelled. The
  * suite reverts the chain after every test. Runs on the desktop and the phone.
+ * Every wallet here is not current on the Terms in force (PLT-071, #4242).
  */
 import type { Page } from '@playwright/test';
 import type { LaunchWallet } from '@vaipakam/e2e-wallet';
 import { anvilRpc } from '../lib/anvil';
 import { scenario } from '../lib/chain';
 import { accountFor, type Role } from '../lib/wallets';
-import { connectWallet, expect, test } from '../lib/wallet';
+import { connectNotCurrent, expect, test } from '../lib/wallet';
+import { publishTermsNoneAccepted } from '../lib/terms';
 import { enableProtection, pendingSignersOf, protect, recoveryInForce, signersOf } from '../lib/protection';
 import { VAULT_SIGNER } from '@vaipakam/lib/vaultProtectionAuth';
 
@@ -56,7 +58,7 @@ async function saveProvenWallet(page: Page, launchWallet: Launch, label: string,
   const link = await book.getByTestId('address-book-pending').getByTestId('address-book-link').inputValue();
   const second = await launchWallet('visitor');
   await second.page.goto(link);
-  await connectWallet(second.page);
+  await connectNotCurrent(second.page);
   const answer = second.page.getByTestId('prove-control');
   await answer.getByTestId('prove-sign').click({ timeout: 60_000 });
   const code = await answer.getByTestId('prove-code').inputValue({ timeout: 60_000 });
@@ -65,6 +67,13 @@ async function saveProvenWallet(page: Page, launchWallet: Launch, label: string,
   await book.getByTestId('address-book-check').click();
   await expect(book.getByTestId('address-book-entry')).toHaveAttribute('data-kind', 'wallet', { timeout: 60_000 });
 }
+
+// PLT-071 (#4242): the account safety settings are never asked for the
+// Terms. Every test here runs with a Terms version in force that its wallets
+// have not accepted, each having chosen to use the app without accepting.
+test.beforeEach(async () => {
+  await publishTermsNoneAccepted();
+});
 
 test('a saved wallet is asked, accepts from its own key, becomes a signer, co-signs, and is removed', async ({ launchWallet }) => {
   test.setTimeout(420_000);
@@ -77,7 +86,7 @@ test('a saved wallet is asked, accepts from its own key, becomes a signer, co-si
 
   const { page, flags } = await launchWallet('freshLender');
   await page.goto('/protection');
-  await connectWallet(page);
+  await connectNotCurrent(page);
   const signers = page.getByTestId('signers');
   await expect(signers.getByTestId('signers-none')).toBeVisible({ timeout: 60_000 });
   await expect(signers).toContainText('Save a wallet above and have it sign to prove it');
@@ -112,7 +121,7 @@ test('a saved wallet is asked, accepts from its own key, becomes a signer, co-si
 
   // Opened in a wallet that was not asked, nothing can be accepted.
   await page.goto(link);
-  await connectWallet(page);
+  await connectNotCurrent(page);
   const panel = page.getByTestId('signer-accept-panel');
   await expect(panel.getByTestId('signer-accept-account')).toHaveText(me, { timeout: 60_000 });
   await expect(panel).toContainText('has not asked', { timeout: 60_000 });
@@ -121,7 +130,7 @@ test('a saved wallet is asked, accepts from its own key, becomes a signer, co-si
   // The asked wallet accepts from its own key.
   const second = await launchWallet('visitor');
   await second.page.goto(link);
-  await connectWallet(second.page);
+  await connectNotCurrent(second.page);
   const accept = second.page.getByTestId('signer-accept-panel');
   await expect(accept).toContainText('cannot move anything out of the vault', { timeout: 60_000 });
   await accept.getByTestId('signer-accept').click();
@@ -134,7 +143,7 @@ test('a saved wallet is asked, accepts from its own key, becomes a signer, co-si
   await anvilRpc('evm_increaseTime', [2 * DAY + 60]);
   await anvilRpc('evm_mine');
   await page.goto('/protection');
-  await connectWallet(page);
+  await connectNotCurrent(page);
   await expect(nominee).toHaveAttribute('data-state', 'ready', { timeout: 60_000 });
   await expect(nominee).toHaveAttribute('data-accepted', 'true');
   await nominee.getByTestId('signer-apply').click();
@@ -157,7 +166,7 @@ test('a saved wallet is asked, accepts from its own key, becomes a signer, co-si
   await anvilRpc('evm_increaseTime', [2 * DAY + 60]);
   await anvilRpc('evm_mine');
   await page.reload();
-  await connectWallet(page);
+  await connectNotCurrent(page);
   await row.getByTestId('signer-apply-remove').click({ timeout: 60_000 });
   await sign(page, ['Carry out a signer removal', 'stops being a signer now'], 'Payouts no longer need a co-sign');
   expect(await signersOf(sc, me)).toHaveLength(0);
@@ -175,7 +184,7 @@ test('without protected mode signers do not apply; a waiting request shows its l
 
   const { page, flags } = await launchWallet('freshBorrower');
   await page.goto('/protection');
-  await connectWallet(page);
+  await connectNotCurrent(page);
   const signers = page.getByTestId('signers');
   await expect(signers.getByTestId('signers-mode-off')).toContainText('Protected mode is off', { timeout: 60_000 });
   await expect(signers.getByTestId('signer-add')).toHaveCount(0);
@@ -183,7 +192,7 @@ test('without protected mode signers do not apply; a waiting request shows its l
   await enableProtection(sc, 'borrower', 2 * DAY);
   await protect(sc, 'borrower', me, 'signerChange', [VAULT_SIGNER.add, other]);
   await page.reload();
-  await connectWallet(page);
+  await connectNotCurrent(page);
   const nominee = signers.getByTestId('signer-pending');
   await expect(nominee).toHaveAttribute('data-address', other.toLowerCase(), { timeout: 60_000 });
   await expect(nominee).toContainText('Not in this browser’s saved addresses');

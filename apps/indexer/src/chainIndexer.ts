@@ -64,6 +64,7 @@ import { orphanMoveAffordable, withdrawOrphanLoan } from './loanOrphans';
 import { LOAN_STATUS_TO_INDEXER_TERMINAL } from './loanStatusProjection';
 import { recordLoanLifecycle } from './loanLifecycleGuard';
 import { RENTAL_SEED_PASS_COST, recordRentalRights, seedRentalRights } from './rentalRights';
+import { BOOK_SEED_PASS_COST, recordAutoLendBook, seedAutoLendBook } from './autoLendBook';
 import {
   quarantineStatements,
   discloseQuarantineReleases,
@@ -2373,6 +2374,15 @@ async function runChainPass(
   } catch (err) {
     console.warn(`[chainIndexer] chain ${chainId}: rental seed failed`, redactedError(err));
   }
+  // #4147 — the same bounded seed for the Auto-lend book (autoLendBook.ts):
+  // until its mark is written the book's reads say it is not ready.
+  try {
+    if (affords(budget, plus(BOOK_SEED_PASS_COST, SCAN_TAIL_RESERVE))) {
+      await seedAutoLendBook(env.DB, chainId, Number(lastBlock), Math.floor(Date.now() / 1000));
+    }
+  } catch (err) {
+    console.warn(`[chainIndexer] chain ${chainId}: Auto-lend book seed failed`, redactedError(err));
+  }
 
   // #2201 — no settled head: hold the scan (see above). Said every tick,
   // with the provider's own bounded reason, because a hold that repeats is a
@@ -2899,6 +2909,11 @@ async function runChainPass(
     // #3882 — the rental rights table, folded from VaultRentalUpdated alone.
     // Its own table only; a later update replaces a row, an older one never.
     await recordRentalRights(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
+    // #4147 — the Auto-lend book: each slot's terms, live principal and
+    // instant consent, and each lender's balance and open room, folded from
+    // the market ledger's own events. Its two tables only; a later event
+    // replaces a group of columns, an older one never.
+    await recordAutoLendBook(env.DB, chainId, logs, Math.floor(Date.now() / 1000));
     // #1131 Rate Desk phase 3 — signed-offer book lifecycle. Reconciles the
     // off-chain `signed_offers` rows against the on-chain fill/cancel/nonce
     // events. Runs after the offer/loan passes; it touches only its own table.
@@ -3465,6 +3480,8 @@ async function processOfferLogs(
         // same write landing BEFORE the column existed, which the schema
         // gate (schemaGate.ts) now prevents for every migration.
         collateralAmountMax: bigint;
+        // #4147 — the market link on the rate after the edit (0 = fixed).
+        linkKind: number;
         pos: RowPosition; }
     | { kind: 'matched';
         lenderOfferId: bigint;
@@ -3484,9 +3501,15 @@ async function processOfferLogs(
         offerId: bigint;
         blockNumber: bigint; };
   const orderedMatchAndModify: ModifiedOrMatched[] = [];
+  // #4147 — each new offer's market link, from its OfferCreatedDetails
+  // companion (same transaction as OfferCreated). Written with the row; a
+  // later OfferModified in the batch replays over it in log order.
+  const createdLink = new Map<bigint, number>();
   for (const log of logs) {
     const a = log.args;
-    if (log.eventName === 'OfferCreated') {
+    if (log.eventName === 'OfferCreatedDetails') {
+      createdLink.set(a.offerId as bigint, Number((a.fields as { linkKind: number | bigint }).linkKind));
+    } else if (log.eventName === 'OfferCreated') {
       created.push({
         offerId: a.offerId as bigint,
         creator: a.creator as Address,
@@ -3554,6 +3577,7 @@ async function processOfferLogs(
         interestRateBpsMax: a.interestRateBpsMax as bigint,
         collateralAmount: a.collateralAmount as bigint,
         collateralAmountMax: a.collateralAmountMax as bigint,
+        linkKind: Number(a.linkKind),
         pos: eventPosition(log),
       });
     }
@@ -3676,11 +3700,11 @@ async function processOfferLogs(
            creator_current_owner,
            is_stub, collateral_range_stale,
            created_at, expires_at, fill_mode,
-           refinance_target_loan_id,
+           refinance_target_loan_id, link_kind,
            first_seen_block, created_log_index, first_seen_at, updated_at,
            last_event_block, last_event_tx_index, last_event_log_index)
          VALUES
-          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           chainId,
@@ -3731,6 +3755,9 @@ async function processOfferLogs(
           Number(od.expiresAt ?? 0n),
           Number(od.fillMode ?? 0),
           refinanceTargetFromDetail(od.refinanceTargetLoanId),
+          // #4147 — from the companion event, not the unpinned read; null when
+          // the batch did not carry it (read as "at least", never as fixed).
+          createdLink.get(o.offerId) ?? null,
           Number(o.blockNumber),
           o.logIndex,
           now,
@@ -3762,11 +3789,11 @@ async function processOfferLogs(
          principal_liquidity, collateral_liquidity,
          amount, interest_rate_bps, collateral_amount, duration_days,
          creator_current_owner,
-         is_stub,
+         is_stub, link_kind,
          first_seen_block, created_log_index, first_seen_at, updated_at,
          last_event_block, last_event_tx_index, last_event_log_index)
        VALUES
-        (?, ?, 'active', ?, ?, '0x', '0x', 0, 0, 1, 1, '0', 0, '0', 0, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+        (?, ?, 'active', ?, ?, '0x', '0x', 0, 0, 1, 1, '0', 0, '0', 0, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         chainId,
@@ -3776,6 +3803,7 @@ async function processOfferLogs(
         // Seed current-owner = creator. Heal path doesn't touch this
         // column; subsequent Transfer events overwrite as needed.
         o.creator.toLowerCase(),
+        createdLink.get(o.offerId) ?? null,
         Number(o.blockNumber),
         o.logIndex,
         now,
@@ -3960,6 +3988,7 @@ async function processOfferLogs(
              interest_rate_bps_max = ?,
              collateral_amount = ?,
              collateral_amount_max = ?,
+             link_kind = ?,
              updated_at = ?,
              ${LAST_EVENT_SET}
          WHERE chain_id = ? AND offer_id = ?`,
@@ -3971,6 +4000,7 @@ async function processOfferLogs(
           Number(ev.interestRateBpsMax),
           ev.collateralAmount.toString(),
           effectiveCollateralMax(ev.collateralAmount, ev.collateralAmountMax),
+          ev.linkKind,
           now,
           ...lastEventBinds(ev.pos),
           chainId,
@@ -6686,6 +6716,28 @@ export async function processLoanLogs(
           `[chainIndexer] OffsetOfferCreated: offset offer ${offsetOfferId} row missing — is_offset_vehicle not set (chain ${chainId})`,
         );
       }
+    } else if (log.eventName === 'TakeoverOfferPosted') {
+      // #3845 — a borrower offer posted for ONE named Active loan (#3844).
+      // Only that loan's obligation handover consumes it; accept and match
+      // refuse it, so it is never quotable borrow demand and the book routes
+      // leave it out. Same ordering guarantee as OffsetOfferCreated above:
+      // createTakeoverOffer emits OfferCreated (through the offer book)
+      // BEFORE TakeoverOfferPosted in the same tx, and processOfferLogs runs
+      // before processLoanLogs, so the offers row exists here. A zero-change
+      // UPDATE means ingest raced ahead: logged loudly, and the row stays an
+      // ordinary offer until a re-scan marks it.
+      const takeoverOfferId = Number(a.offerId as bigint);
+      const marked = await env.DB.prepare(
+        `UPDATE offers SET takeover_loan_id = ?, updated_at = ?, ${LAST_EVENT_SET}
+          WHERE chain_id = ? AND offer_id = ?`,
+      )
+        .bind(Number(a.loanId as bigint), Math.floor(Date.now() / 1000), ...lastEventBinds(eventPosition(log)), chainId, takeoverOfferId)
+        .run();
+      if ((marked.meta?.changes ?? 0) === 0) {
+        console.error(
+          `[chainIndexer] TakeoverOfferPosted: offer ${takeoverOfferId} row missing — takeover_loan_id not set (chain ${chainId})`,
+        );
+      }
     } else if (log.eventName === 'LoanSold') {
       // EarlyWithdrawal — the lender position is sold to a new lender; the loan
       // stays Active. #749: like the obligation transfer, this BURNS the old
@@ -6727,7 +6779,13 @@ export async function processLoanLogs(
         chainTimeOf(blockTimestamps, log.blockNumber),
         eventPosition(log),
       );
-    } else if (log.eventName === 'LoanSaleCompleted' || log.eventName === 'InstantTakenOver') {
+    } else if (
+      log.eventName === 'LoanSaleCompleted' ||
+      log.eventName === 'InstantTakenOver' ||
+      log.eventName === 'LoanSoldToSlot'
+    ) {
+      // #3667 Part B — the sale to a buying slot is the takeover with a price,
+      // the same position move and the same block-pinned read.
       // #3656 — an instant-market takeover moves the lender position the same
       // way (`LibLoan.migrateLenderPosition`, burn + fresh mint) and its event
       // carries no new token id either, so it shares this block-pinned read.

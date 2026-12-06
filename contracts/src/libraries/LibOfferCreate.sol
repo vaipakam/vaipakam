@@ -87,13 +87,8 @@ library LibOfferCreate {
         // has no wallet to claim it: its payouts would be stranded. Whether
         // positions may ever be pledged inside the platform is an open owner
         // decision, so the safe state is a refusal.
-        {
-            address positionCore = LibPositionNFT._storage().core;
-            if (
-                positionCore != address(0) &&
-                (params.collateralAsset == positionCore || params.lendingAsset == positionCore)
-            ) revert IVaipakamErrors.PositionTokenNotAccepted();
-        }
+        LibPositionNFT.requireNotPositionToken(params.collateralAsset);
+        LibPositionNFT.requireNotPositionToken(params.lendingAsset);
 
         // Per-asset pause (governance-controlled reserve pause).
         LibFacet.requireAssetNotPaused(params.lendingAsset);

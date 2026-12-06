@@ -34,8 +34,9 @@ import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
  *         S6 -- a Repaid loan has made its lender whole: the lender's net in the principal asset
  *               is not negative.
  *         S7 -- origination and on-time repayment are exact (counters kept by the handler): the
- *               borrower is charged the 0.2% Loan Initiation Fee, the acceptor gets its 1%
- *               matcher share, the Diamond keeps the rest, and an on-time full repayment pays
+ *               borrower is charged the Loan Initiation Fee for the loan's term, the acceptor
+ *               gets the matcher share of the part above the treasury floor, the Diamond keeps
+ *               the rest (all read from the settings in force), and an on-time full repayment pays
  *               exactly the interest the spec formula gives, rounded down once.
  *
  *         S8 -- a periodic-interest settlement whose period is paid moves nothing; one that sells

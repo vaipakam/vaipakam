@@ -165,6 +165,8 @@ export const CLASSIFICATION = {
   auto_lend_share_daily: { class: 'replay-derived', reason: 'daily reading of live market-ledger state per lending asset (#4145 part 2a); re-captured by the scheduled pass, the history restarting from the next capture, and a restored copy would republish old readings as current' },
   terms_change: { class: 'replay-derived', reason: 'the Terms publications, announcements, withdrawals and comings-into-force, read off the Diamond (#3734)' },
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
+  auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
+  lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
   rental_rights: {
     class: 'replay-derived',
     reason: 'one row per rental, read off VaultRentalUpdated alone (#3882); a clearing keeps the row',
@@ -464,6 +466,20 @@ export const CLASSIFICATION = {
     reason:
       'keeper decision record, the arming switches on or off by name (#3920); the next process start writes ' +
       'every switch again, and nothing acts on the history',
+  },
+  keeper_tier_evidence: {
+    class: 'replay-derived',
+    reason:
+      'confidence-tier evidence (rule approved 2026-11-29), keeper-PRIVATE (keeper migration 0013) so no ' +
+      'other Worker can forge a step up; an empty table only restarts each asset\'s count toward its next ' +
+      'step (a step down never waits for it), and the chain\'s keeperTier is the record of every tier held',
+  },
+  keeper_market_source_answer: {
+    class: 'replay-derived',
+    reason:
+      'when each outside tier source last answered clearly (keeper migration 0013), cleared WITH ' +
+      'keeper_tier_evidence; an empty table starts each source\'s 7-day silence clock afresh, and a ' +
+      'source only ever holds a tier back',
   },
   asset_ranking: {
     class: 'replay-derived',

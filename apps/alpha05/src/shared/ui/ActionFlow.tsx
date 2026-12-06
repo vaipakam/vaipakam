@@ -222,7 +222,7 @@ export function ActionFlow({
       setConsentCleared(true);
       return;
     }
-    await tx.run({ identity: reviewedFor, chainId: Number(reviewedFor.split(':')[0]), receipt, explorer, where: location.pathname + location.search });
+    await tx.run({ identity: reviewedFor, chainId: Number(reviewedFor.split(':')[0]), receipt, explorer, where: location.pathname + location.search + location.hash });
   };
 
   // Past the review, everything shown is about the wallet that confirmed

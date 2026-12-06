@@ -103,6 +103,11 @@ import StandingInstructionFacetABI from './StandingInstructionFacet.json';
 import IntegratorFacetABI from './IntegratorFacet.json';
 import StandingOfferCheckFacetABI from './StandingOfferCheckFacet.json';
 import ReferralFacetABI from './ReferralFacet.json';
+import LenderCashOutFacetABI from './LenderCashOutFacet.json';
+import PositionWorthFacetABI from './PositionWorthFacet.json';
+import FallbackMatchLegFacetABI from './FallbackMatchLegFacet.json';
+import LenderAdvanceFacetABI from './LenderAdvanceFacet.json';
+import LenderSideFacetABI from './LenderSideFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
 // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
 import SaleAdmissionFacetABI from './SaleAdmissionFacet.json';
@@ -335,6 +340,11 @@ export {
   IntegratorFacetABI,
   StandingOfferCheckFacetABI,
   ReferralFacetABI,
+  LenderCashOutFacetABI,
+  PositionWorthFacetABI,
+  FallbackMatchLegFacetABI,
+  LenderAdvanceFacetABI,
+  LenderSideFacetABI,
   RateLinkFacetABI,
   SaleAdmissionFacetABI,
   BackstopAbsorbFacetABI,

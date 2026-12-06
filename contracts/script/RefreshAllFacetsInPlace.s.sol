@@ -110,6 +110,11 @@ import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
 import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol";
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
+import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
+import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -420,11 +425,17 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 147 -> 148: AutoExtendChargeFacet - the in-place extension's charge,
     // split off AutoLifecycleFacet when it passed EIP-170. Its one selector,
     // `chargeExtension`, is new (an Add); the two are refreshed together.
-    // 148 -> 150: #4132 the rate auction, RateAuctionFacet (the borrower's
+    // 148 -> 151: LenderCashOutFacet, LenderAdvanceFacet and LenderSideFacet
+    // (#3760, the lender cash-out). Their selectors are new (Adds).
+    // 151 -> 152: PositionWorthFacet (#3667 part D). Its selector is new.
+    // 152 -> 153: FallbackMatchLegFacet, the fallback record's side of an
+    // internal match leg, split off RiskMatchLiquidationFacet for EIP-170.
+    // Its selector is new (an Add); the two are refreshed together.
+    // 153 -> 155: #4132 the rate auction, RateAuctionFacet (the borrower's
     // and bidder's entries) and RateAuctionSettleFacet (close, settle,
     // release). All their selectors are new (Adds); the two are refreshed
     // together.
-    uint256 public constant EXPECTED_FACETS = 150;
+    uint256 public constant EXPECTED_FACETS = 155;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1620,11 +1631,26 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             ArtifactDeploy.deploy(type(AutoExtendChargeFacet).name),
             _getAutoExtendChargeSelectors()
         );
-        // #4132 - the rate auction; refreshed together.
         items[148] = Item(
-            "rateAuctionFacet", ArtifactDeploy.deploy(type(RateAuctionFacet).name), _getRateAuctionSelectors()
+            "lenderCashOutFacet", ArtifactDeploy.deploy(type(LenderCashOutFacet).name), _getLenderCashOutSelectors()
         );
         items[149] = Item(
+            "lenderAdvanceFacet", ArtifactDeploy.deploy(type(LenderAdvanceFacet).name), _getLenderAdvanceSelectors()
+        );
+        items[150] = Item("lenderSideFacet", ArtifactDeploy.deploy(type(LenderSideFacet).name), _getLenderSideSelectors());
+        items[151] = Item(
+            "positionWorthFacet", ArtifactDeploy.deploy(type(PositionWorthFacet).name), _getPositionWorthSelectors()
+        );
+        items[152] = Item(
+            "fallbackMatchLegFacet",
+            ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name),
+            _getFallbackMatchLegSelectors()
+        );
+        // #4132 - the rate auction; refreshed together.
+        items[153] = Item(
+            "rateAuctionFacet", ArtifactDeploy.deploy(type(RateAuctionFacet).name), _getRateAuctionSelectors()
+        );
+        items[154] = Item(
             "rateAuctionSettleFacet",
             ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
             _getRateAuctionSettleSelectors()

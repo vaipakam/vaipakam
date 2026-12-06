@@ -15,6 +15,8 @@ import {RefinanceFacet} from "../../src/facets/RefinanceFacet.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
+import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
+import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 
 /**
  * @title  LoanLedgerHandler
@@ -41,10 +43,12 @@ import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
  *           one that sells pays the lender side at most the period's shortfall, and the market
  *           takes at most the collateral the forced-sale preview allows (`maxSell`) and gives
  *           only principal asset for it.
- *         - ACCEPT: at origination the borrower is charged the Loan Initiation Fee (0.2% of
- *           principal, spec "Treasury Fees"), the acceptor receives the 1% matcher share of it,
- *           and the Diamond keeps the rest; the side that did not accept moves exactly the
- *           principal (lender) or the principal less the fee (borrower).
+ *         - ACCEPT: at origination the borrower is charged the Loan Initiation Fee for the
+ *           loan's agreed term (spec "Treasury Fees", scaled by term since #3649), the acceptor
+ *           receives the matcher share of the part of that fee above the treasury floor, and the
+ *           Diamond keeps the rest; the side that did not accept moves exactly the principal
+ *           (lender) or the principal less the fee (borrower). The fee, the floor and the
+ *           matcher rate are read from the Diamond's settings in force, never hard-coded.
  *         - INTEREST: a loan closed by one full repayment, on time and with no earlier partial,
  *           pays exactly `floor(principal x rate x elapsed / (365 days x 10_000))` of interest
  *           (spec "Interest Formula": to the second, rounded down once per settlement).
@@ -59,10 +63,6 @@ import {ClaimViewFacet} from "../../src/facets/ClaimViewFacet.sol";
 contract LoanLedgerHandler is Test {
     uint256 internal constant BPS = 10_000;
     uint256 internal constant YEAR = 365 days;
-    /// @dev Spec "Treasury Fees": the Loan Initiation Fee is 0.2% of the lending-asset amount.
-    uint256 internal constant LIF_BPS = 20;
-    /// @dev Spec "Keeper-matcher": whoever completes a match earns 1% of the Loan Initiation Fee.
-    uint256 internal constant MATCHER_SHARE_BPS = 100;
     /// @dev Spec "Late Fees": the total late fee is capped at 5% of the outstanding principal.
     uint256 internal constant LATE_FEE_CAP_BPS = 500;
 
@@ -372,7 +372,21 @@ contract LoanLedgerHandler is Test {
         if (!ok) return;
         Snap memory before = _snap();
         inner.triggerDefault(loanIdx);
+        if (_deferredThenOpen(loanId)) inner.triggerDefault(loanIdx);
         _book(loanId, before, "triggerDefault");
+    }
+
+    /// @dev #3538 — a terminal sale whose routes all fail (the rig's one venue fails) does
+    ///      not enter the fallback until the first failure is `LibFallbackGate.MIN_SPAN` old:
+    ///      it is undone and recorded. When that happened, warp to the time the fallback
+    ///      opens so the caller can try once more and reach it. The deferred attempt moves
+    ///      nothing, so booking both attempts as one action is exact.
+    function _deferredThenOpen(uint256 loanId) internal returns (bool) {
+        if (_loan(loanId).status != LibVaipakam.LoanStatus.Active) return false;
+        (uint256 fails,, uint256 opensAt) = ForcedSalePreviewFacet(diamond).getFallbackGate(loanId);
+        if (fails == 0) return false;
+        if (opensAt > block.timestamp) vm.warp(opensAt);
+        return true;
     }
 
     /// @notice #3241: a Health-Factor liquidation (in-kind fallback in this rig). Booked like a
@@ -383,6 +397,7 @@ contract LoanLedgerHandler is Test {
         bool wasActive = _loan(loanId).status == LibVaipakam.LoanStatus.Active;
         Snap memory before = _snap();
         inner.triggerLiquidation(loanIdx);
+        if (wasActive && _deferredThenOpen(loanId)) inner.triggerLiquidation(loanIdx);
         _book(loanId, before, "triggerLiquidation");
         if (wasActive && _loan(loanId).status != LibVaipakam.LoanStatus.Active) liquidationLanded++;
     }
@@ -611,11 +626,14 @@ contract LoanLedgerHandler is Test {
         }
     }
 
-    /// @dev `[floor, ceil]` of `amount x bps / 10_000`: the fee may round either way, never further.
-    function _bpsRange(uint256 amount, uint256 bps) internal pure returns (int256 lo, int256 hi) {
-        uint256 f = (amount * bps) / BPS;
-        lo = int256(f);
-        hi = int256(f + ((amount * bps) % BPS == 0 ? 0 : 1));
+    /// @dev The matcher share of an initiation fee `fee` on `principal`: the matcher rate in
+    ///      force on the part of the fee above the treasury's initiation floor (the floor rounds
+    ///      up, the share down), as the spec's fee split states it.
+    function _matcherShare(uint256 fee, uint256 principal) internal view returns (int256) {
+        (uint256 floorBps,) = FeeLevelsFacet(diamond).getTreasuryFeeFloors();
+        uint256 floor = (principal * floorBps + BPS - 1) / BPS;
+        uint256 above = fee > floor ? fee - floor : 0;
+        return int256((above * ConfigFacet(diamond).getLifMatcherFeeBps()) / BPS);
     }
 
     function _afterAccept(uint256 lenBefore, Snap memory before, bool borrowerAccepted) internal {
@@ -655,24 +673,28 @@ contract LoanLedgerHandler is Test {
         LibVaipakam.Loan memory L = _loan(loanId);
         LoanBook storage b = books[loanId];
         // Origination (spec "Treasury Fees" and the matcher kickback): the borrower is charged
-        // a Loan Initiation Fee F of 0.2% of the principal, 1% of F (S) goes to whoever
-        // completed the match -- on a direct accept, the acceptor -- and the Diamond keeps F - S.
-        // The counterparty who did not accept moves exactly P (lender) or P - F (borrower).
+        // the Loan Initiation Fee F for the loan's agreed term (#3649), the matcher share S of
+        // the part of F above the treasury floor goes to whoever completed the match -- on a
+        // direct accept, the acceptor -- and the Diamond keeps F - S. The counterparty who did
+        // not accept moves exactly P (lender) or P - F (borrower). F, the floor and the matcher
+        // rate come from the Diamond's settings in force: no actor holds VPFI or names a
+        // referrer or integrator, so no discount or other share applies.
         acceptChecks++;
         int256 p = int256(L.principal);
-        (int256 fLo, int256 fHi) = _bpsRange(L.principal, LIF_BPS);
+        (uint256 fee,,) = FeeLevelsFacet(diamond).quoteLoanInitiationFee(L.principal, L.durationDays);
+        int256 fLo = int256(fee);
+        int256 fHi = fLo;
         if (borrowerAccepted) {
             // dL = -P, dB = P - F + S, dD = F - S: only F - S is observable.
             if (b.dLender[USDC] != -p) {
                 acceptViolations++;
                 _flag(string.concat("accept: lender delta ", vm.toString(b.dLender[USDC]), " != -principal ", vm.toString(p)));
             }
-            (int256 sLoAtHi,) = _bpsRange(uint256(fHi), MATCHER_SHARE_BPS);
-            (, int256 sHiAtLo) = _bpsRange(uint256(fLo), MATCHER_SHARE_BPS);
+            int256 s = _matcherShare(fee, L.principal);
             int256 kept = b.dDiamond[USDC];
-            if (kept < fLo - sHiAtLo || kept > fHi - sLoAtHi) {
+            if (kept != fLo - s) {
                 acceptViolations++;
-                _flag(string.concat("accept: Diamond kept ", vm.toString(kept), ", expected 99% of the 0.2% LIF"));
+                _flag(string.concat("accept: Diamond kept ", vm.toString(kept), ", expected the fee less the matcher share ", vm.toString(fLo - s)));
             }
         } else {
             // dL = -P + S, dB = P - F, dD = F - S: F and S are both observable.
@@ -680,12 +702,12 @@ contract LoanLedgerHandler is Test {
             int256 sh = b.dLender[USDC] + p;
             if (f < fLo || f > fHi) {
                 acceptViolations++;
-                _flag(string.concat("accept: borrower was charged ", vm.toString(f), ", 0.2% LIF is ", vm.toString(fLo)));
+                _flag(string.concat("accept: borrower was charged ", vm.toString(f), ", the initiation fee is ", vm.toString(fLo)));
             }
-            (int256 sLo, int256 sHi) = _bpsRange(f > 0 ? uint256(f) : 0, MATCHER_SHARE_BPS);
-            if (sh < sLo || sh > sHi) {
+            int256 s = _matcherShare(fee, L.principal);
+            if (sh != s) {
                 acceptViolations++;
-                _flag(string.concat("accept: lender acceptor's share ", vm.toString(sh), ", 1% of the LIF is ", vm.toString(sLo)));
+                _flag(string.concat("accept: lender acceptor's share ", vm.toString(sh), ", the matcher share is ", vm.toString(s)));
             }
         }
         if (b.dLender[WETH] != 0 || dB[WETH] != 0 || b.dDiamond[WETH] != 0 || b.dCaller[WETH] != 0) {

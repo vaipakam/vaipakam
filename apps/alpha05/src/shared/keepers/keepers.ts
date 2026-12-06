@@ -29,15 +29,11 @@ export type ActionSide = 'lender' | 'borrower' | 'account';
  *  keeper, `account` across the wallet once the switch is on. */
 export type ActionScope = 'loan' | 'account';
 
-/** Every action bit the protocol defines (`KEEPER_ACTION_*`), in bit order,
- *  with whose side it drives, where it reaches and the line that explains
- *  it. Bit 4 was retired by the protocol and granting it is refused, so it
- *  is not here. */
+/** Every action bit the protocol lets a wallet grant (`KEEPER_ACTION_*`),
+ *  in bit order, with whose side it drives, where it reaches and the line
+ *  that explains it. Bit 4 (the old refinance delegation) and bits 0 to 3
+ *  (see `RETIRED_ACTIONS`) are retired, and granting them is refused. */
 export const KEEPER_ACTIONS: readonly { bit: number; side: ActionSide; scope: ActionScope; key: CopyKey }[] = [
-  { bit: 1 << 0, side: 'lender', scope: 'loan', key: 'keepers.actCompleteSale' },
-  { bit: 1 << 1, side: 'borrower', scope: 'loan', key: 'keepers.actCompleteOffset' },
-  { bit: 1 << 2, side: 'lender', scope: 'loan', key: 'keepers.actStartSale' },
-  { bit: 1 << 3, side: 'borrower', scope: 'loan', key: 'keepers.actStartPreclose' },
   // The protocol checks this bit on the borrower side only; the lender
   // consents to an extension through its own per-loan limits instead.
   { bit: 1 << 5, side: 'borrower', scope: 'loan', key: 'keepers.actExtend' },
@@ -46,11 +42,37 @@ export const KEEPER_ACTIONS: readonly { bit: number; side: ActionSide; scope: Ac
   { bit: 1 << 8, side: 'account', scope: 'account', key: 'keepers.actLock' },
 ];
 
+/** The four bits a keeper may still hold from an older grant that no step
+ *  reads any more, each with the name it went by: finishing a lender sale
+ *  (0x01), finishing an offset close (0x02), starting a lender sale (0x04)
+ *  and starting an early close (0x08). Those steps are the holder's own now,
+ *  and `approveKeeper` / `setKeeperActions` refuse them, so a save clears
+ *  them rather than sending them back. */
+export const RETIRED_ACTIONS: readonly { bit: number; key: CopyKey }[] = [
+  { bit: 1 << 0, key: 'keepers.retiredCompleteSale' },
+  { bit: 1 << 1, key: 'keepers.retiredCompleteOffset' },
+  { bit: 1 << 2, key: 'keepers.retiredStartSale' },
+  { bit: 1 << 3, key: 'keepers.retiredStartPreclose' },
+];
+
+/** The retired bits together. */
+export const RETIRED_MASK = RETIRED_ACTIONS.reduce((m, a) => m | a.bit, 0);
+
 /** The bits that reach across the account without a loan naming the keeper. */
 export const ACCOUNT_ACTIONS = KEEPER_ACTIONS.filter((a) => a.scope === 'account').reduce((m, a) => m | a.bit, 0);
 
-/** `KEEPER_ACTION_ALL`: every defined bit. */
+/** `KEEPER_ACTION_ALL`: every grantable bit (0x1E0). */
 export const ALL_ACTIONS = KEEPER_ACTIONS.reduce((m, a) => m | a.bit, 0);
+
+/** The part of a held mask a change may send back: its grantable bits. */
+export function liveActions(mask: number): number {
+  return mask & ALL_ACTIONS;
+}
+
+/** The retired actions a held mask still carries, in bit order. */
+export function retiredIn(mask: number): (typeof RETIRED_ACTIONS)[number][] {
+  return RETIRED_ACTIONS.filter((a) => (mask & a.bit) !== 0);
+}
 
 export interface KeeperGrant {
   keeper: Hex;

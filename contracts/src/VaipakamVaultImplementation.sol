@@ -162,6 +162,31 @@ contract VaipakamVaultImplementation is
     ///         gas, never a setting.
     uint256 public constant MAX_CONCURRENT_RENTALS_1155 = 64;
 
+    /// @notice The most gas each call this vault makes to a rented item's
+    ///         collection may use (the ERC-4907 probe and `setUser`).
+    /// @dev    A collection is outside code the item's lender chose. Capped,
+    ///         a call that burns its gas leaves the rest of the caller's
+    ///         step enough to finish. 150k covers a `setUser` that writes
+    ///         its slot and emits its event with room for a hook.
+    uint256 public constant COLLECTION_CALL_GAS = 150_000;
+
+    /// @notice A rental ended in this vault's record, but the collection
+    ///         refused, or ran out of gas on, the copy of that clearing on
+    ///         its own user role. The collection's copy ends by itself at the
+    ///         expiry set when the rental began; this vault's record (and the
+    ///         Diamond's event) is the authority either way.
+    event RenterForwardFailed(address indexed nftContract, uint256 indexed tokenId);
+
+    /// @dev A rental could not begin because the collection refused, or ran
+    ///      out of gas on, the user role this vault set on it. An opening
+    ///      fails closed.
+    error RenterForwardRefused(address nftContract, uint256 tokenId);
+
+    /// @dev Too little gas was left to give the collection its full
+    ///      {COLLECTION_CALL_GAS}. Refused so that a caller cannot starve the
+    ///      call and make a clearing's copy fail on purpose.
+    error CollectionCallGasShort();
+
     /// @dev RETIRED by #3431 (Stage B1): no longer written or read; the
     ///      slot is kept so the layout stays append-only. Order hashes now
     ///      live in {_orderVerifier}, keyed to the protocol that may ask.
@@ -833,6 +858,7 @@ contract VaipakamVaultImplementation is
         if (
             c == VaultOutflowTypes.OutflowClass.PositionHolder || c == VaultOutflowTypes.OutflowClass.Counterparty
                 || c == VaultOutflowTypes.OutflowClass.Consolidation || c == VaultOutflowTypes.OutflowClass.OfferHolder
+                || c == VaultOutflowTypes.OutflowClass.AdvanceToHolder
         ) {
             return _isHolderVault(o.to, o.positionToken);
         }
@@ -854,6 +880,7 @@ contract VaipakamVaultImplementation is
             c == VaultOutflowTypes.OutflowClass.ClaimCustody || c == VaultOutflowTypes.OutflowClass.PrincipalToBorrower
                 || c == VaultOutflowTypes.OutflowClass.MatchedCounterparty
                 || c == VaultOutflowTypes.OutflowClass.IntegratorShare
+                || c == VaultOutflowTypes.OutflowClass.AdvanceRepayment
         ) {
             return _isGenuineVault(o.to);
         }
@@ -1276,7 +1303,11 @@ contract VaipakamVaultImplementation is
      * @notice Sets the temporary user (renter) of a rented ERC-721.
      * @dev Single-slot: replaces the token's one row, or clears it when
      *      `user` is zero. Forwards to IERC4907.setUser when the NFT
-     *      supports it. ERC-1155 rentals use {setRental1155} instead, whose
+     *      supports it, each collection call capped at
+     *      {COLLECTION_CALL_GAS}: a refused forward reverts an opening
+     *      ({RenterForwardRefused}) and only logs a clearing
+     *      ({RenterForwardFailed}), so a collection can never hold a close-out.
+     *      ERC-1155 rentals use {setRental1155} instead, whose
      *      rows are per rental (#902): this function wipes every row for the
      *      token, which is correct only for a token that can be rented once
      *      at a time.
@@ -1299,17 +1330,36 @@ contract VaipakamVaultImplementation is
                 RentalEntry({user: user, expires: expires, quantity: 1, rentalId: 0})
             );
         }
-        bool forwards;
-        try IERC165(nftContract).supportsInterface(type(IERC4907).interfaceId)
-            returns (bool ok)
-        {
-            forwards = ok;
-        } catch {
-            forwards = false;
-        }
-        if (forwards) {
-            IERC4907(nftContract).setUser(tokenId, user, expires);
-        }
+        if (!_supports4907(nftContract)) return;
+        _requireCollectionGas();
+        (bool ok, ) = nftContract.call{gas: COLLECTION_CALL_GAS}(
+            abi.encodeCall(IERC4907.setUser, (tokenId, user, expires))
+        );
+        if (ok) return;
+        // An opening fails closed. A clearing never does: the record above
+        // has already ended the rental, so a collection that refuses the
+        // copy (or burns its gas) cannot hold a repayment, an early close, a
+        // handover or a default. Its copy lapses at the expiry set at the
+        // start.
+        if (user != address(0)) revert RenterForwardRefused(nftContract, tokenId);
+        emit RenterForwardFailed(nftContract, tokenId);
+    }
+
+    /// @dev Whether `nftContract` says it carries the ERC-4907 user role.
+    ///      A capped static call: a revert, a short or malformed answer, or a
+    ///      call that runs out of its gas all read as "no".
+    function _supports4907(address nftContract) private view returns (bool) {
+        _requireCollectionGas();
+        (bool ok, bytes memory ret) = nftContract.staticcall{gas: COLLECTION_CALL_GAS}(
+            abi.encodeCall(IERC165.supportsInterface, (type(IERC4907).interfaceId))
+        );
+        return ok && ret.length >= 32 && abi.decode(ret, (uint256)) == 1;
+    }
+
+    /// @dev Refuse unless a collection call can get its whole cap (the
+    ///      63/64 rule, plus the call's own overhead).
+    function _requireCollectionGas() private view {
+        if (gasleft() < (COLLECTION_CALL_GAS * 64) / 63 + 10_000) revert CollectionCallGasShort();
     }
 
     /**

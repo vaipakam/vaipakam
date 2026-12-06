@@ -203,6 +203,10 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint256 maxCollateralIn,
         uint64 validUntil
     ) external nonReentrant whenNotPaused {
+        // The deadline is the first precondition, as it was before #3752
+        // split the body out: a late transaction is refused as late,
+        // whoever sends it.
+        LibTiming.requireDeadline(validUntil);
         // Borrower NFT ownership (not the latched `loan.borrower` field) is
         // the authority root: claim rights travel with the position NFT,
         // so only its current holder may spend the pledged collateral.
@@ -239,6 +243,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint64 validUntil
     ) external whenNotPaused returns (uint256 collateralSold, uint256 proceeds, uint256 debtPaid) {
         if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        LibTiming.requireDeadline(validUntil);
         uint256 routeCap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
         if (capBps > routeCap) revert SlippageAboveRouteCap(capBps, routeCap);
         return _swapToRepayFull(
@@ -260,7 +265,6 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         address actor,
         uint256 capBps
     ) private returns (uint256, uint256, uint256) {
-        LibTiming.requireDeadline(validUntil);
         // T-090 v1.1 (#389) §5.8 — borrower can't run the v1 atomic
         // close path while their v1.1 intent commit is live; the
         // intent surface already pulled the collateral into custody.

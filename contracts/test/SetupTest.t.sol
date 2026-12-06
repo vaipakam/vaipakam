@@ -69,6 +69,11 @@ import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.s
 import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
 import {StandingOfferCheckFacet} from "../src/facets/StandingOfferCheckFacet.sol";
 import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
+import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
+import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
+import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
@@ -720,7 +725,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](151);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](156);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1408,13 +1413,42 @@ contract SetupTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getAutoExtendChargeFacetSelectors()
         });
-        // #4132 — the rate auction.
+        // #3760 — lender cash-out: the door, the advance, the order of payment.
         cuts[149] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LenderCashOutFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLenderCashOutFacetSelectors()
+        });
+        cuts[150] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LenderAdvanceFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLenderAdvanceFacetSelectors()
+        });
+        cuts[151] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LenderSideFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLenderSideFacetSelectors()
+        });
+        // #3667 part D — the one public read of a position's worth.
+        cuts[152] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(PositionWorthFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getPositionWorthFacetSelectors()
+        });
+        // The fallback record's side of an internal match leg (EIP-170 split
+        // off RiskMatchLiquidationFacet).
+        cuts[153] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getFallbackMatchLegFacetSelectors()
+        });
+        // #4132 — the rate auction.
+        cuts[154] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(RateAuctionFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRateAuctionFacetSelectors()
         });
-        cuts[150] = IDiamondCut.FacetCut({
+        cuts[155] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRateAuctionSettleFacetSelectors()

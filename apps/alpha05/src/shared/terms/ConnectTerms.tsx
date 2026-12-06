@@ -32,7 +32,7 @@ async function readCurrentTos(client: PublicClient, diamond: Hex): Promise<{ ver
  * as soon as it connects (`connectIntent` carries what was ticked to that
  * step). The step never closes the wallet list itself; it hands over.
  */
-export function ConnectTerms({ onChoose, onClose }: { onChoose: () => void; onClose: () => void }) {
+export function ConnectTerms({ onChoose, onPasskey, onClose }: { onChoose: () => void; onPasskey?: () => void; onClose: () => void }) {
   const { text, format } = useCopy();
   const { mode } = useMode();
   const chain = useScreenChain();
@@ -64,11 +64,11 @@ export function ConnectTerms({ onChoose, onClose }: { onChoose: () => void; onCl
     dialog.current?.close();
     onClose();
   };
-  const choose = () => {
+  const choose = (next: () => void = onChoose) => {
     if (!terms.data || terms.data.version === 0) return;
     noteTermsTicked({ chainId: chain.chainId, version: terms.data.version, hash: terms.data.hash });
     dialog.current?.close();
-    onChoose();
+    next();
   };
 
   return (
@@ -138,8 +138,14 @@ export function ConnectTerms({ onChoose, onClose }: { onChoose: () => void; onCl
       )}
       <p className="actions">
         {terms.data && terms.data.version > 0 && (
-          <button type="button" className="btn btn-primary" disabled={!ticked} onClick={choose} data-testid="connect-terms-choose">
+          <button type="button" className="btn btn-primary" disabled={!ticked} onClick={() => choose()} data-testid="connect-terms-choose">
             {text('connectTerms.choose')}
+          </button>
+        )}
+        {/* #4203 — the same Terms, then a passkey account instead of a wallet. */}
+        {onPasskey && terms.data && terms.data.version > 0 && (
+          <button type="button" className="btn" disabled={!ticked} onClick={() => choose(onPasskey)} data-testid="connect-terms-passkey">
+            {text('passkey.entry')}
           </button>
         )}
         <button type="button" className="btn" onClick={close}>

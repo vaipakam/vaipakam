@@ -145,7 +145,7 @@ test('with a wallet: the Terms state on this network and the no-holding-discount
   await closeOutOnly(page);
   await expect(terms).toHaveAttribute('data-terms', 'needed', { timeout: 30_000 });
   await expect(terms).toContainText('Version 1 is in force on');
-  await expect(terms).toContainText('Repaying, claiming and withdrawing never do.');
+  await expect(terms).toContainText('Depositing, repaying, claiming, withdrawing and safety settings never are.');
   await expect(terms.getByRole('link', { name: 'Read the Terms (version 1)' })).toBeVisible();
   await fitsWidth(page);
 

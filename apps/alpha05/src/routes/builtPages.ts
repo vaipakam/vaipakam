@@ -9,6 +9,7 @@ import { KitPage } from '../pages/kit/KitPage';
 import { LendPage } from '../pages/lend/LendPage';
 import { OfferPage } from '../pages/offers/OfferPage';
 import { OffersPage } from '../pages/offers/OffersPage';
+import { PrivatePage } from '../pages/private/PrivatePage';
 import { PositionPage } from '../pages/position/PositionPage';
 import { PositionsPage } from '../pages/positions/PositionsPage';
 import { ProtectionPage } from '../pages/protection/ProtectionPage';
@@ -60,4 +61,5 @@ export const BUILT_PAGES: Readonly<Record<string, ComponentType>> = {
   '/wallet-keys': WalletKeysPage,
   '/rates': RatesPage,
   '/kit': KitPage,
+  '/private': PrivatePage,
 };

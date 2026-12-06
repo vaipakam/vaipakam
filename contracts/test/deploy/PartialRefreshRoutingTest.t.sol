@@ -25,7 +25,7 @@ import {NumeraireValueFacet} from "../../src/facets/NumeraireValueFacet.sol";
  *         the two listing reads, to `SaleAdmissionFacet`):
  *
  *           - `RedeployFacets`      → `EarlyWithdrawalFacet`
- *             (`createLoanSaleOffer`, `completeLoanSale`)
+ *             (`createLoanSaleOffer`, `completeLoanSaleInternal`)
  *           - `RedeployFacets`      → `EarlyWithdrawalDirectFacet`
  *             (`sellLoanViaBuyOffer`)
  *           - `ReplaceStaleFacets`  → `OfferAcceptFacet`

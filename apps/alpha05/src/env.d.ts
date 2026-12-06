@@ -15,4 +15,8 @@ interface ImportMetaEnv {
   /** #3761 — how the Lend form asks: `choose` shows two options with neither
    *  selected; anything else (the default) opens on the pre-selected one. */
   readonly VITE_LEND_CONSENT_FORM?: string;
+  /** #4203 — the passkey account's relays, in order: route names the RPC
+   *  proxy serves, or (a testnet build without the proxy) full URLs with
+   *  `{chainId}`. Empty: every passkey step is sent from an ordinary wallet. */
+  readonly VITE_PASSKEY_BUNDLERS?: string;
 }

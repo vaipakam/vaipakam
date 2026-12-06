@@ -1578,6 +1578,8 @@ DELETE FROM keeper_decision; \
 DELETE FROM keeper_decision_history; \
 DELETE FROM keeper_send; \
 DELETE FROM keeper_switch_history; \
+DELETE FROM keeper_tier_evidence; \
+DELETE FROM keeper_market_source_answer; \
 DELETE FROM keeper_runner_lease; \
 DELETE FROM keeper_deployment" )
 ```
@@ -1598,6 +1600,8 @@ DELETE FROM lender_pair_wait_daily; \
 DELETE FROM auto_lend_share_daily; \
 DELETE FROM loan_principal_at_match; \
 DELETE FROM offer_position_token; \
+DELETE FROM auto_lend_slot; \
+DELETE FROM lending_balance; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
 DELETE FROM loan_participants; \

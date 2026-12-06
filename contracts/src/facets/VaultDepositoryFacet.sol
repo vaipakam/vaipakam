@@ -190,9 +190,10 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
      *         payout is QUEUED: `recipient`
      *         must be the manager wallet or an allowlisted destination, the
      *         account must not be locked, and the asset leaves after the delay
-     *         through `VaultPayoutFacet.releasePayout`. Not pause-gated for a
-     *         protected account during an open escape window, so its owner can
-     *         still queue. Tier-1.
+     *         through `VaultPayoutFacet.releasePayout`. During a pause it opens
+     *         for every owner once the escape opens (VLT-091,
+     *         `LibProtectedAccount.requireLiveOrEscape`), and then pays a
+     *         recovery address in force in place of `recipient`. Tier-1.
      * @return queuedId The pending payout id, or zero when paid at once.
      */
     function withdrawFromVault(

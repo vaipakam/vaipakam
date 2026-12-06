@@ -88,7 +88,8 @@
 //    its cancel or its nonce's burn, as the indexer's lifecycle handlers
 //    retire it, unless a spec holds the book behind the chain
 //    (`POST /__stub/signed-offers { lag: true }`) to show what a lagging
-//    book looks like. A spec may also mark orders as held for a re-check
+//    book looks like. `GET /__stub/signed-offers` lists every held order by
+//    hash and signer, in any market (#4204). A spec may also mark orders as held for a re-check
 //    after a reorganisation (`{ replay: [orderHash…] }`), as the indexer's
 //    rebuild does (#3411): a shared read leaves them out and counts them in
 //    `awaitingReplay`; a signer-scoped read lists them with
@@ -1361,6 +1362,12 @@ const server = http.createServer(async (req, res) => {
       agent.thresholds.set(w, next);
       const push = body.push_channel !== 'subscribed' ? 'not-requested' : agent.push === 'available' || agent.push === 'agent-only' ? 'stored' : 'kept';
       json(res, 200, { ok: true, push });
+      return;
+    }
+    if (url.pathname === '/__stub/signed-offers' && req.method === 'GET') {
+      // Every order the book holds, by hash and signer, whatever its market:
+      // a spec proves an order never reached the book (#4204).
+      json(res, 200, { orders: [...signedBook].map(([orderHash, row]) => ({ orderHash, signer: JSON.parse(row.json).signer })) });
       return;
     }
     if (url.pathname === '/__stub/signed-offers' && req.method === 'POST') {

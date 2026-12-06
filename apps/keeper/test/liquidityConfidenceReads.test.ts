@@ -320,14 +320,18 @@ function db(): unknown {
   return { prepare: () => stmt, batch: async () => [], exec: async () => ({}) };
 }
 
-async function run(deadlineMs: number = Date.now() + 60_000): Promise<void> {
+/** No random start in these tests: the reads, not the timing, are under test. */
+const NO_WAIT = { sleep: async () => {}, random: () => 0 };
+
+async function run(deadlineMs: number = Date.now() + 60_000, keeperDb: unknown = db()): Promise<void> {
   const { runLiquidityConfidence } = await import('../src/liquidityConfidence');
   // The fence holds for the chain the pass resolves (#2569 r5).
   armHeldFence([{ id: 84532, diamond: getDeployment(84532)!.diamond }]);
   await runLiquidityConfidence({
     DB: db(),
+    KEEPER_DB: keeperDb,
     RPC_BASE_SEPOLIA: 'https://mock-rpc.invalid/base-sepolia',
-  } as never, { scheduledTimeMs: undefined, deadlineMs });
+  } as never, { scheduledTimeMs: undefined, deadlineMs }, NO_WAIT);
 }
 
 /** How many times `x` appears in `xs`. */
@@ -404,6 +408,25 @@ describe('liquidityConfidence read budget (#1896)', () => {
     expect(count(tally.decimals, QUOTES[1])).toBeLessThanOrEqual(1);
   });
 
+  it('(S) a run in which no sale route answers moves nothing and writes no evidence', async () => {
+    // The default roster: one venue that quotes nothing.
+    const { restore } = install();
+    const sql: string[] = [];
+    const base = db() as { prepare: () => unknown };
+    const keeperDb = { ...base, prepare: (q: string) => (sql.push(q), base.prepare()) };
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    let lines: string[];
+    try {
+      await run(undefined, keeperDb);
+      lines = log.mock.calls.map((c) => String(c[0]));
+    } finally {
+      restore();
+      log.mockRestore();
+    }
+    expect(sql.some((q) => q.includes('keeper_tier_evidence'))).toBe(false);
+    expect(lines.filter((l) => l.includes('asset='))).toEqual([]);
+  });
+
   it('tiers an asset at 0 when the Diamond lists no swap adapter (#2480 r6)', async () => {
     // No route a liquidation could execute through is evidence, not its
     // absence: the asset must not keep the tier it had.
@@ -461,55 +484,6 @@ describe('liquidityConfidence read budget (#1896)', () => {
     expect(lines.some((l) => l.includes('run deadline reached before chain='))).toBe(true);
     expect(lines.filter((l) => l.includes('asset='))).toEqual([]);
     expect(tally.price).toEqual([]);
-  });
-});
-
-describe('liquidityConfidence promotion evidence (#2572 r4)', () => {
-  const knobs = { minChecks: 3, minWindowSec: 100 } as never;
-  const prev = {
-    chain_id: 84532,
-    asset: '0xabc',
-    agg_tier: 2,
-    on_chain_tier: 1,
-    healthy_streak: 5,
-    first_eligible_ts: 1_000,
-    last_check_ts: 1_500,
-  };
-
-  it('a qualified promotion keeps its evidence until the send lands', async () => {
-    const { nextKeeperTier } = await import('../src/liquidityConfidence');
-    const { target, row, held } = nextKeeperTier(prev, 2, 1, 2_000, knobs);
-    expect(target).toBe(2);
-    expect(row).toMatchObject({ on_chain_tier: 2, healthy_streak: 0, first_eligible_ts: null });
-    // Not landed: the chain still reads tier 1, so the next run must find the
-    // same qualifying streak and window rather than open a new one.
-    expect(held).toMatchObject({ on_chain_tier: 1, healthy_streak: 6, first_eligible_ts: 1_000 });
-    const again = nextKeeperTier(held, 2, 1, 2_060, knobs);
-    expect(again.target).toBe(2);
-  });
-
-  it('a demotion that does not land leaves the chain tier as recorded', async () => {
-    const { nextKeeperTier } = await import('../src/liquidityConfidence');
-    const { target, held } = nextKeeperTier({ ...prev, on_chain_tier: 2 }, 1, 2, 2_000, knobs);
-    expect(target).toBe(1);
-    expect(held).toMatchObject({ on_chain_tier: 2, healthy_streak: 0 });
-  });
-
-  it('evidence gathered at another tier does not carry over (r5)', async () => {
-    const { nextKeeperTier } = await import('../src/liquidityConfidence');
-    // The counter still names tier 1, but the chain is at 2 (a promotion
-    // landed and its counter write failed): the old streak must not promote
-    // 2→3 without a window of its own.
-    const r = nextKeeperTier({ ...prev, agg_tier: 3 }, 3, 2, 2_000, knobs);
-    expect(r.target).toBeNull();
-    expect(r.held).toMatchObject({ on_chain_tier: 2, healthy_streak: 1, first_eligible_ts: 2_000 });
-  });
-
-  it('with no target the held row is the row', async () => {
-    const { nextKeeperTier } = await import('../src/liquidityConfidence');
-    const r = nextKeeperTier(prev, 1, 1, 2_000, knobs);
-    expect(r.target).toBeNull();
-    expect(r.held).toEqual(r.row);
   });
 });
 

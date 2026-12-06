@@ -11,6 +11,7 @@
  * the delay has passed on chain applies the due unlock. Runs on the desktop
  * and the phone project, with wallets that have no history; the chain is
  * reverted after each test.
+ * Every wallet here is not current on the Terms in force (PLT-071, #4242).
  */
 import { parseAbi, parseEther } from 'viem';
 import { WETH } from '@vaipakam/anvil-harness/lending';
@@ -18,7 +19,8 @@ import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
 import { anvilRpc } from '../lib/anvil';
 import { scenario } from '../lib/chain';
-import { connectWallet, expect, test } from '../lib/wallet';
+import { connectNotCurrent, expect, test } from '../lib/wallet';
+import { publishTermsNoneAccepted } from '../lib/terms';
 import { enableProtection, protectionMode } from '../lib/protection';
 import { accountFor } from '../lib/wallets';
 
@@ -31,6 +33,13 @@ async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
+// PLT-071 (#4242): the account safety settings are never asked for the
+// Terms. Every test here runs with a Terms version in force that its wallets
+// have not accepted, each having chosen to use the app without accepting.
+test.beforeEach(async () => {
+  await publishTermsNoneAccepted();
+});
+
 test('a recovery address another wallet proves comes first; then protected mode is turned on in Basic mode with the shortest delay', async ({ launchWallet }) => {
   test.setTimeout(300_000);
   const sc = scenario({ lender: 'freshLender' });
@@ -39,7 +48,7 @@ test('a recovery address another wallet proves comes first; then protected mode 
 
   const { page, flags } = await launchWallet('freshLender');
   await page.goto('/vault');
-  await connectWallet(page);
+  await connectNotCurrent(page);
   const card = page.getByTestId('vault-safety');
   await expect(card.getByTestId('vault-safety-state')).toHaveAttribute('data-state', 'off', { timeout: 60_000 });
   // #3246 part 2: no recovery address yet, so switching on is not offered,
@@ -73,7 +82,7 @@ test('a recovery address another wallet proves comes first; then protected mode 
   // The recovery wallet signs its proof from its own key: nothing is sent.
   const second = await launchWallet('visitor');
   await second.page.goto(link);
-  await connectWallet(second.page);
+  await connectNotCurrent(second.page);
   const sign = second.page.getByTestId('recovery-sign-panel');
   await expect(sign.getByTestId('recovery-sign-account')).toHaveText(me, { timeout: 60_000 });
   await expect(sign).toContainText('Signing moves nothing and costs nothing.');
@@ -84,7 +93,7 @@ test('a recovery address another wallet proves comes first; then protected mode 
 
   // The owner opens the answer: the request is reviewed and sent.
   await page.goto(answer);
-  await connectWallet(page);
+  await connectNotCurrent(page);
   let flow = card.getByTestId('vault-safety-panel');
   let receipt = flow.locator('.receipt');
   await expect(receipt).toContainText('Set your recovery address', { timeout: 60_000 });
@@ -173,7 +182,7 @@ test('a lock cancels the queued payout, and the unlock is asked, waits the delay
 
   const { page, flags } = await launchWallet('freshLender');
   await page.goto('/vault');
-  await connectWallet(page);
+  await connectNotCurrent(page);
   const card = page.getByTestId('vault-safety');
   await expect(card.getByTestId('vault-safety-state')).toHaveAttribute('data-state', 'on', { timeout: 60_000 });
   await expect(card.getByTestId('vault-safety-queued')).toHaveText('1');
