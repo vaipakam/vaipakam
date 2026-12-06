@@ -282,25 +282,25 @@ contract VaultFactoryFacetTest is Test {
         }
     }
 
-    /// @notice VLT-202 — a creation inside one of the platform's own steps
-    ///         refuses the same addresses: a self-call is no way round it.
+    /// @notice #4267 condition — a creation a platform step makes for a
+    ///         payee keeps its earlier behaviour.
     /// @custom:spec VLT-202 extra
-    function test_vlt202_aPlatformStepCannotCreateOneEither() public {
+    function test_vlt202_aPayeeCreationKeepsItsEarlierBehaviour() public {
         VaultFactoryFacet f = VaultFactoryFacet(address(diamond));
-        address v1 = f.getOrCreateUserVault(user1);
-        address[4] memory refused = [address(0), v1, address(diamond), address(vaultBeacon)];
-        for (uint256 i; i < refused.length; ++i) {
-            vm.prank(address(diamond));
-            vm.expectRevert(abi.encodeWithSelector(VaultFactoryFacet.CannotHaveVault.selector, refused[i]));
-            f.getOrCreateUserVault(refused[i]);
-        }
+        // A platform step creating for someone other than its caller (here no
+        // step is in progress) is a payee's creation: until payee payouts are
+        // held instead (VLT-034), it is not refused, in or out of a pause, so
+        // no payment newly reverts (#4267).
+        vm.prank(address(diamond));
+        assertTrue(f.getOrCreateUserVault(user2) != address(0), "created for a payee");
+        AdminFacet(address(diamond)).pause();
+        vm.prank(address(diamond));
+        assertTrue(f.getOrCreateUserVault(makeAddr("payeeInAPause")) != address(0), "created for a payee in a pause");
     }
 
     /// @notice VLT-202 — in a pause the public step creates nothing (an
-    ///         existing vault is still read), and neither does a platform
-    ///         step for anyone but the caller of the step in progress (here
-    ///         there is none). The payer's own vault inside a repayment is
-    ///         VaultCreationInAPauseTest's.
+    ///         existing vault is still read). The payer's own vault inside a
+    ///         repayment is VaultCreationInAPauseTest's.
     /// @custom:spec VLT-202 extra
     function test_vlt202_noPublicCreationInAPause() public {
         VaultFactoryFacet f = VaultFactoryFacet(address(diamond));
@@ -309,9 +309,6 @@ contract VaultFactoryFacetTest is Test {
         vm.expectRevert(LibPausable.EnforcedPause.selector);
         f.getOrCreateUserVault(user2);
         assertEq(f.getOrCreateUserVault(user1), v1, "an existing vault is still read");
-        vm.prank(address(diamond));
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
-        f.getOrCreateUserVault(user2);
     }
 
     function testVaultWithdrawERC20() public {

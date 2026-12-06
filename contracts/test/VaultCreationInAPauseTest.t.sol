@@ -109,4 +109,39 @@ contract VaultCreationInAPauseTest is SetupTest {
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Repaid), "repaid");
         assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder), address(0), "no vault for a flagged wallet");
     }
+
+    /// @dev Moves the lender side to `to`, a wallet with no vault.
+    function _lenderSideTo(address to) internal {
+        uint256 tokenId = LoanFacet(address(diamond)).getLoanDetails(loanId).lenderTokenId;
+        LibTestPositionNFT.waitOutCooldown(address(diamond), tokenId);
+        vm.prank(lender);
+        LibTestPositionNFT.core(address(diamond)).transferFrom(lender, to, tokenId);
+        assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(to), address(0), "fixture: no vault yet");
+    }
+
+    /// @notice #4267 condition — the creation refusals never make a payment
+    ///         revert: a repayment to a lender-side holder with no vault
+    ///         still completes, and the payout creates the payee's vault as
+    ///         before (until payee payouts are held instead, VLT-034).
+    /// @custom:spec VLT-202 extra
+    function test_vlt202_aRepaymentToAVaultlessHolderStillCompletes() public {
+        address payee = makeAddr("vaultlessLenderHolder");
+        _lenderSideTo(payee);
+        vm.prank(holder);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Repaid), "repaid");
+        assertTrue(VaultFactoryFacet(address(diamond)).getUserVaultAddress(payee) != address(0), "the payee's vault, as before");
+    }
+
+    /// @notice The same in a pause: the payee is not the step's caller, and
+    ///         the repayment still completes.
+    /// @custom:spec VLT-202 extra
+    function test_vlt202_aRepaymentToAVaultlessHolderCompletesInAPause() public {
+        address payee = makeAddr("vaultlessLenderHolderInAPause");
+        _lenderSideTo(payee);
+        AdminFacet(address(diamond)).pause();
+        vm.prank(holder);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Repaid), "repaid in the pause");
+    }
 }
