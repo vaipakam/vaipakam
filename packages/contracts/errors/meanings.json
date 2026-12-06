@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1354,
+  "maxErrorsWithoutEntry": 1351,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -948,10 +948,6 @@
       "actor": "user",
       "message": "This loan is not waiting in the fallback state with a dated end, so there is nothing to finish. Nothing was changed."
     },
-    "FloorNotBelowCap": {
-      "actor": "user",
-      "message": "The rate floor named must be below the rate cap. Choose levels where the floor is lower. Nothing was changed."
-    },
     "GatherNotDue": {
       "actor": "user",
       "message": "This loan's move into the borrowing is still waiting out its delay. It can complete after the time shown. Nothing was changed."
@@ -993,22 +989,6 @@
       "actor": "user",
       "message": "You already have as many active Auto-lend slots on this asset as allowed. End one before setting another. Nothing was changed."
     },
-    "LevelForOtherAsset": {
-      "actor": "user",
-      "message": "The rate level named belongs to a different asset. Choose a level for this asset. Nothing was changed."
-    },
-    "LevelNotOpen": {
-      "actor": "user",
-      "message": "The rate level named has been retired. Choose an open level. Nothing was changed."
-    },
-    "LevelRefused": {
-      "actor": "operator",
-      "message": "The rate level could not be added: its rate is out of range, the list for that side is full, it would cross a level of the other side, or an open level already has that rate. Nothing was changed."
-    },
-    "LevelWrongSide": {
-      "actor": "user",
-      "message": "The rate level named is on the other side: a floor was given where a cap is needed, or the reverse. Nothing was changed."
-    },
     "LoanAlreadyInBorrowing": {
       "actor": "user",
       "message": "This loan is already in a borrowing. Name that borrowing instead. Nothing was changed."
@@ -1029,10 +1009,6 @@
       "actor": "operator",
       "message": "The restart wait cannot be longer than the standard wait. Nothing was changed."
     },
-    "SeriesStale": {
-      "actor": "user",
-      "message": "The rate reference for this asset has not been updated recently enough, or is on hold, so a rate tied to it cannot be read now. Try again once it is updated. Nothing was changed."
-    },
     "SlippageAboveRouteCap": {
       "actor": "user",
       "message": "The price tolerance asked for is looser than the most this sale route allows. Choose a tolerance at or below the cap shown. Nothing was changed."
@@ -1052,10 +1028,6 @@
     "TooManyPendingChanges": {
       "actor": "user",
       "message": "Your protected account already has the most changes of this kind waiting their delay. Wait for one to take effect, or cancel one, then try again."
-    },
-    "UnknownLevel": {
-      "actor": "user",
-      "message": "There is no rate level with this number. Check the level you named. Nothing was changed."
     },
     "UrgentApprovalForScheduledOperation": {
       "actor": "operator",
