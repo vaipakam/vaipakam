@@ -116,6 +116,15 @@ export async function readMyOffers(client: PublicClient, diamond: Hex, account: 
   return { rows, complete: created.complete && held.complete };
 }
 
+/** #4245 — what Your offers states about an open offer's route: `dead`
+ *  (it can never complete), `unread` (the chain gave no verdict, shown as
+ *  unknown, never as live), or nothing. The chain answers a plain offer with
+ *  a plain `false`, so a missing verdict is always a failed read. */
+export function rowRouteVerdict(o: Pick<MyOffer, 'state' | 'routeDead'>): 'dead' | 'unread' | null {
+  if (o.state !== 'open') return null;
+  return o.routeDead === true ? 'dead' : o.routeDead === null ? 'unread' : null;
+}
+
 /** The filter chips the list offers, in order. */
 export const OFFER_FILTERS = ['open', 'accepted', 'sale-consumed', 'expired', 'cancelled', 'all'] as const;
 export type OfferFilter = (typeof OFFER_FILTERS)[number];

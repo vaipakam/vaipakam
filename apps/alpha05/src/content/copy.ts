@@ -4540,6 +4540,7 @@ export const copy = {
       'This offer can no longer complete: the loan position it is tied to changed after it was posted. Anyone may cancel it now; what it holds goes back to its holder, never to whoever cancels.',
     ),
     clearDead: B('Cancel this offer'),
+    routeUnread: A('Whether this offer can still complete could not be read from the chain; reload to try again.'),
     filledOther: B('This offer was taken and became a loan.'),
     cancelledNote: B('This offer was cancelled; nothing more can happen to it.'),
     actionTitle: B('What you can do'),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterCounts, inFilter, offerState, type MyOffer } from './myOffers';
+import { filterCounts, inFilter, offerState, rowRouteVerdict, type MyOffer } from './myOffers';
 
 const row = (state: MyOffer['state'], id = 1n): MyOffer => ({ id, state, terms: null, created: true, held: true, routeDead: null });
 
@@ -17,5 +17,15 @@ describe('filters', () => {
     expect(inFilter(row('sale-consumed'), 'accepted')).toBe(false);
     expect(inFilter(row('sale-consumed'), 'sale-consumed')).toBe(true);
     expect(inFilter(row('unknown'), 'open')).toBe(false);
+  });
+});
+
+describe('rowRouteVerdict (#4245)', () => {
+  it('states a dead route, and a missing verdict on an open offer as unread, never as live', () => {
+    expect(rowRouteVerdict({ state: 'open', routeDead: true })).toBe('dead');
+    expect(rowRouteVerdict({ state: 'open', routeDead: null })).toBe('unread');
+    expect(rowRouteVerdict({ state: 'open', routeDead: false })).toBeNull();
+    expect(rowRouteVerdict({ state: 'expired', routeDead: null })).toBeNull();
+    expect(rowRouteVerdict({ state: 'accepted', routeDead: true })).toBeNull();
   });
 });

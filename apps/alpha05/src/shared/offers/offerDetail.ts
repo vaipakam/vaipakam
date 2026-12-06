@@ -52,6 +52,15 @@ export async function readOfferDetail(client: PublicClient, diamond: Hex, id: bi
   return { kind: 'offer', id, offer, state, purpose, linkedLoanId, routeDead, block };
 }
 
+/** #4245 — what the offer's page states about its route: `dead` (it can
+ *  never complete), `unread` (a bound offer whose verdict the chain did not
+ *  give: unknown, never live), or nothing (not open, or a plain offer, which
+ *  is bound to no position). */
+export function detailRouteVerdict(d: Pick<Extract<OfferDetail, { kind: 'offer' }>, 'state' | 'purpose' | 'routeDead'>): 'dead' | 'unread' | null {
+  if (d.state !== 'open' || d.purpose === 'plain') return null;
+  return d.routeDead === true ? 'dead' : d.routeDead === null ? 'unread' : null;
+}
+
 /** What the reader may do with an offer from its detail page. Taking it is
  *  offered here for a loan of an ERC-20 against ERC-20 collateral that is a
  *  plain offer or a refinance request (the shared acceptance flow), for an

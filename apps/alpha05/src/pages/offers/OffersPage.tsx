@@ -7,7 +7,7 @@ import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { WhyLink } from '../../shared/help/WhyLink';
 import { CancelOffer, useCancelOfferHeld, useCancelPins } from '../../shared/offers/CancelOffer';
 import { OfferBook } from '../../shared/offers/OfferBook';
-import { filterCounts, inFilter, OFFER_FILTERS, readMyOffers, type MyOffer, type OfferFilter } from '../../shared/offers/myOffers';
+import { filterCounts, inFilter, OFFER_FILTERS, readMyOffers, rowRouteVerdict, type MyOffer, type OfferFilter } from '../../shared/offers/myOffers';
 import { offerAmount, offerLine } from '../../shared/offers/offerLine';
 import { ASSET_ERC20 } from '../../shared/positions/model';
 import { useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
@@ -162,7 +162,8 @@ function OfferRow({
   const createdHere = t !== null ? t.creator.toLowerCase() === viewer.toLowerCase() : o.created;
   // Open: the creator may cancel, and anyone once its route is dead (#4245).
   // Expired: anyone may clean it up.
-  const dead = o.state === 'open' && o.routeDead === true;
+  const verdict = rowRouteVerdict(o);
+  const dead = verdict === 'dead';
   const action: CopyKey | null = o.state === 'open' && (createdHere || dead) ? 'offers.cancel' : o.state === 'expired' ? 'offers.cleanUp' : null;
   return (
     <li className="card" data-offer-id={id} data-testid={`offer-row-${id}`}>
@@ -192,6 +193,12 @@ function OfferRow({
       {dead && (
         <p className="tier-a notice-warn" data-testid={`offer-dead-${id}`}>
           {text('offerPage.routeDeadMine')}
+        </p>
+      )}
+      {verdict === 'unread' && (
+        // #4245 — the chain gave no verdict: unknown, never "can still complete".
+        <p className="tier-a notice-warn" data-testid={`offer-route-unread-${id}`}>
+          {text('offerPage.routeUnread')}
         </p>
       )}
       {o.state === 'expired' && <p className="tier-a">{text('offers.expiredHolds')}</p>}

@@ -14,7 +14,7 @@ import { EditOffer, useEditOfferHeld } from '../../shared/offers/EditOffer';
 import { HeldGuardFlow, PriceGuardSection, useGuardHeld } from '../../shared/offers/PriceGuard';
 import { readPriceGuard } from '../../shared/offers/priceGuard';
 import { roleTerms } from '../../shared/offers/acceptTerms';
-import { detailAction, readOfferDetail, type OfferDetail } from '../../shared/offers/offerDetail';
+import { detailAction, detailRouteVerdict, readOfferDetail, type OfferDetail } from '../../shared/offers/offerDetail';
 import { collateralWords } from '../../shared/offers/collateralWords';
 import { offerAmount, offerLine } from '../../shared/offers/offerLine';
 import { WhyNotMatching } from '../../shared/offers/WhyNotMatching';
@@ -181,6 +181,7 @@ function OfferBody({
   const erc20 = o.assetType === ASSET_ERC20;
   // #3659: the creator may change an open loan offer or request in place
   // (a refinance request's rate only); a sale or offset listing is fixed.
+  const routeVerdict = detailRouteVerdict(d);
   const editable = mine && d.state === 'open' && d.routeDead !== true && (d.purpose === 'plain' || d.purpose === 'refinance') && erc20;
   const edit = useEditOfferHeld(d.id);
   const erc20Collateral = o.collateralAssetType === ASSET_ERC20;
@@ -244,9 +245,14 @@ function OfferBody({
       {d.purpose === 'refinance' && <p className="tier-a">{format('offerPage.refinanceNote', { loan: o.refinanceTargetLoanId.toString() })}</p>}
       {d.purpose === 'loan-sale' && <p className="tier-a">{format('offerPage.loanSaleNote', { loan: d.linkedLoanId.toString() })}</p>}
       {d.purpose === 'offset' && <p className="tier-a">{format('offerPage.offsetNote', { loan: d.linkedLoanId.toString() })}</p>}
-      {d.state === 'open' && d.routeDead === true && (
+      {routeVerdict === 'dead' && (
         <p className="tier-a notice-warn" data-testid="offer-route-dead">
           {text(mine ? 'offerPage.routeDeadMine' : 'offerPage.routeDeadOther')}
+        </p>
+      )}
+      {routeVerdict === 'unread' && (
+        <p className="tier-a notice-warn" data-testid="offer-route-unread">
+          {text('offerPage.routeUnread')}
         </p>
       )}
       {d.state === 'accepted' && <p className="tier-b">{text(mine ? 'offers.filledNote' : 'offerPage.filledOther')}</p>}
