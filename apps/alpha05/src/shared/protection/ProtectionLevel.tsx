@@ -75,6 +75,12 @@ export function ProtectionLevel({ safety, signers, ready, destinations }: Props)
         return text('preset.waitDestinationAdd');
       case 'replacement':
         return text('preset.waitReplacement');
+      case 'claimSetting':
+        return text('preset.waitClaimSetting');
+      case 'claim':
+        return text('preset.waitClaim');
+      case 'positionMove':
+        return text('preset.waitPositionMove');
       case 'nftUnlock':
         return text('preset.waitNftUnlock');
       default:

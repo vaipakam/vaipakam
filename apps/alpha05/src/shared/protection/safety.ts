@@ -124,26 +124,63 @@ export interface SafetyFacts {
   /** #3246 part 2 — the account's recovery address; none without a vault;
    *  null when unread. */
   recovery: RecoveryState | null;
-  /** A scheduled replacement of the account's wallet (the vault's
-   *  `replacementProposal`): the nominee and when it can be finalized.
-   *  `{ nominee: null }` when none is scheduled or there is no vault; null
-   *  when unread. */
-  replacement: ReplacementState | null;
+  /** The vault's own waiting operations beside the recovery address
+   *  (`readVaultPending`); none without a vault; null when unread. */
+  vaultPending: VaultPending | null;
   readAt: number;
 }
 
-/** The vault's scheduled wallet replacement; `nominee` null when none. */
-export type ReplacementState = { nominee: Hex | null; readyAt: number };
+/** Every operation the vault holds waiting on a date, apart from the
+ *  protected record's own changes (`protectionPending`, read with the mode),
+ *  the recovery address (`protectionRecovery`) and the signer and
+ *  destination additions (`pendingAdditions`, read with the signers and the
+ *  destinations). `VAULT_PENDING_VIEWS` names every vault view these
+ *  sources cover, and a test holds that list to the vault's ABI, so a new
+ *  waiting operation cannot go unlisted. Each date is 0 when none waits. */
+export interface VaultPending {
+  /** A scheduled replacement of the wallet (`replacementProposal`): when
+   *  it can be finalized. */
+  replacementAt: number;
+  /** A recovery-claim switch-on or shortening still waiting
+   *  (`protectionRecoveryClaim`). */
+  claimSettingAt: number;
+  /** An open recovery claim: the earliest time it can run. */
+  claimRunnableAt: number;
+  /** A move of a replaced account's position tokens to the new wallet
+   *  (`positionMoveState`). */
+  positionMoveAt: number;
+}
 
-/** No scheduled replacement: the state of an account without a vault. */
-export const NO_REPLACEMENT: ReplacementState = { nominee: null, readyAt: 0 };
+/** No waiting operation: the state of an account without a vault. */
+export const NO_VAULT_PENDING: VaultPending = { replacementAt: 0, claimSettingAt: 0, claimRunnableAt: 0, positionMoveAt: 0 };
+
+/** The vault views that report a waiting operation, and where each is read. */
+export const VAULT_PENDING_VIEWS = {
+  protectionPending: 'mode',
+  protectionRecovery: 'recovery',
+  pendingAdditions: 'signers and destinations',
+  replacementProposal: 'vaultPending',
+  protectionRecoveryClaim: 'vaultPending',
+  positionMoveState: 'vaultPending',
+} as const;
 
 const ZERO_ADDRESS = /^0x0{40}$/i;
 
-/** The vault's scheduled wallet replacement at one block. */
-async function readReplacement(c: PublicClient, vault: Hex, blockNumber: bigint): Promise<ReplacementState> {
-  const r = (await c.readContract({ address: vault, abi: VAULT, functionName: 'replacementProposal', blockNumber })) as readonly [Hex, Hex, bigint, number];
-  return ZERO_ADDRESS.test(r[0]) ? NO_REPLACEMENT : { nominee: r[0], readyAt: Number(r[2]) };
+/** The vault's waiting operations, all at one block; a failed read throws,
+ *  so the whole answer reads as unread. */
+async function readVaultPending(c: PublicClient, vault: Hex, blockNumber: bigint): Promise<VaultPending> {
+  const read = <T>(functionName: string) => c.readContract({ address: vault, abi: VAULT, functionName, blockNumber }) as Promise<T>;
+  const [rep, claim, move] = await Promise.all([
+    read<readonly [Hex, Hex, bigint, number]>('replacementProposal'),
+    read<readonly [boolean, number, number, bigint, Hex, bigint, bigint, bigint, bigint]>('protectionRecoveryClaim'),
+    read<readonly [boolean, bigint]>('positionMoveState'),
+  ]);
+  return {
+    replacementAt: ZERO_ADDRESS.test(rep[0]) ? 0 : Number(rep[2]),
+    claimSettingAt: claim[2] === 0 ? 0 : Number(claim[3]),
+    claimRunnableAt: claim[5] === 0n ? 0 : Number(claim[6]),
+    positionMoveAt: Number(move[1]),
+  };
 }
 
 /** No recovery address: the state of an account without a vault. */
@@ -214,12 +251,12 @@ export async function readSafetyFacts(c: PublicClient, diamond: Hex, account: He
     readSanctionsPosture(c, diamond, account, block.number),
     read<readonly bigint[]>(PAYOUT, 'getPendingPayoutIds', [account]),
   ]);
-  const [recovery, replacement] =
+  const [recovery, vaultPending] =
     vault === null
       ? mode === null
         ? [null, null]
-        : [NO_RECOVERY, NO_REPLACEMENT]
-      : await Promise.all([answerOrNull(readRecovery(c, vault, block.number)), answerOrNull(readReplacement(c, vault, block.number))]);
+        : [NO_RECOVERY, NO_VAULT_PENDING]
+      : await Promise.all([answerOrNull(readRecovery(c, vault, block.number)), answerOrNull(readVaultPending(c, vault, block.number))]);
   return {
     account,
     vault,
@@ -230,7 +267,7 @@ export async function readSafetyFacts(c: PublicClient, diamond: Hex, account: He
     openRows: ids === null ? null : ids.length,
     chainNow: Number(block.timestamp),
     recovery,
-    replacement,
+    vaultPending,
     readAt: Date.now(),
   };
 }

@@ -53,7 +53,7 @@ function facts(p: Partial<SafetyFacts> = {}): SafetyFacts {
     openRows: 0,
     chainNow: Math.floor(Date.now() / 1000),
     recovery: { inForce: RECOVERY, pending: null, pendingAt: 0, recovered: false },
-    replacement: { nominee: null, readyAt: 0 },
+    vaultPending: { replacementAt: 0, claimSettingAt: 0, claimRunnableAt: 0, positionMoveAt: 0 },
     readAt: Date.now(),
     ...p,
   };

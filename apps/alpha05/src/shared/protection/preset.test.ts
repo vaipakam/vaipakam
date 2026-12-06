@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { idleChangeWaits, meets, presetMet, stepsToward, STRONG_DEFAULT_IDLE_SECONDS, type PostureFacts } from './preset';
 import { waitingChanges, waitingComplete, type ReadyPosture } from './presetRead';
 import type { DestinationFacts } from './destinations';
-import type { SafetyFacts } from './safety';
+import VaultABI from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json';
+import { NO_VAULT_PENDING as NONE, VAULT_PENDING_VIEWS, type SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
 
 const DAY = 86_400;
@@ -153,9 +154,9 @@ describe('waitingChanges', () => {
 
   it('lists a position-token unlock, and is incomplete while the token lock is unread', () => {
     const mode = { enabled: true, nftLock: true, nftUnlockAt: 500, pendingDelayAt: 0, pendingDisableAt: 0, pendingUnlockAt: 0, pendingCosignOffAt: 0 };
-    const safety = { mode, recovery: { pending: false }, replacement: { nominee: null, readyAt: 0 } } as unknown as SafetyFacts;
+    const safety = { mode, recovery: { pending: false }, vaultPending: NONE } as unknown as SafetyFacts;
     expect(waitingChanges(safety, null, null, null)).toContainEqual({ kind: 'nftUnlock', at: 500 });
-    const unread = { mode: { ...mode, nftLock: null, nftUnlockAt: 0 }, recovery: { pending: false }, replacement: { nominee: null, readyAt: 0 } } as unknown as SafetyFacts;
+    const unread = { mode: { ...mode, nftLock: null, nftUnlockAt: 0 }, recovery: { pending: false }, vaultPending: NONE } as unknown as SafetyFacts;
     expect(waitingChanges(unread, null, null, null)).not.toContainEqual(expect.objectContaining({ kind: 'nftUnlock' }));
     const all = { idle: 0, held: [], complete: true } as unknown as ReadyPosture;
     const signers = { pending: [], signers: [] } as unknown as SignerFacts;
@@ -163,17 +164,31 @@ describe('waitingChanges', () => {
     expect(waitingComplete(safety, all, signers, dests)).toBe(true);
     expect(waitingComplete(unread, all, signers, dests)).toBe(false);
   });
-  it('lists a scheduled wallet replacement, and is incomplete while it is unread', () => {
+  it('lists the vault\'s own waiting operations, and is incomplete while they are unread', () => {
     const mode = { enabled: true, nftLock: false, nftUnlockAt: 0, pendingDelayAt: 0, pendingDisableAt: 0, pendingUnlockAt: 0, pendingCosignOffAt: 0 };
-    const nominee = '0x00000000000000000000000000000000000000b2';
-    const safety = { mode, recovery: { pending: false }, replacement: { nominee, readyAt: 700 } } as unknown as SafetyFacts;
-    expect(waitingChanges(safety, null, null, null)).toContainEqual({ kind: 'replacement', at: 700 });
-    const none = { ...safety, replacement: { nominee: null, readyAt: 0 } } as unknown as SafetyFacts;
-    expect(waitingChanges(none, null, null, null)).not.toContainEqual(expect.objectContaining({ kind: 'replacement' }));
+    const v = { replacementAt: 700, claimSettingAt: 800, claimRunnableAt: 600, positionMoveAt: 900 };
+    const safety = { mode, recovery: { pending: false }, vaultPending: v } as unknown as SafetyFacts;
+    expect(waitingChanges(safety, null, null, null)).toEqual([
+      { kind: 'claim', at: 600 },
+      { kind: 'replacement', at: 700 },
+      { kind: 'claimSetting', at: 800 },
+      { kind: 'positionMove', at: 900 },
+    ]);
+    const none = { ...safety, vaultPending: NONE } as unknown as SafetyFacts;
+    expect(waitingChanges(none, null, null, null)).toEqual([]);
     const all = { idle: 0, held: [], complete: true } as unknown as ReadyPosture;
     const signers = { pending: [], signers: [] } as unknown as SignerFacts;
     const dests = { mode: 'absent' } as unknown as DestinationFacts;
     expect(waitingComplete(none, all, signers, dests)).toBe(true);
-    expect(waitingComplete({ ...safety, replacement: null } as unknown as SafetyFacts, all, signers, dests)).toBe(false);
+    expect(waitingComplete({ ...safety, vaultPending: null } as unknown as SafetyFacts, all, signers, dests)).toBe(false);
+  });
+  it('covers every vault view that reports a waiting operation', () => {
+    // A view whose output carries a date or a pending value is a waiting
+    // operation; each must be named where it is read.
+    const views = (VaultABI as { type: string; name?: string; stateMutability?: string; outputs?: { name: string }[] }[])
+      .filter((e) => e.type === 'function' && e.stateMutability === 'view')
+      .filter((e) => (e.outputs ?? []).some((o) => /^pending|readyAt$|runnableAt$|pendingAt$/i.test(o.name) || /^(allowlist|signers)$/.test(o.name) && /pending/i.test(e.name ?? '')))
+      .map((e) => e.name);
+    expect(views.sort()).toEqual(Object.keys(VAULT_PENDING_VIEWS).sort());
   });
 });
