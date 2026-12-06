@@ -3127,7 +3127,7 @@ export const copy = {
       AllowlistAdded: B('An address became an allowed destination.'),
       AllowlistRemoved: B('An address was removed from the allowed destinations.'),
       AccountRecovered: B('An account was recovered and is locked for good; any funds sent to its recovery address are listed separately.'),
-      DestinationVerified: B('An allowed destination was confirmed.'),
+      DestinationVerified: B('A destination proved it can sign for its address; this alone does not make it allowed.'),
       PositionMoveRequested: B('The replacing wallet asked to move the account’s positions to itself; it waits for the delay.'),
       PositionMoveCancelled: B('A pending move of the account’s positions was cancelled.'),
       PositionMoveDropped: B('A pending move of the account’s positions was dropped by a lock, a replacement or a recovery.'),
