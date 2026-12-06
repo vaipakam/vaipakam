@@ -1392,6 +1392,8 @@ export const copy = {
     ownerRowOnChain: A('On this network the chain shows {{owner}} as an added owner, threshold {{threshold}}, which this device has not recorded. Record it only if you added it.'),
     foundOwner: A('On {{chain}} this account also has an added owner: {{owner}}, threshold {{threshold}}.'),
     ownerRecord: B('Record it on this device'),
+    ownerRowDelegationUnread: A('Whether {{owner}} is delegated to a contract could not be read on {{network}}. A delegated wallet runs that contract’s code, which can act for it. Nothing has been signed. Try again, or go on only if you are sure.'),
+    ownerRunAnyway: B('Go on with {{network}} without that check'),
     ownerRowUnreadable: B('This network could not be read, so nothing was changed here.'),
     ownerIsAccount: B('That is the account itself, so it cannot be its own owner.'),
     ownerIsSigner: B('That is the passkey signer contract, so it cannot be added.'),
