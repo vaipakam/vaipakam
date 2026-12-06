@@ -267,6 +267,7 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
     /// #3629 — a payment held while the holder was flagged is claimable mid-loan
     ///         only once the holder reads clean; it then reaches the holder's
     ///         vault and the reservation and marker are gone.
+    /// @custom:spec PLT-062 functional
     function test_claimHeldForLender_frozenHolder_paidOnceClear() public {
         MockSanctionsList m = _installOracle();
         _scaffoldActiveLoan();
@@ -346,6 +347,7 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
     /// aggregate moves old → new while the per-loan record stays put, so a later
     /// `releaseActiveHeld(loanId, loan.lender)` (now the new holder) unwinds the
     /// right bucket. Covers EVERY asset, not just VPFI.
+    /// @custom:spec PLT-064 functional
     function test_activeHeldReservation_migratesToNewHolder() public {
         MockSanctionsList m = _installOracle();
         _scaffoldActiveLoan();

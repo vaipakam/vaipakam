@@ -159,6 +159,7 @@ contract SanctionsFailClosedTransferTest is SetupTest {
 
     /// LOAD-BEARING: a wallet REGISTERED while the oracle was up cannot move a
     /// position during an oracle outage (fail-closed on the registry).
+    /// @custom:spec PLT-065 functional
     function test_transfer_registeredRevertsDuringOutage() public {
         MockSanctionsList m = _oracle();
         TestMutatorFacet(address(diamond)).mintNFTRaw(wallet, TOK);
@@ -174,6 +175,7 @@ contract SanctionsFailClosedTransferTest is SetupTest {
 
     // ─── Movement gate — allow paths (real token; transfer completes) ────────
 
+    /// @custom:spec PLT-065 functional
     function test_transfer_unregisteredAllowedDuringOutage() public {
         MockSanctionsList m = _oracle(); // wallet is clean + never registered
         TestMutatorFacet(address(diamond)).mintNFTRaw(wallet, TOK);

@@ -358,6 +358,7 @@ contract ReferralShareTest is SetupTest {
 
     // ── The cut and the share at acceptance ──────────────────────────────
 
+    /// @custom:spec PLT-003 functional
     function test_accept_defaultRates_cutAndSharePaid() public {
         _bind();
         uint256 offerId = _lenderOffer(30);

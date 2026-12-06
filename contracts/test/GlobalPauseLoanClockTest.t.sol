@@ -325,6 +325,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
 
     // ─── 2. Repay and add-collateral stay open under a pause ────────────────
 
+    /// @custom:spec PLT-041 functional paused
     function test_repayLoan_succeedsUnderAGlobalPause() public {
         uint256 loanId = _openLoan();
         vm.warp(vm.getBlockTimestamp() + 10 days);
@@ -347,6 +348,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).principal, PRINCIPAL / 2, "half repaid while paused");
     }
 
+    /// @custom:spec PLT-041 functional paused
     function test_addCollateral_succeedsUnderAGlobalPause() public {
         uint256 loanId = _openLoan();
         admin.pause();
@@ -362,6 +364,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
         );
     }
 
+    /// @custom:spec PLT-042 functional
     function test_defaultStaysPausedUnderAGlobalPause() public {
         uint256 loanId = _openLoan();
         vm.warp(vm.getBlockTimestamp() + DURATION_DAYS * 1 days + GRACE + 1);
@@ -376,6 +379,8 @@ contract GlobalPauseLoanClockTest is SetupTest {
     /// @dev A pause that outlasts the grace window: once it is lifted the loan
     ///      is still inside its grace window for as long as the pause lasted,
     ///      and only past the moved grace end may it be defaulted.
+    /// @custom:spec PLT-042 functional
+    /// @custom:spec PLT-042 extra
     function test_clock_noDefaultRightAfterALongPause() public {
         uint256 loanId = _openLoan();
         uint256 start = vm.getBlockTimestamp();
@@ -402,6 +407,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
 
     /// @dev The borrower can still repay after the original grace end, inside
     ///      the moved one.
+    /// @custom:spec PLT-042 functional
     function test_clock_repayAllowedInsideTheMovedGraceWindow() public {
         uint256 loanId = _openLoan();
         uint256 start = vm.getBlockTimestamp();
@@ -420,6 +426,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
     /// @dev No late fee is charged for paused time: past the original
     ///      maturity but inside the credit, the fee is zero; past the moved
     ///      maturity it is the schedule's first-day rate.
+    /// @custom:spec PLT-042 functional
     function test_clock_lateFeeRunsFromTheMovedMaturity() public {
         uint256 loanId = _openLoan();
         uint256 start = vm.getBlockTimestamp();
@@ -441,6 +448,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
     }
 
     /// @dev A pause before the loan started credits it nothing.
+    /// @custom:spec PLT-042 functional
     function test_clock_pauseBeforeTheLoanIsNotCredited() public {
         admin.pause();
         vm.warp(vm.getBlockTimestamp() + 4 days);
@@ -451,6 +459,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
     }
 
     /// @dev A pause in force is credited as it runs.
+    /// @custom:spec PLT-042 unit
     function test_clock_creditGrowsWhilePaused() public {
         uint256 loanId = _openLoan();
         vm.warp(vm.getBlockTimestamp() + 1 days);
@@ -502,6 +511,8 @@ contract GlobalPauseLoanClockTest is SetupTest {
     /// @dev #2809 r2 — the interest term a sale or an early close prices a
     ///      rate shortfall over runs to the moved maturity: past the original
     ///      one, nine days are left, not none.
+    /// @custom:spec PLT-043 functional
+    /// @custom:spec PLT-043 extra
     function test_clock_interestTermRunsToTheMovedMaturity() public {
         uint256 loanId = _pausedTenDaysThenAt(DURATION_DAYS + 1);
         (, , uint256 maturity, ) = _deadlines(loanId);
@@ -539,6 +550,7 @@ contract GlobalPauseLoanClockTest is SetupTest {
     ///      deadline it was due by is the moved one. #1808 — the payout is
     ///      checkpointed into the interest ledger, and what the lender has
     ///      earned and not been paid drops by the interest it delivered.
+    /// @custom:spec PLT-042 functional
     function test_clock_periodicSettlementSettlesTheUnmovedPeriodEnd() public {
         vm.prank(owner);
         NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(true);
@@ -617,6 +629,8 @@ contract GlobalPauseLoanClockTest is SetupTest {
     ///      expiry is the ORIGINAL maturity after a pause, and the prepaid
     ///      days run out (and the rental closes) before the moved maturity.
     ///      The pause moved only the late-fee and default deadlines.
+    /// @custom:spec PLT-043 functional
+    /// @custom:spec PLT-043 extra
     function test_clock_rentalUseEndsWithThePrepaidDays() public {
         uint256 rentalDays = 7;
         uint256 dailyFee = 10 ether;

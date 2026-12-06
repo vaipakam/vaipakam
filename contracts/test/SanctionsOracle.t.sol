@@ -223,6 +223,7 @@ contract SanctionsOracleTest is RiskFacetTest {
         );
     }
 
+    /// @custom:spec PLT-060 functional flagged-holder
     function test_claimAsLender_RevertsWhenSanctioned() public {
         MockSanctionsList m = _installSanctions();
         // Build the loan first while everyone is clean, then mark
@@ -269,6 +270,7 @@ contract SanctionsOracleTest is RiskFacetTest {
     // alongside the rest of that facet's test fixture. Tracked for the
     // next pass; not blocking the present batch.
 
+    /// @custom:spec PLT-060 functional flagged-liquidator
     function test_triggerLiquidation_RevertsWhenSanctionedLiquidator() public {
         MockSanctionsList m = _installSanctions();
         uint256 loanId = createAndAcceptOffer();
@@ -293,6 +295,7 @@ contract SanctionsOracleTest is RiskFacetTest {
     // an unsanctioned lender could be stranded when their borrower
     // gets flagged after loan-init. This test pins the invariant.
 
+    /// @custom:spec PLT-061 functional running
     function test_SanctionedBorrower_CanStillRepay_LenderRecovers() public {
         MockSanctionsList m = _installSanctions();
         uint256 loanId = createAndAcceptOffer();
@@ -327,6 +330,8 @@ contract SanctionsOracleTest is RiskFacetTest {
     ///         FROZEN until the sanction clears, then succeeds. Proves the two
     ///         halves compose: deposit-in (exemption) + freeze-on-claim
     ///         (stored-owner screen).
+    /// @custom:spec PLT-062 functional
+    /// @custom:spec PLT-062 extra
     function test_SanctionedLender_RepayLocksProceeds_ClaimFreezesUntilCleared() public {
         MockSanctionsList m = _installSanctions();
         uint256 loanId = createAndAcceptOffer();
@@ -415,6 +420,7 @@ contract SanctionsOracleTest is RiskFacetTest {
     ///      function reverts {LibVaipakam.SanctionedAddress} BEFORE any
     ///      collateral withdraw or swap — same first-line gate as
     ///      triggerLiquidation.
+    /// @custom:spec PLT-060 functional flagged-liquidator
     function testPartialLiq_SanctionedCallerReverts() public {
         uint256 loanId = createAndAcceptOffer();
         MockSanctionsList m = _installSanctions();
