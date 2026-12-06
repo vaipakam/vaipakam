@@ -313,7 +313,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         vm.startBroadcast(borrowerKey);
         ProfileFacet(diamond).setKeeperAccess(true);
         if (alreadyApproved) ProfileFacet(diamond).revokeKeeper(keeper);
-        ProfileFacet(diamond).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_EXTEND);
+        ProfileFacet(diamond).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         ProfileFacet(diamond).setLoanKeeperEnabled(loanId, keeper, true);
         vm.stopBroadcast();
         require(ProfileFacet(diamond).isApprovedKeeper(borrower, keeper), "P-P: the keeper should be approved");

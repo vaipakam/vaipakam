@@ -1839,24 +1839,26 @@ Master flag for the in-place loan extension.
 
 - **Getter:** `AdminFacet.getAutoExtendEnabled() -> bool`
 - **Setter:** `AdminFacet.setAutoExtendEnabled(bool)`
-- **What `false` blocks:** only the keeper-driven extension: a
-  keeper acting for the borrower in
-  `AutoLifecycleFacet.extendLoanInPlace` reverts `AutoExtendDisabled`.
-  Like `cfgAutoRefinanceEnabled`, it does NOT block the parties: the
-  borrower-position holder extending directly within both sides'
-  caps, and funding the extension reserve, still go through
-  (#3175, owner decision 2026-11-05).
+- **What `false` blocks:** every automated extension. Since #3934 (K3)
+  `AutoLifecycleFacet.extendLoanInPlace(loanId)` is open to anyone, with
+  the rate and term set by rule; a run by anyone other than the
+  borrower-position holder (or its manager) reverts `AutoExtendDisabled`
+  while this is `false`. It does NOT block the holder extending directly,
+  or funding the payment reserve (#3175, owner decision 2026-11-05).
+- **This flag is the open extension's only stop.** The global keeper
+  pause (`keepersPaused`, below) does not reach it: no keeper approval is
+  read, so pausing keepers leaves the open extension running. To stop
+  automated extensions, flip this flag.
 - **When to flip on:** once governance has rehearsed an extend on
-  a testnet loan with both-side consent and validated the
-  per-side cap intersection logic (lender minimum, both-side
-  maxes, both-side expiry caps) and the
-  `LibInteractionRewards` schedule refresh.
-- **When to flip off:** to stop runaway or misbehaving keeper
-  extensions. Existing loans keep their terms, and the next
-  keeper extension simply does not happen; a borrower can still
-  extend directly. If the extension itself (its interest-accrual
-  or fee treatment) misbehaves, this flag does not stop it: use the
-  global pause, which stops every extension.
+  a testnet loan and validated the rule (the rate inside both sides'
+  limits, the term after continuing cut to the earlier latest date) and
+  the `LibInteractionRewards` schedule refresh.
+- **When to flip off:** to stop runaway or misbehaving automated
+  extensions. Existing loans keep their terms, and the next automated
+  extension simply does not happen; a borrower can still extend
+  directly. If the extension itself (its interest-accrual or fee
+  treatment) misbehaves, this flag does not stop the holder's own run:
+  use the global pause, which stops every extension.
 
 ### Independence from per-user consent
 
@@ -1924,7 +1926,11 @@ after handover — the same posture as the #399 backstop switches.
     which reverts `KeepersPaused`.
 - **What `true` does NOT block:** position owners acting on their own
   positions, ordinary **permissionless** liquidation, and ADMIN's own
-  reward remittance. Nothing a refused keeper call would have done is
+  reward remittance. Nor the steps open to anyone since #3934
+  (K3): the in-place extension (stopped only by `cfgAutoExtendEnabled`)
+  and an Auto-lend slot's roll and held-payment re-commit while the
+  slot's "lend again what comes back" setting is on (the owner turns it
+  off). Nothing a refused keeper call would have done is
   lost: a refused commitment batch or remit batch moved no cursor and no
   funds, so the keeper resends it after the unpause. While paused, the
   commitment report and the keeper's remittances wait, so rewards reach

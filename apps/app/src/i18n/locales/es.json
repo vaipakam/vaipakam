@@ -4358,7 +4358,6 @@
       },
       "keeperReady": "Un keeper que autorizas puede enviar la extensión por ti.",
       "keeperNone": "Todavía ningún keeper puede extender este préstamo por ti. En Ajustes, activa el acceso de keepers y da a un keeper el permiso de extensión; luego, con el modo avanzado activado, activa ese keeper para este préstamo en esta página.",
-      "keeperPaused": "Los keepers delegados están en pausa en todo el protocolo, así que ningún keeper puede enviar una extensión ahora mismo.",
       "keeperUnknown": "No pudimos comprobar tus permisos de keeper para este préstamo.",
       "keeperRetired": "Esta cuenta ha sido reemplazada, así que los permisos de keeper que otorgó ya no cuentan: ningún keeper puede enviar una extensión por ella.",
       "lenderFunding": "El prestatario paga el cargo de cada extensión desde su vault. Tú lo recibes como intereses, menos la parte habitual del protocolo, igual que en el reembolso.",

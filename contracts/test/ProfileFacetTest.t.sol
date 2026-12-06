@@ -405,20 +405,21 @@ contract ProfileFacetTest is Test {
         // #393 v1-d.2 filled the original uint8 bitmask (KEEPER_ACTION_ALL =
         // 0xFF, AUTO_ROLL = 0x80 the last bit). #1221 widened the container to
         // uint16 so bits 8–15 are physically available for future actions, but
-        // KEEPER_ACTION_ALL covers only DEFINED bits — 0x1E0 since #3042 retired
+        // KEEPER_ACTION_ALL covers only DEFINED bits — 0x140 since #3042 retired
         // bit 4 (0x10, the old REFINANCE delegation) and K1 / K2 (#3790)
-        // retired bits 0–3 (sale, offset, listing, early close) — so the validator
+        // retired bits 0–3 (sale, offset, listing, early close) and K3 (#3934)
+        // retired bits 5 and 7 (extension, auto-roll) — so the validator
         // (`_requireValidKeeperActions`) must reject any undefined bit, high or
         // retired. This is the regression guard for the widening and for the
         // retirement: an undefined action can never be granted.
         address k = makeAddr("keeperA");
-        // 0x80 (AUTO_ROLL) — a defined bit — is accepted.
+        // 0x40 (SIGNED_FILL) — a defined bit — is accepted.
         vm.prank(user1);
-        ProfileFacet(address(diamond)).approveKeeper(k, 0x80);
+        ProfileFacet(address(diamond)).approveKeeper(k, 0x40);
         assertEq(
             ProfileFacet(address(diamond)).getKeeperActions(user1, k),
-            0x80,
-            "AUTO_ROLL bit accepted"
+            0x40,
+            "SIGNED_FILL bit accepted"
         );
         // The empty action set still reverts.
         address k2 = makeAddr("keeperB");
@@ -443,31 +444,33 @@ contract ProfileFacetTest is Test {
         ProfileFacet(address(diamond)).approveKeeper(k5, 0x10);
         vm.prank(user1);
         vm.expectRevert(IVaipakamErrors.InvalidKeeperActions.selector);
-        ProfileFacet(address(diamond)).approveKeeper(k5, LibVaipakam.KEEPER_ACTION_EXTEND | 0x10);
+        ProfileFacet(address(diamond)).approveKeeper(k5, LibVaipakam.KEEPER_ACTION_SIGNED_FILL | 0x10);
         assertEq(
             LibVaipakam.KEEPER_ACTION_ALL,
-            0x1E0,
-            "ALL is every defined bit: 0x01-0x10 excluded, LOCK_VAULT 0x100 included"
+            0x140,
+            "ALL is every defined bit: SIGNED_FILL 0x40 and LOCK_VAULT 0x100"
         );
         // K1 / K2 (#3790) — the four retired bits (sale completion, offset
-        // completion, listing, early close) grant nothing, so each is refused,
-        // alone or beside a defined bit, by approveKeeper and setKeeperActions.
+        // completion, listing, early close) grant nothing, and K3 (#3934)
+        // retired EXTEND (0x20) and AUTO_ROLL (0x80), whose steps are open to
+        // anyone now; each is refused, alone or beside a defined bit, by
+        // approveKeeper and setKeeperActions.
         address k6 = makeAddr("keeperF");
-        uint16[4] memory retired = [uint16(0x01), 0x02, 0x04, 0x08];
+        uint16[6] memory retired = [uint16(0x01), 0x02, 0x04, 0x08, 0x20, 0x80];
         for (uint256 i; i < retired.length; i++) {
             vm.prank(user1);
             vm.expectRevert(IVaipakamErrors.InvalidKeeperActions.selector);
             ProfileFacet(address(diamond)).approveKeeper(k6, retired[i]);
             vm.prank(user1);
             vm.expectRevert(IVaipakamErrors.InvalidKeeperActions.selector);
-            ProfileFacet(address(diamond)).approveKeeper(k6, retired[i] | LibVaipakam.KEEPER_ACTION_EXTEND);
+            ProfileFacet(address(diamond)).approveKeeper(k6, retired[i] | LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         }
         vm.prank(user1);
-        ProfileFacet(address(diamond)).approveKeeper(k6, LibVaipakam.KEEPER_ACTION_EXTEND);
+        ProfileFacet(address(diamond)).approveKeeper(k6, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         for (uint256 i; i < retired.length; i++) {
             vm.prank(user1);
             vm.expectRevert(IVaipakamErrors.InvalidKeeperActions.selector);
-            ProfileFacet(address(diamond)).setKeeperActions(k6, retired[i] | LibVaipakam.KEEPER_ACTION_EXTEND);
+            ProfileFacet(address(diamond)).setKeeperActions(k6, retired[i] | LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         }
         // A mix of a defined low bit and an undefined high bit is also rejected
         // (partial-validity must not slip through).
@@ -476,7 +479,7 @@ contract ProfileFacetTest is Test {
         vm.expectRevert(IVaipakamErrors.InvalidKeeperActions.selector);
         ProfileFacet(address(diamond)).approveKeeper(
             k4,
-            LibVaipakam.KEEPER_ACTION_EXTEND | 0x200
+            LibVaipakam.KEEPER_ACTION_SIGNED_FILL | 0x200
         );
     }
 
@@ -486,13 +489,13 @@ contract ProfileFacetTest is Test {
         ProfileFacet(address(diamond)).approveKeeper(
             k,
             LibVaipakam.KEEPER_ACTION_SIGNED_FILL |
-                LibVaipakam.KEEPER_ACTION_EXTEND
+                LibVaipakam.KEEPER_ACTION_LOCK_VAULT
         );
         uint16 actions = ProfileFacet(address(diamond)).getKeeperActions(user1, k);
         assertEq(
             actions,
             LibVaipakam.KEEPER_ACTION_SIGNED_FILL |
-                LibVaipakam.KEEPER_ACTION_EXTEND,
+                LibVaipakam.KEEPER_ACTION_LOCK_VAULT,
             "bitmask must match what was supplied to approveKeeper"
         );
         assertTrue(ProfileFacet(address(diamond)).isApprovedKeeper(user1, k));
@@ -504,7 +507,7 @@ contract ProfileFacetTest is Test {
         ProfileFacet(address(diamond)).approveKeeper(k, LibVaipakam.KEEPER_ACTION_ALL);
         vm.prank(user1);
         vm.expectRevert(IVaipakamErrors.KeeperAlreadyApproved.selector);
-        ProfileFacet(address(diamond)).approveKeeper(k, LibVaipakam.KEEPER_ACTION_EXTEND);
+        ProfileFacet(address(diamond)).approveKeeper(k, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
     }
 
     function testSetKeeperActionsUpdatesBitmask() public {
@@ -517,11 +520,11 @@ contract ProfileFacetTest is Test {
         vm.prank(user1);
         ProfileFacet(address(diamond)).setKeeperActions(
             k,
-            LibVaipakam.KEEPER_ACTION_AUTO_ROLL | LibVaipakam.KEEPER_ACTION_EXTEND
+            LibVaipakam.KEEPER_ACTION_LOCK_VAULT
         );
         assertEq(
             ProfileFacet(address(diamond)).getKeeperActions(user1, k),
-            LibVaipakam.KEEPER_ACTION_AUTO_ROLL | LibVaipakam.KEEPER_ACTION_EXTEND,
+            LibVaipakam.KEEPER_ACTION_LOCK_VAULT,
             "bitmask replaced, not OR-ed"
         );
     }
