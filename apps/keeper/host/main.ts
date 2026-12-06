@@ -39,7 +39,7 @@ import { keeperBuild, setKeeperBuild } from '../src/decisionRecord';
 import { buildHostEnv } from './hostEnv';
 import { createHostLeaseRenewal, createHostTick } from './hostTick';
 import { createTickRunner, minuteFloor, msUntilNextMinute } from './scheduler';
-import { RELAYER_KEY, createRelayerTick, relayerArmed, relayerEnvRefusal } from './safetyRelayerHost';
+import { RELAYER_KEY, createRelayerLeaseRenewal, createRelayerTick, relayerArmed, relayerEnvRefusal } from './safetyRelayerHost';
 
 function log(line: string): void {
   // eslint-disable-next-line no-console
@@ -141,7 +141,13 @@ function relayerMain(): void {
   }
   log(`[safety-relayer] ${relayerArmed(process.env) ? 'armed' : 'not armed (SAFETY_RELAYER_ENABLED unset): reports only, sends nothing'}`);
   const run = createRelayerTick({ vars: () => process.env, log });
-  const runner = createTickRunner({ runTick: async (_at, launch) => launch('safetyRelayer', run), log });
+  const runner = createTickRunner({
+    runTick: async (_at, launch) => launch('safetyRelayer', run),
+    // A run longer than the lease's TTL renews it instead of letting a
+    // failover host take it and send beside this one (Codex #4260 r4).
+    onSkip: createRelayerLeaseRenewal({ vars: () => process.env, log }),
+    log,
+  });
   let stopping = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const schedule = () => {

@@ -168,6 +168,20 @@ describe('POST /safety-step (#4201)', () => {
     for (const s of [bad, used, down]) expect(s.db.prepare('SELECT count(*) AS n FROM safety_step_queue').get()).toEqual({ n: 0 });
   });
 
+  it("spends a holder's signer slot only on a message the holder signed", async () => {
+    const s = setup();
+    // Messages naming the holder but signed by someone else: refused at the
+    // signature check, and the holder's per-signer budget is untouched.
+    for (let i = 0; i < 3; i++) {
+      const r = await handleSafetyStepPost(post(JSON.parse(safetyStepWire(await signedStep({ by: stranger, nonce: BigInt(i) })))), s.env, ORIGIN, s.deps);
+      expect(((await r.json()) as { error: string }).error).toBe('bad-signature');
+    }
+    expect(s.signerLimiter.keys).toEqual([]);
+    const ok = await handleSafetyStepPost(post(JSON.parse(safetyStepWire(await signedStep()))), s.env, ORIGIN, s.deps);
+    expect(ok.status).toBe(202);
+    expect(s.signerLimiter.keys).toEqual([`signer:${CHAIN}:${holder.address.toLowerCase()}`]);
+  });
+
   it('refuses to queue while the relayer is not running on the network', async () => {
     for (const report of [null, { armed: 0, at: NOW }, { armed: 1, at: NOW - RELAYER_REPORT_FRESH_SEC - 1 }]) {
       const s = setup({ report });

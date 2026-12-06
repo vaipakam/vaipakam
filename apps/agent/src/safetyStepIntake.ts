@@ -17,8 +17,9 @@
  * checks the signature (a contract wallet's through a read call), the
  * deadline and that the nonce is unused, through the one admission rule the
  * relayer applies again (`@vaipakam/lib/safetyStepAdmission`). It is metered
- * per address of origin at the router (`SAFETY_STEP_RATELIMIT`) and per
- * signer here (`SAFETY_STEP_SIGNER_RATELIMIT`). It stores the message, the
+ * per address of origin at the router (`SAFETY_STEP_RATELIMIT`), before any
+ * check, and per signer here (`SAFETY_STEP_SIGNER_RATELIMIT`), only after the
+ * signature has authenticated the signer. It stores the message, the
  * signature and the time; it stores no address of origin.
  *
  * It refuses, rather than queues, when the relayer has not reported itself
@@ -95,12 +96,6 @@ export async function handleSafetyStepPost(
   const step = parsed.step;
   const { signer, nonce } = step.message;
 
-  // Per signer, after the shape is known: one holder's messages cannot
-  // crowd out another's, whoever sends them.
-  const signerSlot = await takeSlot(env.SAFETY_STEP_SIGNER_RATELIMIT, `signer:${step.chainId}:${signer.toLowerCase()}`);
-  const signerRefusal = slotRefusalStatus(signerSlot);
-  if (signerRefusal) return json({ error: signerRefusal.error }, signerRefusal.status, corsOrigin);
-
   const chain = getChainConfigs(env).find((c) => c.id === step.chainId);
   if (!chain) {
     return json({ error: 'unknown-network', message: `no Vaipakam Diamond is served on network ${step.chainId}` }, 422, corsOrigin);
@@ -135,6 +130,15 @@ export async function handleSafetyStepPost(
     const status = r.code === 'unavailable' ? 503 : r.code === 'limited' ? 429 : 422;
     return json({ error: r.code, message: describeSafetyRefusal(r) }, status, corsOrigin);
   }
+
+  // Per signer, only once the signature is checked (Codex #4260 r4): the
+  // slot is the authenticated holder's, so nobody can spend a holder's quota
+  // with messages the holder never signed. Unverified traffic is metered per
+  // address of origin at the router (`SAFETY_STEP_RATELIMIT`), before any
+  // read. One holder's messages still cannot crowd out another's.
+  const signerSlot = await takeSlot(env.SAFETY_STEP_SIGNER_RATELIMIT, `signer:${step.chainId}:${signer.toLowerCase()}`);
+  const signerRefusal = slotRefusalStatus(signerSlot);
+  if (signerRefusal) return json({ error: signerRefusal.error }, signerRefusal.status, corsOrigin);
 
   // The row keeps the signature the entry will check: for an EIP-6492
   // wrapped signature, the inner one (the entry takes EIP-1271 only, and

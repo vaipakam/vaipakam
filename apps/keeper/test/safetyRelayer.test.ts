@@ -91,6 +91,8 @@ function enqueue(db: DatabaseSync, step: SafetyStep, over: Record<string, unknow
 function fakeChain(over: Partial<RelayerChain> & { quoteWith?: (s: SafetyStep) => RelayerQuote; nonces?: Set<bigint> } = {}) {
   const sent: SafetyStep[] = [];
   const receipts = new Map<Hex, 'pending' | { status: 'success' | 'reverted'; feeWei: bigint }>();
+  /** The relayer account's finalized nonce; each signed send takes the next. */
+  const account = { finalized: 0 };
   const chain: RelayerChain = {
     chainId: CHAIN,
     diamond: DIAMOND,
@@ -107,13 +109,14 @@ function fakeChain(over: Partial<RelayerChain> & { quoteWith?: (s: SafetyStep) =
       sent.push(s);
       const hash = `0x${sent.length.toString(16).padStart(64, '0')}` as Hex;
       receipts.set(hash, 'pending');
-      return { hash, raw: `0x${sent.length.toString(16).padStart(8, '0')}` as Hex };
+      return { hash, raw: `0x${sent.length.toString(16).padStart(8, '0')}` as Hex, nonce: sent.length - 1 };
     },
+    finalizedNonce: async () => account.finalized,
     broadcast: async () => {},
     receipt: async (h) => receipts.get(h) ?? 'pending',
     ...over,
   };
-  return { chain, sent, receipts };
+  return { chain, sent, receipts, account };
 }
 
 function setup(limits: Partial<Record<string, unknown>> | null = {}) {
@@ -136,12 +139,24 @@ function setup(limits: Partial<Record<string, unknown>> | null = {}) {
   // The indexer is settled on this Diamond, as on a running network.
   settleIndexer(shared as never, CHAIN, DIAMOND.toLowerCase());
   const logs: string[] = [];
+  const lease = { held: true, checks: 0 };
   const run = (chain: RelayerChain, armed = true, now = NOW) =>
-    runSafetyRelayer({ db: shared.d1, keeperDb: priv.d1, chains: [chain], armed, nowSec: () => now, log: (l) => logs.push(l) });
+    runSafetyRelayer({
+      db: shared.d1,
+      keeperDb: priv.d1,
+      chains: [chain],
+      armed,
+      holdLease: async () => {
+        lease.checks += 1;
+        return lease.held;
+      },
+      nowSec: () => now,
+      log: (l) => logs.push(l),
+    });
   const queue = () => shared.db.prepare('SELECT id, status, reason, tx_hash FROM safety_step_queue ORDER BY id').all() as Array<Record<string, unknown>>;
   const ledger = () => priv.db.prepare('SELECT * FROM safety_relayer_send ORDER BY id').all() as Array<Record<string, unknown>>;
   const display = () => shared.db.prepare('SELECT * FROM safety_relayer_status').get() as Record<string, unknown>;
-  return { shared, priv, run, queue, ledger, display, logs };
+  return { shared, priv, run, queue, ledger, display, logs, lease };
 }
 
 beforeEach(() => disarmEpochFence());
@@ -337,24 +352,65 @@ describe('the fee relayer (#4201)', () => {
     expect(down.queue()[0].status).toBe('queued');
   });
 
-  it('settles a row taken with no transaction recorded only after its deadline, from the nonce', async () => {
+  it('releases a stale reservation with no transaction recorded, and the run that made it can no longer send', async () => {
     const s = setup();
-    const step = await signed(1n, { deadline: NOW + 600 });
-    enqueue(s.shared.db, step, { status: 'sending', updated_at: NOW - STALE_SENDING_SEC - 1 });
+    const step = await signed(1n, { deadline: NOW + 6000 });
+    enqueue(s.shared.db, step, { status: 'sending', updated_at: NOW });
     s.priv.db
       .prepare(
         `INSERT INTO safety_relayer_send (chain_id, diamond, day, queue_id, digest, signer, kind, reserved_fee_wei, outcome, created_at)
          VALUES (?, ?, ?, 1, ?, ?, 'repay', '100', 'reserved', ?)`,
       )
       .run(CHAIN, DIAMOND.toLowerCase(), utcDay(NOW), safetyStepDigest(step), holder.address.toLowerCase(), NOW);
-    const nonces = new Set<bigint>([1n]);
-    const { chain } = fakeChain({ nonces });
-    await s.run(chain);
-    expect(s.queue()[0].status).toBe('sending');
-    await s.run(chain, true, NOW + 700);
-    expect(s.queue()[0]).toMatchObject({ status: 'unknown' });
-    expect(s.ledger()[0]).toMatchObject({ outcome: 'unknown', fee_wei: null });
+    const { chain } = fakeChain();
+    await s.run(chain, true, NOW + 60);
+    // Young: another run may still be signing it, so it stays liable.
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'reserved' });
     expect(s.display()).toMatchObject({ spent_today_wei: '100' });
+    await s.run(chain, true, NOW + STALE_SENDING_SEC + 1);
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'not-sent', fee_wei: '0' });
+    expect(s.queue()[0]).toMatchObject({ status: 'refused', reason: expect.stringContaining('did not run') });
+    expect(s.display()).toMatchObject({ spent_today_wei: '0' });
+    // The stalled run wakes and tries to record its hash: refused, so it
+    // broadcasts nothing.
+    const late = await s.priv.d1
+      .prepare(`UPDATE safety_relayer_send SET tx_hash = ?, tx_nonce = ?, outcome = 'sent' WHERE chain_id = ? AND diamond = ? AND digest = ? AND outcome = 'reserved'`)
+      .bind('0x01', 0, CHAIN, DIAMOND.toLowerCase(), safetyStepDigest(step))
+      .run();
+    expect(late.meta?.changes ?? 0).toBe(0);
+  });
+
+  it('does not broadcast when its reservation was released before the hash could be recorded', async () => {
+    const s = setup();
+    enqueue(s.shared.db, await signed(1n));
+    let broadcasts = 0;
+    const { chain } = fakeChain({
+      // Another runner releases the reservation while this run signs.
+      sign: async () => {
+        s.priv.db.prepare(`UPDATE safety_relayer_send SET outcome = 'not-sent', fee_wei = '0'`).run();
+        return { hash: `0x${'01'.padStart(64, '0')}` as Hex, raw: '0x01' as Hex, nonce: 0 };
+      },
+      broadcast: async () => {
+        broadcasts += 1;
+      },
+    });
+    await s.run(chain);
+    expect(broadcasts).toBe(0);
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'not-sent', tx_hash: null });
+    expect(s.logs.join('\n')).toMatch(/released by another run before it was sent; nothing was broadcast/);
+  });
+
+  it('sends nothing more once the lease is held by another runner', async () => {
+    const s = setup({ max_sends_per_signer: 100 });
+    enqueue(s.shared.db, await signed(1n));
+    enqueue(s.shared.db, await signed(2n));
+    const { chain, sent } = fakeChain();
+    s.lease.held = false;
+    await s.run(chain);
+    expect(sent).toEqual([]);
+    expect(s.ledger()).toEqual([]);
+    expect(s.queue().map((r) => r.status)).toEqual(['queued', 'queued']);
+    expect(s.logs.join('\n')).toMatch(/lease is held by another runner/);
   });
 
   it('settles from its own ledger: a tx_hash written into the shared row is ignored', async () => {
@@ -395,18 +451,56 @@ describe('the fee relayer (#4201)', () => {
     expect(s.queue()[0].status).toBe('landed');
   });
 
-  it('keeps the reservation of an unanswered broadcast that never lands until its deadline, then reads the nonce', async () => {
+  it('keeps an unanswered send liable past its deadline, until a receipt or the nonce settles it', async () => {
     const s = setup();
     enqueue(s.shared.db, await signed(1n, { deadline: NOW + 600 }));
-    const nonces = new Set<bigint>();
-    const { chain } = fakeChain({ nonces, broadcast: async () => { throw new Error('timeout'); } });
+    const { chain, receipts } = fakeChain({ broadcast: async () => { throw new Error('timeout'); } });
     await s.run(chain);
-    await s.run(chain, true, NOW + 300);
-    expect(s.ledger()[0].outcome).toBe('sent');
+    const reserved = (100_000n * 10n ** 9n).toString();
+    // Long past the deadline and the stale window, no receipt, nonce not
+    // finalized past it: it may still be mined (and revert, paying gas).
+    await s.run(chain, true, NOW + 7200);
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'sent', tx_nonce: 0, fee_wei: null });
+    expect(s.queue()[0].status).toBe('sending');
+    expect(s.display()).toMatchObject({ spent_today_wei: reserved });
+    // Mined late, and reverted: the fee it paid is settled.
+    receipts.set(s.ledger()[0].tx_hash as Hex, { status: 'reverted', feeWei: 9n });
+    await s.run(chain, true, NOW + 7260);
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'reverted', fee_wei: '9' });
+    expect(s.queue()[0].status).toBe('failed');
+  });
+
+  it('releases a send as dropped once the finalized nonce has passed it with no receipt', async () => {
+    const s = setup();
+    enqueue(s.shared.db, await signed(1n, { deadline: NOW + 600 }));
+    const { chain, account } = fakeChain({ broadcast: async () => { throw new Error('timeout'); } });
+    await s.run(chain);
+    account.finalized = 1; // nonce 0 is final, and it is not this hash
     await s.run(chain, true, NOW + 700);
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'dropped', fee_wei: '0' });
     expect(s.queue()[0]).toMatchObject({ status: 'expired' });
-    expect(s.ledger()[0]).toMatchObject({ outcome: 'unknown', fee_wei: null });
-    expect(s.display()).toMatchObject({ spent_today_wei: (100_000n * 10n ** 9n).toString() });
+    expect(s.display()).toMatchObject({ spent_today_wei: '0' });
+  });
+
+  it('settles from the receipt when the finalized nonce has passed a send that was mined', async () => {
+    const s = setup();
+    enqueue(s.shared.db, await signed(1n));
+    const { chain, receipts, account } = fakeChain();
+    await s.run(chain);
+    account.finalized = 1;
+    receipts.set(s.ledger()[0].tx_hash as Hex, { status: 'success', feeWei: 4n });
+    await s.run(chain, true, NOW + 60);
+    expect(s.ledger()[0]).toMatchObject({ outcome: 'landed', fee_wei: '4' });
+  });
+
+  it('keeps a send liable when the finalized nonce cannot be read', async () => {
+    const s = setup();
+    enqueue(s.shared.db, await signed(1n));
+    const { chain } = fakeChain({ finalizedNonce: async () => { throw new Error('unsupported block tag'); } });
+    await s.run(chain);
+    await s.run(chain, true, NOW + 7200);
+    expect(s.ledger()[0].outcome).toBe('sent');
+    expect(s.logs.join('\n')).toMatch(/finalized nonce could not be read/);
   });
 
   it('releases the reservation when the transaction could not be signed', async () => {

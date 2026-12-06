@@ -21,18 +21,23 @@
 --   min_balance_wei        the balance the relayer keeps; a send that would
 --                          take it below this is refused
 --
--- safety_relayer_send: one row per send, written BEFORE the transaction goes
--- out with the worst-case fee reserved, and settled with the fee actually paid
--- once the receipt is read. Today's spend is the sum of each row's paid fee,
--- or its reservation while unsettled, so a crash between the reservation and
--- the receipt only overcounts.
--- The transaction is signed locally and its hash recorded here (outcome
--- 'sent') before it is broadcast, so settlement reads the hash from this
--- private row, never from the shared queue.
---   outcome: reserved -> sent -> landed | reverted
---            reserved -> not-sent (signing failed; nothing went out)
---            reserved | sent -> unknown (no receipt by the step's deadline;
---                                  the reservation stays counted)
+-- safety_relayer_send: one row per send, written BEFORE the transaction is
+-- signed with the worst-case fee reserved. The transaction is signed locally
+-- and its hash and nonce recorded here (outcome 'sent') before it is
+-- broadcast, so settlement reads them from this private row, never from the
+-- shared queue. The lifecycle (one model, `src/safetyRelayer.ts`):
+--   reserved  liable at reserved_fee_wei; nothing broadcast
+--   sent      liable at reserved_fee_wei; tx_hash, tx_nonce recorded; stays
+--             liable until a receipt or the account's nonce settles it,
+--             past the step's deadline too
+--   landed | reverted   paid fee_wei, from the receipt
+--   not-sent  released (0): signing failed, or a reservation older than ten
+--             minutes with no hash (moved only from 'reserved', so the run
+--             that made it can no longer record a hash and send)
+--   dropped   released (0): the account's finalized nonce passed tx_nonce
+--             and the hash has no receipt, so it can never be mined
+-- Today's spend is the sum of each row's fee under that model; the balance
+-- floor is checked against the balance less every liable row.
 CREATE TABLE IF NOT EXISTS safety_relayer_limits (
   chain_id               INTEGER NOT NULL,
   diamond                TEXT    NOT NULL,   -- lower-cased
@@ -57,6 +62,7 @@ CREATE TABLE IF NOT EXISTS safety_relayer_send (
   reserved_fee_wei  TEXT    NOT NULL,
   fee_wei           TEXT,
   tx_hash           TEXT,
+  tx_nonce          INTEGER,            -- the relayer account's nonce for tx_hash
   outcome           TEXT    NOT NULL DEFAULT 'reserved',
   created_at        INTEGER NOT NULL,
   settled_at        INTEGER,

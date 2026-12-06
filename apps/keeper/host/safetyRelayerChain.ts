@@ -109,7 +109,13 @@ export function safetyRelayerChain(opts: {
         maxFeePerGas,
         maxPriorityFeePerGas,
       });
-      return { hash: keccak256(raw), raw };
+      return { hash: keccak256(raw), raw, nonce };
+    },
+    async finalizedNonce() {
+      // The relayer account's nonce at the finalized block: every transaction
+      // of this account below it is final, mined or replaced, so a send at a
+      // lower nonce with no receipt can never be mined.
+      return client.getTransactionCount({ address: account.address, blockTag: 'finalized' });
     },
     async broadcast(raw) {
       await client.sendRawTransaction({ serializedTransaction: raw });
