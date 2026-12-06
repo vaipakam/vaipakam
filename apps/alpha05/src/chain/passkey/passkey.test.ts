@@ -3,7 +3,7 @@ import { encodeFunctionData, erc20Abi, toFunctionSelector, type Hex } from 'viem
 import { bundlerRoutes } from './bundler';
 import { NoConfirmation } from './confirm';
 import { withOperationSlot } from './slot';
-import { createPasskeyProvider, PasskeyRefusal, readableText } from './provider';
+import { AccountNotVerified, createPasskeyProvider, PasskeyRefusal, readableText } from './provider';
 import { MODULE_4337_ABI, MULTI_SEND_ABI, PINNED, SAFE_ABI, SHARED_SIGNER_ABI } from './published';
 import { privateKeyToAccount } from 'viem/accounts';
 import { assertOperationCall, assertOwnerChangeCall, clientDataFields, operationCallData, ownerChangeCallData, RefusedOperation } from './safeOp';
@@ -12,7 +12,7 @@ import { addedOn, readPending, readRecord, recordOf, withAdded, writePending, wr
 import { CALL_OVERHEAD, DEFAULT_GAS, callGasLimitFor } from './operation';
 import { operationExecution, USER_OPERATION_EVENT } from './tracker';
 import { describeCall } from '../../shared/passkey/describeCall';
-import { ContractsMissing, deployDraft, passkeyControls } from '../../shared/passkey/setup';
+import { ContractsMissing, deployDraft, passkeyControls, recoveryCandidateRefusal } from '../../shared/passkey/setup';
 import { isKeyWallet, ownerProofTypedData, ownerRefusal, proofRefusal } from '../../shared/passkey/ownerChange';
 
 const A: `0x${string}` = '0x1111111111111111111111111111111111111111';
@@ -371,5 +371,49 @@ describe('one operation at a time per account, across paths (#4217)', () => {
     await expect(withOperationSlot(acct, () => quiet as never, async () => 'next')).rejects.toThrow(/not on chain yet/);
     const later = { getBlock: async () => ({ number: 20n, timestamp: 300n }), getLogs: async () => [] };
     expect(await withOperationSlot(acct, () => later as never, async () => 'next')).toBe('next');
+  });
+});
+
+describe('an account not yet created on a network (#4203)', () => {
+  it('asks to finish the setup first, and names no other refusal', () => {
+    const e = new AccountNotVerified(84532, { why: 'no-account' });
+    expect(e.message).toMatch(/not set up on this network/);
+    expect(e.message).toMatch(/Finish setting up the account first/);
+    expect(e.message).not.toMatch(/no-account/);
+    expect(new AccountNotVerified(84532, { why: 'key' }).message).toMatch(/did not pass the app's check \(key\)/);
+  });
+});
+
+describe('the recovery address stays separate from the owners (#4223)', () => {
+  const plan = { key: { x: 1n, y: 2n }, salt: 3n, second: null };
+  const W: `0x${string}` = '0x6666666666666666666666666666666666666666';
+  // The account carries `accountCode`; every candidate is a key wallet.
+  const chain = (accountCode: Hex, owners: readonly `0x${string}`[] | Error) => ({
+    getCode: async ({ address }: { address: string }) => (address.toLowerCase() === A.toLowerCase() ? accountCode : ('0x' as Hex)),
+    readContract: async ({ functionName }: { functionName: string }) => {
+      if (functionName === 'getConfiguration') return { x: 0n, y: 0n, verifiers: 0n };
+      if (functionName === 'getOwners') {
+        if (owners instanceof Error) throw owners;
+        return owners;
+      }
+      throw new Error(`unexpected ${functionName}`);
+    },
+  });
+  it('refuses an address the account lists as an owner on this network, whatever this device recorded', async () => {
+    expect(await recoveryCandidateRefusal(chain('0x6080', [PINNED.sharedSigner.address, W]) as never, W, A, plan)).toBe('is-owner');
+    expect(await recoveryCandidateRefusal(chain('0x6080', [PINNED.sharedSigner.address, W]) as never, W.toUpperCase().replace('0X', '0x') as never, A, plan)).toBe('is-owner');
+  });
+  it('passes an address that is not an owner and not the passkey’s', async () => {
+    expect(await recoveryCandidateRefusal(chain('0x6080', [PINNED.sharedSigner.address, W]) as never, B, A, plan)).toBeNull();
+  });
+  it('before the account exists, refuses the owners its setup will install', async () => {
+    expect(await recoveryCandidateRefusal(chain('0x', new Error('no code')) as never, W, A, { ...plan, second: W })).toBe('is-owner');
+    expect(await recoveryCandidateRefusal(chain('0x', new Error('no code')) as never, B, A, { ...plan, second: W })).toBeNull();
+  });
+  it('refuses when the owners cannot be read', async () => {
+    expect(await recoveryCandidateRefusal(chain('0x6080', new Error('rpc down')) as never, B, A, plan)).toBe('unreadable');
+  });
+  it('still refuses what the passkey controls first', async () => {
+    expect(await recoveryCandidateRefusal(chain('0x6080', [PINNED.sharedSigner.address]) as never, A, A, plan)).toBe('is-account');
   });
 });

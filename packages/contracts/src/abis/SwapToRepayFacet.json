@@ -35,6 +35,99 @@
   },
   {
     "type": "function",
+    "name": "previewSwapToRepayPartial",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "collateralAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct LibPartialSwapPlan.Preview",
+        "components": [
+          {
+            "name": "refusal",
+            "type": "bytes",
+            "internalType": "bytes"
+          },
+          {
+            "name": "expectedProceeds",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "minProceeds",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "plan",
+            "type": "tuple",
+            "internalType": "struct LibPartialSwapPlan.Plan",
+            "components": [
+              {
+                "name": "interest",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "lateFee",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "principal",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "treasuryShare",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "lenderShare",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
+          {
+            "name": "borrowerRemainder",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "remainingPrincipal",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "principalAtMin",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "discountMayApply",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "swapToRepayFull",
     "inputs": [
       {
@@ -1530,6 +1623,27 @@
     "type": "error",
     "name": "FullTariffMaxCStarRequired",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "HandoverOfferTokenMoved",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "creator",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",
@@ -4781,6 +4895,33 @@
     "type": "error",
     "name": "SwapBoundsInsufficient",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "TakeoverOfferNotFillable",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "TakeoverOfferNotForLoan",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

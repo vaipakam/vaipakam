@@ -20,6 +20,7 @@ import {RefinanceFacet} from "../src/facets/RefinanceFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
+import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
@@ -150,6 +151,9 @@ contract RedeployFacets is Script {
     /// @notice #3412 - the target Diamond predates the required transaction
     ///         deadline on price-exposed entries; see {_requireValidUntilEntries}.
     error PredatesValidUntilEntries(address diamond);
+    /// @notice The target Diamond predates the split of the fallback record's
+    ///         side of a match leg; see {_requireFallbackMatchLegHost}.
+    error PredatesFallbackMatchLegHost(address diamond);
 
     function run() external {
         // Read from deployments/<chain>/addresses.json with chain-prefixed
@@ -207,6 +211,7 @@ contract RedeployFacets is Script {
         PayoutRuleCrossing.requireRouted(diamond);
         // #3412 - and one from before the required transaction deadlines.
         _requireValidUntilEntries(diamond);
+        _requireFallbackMatchLegHost(diamond);
         // #3272 part 2 - and one from before the price guard.
         PriceGuardCrossing.requireRecorded(diamond);
         // #666 - and one whose OracleFacet cannot answer the fallback's
@@ -530,7 +535,7 @@ contract RedeployFacets is Script {
         // already-migrated diamond the subset is empty and no Remove is cut, so
         // the step is idempotent.
         (, bytes4[] memory profToRemove) =
-            _partitionByRouting(diamond, _legacyProfileRemovedSelectors());
+            _partitionByRouting(diamond, _retiredSelectors());
         // #1123 — VaipakamNFTFacet (inline transfer gate) + VaultFactoryFacet
         // (recovery-ban register) partitioned by routing. On a current-version
         // diamond every selector is already routed (all Replace); the split just
@@ -901,7 +906,7 @@ contract RedeployFacets is Script {
         console.log("  Accumulator selectors repl.: ", accToReplace.length);
         console.log("  Claim selectors added:", claimToAdd.length);
         console.log("  Claim selectors repl.:", claimToReplace.length);
-        console.log("  Legacy uint8 keeper selectors removed:", profToRemove.length);
+        console.log("  Retired selectors removed:", profToRemove.length);
         console.log("  RiskPreview selectors added: ", rpToAdd.length);
         console.log("  RiskPreview selectors repl.: ", rpToReplace.length);
         console.log("  Retired previewIntent removed:", rpToRemove.length);
@@ -1003,6 +1008,19 @@ contract RedeployFacets is Script {
     ///      refresh. The marker is the routing of the re-signed
     ///      `offsetWithNewOffer`, read from the compiled facet. Called before
     ///      the broadcast starts, so a refused run sends nothing.
+    /// @dev RiskMatchLiquidationFacet self-calls
+    ///      `FallbackMatchLegFacet.settleMatchLeg` for every leg on a
+    ///      FallbackPending loan. This curated set refreshes the match facet
+    ///      but not that host, so on a Diamond that does not route it every
+    ///      such leg would revert `FunctionDoesNotExist`. Crossing the split
+    ///      is a fresh deploy or the all-facets refresh. Called before the
+    ///      broadcast starts, so a refused run sends nothing.
+    function _requireFallbackMatchLegHost(address diamond) internal view {
+        if (IDiamondLoupe(diamond).facetAddress(FallbackMatchLegFacet.settleMatchLeg.selector) == address(0)) {
+            revert PredatesFallbackMatchLegHost(diamond);
+        }
+    }
+
     function _requireValidUntilEntries(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(PrecloseOffsetFacet.offsetWithNewOffer.selector) == address(0)) {
             revert PredatesValidUntilEntries(diamond);
@@ -1338,14 +1356,17 @@ contract RedeployFacets is Script {
     ///      selectors, so these must be Removed from a diamond that still routes
     ///      them (see the cut assembly). `getKeeperActions(address,address)` is
     ///      unchanged — its signature carries no action arg — and is not listed.
-    function _legacyProfileRemovedSelectors()
+    function _retiredSelectors()
         internal
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](2);
+        s = new bytes4[](3);
         s[0] = bytes4(keccak256("approveKeeper(address,uint8)"));
         s[1] = bytes4(keccak256("setKeeperActions(address,uint8)"));
+        // #3790 K2 — the external sale-completion recovery entry: a sale
+        // completes only inside the accept of its sale offer.
+        s[2] = bytes4(keccak256("completeLoanSale(uint256)"));
     }
 
     /// @dev #394 (Codex #647 round-7) — split `selectors` into those NOT yet
@@ -1557,9 +1578,10 @@ contract RedeployFacets is Script {
     {
         address host = ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name);
         console.log("EarlyWithdrawalSettle:", host);
-        bytes4[] memory sels = new bytes4[](2);
-        sels[0] = EarlyWithdrawalSettleFacet.completeLoanSale.selector;
-        sels[1] = EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector;
+        // #3790 K2 — the accept's completion is the facet's only entry; the
+        // external `completeLoanSale` is removed through {_retiredSelectors}.
+        bytes4[] memory sels = new bytes4[](1);
+        sels[0] = EarlyWithdrawalSettleFacet.completeLoanSaleInternal.selector;
         (bytes4[] memory toAdd, bytes4[] memory toReplace) = _partitionByRouting(diamond, sels);
         out = new IDiamondCut.FacetCut[]((toAdd.length > 0 ? 1 : 0) + (toReplace.length > 0 ? 1 : 0));
         uint256 i;
@@ -1609,21 +1631,22 @@ contract RedeployFacets is Script {
         // refuses a Diamond from before #3412 ({_requireValidUntilEntries}),
         // so it is routed.
         s[0] = EarlyWithdrawalFacet.createLoanSaleOffer.selector;
-        // #3902 — `completeLoanSale` and `completeLoanSaleInternal` (#951 /
-        // #1123: the auto-complete entry OfferAcceptFacet drives, which must
-        // move with the manual one) left this facet for
-        // EarlyWithdrawalSettleFacet; {_earlyWithdrawalSettleCuts} moves them.
+        // #3902 — `completeLoanSaleInternal` (#951 / #1123: the completion
+        // OfferAcceptFacet drives) left this facet for
+        // EarlyWithdrawalSettleFacet; {_earlyWithdrawalSettleCuts} moves it.
     }
 
     /// @dev #1780 — the direct lender-exit route's whole routed surface.
     ///      Mirrors `DeployDiamond._getEarlyWithdrawalDirectSelectors`. #3412
     ///      left one entry, the quote- and deadline-bound sale.
     function _earlyWithdrawalDirectSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         s[0] = EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer.selector;
         // #3761 — the sale's admission as a preview and its revert form.
         s[1] = EarlyWithdrawalDirectFacet.previewDirectSale.selector;
         s[2] = EarlyWithdrawalDirectFacet.requireDirectSaleAdmissible.selector;
+        // #3760 — the cash-out door's Diamond-internal direct-sale fill.
+        s[3] = EarlyWithdrawalDirectFacet.sellLoanViaBuyOfferFor.selector;
     }
 
     /// @dev #658 PR-B2 — RefinanceFacet selectors, mirrors

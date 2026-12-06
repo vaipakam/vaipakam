@@ -126,7 +126,9 @@ export const FEED_ROUTES: readonly FeedRoute[] = Object.freeze([
     // it publishes is the one `about.excludes` describes.
     // An offer whose expiry the index has not read yet (a stub) is left
     // out too: its expiry would otherwise read as "never".
-    fixed: { excludeExpired: '1', excludeUnknownExpiry: '1' },
+    // A request posted to take over one named loan (#3845) is consumed only
+    // by that loan's handover, never filled from the book, so it is left out.
+    fixed: { excludeExpired: '1', excludeUnknownExpiry: '1', excludeTakeoverOffers: '1' },
     about: {
       what: 'The open offer book, paginated.',
       source: CHAIN_EVENTS,
@@ -134,6 +136,7 @@ export const FEED_ROUTES: readonly FeedRoute[] = Object.freeze([
         'cancelled, filled and expired offers',
         'offers whose expiry the index has not read yet (`/offers/stats` counts them as `activeUnknownExpiry`)',
         'gasless signed offers (their own book, not indexed here)',
+        'requests posted to take over one named loan (only that loan\'s handover can take them)',
       ],
     },
   },

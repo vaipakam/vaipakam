@@ -47,7 +47,7 @@ describe('listResetOnDiamondChange — schema-aware, pinned to the real schema',
         return cols.includes('chain_id') && !cols.includes('diamond');
       });
     expect(await listResetOnDiamondChange(keeper.d1 as KeeperD1)).toEqual(oracle);
-    expect(oracle).toEqual(['hf_band_state', 'keeper_commitment_day', 'keeper_commitment_scan', 'keeper_ops_alert']);
+    expect(oracle).toEqual(['hf_band_state', 'keeper_commitment_day', 'keeper_commitment_scan', 'keeper_ops_alert', 'keeper_tier_evidence']);
   });
 });
 

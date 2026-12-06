@@ -29,6 +29,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { discountPathPosture } from '../src/discountPath';
+import { describePostures, sourcePostures, type MarketDataSettings } from '../src/marketDataSources';
 import { keeperBuild, setKeeperBuild } from '../src/decisionRecord';
 import { buildHostEnv } from './hostEnv';
 import { createHostLeaseRenewal, createHostTick } from './hostTick';
@@ -61,6 +62,10 @@ function main(): void {
   // #2633 — the discount path's arming, stated once from the parser the
   // passes use, so it is readable without waiting for a loan to reach it.
   log(`[keeper-host] discount path: ${discountPathPosture(env.DISCOUNT_PATH_CHAIN_IDS)}`);
+  // #4077 — the outside market-data sources, stated once from the rule every
+  // pass runs. On a mainnet keeper a source switched on without its plan's
+  // key is refused here by name, and again on every run; no pass reads it.
+  log(`[keeper-host] market-data sources: ${describePostures(sourcePostures(process.env as MarketDataSettings))}`);
   if (process.argv.includes('--check')) {
     log(
       `[keeper-host] check: build loads; database ${missingD1.length > 0 ? `not configured (${missingD1.join(', ')} unset)` : 'configured'}`,

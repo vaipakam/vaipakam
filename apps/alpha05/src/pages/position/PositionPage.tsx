@@ -25,6 +25,7 @@ import { WhyLink } from '../../shared/help/WhyLink';
 import { Notice } from '../../shared/ui/Notice';
 import { FrozenNotice, useFrozenState } from '../../shared/sanctions/FrozenNotice';
 import { GetCash, cashLoanOf, useCashFlowHeld } from './GetCash';
+import { LendAgainCard } from './LendAgainCard';
 import { LoanActions } from './LoanActions';
 import { FallbackEndCard, useFallbackFinishHeld } from './FallbackEndCard';
 import { LoanStatement } from './LoanStatement';
@@ -254,6 +255,7 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
           {text('frozen.reservedUnread')}
         </p>
       )}
+      <LendAgainCard loan={l} repaid={loanStatusName(l.status) === 'repaid'} viewer={account} meta={meta} />
       {surplusOpen && (
         <p className="tier-a" data-testid="position-surplus-open">
           {text('frozen.openForSurplus')}

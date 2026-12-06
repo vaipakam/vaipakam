@@ -59,6 +59,22 @@ export async function closeOutOnly(page: Page): Promise<void> {
   await page.getByTestId('terms-hold').waitFor({ state: 'detached', timeout: 30_000 });
 }
 
+/** Connect as a wallet that is NOT current on the Terms in force and has
+ *  chosen to use the app without accepting them (#4242): the first connect
+ *  in a session declines the acceptance and chooses "Only close out what I
+ *  have"; a later connect in the same session finds that choice kept. Either
+ *  way the page body is shown with the standing close-out notice, and every
+ *  step PLT-071 never asks the Terms for (depositing, the account safety
+ *  settings) must then complete without an acceptance. */
+export async function connectNotCurrent(page: Page): Promise<void> {
+  await connectWallet(page);
+  const exits = page.getByTestId('connect-terms-exits');
+  const locked = page.locator('[data-testid="terms-hold"][data-state="locked"]');
+  await Promise.race([exits.waitFor({ state: 'visible', timeout: 60_000 }), locked.waitFor({ state: 'visible', timeout: 60_000 })]);
+  if (!(await exits.isVisible())) await closeOutOnly(page);
+  await exits.waitFor({ state: 'visible', timeout: 30_000 });
+}
+
 /** Open the More sheet when the page folds the navigation into it (phone
  *  width), so a spec can reach the primary navigation and the mode control
  *  on either device. */

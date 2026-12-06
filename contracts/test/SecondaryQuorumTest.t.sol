@@ -799,14 +799,14 @@ contract SecondaryQuorumTest is Test {
         assertFalse(ok);
     }
 
-    function testPriceStatus_staleChainlink_isUnavailable() public {
-        // A stale primary answer is a missing price, whatever the
-        // secondaries would have said.
+    function testPriceStatus_staleChainlink_isDivergent() public {
+        // A stale primary answer is a distrusted price, never a missing one
+        // (#4003), whatever the secondaries would have said.
         _enableTellor();
         _mockTellorDisagree();
         vm.warp(block.timestamp + 30 days);
         (OracleFacet.PriceStatus st, , ) = _status();
-        assertEq(uint8(st), uint8(OracleFacet.PriceStatus.Unavailable));
+        assertEq(uint8(st), uint8(OracleFacet.PriceStatus.Divergent));
     }
 
     /// @dev The cross-check divergence as `_validatePythCrossCheck` encodes
@@ -835,16 +835,17 @@ contract SecondaryQuorumTest is Test {
         assertEq(uint8(st), uint8(OracleFacet.PriceStatus.Divergent), "cross-check distrust, not missing");
     }
 
-    /// @notice A divergence is recognised at its own encoded length, so data
-    ///         that only borrows a divergence selector is not one.
-    function testPriceStatus_divergenceSelectorAtTheWrongLength_isUnavailable() public {
+    /// @notice Only the guard's own "no source" refusal reads as a missing
+    ///         price (#4003): any other refusal, even data that only borrows
+    ///         a divergence selector, is distrusted.
+    function testPriceStatus_divergenceSelectorAtTheWrongLength_isDivergent() public {
         vm.mockCallRevert(
             LibTestPriceGuard.guardOf(address(diamond)),
             abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockAsset),
             abi.encodeWithSelector(OracleFacet.OracleCrossCheckDivergence.selector)
         );
         (OracleFacet.PriceStatus st, , ) = _status();
-        assertEq(uint8(st), uint8(OracleFacet.PriceStatus.Unavailable));
+        assertEq(uint8(st), uint8(OracleFacet.PriceStatus.Divergent));
     }
 
     // ─── #665 — the Tellor dispute buffer ───────────────────────────────

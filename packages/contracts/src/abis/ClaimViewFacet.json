@@ -196,6 +196,40 @@
   },
   {
     "type": "function",
+    "name": "getHeldForLender",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "frozenFor",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "releasableNow",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getOwedAtDefault",
     "inputs": [
       {

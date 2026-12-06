@@ -116,6 +116,7 @@ import { loanSaleListingEnabled, LoanSaleFlow } from '../components/LoanSaleFlow
 import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { LoanKeeperCard } from '../components/LoanKeeperCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
+import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
 import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
 import { useSaleExitVerdict } from '../data/saleExitVerdict';
@@ -4841,6 +4842,25 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           isRental={isRental}
           cadence={pageCadence}
           principalAsset={row.lendingAsset as `0x${string}`}
+          busy={busy}
+          setBusy={setBusy}
+        />
+      ) : null}
+
+      {/* #4068 — on a loan a refinance opened: the earlier loan's borrowing
+          and its standing settings, and the one step that makes them act
+          here. Only for the confirmed borrower-position holder of an open
+          ERC-20 loan, the only loan a borrowing takes. */}
+      {address &&
+      freshData(nftOwners) !== undefined &&
+      isBorrowerHolder &&
+      row.status === 'active' &&
+      !closedThisSession &&
+      !isRental ? (
+        <RefinanceCarryCard
+          loanId={row.loanId}
+          lendingAsset={row.lendingAsset as `0x${string}`}
+          collateralAsset={row.collateralAsset as `0x${string}`}
           busy={busy}
           setBusy={setBusy}
         />

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
@@ -387,6 +388,9 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         LibAuth.requirePositionManager(loan.lenderTokenId);
 
         _validateExtendCaps(enabled, minRateBps, maxRateBps, maxNewExpiry);
+        // #3760 — an advance needs a firm due date: no extension consent while
+        // the position carries one (LenderCashOutDesign §6.5).
+        if (enabled) LibAdvance.requireUnlocked(s, loanId);
 
         s.autoExtendLenderCaps[loanId] = LibVaipakam.AutoExtendCaps({
             enabled: enabled,
@@ -582,5 +586,21 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
             holder, gross, loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid, false
         );
         return fee < b.maxExtensionFee ? fee : b.maxExtensionFee;
+    }
+
+    /// @notice #3618 follow-up — the latest new end an extension may give
+    ///         `loanId` because of the lend-until time of the intent that made
+    ///         it, or 0 when none binds (not an intent loan, no lend-until
+    ///         time, or the intent's owner no longer holds the lender
+    ///         position). `extendLoanInPlace` refuses a later end with
+    ///         {AutoExtendPastLendUntil}; a keeper folds this into the caps'
+    ///         expiry bound when it sizes an extension.
+    ///         Moved here from AutoLifecycleFacet (#3760, EIP-170 room),
+    ///         beside {getExtendFunding}, the other extension-sizing read;
+    ///         selector unchanged.
+    /// @param  loanId The loan.
+    /// @return lendUntil The bound, or 0.
+    function getAutoExtendLendUntil(uint256 loanId) external view returns (uint64 lendUntil) {
+        return LibIntentTerms.extensionBound(LibVaipakam.storageSlot().loans[loanId]);
     }
 }

@@ -1750,6 +1750,170 @@ library LibVaipakam {
         uint64 setAt;
     }
 
+    /// @notice #3760 — an Auto-lend slot owner's consent to advance on loans
+    ///         (LenderCashOutDesign §6.1). Its own record beside the slot,
+    ///         keyed like `lenderIntent`, cleared whenever the slot's terms
+    ///         are set again (the `InstantSlot` precedent), so a consent never
+    ///         outlives the terms it was given against.
+    /// @param consent     The slot advances on loans.
+    /// @param maxShareBps The largest share of a loan's outstanding principal
+    ///                    the slot advances, interest to the grace end
+    ///                    included (default 7,000; never above 8,500).
+    /// @param setAt       When the consent was given (the minimum-age rule).
+    struct AdvanceSlot {
+        bool consent;
+        uint16 maxShareBps;
+        uint64 setAt;
+    }
+
+    /// @notice #3667 Part B — an Auto-lend slot owner's consent to buy the
+    ///         lender side of existing loans at a price
+    ///         (SecondaryDebtMarketDesign §5). Its own record beside the slot,
+    ///         separate from the instant market's takeover consent (which
+    ///         stays face value only), cleared whenever the slot's terms are
+    ///         set again or the slot is cancelled, so a consent never outlives
+    ///         the terms it was given against.
+    /// @param consent The slot buys existing loans.
+    /// @param setAt   When the consent was given (a fill waits the intent age).
+    struct BuyingSlot {
+        bool consent;
+        uint64 setAt;
+    }
+
+    /// @notice #3790 K2 — what a lender's sale instruction lets anyone do
+    ///         with the position (`LibSaleInstruction`).
+    enum SaleInstructionKind {
+        None,
+        FaceValue,
+        AtPrice
+    }
+
+    /// @notice #3790 K2 — a lender position holder's per-loan sale
+    ///         instruction, run by anyone (`LibSaleInstruction`).
+    /// @param holder     The holder who set it.
+    /// @param kind       FaceValue (to a takeover slot) or AtPrice (to a
+    ///                   buying slot, at exactly `priceBps`).
+    /// @param priceBps   AtPrice only: the price, basis points of the
+    ///                   principal outstanding at the sale, 1 to 10,000.
+    /// @param earliest   The first moment it may run (0 = at once).
+    /// @param validUntil The last moment it may run.
+    /// @param tokenId    The lender token it was set on.
+    /// @param moves      That token's transfer count when it was set: any
+    ///                   later move of the token lapses it.
+    struct SaleInstruction {
+        address holder;
+        SaleInstructionKind kind;
+        uint16 priceBps;
+        uint64 earliest;
+        uint64 validUntil;
+        uint256 tokenId;
+        uint256 moves;
+        /// @dev The holder's lock generation when set (#3790 K2, #3900:
+        ///      holder-lock epoch + protected vault lock count): any lock
+        ///      of either kind ends it.
+        uint256 lockGeneration;
+    }
+
+    /// @notice #3760 — an advance against a lender position, kept BY LOAN
+    ///         (LenderCashOutDesign §6.5): the final claim retires the lender
+    ///         token while the advance may still be owed from it. Opened by
+    ///         `LenderAdvanceFacet`, then booked and paid only by
+    ///         `LenderSideFacet` (the host `LibLenderSide` self-calls).
+    /// @param slotOwner       The Auto-lend slot owner who advanced the money.
+    /// @param collateralAsset The collateral asset of the slot's key (the
+    ///                        loan's collateral asset); the lending asset is
+    ///                        the loan's principal asset.
+    /// @param slot            The slot index it came from.
+    /// @param open            True while anything is owed.
+    /// @param rateBps         The advance's fixed yearly rate, by time.
+    /// @param treasuryFeeBps  The treasury's cut of the advance's interest,
+    ///                        fixed at the advance's start.
+    /// @param openedAt        When the advance was taken.
+    /// @param accruedAt       When interest was last brought up to date.
+    /// @param advanced        The principal advanced at the start (gross,
+    ///                        before the initiation fee was taken from it).
+    /// @param principalOwed   Advance principal still owed.
+    /// @param interestOwed    Interest accrued and not yet paid.
+    /// @param setAside        Paid to the advance as the money arrived for the
+    ///                        position, and still in `custody`'s vault under the
+    ///                        advance's lien, for the slot owner. Interest has
+    ///                        stopped on it.
+    /// @param setAsideInterest The interest part of `setAside` (in the
+    ///                        principal asset), so its payout takes the
+    ///                        treasury's cut from the interest only.
+    /// @param setAsideAsset   The asset `setAside` is in: the principal asset,
+    ///                        or the collateral asset after an in-kind split.
+    /// @param custody         Whose vault holds `setAside` (the loan's stored
+    ///                        lender; consolidation leaves a locked lender
+    ///                        side where it is, so this does not move).
+    /// @param interestPaid    Interest booked as paid over the advance's life.
+    /// @param shortfall       What the loan's end left unpaid, stated at close.
+    /// @param finalBooked     The whole final lender claim the advance has been
+    ///                        booked against so far (0 = none yet), so a later
+    ///                        change to that claim books only its difference.
+    /// @param finalToAdvance  How much of that final claim went to the advance.
+    /// @param inKindSetAside  Collateral (in `collateralAsset`) a fallback's
+    ///                        in-kind split gave the advance, in `custody`'s
+    ///                        vault under the advance's lien for the slot owner.
+    /// @param inKindInterest  The part of `inKindSetAside` that stands for
+    ///                        interest, so its payout takes the treasury's cut
+    ///                        from the interest only.
+    /// @param heldElsewhere   Cash set aside for the slot owner in vaults
+    ///                        other than `custody` (a holder's own repayment
+    ///                        while the slot owner is flagged), listed by
+    ///                        vault in `advanceHolds`; their sum.
+    /// @param inKindRateNum   Collateral units per `inKindRateDen` principal
+    ///                        units: the rate an in-kind end of the loan is
+    ///                        split at. A fallback's own stored rate, or, for
+    ///                        a default that delivers collateral directly, the
+    ///                        rate read when the default wrote its claim.
+    ///                        `inKindRateDen` 0: no price (the advance takes
+    ///                        the whole slice).
+    /// @param inKindRateDen   See `inKindRateNum`.
+    /// @param inKindRateRead  The rate was read at a direct in-kind default
+    ///                        (not copied from a fallback), so a release of a
+    ///                        parked leg later splits at that same rate.
+    struct Advance {
+        address slotOwner;
+        address collateralAsset;
+        uint8 slot;
+        bool open;
+        uint16 rateBps;
+        uint16 treasuryFeeBps;
+        uint64 openedAt;
+        uint64 accruedAt;
+        uint256 advanced;
+        uint256 principalOwed;
+        uint256 interestOwed;
+        uint256 setAside;
+        uint256 setAsideInterest;
+        address setAsideAsset;
+        address custody;
+        uint256 interestPaid;
+        uint256 shortfall;
+        uint256 finalBooked;
+        uint256 finalToAdvance;
+        uint256 inKindSetAside;
+        uint256 inKindInterest;
+        uint256 heldElsewhere;
+        uint256 inKindRateNum;
+        uint256 inKindRateDen;
+        bool inKindRateRead;
+    }
+
+    /// @notice #3760 — cash set aside for an advance's slot owner in one
+    ///         vault other than the advance's `custody`, under the advance's
+    ///         lien there (LenderCashOutDesign §6.4: money is booked where it
+    ///         arrived, and interest stops on it then).
+    /// @param vault    Whose vault holds it.
+    /// @param amount   How much (in the loan's principal asset).
+    /// @param interest The interest part of `amount`.
+    struct AdvanceHold {
+        address vault;
+        uint256 amount;
+        uint256 interest;
+    }
+
     /// @dev #3328 — the kind of collateral set a collection offer names.
     ///      `None` marks an offer that is not a collection offer.
     enum CollateralSetKind {
@@ -2749,6 +2913,14 @@ library LibVaipakam {
         ///      lower this field in the same step, or the match reads interest
         ///      as bonus.
         uint256 lenderBonusDue;
+        // #3760 — the collateral-per-principal rate the fallback priced its
+        // split at (`rateNum / rateDen`, LibFallback.Rate), recorded only when
+        // an advance is open on the loan, so the advance's in-kind share after
+        // the one retry uses the fallback's own rate. `rateDen == 0`: the
+        // fallback had no price (the advance then takes the whole lender
+        // slice, LenderCashOutDesign §6.6). Appended.
+        uint256 rateNum;
+        uint256 rateDen;
     }
 
     /**
@@ -9213,6 +9385,42 @@ library LibVaipakam {
         ///      while the count is unchanged, so a round trip (away and back)
         ///      lapses it too. Appended — append-only.
         mapping(uint256 => uint256) offerFullTariffMoves;
+        /// @dev #3844 — per borrower offer, the loan whose obligation it was
+        ///      posted to take over (0 = an ordinary request). Written once, by
+        ///      `OfferCreateFacet.createTakeoverOffer`, inside the creation
+        ///      transaction. An obligation handover consumes only an offer
+        ///      that names the loan it hands over, and an offer that names a
+        ///      loan is refused by every route that would open a new loan from
+        ///      it (accept, match and their previews). Appended — append-only.
+        mapping(uint256 => uint256) takeoverOfferLoan;
+        /// @dev #3760 — the advance against each loan's lender position, by
+        ///      loan. Opened by `LenderAdvanceFacet`, then written only by
+        ///      `LenderSideFacet`. Appended — append-only.
+        mapping(uint256 => Advance) advances;
+        /// @dev #3760 — each Auto-lend slot's consent to advance on loans,
+        ///      keyed like `lenderIntent`. Written only by
+        ///      `LenderAdvanceFacet.setAdvanceSlot` and cleared by
+        ///      `LenderIntentFacet.setLenderIntent` / `cancelLenderIntent`.
+        mapping(address => mapping(address => mapping(address => mapping(uint8 => AdvanceSlot)))) advanceSlot;
+        /// @dev #3760 — the advance feature's own switch (off at deploy).
+        ///      Off refuses new advances; an open one still runs to its end.
+        bool advancesEnabled;
+        /// @dev #3760 — per loan, the advance's cash set aside in vaults other
+        ///      than its custody, by vault ({AdvanceHold}). Written only by
+        ///      `LenderSideFacet`. Appended — append-only.
+        mapping(uint256 => AdvanceHold[]) advanceHolds;
+        /// @dev #3667 Part B — each Auto-lend slot's consent to buy existing
+        ///      loans at a price ({BuyingSlot}), keyed like `lenderIntent`.
+        ///      Written only by `LenderCashOutFacet.setBuyingSlot` and
+        ///      cleared by `LenderIntentFacet.setLenderIntent` /
+        ///      `cancelLenderIntent`.
+        mapping(address => mapping(address => mapping(address => mapping(uint8 => BuyingSlot)))) buyingSlot;
+        /// @dev #3790 K2 — per loan, its lender position holder's sale
+        ///      instruction ({SaleInstruction}). Written only by
+        ///      `LenderCashOutFacet.setSaleInstruction` /
+        ///      `clearSaleInstruction`; deleted by any slot sale or takeover
+        ///      of the loan (`InstantTakeoverFacet`).
+        mapping(uint256 => SaleInstruction) saleInstruction;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -11125,7 +11333,7 @@ library LibVaipakam {
     // ─── Phase 6: Keeper action bitmask constants ────────────────────────────
     // Each keeper carries a `uint16` bitmask of actions they're authorised to
     // drive for a given NFT holder. Bits are OR'd together; up to 16 actions
-    // (7 defined today; bit 4 retired by #3042, bits 8–15 spare). The constants are `uint16` to match
+    // (4 defined today: bits 5–8; bits 0–4 retired, bits 9–15 spare). The constants are `uint16` to match
     // the `approvedKeeperActions[user][keeper]` storage type. The container was
     // widened from `uint8` in #1221 (E-4/E-10 prereq): the original 8 bits
     // filled the byte, so adding a 9th action would otherwise force a storage +
@@ -11134,10 +11342,13 @@ library LibVaipakam {
     // `KEEPER_ACTION_ALL`, and add the executor's `requireKeeperFor` check. No
     // storage migration (mapping values are one-per-slot, right-aligned, so a
     // value written as `uint8` reads back identically as `uint16`).
-    uint16 internal constant KEEPER_ACTION_COMPLETE_LOAN_SALE = 1 << 0; // 0x01
-    uint16 internal constant KEEPER_ACTION_COMPLETE_OFFSET = 1 << 1; // 0x02 — grants nothing since K1 (the external completeOffset is gone)
-    uint16 internal constant KEEPER_ACTION_INIT_EARLY_WITHDRAW = 1 << 2; // 0x04
-    uint16 internal constant KEEPER_ACTION_INIT_PRECLOSE = 1 << 3; // 0x08 — grants nothing since K1 (early close is the holder's own)
+    // Bits 0–3 (0x01 COMPLETE_LOAN_SALE, 0x02 COMPLETE_OFFSET,
+    // 0x04 INIT_EARLY_WITHDRAW, 0x08 INIT_PRECLOSE) are retired. K1 made the
+    // early close (direct close, obligation handover, offset) the borrower
+    // position holder's own and removed the external `completeOffset`; K2
+    // (#3790) made the listing the lender position holder's own and removed the
+    // external `completeLoanSale`, so none of the four has a reader left. They
+    // are outside `KEEPER_ACTION_ALL`, so granting any of them reverts.
     // Bit 4 (0x10) was `KEEPER_ACTION_REFINANCE`, the delegation a keeper
     // needed to complete a refinance after the fact. #3042 retired that
     // completion: every refinance now completes inside the accept of its
@@ -11174,7 +11385,9 @@ library LibVaipakam {
     ///      widened this from 0x1F to 0x3F at the same time the
     ///      `extendLoanInPlace` executor landed; #393 v1-c widened it 0x3F →
     ///      0x7F with SIGNED_FILL; #393 v1-d.2 widened it 0x7F → 0xFF with
-    ///      AUTO_ROLL. #3042 then retired bit 4 (REFINANCE), leaving 0xEF. The
+    ///      AUTO_ROLL. #3042 then retired bit 4 (REFINANCE), leaving 0xEF; #3088
+    ///      added LOCK_VAULT (0x1EF); K1 / K2 (#3790) retired bits 0–3,
+    ///      leaving 0x1E0. The
     ///      container is now uint16 (#1221); a bit 8–15 action, when defined,
     ///      is OR'd in here.
     /// @dev Protected account mode — the one delegation that may LOCK the
@@ -11184,7 +11397,7 @@ library LibVaipakam {
     ///      no entry accepts this bit for an unlock or for any payout.
     ///      Principal-keyed, checked via `requireKeeperForPrincipal`.
     uint16 internal constant KEEPER_ACTION_LOCK_VAULT = 1 << 8; // 0x100
-    uint16 internal constant KEEPER_ACTION_ALL = 0x1EF;
+    uint16 internal constant KEEPER_ACTION_ALL = 0x1E0;
 
     /**
      * @notice Retrieves the Vaipakam storage slot.

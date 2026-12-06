@@ -26,8 +26,9 @@ type Scenario = ReturnType<typeof scenario>;
 const CHECKPOINT = parseAbi(['function checkpointHourlyPrices(address[] assets)']);
 
 /** Write this hour's price checkpoints for both tokens. Sent at a fixed
- *  limit, not an estimate: the price read inside catches running out of gas
- *  and skips the asset, so the node's estimate is too low (#3504). */
+ *  limit, not an estimate (#3504): each price read refuses to start without
+ *  its own gas reserve (about 1.1M), so the limit covers one reserve per
+ *  asset with room to spare. */
 async function checkpoint(sc: Scenario, assets: Hex[]): Promise<void> {
   const w = sc.wallet('lender');
   const hash = await w.writeContract({
@@ -35,7 +36,7 @@ async function checkpoint(sc: Scenario, assets: Hex[]): Promise<void> {
     abi: CHECKPOINT,
     functionName: 'checkpointHourlyPrices',
     args: [assets],
-    gas: 1_000_000n,
+    gas: 4_000_000n,
     chain: null,
     account: w.account!,
   });

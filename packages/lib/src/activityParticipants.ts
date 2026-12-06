@@ -72,6 +72,20 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // own vault under a lien until it can be delivered; the payer sees it held
   // and released.
   ['SettlementLegParked', ['payer']],
+  // #3760 — lender cash-out: the seller sees its sale; the advance's holder
+  // and slot owner each see the advance taken, repaid, paid out and closed,
+  // and the slot owner sees its own advance consent.
+  ['SellNowFilled', ['seller']],
+  ['AdvanceTaken', ['holder', 'slotOwner']],
+  ['AdvanceRepaidByHolder', ['holder']],
+  ['AdvancePaidOut', ['slotOwner']],
+  ['AdvancePayoutDeferred', ['slotOwner']],
+  ['AdvanceClosed', ['slotOwner']],
+  ['AdvanceShortfallRaised', ['slotOwner']],
+  ['AdvanceSlotSet', ['owner']],
+  ['BuyingSlotSet', ['owner']],
+  ['SaleInstructionSet', ['holder']],
+  ['SaleInstructionCleared', ['holder']],
   ['SettlementLegReleased', ['payer']],
   ['TreasuryShareParked', ['owner']],
   ['TreasuryShareReleased', ['owner']],
@@ -93,6 +107,7 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['LoanSaleCompleted', ['originalLender', 'newLender']],
   ['LoanSold', ['originalLender', 'newLender']],
   ['OffsetOfferCreated', ['borrower']],
+  ['TakeoverOfferPosted', ['creator']],
   ['OffsetCompleted', ['borrower']],
   ['LoanFallbackPending', ['lender']],
   ['LoanCuredFromFallback', ['borrower']],
@@ -220,6 +235,7 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['InstantBorrowed', ['borrower']],
   ['InstantSlotSet', ['owner']],
   ['InstantTakenOver', ['outgoingLender', 'incomingLender']],
+  ['LoanSoldToSlot', ['seller', 'buyer']],
   // ── Collection offers (#3328).
   ['CollectionOfferCreated', ['lender']],
   ['SignedCollectionOfferFilled', ['signer', 'borrower']],
