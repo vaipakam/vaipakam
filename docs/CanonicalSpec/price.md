@@ -430,15 +430,15 @@ Anyone may announce that the cross-check is silent for the asset. The announceme
 a reading that counts exists. It records its time, and says so in an event. Once the cross-check
 silence wait [PRM-114] has passed since the announcement, and for as long again, a close-out may go
 ahead on the primary answer, where that answer is inside its own feed's update window and the cross-
-check has published nothing since the announcement. A reading brought after the announcement ends
-it. One that confirms lets the step go ahead as usual; one that differs refuses (PRC-111). After the
-second wait the announcement has lapsed, and is made again. No other step goes ahead on it: a new
-loan and a withdrawal stay refused.
+check has published nothing since the announcement. A reading that counts, brought after the
+announcement, ends it. One that confirms lets the step go ahead as usual; one that differs refuses
+(PRC-111). After the second wait the announcement has lapsed, and is made again. No other step goes
+ahead on it: a new loan and a withdrawal stay refused.
 
 - **Tests owed:** the defaults for a rule, with an announcement refused while a reading counts,
   a close-out an instant before and after the wait and after twice the wait, a reading after the
-  announcement that confirms and one that differs, a primary answer outside its window, and a
-  new loan after the wait.
+  announcement that confirms and one that differs, a primary answer outside its window, the
+  source's last stale reading brought again after the announcement, and a new loan after the wait.
 
 ### PRC-114 · never
 
@@ -446,14 +446,15 @@ loan and a withdrawal stay refused.
 **When:** a cross-check reading counts and differs from the primary answer (PRC-111).
 
 No passing of time lifts the refusal.
-It ends only when the reading no longer counts, or by a mute or a removal under their own rules.
+It ends only when the reading no longer counts, or by a removal under its announced wait
+(PRC-213). A mute does not end it (PRC-122).
 Anyone may record that a close-out is held this way; an event says so, and another says when it
 ends.
 
 - **Against:** PRC-T06.
 - **Watch:** no step goes ahead on a primary answer while a reading that counts differs from it.
 - **Tests owed:** the defaults for a never, with a differing reading kept fresh past the silence
-  wait, an announcement made while it counts, and the two events.
+  wait, an announcement made while it counts, a mute while it differs, and the two events.
 
 ### PRC-115 · rule
 

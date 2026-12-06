@@ -102,10 +102,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-113 unit` |  |
 | `PRC-113 functional` |  |
 | `PRC-113 process` | on at least one path |
-| `PRC-113 extra` | with an announcement refused while a reading counts, a close-out an instant before and after the wait and after twice the wait, a reading after the announcement that confirms and one that differs, a primary answer outside its window, and a new loan after the wait |
+| `PRC-113 extra` | with an announcement refused while a reading counts, a close-out an instant before and after the wait and after twice the wait, a reading after the announcement that confirms and one that differs, a primary answer outside its window, the source's last stale reading brought again after the announcement, and a new loan after the wait |
 | `PRC-114 invariant` | held through random walks |
 | `PRC-114 abuse PRC-T06` |  |
-| `PRC-114 extra` | with a differing reading kept fresh past the silence wait, an announcement made while it counts, and the two events |
+| `PRC-114 extra` | with a differing reading kept fresh past the silence wait, an announcement made while it counts, a mute while it differs, and the two events |
 | `PRC-115 unit` |  |
 | `PRC-115 functional` |  |
 | `PRC-115 process` | on at least one path |
