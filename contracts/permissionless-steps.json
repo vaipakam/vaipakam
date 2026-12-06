@@ -37,6 +37,13 @@
       "class": "user",
       "why": "an ERC-20 transfer the holder approved"
     },
+    "AutoLifecycleFacet.extendLoanInPlace(uint256)": {
+      "class": "keeper",
+      "pass": "autoLifecycle",
+      "flag": "KEEPER_ENABLED",
+      "evidence": "apps/keeper/src/autoLifecycle.ts",
+      "note": "#3934 (K3): open to anyone, rate and term by rule (previewExtension states both and any refusal); once per window, since a run moves the window; no service-capacity charge. An automated run is refused while cfgAutoExtendEnabled is off; the borrower holder's manager may always extend. The keeper pass is to get its own arming flag, shipped disarmed (keeper thread)"
+    },
     "AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan(bool)": {
       "class": "user",
       "why": "the user's own setting"
@@ -159,7 +166,7 @@
       "pass": "matcher",
       "flag": "HELD_RECOMMIT_ENABLED",
       "evidence": "apps/keeper/src/matcher.ts",
-      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch"
+      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the held payments stay for the position holder's claim, and the keeper's matcher should disarm the step at the switch; #3934 (K3): anyone may run it while the origin slot lends again what comes back (the owner always), with no service-capacity charge, once per held payment (the held amount is taken); the keeper pass reads getRelendReturns instead of an AUTO_ROLL approval"
     },
     "LendingBalanceFacet.addLendingBalance(address,uint256)": {
       "class": "user",
@@ -197,7 +204,7 @@
       "pass": "matcher",
       "flag": "KEEPER_ENABLED",
       "evidence": "apps/keeper/src/matcher.ts",
-      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the repaid loan's lender claims normally instead, and the keeper's matcher should disarm the step at the switch"
+      "note": "#3864: refused while the network is closing (NetworkClosing), by name, the closing part of the opening rule only; the repaid loan's lender claims normally instead, and the keeper's matcher should disarm the step at the switch; #3934 (K3): anyone may run it while the origin slot lends again what comes back (the owner always), with no service-capacity charge, once per repaid loan (the claim is consumed); the keeper pass reads getRelendReturns instead of an AUTO_ROLL approval"
     },
     "LenderIntentFacet.setLenderIntent(address,address,uint8,uint256,uint256,uint16,uint32,uint256,bool,uint64,bool,bool,struct:LibVaipakam.IntentRateTerms,uint64)": {
       "class": "user",

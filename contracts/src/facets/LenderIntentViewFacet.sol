@@ -53,6 +53,22 @@ contract LenderIntentViewFacet {
         creditUnlocks = !capacityCovers && LibPriorityRouting.covers(s, owner, lendingAsset, collateralAsset, slot);
     }
 
+    /// @notice #3934 (K3) — a slot's "lend again what comes back": the value in
+    ///         effect, and whether the owner chose it (`chosen`) or it is the
+    ///         default (on when the slot has no end date, off when it has one).
+    ///         While it is on, anyone may run the roll and the re-commit for the
+    ///         slot's loans; the slot owner always may.
+    function getRelendReturns(
+        address owner,
+        address lendingAsset,
+        address collateralAsset,
+        uint8 slot
+    ) external view returns (bool enabled, bool chosen) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        chosen = s.relendReturns[owner][lendingAsset][collateralAsset][slot] != LibIntentTerms.RELEND_UNSET;
+        enabled = LibIntentTerms.relendOn(s, owner, lendingAsset, collateralAsset, slot);
+    }
+
     /// @notice Read a standing intent. `active == false` ⇒ none / cancelled.
     function getLenderIntent(
         address owner,
