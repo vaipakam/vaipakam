@@ -3126,7 +3126,10 @@
         "LenderEntryStamped": "Remise du prêteur enregistrée à la prise de la position",
         "Transfer": "Transfert",
         "Approval": "Approbation",
-        "SignedOfferCancelFloorRaised": "Anciennes offres signées annulées"
+        "SignedOfferCancelFloorRaised": "Anciennes offres signées annulées",
+        "FlashConsentSet": "Réglage des prêts flash mis à jour",
+        "FlashLoan": "Prêt flash pris et remboursé",
+        "FlashLoanSource": "Votre solde a été prêté dans un prêt flash"
       },
       "unavailableFallback": "Vos prêts et locations actuels sont toujours disponibles dans",
       "positionsLink": "Mes positions"
@@ -5117,6 +5120,8 @@
     "FlashCallbackRefused": "Le contrat emprunteur n'a pas confirmé le prêt flash avec la réponse standard, le prêt entier a donc été annulé. Rien n'a été prêté.",
     "FlashSelfLending": "Un prêt flash ne peut pas emprunter sur votre propre solde de prêt. Retirez-vous des prêteurs désignés, puis réessayez.",
     "FlashRequestInvalid": "La demande de prêt flash ne désignait aucun montant ou aucun prêteur. Indiquez un montant et au moins un prêteur, puis réessayez.",
-    "FlashSkipOwnerBlocked": "Ce prêteur a été ignoré : son compte ne peut pas prêter pour l'instant (prêt désactivé, compte signalé ou verrouillé, pas de coffre, ou Conditions non à jour)."
+    "FlashSkipOwnerBlocked": "Ce prêteur a été ignoré : son compte ne peut pas prêter pour l'instant (prêt désactivé, compte signalé ou verrouillé, pas de coffre, ou Conditions non à jour).",
+    "FlashFeeBoundsUnset": "Les prêts flash ne peuvent pas être activés tant que les bornes de la commission d'un prêteur n'ont pas été fixées. Rien n'a changé.",
+    "PositionToAggregatorAdapter": "Les jetons de position ne peuvent pas être envoyés à un adaptateur d'agrégateur : un adaptateur ne détient que les positions de prêteur ouvertes par son propre emplacement Auto-lend. Rien n'a été déplacé. Envoyez plutôt le jeton vers un portefeuille."
   }
 }

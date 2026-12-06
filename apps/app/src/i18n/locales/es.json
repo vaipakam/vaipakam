@@ -3126,7 +3126,10 @@
         "LenderEntryStamped": "Descuento del prestamista registrado al tomar la posición",
         "Transfer": "Transferencia",
         "Approval": "Aprobación",
-        "SignedOfferCancelFloorRaised": "Ofertas firmadas anteriores canceladas"
+        "SignedOfferCancelFloorRaised": "Ofertas firmadas anteriores canceladas",
+        "FlashConsentSet": "Ajuste de préstamos flash actualizado",
+        "FlashLoan": "Préstamo flash tomado y devuelto",
+        "FlashLoanSource": "Tu saldo se prestó en un préstamo flash"
       },
       "unavailableFallback": "Tus préstamos y alquileres actuales siempre están disponibles en",
       "positionsLink": "Mis posiciones"
@@ -5117,6 +5120,8 @@
     "FlashCallbackRefused": "El contrato prestatario no confirmó el préstamo flash con la respuesta estándar, así que se deshizo todo el préstamo. No se prestó nada.",
     "FlashSelfLending": "Un préstamo flash no puede tomar prestado de tu propio saldo de préstamo. Quítate de los prestamistas indicados e inténtalo de nuevo.",
     "FlashRequestInvalid": "La solicitud de préstamo flash no indicaba importe ni prestamistas. Indica un importe y al menos un prestamista e inténtalo de nuevo.",
-    "FlashSkipOwnerBlocked": "Se omitió este prestamista: su cuenta no puede prestar ahora (préstamo desactivado, cuenta marcada o bloqueada, sin bóveda, o sin los Términos al día)."
+    "FlashSkipOwnerBlocked": "Se omitió este prestamista: su cuenta no puede prestar ahora (préstamo desactivado, cuenta marcada o bloqueada, sin bóveda, o sin los Términos al día).",
+    "FlashFeeBoundsUnset": "Los préstamos flash no se pueden activar hasta que se fijen los límites de la comisión de un prestamista. No cambió nada.",
+    "PositionToAggregatorAdapter": "Los tokens de posición no se pueden enviar a un adaptador de agregador: un adaptador solo guarda las posiciones de prestamista que abre su propio espacio de Auto-lend. No se movió nada. Envía el token a una billetera."
   }
 }

@@ -3126,7 +3126,10 @@
         "LenderEntryStamped": "포지션 인수 시 대출자 할인이 기록됨",
         "Transfer": "전송",
         "Approval": "승인",
-        "SignedOfferCancelFloorRaised": "이전 서명 제안 취소됨"
+        "SignedOfferCancelFloorRaised": "이전 서명 제안 취소됨",
+        "FlashConsentSet": "플래시 론 설정 업데이트됨",
+        "FlashLoan": "플래시 론을 빌리고 상환함",
+        "FlashLoanSource": "내 잔액이 플래시 론으로 대여됨"
       },
       "unavailableFallback": "현재 대출과 임대는 항상 다음에서 확인할 수 있습니다",
       "positionsLink": "내 포지션"
@@ -5117,6 +5120,8 @@
     "FlashCallbackRefused": "차입 컨트랙트가 표준 응답으로 플래시 론을 확인하지 않아 대출 전체가 취소되었습니다. 아무것도 대여되지 않았습니다.",
     "FlashSelfLending": "플래시 론은 본인의 대여 잔액에서 빌릴 수 없습니다. 지정한 대여자에서 본인을 빼고 다시 시도하세요.",
     "FlashRequestInvalid": "플래시 론 요청에 금액이나 대여자가 지정되지 않았습니다. 금액과 대여자를 한 명 이상 지정한 뒤 다시 시도하세요.",
-    "FlashSkipOwnerBlocked": "이 대여자는 건너뛰었습니다: 계정이 지금 대여할 수 없습니다(대여 꺼짐, 표시되었거나 잠긴 계정, 볼트 없음, 또는 약관이 최신이 아님)."
+    "FlashSkipOwnerBlocked": "이 대여자는 건너뛰었습니다: 계정이 지금 대여할 수 없습니다(대여 꺼짐, 표시되었거나 잠긴 계정, 볼트 없음, 또는 약관이 최신이 아님).",
+    "FlashFeeBoundsUnset": "대출자 수수료의 한도가 설정되기 전에는 플래시 론을 켤 수 없습니다. 아무것도 바뀌지 않았습니다.",
+    "PositionToAggregatorAdapter": "포지션 토큰은 애그리게이터 어댑터로 보낼 수 없습니다: 어댑터는 자신의 Auto-lend 슬롯이 연 대출자 포지션만 보유합니다. 아무것도 옮겨지지 않았습니다. 대신 토큰을 지갑으로 보내세요."
   }
 }

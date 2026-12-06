@@ -3126,7 +3126,10 @@
         "LenderEntryStamped": "Rabatt des Kreditgebers bei Übernahme der Position erfasst",
         "Transfer": "Übertragung",
         "Approval": "Genehmigung",
-        "SignedOfferCancelFloorRaised": "Ältere signierte Angebote storniert"
+        "SignedOfferCancelFloorRaised": "Ältere signierte Angebote storniert",
+        "FlashConsentSet": "Flash-Kredit-Einstellung aktualisiert",
+        "FlashLoan": "Flash-Kredit aufgenommen und zurückgezahlt",
+        "FlashLoanSource": "Ihr Guthaben wurde in einem Flash-Kredit verliehen"
       },
       "unavailableFallback": "Ihre aktuellen Kredite und Vermietungen sind jederzeit verfügbar auf",
       "positionsLink": "Meine Positionen"
@@ -5117,6 +5120,8 @@
     "FlashCallbackRefused": "Der Kreditnehmer-Vertrag hat den Flash-Kredit nicht mit der Standardantwort bestätigt, daher wurde der ganze Kredit rückgängig gemacht. Es wurde nichts verliehen.",
     "FlashSelfLending": "Ein Flash-Kredit kann nicht aus Ihrem eigenen Verleihguthaben leihen. Entfernen Sie sich aus den genannten Kreditgebern und versuchen Sie es erneut.",
     "FlashRequestInvalid": "Die Flash-Kredit-Anfrage nannte keinen Betrag oder keine Kreditgeber. Nennen Sie einen Betrag und mindestens einen Kreditgeber und versuchen Sie es erneut.",
-    "FlashSkipOwnerBlocked": "Dieser Kreditgeber wurde übersprungen: Sein Konto kann derzeit nicht verleihen (Verleihen ausgeschaltet, ein markiertes oder gesperrtes Konto, kein Vault oder nicht auf dem aktuellen Stand der Bedingungen)."
+    "FlashSkipOwnerBlocked": "Dieser Kreditgeber wurde übersprungen: Sein Konto kann derzeit nicht verleihen (Verleihen ausgeschaltet, ein markiertes oder gesperrtes Konto, kein Vault oder nicht auf dem aktuellen Stand der Bedingungen).",
+    "FlashFeeBoundsUnset": "Flash-Kredite können erst eingeschaltet werden, wenn die Grenzen für die Gebühr eines Kreditgebers festgelegt sind. Es wurde nichts geändert.",
+    "PositionToAggregatorAdapter": "Positions-Token können nicht an einen Aggregator-Adapter gesendet werden: Ein Adapter hält nur die Kreditgeberpositionen, die sein eigener Auto-lend-Platz eröffnet. Es wurde nichts bewegt. Senden Sie das Token stattdessen an eine Wallet."
   }
 }

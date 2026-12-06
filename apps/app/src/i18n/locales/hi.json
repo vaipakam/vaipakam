@@ -3126,7 +3126,10 @@
         "LenderEntryStamped": "पोज़िशन लेते समय ऋणदाता की छूट दर्ज हुई",
         "Transfer": "Transfer",
         "Approval": "Approval",
-        "SignedOfferCancelFloorRaised": "पुराने हस्ताक्षरित ऑफ़र रद्द किए गए"
+        "SignedOfferCancelFloorRaised": "पुराने हस्ताक्षरित ऑफ़र रद्द किए गए",
+        "FlashConsentSet": "Flash lending सेटिंग अपडेट की गई",
+        "FlashLoan": "Flash loan लिया गया और चुकाया गया",
+        "FlashLoanSource": "आपका बैलेंस एक flash loan में उधार दिया गया"
       },
       "unavailableFallback": "आपके current loans और rentals हमेशा available हैं",
       "positionsLink": "My positions"
@@ -5117,6 +5120,8 @@
     "FlashCallbackRefused": "Borrowing contract ने standard जवाब से flash loan की पुष्टि नहीं की, इसलिए पूरा loan वापस ले लिया गया। कुछ भी उधार नहीं दिया गया।",
     "FlashSelfLending": "Flash loan आपके अपने lending balance से उधार नहीं ले सकता। बताए गए lenders में से खुद को हटाएँ, फिर दोबारा कोशिश करें।",
     "FlashRequestInvalid": "Flash loan request में कोई राशि या कोई lender नहीं बताया गया। एक राशि और कम से कम एक lender बताएँ, फिर दोबारा कोशिश करें।",
-    "FlashSkipOwnerBlocked": "यह lender छोड़ दिया गया: इसका account अभी उधार नहीं दे सकता (lending बंद, flagged या locked account, कोई vault नहीं, या Terms पर current नहीं)।"
+    "FlashSkipOwnerBlocked": "यह lender छोड़ दिया गया: इसका account अभी उधार नहीं दे सकता (lending बंद, flagged या locked account, कोई vault नहीं, या Terms पर current नहीं)।",
+    "FlashFeeBoundsUnset": "जब तक ऋणदाता के शुल्क की सीमाएँ तय नहीं होतीं, flash lending चालू नहीं की जा सकती। कुछ नहीं बदला।",
+    "PositionToAggregatorAdapter": "Position token किसी aggregator adapter को नहीं भेजे जा सकते: adapter केवल वही ऋणदाता positions रखता है जो उसका अपना Auto-lend slot खोलता है। कुछ भी नहीं हिला। इसके बजाय token किसी wallet में भेजें।"
   }
 }

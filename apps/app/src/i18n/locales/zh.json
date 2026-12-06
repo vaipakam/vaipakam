@@ -3126,7 +3126,10 @@
         "LenderEntryStamped": "接手仓位时已记录出借人折扣",
         "Transfer": "转账",
         "Approval": "授权",
-        "SignedOfferCancelFloorRaised": "较早的签名报价已取消"
+        "SignedOfferCancelFloorRaised": "较早的签名报价已取消",
+        "FlashConsentSet": "闪电贷设置已更新",
+        "FlashLoan": "闪电贷已借入并归还",
+        "FlashLoanSource": "你的余额已在一笔闪电贷中借出"
       },
       "unavailableFallback": "您的当前贷款和租赁始终可在这里查看",
       "positionsLink": "我的持仓"
@@ -5117,6 +5120,8 @@
     "FlashCallbackRefused": "借款合约未以标准应答确认闪电贷，因此整笔贷款已被撤销。未借出任何资金。",
     "FlashSelfLending": "闪电贷不能从您自己的出借余额中借款。请将自己从所列出借人中移除后重试。",
     "FlashRequestInvalid": "闪电贷请求未指明金额或出借人。请指明金额并至少列出一个出借人后重试。",
-    "FlashSkipOwnerBlocked": "已跳过此出借人：其账户目前无法出借（出借已关闭、账户被标记或锁定、没有金库，或未同意最新条款）。"
+    "FlashSkipOwnerBlocked": "已跳过此出借人：其账户目前无法出借（出借已关闭、账户被标记或锁定、没有金库，或未同意最新条款）。",
+    "FlashFeeBoundsUnset": "在设定出借人手续费的上下限之前，无法开启闪电贷。未做任何更改。",
+    "PositionToAggregatorAdapter": "头寸代币不能发送到聚合器适配器：适配器只持有其自身 Auto-lend 位开立的出借人头寸。未移动任何资产。请改为将代币发送到钱包。"
   }
 }
