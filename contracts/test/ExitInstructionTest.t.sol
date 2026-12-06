@@ -1409,4 +1409,179 @@ contract ExitInstructionTest is SetupTest {
         _x().runExit(LOAN, _routes(1), type(uint64).max);
         assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "run under asset pause");
     }
+
+    // ─── Named refusals and announcements (test gap report, #3752) ───
+
+    /// @dev Only the two forms exist; anything else is refused by name.
+    function test_settings_unknownFormRefused() public {
+        _scaffold(true);
+        vm.prank(borrowerEoa);
+        vm.expectRevert(abi.encodeWithSelector(ExitInstructionSettingsFacet.ExitFormInvalid.selector, uint8(3)));
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(3, false, 0, LEVEL, 0));
+    }
+
+    /// @dev A reduction's target sits between the level plus the margin and
+    ///      the governed most; both sides are refused with the bounds.
+    function test_settings_reduceTargetOutOfBoundsRefused() public {
+        _scaffold(true);
+        ExitInstructionSettingsFacet.ExitConfigView memory c = _xs().getExitInstructionConfig();
+        uint64 tMin = LEVEL + c.minMarginHf;
+        vm.prank(borrowerEoa);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ExitInstructionSettingsFacet.ExitTargetOutOfBounds.selector, tMin - 1, tMin, c.targetMaxHf
+            )
+        );
+        _xs().setExitInstruction(0, LOAN, ExitInstructionSettingsFacet.ExitInput(REDUCE, false, 0, LEVEL, tMin - 1));
+        vm.prank(borrowerEoa);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                ExitInstructionSettingsFacet.ExitTargetOutOfBounds.selector, c.targetMaxHf + 1, tMin, c.targetMaxHf
+            )
+        );
+        _xs().setExitInstruction(
+            0, LOAN, ExitInstructionSettingsFacet.ExitInput(REDUCE, false, 0, LEVEL, c.targetMaxHf + 1)
+        );
+    }
+
+    /// @dev A setting needs the loan's health factor to compare with the
+    ///      level; a health read that fails refuses the setting by name
+    ///      rather than letting it stand unchecked.
+    function test_settings_unreadableHealthRefused() public {
+        _scaffold(true);
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, LOAN), "no read"
+        );
+        vm.expectRevert(abi.encodeWithSelector(ExitInstructionFacet.ExitHealthUnreadable.selector, LOAN));
+        _set(CLOSE, LEVEL, 0, 0, false);
+    }
+
+    /// @dev Setting and clearing each say so with the borrowing and owner;
+    ///      a loosening on a protected account says it was queued instead.
+    function test_settings_setQueuedAndClearedAreAnnounced() public {
+        _scaffold(true);
+        vm.expectEmit(false, true, false, false, address(diamond));
+        emit ExitInstructionSettingsFacet.ExitInstructionSet(
+            0, borrowerEoa, address(0), LibVaipakam.ExitSettings(0, false, 0, 0, 0), 0
+        );
+        _set(CLOSE, LEVEL, 0, 100, false);
+        uint256 b = _b();
+
+        _protect();
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit ExitInstructionSettingsFacet.ExitInstructionChangeQueued(
+            b, borrowerEoa, address(0), LibVaipakam.ExitSettings(0, false, 0, 0, 0), 0, 0
+        );
+        _set(CLOSE, 1.25e18, 0, 100, false);
+
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit ExitInstructionSettingsFacet.ExitInstructionCleared(b, borrowerEoa, address(0), 0);
+        vm.prank(borrowerEoa);
+        _xs().clearExitInstruction(b);
+    }
+
+    /// @dev The governed bounds: a valid set is announced; a level floor at
+    ///      or below 1.0, a ceiling above 2.0, a floor above the ceiling or a
+    ///      least tolerance outside its range is refused.
+    function test_config_boundsAndAnnouncement() public {
+        LibVaipakam.ExitInstructionConfig memory c = LibVaipakam.ExitInstructionConfig(1.05e18, 1.5e18, 60);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit ExitInstructionSettingsFacet.ExitInstructionConfigSet(1.05e18, 1.5e18, 60);
+        _xs().setExitInstructionConfig(c);
+
+        LibVaipakam.ExitInstructionConfig[4] memory bad = [
+            LibVaipakam.ExitInstructionConfig(1e18, 1.5e18, 60),
+            LibVaipakam.ExitInstructionConfig(1.05e18, 2e18 + 1, 60),
+            LibVaipakam.ExitInstructionConfig(1.6e18, 1.5e18, 60),
+            LibVaipakam.ExitInstructionConfig(1.05e18, 1.5e18, 9)
+        ];
+        for (uint256 i; i < bad.length; ++i) {
+            vm.expectRevert(ExitInstructionSettingsFacet.ExitInstructionConfigInvalid.selector);
+            _xs().setExitInstructionConfig(bad[i]);
+        }
+    }
+
+    /// @dev A close run is announced with the loan and its holder.
+    function test_run_closeIsAnnounced() public {
+        _scaffold(false);
+        _set(CLOSE, LEVEL, 0, 0, false);
+        _fall();
+        adapter1.setOutputMultiplierBps(6800);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit ExitInstructionFacet.ExitInstructionRun(LOAN, borrowerEoa, 0, 0, 0, 0, 0, 0, 0, address(0), false, 0);
+        vm.prank(runner);
+        _x().runExit(LOAN, _routes(1), type(uint64).max);
+    }
+
+    /// @dev A reduction run is announced with the loan and its holder.
+    function test_run_reductionIsAnnounced() public {
+        _scaffold(true);
+        _set(REDUCE, LEVEL, 1.25e18, 0, false);
+        _fall();
+        adapter1.setOutputMultiplierBps(6800);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit ExitInstructionFacet.ExitReductionRun(
+            LOAN, borrowerEoa, 0, 0, 0, 0, false, 0, 0, 0, address(0), false, 0
+        );
+        vm.prank(runner);
+        _x().runReduce(LOAN, _routes(1), type(uint64).max);
+    }
+
+    /// @dev The instruction-run sales never take a looser bound than the
+    ///      manual route: a tolerance above the route's cap is refused by
+    ///      name on both entries (the executor clamps before it calls, so
+    ///      this is the entries' own guard).
+    function test_instructionSales_refuseAToleranceAboveTheRouteCap() public {
+        _scaffold(true);
+        uint256 cap = ConfigFacet(address(diamond)).getMaxSwapToRepaySlippageBps();
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(SwapToRepayFacet.SlippageAboveRouteCap.selector, cap + 1, cap));
+        SwapToRepayFacet(address(diamond)).swapToRepayFullByInstruction(
+            LOAN, borrowerEoa, _routes(1), cap + 1, type(uint64).max
+        );
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(SwapToRepayPartialFacet.SlippageAboveRouteCap.selector, cap + 1, cap));
+        SwapToRepayPartialFacet(address(diamond)).swapToRepayPartialByInstruction(
+            LOAN, borrowerEoa, 1, _routes(1), cap + 1, type(uint64).max
+        );
+    }
+
+    // ─── A waiting gather (#3808) ────────────────────────────────────
+
+    /// @dev The queued gather is announced; completing it early is refused
+    ///      with its due time; once due it completes.
+    function test_gather_queuedAnnounced_notDueRefused_thenCompletes() public {
+        _scaffold(true);
+        _protect();
+        _set(CLOSE, LEVEL, 0, 100, false);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        _scaffoldSecond();
+        uint256 b = _b();
+        uint64 at = uint64(vm.getBlockTimestamp() + 1 days);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit BorrowingFacet.BorrowingGatherQueued(b, LOAN2, borrowerEoa, at);
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).gather(b, LOAN2);
+
+        vm.expectRevert(abi.encodeWithSelector(BorrowingFacet.GatherNotDue.selector, LOAN2, at));
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).completeGather(LOAN2);
+
+        vm.warp(at);
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).completeGather(LOAN2);
+        assertEq(BorrowingFacet(address(diamond)).borrowingOf(LOAN2), b, "joined once due");
+    }
+
+    /// @dev A waiting gather whose borrower token moved meanwhile is refused
+    ///      by name: the gather was asked for by the old holder.
+    function test_gather_tokenMovedWhileWaitingRefused() public {
+        _queueGather();
+        LibTestPositionNFT.move(address(diamond), LOAN2 * 2, address(0xD00D));
+        LibTestPositionNFT.move(address(diamond), LOAN2 * 2, borrowerEoa);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        vm.expectRevert(abi.encodeWithSelector(BorrowingFacet.GatherTokenMoved.selector, LOAN2));
+        vm.prank(borrowerEoa);
+        BorrowingFacet(address(diamond)).completeGather(LOAN2);
+    }
 }

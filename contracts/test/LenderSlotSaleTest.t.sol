@@ -25,6 +25,8 @@ import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
 
 /**
  * @title  LenderSlotSaleTest
@@ -545,5 +547,110 @@ contract LenderSlotSaleTest is InstantMarketBase {
         );
         assertEq(received, pre[0].received, "the preview is the fill");
         assertEq(_loan(loanId).lender, lender2, "moved");
+    }
+
+    // ─── What the indexer reads, and the refusals no route showed ──────
+
+    /// @dev Giving and withdrawing the buying consent each say so, with the
+    ///      slot and the consent as set.
+    function test_buyingSlotConsent_isAnnounced() public {
+        _slot(lender2, 500, PRINCIPAL, true);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LenderCashOutFacet.BuyingSlotSet(lender2, mockERC20, mockCollateralERC20, 0, true);
+        _buys(lender2, true);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LenderCashOutFacet.BuyingSlotSet(lender2, mockERC20, mockCollateralERC20, 0, false);
+        _buys(lender2, false);
+        assertFalse(
+            LenderCashOutFacet(address(diamond)).getBuyingSlot(lender2, mockERC20, mockCollateralERC20, 0).consent,
+            "withdrawn"
+        );
+    }
+
+    /// @dev Setting and clearing a sale instruction each say so, naming the
+    ///      loan, the holder and the terms as set.
+    function test_saleInstruction_setAndClear_areAnnounced() public {
+        _open(500, true);
+        uint64 start = uint64(vm.getBlockTimestamp() + 1 hours);
+        uint64 end = uint64(vm.getBlockTimestamp() + 1 days);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LenderCashOutFacet.SaleInstructionSet(
+            loanId, lender, LibVaipakam.SaleInstructionKind.AtPrice, 9_000, start, end
+        );
+        vm.prank(lender);
+        LenderCashOutFacet(address(diamond)).setSaleInstruction(
+            loanId, LibVaipakam.SaleInstructionKind.AtPrice, 9_000, start, end
+        );
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LenderCashOutFacet.SaleInstructionCleared(loanId, lender);
+        vm.prank(lender);
+        LenderCashOutFacet(address(diamond)).clearSaleInstruction(loanId);
+    }
+
+    /// @dev A position sells whole: asking the door for any other amount than
+    ///      the whole principal refuses both sale choices by name, with the
+    ///      amount asked and the principal; 0 and the whole principal do not.
+    function test_cashOptions_partSaleRefusedOnBothSaleChoices() public {
+        _open(500, true);
+        uint256 part = PRINCIPAL / 2;
+        LenderCashOutFacet.CashOptions memory o =
+            LenderCashOutFacet(address(diamond)).cashOptions(tokenId, lender, part);
+        bytes memory sellsWhole =
+            abi.encodeWithSelector(LenderCashOutFacet.PositionSellsWhole.selector, part, PRINCIPAL);
+        assertFalse(o.sellNow.open, "sell now refused for a part");
+        assertFalse(o.sellAtMyPrice.open, "listing refused for a part");
+        assertTrue(_names(o.sellNow.refusals, sellsWhole), "sell now names the rule");
+        assertTrue(_names(o.sellAtMyPrice.refusals, sellsWhole), "listing names the rule");
+
+        o = LenderCashOutFacet(address(diamond)).cashOptions(tokenId, lender, PRINCIPAL);
+        assertFalse(_names(o.sellNow.refusals, sellsWhole), "the whole principal is no part");
+        o = LenderCashOutFacet(address(diamond)).cashOptions(tokenId, lender, 0);
+        assertFalse(_names(o.sellNow.refusals, sellsWhole), "0 means all of it");
+    }
+
+    /// @dev A loan outside the slot-sale shape (here: interest for the full
+    ///      term) is refused by name at the position read, in the preview and
+    ///      in the sale itself, before any slot is consulted.
+    function test_slotSale_refusesALoanOutsideItsShape() public {
+        _open(500, true);
+        LibVaipakam.Loan memory l = _loan(loanId);
+        l.useFullTermInterest = true;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        bytes memory refused =
+            abi.encodeWithSelector(InstantTakeoverFacet.SlotSaleLoanNotEligible.selector, loanId);
+        assertEq(InstantTakeoverFacet(address(diamond)).slotSalePositionRefusal(loanId), refused, "the read");
+        (bool ok, bytes memory refusal,) = _preview(lender);
+        assertFalse(ok, "the preview refuses");
+        assertEq(refusal, refused, "by the same error");
+        vm.expectRevert(refused);
+        _sell(lender, 0);
+    }
+
+    /// @dev The holder's lock count rises once per lock, not per call, and
+    ///      not on the lift: an instruction stamped with it ends at the next
+    ///      lock and stays ended after the lift.
+    function test_lockEpoch_risesOncePerLock() public {
+        _open(500, true);
+        uint256 e0 = LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender);
+        vm.prank(lender);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 1, "one lock, one step");
+        vm.prank(lender);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 1, "locking again adds none");
+        vm.prank(lender);
+        LibTestPositionNFT.core(address(diamond)).requestUnlock();
+        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 1, "the lift adds none");
+        vm.prank(lender);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(lender), e0 + 2, "the next lock steps");
+        assertEq(LibTestPositionNFT.core(address(diamond)).lockEpochOf(makeAddr("never-locked")), 0, "none");
+    }
+
+    function _names(SaleExitVerdictFacet.SaleRefusal[] memory rs, bytes memory reason) internal pure returns (bool) {
+        for (uint256 i; i < rs.length; ++i) {
+            if (keccak256(rs[i].reason) == keccak256(reason)) return true;
+        }
+        return false;
     }
 }
