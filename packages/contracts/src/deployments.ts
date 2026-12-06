@@ -300,6 +300,8 @@ export interface DeploymentFacets {
   earlyWithdrawalSettleFacet?: HexAddress;
   /** #3902 — the reward staging reads, split off rewardStagingDomainFacet. */
   rewardStagingViewFacet?: HexAddress;
+  /** #3748 — flash lending on a lender's lending balance. */
+  flashLoanFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
   /** #2416 — the partial swap-to-repay route, split off swapToRepayFacet. */
@@ -318,6 +320,8 @@ export const LAUNCH_LIST_ROW_IDS = [
   'backstop',
   'rate-reference',
   'floating-rate-loans',
+  'flash-lending',
+  'internal-match',
 ] as const;
 
 /** One launch list row id. */

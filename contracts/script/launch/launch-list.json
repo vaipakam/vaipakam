@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "The launch list (#3824): what each feature row is meant to be at launch. 'launch.mainnet' covers every production chain, 'launch.testnet' every test network, and 'launch.chains' (chain id -> value) overrides either for one chain. Values: on, off, not-installed. There is no default: a chain with no answer for a row reads 'unanswered', which fails the handover gate and the daily check on a main network and is not compared on a test network. The comparison is script/lib/LaunchListCheck.sol; how each row is read on a chain is script/lib/LaunchRows.sol. A not-installed row is declared in the chain's addresses.json (notInstalled) only by RecordLaunchList.s.sol. Phases are the proposal to the owner; 'unassigned' means not yet placed.",
+  "about": "The launch list (#3824): what each feature row is meant to be at launch. 'launch.mainnet' covers every production chain, 'launch.testnet' every test network, and 'launch.chains' (chain id -> value) overrides either for one chain. Values: on, off, not-installed. There is no default: a chain with no answer for a row reads 'unanswered', which fails the handover gate and the daily check on a main network and is not compared on a test network. The comparison is script/lib/LaunchListCheck.sol; how each row is read on a chain is script/lib/LaunchRows.sol. A not-installed row is declared in the chain's addresses.json (notInstalled) only by RecordLaunchList.s.sol. Phases are the proposal to the owner; 'unassigned' means not yet placed. Where flash-lending is on for a main network, every other row that is on there carries 'flashReach', naming its flash-reach review (security condition F5), or the list is refused.",
   "rows": [
     {
       "id": "platform-token-and-transport",
@@ -38,6 +38,26 @@
         "testnet": "off"
       },
       "proof": "Not readable yet: the floating-rate switch is built with the floating core, so the row reads unknown until then."
+    },
+    {
+      "id": "flash-lending",
+      "title": "Flash lending from consenting vaults",
+      "phase": "1",
+      "launch": {
+        "mainnet": "on",
+        "testnet": "on"
+      },
+      "proof": "The Diamond's flash lending switch, the first value of getFlashLendingConfig(). Owner decision 2026-12-02: on at launch on every network, with lender fee bounds of 5/5 bps and no platform part of the fee (governed settings in launch-settings.json, which the deploy applies; changing them is an admin step that waits the Timelock's standard delay after handover). Where this row is on, the launch check also compares the fee bounds (within a 100 bps cap) and the platform part, and runs five simulated probes (an unconsented asset refuses, consent can be turned off while paused, a sanctioned caller refuses, a closing network refuses, a flash loan leaves the treasury unchanged). A feature that can be reached in the same transaction as a flash loan is switched on only after a flash-reach review: on a main network, every other row that is on must name that review in flashReach, or the list is refused. A feature with no row yet (standing intents, the falling-price liquidation, NFT collateral, lower collateral tiers) gets a row and that review before its switch goes on."
+    },
+    {
+      "id": "internal-match",
+      "title": "The internal liquidation match",
+      "phase": "unassigned",
+      "launch": {
+        "mainnet": "off",
+        "testnet": "off"
+      },
+      "proof": "The Diamond's internal match switch, the first value of getInternalMatchConfigBundle(). Off on every network until the match build and its slice fix are deployed."
     }
   ]
 }

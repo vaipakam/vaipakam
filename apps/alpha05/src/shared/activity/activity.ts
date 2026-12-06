@@ -135,6 +135,7 @@ export const STATED_ARGS: Readonly<Record<string, string>> = {
   AutoOptInOnNewLoanChanged: 'enabled',
   ClaimRetryExecuted: 'succeeded',
   CosignRequirementSet: 'on',
+  FlashConsentSet: 'on',
   IlliquidPairConsentSet: 'consent',
   IntentCalmCheckSet: 'on',
   KeeperAccessUpdated: 'enabled',

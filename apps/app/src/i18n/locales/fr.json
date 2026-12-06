@@ -5075,6 +5075,24 @@
     "InvalidTakeoverOffer": "Une demande de reprise d'un prêt doit nommer un prêt toujours ouvert et être une simple demande d'emprunt (ni refinancement ni vente). Rien n'a été publié. Vérifiez le prêt et publiez de nouveau la demande.",
     "RenterForwardRefused": "La location n'a pas pu commencer car la collection de l'objet a refusé d'enregistrer le locataire. Rien n'a été déplacé. Essayez un autre objet, ou demandez à l'opérateur de la collection pourquoi il refuse.",
     "PrimaryReadFailed": "Une source de prix dont dépend cet actif n'a pas répondu, ou a répondu sous une forme que la plateforme n'accepte pas. Le prix n'est pas fiable, donc l'étape est refusée au lieu d'être traitée comme sans prix. Réessayez plus tard ; les opérateurs sont alertés lorsqu'une source cesse de répondre.",
-    "HandoverOfferTokenMoved": "La position de la demande de reprise a été transférée vers un autre portefeuille depuis sa publication : la personne qui la détient aujourd'hui n'est pas celle qui l'a publiée et qui détient la garantie associée. La reprise ne peut pas l'utiliser. Rien n'a été envoyé. Le détenteur de la position de la demande peut toujours l'annuler et récupérer ce qu'elle contient."
+    "HandoverOfferTokenMoved": "La position de la demande de reprise a été transférée vers un autre portefeuille depuis sa publication : la personne qui la détient aujourd'hui n'est pas celle qui l'a publiée et qui détient la garantie associée. La reprise ne peut pas l'utiliser. Rien n'a été envoyé. Le détenteur de la position de la demande peut toujours l'annuler et récupérer ce qu'elle contient.",
+    "FlashLoanInProgress": "Un prêt flash est ouvert dans cette transaction, et rien d'autre ne peut s'exécuter sur la plateforme avant son remboursement. Remboursez d'abord le prêt flash.",
+    "FlashTooManySources": "Le prêt flash désignait plus de prêteurs qu'un seul prêt flash ne peut en utiliser. Désignez moins de prêteurs, puis réessayez.",
+    "FlashSkipConsentTooFresh": "Ce prêteur a été ignoré : son accord de prêt flash est trop récent et deviendra utilisable après le délai d'attente.",
+    "FlashOutcomeRefused": "Le prêt flash a été annulé car l'emprunteur ne l'a pas clôturé correctement : le destinataire n'a pas reçu le montant entier, ou le coffre du prêteur n'a pas été remboursé du montant plus ses frais. Rien n'a été prêté.",
+    "FlashFeeOutOfRange": "Les frais flash choisis sont en dehors de la plage autorisée par la plateforme (les chiffres indiquent la plage). Choisissez des frais dans cette plage, puis réessayez.",
+    "FlashReceiverNotContract": "Un prêt flash est accordé au contrat appelant, qui doit le rembourser dans la même transaction : un portefeuille ordinaire ne peut donc pas en prendre. Rien n'a été prêté.",
+    "FlashSkipFeeAboveLimit": "Ce prêteur a été ignoré : ses frais flash dépassent les frais maximum que l'emprunteur accepterait de payer.",
+    "FlashSourceRepeated": "Le prêt flash désignait deux fois le même prêteur. Désignez chaque prêteur une seule fois, puis réessayez.",
+    "FlashLendingDisabled": "Le prêt flash est désactivé sur ce réseau. Rien n'a été prêté et rien n'a changé.",
+    "FlashShort": "Les prêteurs désignés ne peuvent pas, ensemble, prêter le montant entier pour l'instant (les chiffres indiquent ce qu'ils peuvent prêter). Demandez moins ou désignez plus de prêteurs. Rien n'a été prêté.",
+    "FlashAdapterLender": "Un adaptateur d'agrégateur ne peut pas proposer de prêts flash : l'argent de son solde de prêt appartient aux personnes pour lesquelles il agit. Rien n'a changé.",
+    "FlashAssetNotEligible": "Cet actif ne peut pas être prêté en flash : le prêt flash ne couvre que les actifs du niveau de liquidité le plus élevé qui ne sont pas désactivés, et jamais le jeton de la plateforme. Rien n'a été prêté.",
+    "FlashSkipNoConsent": "Ce prêteur a été ignoré : il n'a pas accepté le prêt flash dans cet actif.",
+    "FlashSkipNoBalance": "Ce prêteur a été ignoré : il n'a pas de solde de prêt dans cet actif à prêter.",
+    "FlashCallbackRefused": "Le contrat emprunteur n'a pas confirmé le prêt flash avec la réponse standard, le prêt entier a donc été annulé. Rien n'a été prêté.",
+    "FlashSelfLending": "Un prêt flash ne peut pas emprunter sur votre propre solde de prêt. Retirez-vous des prêteurs désignés, puis réessayez.",
+    "FlashRequestInvalid": "La demande de prêt flash ne désignait aucun montant ou aucun prêteur. Indiquez un montant et au moins un prêteur, puis réessayez.",
+    "FlashSkipOwnerBlocked": "Ce prêteur a été ignoré : son compte ne peut pas prêter pour l'instant (prêt désactivé, compte signalé ou verrouillé, pas de coffre, ou Conditions non à jour)."
   }
 }

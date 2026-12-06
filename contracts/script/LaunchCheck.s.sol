@@ -11,6 +11,8 @@ import {LaunchRows} from "./lib/LaunchRows.sol";
 import {LaunchListCheck} from "./lib/LaunchListCheck.sol";
 import {NetworkWindDown} from "./lib/NetworkWindDown.sol";
 import {LaunchPriceSources} from "./lib/LaunchPriceSources.sol";
+import {LaunchFlash, ILaunchFlashDiamond} from "./lib/LaunchFlash.sol";
+import {LaunchSettings} from "./lib/LaunchSettings.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 
@@ -39,13 +41,15 @@ import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
  *        LAUNCH_CHECK_PAUSED=<asset address>   (one per paused asset)
  *        LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
  *        LAUNCH_CHECK_PRICE_SOURCES=<summary>|ok|differs|unknown
+ *        LAUNCH_CHECK_FLASH=<summary>|ok|differs|unknown
  *        LAUNCH_CHECK_VERDICT=pass|differences|unknown
  *      The paused assets are listed for the workflow to compare with the
  *      open entries of `docs/ops/AssetPauseLog.md` (#3880), which this
  *      script cannot read (forge reads only `deployments/`, `script/` and
  *      `out/`); the verdict line here covers the rows, the topology and
  *      the network's wind-down state (#3858), the price guard's secondary
- *      sources (#3937, see {_priceSources}),
+ *      sources (#3937, see {_priceSources}), flash lending's fee bounds and
+ *      probes where the list expects it on (#3937, see {_flash}),
  *      and the workflow adds the pause comparison to it.
  *      The row lines carry the row id and two states only. What was read is
  *      printed only when `LAUNCH_CHECK_DETAIL=true` (see {_detail}), never in
@@ -77,21 +81,24 @@ contract LaunchCheck is HandoverGate {
         require(diamond != address(0), string.concat("LaunchCheck: no diamond in ", path));
         bool production = Deployments.requiresProductionGovernance();
 
-        (bool rowsDiffer, bool rowsUnknown) = _rows(LaunchList.load(), json, diamond, production);
+        string memory listJson = LaunchList.load();
+        (bool rowsDiffer, bool rowsUnknown) = _rows(listJson, json, diamond, production);
         string memory topology = _topology(path);
         (string memory network, string memory networkStatus) = _network(json, diamond, topology);
         (string memory sources, string memory sourcesStatus) = _priceSources(json, diamond);
+        (string memory flash, string memory flashStatus) = _flash(listJson, json, path, diamond, production);
 
         Verdict v = rowsDiffer || _eq(topology, "differences") || _eq(networkStatus, "differs")
-                || _eq(sourcesStatus, "differs")
+                || _eq(sourcesStatus, "differs") || _eq(flashStatus, "differs")
             ? Verdict.Differences
             : rowsUnknown || _eq(topology, "unknown") || _eq(networkStatus, "unknown")
-                || _eq(sourcesStatus, "unknown")
+                || _eq(sourcesStatus, "unknown") || _eq(flashStatus, "unknown")
                 ? Verdict.Unknown
                 : Verdict.Pass;
         console.log(string.concat("LAUNCH_CHECK_TOPOLOGY=", topology));
         console.log(string.concat("LAUNCH_CHECK_NETWORK=", network, "|", networkStatus));
         console.log(string.concat("LAUNCH_CHECK_PRICE_SOURCES=", sources, "|", sourcesStatus));
+        console.log(string.concat("LAUNCH_CHECK_FLASH=", flash, "|", flashStatus));
         _pauses(json, diamond);
         console.log(
             string.concat(
@@ -337,6 +344,160 @@ contract LaunchCheck is HandoverGate {
                 if (_detail()) console.log(string.concat("price sources: ", vm.toString(bases[a]), " readings revert"));
             }
         }
+    }
+
+    /// @dev Flash lending (#3937, owner decision 2026-12-02: on at launch
+    ///      with a zero fee). Only where the launch list expects the flash
+    ///      lending row on for this chain: the fee bounds against the
+    ///      governed values in `launch-settings.json` (within its cap), the
+    ///      platform part of the fee (#4150's `getFlashPlatformShare`),
+    ///      and the five probes of {LaunchFlash.probes}, run on the script's
+    ///      local copy of the chain and restored after each, so nothing is
+    ///      sent. The public line carries the fee bounds and counts; each
+    ///      probe's detail is printed only with `LAUNCH_CHECK_DETAIL=true`.
+    ///      Unknown when the bounds cannot be read or a probe could not be
+    ///      set up; never a pass.
+    function _flash(string memory listJson, string memory json, string memory path, address diamond, bool production)
+        internal
+        returns (string memory line, string memory status)
+    {
+        if (!_expectedOn(listJson, LaunchList.FLASH_LENDING, production)) return ("not expected on", "ok");
+        string memory settings = LaunchSettings.load();
+        (uint16 expMin, uint16 expMax, uint16 ceiling) = LaunchSettings.flashFeeBounds(settings, production);
+        (LaunchFlash.Outcome fee, string memory feeText) = LaunchFlash.feeBounds(diamond, expMin, expMax, ceiling);
+        // The platform part of the fee (owner decision 2026-12-02: 0 at
+        // launch), #4150's setting; unknown where it is not routed.
+        (LaunchFlash.Outcome platform, string memory platformText) =
+            LaunchFlash.platformShare(diamond, LaunchSettings.flashPlatformFee(settings, production));
+
+        address asset;
+        try this.flashProbeAsset(json, diamond) returns (address a) {
+            asset = a;
+        } catch {
+            if (_detail()) console.log("flash: the probe asset could not be found");
+        }
+        address lender;
+        if (asset != address(0)) {
+            try this.flashProbeLender(json, diamond, asset) returns (address l) {
+                lender = l;
+            } catch {
+                if (_detail()) console.log("flash: the consent history could not be read");
+            }
+        }
+        LaunchFlash.Result[5] memory r = LaunchFlash.probes(diamond, asset, lender, _roleCandidates(path, diamond));
+        uint256 held;
+        uint256 differ;
+        uint256 unknown;
+        for (uint256 i; i < r.length; ++i) {
+            if (_detail()) {
+                console.log(string.concat("flash: ", r[i].name, " ", LaunchFlash.name(r[i].outcome), " - ", r[i].detail));
+            }
+            if (r[i].outcome == LaunchFlash.Outcome.Holds) ++held;
+            else if (r[i].outcome == LaunchFlash.Outcome.Differs) ++differ;
+            else ++unknown;
+        }
+        line = string.concat(
+            feeText,
+            " (",
+            LaunchFlash.name(fee),
+            "); ",
+            platformText,
+            " (",
+            LaunchFlash.name(platform),
+            "); probes ",
+            vm.toString(held),
+            " hold, ",
+            vm.toString(differ),
+            " differ, ",
+            vm.toString(unknown),
+            " unknown"
+        );
+        status = fee == LaunchFlash.Outcome.Differs || platform == LaunchFlash.Outcome.Differs || differ != 0
+            ? "differs"
+            : fee == LaunchFlash.Outcome.Unknown || platform == LaunchFlash.Outcome.Unknown || unknown != 0
+                ? "unknown"
+                : "ok";
+    }
+
+    /// @notice The asset the flash probes borrow: the first base the price
+    ///         guard's feed registry prices that the Diamond reads as flash
+    ///         eligible, or zero when none is.
+    /// @dev External only so `_flash` can catch a failed log fetch or read.
+    function flashProbeAsset(string memory json, address diamond) external returns (address) {
+        require(msg.sender == address(this), "LaunchCheck: internal");
+        IPriceGuardSources guard = IPriceGuardSources(_registryPointer(diamond, RegistryKeys.PRICE_GUARD));
+        require(address(guard).code.length != 0, "LaunchCheck: the price guard has no code");
+        address registry =
+            address(uint160(uint256(guard.config(PriceGuardState.Kind.FeedRegistry, bytes32(0)))));
+        require(registry.code.length != 0, "LaunchCheck: the guard names no feed registry");
+        address[] memory bases = _pricedBases(json, registry);
+        for (uint256 a; a < bases.length; ++a) {
+            if (bases[a].code.length == 0) continue;
+            (bool ok, bytes memory ret) =
+                diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.isFlashEligible, (bases[a])));
+            if (ok && ret.length == 32 && abi.decode(ret, (bool))) return bases[a];
+        }
+        return address(0);
+    }
+
+    /// @notice A lender whose flash consent on `asset` the chain's
+    ///         `FlashConsentSet` history leaves on, with a lending balance
+    ///         now; zero when none. The treasury probe draws one unit from it.
+    /// @dev External only so `_flash` can catch a failed log fetch or read.
+    function flashProbeLender(string memory json, address diamond, address asset) external returns (address) {
+        require(msg.sender == address(this), "LaunchCheck: internal");
+        uint256 fromBlock = vm.parseJsonUint(json, ".deployBlock");
+        uint256 head = _rpcBlockNumber();
+        uint256 chunk = vm.envOr("HANDOVER_GATE_LOG_CHUNK", uint256(5000));
+        require(chunk > 0 && fromBlock <= head, "LaunchCheck: no block range to read");
+        bytes32[] memory topics = new bytes32[](3);
+        topics[0] = FLASH_CONSENT_SET;
+        topics[2] = bytes32(uint256(uint160(asset)));
+        address[] memory seen = new address[](0);
+        for (uint256 b = fromBlock; b <= head; b += chunk) {
+            uint256 to = b + chunk - 1 > head ? head : b + chunk - 1;
+            Vm.EthGetLogs[] memory got = vm.eth_getLogs(b, to, diamond, topics);
+            for (uint256 i; i < got.length; ++i) {
+                require(got[i].topics.length == 3, "LaunchCheck: malformed FlashConsentSet");
+                seen = _addOnce(seen, address(uint160(uint256(got[i].topics[1]))));
+            }
+        }
+        for (uint256 i; i < seen.length; ++i) {
+            (bool ok, bytes memory ret) =
+                diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.getFlashConsent, (seen[i], asset)));
+            if (!ok || ret.length != 128) continue;
+            (bool on,,, uint256 balance) = abi.decode(ret, (bool, uint16, uint64, uint256));
+            if (on && balance != 0) return seen[i];
+        }
+        return address(0);
+    }
+
+    bytes32 internal constant FLASH_CONSENT_SET = keccak256("FlashConsentSet(address,address,bool,uint16)");
+
+    /// @dev The addresses that may hold PAUSER_ROLE or UNPAUSER_ROLE: the
+    ///      Diamond's owner (every role until the handover; the Timelock,
+    ///      which holds UNPAUSER_ROLE, after it), the Pauser Safe the
+    ///      handover record names, and `PAUSER_ADDRESS` when set.
+    function _roleCandidates(string memory addressesPath, address diamond) internal view returns (address[] memory c) {
+        c = new address[](3);
+        (bool ok, bytes memory ret) = diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.owner, ()));
+        if (ok && ret.length == 32) c[0] = abi.decode(ret, (address));
+        string memory recordPath = string.concat(_dirOf(addressesPath), "/handover.json");
+        if (vm.exists(recordPath)) {
+            // forge-lint: disable-next-line(unsafe-cheatcode)
+            string memory record = vm.readFile(recordPath);
+            if (vm.keyExistsJson(record, ".PAUSER_ADDRESS")) c[1] = vm.parseJsonAddress(record, ".PAUSER_ADDRESS");
+        }
+        c[2] = vm.envOr("PAUSER_ADDRESS", address(0));
+    }
+
+    /// @dev Whether the launch list expects row `id` on for this chain.
+    function _expectedOn(string memory listJson, string memory id, bool production) internal view returns (bool) {
+        LaunchList.Row[] memory rows = LaunchList.rows(listJson, block.chainid, production);
+        for (uint256 i; i < rows.length; ++i) {
+            if (_eq(rows[i].id, id)) return rows[i].expected == LaunchList.State.On;
+        }
+        return false;
     }
 
     /// @dev Every base the registry's `FeedSet` history leaves with a live

@@ -23,6 +23,7 @@ import {PositionNFT} from "../src/PositionNFT.sol";
 import {ProtocolRegistry} from "../src/governance/ProtocolRegistry.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
 import {LaunchList} from "./lib/LaunchList.sol";
+import {LaunchSettings} from "./lib/LaunchSettings.sol";
 import {LaunchRows} from "./lib/LaunchRows.sol";
 import {IProtocolRegistryReader} from "../src/interfaces/IProtocolRegistryReader.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -49,6 +50,7 @@ import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
+import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
@@ -715,6 +717,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
         AutoExtendChargeFacet autoExtendChargeFacet =
             AutoExtendChargeFacet(ArtifactDeploy.deploy(type(AutoExtendChargeFacet).name));
+        // #3748 — flash lending on a lender's lending balance.
+        FlashLoanFacet flashLoanFacet = FlashLoanFacet(ArtifactDeploy.deploy(type(FlashLoanFacet).name));
         // #1841 - the one sale-exit verdict: the lender exit chooser's view and
         // the guard both sale entries self-call.
         SaleExitVerdictFacet saleExitVerdictFacet = SaleExitVerdictFacet(ArtifactDeploy.deploy(type(SaleExitVerdictFacet).name));
@@ -761,7 +765,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](153);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](154);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -932,6 +936,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3667 part D — the one public read of a position's worth.
         cuts[151] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
         cuts[152] = _buildCut(address(fallbackMatchLegFacet), _getFallbackMatchLegSelectors());
+        // #3748 — flash lending on a lender's lending balance.
+        cuts[153] = _buildCut(address(flashLoanFacet), _getFlashLoanFacetSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1467,6 +1473,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         //     one sitting, so the deploy always sets it.
         _setRiskAccessWait();
 
+        // 5h. #4129 / #3937 — flash lending follows its launch list row
+        //     (owner decision 2026-12-02: on at launch on every network).
+        _setFlashLending();
+
         // ── Step 6: Handover to admin (only when admin != deployer) ─────
         // Phase-1 testnet pattern: deployer EOA signs the deploy but the
         // long-lived privileged EOA is a separate admin address. After the
@@ -1752,6 +1762,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("exitInstructionSettingsFacet", address(exitInstructionSettingsFacet));
         Deployments.writeFacet("earlyWithdrawalSettleFacet", address(earlyWithdrawalSettleFacet));
         Deployments.writeFacet("rewardStagingViewFacet", address(rewardStagingViewFacet));
+        Deployments.writeFacet("flashLoanFacet", address(flashLoanFacet));
         Deployments.writeFacet("saleExitVerdictFacet", address(saleExitVerdictFacet));
         Deployments.writeFacet("sellerClaimFacet", address(sellerClaimFacet));
         Deployments.writeFacet("refinancePayoffFacet", address(refinancePayoffFacet));
@@ -2014,14 +2025,38 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      installed, and the handover gate then refuses it on a main
     ///      network until it is answered).
     function _launchListInstalls(string memory id) internal view returns (bool) {
+        return _launchListState(id) != LaunchList.State.NotInstalled;
+    }
+
+    /// @dev What the launch list expects of row `id` on this chain.
+    function _launchListState(string memory id) internal view returns (LaunchList.State) {
         LaunchList.Row[] memory rows =
             LaunchList.rows(LaunchList.load(), block.chainid, Deployments.requiresProductionGovernance());
         for (uint256 i; i < rows.length; ++i) {
-            if (keccak256(bytes(rows[i].id)) == keccak256(bytes(id))) {
-                return rows[i].expected != LaunchList.State.NotInstalled;
-            }
+            if (keccak256(bytes(rows[i].id)) == keccak256(bytes(id))) return rows[i].expected;
         }
         revert(string.concat("DeployDiamond: the launch list has no row ", id));
+    }
+
+    /// @dev Step 5h, in its own frame (runWith is at the viaIR budget). The
+    ///      flash lending switch defaults off; the deploy turns it on where
+    ///      the launch list's `flash-lending` row is `on` (every network
+    ///      since the owner's decision of 2026-12-02), while the deployer
+    ///      still holds ADMIN_ROLE, and sets the lender fee bounds to the
+    ///      governed values in `script/launch/launch-settings.json` (5/5 bps
+    ///      at launch), the same file the launch check compares. Lending
+    ///      still needs each lender's own consent. The handover gate and the
+    ///      daily launch check report a chain that disagrees.
+    function _setFlashLending() internal {
+        if (_launchListState(LaunchRows.FLASH_LENDING) != LaunchList.State.On) {
+            console.log("Flash lending left off (launch list)");
+            return;
+        }
+        (uint16 minBps, uint16 maxBps,) =
+            LaunchSettings.flashFeeBounds(LaunchSettings.load(), Deployments.requiresProductionGovernance());
+        FlashLoanFacet(diamond).setFlashFeeBounds(minBps, maxBps);
+        FlashLoanFacet(diamond).setFlashLendingEnabled(true);
+        console.log("Flash lending switched on (launch list); lender fee bounds (bps):", uint256(minBps), uint256(maxBps));
     }
 
     /// @dev #3337 part 1 — the standalone rate reference, owned by the admin
@@ -3334,6 +3369,24 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = BackstopAbsorbFacet.releaseBackstopAbsorbExposure.selector;
         s[5] = BackstopAbsorbFacet.getBackstopAbsorbInfo.selector;
         s[6] = BackstopAbsorbFacet.withdrawBackstopAbsorbToTreasury.selector;
+    }
+
+    /// @dev Selectors for `FlashLoanFacet` — flash lending on a lender's lending balance
+    ///      (#3748).
+    function _getFlashLoanFacetSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](12);
+        s[0] = FlashLoanFacet.setFlashLendingEnabled.selector;
+        s[1] = FlashLoanFacet.setFlashFeeBounds.selector;
+        s[2] = FlashLoanFacet.setFlashMaxSources.selector;
+        s[3] = FlashLoanFacet.setFlashAssetOff.selector;
+        s[4] = FlashLoanFacet.getFlashLendingConfig.selector;
+        s[5] = FlashLoanFacet.isFlashEligible.selector;
+        s[6] = FlashLoanFacet.setFlashConsent.selector;
+        s[7] = FlashLoanFacet.flashLoan.selector;
+        s[8] = FlashLoanFacet.flashContinue.selector;
+        s[9] = FlashLoanFacet.flashFee.selector;
+        s[10] = FlashLoanFacet.maxFlashLoan.selector;
+        s[11] = FlashLoanFacet.getFlashConsent.selector;
     }
 
     /// #594 — Diamond NFT receiver hooks (gated+pinned, D-6).
