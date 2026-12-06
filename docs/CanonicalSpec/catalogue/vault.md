@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-258 statements and 14 models owe 7448 obligations:
-49 abuse, 3 deploy, 5031 dimension-pair, 221 extra, 405 functional, 42 invariant, 534 pair, 23 path, 259 process, 423 refused, 107 route, 156 step, 193 unit, 2 walk.
+258 statements and 15 models owe 7462 obligations:
+49 abuse, 3 deploy, 5031 dimension-pair, 221 extra, 405 functional, 42 invariant, 541 pair, 23 path, 268 process, 416 refused, 108 route, 160 step, 193 unit, 2 walk.
 
 ## Statements
 
@@ -499,33 +499,42 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-170 unit` |  |
 | `VLT-170 functional` |  |
 | `VLT-170 process untracked-asset.adopt-source-clean` |  |
+| `VLT-170 process vaults-adoption-ban.adopt-an-asset-source-clean` |  |
 | `VLT-170 extra` | for each kind of asset |
+| `VLT-170 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-171 functional untracked-asset.untracked.adopt-source-clean.owner` | refused, and nothing changed |
-| `VLT-171 functional untracked-asset.untracked.adopt-source-flagged.owner` | refused, and nothing changed |
-| `VLT-171 functional untracked-asset.untracked.adopt-another-asset-source-flagged.owner` | refused, and nothing changed |
+| `VLT-171 functional vaults-adoption-ban.not-banned.adopt-an-asset-source-flagged.owner` | refused, and nothing changed |
+| `VLT-171 functional vaults-adoption-ban.lifted.adopt-an-asset-source-flagged.owner` | refused, and nothing changed |
 | `VLT-171 extra` | one path for each reason |
+| `VLT-171 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-172 functional untracked-asset.untracked.adopt-source-clean.owner` | refused, and nothing changed |
-| `VLT-172 functional untracked-asset.untracked.adopt-source-flagged.owner` | refused, and nothing changed |
-| `VLT-172 functional untracked-asset.untracked.adopt-another-asset-source-flagged.owner` | refused, and nothing changed |
+| `VLT-172 functional vaults-adoption-ban.not-banned.adopt-an-asset-source-flagged.owner` | refused, and nothing changed |
+| `VLT-172 functional vaults-adoption-ban.lifted.adopt-an-asset-source-flagged.owner` | refused, and nothing changed |
 | `VLT-172 extra` | with the screen unset, failing and reverting |
+| `VLT-172 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-173 unit` |  |
 | `VLT-173 functional` |  |
-| `VLT-173 process untracked-asset.adopt-source-flagged` |  |
-| `VLT-173 process untracked-asset.adopt-another-asset-source-flagged` |  |
-| `VLT-173 process untracked-asset.source-stops-being-flagged` |  |
+| `VLT-173 process vaults-adoption-ban.adopt-an-asset-source-flagged` |  |
+| `VLT-173 process vaults-adoption-ban.source-stops-being-flagged` |  |
 | `VLT-173 extra` | a path where the source is later cleared |
+| `VLT-173 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-174 unit` |  |
 | `VLT-174 functional` |  |
 | `VLT-174 process untracked-asset.adopt-source-clean` |  |
+| `VLT-174 process vaults-adoption-ban.adopt-an-asset-source-clean` |  |
 | `VLT-174 extra` | with a token whose balance grows |
+| `VLT-174 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-175 unit` |  |
 | `VLT-175 functional` |  |
 | `VLT-175 process untracked-asset.adopt-source-clean` |  |
 | `VLT-175 extra` | with a replaced owner wallet |
+| `VLT-175 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-176 unit` |  |
 | `VLT-176 functional` |  |
 | `VLT-176 process untracked-asset.disown` |  |
+| `VLT-176 process vaults-adoption-ban.disown-an-asset` |  |
 | `VLT-176 extra` | an adoption after a disowning |
+| `VLT-176 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-180 unit` |  |
 | `VLT-180 functional` |  |
 | `VLT-180 process` | on at least one path |
@@ -2008,53 +2017,65 @@ Owed to the path runner: 740 obligations.
 
 ## Model: an untracked asset
 
-Owed to the path runner: 43 obligations.
+Owed to the path runner: 14 obligations.
 
 | Obligation |
 | --- |
 | `model:untracked-asset step not-in-the-vault.arrive-outside-a-step` |
 | `model:untracked-asset step untracked.adopt-source-clean` |
-| `model:untracked-asset step untracked.adopt-source-flagged` |
-| `model:untracked-asset step untracked.adopt-another-asset-source-flagged` |
 | `model:untracked-asset step untracked.disown` |
-| `model:untracked-asset step banned.disown` |
-| `model:untracked-asset step banned.source-stops-being-flagged` |
 | `model:untracked-asset refused untracked.arrive-outside-a-step` |
-| `model:untracked-asset refused banned.arrive-outside-a-step` |
 | `model:untracked-asset refused adopted.arrive-outside-a-step` |
 | `model:untracked-asset refused not-in-the-vault.adopt-source-clean` |
-| `model:untracked-asset refused banned.adopt-source-clean` |
 | `model:untracked-asset refused adopted.adopt-source-clean` |
-| `model:untracked-asset refused not-in-the-vault.adopt-source-flagged` |
-| `model:untracked-asset refused banned.adopt-source-flagged` |
-| `model:untracked-asset refused adopted.adopt-source-flagged` |
-| `model:untracked-asset refused not-in-the-vault.adopt-another-asset-source-flagged` |
-| `model:untracked-asset refused banned.adopt-another-asset-source-flagged` |
-| `model:untracked-asset refused adopted.adopt-another-asset-source-flagged` |
 | `model:untracked-asset refused not-in-the-vault.disown` |
 | `model:untracked-asset refused adopted.disown` |
-| `model:untracked-asset refused not-in-the-vault.source-stops-being-flagged` |
-| `model:untracked-asset refused untracked.source-stops-being-flagged` |
-| `model:untracked-asset refused adopted.source-stops-being-flagged` |
 | `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.adopt-source-clean` |
-| `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.adopt-source-flagged` |
-| `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.adopt-another-asset-source-flagged` |
 | `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.disown` |
-| `model:untracked-asset pair untracked.adopt-source-flagged>banned.disown` |
-| `model:untracked-asset pair untracked.adopt-source-flagged>banned.source-stops-being-flagged` |
-| `model:untracked-asset pair untracked.adopt-another-asset-source-flagged>banned.disown` |
-| `model:untracked-asset pair untracked.adopt-another-asset-source-flagged>banned.source-stops-being-flagged` |
 | `model:untracked-asset pair untracked.disown>untracked.adopt-source-clean` |
-| `model:untracked-asset pair untracked.disown>untracked.adopt-source-flagged` |
-| `model:untracked-asset pair untracked.disown>untracked.adopt-another-asset-source-flagged` |
 | `model:untracked-asset pair untracked.disown>untracked.disown` |
-| `model:untracked-asset pair banned.disown>banned.disown` |
-| `model:untracked-asset pair banned.disown>banned.source-stops-being-flagged` |
-| `model:untracked-asset pair banned.source-stops-being-flagged>untracked.adopt-source-clean` |
-| `model:untracked-asset pair banned.source-stops-being-flagged>untracked.adopt-source-flagged` |
-| `model:untracked-asset pair banned.source-stops-being-flagged>untracked.adopt-another-asset-source-flagged` |
-| `model:untracked-asset pair banned.source-stops-being-flagged>untracked.disown` |
 | `model:untracked-asset route not-in-the-vault.arrive-outside-a-step>untracked.adopt-source-clean` |
+
+## Model: a vault's adoption ban
+
+Owed to the path runner: 34 obligations.
+
+| Obligation |
+| --- |
+| `model:vaults-adoption-ban step not-banned.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban step not-banned.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban step not-banned.disown-an-asset` |
+| `model:vaults-adoption-ban step banned.disown-an-asset` |
+| `model:vaults-adoption-ban step banned.source-stops-being-flagged` |
+| `model:vaults-adoption-ban step lifted.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban step lifted.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban step lifted.disown-an-asset` |
+| `model:vaults-adoption-ban refused banned.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban refused banned.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban refused not-banned.source-stops-being-flagged` |
+| `model:vaults-adoption-ban refused lifted.source-stops-being-flagged` |
+| `model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-clean>not-banned.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-clean>not-banned.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-clean>not-banned.disown-an-asset` |
+| `model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-flagged>banned.disown-an-asset` |
+| `model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-flagged>banned.source-stops-being-flagged` |
+| `model:vaults-adoption-ban pair not-banned.disown-an-asset>not-banned.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban pair not-banned.disown-an-asset>not-banned.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban pair not-banned.disown-an-asset>not-banned.disown-an-asset` |
+| `model:vaults-adoption-ban pair banned.disown-an-asset>banned.disown-an-asset` |
+| `model:vaults-adoption-ban pair banned.disown-an-asset>banned.source-stops-being-flagged` |
+| `model:vaults-adoption-ban pair banned.source-stops-being-flagged>lifted.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban pair banned.source-stops-being-flagged>lifted.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban pair banned.source-stops-being-flagged>lifted.disown-an-asset` |
+| `model:vaults-adoption-ban pair lifted.adopt-an-asset-source-clean>lifted.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban pair lifted.adopt-an-asset-source-clean>lifted.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban pair lifted.adopt-an-asset-source-clean>lifted.disown-an-asset` |
+| `model:vaults-adoption-ban pair lifted.adopt-an-asset-source-flagged>banned.disown-an-asset` |
+| `model:vaults-adoption-ban pair lifted.adopt-an-asset-source-flagged>banned.source-stops-being-flagged` |
+| `model:vaults-adoption-ban pair lifted.disown-an-asset>lifted.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban pair lifted.disown-an-asset>lifted.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban pair lifted.disown-an-asset>lifted.disown-an-asset` |
+| `model:vaults-adoption-ban route not-banned.adopt-an-asset-source-flagged>banned.source-stops-being-flagged` |
 
 ## Model: a version of the vault code
 
