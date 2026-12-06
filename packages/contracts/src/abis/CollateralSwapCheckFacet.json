@@ -2062,6 +2062,11 @@
   },
   {
     "type": "error",
+    "name": "LenderIntentExposureExceeded",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "LenderIntentFullTermRequired",
     "inputs": []
   },
