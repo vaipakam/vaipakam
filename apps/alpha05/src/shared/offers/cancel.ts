@@ -39,7 +39,7 @@ import { askThrough } from '../tx/simulate';
 import { formatUtc, shortAddress } from '../ui/format';
 import { readLiveHolderOrNull } from '../positions/positionNft';
 import { offerState } from './myOffers';
-import { OFFER_CANCEL, type OfferState } from './reads';
+import { OFFER_CANCEL, readOfferRouteDead, type OfferState } from './reads';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -107,6 +107,10 @@ export interface CancelFacts {
   /** The payee's mode. */
   protection: Protection | null;
   chainNow: number | null;
+  /** #4245 — whether the offer's route is dead (`isOfferRouteDead`): the
+   *  protocol then lets anyone cancel it at once, cool-down or not. Null
+   *  when unread; an unread answer keeps the cool-down. */
+  routeDead: boolean | null;
 }
 
 /** What the cancel returns to the creator. */
@@ -184,11 +188,12 @@ export function cooldownEnds(o: CancelOffer, now: number): number | null {
 export async function readCancelFacts(c: PublicClient, diamond: Hex, offerId: bigint): Promise<CancelFacts> {
   const block = await c.getBlock({ blockTag: 'latest' });
   const at = { blockNumber: block.number };
-  const [offer, views, linked, paused] = await Promise.all([
+  const [offer, views, linked, paused, routeDead] = await Promise.all([
     answerOrNull(c.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOffer', args: [offerId], ...at }) as Promise<CancelOffer>),
     answerOrNull(c.readContract({ address: diamond, abi: DASHBOARD, functionName: 'getOffersWithState', args: [[offerId]], ...at }) as Promise<readonly { state: number }[]>),
     answerOrNull(c.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOfferLinkedLoanId', args: [offerId], ...at }) as Promise<bigint>),
     answerOrNull(c.readContract({ address: diamond, abi: ADMIN, functionName: 'paused', args: [], ...at }) as Promise<boolean>),
+    readOfferRouteDead(c, diamond, offerId, at),
   ]);
   const state = views === null || views.length !== 1 ? 'unknown' : offerState(Number(views[0]!.state));
   // A cleared record reports id 0: the protocol no longer holds the offer.
@@ -200,7 +205,7 @@ export async function readCancelFacts(c: PublicClient, diamond: Hex, offerId: bi
         ? live.creator
         : await readLiveHolderOrNull(c, diamond, live.positionTokenId, block.number);
   const protection = payee === null ? null : await readProtection(c, diamond, payee, block.number);
-  return { offer: live, state, linkedLoanId: linked, paused, payee, protection, chainNow: Number(block.timestamp) };
+  return { offer: live, state, linkedLoanId: linked, paused, payee, protection, chainNow: Number(block.timestamp), routeDead };
 }
 
 /** What stops the review, in words (empty when nothing does), most
@@ -219,7 +224,8 @@ export function cancelBlockers(r: Pick<CancelReview, 'facts' | 'dryRun'>, _viewe
   // manager; anyone once expired or once its route is dead). That rule is
   // the protocol's alone, so the dry run below decides it and names a
   // refusal; nothing here guesses it from the creator.
-  const ends = cooldownEnds(f.offer, f.chainNow);
+  // The cool-down does not bind an offer whose route is dead (#3336).
+  const ends = f.routeDead === true ? null : cooldownEnds(f.offer, f.chainNow);
   if (ends !== null) return [format('offerCancel.cooldown', { at: formatUtc(ends) })];
   if (r.dryRun === 'unread') return [text('offerCancel.dryRunUnread')];
   if (r.dryRun !== null) return [format('offerCancel.dryRunRefused', { reason: r.dryRun.reason })];

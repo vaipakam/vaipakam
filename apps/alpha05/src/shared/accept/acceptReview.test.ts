@@ -47,6 +47,7 @@ function review(over: Partial<AcceptReview> = {}): AcceptReview {
     creatorGate: 0,
     consent: true,
     positionFlow: 'not-bound',
+    routeDead: null,
     values: { principal: { kind: 'value', value: 3n * 10n ** 18n }, collateral: { kind: 'unpriced' }, unit: 'USD' },
     termsAge: null,
     priceRisk: { kind: 'ratio', ltvBps: 5000n, liqLtvBps: 8000n },
@@ -66,6 +67,11 @@ describe('reviewBlockers', () => {
     expect(reviewBlockers(review({ positionFlow: 'moved' }), null, copy)).toEqual(['accept.blockPositionMoved']);
     expect(reviewBlockers(review({ positionFlow: 'unknown' }), null, copy)).toEqual([]);
     expect(reviewBlockers(review({ positionFlow: 'not-moved' }), null, copy)).toEqual([]);
+    // #4245 — the chain's read outranks the indexer's either way.
+    expect(reviewBlockers(review({ routeDead: true }), null, copy)).toEqual(['accept.blockRouteDead']);
+    expect(reviewBlockers(review({ routeDead: true, positionFlow: 'moved' }), null, copy)).toEqual(['accept.blockRouteDead']);
+    expect(reviewBlockers(review({ routeDead: false, positionFlow: 'moved' }), null, copy)).toEqual([]);
+    expect(reviewBlockers(review({ state: 'cancelled', routeDead: true }), null, copy)).toEqual(['accept.blockState']);
     // An ended offer states its own state, not the move.
     expect(reviewBlockers(review({ state: 'cancelled', positionFlow: 'moved' }), null, copy)).toEqual(['accept.blockState']);
   });

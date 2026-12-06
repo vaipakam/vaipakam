@@ -26,6 +26,7 @@ import {
   readMatcherTerms,
   readLinkedLoanId,
   readOffer,
+  readOfferRouteDead,
   readOfferState,
   readPreview,
   readRiskTermsHash,
@@ -113,8 +114,13 @@ export interface AcceptReview {
   /** The fee-discount setting; null when it could not be read. */
   consent: boolean | null;
   /** #3205 — the indexer's word on whether the loan position this offer is
-   *  bound to moved since it opened (the chain has no view yet). */
+   *  bound to moved since it opened; used only where `routeDead` is null. */
   positionFlow: PositionFlowVerdict;
+  /** #4245 — the chain's own word (`isOfferRouteDead`): whether the route
+   *  this offer is bound to is dead, so it can never complete. False for an
+   *  offer bound to nothing; null for a signed order or when unread. Where
+   *  it answers, it outranks the indexer's `positionFlow`. */
+  routeDead: boolean | null;
   /** RB-CLICKS — what the protocol values the principal and the collateral
    *  at now, by its loan-to-value rule; each null when it could not be read
    *  (`unit` null: the numeraire's symbol unset or unread). Shown, never
@@ -176,7 +182,7 @@ export async function readAcceptReview(
   // otherwise (used, lapsed, cancelled) and it is bound to no loan. Its
   // risk-access gate has its own preview (#3577); a read that fails leaves
   // the gate to the dry run, which the review then says.
-  const [state, { preview, signed }, linkedLoanId, riskTermsHash, lendingClass, collateralClass, graceSeconds, lif, matcher, protocolShareBps, vault, funds, gates, consent, positionFlow] =
+  const [state, { preview, signed }, linkedLoanId, riskTermsHash, lendingClass, collateralClass, graceSeconds, lif, matcher, protocolShareBps, vault, funds, gates, consent, positionFlow, routeDead] =
     await Promise.all([
       stored ? r<OfferState>((c) => readOfferState(c, diamond, id)) : Promise.resolve<OfferState>('open'),
       readFillPreview(),
@@ -193,6 +199,7 @@ export async function readAcceptReview(
       readGates(),
       r<boolean>((c) => readFeeDiscountConsent(c, diamond, account)).catch(() => null),
       !stored ? Promise.resolve<PositionFlowVerdict>('not-bound') : flows ? flows(id) : Promise.resolve<PositionFlowVerdict>('unknown'),
+      stored ? r<boolean | null>((c) => readOfferRouteDead(c, diamond, id)).catch(() => null) : Promise.resolve(null),
     ]);
   const value = (asset: Hex, amount: bigint, leg: ValueLeg, cls: AssetClass) =>
     r<NumeraireEquivalent>((c) => readEquivalentFor(c, diamond, asset, amount, leg, cls)).catch(() => null);
@@ -234,6 +241,7 @@ export async function readAcceptReview(
     creatorGate: gates.creatorGate,
     consent,
     positionFlow,
+    routeDead,
     values: { principal: principalValue, collateral: collateralValue, unit },
     termsAge,
     priceRisk,
@@ -362,7 +370,10 @@ export function reviewBlockers(r: AcceptReview, meta: TokenMetaMap | null, copy:
   else if (r.preview.error !== 'None') out.push(acceptErrorText(r.preview.error, copy, r.role, r.source.kind === 'signed'));
   // #3205 — bound to a loan position that moved since it opened: it can
   // never complete, so the acceptance is never sent.
-  if (r.state === 'open' && r.positionFlow === 'moved') out.push(copy.text('accept.blockPositionMoved'));
+  // #4245 — the chain's dead-route read outranks the indexer's: dead blocks
+  // whatever the indexer says, and a live answer clears its "moved".
+  if (r.state === 'open' && r.routeDead === true) out.push(copy.text('accept.blockRouteDead'));
+  else if (r.state === 'open' && r.routeDead === null && r.positionFlow === 'moved') out.push(copy.text('accept.blockPositionMoved'));
   // A borrow-side offer linked to a loan is a sale of that loan's lender
   // position: taking it buys a running loan, which this review does not
   // describe, so it is never taken here.

@@ -2,7 +2,7 @@
 
 This document describes the intended behavior of the protocol-operated keeper.
 It consolidates the operational decisions in the release notes from August 13
-through November 22, 2026, while retaining later recorded intent decisions.
+through December 3, 2026, while retaining later recorded intent decisions.
 The deployment destination incorporates the owner's
 October 27 direction: a dedicated Cloudflare database and a separate always-on
 keeper VM in Oracle Cloud. This is the required deployment arrangement, not
@@ -296,6 +296,9 @@ evidence that the migration has completed.
   every tick. A slice must cover accrued interest in full; a short slice is
   increased using the refusal's stated repayment and interest due. The keeper
   moves to a split or full close only when no permitted partial slice remains.
+  The contract permits partial liquidation through grace with a late fee, but
+  the reference keeper still tries a partial only before due because its
+  late-fee sizing is not updated; after due it follows the full route.
 - Each split-sale leg must independently clear its proportional oracle floor,
   rounded up, as well as the combined floor. The keeper chooses the best
   qualifying pair only when its improvement justifies splitting. No qualifying
@@ -1640,10 +1643,11 @@ dependency is never turned into an empty queue or a successful run.
 - The keeper's linked-chat lock goes through the vault. General relay support
   in the contract is not support for arbitrary user-signed lock delivery in
   this keeper; that surface awaits Stage B4 along with the app's relayed forms.
-- Until vault events are indexed, only matured vault changes named by a ledger
-  row can be discovered for finalization. Owner alerts for a lock or a proposed
-  replacement do not fire in that interval. These limits override descriptions
-  of the fully available alert service elsewhere in this document.
+- Finalization requires discoverable ledger work; no service claims complete
+  discovery from unavailable vault history. Owner alerts now include locks,
+  queued payouts, proposed replacements, and queued borrowing gathers, under
+  their separately disarmed switch. Authenticated role-change inbox coverage
+  remains bounded and distinct from those delivered alerts.
 - The agent owns the user bot and its links; the keeper has no user-bot handle
   or token role. The keeper's operator-alert bot remains an independent route.
 
@@ -1669,21 +1673,25 @@ dependency is never turned into an empty queue or a successful run.
   an active intent inside its end window, unpaused assets, and no seller
   interest still owed. The held-payment recommit duty ships off. Final roll
   includes still-held receipts but obeys all its own eligibility checks.
-- Closing mode refuses both recommit and roll. At this source cutoff the keeper
-  does not yet pre-disarm those attempts, so the contract's refusal is expected
-  and must be recorded honestly. Claims remain the owner's separate route.
+- Closing mode refuses both recommit and roll. Opening passes stand down on
+  a Closing network while its debt-reducing passes remain served. Claims and
+  taking back free funds remain the owner's separate routes. A recorded Closed
+  network is omitted from all passes until its reviewed record is reopened.
 - A lender-sale mandate never permits a listing above the loan's own rate.
   Auto-extension needs both holders' latest explicit caps; a missing or zero
   cap is not unlimited consent. A borrower instruction near due conflicts
   with auto-extension or auto-refinance limits as specified by the platform.
-- Permissionless repayment and collateral-reserve instructions, hourly
-  reference-rate updates, parked treasury-leg release, and delayed recovery
-  position movement are not armed merely because contracts expose them.
-  Their described executors remain unbuilt or off at this cutoff. The
-  optional recovery-address claim likewise has no built keeper or app setup.
-- Role A's daily per-asset backstop cap binds every opening route on chain;
-  keeper planning and app cap displays remain follow-ups. The service cannot
-  promise room from a stale capital or daily-used reading.
+- The borrowing instruction, collateral exit, rate-reference update, and
+  fallback-end executors are built and ship disarmed as detailed below.
+  Parked treasury release and delayed recovery position movement retain
+  separate coverage; an available contract entry does not arm a service.
+  The optional recovery claim likewise has no implied keeper automation.
+- The backstop is retired from intended service. Its retained daily-room
+  handler reads each asset's remaining room, takes oldest eligible offers
+  first, and skips an oversized one for a later fitting offer. An unread
+  room still leaves the contract as the final guard. This retained handler
+  is not authorization to arm it: the testnet plan leaves it off, and the
+  fixed vault address remains pending separate retirement work.
 - [Public data and diagnostics](PublicDataAndDiagnostics.md) specifies the
   independent failure service, issuer checks, read coverage, node capability
   measurements, and deployment assurance. Running on the same VM grants the
@@ -1701,6 +1709,168 @@ dependency is never turned into an empty queue or a successful run.
   actually checked, including required-but-unset values. They do not prove
   that keeper duties are armed, that a token is fully registered for live
   cross-chain transport, or that the new build is serving production.
+
+## Shared lending balances and borrower-only authority
+
+- Slots on the same lending asset spend one owner balance. Discovery enumerates
+  funded balances and their settings; after each planned fill the next slot
+  sees what is left. Fairness remains per wallet, not per slot. Taking back
+  capital frees that owner's vault balance and is not a keeper withdrawal.
+- Contract membership and reserve order follow [Borrowing Operations](BorrowingOperations.md).
+  The keeper's extension read distinguishes the whole shared reserve from the
+  drawable amount after due payments and earliest-loan priority. Another loan's
+  promised payment is never counted as this loan's free extension funding.
+- A direct early close, obligation handover, or offset initiation is holder or
+  replacement-manager only. Earlier keeper bits do not grant those actions,
+  even if still accepted by a permission-setting screen. Offset acceptance
+  completes atomically; a separate keeper completion route is not available.
+- An asset pause permits debt-reducing top-ups, reserve funding, instructions,
+  and repayments, but refuses extension and handover. A protocol-wide pause,
+  holder lock, or unread price retains its distinct refusal. A pause message
+  does not claim governance was the actor without evidence.
+
+## Rate-reference updates
+
+- The independently switched update pass runs every minute and resolves the
+  current reference from the chain's registry pointer. An unset or unsupported
+  reference is skipped by name. It checks pending and live series, minimum
+  spacing, and the interval before the next run, so an hourly series is due
+  approximately hourly, not once every minute.
+- At most ten due assets are simulated and sent in rotating order. Receipt
+  events establish which series updated and the quorum's result. Muted sources,
+  missing readings, disagreement, already-stale series, and another caller's
+  earlier update are named. The caller sets no value and receives nothing;
+  the keeper pays gas.
+- Both this duty and its master switch must be armed. Testnet configuration
+  can open test series, but a default hourly series still becomes stale after
+  three intervals without updates. Mocks and test-only level lists are not
+  mainnet rate evidence; initial mainnet launch does not install the reference.
+
+## Borrowing instruction and exit runners
+
+- A minute pass reads borrowings discovered from instruction-setting events
+  and asks the contract's own plans for the collateral and payment walks.
+  Top-ups and payments have independent disarmed switches, with one payment
+  switch for both interest and repayment, plus the keeper master switch.
+- A walk is sent only when its plan moves funds; an empty, short, locked,
+  transferred-token, or unread-price plan records skips without spending gas.
+  Each send is simulated. A landed walk that unexpectedly moved nothing waits
+  thirty minutes before retry. Top-ups have first share of sends, without
+  taking the payment step's reserved share. Callers earn nothing and choose
+  no loan, amount, or destination within a shared walk.
+- Borrowing pruning remains permissionless without a dedicated keeper duty:
+  adds prune and walks skip invalid members. Reserve-shortfall, top-up, and
+  per-loan skip alerts and a published armed-step list are separate work.
+- The separately switched exit runner runs every minute. It uses the lowest
+  health factor due loan first, rotates ties, and makes one attempt per network
+  per run. It rereads form and preview at one fresh block, quotes exactly the
+  sized collateral at the owner's tolerance, simulates, and sends the close
+  or reduction. Global pause, ownership or lock, price, calm-market, and
+  top-up-first refusals stay separate; an asset pause alone does not block it.
+- Receipt outcome, not simulation, establishes completion. Price and interest
+  can change before inclusion, cost gas, and require a fresh next attempt.
+  The exit runner and its required hourly checkpoint service being built do
+  not establish that either is armed.
+
+## Terms notices and fill refusals
+
+- During an announcement's notice period, an independently disarmed duty checks
+  hourly and continues next minute while wallets wait. Networks take turns
+  first and receive fair time shares. It reads at most sixty subscribed wallets
+  per run, with 500 delivered alerts per network per day by default.
+- It reads each wallet's full relevant commitments: ordinary and signed offers,
+  active slots, borrowing instructions including exit, and held-side extension
+  or due-date refinance limits, including pending protected limits. Partial
+  reads are unknown and retried, not a wallet with no exposure.
+- Each affected wallet without an acceptance valid for the announced minimum
+  is told once per version and
+  effective UTC date, with only its own affected actions and continuing exits.
+  A withdrawn and reannounced date is a new notice. Existing instructions run
+  as set; changing a standing commitment can require acceptance while switching
+  it off stays open. Accepting is the wallet's own transaction; the keeper
+  neither accepts nor writes acceptance on chain.
+- Retryable delivery waits for another run; a daily cap says how many wait.
+  A Terms-refused match or slot fill identifies the wallet and required version
+  and skips its other candidate pairs for this run. Backstop and extension
+  refusals are named too, without persisting a guessed acceptance.
+
+## Borrowing gather and protection notices
+
+- The existing independently disarmed owner-alert service includes a queued
+  gather. It reads the borrowing owner and alerts the current manager through
+  Telegram and subscribed Push with loan, borrowing, initiator, and earliest
+  UTC time, cancellation instructions, and the effect of a vault lock.
+- An unread owner holds the event for retry; events over an hour old are
+  skipped under the owner-alert limit. A lock or replacement cancels every
+  waiting gather and pending exit, even a matured but unapplied exit. Notices
+  say those changes need setting again after unlock.
+- Other delayed protection settings, signer or destination additions, and
+  looser exit instructions are not thereby covered. The chain-backed inbox
+  and delivered alert service remain separate evidence.
+
+## Finishing fallback loans and announcing their date
+
+- An hourly duty in position upkeep reads one rotating active-loan window at
+  a pinned block. Observing and sending have separate switches, both off by
+  default; arming one does not arm the other. Unsupported deployments are
+  skipped by name.
+- With sends enabled, at most five protocol-finishable loans are simulated and
+  finished. Only that loan's finish event counts as completion. Another caller
+  winning first or a new parked leg is a race, not a second completed finish.
+  A blocked parked lender leg is reported as held past the end.
+- Each live holder is notified at first sight, roughly a week before, and
+  roughly a day before, by Telegram and subscribed Push. Notices pause while
+  protocol pause moves the date, state that the date can change, name the
+  holder's remaining cure or claim choice, and quote no amount.
+- Stages are private per episode, role, and holder. A new episode after cure
+  notifies again; a holder first seen late gets only the current stage. The
+  payment-reminder opt-out does not suppress this non-payment deadline notice.
+  A book larger than one scan window can delay a notice or finish by hours.
+
+## Internal-match availability observations
+
+- A separately disarmed, read-only duty runs after all networks' liquidation
+  sends and health-band work, never in the submission path. It observes each
+  priority-window loan at the original scan block, before those sends, using
+  the same match preview. An explicit no-match refusal differs from unread.
+- Each run has at most twenty match previews and one hundred loan looks per
+  network, all bounded by the liquidator deadline. When existing episodes
+  would consume every look, new candidates retain half the budget. Unused
+  room moves across; attempted failed looks still rotate priority so unread
+  subjects cannot starve others. Preview and closing-route work rotate too.
+- An episode ends by internal match, cure, entry into outside liquidation,
+  another terminal close, or switch-off. Partial reductions that leave the loan
+  open are not closes. A closing route not found within seven days is unresolved.
+- Each Monday one operator report per network gives last week's observed
+  availability and matched shares, outside-matcher share, unmatched and still
+  open episodes, median observed available duration, and unread counts and
+  their denominator. About-minute observations can miss an episode entirely;
+  a budget-skipped episode's end remains unknown until a later read. The
+  service is meaningful only with internal matching enabled, not proof of
+  exhaustive or continuously available matching.
+
+## Keeper decisions, sends, and service state
+
+- Every pass records its run, served networks, switch state by name without
+  secret values, result, available read evidence, and build. An off pass still
+  records at most once an hour, so disabled is an observed state, not silence.
+- Decisions distinguish action with transaction, own-rule skip, contract refusal,
+  unread input, and sent failure. Repeated unchanged decisions increment a
+  count. Every broadcast names its pass and known subject; an unknown subject
+  is explicitly unattributed. Arming changes are recorded at startup and change.
+- Subjects are identifiers, not wallets. Addresses in reasons are withheld
+  unless they are the network's own contracts. Runs, sends, and decisions
+  remain for 180 days; switch history lasts for the deployment. Redeployment
+  keeps retired deployment history for its retention period in the private
+  keeper database, with restore handled as keeper state.
+- Per-subject coverage includes the shared step sender's decisions and active
+  loan-window reads. Other liquidator, matcher, grace-default, settlement, and
+  direct reward passes record runs and broadcasts but not every skip or feed
+  read yet. A decision record cannot claim exhaustive reasons for those passes.
+- Recorded Closed networks are not served. Closing networks retain exits and
+  opening passes stand down. Reopening needs the reviewed deployment record
+  changed first and a keeper deployment carrying it; a global keeper switch
+  alone cannot silently reopen service.
 
 ## Sources
 
@@ -1765,3 +1935,8 @@ Additional sources: [November 19](../ReleaseNotes/ReleaseNotes-2026-11-19.md)
 (matching, held receipts, fee and instruction boundaries), and
 [November 22](../ReleaseNotes/ReleaseNotes-2026-11-22.md)
 (closing mode, daily backstop limits, lease isolation, diagnostics, and restore).
+
+Additional sources: [December 1](../ReleaseNotes/ReleaseNotes-2026-12-01.md)
+and [December 2](../ReleaseNotes/ReleaseNotes-2026-12-02.md). The
+[source map](README.md#release-note-consolidation-november-22-through-december-3-2026)
+records the full continuation; a built pass is not an armed pass.
