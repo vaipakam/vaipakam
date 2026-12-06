@@ -1360,6 +1360,7 @@ export const copy = {
     confirmCost: A('The most it can cost in network fees: {{amount}} {{coin}}, paid from the account.'),
     confirmExpiry: B('If it is not sent by {{time}}, it expires.'),
     confirmSecond: B('Your second signer signs after the passkey.'),
+    confirmDelegationUnread: A('Whether the wallet {{wallet}} is delegated to a contract could not be read on {{chain}}. A delegated wallet runs that contract’s code, which can act for it. Decline if you are not sure.'),
     confirmNoRelay: A('No relay is set up for this network. After you sign, send the signed step from any ordinary wallet.'),
     approve: B('Approve with passkey'),
     decline: B('Decline'),

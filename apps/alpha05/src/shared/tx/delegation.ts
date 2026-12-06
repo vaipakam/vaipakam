@@ -45,22 +45,25 @@ export class UnknownDelegation extends StatedRefusal {
  * Before any signature or send: refuses with `UnknownDelegation` when the
  * wallet's code on `chainId` names a delegate not confirmed here. A code
  * read that fails does not stop the step: the read is a warning about the
- * wallet, not a check the step depends on, and the notice says when it
- * could not be made.
+ * wallet, not a check the step depends on. It answers `true` then, and the
+ * caller states it (the wallet notice, or the passkey confirmation for a
+ * wallet the notice does not cover).
  */
 export async function requireKnownDelegation(
   getCode: (a: { address: Hex }) => Promise<Hex | undefined>,
   chainId: number,
   account: Hex,
   store?: DelegationStore | null,
-): Promise<void> {
+): Promise<boolean> {
   const s = await readDelegation(getCode, chainId, account, store);
   if (s.kind === 'unknown') throw new UnknownDelegation(chainId, account, s.delegate);
+  return s.kind === 'unread';
 }
 
-/** The same, read through the app's own client for `chainId`. With no
- *  client for that network nothing can be read, and the step goes on as on
- *  any unread code. */
+/** The same, read through the app's own client for `chainId`, for the
+ *  connected wallet, whose notice states an unread code. With no client for
+ *  that network nothing can be read, and the step goes on as on any unread
+ *  code. */
 export async function requireKnownDelegationFor(config: Config, chainId: number, account: Hex): Promise<void> {
   const client = getPublicClient(config, { chainId });
   if (!client) return;

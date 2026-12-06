@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeFunctionData, erc20Abi, toFunctionSelector, type Hex } from 'viem';
 import { bundlerRoutes } from './bundler';
-import { NoConfirmation } from './confirm';
+import { DeclinedInApp, NoConfirmation, setConfirmer, type MessageRequest } from './confirm';
 import { withOperationSlot } from './slot';
 import { AccountNotVerified, createPasskeyProvider, PasskeyRefusal, readableText } from './provider';
 import { MODULE_4337_ABI, MULTI_SEND_ABI, PINNED, SAFE_ABI, SHARED_SIGNER_ABI } from './published';
@@ -381,6 +381,71 @@ describe('an account not yet created on a network (#4203)', () => {
     expect(e.message).toMatch(/Finish setting up the account first/);
     expect(e.message).not.toMatch(/no-account/);
     expect(new AccountNotVerified(84532, { why: 'key' }).message).toMatch(/did not pass the app's check \(key\)/);
+  });
+});
+
+describe('#3434: the co-signer\'s delegation is read before the confirmation', () => {
+  const W: `0x${string}` = '0x6666666666666666666666666666666666666666';
+  const D: `0x${string}` = '0x7777777777777777777777777777777777777777';
+  const provider = (getCode: () => Promise<Hex | undefined>) =>
+    createPasskeyProvider({
+      record: recordOf(A, 'cred', { key: { x: 1n, y: 2n }, salt: 3n, second: W }),
+      chainId: () => 84532,
+      setChainId: () => {},
+      supported: (id) => id === 84532,
+      client: () => ({ getCode }) as never,
+      routes: () => [],
+      passkey: async () => {
+        throw new Error('the passkey must not be asked');
+      },
+      second: async () => {
+        throw new Error('the co-signer must not be asked');
+      },
+    });
+  const asked: MessageRequest[] = [];
+  const watch = () =>
+    setConfirmer({
+      operation: async () => false,
+      message: async (req) => {
+        asked.push(req);
+        return false;
+      },
+      selfSend: async () => {},
+    });
+  it('states a co-signer whose code could not be read in the confirmation', async () => {
+    asked.length = 0;
+    const off = watch();
+    try {
+      await expect(
+        provider(async () => {
+          throw new Error('rpc down');
+        }).request({ method: 'personal_sign', params: ['0x6869', A] }),
+      ).rejects.toBeInstanceOf(DeclinedInApp);
+    } finally {
+      off();
+    }
+    expect(asked).toHaveLength(1);
+    expect(asked[0].unreadDelegation).toEqual([W]);
+  });
+  it('refuses a co-signer delegated to a contract not confirmed here, before any confirmation', async () => {
+    asked.length = 0;
+    const off = watch();
+    try {
+      await expect(provider(async () => `0xef0100${D.slice(2)}` as Hex).request({ method: 'personal_sign', params: ['0x6869', A] })).rejects.toThrow(/co-signing wallet is delegated/);
+    } finally {
+      off();
+    }
+    expect(asked).toHaveLength(0);
+  });
+  it('states nothing for a plain key co-signer', async () => {
+    asked.length = 0;
+    const off = watch();
+    try {
+      await expect(provider(async () => '0x' as Hex).request({ method: 'personal_sign', params: ['0x6869', A] })).rejects.toBeInstanceOf(DeclinedInApp);
+    } finally {
+      off();
+    }
+    expect(asked[0].unreadDelegation).toEqual([]);
   });
 });
 

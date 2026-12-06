@@ -233,7 +233,12 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
       const { plan, credentialId } = step;
       // Fees move while the coin arrives: the operation is built again now.
       const draft = await deployDraft(client, chain.chainId, plan, routes);
-      if (!(await confirmer().operation({ draft, relayAvailable: routes.length > 0, second: plan.second }))) return;
+      // #3434: no signature from a co-signer delegated to a contract not
+      // confirmed here; one whose code could not be read is stated in the
+      // confirmation.
+      const second = plan.second;
+      const unreadDelegation = second !== null && (await requireKnownDelegation((a) => client.getCode(a), chain.chainId, second)) ? [second] : [];
+      if (!(await confirmer().operation({ draft, relayAvailable: routes.length > 0, second: plan.second, unreadDelegation }))) return;
       setStep({ kind: 'deploying' });
       const outcome = await deployAccount({
         client,
@@ -246,11 +251,7 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
           second:
             plan.second === null
               ? null
-              : await injectedSecond(plan.second).then(async (s) => {
-                  // #3434: no signature from a co-signer delegated to a contract not confirmed here.
-                  await requireKnownDelegation((a) => client.getCode(a), chain.chainId, s.address);
-                  return { address: s.address, signTypedData: (td) => s.signTypedData(td as never) };
-                }),
+              : await injectedSecond(plan.second).then((s) => ({ address: s.address, signTypedData: (td) => s.signTypedData(td as never) })),
         },
         selfSend: (req) => confirmer().selfSend({ chainId: chain.chainId, ...req }),
       });

@@ -149,8 +149,9 @@ export function AddOwner() {
       if (!eth) throw new Error(text('passkey.secondNone'));
       const now = Number((await c.getBlock()).timestamp);
       const expiry = BigInt(now + PROOF_LIFETIME_SECONDS);
-      // #3434: no proof from a wallet delegated to a contract not confirmed here.
-      await requireKnownDelegation((a) => c.getCode(a), id, owner);
+      // #3434: no proof from a wallet delegated to a contract not confirmed
+      // here; one whose code could not be read is stated in the confirmation.
+      const unreadDelegation = (await requireKnownDelegation((a) => c.getCode(a), id, owner)) ? [owner] : [];
       const wallet = createWalletClient({ account: owner, transport: custom(eth) });
       const signature = await wallet.signTypedData({ account: owner, ...ownerProofTypedData({ account, chainId: id, owner, threshold, expiry }) });
       const proof = { owner, threshold, chainId: id, expiry, signature };
@@ -168,7 +169,7 @@ export function AddOwner() {
       const clientOf = (cid: number) => getPublicClient(config, { chainId: cid }) as PublicClient;
       const outcome = await withOperationSlot(account, clientOf, async (markSent) => {
         const draft = await ownerChangeDraft(c, { chainId: id, plan, change, routes });
-        if (!(await confirmer().operation({ draft, relayAvailable: routes.length > 0, second: null }))) return null;
+        if (!(await confirmer().operation({ draft, relayAvailable: routes.length > 0, second: null, unreadDelegation }))) return null;
         if ((await proofRefusal(proof, want, await chainNow())) !== null) throw new Error(text('passkey.ownerProofRefused'));
         return runOwnerChange({
           client: c,
