@@ -11,7 +11,6 @@ import { safetyStepDigest, safetyStepTypedData, safetyStepWire, type SafetyStep 
 import { disarmEpochFence } from '../src/epochFence';
 import { settleIndexer } from './helpers/epochFence';
 import { MAX_SENDS_PER_RUN, STALE_SENDING_SEC, runSafetyRelayer, utcDay, type RelayerChain, type RelayerQuote } from '../src/safetyRelayer';
-import { l1FeeWei } from '../host/safetyRelayerChain';
 
 const SHARED =
   readFileSync(new URL('../../indexer/migrations/0143_safety_step_queue.sql', import.meta.url), 'utf8') +
@@ -103,7 +102,7 @@ function fakeChain(over: Partial<RelayerChain> & { quoteWith?: (s: SafetyStep) =
       nonceUsed: async (_s, n) => over.nonces?.has(n) ?? false,
     },
     balance: async () => 10n ** 18n,
-    quote: async (s) => over.quoteWith?.(s) ?? { ok: true, gas: 100_000n, maxFeePerGas: 10n ** 9n },
+    quote: async (s) => over.quoteWith?.(s) ?? { ok: true, gas: 100_000n, maxFeePerGas: 10n ** 9n, otherFeeWei: 0n },
     sign: async (s) => {
       sent.push(s);
       const hash = `0x${sent.length.toString(16).padStart(64, '0')}` as Hex;
@@ -253,6 +252,19 @@ describe('the fee relayer (#4201)', () => {
     expect(s.queue()[1].reason).toContain('SafetyStepNotHolder');
   });
 
+  it("counts the fee parts outside gas x price (an OP-stack network's L1 data and operator fees) toward its limits and its reservation (Codex #4260 r2)", async () => {
+    const gasPart = 100_000n * 10n ** 9n;
+    const atLimit = setup({ max_fee_per_send_wei: gasPart.toString() });
+    enqueue(atLimit.shared.db, await signed(1n));
+    await atLimit.run(fakeChain({ quoteWith: () => ({ ok: true, gas: 100_000n, maxFeePerGas: 10n ** 9n, otherFeeWei: 1n }) }).chain);
+    expect(atLimit.queue()[0].reason).toContain('limit for one step');
+
+    const reserved = setup();
+    enqueue(reserved.shared.db, await signed(1n));
+    await reserved.run(fakeChain({ quoteWith: () => ({ ok: true, gas: 100_000n, maxFeePerGas: 10n ** 9n, otherFeeWei: 7_000n }) }).chain);
+    expect(reserved.ledger()[0]).toMatchObject({ reserved_fee_wei: (gasPart + 7_000n).toString() });
+  });
+
   it('applies its limits: per send, per day, per signer and the kept balance', async () => {
     const perSend = setup({ max_fee_per_send_wei: '1' });
     enqueue(perSend.shared.db, await signed(1n));
@@ -374,21 +386,5 @@ describe('the fee relayer (#4201)', () => {
     expect(String(s.queue()[0].reason)).toContain('nothing went out');
     expect(s.ledger()[0]).toMatchObject({ outcome: 'not-sent' });
     expect(s.display()).toMatchObject({ spent_today_wei: '0' });
-  });
-});
-
-describe('the receipt L1 fee (#4201)', () => {
-  it('decodes the hex a chainless client returns, a bigint, a number or nothing', () => {
-    expect(l1FeeWei({ l1Fee: '0x1f' })).toBe(31n);
-    expect(l1FeeWei({ l1Fee: 31n })).toBe(31n);
-    expect(l1FeeWei({ l1Fee: 31 })).toBe(31n);
-    expect(l1FeeWei({ l1Fee: null })).toBe(0n);
-    expect(l1FeeWei({})).toBe(0n);
-    expect(10n + l1FeeWei({ l1Fee: '0x0a' })).toBe(20n);
-  });
-
-  it('refuses a value that is not an amount', () => {
-    expect(() => l1FeeWei({ l1Fee: 'ten' })).toThrow(/does not read as an amount/);
-    expect(() => l1FeeWei({ l1Fee: -1 })).toThrow();
   });
 });

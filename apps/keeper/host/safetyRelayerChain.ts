@@ -23,6 +23,7 @@ import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import type { SafetyStep } from '@vaipakam/lib/safetyStep';
 import { rpcSafetyStepReader } from '@vaipakam/lib/safetyStepAdmission';
 import type { RelayerChain, RelayerQuote } from '../src/safetyRelayer';
+import { estimateNonGasFeeWei, receiptNonGasFeeWei, txFeeModel } from '../src/txFee';
 
 /** The facet calls the relayer needs, bound from the compiled ABI. */
 export interface SafetyStepCalls {
@@ -37,19 +38,6 @@ export const BOUND_SAFETY_STEP_CALLS: SafetyStepCalls | null = null;
 
 /** Gas headroom over the estimate, in percent. */
 const GAS_HEADROOM_PCT = 20n;
-
-/** The receipt's L1 data fee (OP-stack networks such as Base and Optimism),
- *  in wei; 0 where the network has none. The client is built without a
- *  chain, so viem's OP formatter does not run and the field arrives as the
- *  node's hex string, which is decoded here rather than added as text. */
-export function l1FeeWei(receipt: unknown): bigint {
-  const raw = (receipt as { l1Fee?: unknown }).l1Fee;
-  if (raw === null || raw === undefined) return 0n;
-  if (typeof raw === 'bigint') return raw;
-  if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0) return BigInt(raw);
-  if (typeof raw === 'string' && /^0x[0-9a-fA-F]+$/.test(raw)) return BigInt(raw);
-  throw new Error(`the receipt's L1 fee does not read as an amount (${String(raw)})`);
-}
 
 export function safetyRelayerChain(opts: {
   chainId: number;
@@ -78,6 +66,7 @@ export function safetyRelayerChain(opts: {
     balance: () => client.getBalance({ address: account.address }),
     async quote(step): Promise<RelayerQuote> {
       if (!calls) return { ok: false, reason: unboundReason };
+      if (txFeeModel(opts.chainId) === null) return { ok: false, reason: "this network's transaction fee model is not known to the relayer, so it cannot bound the fee" };
       if ((await client.getChainId()) !== opts.chainId) throw new Error('rpc endpoint serves a different network than configured');
       const data = calls.calldata(step);
       let gas: bigint;
@@ -87,8 +76,15 @@ export function safetyRelayerChain(opts: {
         const why = summarizeFailure(err);
         return { ok: false, reason: why };
       }
+      const capped = (gas * (100n + GAS_HEADROOM_PCT)) / 100n;
       const fees = await client.estimateFeesPerGas();
-      return { ok: true, gas: (gas * (100n + GAS_HEADROOM_PCT)) / 100n, maxFeePerGas: fees.maxFeePerGas };
+      // The fee parts outside gas x price (an OP-stack network's L1 data fee
+      // and operator fee), by the keeper's one fee rule, sized for the capped
+      // gas and given the same headroom: the reservation is the most the send
+      // can cost. A part that cannot be read throws, so the row stays queued
+      // rather than being sent on a fee that leaves it out.
+      const other = await estimateNonGasFeeWei(client, opts.chainId, { account: account.address, to: opts.diamond, data, gas: capped });
+      return { ok: true, gas: capped, maxFeePerGas: fees.maxFeePerGas, otherFeeWei: (other * (100n + GAS_HEADROOM_PCT)) / 100n };
     },
     async sign(step, gas, maxFeePerGas) {
       if (!calls) throw new Error(unboundReason);
@@ -116,7 +112,7 @@ export function safetyRelayerChain(opts: {
     async receipt(hash) {
       try {
         const r = await client.getTransactionReceipt({ hash });
-        return { status: r.status, feeWei: r.gasUsed * r.effectiveGasPrice + l1FeeWei(r) };
+        return { status: r.status, feeWei: r.gasUsed * r.effectiveGasPrice + (await receiptNonGasFeeWei(client, opts.chainId, r)) };
       } catch (err) {
         if (err instanceof TransactionReceiptNotFoundError) return 'pending';
         throw err;

@@ -61,7 +61,10 @@ export interface RelayerLimits {
 }
 
 /** What one send would cost, or why the call would not run. */
-export type RelayerQuote = { ok: true; gas: bigint; maxFeePerGas: bigint } | { ok: false; reason: string };
+/** `otherFeeWei` is the most the send pays outside `gas x maxFeePerGas` (an
+ *  OP-stack network's L1 data fee and operator fee; 0 elsewhere), so the
+ *  limits and the reservation see the whole fee (Codex #4260 r2). */
+export type RelayerQuote = { ok: true; gas: bigint; maxFeePerGas: bigint; otherFeeWei: bigint } | { ok: false; reason: string };
 
 /** The chain side of one network. The real one (`host/safetyRelayerChain.ts`)
  *  binds SafetyStepFacet's ABI; tests use a fake. */
@@ -346,7 +349,7 @@ async function runChain(deps: SafetyRelayerDeps, chain: RelayerChain): Promise<v
       await refuse(`the step would not run now: ${quote.reason}`);
       continue;
     }
-    const fee = quote.gas * quote.maxFeePerGas;
+    const fee = quote.gas * quote.maxFeePerGas + quote.otherFeeWei;
     if (fee > limits.maxFeePerSendWei) {
       await refuse(`the network fee now (up to ${fee} wei) is above the relayer's limit for one step (${limits.maxFeePerSendWei} wei); the step can be sent directly`);
       continue;
