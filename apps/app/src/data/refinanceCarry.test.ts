@@ -12,6 +12,7 @@ import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import {
   DROP_TOKEN_MOVED,
   carriedSettings,
+  extendInForce,
   carryState,
   gatherLoosens,
   lastBorrowingOf,
@@ -138,9 +139,33 @@ describe('carriedSettings (#4068)', () => {
       exitLive: exit({ form: 1 }),
       extendCaps: caps({ enabled: true, minRateBps: 500, maxRateBps: 900, maxNewExpiry: 2_000_000_000n }),
     });
-    expect(carriedSettings(b).map((s) => s.kind)).toEqual(['exit', 'topUp', 'payInterest', 'repayAtDue', 'extend']);
-    expect(carriedSettings(view())).toEqual([]);
-    expect(carriedSettings(view({ exitPendingAt: 5n }))).toEqual([{ kind: 'exit', changeWaitingFrom: 5n }]);
+    expect(carriedSettings(b, MGR).map((s) => s.kind)).toEqual(['exit', 'topUp', 'payInterest', 'repayAtDue', 'extend']);
+    expect(carriedSettings(view(), MGR)).toEqual([]);
+    expect(carriedSettings(view({ exitPendingAt: 5n }), MGR)).toEqual([{ kind: 'exit', changeWaitingFrom: 5n }]);
+  });
+
+  it('counts renewal limits only when the current manager wrote them', () => {
+    const b = view({ extendCaps: caps({ enabled: true, maxRateBps: 900, setter: ME }) });
+    expect(carriedSettings(b, MGR)).toEqual([]);
+  });
+
+  it('lists renewal limits a waiting change switches on, and resolves the limits in force', () => {
+    const b = view({
+      extendCaps: caps({ enabled: false }),
+      extendCapsPending: caps({ enabled: true, minRateBps: 500, maxRateBps: 1200 }),
+      extendCapsPendingAt: 100n,
+    });
+    const [s] = carriedSettings(b, MGR);
+    expect(s.kind).toBe('extend');
+    if (s.kind !== 'extend') return;
+    // Before the change is due: the live (off) limits, with the change waiting.
+    expect(extendInForce(s, 99n, false)).toMatchObject({ inForce: { on: false }, waiting: { at: 100n } });
+    // Once due, unlocked: the pending limits are in force with no further write.
+    expect(extendInForce(s, 100n, false)).toMatchObject({ inForce: { on: true, maxRateBps: 1200 }, waiting: null });
+    // A lock cancels the due change.
+    expect(extendInForce(s, 100n, true)).toMatchObject({ inForce: { on: false }, waiting: null, dueUnread: null });
+    // Lock unread: the due change is reported as possibly applying.
+    expect(extendInForce(s, 100n, null)).toMatchObject({ dueUnread: { at: 100n, next: { maxRateBps: 1200 } } });
   });
 });
 

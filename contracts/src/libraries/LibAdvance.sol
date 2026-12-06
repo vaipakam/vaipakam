@@ -24,6 +24,12 @@ library LibAdvance {
     ///         money re-lent until the advance is repaid and paid out.
     error AdvanceLocksPosition(uint256 loanId);
 
+    /// @notice Money set aside for `loanId`'s advance waits for a slot owner
+    ///         the sanctions screen has flagged. It stays set aside, and the
+    ///         position stays locked, until the flag clears: there is no
+    ///         date on which this lifts by itself.
+    error AdvancePayeeFlagged(uint256 loanId, address slotOwner);
+
     /// @notice True while `loanId`'s lender position is locked by an advance.
     function locked(LibVaipakam.Storage storage s, uint256 loanId) internal view returns (bool) {
         return s.advances[loanId].open || hasSetAside(s, loanId);
@@ -34,6 +40,15 @@ library LibAdvance {
     function hasSetAside(LibVaipakam.Storage storage s, uint256 loanId) internal view returns (bool) {
         LibVaipakam.Advance storage a = s.advances[loanId];
         return a.setAside != 0 || a.inKindSetAside != 0 || a.heldElsewhere != 0;
+    }
+
+    /// @notice True while money is set aside for `loanId`'s advance and its
+    ///         slot owner stands confirmed flagged (the registry every payout
+    ///         of the set-aside reads, fail-closed through an oracle outage),
+    ///         so the lock has no end date of its own. A view: the registry
+    ///         is refreshed by the state-changing paths, never here.
+    function waitsOnFlaggedPayee(LibVaipakam.Storage storage s, uint256 loanId) internal view returns (bool) {
+        return hasSetAside(s, loanId) && s.sanctionsConfirmedFlagged[s.advances[loanId].slotOwner];
     }
 
     /// @notice Reverts {AdvanceLocksPosition} while an advance is open on

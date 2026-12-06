@@ -2303,6 +2303,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SaleInstructionCleared: 'A setting; moves nothing.',
   TakeoverOfferPosted: 'An offer; moves nothing until accepted.',
   AdvanceClosed: 'Records what the advance was left unpaid, not a payment; each payment to it is stated by its own event.',
+  AdvanceShortfallRaised: 'Records that a closed advance was left more unpaid after its final claim fell, not a payment; nothing moves to anyone.',
   AdvancePayoutDeferred: 'A payout that did not run; the set-aside stays where it is, and its payout is stated by AdvancePaidOut when it runs.',
   SellNowSourceSkipped: 'A buyer that did not fill; nothing moved.',
   SellNowFilled: 'Names which buyer filled a sale; the sale’s own event in the same transaction (LoanSold, LoanSoldToSlot or InstantTakenOver) states the amounts.',

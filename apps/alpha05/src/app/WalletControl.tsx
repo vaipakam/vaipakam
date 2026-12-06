@@ -8,6 +8,7 @@ import { WhyLink } from '../shared/help/WhyLink';
 import { shortAddress } from '../shared/ui/format';
 import { Notice } from '../shared/ui/Notice';
 import { ConnectTerms } from '../shared/terms/ConnectTerms';
+import { PasskeyDialog } from '../shared/passkey/PasskeyDialog';
 
 /**
  * The wallet control in the shell (matrix ACC-01, ACC-03): connect, the
@@ -34,6 +35,8 @@ export function WalletControl() {
   const [switchError, setSwitchError] = useState<string | null>(null);
   // #3734: Connect opens the Terms first; the wallet list follows the tick.
   const [terms, setTerms] = useState(false);
+  // #4203: a passkey account instead of a wallet, after the same Terms.
+  const [passkey, setPasskey] = useState(false);
   const chooseWallet = useCallback(() => {
     setTerms(false);
     openConnect(true);
@@ -67,7 +70,17 @@ export function WalletControl() {
           {connecting ? text('wallet.connecting') : text('wallet.connect')}
         </button>
       )}
-      {terms && <ConnectTerms onChoose={chooseWallet} onClose={() => setTerms(false)} />}
+      {terms && (
+        <ConnectTerms
+          onChoose={chooseWallet}
+          onPasskey={() => {
+            setTerms(false);
+            setPasskey(true);
+          }}
+          onClose={() => setTerms(false)}
+        />
+      )}
+      {passkey && <PasskeyDialog onClose={() => setPasskey(false)} />}
       {unsupported && (
         <Notice tone="danger" tier="A">
           {format('wallet.unsupported', { chains: supportedChainNames() })}{' '}

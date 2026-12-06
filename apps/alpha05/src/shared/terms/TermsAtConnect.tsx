@@ -125,8 +125,8 @@ function useAcceptFee(own: OwnStateClient | null, chain: SupportedChain | null, 
  *
  * Declining costs nothing and keeps the wallet out of the connected app,
  * with one exception the platform must never take away (design section
- * 3.2): it may still repay, close, add collateral, claim, withdraw and
- * cancel. Choosing that shows the pages again with a standing notice; every
+ * 3.2): it may still deposit, repay, close, add collateral, claim, withdraw,
+ * cancel and change its account safety settings (PLT-071, #4242). Choosing that shows the pages again with a standing notice; every
  * action that takes on a position keeps its own Terms gate, and the
  * contract refuses it as well. A wallet without enough gas for the fee is
  * told the amount before it tries.

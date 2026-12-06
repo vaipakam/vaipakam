@@ -34,6 +34,7 @@ import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 
 /**
  * @title  OutflowLimitTest
@@ -181,6 +182,7 @@ contract OutflowLimitTest is Test {
 
     // ─── The threshold ───────────────────────────────────────────────────
 
+    /// @custom:spec VLT-054 unit
     function testExactlyTheThresholdPaysAtOnce() public {
         _deposit(user, token, 2_000 ether);
         uint256 w0 = token.balanceOf(user);
@@ -190,6 +192,8 @@ contract OutflowLimitTest is Test {
         assertEq(total, 1_000, "counted in whole units");
     }
 
+    /// @custom:spec VLT-054 functional
+    /// @custom:spec VLT-054 extra
     function testCrossingTheThresholdQueuesTheWholeWithdrawal() public {
         _deposit(user, token, 2_000 ether);
         _withdraw(user, token, 1_000 ether);
@@ -209,6 +213,7 @@ contract OutflowLimitTest is Test {
         assertEq(reserved, 1, "its value is reserved");
     }
 
+    /// @custom:spec VLT-054 extra
     function testAQueuedRowHoldsBackASmallWithdrawalAndACancelFreesIt() public {
         _deposit(user, token, 10_000 ether);
         uint256 big = _withdraw(user, token, 5_000 ether);
@@ -224,6 +229,7 @@ contract OutflowLimitTest is Test {
         assertEq(_withdraw(user, token, 10 ether), 0, "then it pays");
     }
 
+    /// @custom:spec VLT-054 process
     function testAReleaseCountsWhenPaidSoTheNextRequestWaits() public {
         _deposit(user, token, 20_000 ether);
         uint256 id = _withdraw(user, token, 10_000 ether);
@@ -251,6 +257,8 @@ contract OutflowLimitTest is Test {
 
     // ─── Prices ──────────────────────────────────────────────────────────
 
+    /// @custom:spec VLT-057 unit
+    /// @custom:spec VLT-057 extra
     function testAnAssetWithNoPriceCountsZeroAndHasNoRoom() public {
         _deposit(user, bare, 1_500_000 ether);
         assertEq(_withdraw(user, bare, 1_500_000 ether), 0, "no price: counts 0, no room");
@@ -258,6 +266,7 @@ contract OutflowLimitTest is Test {
         assertEq(total, 0);
     }
 
+    /// @custom:spec VLT-057 extra
     function testADistrustedPriceDelaysAndTheReleaseWaitsForIt() public {
         _deposit(user, token, 100 ether);
         _price(address(token), IPriceGuard.PriceStatus.Divergent);
@@ -298,6 +307,8 @@ contract OutflowLimitTest is Test {
 
     // ─── Rooms ───────────────────────────────────────────────────────────
 
+    /// @custom:spec VLT-055 unit
+    /// @custom:spec VLT-055 extra
     function testAReleasePaysWhatTheVaultRoomAllowsAndKeepsTheRest() public {
         cfg.propose(OutflowLimitConfig.Param.VaultRoom, 100_000e18, 24 hours); // a tightening: now
         _deposit(user, token, 250_000 ether);
@@ -323,6 +334,8 @@ contract OutflowLimitTest is Test {
         assertEq(reserved, 0, "every part left the reservation");
     }
 
+    /// @custom:spec VLT-055 extra
+    /// @custom:spec VLT-058 extra
     function testThePlatformRoomMakesAWithdrawalWaitAndPausesNothing() public {
         mockCfg.set(
             IOutflowLimitConfig.Limits({
@@ -349,6 +362,7 @@ contract OutflowLimitTest is Test {
         assertEq(roomNow, 0);
     }
 
+    /// @custom:spec VLT-057 extra
     function testTheNftCountMakesTheNextNftWait() public {
         cfg.propose(OutflowLimitConfig.Param.NftRoom, 5, 24 hours);
         for (uint256 i = 1; i <= 6; ++i) {
@@ -388,6 +402,7 @@ contract OutflowLimitTest is Test {
 
     // ─── The escape ──────────────────────────────────────────────────────
 
+    /// @custom:spec VLT-093 unit
     function testTheEscapePaysAtOnceAndIsCounted() public {
         _deposit(user, token, 50_000 ether);
         AdminFacet(address(diamond)).pause();
@@ -402,6 +417,9 @@ contract OutflowLimitTest is Test {
 
     // ─── The settings contract ───────────────────────────────────────────
 
+    /// @custom:spec VLT-059 unit past-low
+    /// @custom:spec VLT-059 unit past-high
+    /// @custom:spec VLT-059 extra
     function testSettingsRefuseValuesOutsideTheirBounds() public {
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -414,6 +432,12 @@ contract OutflowLimitTest is Test {
         );
         cfg.propose(OutflowLimitConfig.Param.Delay, 0, 0);
         vm.expectRevert(
+            abi.encodeWithSelector(
+                OutflowLimitConfig.LimitOutOfBounds.selector, uint8(1), 72 hours + 1, 12 hours, 72 hours
+            )
+        );
+        cfg.propose(OutflowLimitConfig.Param.Delay, 72 hours + 1, 0);
+        vm.expectRevert(
             abi.encodeWithSelector(OutflowLimitConfig.PlatformRoomBelowVaultRooms.selector, 500_000e18, 300_000e18)
         );
         cfg.propose(OutflowLimitConfig.Param.VaultRoom, 300_000e18, 24 hours);
@@ -421,6 +445,7 @@ contract OutflowLimitTest is Test {
         cfg.renounceOwnership();
     }
 
+    /// @custom:spec VLT-059 extra
     function testATighteningAppliesNowAndALooseningWaitsAndCanBeCancelled() public {
         cfg.propose(OutflowLimitConfig.Param.Threshold, 500e18, 0);
         assertEq(cfg.limits().threshold, 500e18, "tightening applies now");
@@ -449,6 +474,169 @@ contract OutflowLimitTest is Test {
         assertEq(cfg.limits().numeraire, bytes32("usd"));
         (,, uint256 at) = cfg.pending(OutflowLimitConfig.Param.Numeraire);
         assertEq(at, block.timestamp + 3 days);
+    }
+
+    // ─── Gaps named by the test gap report (2026-12-06) ──────────────────
+
+    /// @custom:spec VLT-054 functional
+    function testAWithdrawalPaidAtOnceIsMeteredByEvent() public {
+        _deposit(user, token, 500 ether);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LibOutflowLimiter.OutflowMetered(user, address(token), 400 ether, 400e18, 400);
+        assertEq(_withdraw(user, token, 400 ether), 0);
+    }
+
+    /// @custom:spec VLT-093 functional
+    function testAnEscapeIsMeteredByEventWithItsValue() public {
+        _deposit(user, token, 50_000 ether);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LibOutflowLimiter.OutflowMetered(user, address(token), 50_000 ether, 50_000e18, 50_000);
+        vm.prank(user);
+        _pay().escapeWithdraw(K20, address(token), 0, 50_000 ether);
+    }
+
+    /// The host's entries are reached only through the Diamond itself.
+    function testTheHostRefusesAnOutsideCaller() public {
+        vm.prank(other);
+        vm.expectRevert(abi.encodeWithSelector(LibOutflowLimiter.OutflowLimitOnlyDiamondInternal.selector, other));
+        _lim().limitWithdraw(user, K20, address(token), 1 ether, false, false);
+        vm.prank(other);
+        vm.expectRevert(abi.encodeWithSelector(LibOutflowLimiter.OutflowLimitOnlyDiamondInternal.selector, other));
+        _lim().limitRelease(user, K20, address(token), 1 ether, 0, false);
+    }
+
+    /// With no settings contract named, nothing leaves: the limit fails closed.
+    function testNoSettingsContractRefusesEveryWithdrawal() public {
+        _deposit(user, token, 10 ether);
+        address reg = OracleAdminFacet(address(diamond)).getProtocolRegistry();
+        vm.mockCall(
+            reg,
+            abi.encodeWithSignature("pointer(bytes32)", RegistryKeys.OUTFLOW_LIMIT),
+            abi.encode(address(0))
+        );
+        vm.prank(user);
+        vm.expectRevert(LibOutflowLimiter.OutflowLimitUnset.selector);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+    }
+
+    /// A row queued while the units agreed is not released while they differ.
+    /// @custom:spec VLT-057 functional
+    function testAReleaseWaitsWhileTheUnitsOfAccountDiffer() public {
+        _deposit(user, token, 5_000 ether);
+        uint256 id = _withdraw(user, token, 5_000 ether);
+        mockCfg.set(
+            IOutflowLimitConfig.Limits({
+                threshold: type(uint128).max,
+                delay: 24 hours,
+                vaultCap: type(uint128).max,
+                vaultRefill: 1 hours,
+                platformCap: type(uint128).max,
+                platformRefill: 1 hours,
+                nftCap: 100,
+                nftRefill: 1 hours,
+                numeraire: bytes32("eur")
+            })
+        );
+        _point(address(mockCfg));
+        vm.warp(block.timestamp + 24 hours);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibOutflowLimiter.OutflowWaitsForNumeraire.selector, bytes32("eur"), bytes32("usd"))
+        );
+        _pay().releasePayout(id);
+    }
+
+    /// A part release says what it paid and what is left.
+    /// @custom:spec VLT-055 functional
+    function testAPartReleaseIsStatedByEvent() public {
+        cfg.propose(OutflowLimitConfig.Param.VaultRoom, 100_000e18, 24 hours);
+        _deposit(user, token, 250_000 ether);
+        uint256 id = _withdraw(user, token, 250_000 ether);
+        vm.warp(_row(id).releaseAt);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LibProtectedAccount.PayoutPartlyReleased(
+            user, id, address(token), 100_000 ether, 100_000 ether, 150_000 ether, user
+        );
+        _pay().releasePayout(id);
+    }
+
+    /// A pause queues nothing: a protected account's withdrawal in the escape,
+    /// with no recovery address in force, is refused by name.
+    /// @custom:spec VLT-090 functional
+    function testNoPayoutIsQueuedInAPause() public {
+        _deposit(user, token, 10 ether);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT);
+        // Protection turned on once the escape is open, so its first
+        // recovery address is still waiting (not in force).
+        LibTestProtection.enable(address(diamond), user, 2 days);
+        vm.prank(user);
+        vm.expectRevert(LibProtectedAccount.NoPayoutQueuedInPause.selector);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+    }
+
+    // ─── The settings contract: its events and refusals ──────────────────
+
+    /// @custom:spec VLT-059 functional delay
+    function testSettingsStateEveryChangeByEvent() public {
+        vm.expectEmit(true, false, false, true, address(cfg));
+        emit OutflowLimitConfig.LimitChangeExecuted(uint8(OutflowLimitConfig.Param.Threshold), 500e18, 0);
+        cfg.propose(OutflowLimitConfig.Param.Threshold, 500e18, 0);
+
+        vm.expectEmit(true, false, false, true, address(cfg));
+        emit OutflowLimitConfig.LimitChangeProposed(
+            uint8(OutflowLimitConfig.Param.Threshold), 2_000e18, 0, uint64(block.timestamp + 3 days)
+        );
+        cfg.propose(OutflowLimitConfig.Param.Threshold, 2_000e18, 0);
+
+        vm.expectEmit(true, true, false, true, address(cfg));
+        emit OutflowLimitConfig.LimitChangeCancelled(uint8(OutflowLimitConfig.Param.Threshold), safe);
+        vm.prank(safe);
+        cfg.cancel(OutflowLimitConfig.Param.Threshold);
+
+        cfg.propose(OutflowLimitConfig.Param.Threshold, 2_000e18, 0);
+        vm.warp(block.timestamp + 3 days);
+        vm.expectEmit(true, false, false, true, address(cfg));
+        emit OutflowLimitConfig.LimitChangeExecuted(uint8(OutflowLimitConfig.Param.Threshold), 2_000e18, 0);
+        cfg.execute(OutflowLimitConfig.Param.Threshold);
+    }
+
+    /// @custom:spec VLT-059 extra
+    function testSettingsRefuseAnUnchangedValueASecondLooseningAndANoOp() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(OutflowLimitConfig.LimitUnchanged.selector, uint8(OutflowLimitConfig.Param.Threshold))
+        );
+        cfg.propose(OutflowLimitConfig.Param.Threshold, 1_000e18, 0);
+
+        cfg.propose(OutflowLimitConfig.Param.Threshold, 2_000e18, 0);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                OutflowLimitConfig.LimitChangePending.selector,
+                uint8(OutflowLimitConfig.Param.Threshold),
+                block.timestamp + 3 days
+            )
+        );
+        cfg.propose(OutflowLimitConfig.Param.Threshold, 3_000e18, 0);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(OutflowLimitConfig.NoLimitChange.selector, uint8(OutflowLimitConfig.Param.Delay))
+        );
+        cfg.execute(OutflowLimitConfig.Param.Delay);
+        vm.expectRevert(
+            abi.encodeWithSelector(OutflowLimitConfig.NoLimitChange.selector, uint8(OutflowLimitConfig.Param.Delay))
+        );
+        cfg.cancel(OutflowLimitConfig.Param.Delay);
+    }
+
+    /// The bounds themselves are accepted.
+    /// @custom:spec VLT-059 unit at-low
+    /// @custom:spec VLT-059 unit at-high
+    function testSettingsAcceptValuesAtTheirBounds() public {
+        cfg.propose(OutflowLimitConfig.Param.Threshold, 100e18, 0); // the floor, a tightening
+        assertEq(cfg.limits().threshold, 100e18);
+        cfg.propose(OutflowLimitConfig.Param.Delay, 72 hours, 0); // the ceiling, a tightening
+        assertEq(cfg.limits().delay, 72 hours);
     }
 }
 

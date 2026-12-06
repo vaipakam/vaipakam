@@ -33,6 +33,9 @@ import { ServiceReference } from '../../shared/ui/ServiceReference';
 import { shortAddress } from '../../shared/ui/format';
 import { useNow } from '../../shared/ui/useNow';
 import { useMode } from '../../app/ModeContext';
+import { namesTaker } from '../../shared/desk/privateLink';
+import { keepPrivateOffer } from '../../shared/desk/privateOffers';
+import { PrivateLinkShare } from '../../shared/desk/PrivateLinkShare';
 
 type Hex = `0x${string}`;
 
@@ -46,7 +49,9 @@ type Step =
   | { orderHash: Hex; step: 'signing' }
   | { orderHash: Hex; step: 'not-signed'; reason: string }
   | { orderHash: Hex; step: 'listing' }
-  | { orderHash: Hex; step: 'answered'; answer: ListAnswer };
+  | { orderHash: Hex; step: 'answered'; answer: ListAnswer }
+  /** #4204 — a private order signed: its link, never sent to the book. */
+  | { orderHash: Hex; step: 'linked'; signature: Hex; kept: boolean };
 
 const BLOCKER_TEXT: Readonly<Record<SignBlocker, Parameters<CopyAccess['text']>[0]>> = {
   'no-book': 'signNew.noBook',
@@ -104,6 +109,8 @@ export function SignOrder({
   const review = read.data;
   const blockers = signBlockers(sign, review, { identity, bookConfigured: world.indexer.origin !== null });
   const consented = consentFor === sign.orderHash;
+  /** #4204 — an order naming its one taker travels by link, not the book. */
+  const privately = namesTaker(sign.order);
 
   const amount = (asset: Hex, v: bigint, exact = false) => tokenAmount(v, asset, meta, format, exact);
   const describeAsset = (a: Hex) => {
@@ -139,6 +146,11 @@ export function SignOrder({
       setStep({ orderHash: sign.orderHash, step: 'not-signed', reason: refusalFromError(e).reason });
       return;
     }
+    if (privately) {
+      const kept = keepPrivateOffer({ chainId: sign.chainId, order: sign.order, orderHash: sign.orderHash, signature });
+      setStep({ orderHash: sign.orderHash, step: 'linked', signature, kept });
+      return;
+    }
     const rec: SignedRecord = { identity: sign.identity, chainId: sign.chainId, order: sign.order, orderHash: sign.orderHash, signature };
     setRecord(rec);
     await list(rec);
@@ -154,13 +166,35 @@ export function SignOrder({
   };
 
   const firstFocus = useRef<HTMLHeadingElement>(null);
-  const answered = step?.step === 'answered';
+  const answered = step?.step === 'answered' || step?.step === 'linked';
   useEffect(() => {
     if (answered) firstFocus.current?.focus();
   }, [answered]);
 
   const termsLink = terms && terms.kind !== 'none' ? termsUrl(terms.version) : `${GUIDE_ORIGIN}/terms`;
   const riskLink = guideUrl(mode, RISK_GUIDE[sign.draft.side]);
+
+  if (step?.step === 'linked') {
+    return (
+      <div className="repay-loan" data-testid="desk-private-made" data-kept={String(step.kept)}>
+        <h3 ref={firstFocus} tabIndex={-1}>
+          {text('privateLink.madeTitle')}
+        </h3>
+        <Notice tone="ok" tier="A">
+          {text('privateLink.made')}
+        </Notice>
+        <PrivateLinkShare offer={{ chainId: sign.chainId, order: sign.order, orderHash: sign.orderHash, signature: step.signature }} copy={copy} />
+        <Notice tone={step.kept ? 'info' : 'warn'} tier={step.kept ? 'B' : 'A'}>
+          {text(step.kept ? 'privateLink.keptHere' : 'privateLink.notKeptHere')}
+        </Notice>
+        <p className="actions">
+          <button type="button" className="btn" onClick={() => close(true)} data-testid="desk-sign-done">
+            {text('signNew.done')}
+          </button>
+        </p>
+      </div>
+    );
+  }
 
   if (step?.step === 'answered') {
     const a = step.answer;
@@ -271,7 +305,7 @@ export function SignOrder({
             onClick={() => void signAndList()}
             data-testid="desk-sign-submit"
           >
-            {text('signNew.submit')}
+            {text(privately ? 'privateLink.submit' : 'signNew.submit')}
           </button>
           <button
             type="button"

@@ -512,7 +512,7 @@ The engine tracks two related but distinct measures for every ERC-20 loan whose 
 
 > LTV = (borrowed value in the active numeraire) / (collateral value in the active numeraire)
 
-**Health Factor (HF)** is risk-adjusted: the collateral value is first multiplied by the collateral asset's liquidation threshold before being compared against the debt. It is exposed by `RiskFacet.calculateHealthFactor` and scaled to 1e18 (so 1.5e18 represents an HF of 1.5):
+**Health Factor (HF)** is risk-adjusted: the collateral value is first scaled by the collateral asset's liquidation threshold before being compared against the debt. It is exposed by `RiskFacet.calculateHealthFactor` and scaled to 1e18 (so 1.5e18 represents an HF of 1.5):
 
 > HF = (collateral value × collateral asset's liquidation threshold) / (borrowed value)
 
@@ -689,7 +689,7 @@ When collateral cannot be converted safely — every configured route failed, ma
 
 **Internal-liquidation matching** is an optional pre-DEX clearing layer behind an independent kill switch (`internalMatchEnabled`, **default off**). When enabled, distressed loans with opposing asset directions can be cleared against each other at protocol-oracle prices through protocol-controlled custody — avoiding DEX slippage and aggregator fees entirely:
 
-- a **two-loan match** clears one loan's principal with the other loan's collateral and vice versa; a **three-loan cycle** clears an asset loop where each loan's collateral is the next loan's principal asset;
+- a **two-loan match** clears one loan's principal with the other loan's collateral and vice versa; a **three-loan cycle** clears an asset cycle where each loan's collateral is the next loan's principal asset;
 - a configurable **priority window** (default a 2%-of-LTV band above the loan's snapshotted liquidation threshold) blocks ordinary external liquidation while a distressed loan is inside it, giving matchers time to find a counterparty; beyond the window the external path reopens, so bad-debt protection is never delayed indefinitely (an intentional partial liquidation defers to the same window);
 - the **matcher incentive** is a bounded per-leg withholding from each matched notional (default 1%, hard cap 3% per leg) — deliberately below the external liquidation cost surface, and governance may zero it;
 - a fully matched loan moves to a dedicated **internally-matched terminal state**, claim-eligible exactly like other terminal states while preserving the event trail that it closed internally; both sides then settle through the ordinary claim lanes, symmetric and order-independent;
@@ -714,7 +714,7 @@ Once recorded, a settlement split does not drift: later price movement, governan
 
 Swap venues participate in settlement only through the governance-controlled adapter registry:
 
-- **Registration gate.** Adapters are registered, removed, re-ordered, and paused through role-gated `AdminFacet` entry points; duplicate registration is rejected. Pausing a venue is distinct from de-registering it: a paused venue is skipped by the failover loop and can be re-activated later, without disturbing the indices keepers rank against.
+- **Registration gate.** Adapters are registered, removed, re-ordered, and paused through role-gated `AdminFacet` entry points; duplicate registration is rejected. Pausing a venue is distinct from de-registering it: a paused venue is skipped by the failover sequence and can be re-activated later, without disturbing the indices keepers rank against.
 - **Zero-adapter deployments revert.** A deployment with no registered adapters **reverts swap-based liquidation attempts outright** (`NoSwapAdaptersConfigured`) — it does not fall through to the collateral fallback path. The distinction is deliberate: an empty *try-list* against a populated registry is a legitimate total-failure signal that routes to fallback, but an empty *registry* is an operator configuration error that must be fixed by registering an adapter, not silently absorbed as an in-kind transfer.
 - **Permissionless triggering preserved.** The registry constrains *which contracts* may execute swaps, never *who* may trigger liquidation. Any address may still call the liquidation and default entry points once protocol conditions are met; callers supply only ranking and routing data, resolved against the registry.
 
@@ -1106,7 +1106,7 @@ The same tier table applies to both sides:
 | Tier 3 | ≥ `{liveValue:tier3Min}` and ≤ `{liveValue:tier4Min}` | `{liveValue:tier3DiscountBps}`% |
 | Tier 4 | > `{liveValue:tier4Min}` | `{liveValue:tier4DiscountBps}`% |
 
-A balance below `{liveValue:tier1Min}` VPFI is Tier 0 and receives no discount. The effective fee on either side is the base fee multiplied by one minus the applicable discount — for example, the effective Yield Fee is `{liveValue:treasuryFeeBps}`% × (1 − discount), and the effective initiation fee is the rate for the loan's term × (1 − discount), delivered on the borrower side as a direct reduction of the fee charged at acceptance (Section 12.5). Tier thresholds and per-tier discount percentages are governance-tunable; the setter enforces monotonicity, so a higher balance can never earn a smaller discount, and every change is versioned so cached tier data on other chains cannot keep applying a superseded table.
+A balance below `{liveValue:tier1Min}` VPFI is Tier 0 and receives no discount. The effective fee on either side is the base fee times one minus the applicable discount — for example, the effective Yield Fee is `{liveValue:treasuryFeeBps}`% × (1 − discount), and the effective initiation fee is the rate for the loan's term × (1 − discount), delivered on the borrower side as a direct reduction of the fee charged at acceptance (Section 12.5). Tier thresholds and per-tier discount percentages are governance-tunable; the setter enforces monotonicity, so a higher balance can never earn a smaller discount, and every change is versioned so cached tier data on other chains cannot keep applying a superseded table.
 
 Three qualifying rules bound the tier basis:
 
