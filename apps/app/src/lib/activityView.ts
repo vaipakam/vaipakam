@@ -187,6 +187,11 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   InstantBorrowed: { label: 'Instant borrow', category: 'loan-open', priority: 88 },
   InstantLoanOpened: { label: 'Loan started by an instant borrow', category: 'loan-open', priority: 60 },
   InstantSlotSet: { label: 'Instant market settings updated', category: 'offer', priority: 40 },
+  // #4150 — flash lending from Auto-lend slots. FlashLoan reaches the borrowing
+  // contract, FlashLoanSource each lender whose balance lent in it.
+  FlashConsentSet: { label: 'Flash lending setting updated', category: 'offer', priority: 40 },
+  FlashLoan: { label: 'Flash loan taken and repaid', category: 'other', priority: 60 },
+  FlashLoanSource: { label: 'Your balance lent in a flash loan', category: 'other', priority: 60 },
   InstantTakenOver: { label: 'Loan taken over by another lender', category: 'loan-modify', priority: 82 },
   LoanSoldToSlot: { label: 'Loan sold to an Auto-lend buyer', category: 'loan-modify', priority: 82 },
   // #3344 — the account's Ready balance (protected mode).
