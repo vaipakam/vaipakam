@@ -104,12 +104,20 @@ test('a read-only link is made by signing, opens without a wallet on one network
 test('an unchecked link is never called withdrawn, and a damaged one is named', async ({ browser, baseURL }) => {
   await controlAgent({ reset: true });
   const secret = `0x${'ab'.repeat(32)}`;
-  await controlAgent({ next: { path: '/view-links/open', status: 503, body: { error: 'view-links-unavailable' } } });
-  const down = await viewer(browser, `${baseURL}/view#${secret}`);
+  // Every open is refused while the route stands: the dev build runs the
+  // check twice (React's strict mode), so a one-shot refusal could be spent
+  // on the discarded first run.
+  const context = await browser.newContext();
+  await context.route('**/view-links/open', (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'view-links-unavailable' }) }),
+  );
+  const down = await context.newPage();
+  await down.goto(`${baseURL}/view#${secret}`);
   await expect(down.getByTestId('view-unknown')).toContainText('says nothing about whether it is still active', { timeout: 30_000 });
   await expect(down.getByTestId('view-inactive')).toHaveCount(0);
 
   // A link nobody made answers exactly as a withdrawn one does.
+  await context.unroute('**/view-links/open');
   await down.reload();
   await expect(down.getByTestId('view-inactive')).toContainText('This link is no longer active.', { timeout: 30_000 });
 
