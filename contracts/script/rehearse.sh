@@ -728,7 +728,17 @@ fi
 smoke_failed=()
 clock_urls=$(fork_urls)
 clock_urls="${clock_urls% }"
-for c in "${CHAINS[@]}"; do
+smoke_chains=("${CHAINS[@]}")
+if [ "$NETWORK" = mainnet ]; then
+  # The flows' fixture sets its prices through the chain's feed registry and
+  # price guard in one run, which needs both delays at 0 (a testnet's). A
+  # mainnet fork keeps the production delays, so the flows cannot run there
+  # yet; the run says so and is never green (#4295).
+  UNCOVERED+=("smoke: the flows' fixture needs the feed registry's and the price guard's delays at 0, and a mainnet fork keeps the production delays (#4295)")
+  log "  ! smoke not run: a mainnet fork keeps the feed registry's and price guard's delays (#4295)"
+  smoke_chains=()
+fi
+for c in "${smoke_chains[@]+"${smoke_chains[@]}"}"; do
   url="${FORK_URL[$c]}"
   # Keys made for this chain's run. Exported under *_PRIVATE_KEY names so the
   # redactor knows their values; the module helper hands them to the actors
@@ -765,7 +775,7 @@ for c in "${CHAINS[@]}"; do
   done
   SMOKE_CHANGES+=("$c: the Diamond and its price guard pointed at the flows' own mock tokens, price feeds, pool and sanctions list, and the positions the flows opened and closed")
 done
-SMOKE_CHANGES+=("every fork: the clock moved by the flows' waits, ending at $($RH_CAST block latest --field timestamp --rpc-url "${FORK_URL[${CHAINS[0]}]}" 2>/dev/null || echo unknown)")
+[ "${#smoke_chains[@]}" -eq 0 ] || SMOKE_CHANGES+=("every fork: the clock moved by the flows' waits, ending at $($RH_CAST block latest --field timestamp --rpc-url "${FORK_URL[${CHAINS[0]}]}" 2>/dev/null || echo unknown)")
 if [ "${#smoke_failed[@]}" -gt 0 ]; then
   FAILED_STAGE="smoke (${smoke_failed[*]})"
   exit 1
