@@ -2574,6 +2574,7 @@ export const copy = {
     readyIncomplete: A('Not every asset in your vault could be checked, so a Ready balance may exist in one not shown.'),
     readyUnread: A('Your Ready balance could not be read.'),
     waitingTitle: B('Waiting to apply'),
+    waitingUnread: B('Some waiting changes could not be read, so this list may be missing some.'),
     waitsUntil: B('{{what}}: applies from {{at}}.'),
     waitingNote: B('A waiting change counts toward your level only once it applies.'),
     waitRecovery: B('A new recovery address'),
