@@ -115,7 +115,14 @@ contract LenderIntentFacet is
         uint8 slot
     );
 
-    /// @notice #3934 (K3) — a slot's "lend again what comes back" was set.
+    /// @notice #3934 (K3) — a slot's "lend again what comes back" was set by
+    ///         its owner. `enabled` is the owner's choice. The value in effect
+    ///         is derived, never stored on its own: the owner's setting where
+    ///         one was made, else on exactly when the slot has no end date
+    ///         (`lendUntil` 0, carried by `LenderIntentSet`), so a change of
+    ///         end date moves the default without an event of this kind. A
+    ///         cancel clears the choice, and `LenderIntentCancelled` records
+    ///         that return to the default.
     /// @custom:event-category state-change/consent
     event RelendReturnsSet(
         address indexed owner,

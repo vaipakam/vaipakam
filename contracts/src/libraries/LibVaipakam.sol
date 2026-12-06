@@ -11528,7 +11528,7 @@ library LibVaipakam {
     // ─── Phase 6: Keeper action bitmask constants ────────────────────────────
     // Each keeper carries a `uint16` bitmask of actions they're authorised to
     // drive for a given NFT holder. Bits are OR'd together; up to 16 actions
-    // (4 defined today: bits 5–8; bits 0–4 retired, bits 9–15 spare). The constants are `uint16` to match
+    // (2 defined today: bits 6 and 8; bits 0–5 and 7 retired, bits 9–15 spare). The constants are `uint16` to match
     // the `approvedKeeperActions[user][keeper]` storage type. The container was
     // widened from `uint8` in #1221 (E-4/E-10 prereq): the original 8 bits
     // filled the byte, so adding a 9th action would otherwise force a storage +
@@ -11549,13 +11549,13 @@ library LibVaipakam {
     // completion: every refinance now completes inside the accept of its
     // tagged offer, where the caller is the Diamond itself, so the bit had no
     // reader left. It is outside `KEEPER_ACTION_ALL`, so granting it reverts.
-    /// @dev T-092 — auto in-place loan extension (no NFT churn).
-    ///      Gated by BOTH the borrower's and lender's per-loan
-    ///      `autoExtendConsent` caps in `AutoLifecycleFacet`. The
-    ///      executor (`extendLoanInPlace`) lands in T-092 Phase 3;
-    ///      the bit is reserved here so the consent-cap setters
-    ///      shipped in Phase 1 stay forward-compatible.
-    uint16 internal constant KEEPER_ACTION_EXTEND = 1 << 5; // 0x20
+    // Bit 5 (0x20) was `KEEPER_ACTION_EXTEND` and bit 7 (0x80)
+    // `KEEPER_ACTION_AUTO_ROLL`. K3 (#3934) made the in-place extension open
+    // to anyone, by rule (stopped for automated runs only by
+    // `cfgAutoExtendEnabled`), and opened an Auto-lend slot's roll and
+    // held-payment re-commit to anyone while the slot's "lend again what
+    // comes back" setting is on (the owner always). Neither bit has a reader
+    // left; both are outside `KEEPER_ACTION_ALL`, so granting either reverts.
     /// @dev #393 v1-c — authorize a solver to fill the principal owner's
     ///      standing lending INTENT (`OfferMatchIntentFacet.matchIntent`) when that
     ///      intent is set `requiresKeeperAuth`. PRE-loan / principal-keyed (the
@@ -11563,17 +11563,6 @@ library LibVaipakam {
     ///      `LibAuth.requireKeeperForPrincipal`, not the loan-keyed
     ///      `requireKeeperFor`. An un-opted intent stays openly fillable.
     uint16 internal constant KEEPER_ACTION_SIGNED_FILL = 1 << 6; // 0x40
-    /// @dev #393 v1-d.2 — authorize a keeper to AUTO-ROLL the principal owner's
-    ///      repaid standing-intent loans (`LenderIntentFacet.rollIntentLoan`):
-    ///      re-lien the repaid principal + interest back into the intent's
-    ///      capital pool for zero-gap redeployment, instead of paying it to the
-    ///      lender's wallet. PRE-/cross-loan and principal-keyed (authority is
-    ///      "act for this lender"), so checked via `requireKeeperForPrincipal`.
-    ///      This filled the last bit of the original uint8 keeper bitmask;
-    ///      #1221 widened `approvedKeeperActions` to uint16 so bits 8–15 are
-    ///      now available for future actions (E-4 auto-protect, E-10
-    ///      keeper-sweep) without a further storage/ABI break.
-    uint16 internal constant KEEPER_ACTION_AUTO_ROLL = 1 << 7; // 0x80
     /// @dev All DEFINED actions — convenience for "grant everything" UX
     ///      flows, and the validation bound in
     ///      `ProfileFacet._requireValidKeeperActions`. T-092 Phase 3 (#503)
@@ -11582,7 +11571,8 @@ library LibVaipakam {
     ///      0x7F with SIGNED_FILL; #393 v1-d.2 widened it 0x7F → 0xFF with
     ///      AUTO_ROLL. #3042 then retired bit 4 (REFINANCE), leaving 0xEF; #3088
     ///      added LOCK_VAULT (0x1EF); K1 / K2 (#3790) retired bits 0–3,
-    ///      leaving 0x1E0. The
+    ///      leaving 0x1E0; K3 (#3934) retired bits 5 (EXTEND) and 7
+    ///      (AUTO_ROLL), leaving 0x140. The
     ///      container is now uint16 (#1221); a bit 8–15 action, when defined,
     ///      is OR'd in here.
     /// @dev Protected account mode — the one delegation that may LOCK the
@@ -11592,7 +11582,7 @@ library LibVaipakam {
     ///      no entry accepts this bit for an unlock or for any payout.
     ///      Principal-keyed, checked via `requireKeeperForPrincipal`.
     uint16 internal constant KEEPER_ACTION_LOCK_VAULT = 1 << 8; // 0x100
-    uint16 internal constant KEEPER_ACTION_ALL = 0x1E0;
+    uint16 internal constant KEEPER_ACTION_ALL = 0x140;
 
     /**
      * @notice Retrieves the Vaipakam storage slot.

@@ -710,7 +710,7 @@ function LimitsEditor({
 }
 
 /** Whether a keeper the borrower allows can send the extension. */
-function KeeperLine({ loanId, keepersPaused }: { loanId: number; keepersPaused: boolean }) {
+function KeeperLine({ loanId }: { loanId: number }) {
   const config = useKeeperConfig();
   const cfg = freshData(config);
   const keepers = (cfg?.keepers ?? []).map((k) => k.keeper);
@@ -721,7 +721,8 @@ function KeeperLine({ loanId, keepersPaused }: { loanId: number; keepersPaused: 
   const protection = useProtectedAccount();
   const eligibility = ownFundingVerdict(protection.data, protection.isError);
   const a = copy.autoExtend;
-  if (keepersPaused) return <p className="muted">{a.keeperPaused}</p>;
+  // #3934 (K3): the keeper pause does not reach the open extension (only
+  // the automatic-extension switch stops it), so it is not shown here.
   if (eligibility.kind === 'retired') return <p className="muted">{a.keeperRetired}</p>;
   // Unread while still loading says nothing yet; unread after a failed read
   // (or a record that could not be read) says it could not check.
@@ -978,7 +979,7 @@ function AutoExtendCardBody({
       ))}
       {holdsBorrower ? (
         <>
-          <KeeperLine loanId={loanId} keepersPaused={s.keepersPaused} />
+          <KeeperLine loanId={loanId} />
           {reservePanel(!s.paused ? 'open' : 'closed', phase ?? 'noWindow')}
         </>
       ) : (

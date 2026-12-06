@@ -42,7 +42,7 @@
       "pass": "autoLifecycle",
       "flag": "KEEPER_ENABLED",
       "evidence": "apps/keeper/src/autoLifecycle.ts",
-      "note": "#3934 (K3): open to anyone, rate and term by rule (previewExtension states both and any refusal); once per window, since a run moves the window; no service-capacity charge. An automated run is refused while cfgAutoExtendEnabled is off; the borrower holder's manager may always extend. The keeper pass is to get its own arming flag, shipped disarmed (keeper thread)"
+      "note": "#3934 (K3): open to anyone, rate and term by rule (previewExtension states both and any refusal); once per window, since a run moves the window; no service-capacity charge. The step's stop is the automatic-extension switch (cfgAutoExtendEnabled, AdminFacet.setAutoExtendEnabled): an automated run is refused while it is off; the global keeper pause (keepersPaused) does not reach this step, since no keeper approval is read. The borrower holder's manager may always extend. The keeper pass is to get its own arming flag, shipped disarmed (keeper thread)"
     },
     "AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan(bool)": {
       "class": "user",

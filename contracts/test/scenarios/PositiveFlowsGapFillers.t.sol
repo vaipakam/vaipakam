@@ -344,7 +344,7 @@ contract PositiveFlowsGapFillers is Test {
         vm.prank(borrower);
         ProfileFacet(address(diamond)).approveKeeper(
             keeperEoa,
-            LibVaipakam.KEEPER_ACTION_EXTEND
+            LibVaipakam.KEEPER_ACTION_SIGNED_FILL
         );
         vm.prank(borrower);
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(
