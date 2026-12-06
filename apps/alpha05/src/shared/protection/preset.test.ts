@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { idleChangeWaits, meets, presetMet, stepsToward, STRONG_DEFAULT_IDLE_SECONDS, type PostureFacts } from './preset';
-import { waitingChanges, waitingComplete } from './presetRead';
+import { waitingChanges, waitingComplete, type ReadyPosture } from './presetRead';
+import type { DestinationFacts } from './destinations';
+import type { SafetyFacts } from './safety';
 import type { SignerFacts } from './signers';
 
 const DAY = 86_400;
@@ -141,5 +143,18 @@ describe('waitingChanges', () => {
       { kind: 'signerAdd', at: 300 },
     ]);
     expect(waitingComplete(null, null, signers, null)).toBe(false);
+  });
+
+  it('lists a position-token unlock, and is incomplete while the token lock is unread', () => {
+    const mode = { enabled: true, nftLock: true, nftUnlockAt: 500, pendingDelayAt: 0, pendingDisableAt: 0, pendingUnlockAt: 0, pendingCosignOffAt: 0 };
+    const safety = { mode, recovery: { pending: false } } as unknown as SafetyFacts;
+    expect(waitingChanges(safety, null, null, null)).toContainEqual({ kind: 'nftUnlock', at: 500 });
+    const unread = { mode: { ...mode, nftLock: null, nftUnlockAt: 0 }, recovery: { pending: false } } as unknown as SafetyFacts;
+    expect(waitingChanges(unread, null, null, null)).not.toContainEqual(expect.objectContaining({ kind: 'nftUnlock' }));
+    const all = { idle: 0, held: [], complete: true } as unknown as ReadyPosture;
+    const signers = { pending: [], signers: [] } as unknown as SignerFacts;
+    const dests = { mode: 'absent' } as unknown as DestinationFacts;
+    expect(waitingComplete(safety, all, signers, dests)).toBe(true);
+    expect(waitingComplete(unread, all, signers, dests)).toBe(false);
   });
 });

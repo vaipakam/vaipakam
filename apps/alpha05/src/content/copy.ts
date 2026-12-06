@@ -2582,6 +2582,7 @@ export const copy = {
     waitReadyTopUp: B('A Ready top-up'),
     waitSignerRemove: B('A signer leaving'),
     waitDestinationAdd: B('A new payout destination'),
+    waitNftUnlock: B('Your position tokens unlocking'),
     nameBasic: B('Basic'),
     nameStrong: B('Strong'),
     nameMaximum: B('Maximum'),
