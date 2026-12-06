@@ -11,7 +11,8 @@ name: Review findings
 # repository and committed only to the private review repository.
 #
 # Owner step: the secret REVIEW_REPO_TOKEN (read-only on the review
-# repository) and the variable REVIEW_REPO (its owner/name).
+# repository) in the main-only and release-gate environments, never at the
+# repository level (#3541), and the variable REVIEW_REPO (its owner/name).
 
 on:
   schedule:
@@ -41,6 +42,9 @@ jobs:
 
   report:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # The token is a secret of the main-only environment (#3541), so a
+    # branch's copy of this workflow cannot read it.
+    environment: main-only
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

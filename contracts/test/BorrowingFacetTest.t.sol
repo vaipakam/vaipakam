@@ -262,4 +262,69 @@ contract BorrowingFacetTest is SetupTest {
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanB).interestSettled, 0, "second skipped");
         assertEq(uint256(_status(loanA)), uint256(LibVaipakam.LoanStatus.Active));
     }
+
+    // ─── Named refusals and announcements (test gap report, #3808) ────
+
+    /// @dev Opening a borrowing announces it and its first loan.
+    function test_open_isAnnouncedWithItsFirstLoan() public {
+        vm.expectEmit(false, true, false, true, address(diamond));
+        emit LibBorrowing.BorrowingOpened(0, borrower, mockERC20, mockCollateralERC20);
+        vm.expectEmit(false, true, false, true, address(diamond));
+        emit LibBorrowing.BorrowingLoanAdded(0, loanA);
+        _open(loanA);
+    }
+
+    /// @dev Separating is announced; separating a loan in no borrowing is
+    ///      refused by name.
+    function test_separate_announced_andALooseLoanRefused() public {
+        uint256 b = _open(loanA);
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(BorrowingFacet.LoanNotInBorrowing.selector, loanB));
+        _bf().separate(loanB);
+
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit BorrowingFacet.BorrowingLoanSeparated(b, loanA, borrower);
+        vm.prank(borrower);
+        _bf().separate(loanA);
+    }
+
+    /// @dev Pruning announces each loan it drops with the reason (1 closed),
+    ///      and a borrowing that does not exist is refused by name.
+    function test_prune_announcesEachDrop_andAnUnknownBorrowingRefused() public {
+        uint256 b = _open(loanA);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        ERC20Mock(mockERC20).mint(borrower, 2000 ether);
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayLoan(loanA);
+        vm.stopPrank();
+
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LibBorrowing.BorrowingLoanDropped(b, loanA, 1);
+        vm.prank(runner);
+        _bf().prune(b);
+
+        vm.expectRevert(abi.encodeWithSelector(LibBorrowing.BorrowingUnknown.selector, b + 1));
+        _bf().prune(b + 1);
+    }
+
+    /// @dev The list cap's setting is announced.
+    function test_cap_setIsAnnounced() public {
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit BorrowingFacet.BorrowingConfigSet(4);
+        _bf().setBorrowingConfig(4);
+    }
+
+    /// @dev Funding a reserve is announced with the holder, the kind, the
+    ///      asset, the amount and the reserve after it.
+    function test_reserveFunding_isAnnounced() public {
+        uint256 b = _open(loanA);
+        ERC20Mock(mockERC20).mint(borrower, 7 ether);
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), 7 ether);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit StandingInstructionFacet.BorrowingReserveFunded(b, borrower, PAYMENT, mockERC20, 7 ether, 7 ether);
+        _si().fundBorrowingReserve(b, 0, PAYMENT, 7 ether);
+        vm.stopPrank();
+    }
 }

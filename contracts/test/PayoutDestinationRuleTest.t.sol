@@ -147,6 +147,7 @@ contract PayoutDestinationRuleTest is SetupTest {
 
     /// @dev #3744 — anyone may clear an expired offer, and the escrow goes to
     ///      the holder's vault, never to the cleaner.
+    /// @custom:spec PLT-001 functional
     function test_expiredCleanup_afterTransfer_paysTheHolder() public {
         uint64 deadline = uint64(block.timestamp + 2 hours);
         uint256 offerId = _createLenderOffer(deadline);
