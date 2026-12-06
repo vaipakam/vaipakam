@@ -23,7 +23,7 @@
  * checked where it is entered.
  */
 import type { CopyAccess } from '../copy/useCopy';
-import { LOCK_SWAP_INTENT, STATUS_ACTIVE } from './repay';
+import { LOCK_SWAP_INTENT, STATUS_ACTIVE, swapOrderKey } from './repay';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from './types';
 
 type Hex = `0x${string}`;
@@ -55,7 +55,7 @@ export function takeBackVerdict(i: TakeBackInputs, caller: Hex, copy: Pick<CopyA
   const refuse = (code: string, reason: string): Verdict => closed([{ code, reason, reopensAt: null, remedy: null } satisfies Refusal], null, readAt, 'own');
   if (i.paused === null || i.borrowerLock === null || i.refinanceLive === null || i.borrowerHolder === null) return unknownVerdict(text('takeBack.unread'));
   if (i.paused) return refuse('EnforcedPause', text('takeBack.paused'));
-  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('IntentPending', text(i.swapOrderDead === true ? 'takeBack.swapOrderDead' : 'takeBack.swapOrder'));
+  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('IntentPending', text(swapOrderKey('takeBack', i.swapOrderDead)));
   if (i.refinanceLive) return refuse('RefinanceRequestOpen', text('takeBack.refinanceLive'));
   if (i.borrowerHolder.toLowerCase() !== caller.toLowerCase()) return refuse('NotNFTOwner', text('takeBack.notBorrower'));
   if (i.status !== STATUS_ACTIVE) return refuse('LoanNotActive', text('takeBack.notRunning'));

@@ -35,10 +35,11 @@ describe('repayVerdict', () => {
   it('holds while a swap-to-repay order is pending on the borrower position', () => {
     expect(verdict({ borrowerLock: LOCK_SWAP_INTENT }).refusals[0]?.code).toBe('LiveIntentCommit');
   });
-  it('#4245 — says when the pending order can no longer fill, and only then', () => {
+  it('#4245 — says when the pending order can no longer fill, an unread verdict as unknown', () => {
     expect(verdict({ borrowerLock: LOCK_SWAP_INTENT, swapOrderDead: true }).refusals[0]?.reason).toBe('repay.swapOrderDead');
     expect(verdict({ borrowerLock: LOCK_SWAP_INTENT, swapOrderDead: false }).refusals[0]?.reason).toBe('repay.swapOrder');
-    expect(verdict({ borrowerLock: LOCK_SWAP_INTENT, swapOrderDead: null }).refusals[0]?.reason).toBe('repay.swapOrder');
+    expect(verdict({ borrowerLock: LOCK_SWAP_INTENT, swapOrderDead: null }).refusals[0]?.reason).toBe('repay.swapOrderUnread');
+    expect(verdict({ borrowerLock: LOCK_SWAP_INTENT }).refusals[0]?.reason).toBe('repay.swapOrder');
   });
   it('does not hold for a lender listing (repayment is never held by one)', () => {
     // LockReason.EarlyWithdrawalSale sits on the LENDER token; the borrower

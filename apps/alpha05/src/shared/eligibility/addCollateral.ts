@@ -23,7 +23,7 @@
  * checked where it is entered.
  */
 import type { CopyAccess } from '../copy/useCopy';
-import { LOCK_SWAP_INTENT, STATUS_ACTIVE, STATUS_FALLBACK_PENDING } from './repay';
+import { LOCK_SWAP_INTENT, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, swapOrderKey } from './repay';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from './types';
 
 type Hex = `0x${string}`;
@@ -53,7 +53,7 @@ export function addCollateralVerdict(i: AddCollateralInputs, payer: Hex, copy: P
   const { text } = copy;
   const refuse = (code: string, reason: string): Verdict => closed([{ code, reason, reopensAt: null, remedy: null } satisfies Refusal], null, readAt, 'own');
   if (i.borrowerLock === null || i.borrowerHolder === null) return unknownVerdict(text('addColl.unread'));
-  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('IntentPending', text(i.swapOrderDead === true ? 'addColl.swapOrderDead' : 'addColl.swapOrder'));
+  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('IntentPending', text(swapOrderKey('addColl', i.swapOrderDead)));
   if (i.borrowerHolder.toLowerCase() !== payer.toLowerCase()) return refuse('NotNFTOwner', text('addColl.notBorrower'));
   if (i.status !== STATUS_ACTIVE && i.status !== STATUS_FALLBACK_PENDING) return refuse('LoanNotActive', text('repay.notRunning'));
   if (i.assetType !== ASSET_ERC20) return refuse('RentalCollateralNotAllowed', text('addColl.rental'));

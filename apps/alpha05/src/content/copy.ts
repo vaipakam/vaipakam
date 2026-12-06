@@ -705,6 +705,9 @@ export const copy = {
     swapOrderDead: A(
       'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Repaying waits until the order is cleared, which anyone may do now; this app does not offer that step yet.',
     ),
+    swapOrderUnread: A(
+      'A swap-to-repay order on the borrower position is pending, and whether it can still fill could not be read from the chain. Repaying waits until the order is cleared.',
+    ),
     changedLoan: B('The loan'),
     changedHolders: B('Who holds the positions, or the dates'),
     changedPayoff: B('The payoff'),
@@ -850,6 +853,9 @@ export const copy = {
     swapOrderDead: A(
       'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Adding collateral waits until the order is cleared, which anyone may do now; this app does not offer that step yet.',
     ),
+    swapOrderUnread: A(
+      'A swap-to-repay order on the borrower position is pending, and whether it can still fill could not be read from the chain. Adding collateral waits until the order is cleared.',
+    ),
     notBorrower: B('Only the holder of the borrower position can add collateral to this loan.'),
     rental: B('A rental has no collateral to add to.'),
     assetPaused: A('The collateral token is paused on this network, so the protocol takes no top-up of it for now.'),
@@ -919,6 +925,9 @@ export const copy = {
     ),
     swapOrderDead: A(
       'The swap-to-repay order on the borrower position can no longer fill: the position moved after it was placed. Taking back collateral waits until the order is cleared, which anyone may do now; this app does not offer that step yet.',
+    ),
+    swapOrderUnread: A(
+      'A swap-to-repay order on the borrower position is pending, and whether it can still fill could not be read from the chain. Taking collateral back waits until the order is cleared.',
     ),
     refinanceLive: A('A refinance request on this loan stands, and the protocol refuses taking back collateral until it is accepted or cancelled.'),
     notBorrower: B('Only the holder of the borrower position can take back collateral from this loan.'),

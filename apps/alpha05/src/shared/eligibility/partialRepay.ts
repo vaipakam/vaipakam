@@ -28,7 +28,7 @@
  */
 import type { CopyAccess } from '../copy/useCopy';
 import { formatUtc } from '../ui/format';
-import { LOCK_SWAP_INTENT, STATUS_ACTIVE, STATUS_FALLBACK_PENDING } from './repay';
+import { LOCK_SWAP_INTENT, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, swapOrderKey } from './repay';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from './types';
 
 type Hex = `0x${string}`;
@@ -69,7 +69,7 @@ export function partialRepayVerdict(i: PartialRepayInputs, payer: Hex, copy: Pic
   if (!i.allowsPartialRepay) return refuse('PartialRepayNotAllowed', text('partial.notAllowed'));
   if (i.graceEnd === null || i.borrowerLock === null || i.refinanceLive === null) return unknownVerdict(text('partial.unread'));
   if (i.chainNow > i.graceEnd) return refuse('RepaymentPastGracePeriod', format('repay.pastGrace', { time: formatUtc(Number(i.graceEnd)) }));
-  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('LiveIntentCommit', text(i.swapOrderDead === true ? 'repay.swapOrderDead' : 'repay.swapOrder'));
+  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('LiveIntentCommit', text(swapOrderKey('repay', i.swapOrderDead)));
   if (i.refinanceLive) return refuse('RefinanceRequestLive', text('partial.refinanceLive'));
   if (i.borrowerLock === LOCK_PRECLOSE_OFFSET) return refuse('OffsetLive', text('partial.offsetLive'));
   return { ...OPEN, readAt, rail: 'own' };

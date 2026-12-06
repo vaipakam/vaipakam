@@ -21,7 +21,9 @@ A swap-to-repay order works the same way: once the borrower position moves
 after the order was placed, the order can never fill. Repaying, repaying
 in part, adding collateral and taking collateral back already waited for a
 pending order; they now say when the order is one that can no longer fill,
-and that anyone may clear it, which this app does not offer yet.
+and that anyone may clear it, which this app does not offer yet. Where the
+chain gives no answer, an offer's page, Your offers and these screens say
+that the answer could not be read, never that the offer or order is live.
 
 alpha05 has no collateral listing or batch sale surface, so there is
 nothing to mark there.
