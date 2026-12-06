@@ -109,16 +109,6 @@ const SCAN_PAGE = 200n;
  *  waiting). */
 const MAX_EXTENDS_PER_TICK = 5;
 
-/** Default per-extension window in days. The contract enforces
- *  `newDurationDays <= cfgMaxOfferDurationDays()` (typically 365) and
- *  the per-side `maxNewExpiry` caps. We use a much smaller default
- *  here so a single keeper-fired extension doesn't roll the
- *  borrower's loan term forward by a year on caps that allow it —
- *  forces the borrower to re-affirm consent periodically. */
-const DEFAULT_EXTEND_DAYS = 30n;
-
-const SECONDS_PER_DAY = 86_400n;
-
 /** What the holder has ready for a loan's next extension, and what it would
  *  charge now (`getExtendFunding`, #2814), all in `asset`. */
 export interface ExtendFunding {
@@ -289,29 +279,21 @@ async function tryExtend(
   })) as ExtendCaps;
   if (!lenderCaps.enabled) return false;
 
-  // Pick rate at the lender's floor — most conservative for the
-  // borrower while still respecting the lender's minimum. The
-  // contract enforces `minRateBps <= newRateBps <= ceiling`.
-  const ceiling =
-    lenderCaps.maxRateBps < borrowerCaps.maxRateBps
-      ? lenderCaps.maxRateBps
-      : borrowerCaps.maxRateBps;
-  const newRateBps = lenderCaps.minRateBps;
-  if (newRateBps > ceiling) return false; // no intersection
-
-  // Compute the duration that fits inside the tightest expiry cap.
-  const expiryCap =
-    lenderCaps.maxNewExpiry < borrowerCaps.maxNewExpiry
-      ? lenderCaps.maxNewExpiry
-      : borrowerCaps.maxNewExpiry;
+  // #3934 (K3) — the contract sets the rate and the term by rule; the
+  // keeper chooses nothing. Its preview states both, and why it would refuse.
   const nowSec = BigInt(Math.floor(Date.now() / 1000));
-  if (expiryCap !== 0n && nowSec >= expiryCap) return false;
-
-  let newDurationDays = DEFAULT_EXTEND_DAYS;
-  if (expiryCap !== 0n) {
-    const remainingDays = (expiryCap - nowSec) / SECONDS_PER_DAY;
-    if (remainingDays < newDurationDays) newDurationDays = remainingDays;
-    if (newDurationDays === 0n) return false;
+  const [newRateBps, newDurationDays, refusal] = (await publicClient.readContract({
+    address: diamond,
+    abi: AUTO_LIFECYCLE_ABI,
+    functionName: 'previewExtension',
+    args: [loanIdBig, wallet.account?.address ?? diamond],
+  })) as readonly [number, bigint, `0x${string}`];
+  if (refusal !== '0x') {
+    const outsideFirst = await readContractWindow(publicClient, diamond, loanIdBig, nowSec);
+    console.log(
+      `[keeper] autoLifecycle loan=${loanIdBig} not extended: ${outsideFirst ?? `refused (${refusal.slice(0, 10)})`}`,
+    );
+    return false;
   }
 
   // #2738 — only inside the window. Read after the caps: most loans carry
@@ -340,7 +322,7 @@ async function tryExtend(
       address: diamond,
       abi: AUTO_LIFECYCLE_ABI,
       functionName: 'extendLoanInPlace',
-      args: [loanIdBig, Number(newRateBps), newDurationDays],
+      args: [loanIdBig],
       chain: undefined,
       account: wallet.account ?? null,
     } as never);
