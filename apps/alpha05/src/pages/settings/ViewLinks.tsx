@@ -40,16 +40,26 @@ export function ViewLinks({ chain, own, client = AGENT }: { chain: SupportedChai
   const { run, busy, send, off, who } = useSignedRequest(ROUTE, chain.chainId, own.account, client);
   // What was listed, and the link just made, belong to the identity they
   // were asked under; another wallet or network hides them at once.
-  const [held, setHeld] = useState<{ who: string; links: ViewLinkRow[] | null; scope: 'wallet' | 'chain' | null; made: string | null }>({ who, links: null, scope: null, made: null });
-  const mine = held.who === who ? held : { who, links: null, scope: null, made: null };
+  type Held = { who: string; links: ViewLinkRow[] | null; scope: 'wallet' | 'chain' | null; made: string | null };
+  const [held, setHeld] = useState<Held>({ who, links: null, scope: null, made: null });
+  const mine: Held = held.who === who ? held : { who, links: null, scope: null, made: null };
+  // Each answer updates only what it answered, on the latest state and only
+  // under the identity it was asked for, so a list read after a create never
+  // drops the link just shown.
+  const update = (asked: string, change: (h: Held) => Partial<Held>) =>
+    setHeld((h) => {
+      const base: Held = h.who === asked ? h : { who: asked, links: null, scope: null, made: null };
+      return { ...base, ...change(base) };
+    });
   const [label, setLabel] = useState('');
   const [days, setDays] = useState<number>(7);
   const [labelError, setLabelError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const list = async () => {
+    const asked = who;
     const a = await send({ kind: 'list', requestKey: newRequestKey() });
-    if (a?.ok && a.kind === 'list') setHeld({ ...mine, links: a.links, scope: a.scope });
+    if (a?.ok && a.kind === 'list') update(asked, () => ({ links: a.links, scope: a.scope }));
   };
 
   const create = async (e: FormEvent) => {
@@ -59,18 +69,23 @@ export function ViewLinks({ chain, own, client = AGENT }: { chain: SupportedChai
     setLabelError(null);
     setCopied(false);
     const secret = newViewLinkSecret();
+    const asked = who;
     const a = await send({ kind: 'create', secret, label: label.trim(), expiresAt: expiryFor(days, nowSec()), requestKey: newRequestKey() });
     if (a?.ok && a.kind === 'create') {
-      setHeld({ ...mine, made: viewLinkUrl(window.location.origin, secret) });
+      update(asked, () => ({ made: viewLinkUrl(window.location.origin, secret) }));
       setLabel('');
       if (mine.links !== null) await list();
     }
   };
 
   const withdraw = async (id: Hex | 'all') => {
+    const asked = who;
     const a = await send(id === 'all' ? { kind: 'withdraw-all', requestKey: newRequestKey() } : { kind: 'withdraw', id, requestKey: newRequestKey() });
-    if (a?.ok && a.kind === 'withdraw' && mine.links !== null) {
-      setHeld({ ...mine, links: id === 'all' ? mine.links.filter((l) => a.scope === 'chain' && l.chainId !== chain.chainId) : mine.links.filter((l) => l.id !== id), scope: a.scope });
+    if (a?.ok && a.kind === 'withdraw') {
+      update(asked, (h) => ({
+        links: h.links === null ? null : id === 'all' ? h.links.filter((l) => a.scope === 'chain' && l.chainId !== chain.chainId) : h.links.filter((l) => l.id !== id),
+        scope: a.scope,
+      }));
     }
   };
 

@@ -15,25 +15,31 @@ import { getSupportedChain, type SupportedChain } from '../chain/chains';
 import { httpTransports } from '../chain/readTransport';
 import { AGENT, type AgentClient } from '../shared/alerts/agentClient';
 import { useCopy } from '../shared/copy/useCopy';
-import { OFFER_TYPE_LENDER, positionKey } from '../shared/positions/model';
+import { ASSET_ERC20, positionKey } from '../shared/positions/model';
 import { assetName, tokenAmount, type TokenMetaMap } from '../shared/reads/tokenMeta';
 import { formatBps, formatUtc, formatUtcDate } from '../shared/ui/format';
 import { openViewLink, secretFromHash, type OpenResult } from '../shared/viewLinks/viewLinks';
+import { offerLine } from '../shared/offers/offerLine';
+import { holdingFigures, type HoldingRow } from '../shared/vault/holdings';
 import { POSITIONS_UNREAD, readViewData, type ViewData } from './viewData';
 
 type Hex = `0x${string}`;
 type Active = Extract<OpenResult, { active: true }>;
 
-export function ViewApp({ client = AGENT, hash = window.location.hash }: { client?: AgentClient; hash?: string }) {
+export function ViewApp({ client = AGENT, hash: fixedHash }: { client?: AgentClient; hash?: string }) {
   const { text, format } = useCopy();
+  const hash = useLocationHash(fixedHash);
   const secret = useMemo(() => secretFromHash(hash), [hash]);
-  const [opened, setOpened] = useState<OpenResult | null>(null);
+  // The answer is kept with the secret it was asked for: a new fragment
+  // hides the previous link's answer at once and checks the new one.
+  const [held, setHeld] = useState<{ secret: string; opened: OpenResult } | null>(null);
+  const opened = held !== null && held.secret === secret ? held.opened : null;
 
   useEffect(() => {
     if (secret === null) return;
     let live = true;
     void openViewLink(client, secret).then((r) => {
-      if (live) setOpened(r);
+      if (live) setHeld({ secret, opened: r });
     });
     return () => {
       live = false;
@@ -65,10 +71,23 @@ export function ViewApp({ client = AGENT, hash = window.location.hash }: { clien
           <p className="tier-b">{text('viewPage.inactiveNote')}</p>
         </div>
       ) : (
-        <ActiveView link={opened} />
+        <ActiveView key={secret} link={opened} />
       )}
     </main>
   );
+}
+
+/** The address's fragment, kept current: opening another link in the same
+ *  tab changes only the fragment, which reloads nothing. */
+function useLocationHash(fixed: string | undefined): string {
+  const [hash, setHash] = useState(() => fixed ?? window.location.hash);
+  useEffect(() => {
+    if (fixed !== undefined) return;
+    const on = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, [fixed]);
+  return fixed ?? hash;
 }
 
 function ActiveView({ link }: { link: Active }) {
@@ -177,13 +196,16 @@ function LoansSection({ data }: { data: ViewData }) {
                 const d = b.value.loans.deadlines[positionKey(r)] ?? null;
                 return (
                   <li key={positionKey(r)} className="card" data-testid="view-loan">
-                    <p>
-                      {format(r.borrowerSide ? 'viewPage.loanBorrower' : 'viewPage.loanLender', {
-                        id: l.id.toString(),
-                        principal: legAmount(l.principalAsset, l.assetType, l.principal, l.tokenId, meta, format),
-                        collateral: legAmount(l.collateralAsset, l.collateralAssetType, l.collateralAmount, l.collateralTokenId, meta, format),
-                      })}
+                    <p className="row-head">{format('viewPage.loanHead', { id: l.id.toString(), side: text(r.borrowerSide ? 'positions.sideBorrower' : 'positions.sideLender') })}</p>
+                    <p className="tier-b">
+                      {l.assetType === ASSET_ERC20
+                        ? format('positions.loanTerms', { amount: tokenAmount(l.principal, l.principalAsset, meta, format), rate: formatBps(l.interestRateBps), days: l.durationDays.toString() })
+                        : format('positions.loanRental', { asset: legAmount(l.principalAsset, l.assetType, l.principal, l.tokenId, meta, format), days: l.durationDays.toString() })}
                     </p>
+                    {/* An NFT rental carries no collateral leg. */}
+                    {l.assetType === ASSET_ERC20 && (
+                      <p className="tier-b">{format('positions.loanCollateral', { amount: legAmount(l.collateralAsset, l.collateralAssetType, l.collateralAmount, l.collateralTokenId, meta, format) })}</p>
+                    )}
                     <p className="tier-b">{d === null ? text('viewPage.loanDueUnread') : format('viewPage.loanDue', { date: formatUtcDate(Number(d.maturity)) })}</p>
                   </li>
                 );
@@ -202,7 +224,8 @@ function LoansSection({ data }: { data: ViewData }) {
 }
 
 function OffersSection({ data }: { data: ViewData }) {
-  const { text, format } = useCopy();
+  const copy = useCopy();
+  const { text, format } = copy;
   const o = data.offers;
   return (
     <section className="home-section" aria-labelledby="view-offers" data-testid="view-offers">
@@ -222,12 +245,7 @@ function OffersSection({ data }: { data: ViewData }) {
             <ul className="rows" data-testid="view-offer-rows">
               {o.value.rows.map((r) => (
                 <li key={r.id.toString()} className="card" data-testid="view-offer">
-                  {format(r.offerType === OFFER_TYPE_LENDER ? 'viewPage.offerLend' : 'viewPage.offerBorrow', {
-                    id: r.id.toString(),
-                    amount: legAmount(r.lendingAsset, r.assetType, r.amount, r.tokenId, data.meta, format),
-                    rate: `${formatBps(r.interestRateBps)}%`,
-                    days: r.durationDays.toString(),
-                  })}
+                  {offerLine(r, data.meta, copy)}
                 </li>
               ))}
             </ul>
@@ -255,28 +273,28 @@ function VaultSection({ data }: { data: ViewData }) {
       ) : (
         <>
           {(!h.value.listComplete || !h.value.positionsComplete) && <p className="tier-a">{text('viewPage.vaultIncomplete')}</p>}
-          {h.value.rows.length === 0 ? (
+          {h.value.rows.length === 0 && h.value.collections.length === 0 ? (
             <p className="tier-b" data-testid="view-vault-empty">
               {text('viewPage.vaultEmpty')}
             </p>
           ) : (
             <ul className="rows" data-testid="view-vault-rows">
-              {h.value.rows.map((r) => {
-                const asset = assetName(r.asset, data.meta);
-                const key = `${r.standard}:${r.asset}:${r.tokenId}`;
-                const line =
-                  r.tracked === null
-                    ? format('viewPage.vaultRowUnread', { asset })
-                    : r.standard === 'erc20'
-                      ? format('viewPage.vaultRow', { asset, amount: tokenAmount(r.tracked, r.asset, data.meta, format) })
-                      : format('viewPage.vaultRowNft', { asset, tokenId: r.tokenId.toString(), amount: r.tracked.toString() });
-                return (
-                  <li key={key} className="card" data-testid="view-holding">
-                    {line}
-                  </li>
-                );
-              })}
+              {h.value.rows.map((r) => (
+                <HoldingLine key={`${r.standard}:${r.asset}:${r.tokenId}`} row={r} meta={data.meta} />
+              ))}
             </ul>
+          )}
+          {h.value.collections.length > 0 && (
+            <div data-testid="view-vault-collections">
+              <p className="tier-a">{text('viewPage.collections')}</p>
+              <ul className="rows">
+                {h.value.collections.map((c) => (
+                  <li key={c.asset} className="card">
+                    {assetName(c.asset, data.meta)} <code>{c.asset}</code>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </>
       )}
@@ -284,8 +302,37 @@ function VaultSection({ data }: { data: ViewData }) {
   );
 }
 
+/** One vault row by the Vault page's own rule (`holdingFigures`): what is
+ *  counted is the smaller of the vault's balance and the protocol's count, a
+ *  shortfall and an uncounted part are stated, and a row with any figure
+ *  unread shows none as free or held. */
+function HoldingLine({ row: r, meta }: { row: HoldingRow; meta: TokenMetaMap }) {
+  const { text, format } = useCopy();
+  const f = holdingFigures(r);
+  const nft = r.standard !== 'erc20';
+  const amount = (v: bigint) => (nft ? v.toString() : tokenAmount(v, r.asset, meta, format));
+  const figure = (v: bigint | null) => (v === null ? text('viewPage.unreadFigure') : amount(v));
+  const name = nft ? `${assetName(r.asset, meta)} #${r.tokenId.toString()}` : assetName(r.asset, meta);
+  return (
+    <li className="card" data-testid="view-holding">
+      <p className="row-head">{name}</p>
+      <dl className="facts">
+        <dt className="tier-b">{text('viewPage.colCounted')}</dt>
+        <dd>{figure(f.counted)}</dd>
+        <dt className="tier-b">{text('viewPage.colWithdrawable')}</dt>
+        <dd>{figure(f.withdrawable)}</dd>
+        <dt className="tier-b">{text('viewPage.colHeld')}</dt>
+        <dd>{figure(f.held)}</dd>
+      </dl>
+      {f.unread && <p className="tier-a">{text('viewPage.rowUnread')}</p>}
+      {f.short && r.inVault !== null && r.tracked !== null && <p className="tier-a">{format('viewPage.short', { held: amount(r.inVault), tracked: amount(r.tracked) })}</p>}
+      {f.untracked !== null && f.untracked > 0n && <p className="tier-a">{format('viewPage.untracked', { amount: amount(f.untracked) })}</p>}
+    </li>
+  );
+}
+
 /** A loan or offer leg: an ERC-20 amount with its symbol, or an NFT by token id. */
 function legAmount(asset: Hex, assetType: number, amount: bigint, tokenId: bigint, meta: TokenMetaMap, format: ReturnType<typeof useCopy>['format']): string {
-  if (assetType === 0) return tokenAmount(amount, asset, meta, format);
-  return `${assetName(asset, meta)} #${tokenId.toString()}`;
+  if (assetType === ASSET_ERC20) return tokenAmount(amount, asset, meta, format);
+  return format('asset.nft', { id: tokenId.toString(), asset: assetName(asset, meta) });
 }
