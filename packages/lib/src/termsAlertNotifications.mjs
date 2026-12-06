@@ -25,7 +25,7 @@
  *     nominee or recovery address added, replaced or removed
  *     (`ProtectionRoleChanged`, emitted by the account's own VAULT, not the
  *     Diamond; the indexer reads it by topic and keeps only a log its
- *     account's vault emitted, `protectionRoleScan.ts`). It is not called a
+ *     account's recorded vault emitted, `vaultEventScan.ts`). It is not called a
  *     lowering: adding a signer is not one. It names the role and both
  *     addresses, and the reader asks "not you?" the same way.
  *
@@ -62,8 +62,8 @@ export const TERMS_ALERT_KINDS = Object.freeze(['offer_terms', 'slot_terms', 'pr
 
 /** The Diamond and position-token events this module reads. The indexer's
  *  archive replay re-derives rows for these. `ProtectionRoleChanged` is read
- *  too but is not here: it is a vault event, not in the archive, so the
- *  replay cannot re-derive its rows. */
+ *  too but is not here: it is a vault event, and the indexer's replay names
+ *  it beside this list (the archive holds its emitter-checked rows). */
 export const TERMS_ALERT_EVENTS = Object.freeze([
   'OfferCreatedDetails',
   'OfferModified',

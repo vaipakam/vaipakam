@@ -187,12 +187,18 @@ import {
 } from './walletActivity';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { POSITION_NFT_EVENTS, positionNftForDiamond, readPositionHolder, scannedAddresses } from './positionNft';
+import { recordVaultScanState, scanVaultEventLogs, type VaultEventLog } from './vaultEventScan';
 import {
-  recordProtectionScanState,
-  scanProtectionRoleLogs,
-  withProtectionBlockTimes,
-  type ProtectionRoleLog,
-} from './protectionRoleScan';
+  USER_VAULT_SEED_CURSOR_KIND,
+  USER_VAULT_SEED_PASS_COST,
+  USER_VAULT_SEED_PROGRESS_KIND,
+  VaultRecordIncomplete,
+  checkVaultEmitters,
+  readUserVaults,
+  recordUserVaults,
+  seedUserVaults,
+  userVaultRows,
+} from './userVaults';
 import { fillSettingsHistory, historyAddresses, historyStatements, type RawLog } from './stateHistory';
 import { fillStatementPrices, readPricesAt, recordBlockPrices } from './statement/prices';
 import { LAST_EVENT_SET, UNKNOWN_POSITION, eventPosition, lastEventBinds, readPosition, type RowPosition } from './lastEvent';
@@ -283,6 +289,8 @@ const SEED_MARK_KINDS = [
   RENTAL_SEED_PROGRESS_KIND,
   BOOK_SEED_CURSOR_KIND,
   BOOK_SEED_PROGRESS_KIND,
+  USER_VAULT_SEED_CURSOR_KIND,
+  USER_VAULT_SEED_PROGRESS_KIND,
 ] as const;
 
 /** The logs of each block that has any, in chain order, each block's logs in
@@ -2394,7 +2402,7 @@ async function runChainPass(
   // mark the rental reads answer 503; a failed step is retried from the
   // progress the last good one recorded (Codex #3908 r2).
   //
-  // #3945 — both seeds' marks are read in ONE query (`readSeedMarks`), and a
+  // #3945 — every seed's marks are read in ONE query (`readSeedMarks`), and a
   // seed whose mark is present is not called: a seeded chain pays one query
   // here per pass, not one per seed. A failed read leaves `seedMarks`
   // undefined and each seed reads its own marks, as before.
@@ -2423,6 +2431,14 @@ async function runChainPass(
   } catch (err) {
     console.warn(`[chainIndexer] chain ${chainId}: Auto-lend book seed failed`, redactedError(err));
   }
+  // The record of each account's vault (userVaults.ts), against which every
+  // vault-emitted log is checked, is seeded from the `UserVaultCreated` rows
+  // below the cursor by the same kind of bounded step, but only when the scan
+  // reaches a block carrying a vault event (`scanBlock` below): a chain whose
+  // windows carry none pays nothing for it. Its mark is read above with the
+  // others.
+  let vaultRecordComplete = seeded(USER_VAULT_SEED_CURSOR_KIND);
+  const vaultSeedMarks = seedMarks;
 
   // #2201 — no settled head: hold the scan (see above). Said every tick,
   // with the provider's own bounded reason, because a hold that repeats is a
@@ -2753,8 +2769,10 @@ async function runChainPass(
   // (Alchemy free tier, publicnode) reject ranges > 10k blocks, so we
   // page through MAX_RANGE_PER_CALL at a time.
   const allLogs: DecodedLog[] = [];
-  const protectionLogs: ProtectionRoleLog[] = [];
-  const protectionState = { unverified: 0, refused: false };
+  // The events a protected account's own vault emits, read by topic and
+  // decoded here, checked block by block below (vaultEventScan.ts).
+  const vaultLogs: VaultEventLog[] = [];
+  let vaultScanRefusedThrough: bigint | null = null;
   // #3921 — every log of every platform contract on the network, decoded or
   // not, for the event history (`stateHistory.ts`). The handlers still see
   // only the Diamond's and the position token's logs (`allLogs`).
@@ -2812,12 +2830,13 @@ async function runChainPass(
         skipped: 'rpc-error',
       };
     }
-    // #3719 — the vault's manager and recovery changes, read by topic with
-    // the emitter checked (protectionRoleScan.ts). Never fails the pass.
-    const protection = await scanProtectionRoleLogs(client, chainId, diamond, cursor, chunkEnd);
-    protectionLogs.push(...protection.logs);
-    protectionState.unverified += protection.unverified;
-    protectionState.refused ||= protection.refused;
+    // The vault-emitted events (#3719, VLT-600/602/641/420), read by topic
+    // with no address filter. Unchecked here: each block's logs are checked
+    // against the factory's record before anything is written. A refusal is
+    // recorded and never fails the pass.
+    const vault = await scanVaultEventLogs(client, chainId, cursor, chunkEnd);
+    vaultLogs.push(...vault.logs);
+    if (vault.refused) vaultScanRefusedThrough = chunkEnd;
     cursor = chunkEnd + 1n;
   }
 
@@ -2879,7 +2898,30 @@ async function runChainPass(
   // so the ingest loop retries. Every time a handler reads is chain time.
   const blockTimestamps = new Map<bigint, number>();
 
-  const scanBlock = async (blockNumber: bigint, logs: DecodedLog[], raw: readonly RawLog[]) => {
+  const scanBlock = async (
+    blockNumber: bigint,
+    logs: DecodedLog[],
+    raw: readonly RawLog[],
+    vault: readonly VaultEventLog[],
+  ) => {
+    // A block carrying a vault-emitted log is checked against the record of
+    // each account's vault, so it waits, untouched, until that record is
+    // complete below the cursor: one bounded seed step here, when this pass
+    // affords it and the scan's tail. A step that does not finish the seed
+    // (or is not afforded, or fails) stops the scan before this block; the
+    // next pass continues the seed from its recorded progress. Every block
+    // above the cursor that this pass finished recorded its own vaults.
+    if (vault.length > 0 && !vaultRecordComplete) {
+      try {
+        if (affords(budget, plus(USER_VAULT_SEED_PASS_COST, SCAN_TAIL_RESERVE))) {
+          const step = await seedUserVaults(env.DB, chainId, Number(lastBlock), Math.floor(Date.now() / 1000), vaultSeedMarks);
+          vaultRecordComplete = step.state !== 'progress';
+        }
+      } catch (err) {
+        console.warn(`[chainIndexer] chain ${chainId}: vault record seed failed`, redactedError(err));
+      }
+      if (!vaultRecordComplete) throw new VaultRecordIncomplete(blockNumber);
+    }
     try {
       const block = await client.getBlock({ blockNumber });
       blockTimestamps.set(blockNumber, Number(block.timestamp));
@@ -2904,6 +2946,23 @@ async function runChainPass(
     // A block that carries only other platform contracts' logs runs no
     // handler: none of them reads those contracts.
     const done = logs.length > 0 ? await handleBlock(blockNumber, logs) : EMPTY_BLOCK_RESULT;
+    // The vault-emitted logs, after the handlers so a vault the factory
+    // created in this block is recorded first (`recordUserVaults` in
+    // handleBlock). Kept only when the emitter is the account's recorded
+    // vault, created earlier in the chain than the log; the rest are counted,
+    // never written. One D1 read for the block's accounts, no chain read.
+    let vaultKept: VaultEventLog[] = [];
+    let vaultRejected = 0;
+    let vaultActivity = 0;
+    if (vault.length > 0) {
+      const record = await readUserVaults(env.DB, chainId, vault.map((l) => l.account));
+      const checked = checkVaultEmitters(vault, record);
+      vaultKept = checked.kept;
+      vaultRejected = checked.rejected;
+      if (vaultKept.length > 0) {
+        vaultActivity = await recordActivityEvents(vaultKept, env, chainId, blockTimestamps, { vaultEmitted: true });
+      }
+    }
     // #4103 — the pending price rows of the block's money events, after the
     // handlers so a loan's stored opening names its assets. Keyed, so a block
     // recorded again changes nothing; read later by `fillStatementPricesStep`.
@@ -2916,10 +2975,14 @@ async function runChainPass(
         logs,
       });
     }
-    return done;
+    return { ...done, activity: done.activity + vaultActivity, vaultKept, vaultRejected };
   };
 
   const handleBlock = async (blockNumber: bigint, logs: DecodedLog[]) => {
+    // The record of each account's vault, from the Diamond's own
+    // `UserVaultCreated` (userVaults.ts), before anything in this block is
+    // checked against it. Keyed, so a block recorded again changes nothing.
+    await recordUserVaults(env.DB, chainId, logs);
 
     const offer = await processOfferLogs(
       logs,
@@ -3041,23 +3104,71 @@ async function runChainPass(
   // Every block with a log of any platform contract, each with the decoded
   // logs its handlers read (none for a block of other contracts' logs only).
   const decodedByBlock = new Map(logsByBlock(allLogs).map((b) => [b.blockNumber, b.logs] as const));
-  const blocks = logsByBlock(historyLogs).map(({ blockNumber, logs: raw }) => ({
-    blockNumber,
-    logs: decodedByBlock.get(blockNumber) ?? [],
-    raw,
-  }));
+  const rawByBlock = new Map(logsByBlock(historyLogs).map((b) => [b.blockNumber, b.logs] as const));
+  // A cheap first sift of the vault-emitted logs, so a contract that sends
+  // the vault topics in many blocks cannot make the scan read a block time
+  // and the record for each of them: once the record is complete, a log is a
+  // CANDIDATE only when its emitter is its account's vault as recorded at the
+  // start of the window (one D1 read for the window's accounts) or as created
+  // in this window (the Diamond's own UserVaultCreated logs above). Every
+  // other log is rejected here; a candidate is still checked exactly, order
+  // included, in its block (`checkVaultEmitters`). Without the record complete
+  // (or the read) every log is a candidate, and the block-level check decides.
+  let vaultCandidates: VaultEventLog[] = vaultLogs;
+  let presiftRejected: bigint[] = [];
+  if (vaultLogs.length > 0 && vaultRecordComplete && affords(budget, plus({ external: 0, d1Queries: 1 }, SCAN_TAIL_RESERVE))) {
+    try {
+      const known = await readUserVaults(env.DB, chainId, vaultLogs.map((l) => l.account));
+      const createdHere = new Set(userVaultRows(allLogs).map((r) => `${r.account}:${r.vault}`));
+      vaultCandidates = [];
+      for (const l of vaultLogs) {
+        if (known.get(l.account)?.vault === l.emitter || createdHere.has(`${l.account}:${l.emitter}`)) vaultCandidates.push(l);
+        else presiftRejected.push(l.blockNumber);
+      }
+    } catch (err) {
+      console.warn(`[chainIndexer] chain ${chainId}: vault record read failed; every vault log is checked in its block`, redactedError(err));
+      vaultCandidates = vaultLogs;
+      presiftRejected = [];
+    }
+  }
+  const vaultByBlock = new Map(logsByBlock(vaultCandidates).map((b) => [b.blockNumber, b.logs] as const));
+  // Every block with a platform log or a vault-emitted one, in chain order.
+  const blocks = [...new Set([...rawByBlock.keys(), ...vaultByBlock.keys()])]
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .map((blockNumber) => ({
+      blockNumber,
+      logs: decodedByBlock.get(blockNumber) ?? [],
+      raw: rawByBlock.get(blockNumber) ?? [],
+      vault: vaultByBlock.get(blockNumber) ?? [],
+    }));
+  /** The kept vault-emitted logs of the blocks this pass finished. */
+  const keptVaultLogs: VaultEventLog[] = [];
+  let vaultRejected = 0;
+  let lastVaultRejectedBlock: bigint | null = null;
+  /** The stop was a block carrying a vault event before the vault record was
+   *  complete: nothing of it was written, and the seed continues next pass. */
+  let stoppedForVaultRecord = false;
   let stoppedAt: bigint | null = null;
   /** #2757 — the stop was a block whose time could not be read, not the
    *  budget: nothing of that block was written, and the pass is a failure
    *  the ingest loop retries, not progress. */
   let stoppedForBlockTime = false;
   try {
-    for (const [i, { blockNumber, logs, raw }] of blocks.entries()) {
+    for (const [i, { blockNumber, logs, raw, vault }] of blocks.entries()) {
       if (i === 1) holdBack(budget, SCAN_TAIL_RESERVE);
       let done: Awaited<ReturnType<typeof scanBlock>>;
       try {
-        done = await scanBlock(blockNumber, logs, raw);
+        done = await scanBlock(blockNumber, logs, raw, vault);
       } catch (err) {
+        if (err instanceof VaultRecordIncomplete && err.blockNumber === blockNumber) {
+          console.warn(
+            `[chainIndexer] chain ${chainId}: block ${blockNumber} carries a vault event and the ` +
+              `vault record is not yet seeded; the scan stops before it until the seed completes`,
+          );
+          stoppedAt = blockNumber;
+          stoppedForVaultRecord = true;
+          break;
+        }
         if (err instanceof BlockTimeUnavailable && err.blockNumber === blockNumber) {
           console.error(
             `[chainIndexer] chain ${chainId}: block ${blockNumber}'s time could not be read; ` +
@@ -3088,6 +3199,11 @@ async function runChainPass(
       loanStats.ownershipTransfers += done.loan.ownershipTransfers;
       signedOfferUpdates += done.signed;
       activityEvents += done.activity;
+      keptVaultLogs.push(...done.vaultKept);
+      if (done.vaultRejected > 0) {
+        vaultRejected += done.vaultRejected;
+        lastVaultRejectedBlock = blockNumber;
+      }
     }
   } finally {
     release(budget);
@@ -3096,7 +3212,19 @@ async function runChainPass(
   // between the last finished one and it, since those carry no logs of ours.
   const scannedThrough = stoppedAt === null ? windowTo : stoppedAt - 1n;
   const scanTo = scannedThrough;
-  if (stoppedAt !== null && !stoppedForBlockTime) {
+  // A log the sift rejected counts once the pass has passed its block.
+  for (const b of presiftRejected) {
+    if (b > scannedThrough) continue;
+    vaultRejected++;
+    if (lastVaultRejectedBlock === null || b > lastVaultRejectedBlock) lastVaultRejectedBlock = b;
+  }
+  if (vaultRejected > 0) {
+    console.warn(
+      `[chainIndexer] chain ${chainId}: ${vaultRejected} vault-event log(s) rejected ` +
+        `(emitter not the account's recorded vault); none written`,
+    );
+  }
+  if (stoppedAt !== null && !stoppedForBlockTime && !stoppedForVaultRecord) {
     const finished = blocks.findIndex((b) => b.blockNumber === stoppedAt);
     console.warn(
       `[chainIndexer] chain ${chainId}: scan stopped at block ${stoppedAt} to keep ` +
@@ -3185,18 +3313,19 @@ async function runChainPass(
   // `notified` watermark below this scan, and the archive replays the rows
   // before it moves (#2489 r3).
   let notifiedOk = true;
-  // #3719 — the vault's verified manager and recovery changes in the blocks
-  // this pass finished, each with its block's time.
-  const timed = await withProtectionBlockTimes(
-    client,
-    protectionLogs.filter((l) => l.blockNumber <= scanTo),
-    blockTimestamps,
-  );
-  const finishedProtectionLogs = timed.logs;
-  protectionState.unverified += timed.untimed;
-  if (protectionState.unverified > 0 || protectionState.refused) {
-    await recordProtectionScanState(env.DB, chainId, windowTo, protectionState, now);
+  // The vault scan's refusal and last rejection, where /health/ingest reads
+  // them. Never throws.
+  if (vaultScanRefusedThrough !== null || lastVaultRejectedBlock !== null) {
+    await recordVaultScanState(
+      env.DB,
+      chainId,
+      { refusedThrough: vaultScanRefusedThrough, lastRejectedBlock: lastVaultRejectedBlock },
+      now,
+    );
   }
+  // #3719 — the kept manager and recovery changes of the blocks this pass
+  // finished reach the inbox; every finished block's time is already read.
+  const finishedProtectionLogs = keptVaultLogs.filter((l) => l.eventName === 'ProtectionRoleChanged');
   try {
     await materializeNotifications(env.DB, chainId, [...scannedLogs, ...finishedProtectionLogs], blockTimestamps, now);
   } catch (err) {
@@ -7869,6 +7998,10 @@ export async function recordActivityEvents(
   env: Env,
   chainId: number,
   blockTimestamps: Map<bigint, number>,
+  /** The logs were emitted by accounts' vaults, each checked against the
+   *  factory's record (`userVaults.checkVaultEmitters`): their rows carry the
+   *  emitter in `vault_emitter`. A Diamond row leaves it null. */
+  opts: { vaultEmitted?: boolean } = {},
 ): Promise<number> {
   // T-086 Round-8 §19.7e + Codex round-16 P2 #2 — `OfferConsumedBySale`
   // events carry only (offerId, executor) in args. The executor is the
@@ -7912,8 +8045,8 @@ export async function recordActivityEvents(
       `INSERT OR IGNORE INTO activity_events
         (chain_id, block_number, log_index, tx_hash, kind,
          loan_id, offer_id, actor, args_json, block_at,
-         asset, asset_type, amount, amount_max, token_id, quantity)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         asset, asset_type, amount, amount_max, token_id, quantity, vault_emitter)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         chainId,
@@ -7932,6 +8065,7 @@ export async function recordActivityEvents(
         v.amountMax,
         v.tokenId,
         v.quantity,
+        opts.vaultEmitted ? ((log as { emitter?: string }).emitter ?? null) : null,
       )
       .run();
     if ((result.meta?.changes ?? 0) > 0) inserted++;

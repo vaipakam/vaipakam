@@ -37,6 +37,48 @@ const arg =
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
+/** The vault-emitted kinds filed under the account they name (see the
+ *  entry below). Exported for the participant rule and its tests. */
+export const VAULT_ACCOUNT_KINDS: readonly string[] = [
+  'AccountRecovered',
+  'AllowlistAddCancelled',
+  'AllowlistAddRequested',
+  'AllowlistAdded',
+  'AllowlistRemoved',
+  'DestinationVerified',
+  'PositionMoveCancelled',
+  'PositionMoveDropped',
+  'PositionMoveRequested',
+  'PrimaryReplaced',
+  'ProtectionDisabled',
+  'ProtectionEnabled',
+  'ProtectionRoleChanged',
+  'ProtectionSettingApplied',
+  'ProtectionSettingCancelled',
+  'ProtectionSettingRequested',
+  'RecoveryAddressCancelled',
+  'RecoveryAddressCleared',
+  'RecoveryAddressDropped',
+  'RecoveryAddressRequested',
+  'RecoveryAddressSet',
+  'RecoveryClaimEnded',
+  'RecoveryClaimRequested',
+  'RecoveryClaimSettingCancelled',
+  'RecoveryClaimSettingChanged',
+  'RecoveryClaimSettingRequested',
+  'ReplacementApproved',
+  'ReplacementCancelled',
+  'ReplacementProposed',
+  'ReplacementScheduled',
+  'SignerAccepted',
+  'SignerAddRequested',
+  'SignerAdded',
+  'SignerChangeCancelled',
+  'SignerRemoveRequested',
+  'SignerRemoved',
+  'VaultLocked',
+];
+
 const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead>([
   ['OfferCreated', arg('creator')],
   ['OfferAccepted', arg('acceptor')],
@@ -203,6 +245,13 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
       return owner && owner !== ZERO_ADDRESS ? owner : null;
     },
   ],
+  // The events a protected account's own VAULT emits (VaultProtection /
+  // VaultRecovery; read by topic, emitter-checked, vaultEventScan.ts). Each
+  // names the account as its first indexed topic, and the row is that
+  // account's whoever acted in it (`by`, a signer, the recovery address):
+  // the account owner is the wallet whose settings or ownership it changes.
+  // `NonceBurned` has no entry: it is the vault's own bookkeeping.
+  ...VAULT_ACCOUNT_KINDS.map((k) => [k, arg('account')] as [string, ActorRead]),
   // No entry, so no actor, by design for: a status edge (`LoanStatusChanged`),
   // a settlement or default record (`LoanSettled`, `LoanDefaulted`,
   // `OwedAt*Recorded`, …) and a system-triggered cancel

@@ -30,6 +30,7 @@ contract RatePricedLendingAssetTest is OfferBookBoundsTest {
         );
     }
 
+    /// @custom:spec PRC-156 extra
     function test_AnOfferLendingARatePricedTokenIsRefused() public {
         _markRatePriced(mockERC20);
         vm.prank(lender);
@@ -44,6 +45,7 @@ contract RatePricedLendingAssetTest is OfferBookBoundsTest {
         _lend(100e18); // lends mockERC20 against mockCollateralERC20
     }
 
+    /// @custom:spec PRC-156 extra
     function test_ALoanFromAnOfferPostedBeforeTheBindingIsRefused() public {
         uint256 offerId = _lend(100e18);
         vm.warp(vm.getBlockTimestamp() + 1 hours); // past the offer's freshness window
@@ -59,6 +61,7 @@ contract RatePricedLendingAssetTest is OfferBookBoundsTest {
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
     }
 
+    /// @custom:spec PRC-156 extra
     function test_ALenderIntentLendingARatePricedTokenIsRefused() public {
         _markRatePriced(mockERC20);
         vm.prank(lender);
