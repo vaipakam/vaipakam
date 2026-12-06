@@ -1,4 +1,4 @@
-## alpha05 — protection levels and a security checkup (PR #<n>)
+## alpha05 — protection levels and a security checkup (PR #4289)
 
 The Protection page now opens with a protection level: Basic, Strong or Maximum. The level shown is worked out from the account's settings in force on the chain each time the page reads them. It is never stored, and a change that is still waiting counts only once it applies. If any setting could not be read, the level reads as unknown rather than guessing.
 
