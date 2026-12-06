@@ -5,7 +5,9 @@
  * carry a link) and the rendering from the shared catalogues.
  */
 import { describe, expect, it } from 'vitest';
-import { LOCK_OUTCOMES, parseAddressedAlert, plainField, renderTelegramAlert, type AddressedAlert } from './message';
+import { CHANGE_KINDS, LOCK_OUTCOMES, parseAddressedAlert, plainField, renderTelegramAlert, type AddressedAlert, type ChangeKind } from './message';
+import { SUPPORTED_LOCALES } from './hfCopy';
+import { durationParts } from './protectedCopy';
 
 const WALLET = '0xAbC0000000000000000000000000000000000001';
 const OTHER = '0x00000000000000000000000000000000000000Ff';
@@ -16,6 +18,17 @@ const payout = (over: Record<string, unknown> = {}) => ({
   wallet: WALLET,
   alert: { kind: 'payout', what: '1.5 USDC', recipient: OTHER, releaseAt: 1_800_000_000, code: 'AB-12', lockHint: true, ...over },
 });
+
+/** A well-formed delayed change of kind `k`, each field where it belongs. */
+function changeOf(k: ChangeKind, over: Record<string, unknown> = {}) {
+  const subject = ['signerAdd', 'signerRemove', 'allowlistAdd', 'recoveryAddress', 'recoveryClaim', 'positionMove'].includes(k) ? OTHER : null;
+  const value = k === 'delayLower' || k === 'claimSetting' ? 2 * 86_400 : k === 'readyIdle' ? 0 : k === 'exitLoosen' ? 5 : null;
+  return {
+    chainId: 84532,
+    wallet: WALLET,
+    alert: { kind: 'change', change: k, subject, value, what: k === 'readyTopUp' ? '1.5 USDC' : null, by: OTHER, effectiveAt: 1_800_000_000, lockHint: false, ...over },
+  };
+}
 
 describe('parseAddressedAlert', () => {
   it('accepts every shape and lower-cases the addresses', () => {
@@ -30,6 +43,7 @@ describe('parseAddressedAlert', () => {
       { kind: 'replacement', nominee: OTHER, by: OTHER },
       { kind: 'gather', loanId: 7, borrowingId: 2, by: OTHER, effectiveAt: 1_800_000_000 },
       payout().alert,
+      ...CHANGE_KINDS.map((k) => changeOf(k).alert),
     ];
     for (const alert of shapes) {
       const m = parseAddressedAlert({ chainId: 84532, wallet: WALLET, to: OTHER, alert });
@@ -218,5 +232,64 @@ describe('the fallback-end notice (#3865)', () => {
     expect(borrower.title).toBe('Fallback loan ends in about a day');
     expect(borrower.text).toContain('cure the loan by repaying it or adding collateral');
     expect(borrower.text).toContain('stays in your vault');
+  });
+});
+
+describe('the delayed change (#3797, #4028)', () => {
+  it('takes each field only where its change carries it', () => {
+    expect(parseAddressedAlert(changeOf('signerAdd', { subject: null }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('unlock', { subject: OTHER }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('delayLower', { value: 0 }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('claimSetting', { value: 2 ** 32 }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('protectionOff', { value: 3 }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('readyTopUp', { what: null }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('readyTopUp', { what: 'see x.io/claim' }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('cosignOff', { what: '1 USDC' }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('unlock', { change: 'drain' }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('unlock', { effectiveAt: 0 }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('unlock', { by: 'x.io' }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('unlock', { lockHint: 'yes' }))).toBeNull();
+    expect(parseAddressedAlert(changeOf('cosignOff', { by: null }))!.alert).toMatchObject({ by: null });
+    expect(parseAddressedAlert(changeOf('signerAdd', { subject: OTHER.toUpperCase().replace('0X', '0x') }))!.alert).toMatchObject({ subject: OTHER.toLowerCase() });
+  });
+
+  it('names the change, who asked, when it applies, how to stop it, and that a lock ends it', () => {
+    const { text, title } = renderTelegramAlert(parseAddressedAlert(changeOf('signerAdd', { lockHint: true })) as AddressedAlert, ctx);
+    expect(text).toContain(`adding ${OTHER.toLowerCase()} as a signer`);
+    expect(text).toContain(`It was asked by ${OTHER.toLowerCase()}.`);
+    expect(text).toContain('no earlier than 2027-01-15 08:00 UTC');
+    expect(text).toContain('send LOCK: a lock ends it');
+    expect(title).toBe('Vaipakam protected vault');
+    const plain = renderTelegramAlert(parseAddressedAlert(changeOf('cosignOff', { by: null })) as AddressedAlert, ctx).text;
+    expect(plain).not.toContain('asked by');
+    expect(plain).toContain('lock the vault in the app: a lock ends it');
+  });
+
+  it('shows a duration in the unit that states it exactly', () => {
+    const t = (v: number) => renderTelegramAlert(parseAddressedAlert(changeOf('delayLower', { value: v })) as AddressedAlert, ctx).text;
+    expect(t(2 * 86_400)).toContain('lowering the protection delay to 2 days');
+    expect(t(36 * 3_600)).toContain('to 36 hours');
+    expect(t(90)).toContain('to 90 seconds');
+    expect(durationParts(86_400)).toEqual({ n: 1, u: 'd' });
+    expect(durationParts(0)).toEqual({ n: 0, u: 's' });
+    const idle = (v: number) => renderTelegramAlert(parseAddressedAlert(changeOf('readyIdle', { value: v })) as AddressedAlert, ctx).text;
+    expect(idle(0)).toContain('turning off the expiry of the Ready balance');
+    expect(idle(7 * 86_400)).toContain("idle period to 7 days");
+    const exit = renderTelegramAlert(parseAddressedAlert(changeOf('exitLoosen')) as AddressedAlert, ctx).text;
+    expect(exit).toContain('loosening the exit instruction of borrowing #5');
+  });
+
+  it('has every change in every locale, filled with its fields', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      for (const k of CHANGE_KINDS) {
+        const { text } = renderTelegramAlert(parseAddressedAlert(changeOf(k)) as AddressedAlert, { ...ctx, locale });
+        expect(text, `${locale} ${k}`).not.toContain('undefined');
+        expect(text, `${locale} ${k}`).not.toContain('?');
+        expect(text, `${locale} ${k}`).toContain(WALLET.toLowerCase().slice(0, 8));
+        if (k === 'signerAdd') expect(text, locale).toContain(OTHER.toLowerCase());
+        if (k === 'readyTopUp') expect(text, locale).toContain('1.5 USDC');
+        if (k === 'exitLoosen') expect(text, locale).toContain('5');
+      }
+    }
   });
 });

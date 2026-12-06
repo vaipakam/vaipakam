@@ -12,6 +12,7 @@
 // amount when the token's decimals could not be read.
 
 import { SUPPORTED_LOCALES, type Locale } from './hfCopy';
+import type { ChangeKind } from './message';
 
 function resolve(s: string | null | undefined): Locale {
   return s && (SUPPORTED_LOCALES as readonly string[]).includes(s) ? (s as Locale) : 'en';
@@ -47,8 +48,40 @@ type Copy = {
   alertReplacement: (w: string, c: number, nominee: string, by: string) => string;
   /** A loan queued to join a borrowing; `when` is UTC, "YYYY-MM-DD HH:MM". */
   alertGather: (w: string, c: number, loanId: number, borrowingId: number, by: string, when: string) => string;
+  /** #3797 / #4028 — a delayed change (`what`, from {@link Copy.change});
+   *  `by` the key that asked, null where the event names none; `when` UTC. */
+  alertChange: (w: string, c: number, what: string, by: string | null, when: string, lockHint: boolean) => string;
+  /** The words for one delayed change, filled from its fields. */
+  change: (k: ChangeKind, f: ChangeFields) => string;
   pushTitle: string;
 };
+
+/** The fields a delayed change carries (`message.ts`). */
+export interface ChangeFields {
+  subject: string | null;
+  value: number | null;
+  what: string | null;
+}
+/** A duration's unit: the largest of day, hour, minute and second that
+ *  divides it exactly, so the figure shown is the figure set. */
+type Unit = 'd' | 'h' | 'm' | 's';
+type Phrases = { [K in ChangeKind]: (f: { s: string; v: number; what: string; d: string }) => string };
+
+/** `sec` in the largest unit that divides it exactly. */
+export function durationParts(sec: number): { n: number; u: Unit } {
+  if (sec > 0 && sec % 86_400 === 0) return { n: sec / 86_400, u: 'd' };
+  if (sec > 0 && sec % 3_600 === 0) return { n: sec / 3_600, u: 'h' };
+  if (sec > 0 && sec % 60 === 0) return { n: sec / 60, u: 'm' };
+  return { n: sec, u: 's' };
+}
+
+function changeIn(p: Phrases, unit: (n: number, u: Unit) => string): Copy['change'] {
+  return (k, f) => {
+    const v = f.value ?? 0;
+    const { n, u } = durationParts(v);
+    return p[k]({ s: f.subject ?? '?', v, what: f.what ?? '?', d: unit(n, u) });
+  };
+}
 
 const COPY: Record<Locale, Copy> = {
   en: {
@@ -64,6 +97,26 @@ const COPY: Record<Locale, Copy> = {
     alertPayout: (w, c, what, to, when, code, lockHint) => `A payout from the protected vault of wallet ${w} on chain ${c} was queued: ${what} to ${to}, released no earlier than ${when} UTC. Request code ${code}; the app shows the same code for this payout. ${lockHint ? 'If you did not ask for it, cancel it in the app or send LOCK.' : 'If you did not ask for it, cancel it or lock the vault in the app.'}`,
     alertReplacement: (w, c, n, by) => `A replacement of the primary wallet ${w} on chain ${c} was proposed by ${by}, naming ${n} as the new primary. If you did not ask for it, cancel it in the app. While one of your signers holds a lock on the vault, only a signer can cancel it, so ask one of them to.`,
     alertGather: (w, c, l, b, by, when) => `${by} queued loan #${l} to join borrowing #${b} of the wallet ${w} on chain ${c}. It can join no earlier than ${when} UTC, and from then that borrowing's exit instruction can sell this loan's collateral. If you did not ask for it, cancel it in the app before then. Locking the vault also cancels it.`,
+    alertChange: (w, c, what, by, when, lockHint) => `A change to the protected vault of wallet ${w} on chain ${c} is waiting: ${what}.${by ? ` It was asked by ${by}.` : ''} It applies no earlier than ${when} UTC. ${lockHint ? 'If you did not ask for it, cancel it in the app before then, or send LOCK: a lock ends it.' : 'If you did not ask for it, cancel it in the app before then, or lock the vault in the app: a lock ends it.'}`,
+    change: changeIn(
+      {
+      signerAdd: ({ s, v, what, d }) => `adding ${s} as a signer`,
+      signerRemove: ({ s, v, what, d }) => `removing the signer ${s}`,
+      allowlistAdd: ({ s, v, what, d }) => `adding ${s} to the approved payout destinations`,
+      delayLower: ({ s, v, what, d }) => `lowering the protection delay to ${d}`,
+      protectionOff: ({ s, v, what, d }) => `switching protected mode off`,
+      unlock: ({ s, v, what, d }) => `unlocking the vault`,
+      cosignOff: ({ s, v, what, d }) => `switching off the co-sign requirement on payouts`,
+      recoveryAddress: ({ s, v, what, d }) => `setting ${s} as the recovery address`,
+      claimSetting: ({ s, v, what, d }) => `letting the recovery address claim the account after a wait of ${d}`,
+      recoveryClaim: ({ s, v, what, d }) => `a claim of the account by its recovery address ${s}`,
+      positionMove: ({ s, v, what, d }) => `moving the account's positions to ${s}`,
+      readyTopUp: ({ s, v, what, d }) => `moving ${what} from the Protected balance into Ready`,
+      readyIdle: ({ s, v, what, d }) => v === 0 ? `turning off the expiry of the Ready balance` : `lengthening the Ready balance's idle period to ${d}`,
+      exitLoosen: ({ s, v, what, d }) => `loosening the exit instruction of borrowing #${v}`,
+      },
+      (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'day' : 'days') : u === 'h' ? (n === 1 ? 'hour' : 'hours') : u === 'm' ? (n === 1 ? 'minute' : 'minutes') : n === 1 ? 'second' : 'seconds'}`,
+    ),
     pushTitle: 'Vaipakam protected vault',
   },
   es: {
@@ -79,6 +132,26 @@ const COPY: Record<Locale, Copy> = {
     alertPayout: (w, c, what, to, when, code, lockHint) => `Se puso en cola un pago desde la bóveda protegida de la billetera ${w} en la cadena ${c}: ${what} a ${to}, liberado no antes de ${when} UTC. Código de solicitud ${code}; la app muestra el mismo código para este pago. ${lockHint ? 'Si no lo pediste, cancélalo en la app o envía LOCK.' : 'Si no lo pediste, cancélalo o bloquea la bóveda en la app.'}`,
     alertReplacement: (w, c, n, by) => `${by} propuso reemplazar la billetera principal ${w} en la cadena ${c}, nombrando a ${n} como nueva principal. Si no lo pediste, cancélalo en la app. Mientras uno de tus firmantes mantenga un bloqueo sobre la bóveda, solo un firmante puede cancelarlo, así que pídeselo a uno de ellos.`,
     alertGather: (w, c, l, b, by, when) => `${by} puso en cola el préstamo #${l} para unirse al préstamo agrupado #${b} de la billetera ${w} en la cadena ${c}. Puede unirse no antes de ${when} UTC y, desde entonces, la instrucción de salida de ese préstamo agrupado puede vender la garantía de este préstamo. Si no lo pediste, cancélalo en la app antes de esa hora. Bloquear la bóveda también lo cancela.`,
+    alertChange: (w, c, what, by, when, lockHint) => `Hay un cambio en espera en la bóveda protegida de la billetera ${w} en la cadena ${c}: ${what}.${by ? ` Lo pidió ${by}.` : ''} Se aplica no antes de ${when} UTC. ${lockHint ? 'Si no lo pediste, cancélalo en la app antes de esa hora o envía LOCK: un bloqueo lo termina.' : 'Si no lo pediste, cancélalo en la app antes de esa hora o bloquea la bóveda en la app: un bloqueo lo termina.'}`,
+    change: changeIn(
+      {
+      signerAdd: ({ s, v, what, d }) => `añadir ${s} como firmante`,
+      signerRemove: ({ s, v, what, d }) => `quitar al firmante ${s}`,
+      allowlistAdd: ({ s, v, what, d }) => `añadir ${s} a los destinos de pago aprobados`,
+      delayLower: ({ s, v, what, d }) => `reducir el retraso de protección a ${d}`,
+      protectionOff: ({ s, v, what, d }) => `desactivar el modo protegido`,
+      unlock: ({ s, v, what, d }) => `desbloquear la bóveda`,
+      cosignOff: ({ s, v, what, d }) => `desactivar la exigencia de cofirma en los pagos`,
+      recoveryAddress: ({ s, v, what, d }) => `establecer ${s} como dirección de recuperación`,
+      claimSetting: ({ s, v, what, d }) => `permitir que la dirección de recuperación reclame la cuenta tras una espera de ${d}`,
+      recoveryClaim: ({ s, v, what, d }) => `una reclamación de la cuenta por su dirección de recuperación ${s}`,
+      positionMove: ({ s, v, what, d }) => `mover las posiciones de la cuenta a ${s}`,
+      readyTopUp: ({ s, v, what, d }) => `mover ${what} del saldo Protegido a Ready`,
+      readyIdle: ({ s, v, what, d }) => v === 0 ? `desactivar la caducidad del saldo Ready` : `alargar el periodo de inactividad del saldo Ready a ${d}`,
+      exitLoosen: ({ s, v, what, d }) => `relajar la instrucción de salida del préstamo agrupado #${v}`,
+      },
+      (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'día' : 'días') : u === 'h' ? (n === 1 ? 'hora' : 'horas') : u === 'm' ? (n === 1 ? 'minuto' : 'minutos') : n === 1 ? 'segundo' : 'segundos'}`,
+    ),
     pushTitle: 'Bóveda protegida de Vaipakam',
   },
   fr: {
@@ -94,6 +167,26 @@ const COPY: Record<Locale, Copy> = {
     alertPayout: (w, c, what, to, when, code, lockHint) => `Un paiement depuis le coffre protégé du portefeuille ${w} sur la chaîne ${c} a été mis en file : ${what} vers ${to}, libéré au plus tôt le ${when} UTC. Code de demande ${code} ; l'application affiche le même code pour ce paiement. ${lockHint ? 'Si vous ne l\'avez pas demandé, annulez-le dans l\'application ou envoyez LOCK.' : 'Si vous ne l\'avez pas demandé, annulez-le ou verrouillez le coffre dans l\'application.'}`,
     alertReplacement: (w, c, n, by) => `${by} a proposé de remplacer le portefeuille principal ${w} sur la chaîne ${c}, en désignant ${n} comme nouveau principal. Si vous ne l'avez pas demandé, annulez-le dans l'application. Tant qu'un de vos signataires maintient un verrouillage sur le coffre, seul un signataire peut l'annuler : demandez-le à l'un d'eux.`,
     alertGather: (w, c, l, b, by, when) => `${by} a mis en file le prêt n°${l} pour rejoindre l'emprunt groupé n°${b} du portefeuille ${w} sur la chaîne ${c}. Il peut le rejoindre au plus tôt le ${when} UTC, et dès lors l'instruction de sortie de cet emprunt groupé peut vendre la garantie de ce prêt. Si vous ne l'avez pas demandé, annulez-le dans l'application avant cette heure. Verrouiller le coffre l'annule aussi.`,
+    alertChange: (w, c, what, by, when, lockHint) => `Un changement est en attente sur le coffre protégé du portefeuille ${w} sur la chaîne ${c} : ${what}.${by ? ` Il a été demandé par ${by}.` : ''} Il s'applique au plus tôt le ${when} UTC. ${lockHint ? 'Si vous ne l\'avez pas demandé, annulez-le dans l\'application avant cette heure, ou envoyez LOCK : un verrouillage y met fin.' : 'Si vous ne l\'avez pas demandé, annulez-le dans l\'application avant cette heure, ou verrouillez le coffre dans l\'application : un verrouillage y met fin.'}`,
+    change: changeIn(
+      {
+      signerAdd: ({ s, v, what, d }) => `l'ajout de ${s} comme signataire`,
+      signerRemove: ({ s, v, what, d }) => `le retrait du signataire ${s}`,
+      allowlistAdd: ({ s, v, what, d }) => `l'ajout de ${s} aux destinations de paiement approuvées`,
+      delayLower: ({ s, v, what, d }) => `la réduction du délai de protection à ${d}`,
+      protectionOff: ({ s, v, what, d }) => `la désactivation du mode protégé`,
+      unlock: ({ s, v, what, d }) => `le déverrouillage du coffre`,
+      cosignOff: ({ s, v, what, d }) => `la suppression de la cosignature exigée sur les paiements`,
+      recoveryAddress: ({ s, v, what, d }) => `la désignation de ${s} comme adresse de récupération`,
+      claimSetting: ({ s, v, what, d }) => `l'autorisation pour l'adresse de récupération de réclamer le compte après une attente de ${d}`,
+      recoveryClaim: ({ s, v, what, d }) => `une réclamation du compte par son adresse de récupération ${s}`,
+      positionMove: ({ s, v, what, d }) => `le transfert des positions du compte vers ${s}`,
+      readyTopUp: ({ s, v, what, d }) => `le transfert de ${what} du solde Protégé vers Ready`,
+      readyIdle: ({ s, v, what, d }) => v === 0 ? `la suppression de l'expiration du solde Ready` : `l'allongement de la période d'inactivité du solde Ready à ${d}`,
+      exitLoosen: ({ s, v, what, d }) => `l'assouplissement de l'instruction de sortie de l'emprunt groupé n°${v}`,
+      },
+      (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'jour' : 'jours') : u === 'h' ? (n === 1 ? 'heure' : 'heures') : u === 'm' ? (n === 1 ? 'minute' : 'minutes') : n === 1 ? 'seconde' : 'secondes'}`,
+    ),
     pushTitle: 'Coffre protégé Vaipakam',
   },
   de: {
@@ -109,6 +202,26 @@ const COPY: Record<Locale, Copy> = {
     alertPayout: (w, c, what, to, when, code, lockHint) => `Eine Auszahlung aus dem geschützten Tresor von Wallet ${w} auf Chain ${c} wurde eingereiht: ${what} an ${to}, frühestens freigegeben am ${when} UTC. Anfragecode ${code}; die App zeigt für diese Auszahlung denselben Code. ${lockHint ? 'Falls Sie sie nicht angefordert haben, stornieren Sie sie in der App oder senden Sie LOCK.' : 'Falls Sie sie nicht angefordert haben, stornieren Sie sie oder sperren Sie den Tresor in der App.'}`,
     alertReplacement: (w, c, n, by) => `${by} hat vorgeschlagen, die primäre Wallet ${w} auf Chain ${c} zu ersetzen, mit ${n} als neuer primärer Wallet. Falls Sie das nicht angefordert haben, stornieren Sie es in der App. Solange einer Ihrer Unterzeichner den Tresor gesperrt hält, kann nur ein Unterzeichner es stornieren; bitten Sie einen von ihnen darum.`,
     alertGather: (w, c, l, b, by, when) => `${by} hat Kredit #${l} eingereiht, um der Kreditgruppe #${b} der Wallet ${w} auf Chain ${c} beizutreten. Er kann frühestens am ${when} UTC beitreten, und ab dann kann die Ausstiegsanweisung dieser Kreditgruppe die Sicherheit dieses Kredits verkaufen. Falls Sie das nicht angefordert haben, stornieren Sie es vorher in der App. Eine Sperre des Tresors storniert es ebenfalls.`,
+    alertChange: (w, c, what, by, when, lockHint) => `Für den geschützten Tresor von Wallet ${w} auf Chain ${c} wartet eine Änderung: ${what}.${by ? ` Angefordert von ${by}.` : ''} Sie gilt frühestens ab ${when} UTC. ${lockHint ? 'Falls Sie sie nicht angefordert haben, stornieren Sie sie vorher in der App oder senden Sie LOCK: eine Sperre beendet sie.' : 'Falls Sie sie nicht angefordert haben, stornieren Sie sie vorher in der App oder sperren Sie den Tresor in der App: eine Sperre beendet sie.'}`,
+    change: changeIn(
+      {
+      signerAdd: ({ s, v, what, d }) => `${s} als Unterzeichner hinzufügen`,
+      signerRemove: ({ s, v, what, d }) => `den Unterzeichner ${s} entfernen`,
+      allowlistAdd: ({ s, v, what, d }) => `${s} zu den freigegebenen Auszahlungszielen hinzufügen`,
+      delayLower: ({ s, v, what, d }) => `die Schutzverzögerung auf ${d} senken`,
+      protectionOff: ({ s, v, what, d }) => `den geschützten Modus ausschalten`,
+      unlock: ({ s, v, what, d }) => `den Tresor entsperren`,
+      cosignOff: ({ s, v, what, d }) => `die Mitzeichnungspflicht für Auszahlungen ausschalten`,
+      recoveryAddress: ({ s, v, what, d }) => `${s} als Wiederherstellungsadresse festlegen`,
+      claimSetting: ({ s, v, what, d }) => `der Wiederherstellungsadresse erlauben, das Konto nach einer Wartezeit von ${d} zu beanspruchen`,
+      recoveryClaim: ({ s, v, what, d }) => `ein Anspruch auf das Konto durch seine Wiederherstellungsadresse ${s}`,
+      positionMove: ({ s, v, what, d }) => `die Positionen des Kontos zu ${s} verschieben`,
+      readyTopUp: ({ s, v, what, d }) => `${what} vom geschützten Guthaben nach Ready verschieben`,
+      readyIdle: ({ s, v, what, d }) => v === 0 ? `den Ablauf des Ready-Guthabens ausschalten` : `die Ruhezeit des Ready-Guthabens auf ${d} verlängern`,
+      exitLoosen: ({ s, v, what, d }) => `die Ausstiegsanweisung der Kreditgruppe #${v} lockern`,
+      },
+      (n, u) => `${n} ${u === 'd' ? (n === 1 ? 'Tag' : 'Tage') : u === 'h' ? (n === 1 ? 'Stunde' : 'Stunden') : u === 'm' ? (n === 1 ? 'Minute' : 'Minuten') : n === 1 ? 'Sekunde' : 'Sekunden'}`,
+    ),
     pushTitle: 'Geschützter Vaipakam-Tresor',
   },
   ja: {
@@ -124,6 +237,26 @@ const COPY: Record<Locale, Copy> = {
     alertPayout: (w, c, what, to, when, code, lockHint) => `チェーン ${c} のウォレット ${w} の保護ボールトから支払いがキューに入りました：${what} を ${to} へ、${when} UTC 以降に解放。リクエストコード ${code}（アプリにもこの支払いの同じコードが表示されます）。${lockHint ? '心当たりがない場合は、アプリで取り消すか LOCK を送ってください。' : '心当たりがない場合は、アプリで取り消すかボールトをロックしてください。'}`,
     alertReplacement: (w, c, n, by) => `${by} が、チェーン ${c} のプライマリウォレット ${w} を ${n} に置き換えることを提案しました。心当たりがない場合は、アプリで取り消してください。 署名者のいずれかがボールトをロックしている間は、署名者しか取り消せないため、署名者に依頼してください。`,
     alertGather: (w, c, l, b, by, when) => `${by} が、チェーン ${c} のウォレット ${w} のローン #${l} を借入グループ #${b} に加える予約をしました。加わるのは早くても ${when} UTC で、それ以降はその借入グループの退出指示がこのローンの担保を売却できます。心当たりがない場合は、それまでにアプリで取り消してください。ボールトをロックしてもこれは取り消されます。`,
+    alertChange: (w, c, what, by, when, lockHint) => `チェーン ${c} のウォレット ${w} の保護ボールトに変更が保留中です：${what}。${by ? `依頼者は ${by} です。` : ''}適用は早くても ${when} UTC です。${lockHint ? '心当たりがない場合は、それまでにアプリで取り消すか LOCK を送ってください。ロックするとこの変更は終了します。' : '心当たりがない場合は、それまでにアプリで取り消すか、アプリでボールトをロックしてください。ロックするとこの変更は終了します。'}`,
+    change: changeIn(
+      {
+      signerAdd: ({ s, v, what, d }) => `${s} を署名者に追加`,
+      signerRemove: ({ s, v, what, d }) => `署名者 ${s} を削除`,
+      allowlistAdd: ({ s, v, what, d }) => `${s} を承認済みの支払先に追加`,
+      delayLower: ({ s, v, what, d }) => `保護の遅延を ${d} に短縮`,
+      protectionOff: ({ s, v, what, d }) => `保護モードをオフにする`,
+      unlock: ({ s, v, what, d }) => `ボールトのロック解除`,
+      cosignOff: ({ s, v, what, d }) => `支払いの共同署名の要件をオフにする`,
+      recoveryAddress: ({ s, v, what, d }) => `${s} を復旧アドレスに設定`,
+      claimSetting: ({ s, v, what, d }) => `復旧アドレスが ${d} の待機後にアカウントを請求できるようにする`,
+      recoveryClaim: ({ s, v, what, d }) => `復旧アドレス ${s} によるアカウントの請求`,
+      positionMove: ({ s, v, what, d }) => `アカウントのポジションを ${s} に移す`,
+      readyTopUp: ({ s, v, what, d }) => `${what} を保護残高から Ready に移す`,
+      readyIdle: ({ s, v, what, d }) => v === 0 ? `Ready 残高の期限切れをオフにする` : `Ready 残高の待機期間を ${d} に延ばす`,
+      exitLoosen: ({ s, v, what, d }) => `借入グループ #${v} の退出指示を緩める`,
+      },
+      (n, u) => `${n} ${u === 'd' ? '日' : u === 'h' ? '時間' : u === 'm' ? '分' : '秒'}`,
+    ),
     pushTitle: 'Vaipakam 保護ボールト',
   },
   zh: {
@@ -139,6 +272,26 @@ const COPY: Record<Locale, Copy> = {
     alertPayout: (w, c, what, to, when, code, lockHint) => `链 ${c} 上钱包 ${w} 的受保护金库有一笔付款已排队：${what} 付给 ${to}，最早于 ${when} UTC 放行。请求码 ${code}；应用中这笔付款显示相同的码。${lockHint ? '如果不是你发起的，请在应用中取消或发送 LOCK。' : '如果不是你发起的，请在应用中取消或锁定金库。'}`,
     alertReplacement: (w, c, n, by) => `${by} 提议替换链 ${c} 上的主钱包 ${w}，新的主钱包为 ${n}。如果不是你发起的，请在应用中取消。 当你的某位签名人对金库设有锁定时，只有签名人可以取消，请让其中一位签名人取消。`,
     alertGather: (w, c, l, b, by, when) => `${by} 已将链 ${c} 上钱包 ${w} 的贷款 #${l} 排队加入借款组 #${b}。最早于 ${when} UTC 加入，此后该借款组的退出指令可以出售这笔贷款的抵押品。如果不是你发起的，请在此之前在应用中取消。锁定金库也会取消它。`,
+    alertChange: (w, c, what, by, when, lockHint) => `链 ${c} 上钱包 ${w} 的受保护金库有一项变更正在等待：${what}。${by ? `发起者为 ${by}。` : ''}最早于 ${when} UTC 生效。${lockHint ? '如果不是你发起的，请在此之前在应用中取消，或发送 LOCK：锁定会终止它。' : '如果不是你发起的，请在此之前在应用中取消，或在应用中锁定金库：锁定会终止它。'}`,
+    change: changeIn(
+      {
+      signerAdd: ({ s, v, what, d }) => `添加 ${s} 为签名者`,
+      signerRemove: ({ s, v, what, d }) => `移除签名者 ${s}`,
+      allowlistAdd: ({ s, v, what, d }) => `将 ${s} 加入已批准的付款目的地`,
+      delayLower: ({ s, v, what, d }) => `将保护延迟降低到 ${d}`,
+      protectionOff: ({ s, v, what, d }) => `关闭受保护模式`,
+      unlock: ({ s, v, what, d }) => `解锁金库`,
+      cosignOff: ({ s, v, what, d }) => `关闭付款的联署要求`,
+      recoveryAddress: ({ s, v, what, d }) => `将 ${s} 设为恢复地址`,
+      claimSetting: ({ s, v, what, d }) => `允许恢复地址在等待 ${d} 后认领该账户`,
+      recoveryClaim: ({ s, v, what, d }) => `恢复地址 ${s} 对该账户的认领`,
+      positionMove: ({ s, v, what, d }) => `将该账户的头寸转移到 ${s}`,
+      readyTopUp: ({ s, v, what, d }) => `将 ${what} 从受保护余额转入 Ready`,
+      readyIdle: ({ s, v, what, d }) => v === 0 ? `关闭 Ready 余额的到期` : `将 Ready 余额的闲置期延长到 ${d}`,
+      exitLoosen: ({ s, v, what, d }) => `放宽借款组 #${v} 的退出指令`,
+      },
+      (n, u) => `${n} ${u === 'd' ? '天' : u === 'h' ? '小时' : u === 'm' ? '分钟' : '秒'}`,
+    ),
     pushTitle: 'Vaipakam 受保护金库',
   },
   ko: {
@@ -154,6 +307,26 @@ const COPY: Record<Locale, Copy> = {
     alertPayout: (w, c, what, to, when, code, lockHint) => `체인 ${c}의 지갑 ${w} 보호 볼트에서 지급이 대기열에 들어갔습니다: ${what}을(를) ${to}에게, ${when} UTC 이후 지급. 요청 코드 ${code}(앱에도 이 지급에 같은 코드가 표시됩니다). ${lockHint ? '요청하지 않았다면 앱에서 취소하거나 LOCK을 보내세요.' : '요청하지 않았다면 앱에서 취소하거나 볼트를 잠그세요.'}`,
     alertReplacement: (w, c, n, by) => `${by}이(가) 체인 ${c}의 기본 지갑 ${w}을(를) ${n}(으)로 교체할 것을 제안했습니다. 요청하지 않았다면 앱에서 취소하세요. 서명자 중 한 명이 볼트를 잠그고 있는 동안에는 서명자만 취소할 수 있으므로, 서명자에게 요청하세요.`,
     alertGather: (w, c, l, b, by, when) => `${by}이(가) 체인 ${c}의 지갑 ${w}에서 대출 #${l}을(를) 차입 그룹 #${b}에 합류하도록 대기열에 넣었습니다. 가장 빠른 합류 시점은 ${when} UTC이며, 그 이후에는 해당 차입 그룹의 종료 지시가 이 대출의 담보를 매도할 수 있습니다. 요청하지 않았다면 그 전에 앱에서 취소하세요. 볼트를 잠그면 이것도 취소됩니다.`,
+    alertChange: (w, c, what, by, when, lockHint) => `체인 ${c}의 지갑 ${w} 보호 볼트에 대기 중인 변경이 있습니다: ${what}.${by ? ` 요청자는 ${by}입니다.` : ''} 가장 빠른 적용 시점은 ${when} UTC입니다. ${lockHint ? '요청하지 않았다면 그 전에 앱에서 취소하거나 LOCK을 보내세요. 잠그면 이 변경은 종료됩니다.' : '요청하지 않았다면 그 전에 앱에서 취소하거나 앱에서 볼트를 잠그세요. 잠그면 이 변경은 종료됩니다.'}`,
+    change: changeIn(
+      {
+      signerAdd: ({ s, v, what, d }) => `${s}을(를) 서명자로 추가`,
+      signerRemove: ({ s, v, what, d }) => `서명자 ${s} 제거`,
+      allowlistAdd: ({ s, v, what, d }) => `${s}을(를) 승인된 지급 대상에 추가`,
+      delayLower: ({ s, v, what, d }) => `보호 지연을 ${d}(으)로 단축`,
+      protectionOff: ({ s, v, what, d }) => `보호 모드 끄기`,
+      unlock: ({ s, v, what, d }) => `볼트 잠금 해제`,
+      cosignOff: ({ s, v, what, d }) => `지급의 공동 서명 요구 끄기`,
+      recoveryAddress: ({ s, v, what, d }) => `${s}을(를) 복구 주소로 설정`,
+      claimSetting: ({ s, v, what, d }) => `복구 주소가 ${d} 대기 후 계정을 청구하도록 허용`,
+      recoveryClaim: ({ s, v, what, d }) => `복구 주소 ${s}의 계정 청구`,
+      positionMove: ({ s, v, what, d }) => `계정의 포지션을 ${s}(으)로 이동`,
+      readyTopUp: ({ s, v, what, d }) => `${what}을(를) 보호 잔액에서 Ready로 이동`,
+      readyIdle: ({ s, v, what, d }) => v === 0 ? `Ready 잔액의 만료 끄기` : `Ready 잔액의 유휴 기간을 ${d}(으)로 연장`,
+      exitLoosen: ({ s, v, what, d }) => `차입 그룹 #${v}의 종료 지시 완화`,
+      },
+      (n, u) => `${n}${u === 'd' ? '일' : u === 'h' ? '시간' : u === 'm' ? '분' : '초'}`,
+    ),
     pushTitle: 'Vaipakam 보호 볼트',
   },
   hi: {
@@ -169,6 +342,26 @@ const COPY: Record<Locale, Copy> = {
     alertPayout: (w, c, what, to, when, code, lockHint) => `चेन ${c} पर वॉलेट ${w} के सुरक्षित वॉल्ट से एक भुगतान कतार में लगा: ${what}, ${to} को, ${when} UTC से पहले जारी नहीं होगा। अनुरोध कोड ${code}; ऐप इस भुगतान के लिए यही कोड दिखाता है। ${lockHint ? 'अगर आपने यह नहीं माँगा, तो ऐप में इसे रद्द करें या LOCK भेजें।' : 'अगर आपने यह नहीं माँगा, तो ऐप में इसे रद्द करें या वॉल्ट लॉक करें।'}`,
     alertReplacement: (w, c, n, by) => `${by} ने चेन ${c} पर प्राथमिक वॉलेट ${w} को ${n} से बदलने का प्रस्ताव रखा है। अगर आपने यह नहीं माँगा, तो ऐप में इसे रद्द करें। जब तक आपके किसी हस्ताक्षरकर्ता ने वॉल्ट पर लॉक लगा रखा है, केवल हस्ताक्षरकर्ता ही इसे रद्द कर सकता है, इसलिए उनमें से किसी से कहें।`,
     alertGather: (w, c, l, b, by, when) => `${by} ने चेन ${c} पर वॉलेट ${w} के ऋण #${l} को उधार समूह #${b} में शामिल करने के लिए कतार में रखा है। यह ${when} UTC से पहले शामिल नहीं हो सकता, और उसके बाद उस उधार समूह का निकास निर्देश इस ऋण की संपार्श्विक बेच सकता है। अगर आपने यह नहीं माँगा, तो उससे पहले ऐप में इसे रद्द करें। वॉल्ट लॉक करने से भी यह रद्द हो जाता है।`,
+    alertChange: (w, c, what, by, when, lockHint) => `चेन ${c} पर वॉलेट ${w} के सुरक्षित वॉल्ट में एक बदलाव प्रतीक्षा में है: ${what}।${by ? ` इसे ${by} ने माँगा।` : ''} यह ${when} UTC से पहले लागू नहीं होगा। ${lockHint ? 'अगर आपने यह नहीं माँगा, तो उससे पहले ऐप में इसे रद्द करें या LOCK भेजें: लॉक इसे समाप्त कर देता है।' : 'अगर आपने यह नहीं माँगा, तो उससे पहले ऐप में इसे रद्द करें या ऐप में वॉल्ट लॉक करें: लॉक इसे समाप्त कर देता है।'}`,
+    change: changeIn(
+      {
+      signerAdd: ({ s, v, what, d }) => `${s} को हस्ताक्षरकर्ता के रूप में जोड़ना`,
+      signerRemove: ({ s, v, what, d }) => `हस्ताक्षरकर्ता ${s} को हटाना`,
+      allowlistAdd: ({ s, v, what, d }) => `${s} को स्वीकृत भुगतान गंतव्यों में जोड़ना`,
+      delayLower: ({ s, v, what, d }) => `सुरक्षा विलंब को घटाकर ${d} करना`,
+      protectionOff: ({ s, v, what, d }) => `सुरक्षित मोड बंद करना`,
+      unlock: ({ s, v, what, d }) => `वॉल्ट को अनलॉक करना`,
+      cosignOff: ({ s, v, what, d }) => `भुगतानों पर सह-हस्ताक्षर की आवश्यकता बंद करना`,
+      recoveryAddress: ({ s, v, what, d }) => `${s} को रिकवरी पता बनाना`,
+      claimSetting: ({ s, v, what, d }) => `रिकवरी पते को ${d} की प्रतीक्षा के बाद खाते पर दावा करने देना`,
+      recoveryClaim: ({ s, v, what, d }) => `रिकवरी पते ${s} द्वारा खाते पर दावा`,
+      positionMove: ({ s, v, what, d }) => `खाते की पोज़िशन ${s} पर ले जाना`,
+      readyTopUp: ({ s, v, what, d }) => `${what} को सुरक्षित शेष से Ready में ले जाना`,
+      readyIdle: ({ s, v, what, d }) => v === 0 ? `Ready शेष की समाप्ति बंद करना` : `Ready शेष की निष्क्रिय अवधि बढ़ाकर ${d} करना`,
+      exitLoosen: ({ s, v, what, d }) => `उधार समूह #${v} के निकास निर्देश को ढीला करना`,
+      },
+      (n, u) => `${n} ${u === 'd' ? 'दिन' : u === 'h' ? 'घंटे' : u === 'm' ? 'मिनट' : 'सेकंड'}`,
+    ),
     pushTitle: 'Vaipakam सुरक्षित वॉल्ट',
   },
   ta: {
@@ -184,6 +377,26 @@ const COPY: Record<Locale, Copy> = {
     alertPayout: (w, c, what, to, when, code, lockHint) => `சங்கிலி ${c} இல் உள்ள வாலெட் ${w} இன் பாதுகாக்கப்பட்ட பெட்டகத்திலிருந்து ஒரு பணம் செலுத்துதல் வரிசையில் சேர்க்கப்பட்டது: ${what}, ${to} க்கு, ${when} UTC க்கு முன் விடுவிக்கப்படாது. கோரிக்கைக் குறியீடு ${code}; இந்தப் பணம் செலுத்துதலுக்குச் செயலியும் அதே குறியீட்டைக் காட்டும். ${lockHint ? 'நீங்கள் இதைக் கோரவில்லை என்றால், செயலியில் ரத்து செய்யுங்கள் அல்லது LOCK அனுப்புங்கள்.' : 'நீங்கள் இதைக் கோரவில்லை என்றால், செயலியில் ரத்து செய்யுங்கள் அல்லது பெட்டகத்தைப் பூட்டுங்கள்.'}`,
     alertReplacement: (w, c, n, by) => `சங்கிலி ${c} இல் உள்ள முதன்மை வாலெட் ${w} ஐ ${n} ஆல் மாற்ற ${by} முன்மொழிந்துள்ளார். நீங்கள் இதைக் கோரவில்லை என்றால், செயலியில் ரத்து செய்யுங்கள். உங்கள் கையொப்பமிடுபவர்களில் ஒருவர் வால்ட்டில் பூட்டு வைத்திருக்கும் வரை, கையொப்பமிடுபவர் மட்டுமே இதை ரத்து செய்ய முடியும், எனவே அவர்களில் ஒருவரிடம் கேளுங்கள்.`,
     alertGather: (w, c, l, b, by, when) => `சங்கிலி ${c} இல் உள்ள வாலெட் ${w} இன் கடன் #${l} ஐ கடன் குழு #${b} இல் சேர்க்க ${by} வரிசையில் வைத்துள்ளார். இது ${when} UTC க்கு முன் சேர முடியாது, அதன் பிறகு அந்தக் கடன் குழுவின் வெளியேறும் அறிவுறுத்தல் இந்தக் கடனின் பிணையத்தை விற்கலாம். நீங்கள் இதைக் கோரவில்லை என்றால், அதற்கு முன் செயலியில் ரத்து செய்யுங்கள். வால்ட்டைப் பூட்டினாலும் இது ரத்தாகும்.`,
+    alertChange: (w, c, what, by, when, lockHint) => `சங்கிலி ${c} இல் உள்ள வாலெட் ${w} இன் பாதுகாக்கப்பட்ட பெட்டகத்தில் ஒரு மாற்றம் காத்திருக்கிறது: ${what}.${by ? ` இதைக் கோரியவர் ${by}.` : ''} இது ${when} UTC க்கு முன் நடைமுறைக்கு வராது. ${lockHint ? 'நீங்கள் இதைக் கோரவில்லை என்றால், அதற்கு முன் செயலியில் ரத்து செய்யுங்கள் அல்லது LOCK அனுப்புங்கள்: பூட்டு இதை முடித்துவிடும்.' : 'நீங்கள் இதைக் கோரவில்லை என்றால், அதற்கு முன் செயலியில் ரத்து செய்யுங்கள் அல்லது செயலியில் பெட்டகத்தைப் பூட்டுங்கள்: பூட்டு இதை முடித்துவிடும்.'}`,
+    change: changeIn(
+      {
+      signerAdd: ({ s, v, what, d }) => `${s} ஐ கையொப்பமிடுபவராகச் சேர்த்தல்`,
+      signerRemove: ({ s, v, what, d }) => `கையொப்பமிடுபவர் ${s} ஐ நீக்குதல்`,
+      allowlistAdd: ({ s, v, what, d }) => `${s} ஐ அங்கீகரிக்கப்பட்ட பணம் செலுத்தும் இலக்குகளில் சேர்த்தல்`,
+      delayLower: ({ s, v, what, d }) => `பாதுகாப்புத் தாமதத்தை ${d} ஆகக் குறைத்தல்`,
+      protectionOff: ({ s, v, what, d }) => `பாதுகாக்கப்பட்ட பயன்முறையை அணைத்தல்`,
+      unlock: ({ s, v, what, d }) => `பெட்டகத்தைத் திறத்தல்`,
+      cosignOff: ({ s, v, what, d }) => `பணம் செலுத்துதலுக்கான இணைக் கையொப்பத் தேவையை அணைத்தல்`,
+      recoveryAddress: ({ s, v, what, d }) => `${s} ஐ மீட்பு முகவரியாக அமைத்தல்`,
+      claimSetting: ({ s, v, what, d }) => `${d} காத்திருப்புக்குப் பின் மீட்பு முகவரி கணக்கைக் கோர அனுமதித்தல்`,
+      recoveryClaim: ({ s, v, what, d }) => `மீட்பு முகவரி ${s} கணக்கைக் கோருதல்`,
+      positionMove: ({ s, v, what, d }) => `கணக்கின் நிலைகளை ${s} க்கு நகர்த்துதல்`,
+      readyTopUp: ({ s, v, what, d }) => `${what} ஐ பாதுகாக்கப்பட்ட இருப்பிலிருந்து Ready க்கு நகர்த்துதல்`,
+      readyIdle: ({ s, v, what, d }) => v === 0 ? `Ready இருப்பின் காலாவதியை அணைத்தல்` : `Ready இருப்பின் செயலற்ற காலத்தை ${d} ஆக நீட்டித்தல்`,
+      exitLoosen: ({ s, v, what, d }) => `கடன் குழு #${v} இன் வெளியேறும் அறிவுறுத்தலைத் தளர்த்துதல்`,
+      },
+      (n, u) => `${n} ${u === 'd' ? 'நாள்' : u === 'h' ? 'மணி' : u === 'm' ? 'நிமிடம்' : 'விநாடி'}`,
+    ),
     pushTitle: 'Vaipakam பாதுகாக்கப்பட்ட பெட்டகம்',
   },
   ar: {
@@ -199,6 +412,26 @@ const COPY: Record<Locale, Copy> = {
     alertPayout: (w, c, what, to, when, code, lockHint) => `أُضيفت دفعة من الخزنة المحمية للمحفظة ${w} على السلسلة ${c} إلى قائمة الانتظار: ${what} إلى ${to}، لا تُصرف قبل ${when} UTC. رمز الطلب ${code}؛ يعرض التطبيق الرمز نفسه لهذه الدفعة. ${lockHint ? 'إن لم تطلبها، فألغها في التطبيق أو أرسل LOCK.' : 'إن لم تطلبها، فألغها أو اقفل الخزنة في التطبيق.'}`,
     alertReplacement: (w, c, n, by) => `اقترح ${by} استبدال المحفظة الرئيسية ${w} على السلسلة ${c} بالمحفظة ${n}. إن لم تطلب ذلك، فألغه في التطبيق. ما دام أحد الموقّعين لديك يُبقي الخزنة مقفلة، فلا يستطيع إلغاءه إلا موقّع، فاطلب ذلك من أحدهم.`,
     alertGather: (w, c, l, b, by, when) => `وضع ${by} القرض رقم ${l} في الانتظار للانضمام إلى مجموعة الاقتراض رقم ${b} للمحفظة ${w} على السلسلة ${c}. لا يمكنه الانضمام قبل ${when} UTC، ومن ذلك الحين يمكن لتعليمات الخروج لتلك المجموعة بيع ضمان هذا القرض. إن لم تطلب ذلك، فألغه في التطبيق قبل ذلك الوقت. وقفل الخزنة يلغيه أيضًا.`,
+    alertChange: (w, c, what, by, when, lockHint) => `يوجد تغيير قيد الانتظار في الخزنة المحمية للمحفظة ${w} على السلسلة ${c}: ${what}.${by ? ` طلبه ${by}.` : ''} لا يُطبَّق قبل ${when} UTC. ${lockHint ? 'إن لم تطلبه، فألغه في التطبيق قبل ذلك الوقت أو أرسل LOCK: القفل ينهيه.' : 'إن لم تطلبه، فألغه في التطبيق قبل ذلك الوقت أو اقفل الخزنة في التطبيق: القفل ينهيه.'}`,
+    change: changeIn(
+      {
+      signerAdd: ({ s, v, what, d }) => `إضافة ${s} موقّعًا`,
+      signerRemove: ({ s, v, what, d }) => `إزالة الموقّع ${s}`,
+      allowlistAdd: ({ s, v, what, d }) => `إضافة ${s} إلى وجهات الدفع المعتمدة`,
+      delayLower: ({ s, v, what, d }) => `خفض مهلة الحماية إلى ${d}`,
+      protectionOff: ({ s, v, what, d }) => `إيقاف الوضع المحمي`,
+      unlock: ({ s, v, what, d }) => `فتح قفل الخزنة`,
+      cosignOff: ({ s, v, what, d }) => `إيقاف اشتراط التوقيع المشترك على المدفوعات`,
+      recoveryAddress: ({ s, v, what, d }) => `تعيين ${s} عنوانًا للاسترداد`,
+      claimSetting: ({ s, v, what, d }) => `السماح لعنوان الاسترداد بالمطالبة بالحساب بعد انتظار ${d}`,
+      recoveryClaim: ({ s, v, what, d }) => `مطالبة بالحساب من عنوان الاسترداد ${s}`,
+      positionMove: ({ s, v, what, d }) => `نقل مراكز الحساب إلى ${s}`,
+      readyTopUp: ({ s, v, what, d }) => `نقل ${what} من الرصيد المحمي إلى Ready`,
+      readyIdle: ({ s, v, what, d }) => v === 0 ? `إيقاف انتهاء صلاحية رصيد Ready` : `تمديد فترة خمول رصيد Ready إلى ${d}`,
+      exitLoosen: ({ s, v, what, d }) => `تخفيف تعليمات الخروج لمجموعة الاقتراض رقم ${v}`,
+      },
+      (n, u) => `${n} ${u === 'd' ? 'يوم' : u === 'h' ? 'ساعة' : u === 'm' ? 'دقيقة' : 'ثانية'}`,
+    ),
     pushTitle: 'خزنة Vaipakam المحمية',
   },
 };

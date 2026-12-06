@@ -1101,6 +1101,47 @@ describe('the Telegram steps', () => {
     expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[1]));
   });
 
+  it('alerts the manager on every delayed change, from the vault and from the Diamond, and says a lock ends it (#3797, #4028)', async () => {
+    store.subs.set(`${CHAIN}:${ALICE}`, { push: true, locale: 'en' });
+    store.chats.set(ALICE, '42');
+    const at = NOW_SEC - 30;
+    const due = NOW_SEC + 2 * 86_400;
+    const row = (kind: string, args: Record<string, unknown>) =>
+      ledger.rows.push({ kind, args, blockAt: at, block: ledger.rows.length + 1, log: 0, tx: '0x' });
+    row('SignerAddRequested', { account: ALICE, signer: BOB, readyAt: String(due), by: ALICE });
+    row('ProtectionSettingRequested', { account: ALICE, action: '4', value: '0', at: String(due), by: SIGNER });
+    row('ProtectionSettingRequested', { account: ALICE, action: '2', value: String(86_400 * 3), at: String(due), by: ALICE });
+    row('ProtectionSettingRequested', { account: ALICE, action: '1', value: '0', at: String(due), by: ALICE }); // switching on: not a loosening
+    row('SettingChangeRequested', { account: ALICE, kind: '4', value: '0', effectiveAt: String(due) });
+    row('RecoveryClaimRequested', { account: ALICE, recovery: DEST, requestedAt: String(at), runnableAt: String(due), lapsesAt: String(due + 86_400) });
+    row('ReadyTopUpRequested', { account: ALICE, asset: ASSET, amount: '2500000', liveAt: String(due) });
+    row('ExitInstructionChangeQueued', { borrowingId: '4', owner: ALICE, setBy: SIGNER, settings: {}, effectiveAt: String(due), settingsVersion: '2' });
+    row('RecoveryClaimSettingRequested', { account: ALICE, wait: '0', at: String(due), by: ALICE }); // a zero wait is not a request the vault makes
+    const r = await run(false, true);
+    expect(r.alerts).toEqual({ sent: 7, undelivered: 2, retrying: 0, stale: 0, unsubscribed: 0 });
+    const alerts = sent.map((a) => a.telegram!.message.alert);
+    const base = { subject: null, value: null, what: null, effectiveAt: due, lockHint: false };
+    expect(alerts).toEqual([
+      { ...base, kind: 'change', change: 'signerAdd', subject: BOB, by: ALICE },
+      { ...base, kind: 'change', change: 'unlock', by: SIGNER },
+      { ...base, kind: 'change', change: 'delayLower', value: 3 * 86_400, by: ALICE },
+      { ...base, kind: 'change', change: 'cosignOff', by: null },
+      { ...base, kind: 'change', change: 'recoveryClaim', subject: DEST, by: DEST },
+      { ...base, kind: 'change', change: 'readyTopUp', what: `2.5 USDC (${ASSET.slice(0, 8)}…${ASSET.slice(-6)})`, by: ALICE },
+      { ...base, kind: 'change', change: 'exitLoosen', value: 4, by: SIGNER },
+    ]);
+    // Every one goes to the account's manager, on both channels.
+    expect(sent.map((a) => [tgTo(a), a.pushSubscriber])).toEqual(Array(7).fill([ALICE, ALICE]));
+    for (const a of sent) {
+      expect(a.text).toBe(tgText(a));
+      expect(tgText(a)).toContain('a lock ends it');
+    }
+    expect(tgText(sent[0])).toContain(`adding ${BOB} as a signer`);
+    expect(tgText(sent[2])).toContain('lowering the protection delay to 3 days');
+    expect(tgText(sent[6])).toContain('loosening the exit instruction of borrowing #4');
+    expect(cursors.rows.get(ALERT_NEXT_ITEM)).toBe(encodePos(ledger.rows[8]));
+  });
+
   describe('the LOCK advice in a payout alert', () => {
     const queue = () =>
       ledger.rows.push({ kind: 'PayoutQueued', args: { account: ALICE, id: '9', asset: ASSET, kind: '0', tokenId: '0', amount: '2500000', recipient: DEST, releaseAt: String(NOW_SEC + 3600) }, blockAt: NOW_SEC - 30, block: 1, log: 0, tx: '0x' });
