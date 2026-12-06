@@ -591,7 +591,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
     {
         require(borrowerReceived < principal, "PF-057: borrower paid no initiation fee, so no share to check");
         uint256 initiationFee = principal - borrowerReceived;
-        uint256 expected = (initiationFee * ConfigFacet(diamond).getLifMatcherFeeBps()) / 10_000;
+        uint256 expected = _matcherShareOf(initiationFee, principal);
         require(expected > 0, "PF-057: configured matcher share rounds to zero on this fee");
         require(matcherReceived == expected, "PF-057: matcher should receive its configured share of the fee");
         console.log("Initiation fee / matcher share:", initiationFee, matcherReceived);

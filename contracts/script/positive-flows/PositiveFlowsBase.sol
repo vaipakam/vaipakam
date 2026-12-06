@@ -11,6 +11,7 @@ import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibAcceptTerms} from "../../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "../../test/helpers/LibAcceptTestSigner.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
+import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {OfferAcceptFacet} from "../../src/facets/OfferAcceptFacet.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
@@ -690,6 +691,16 @@ abstract contract PositiveFlowsBase is Script {
     ///      an accept's net principal, and the collateral or repayment a
     ///      close-out returns to a position's current holder. A check of what
     ///      a party received reads this.
+    /// @dev The matcher's share of an initiation fee `fee` charged on
+    ///      `principal`: its configured rate on the part of the fee above the
+    ///      treasury's floor (#3649), as the accept charge sizes it.
+    function _matcherShareOf(uint256 fee, uint256 principal) internal view returns (uint256) {
+        (uint256 floorBps,) = FeeLevelsFacet(diamond).getTreasuryFeeFloors();
+        uint256 floor = (principal * floorBps + 9_999) / 10_000;
+        uint256 above = fee > floor ? fee - floor : 0;
+        return (above * ConfigFacet(diamond).getLifMatcherFeeBps()) / 10_000;
+    }
+
     function _vaultBalance(ERC20Mock token, address who) internal view returns (uint256) {
         address vault = VaultFactoryFacet(diamond).getUserVaultAddress(who);
         return vault == address(0) ? 0 : token.balanceOf(vault);

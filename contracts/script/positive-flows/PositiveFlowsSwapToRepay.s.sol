@@ -107,8 +107,11 @@ contract PositiveFlowsSwapToRepay is PositiveFlowsStaged {
         // The lender's share lands in the lender's vault and the unsold
         // collateral never leaves the borrower's (#3205 part 2); the claims
         // then settle the two positions against them. The borrower's surplus
-        // is paid to its wallet.
+        // is held in the borrower's vault on the loan's surplus row (#3629),
+        // which the borrower's claim pays as its second lane; nothing reaches
+        // a wallet (owner decision 2026-11-19).
         uint256 lenderVaultBefore = _vaultBalance(usdc, lender);
+        uint256 borrowerVaultUsdcBefore = _vaultBalance(usdc, borrower);
         uint256 collateralVaultBefore = _vaultBalance(weth, borrower);
         vm.startBroadcast(borrowerKey);
         SwapToRepayFacet(diamond).swapToRepayFull(loanId, route, COLLATERAL_AMOUNT, type(uint64).max);
@@ -118,7 +121,9 @@ contract PositiveFlowsSwapToRepay is PositiveFlowsStaged {
             "PF-118: the loan should close as Repaid");
         require(weth.balanceOf(address(adapter)) - adapterWethBefore == toSell,
             "PF-118: exactly the sized collateral should be sold");
-        uint256 surplus = usdc.balanceOf(borrower) - borrowerBefore;
+        require(usdc.balanceOf(borrower) == borrowerBefore, "PF-118: nothing should reach the borrower's wallet");
+        (address surplusAsset, uint256 surplus, bool surplusClaimed) =
+            ClaimViewFacet(diamond).getBorrowerSurplusClaim(loanId);
         uint256 treasuryShare = _treasuryUsdc() - treasuryBefore;
         (address lenderAsset, uint256 lenderShare,,,,,,) = ClaimViewFacet(diamond).getClaimable(loanId, true);
         require(lenderAsset == address(usdc), "PF-118: the lender is repaid in the lending asset");
@@ -126,7 +131,10 @@ contract PositiveFlowsSwapToRepay is PositiveFlowsStaged {
         require(lenderShare + treasuryShare == required, "PF-118: the lender's and treasury's shares should be the debt");
         require(_vaultBalance(usdc, lender) - lenderVaultBefore == lenderShare,
             "PF-118: the lender's share should land in the lender's vault");
-        require(surplus == proceeds - required, "PF-118: the proceeds above the debt should reach the borrower");
+        require(surplusAsset == address(usdc) && !surplusClaimed && surplus == proceeds - required,
+            "PF-118: the proceeds above the debt should be held for the borrower");
+        require(_vaultBalance(usdc, borrower) - borrowerVaultUsdcBefore == surplus,
+            "PF-118: the borrower's surplus should be held in the borrower's vault");
         (address collAsset, uint256 residual,,,,,,) = ClaimViewFacet(diamond).getClaimable(loanId, false);
         require(collAsset == address(weth) && residual == COLLATERAL_AMOUNT - toSell,
             "PF-118: the unsold collateral should be the borrower's claim");
@@ -139,14 +147,18 @@ contract PositiveFlowsSwapToRepay is PositiveFlowsStaged {
         (,, bool borrowerClaimed,,,,,) = ClaimViewFacet(diamond).getClaimable(loanId, false);
         require(lenderClaimed, "PF-118: the lender claims its share");
         require(borrowerClaimed, "PF-118: the borrower claims the unsold collateral");
+        (,, surplusClaimed) = ClaimViewFacet(diamond).getBorrowerSurplusClaim(loanId);
+        require(surplusClaimed, "PF-118: the borrower's claim pays the surplus row too");
     }
 
     // ─── PF-119 ───────────────────────────────────────────────────────────
 
     /// @dev The lender opted into partial repayment. A quarter of the
     ///      collateral is sold; the proceeds pay the accrued interest first
-    ///      (lender and treasury) and the rest comes off the principal, paid
-    ///      straight to the lender. On a loan opened moments earlier no whole
+    ///      (lender and treasury) and the rest comes off the principal. The
+    ///      lender's part is held for the lender position in the lender's
+    ///      vault and any surplus for the borrower position in the borrower's
+    ///      (#3629); nothing reaches a wallet. On a loan opened moments earlier no whole
     ///      day has accrued, so the interest share is 0 here and the whole
     ///      proceeds come off the principal; the accounting check does not
     ///      assume that.
@@ -154,10 +166,12 @@ contract PositiveFlowsSwapToRepay is PositiveFlowsStaged {
 
         uint256 sell = COLLATERAL_AMOUNT / 4;
         uint256 proceeds = adapter.quote(address(weth), address(usdc), sell);
-        // Unlike the full route, the partial route pays the lender's part to
-        // the lender's wallet.
-        uint256 lenderBefore = usdc.balanceOf(lender);
-        uint256 borrowerBefore = usdc.balanceOf(borrower);
+        uint256 lenderWalletBefore = usdc.balanceOf(lender);
+        uint256 borrowerWalletBefore = usdc.balanceOf(borrower);
+        uint256 lenderBefore = _vaultBalance(usdc, lender);
+        uint256 borrowerBefore = _vaultBalance(usdc, borrower);
+        (,,,,,, uint256 heldBefore,) = ClaimViewFacet(diamond).getClaimable(loanId, true);
+        (, uint256 surplusBefore,) = ClaimViewFacet(diamond).getBorrowerSurplusClaim(loanId);
         uint256 treasuryBefore = _treasuryUsdc();
         vm.startBroadcast(borrowerKey);
         SwapToRepayPartialFacet(diamond).swapToRepayPartial(loanId, sell, route, type(uint64).max);
@@ -168,10 +182,16 @@ contract PositiveFlowsSwapToRepay is PositiveFlowsStaged {
         require(before.collateralAmount - afterLoan.collateralAmount == sell,
             "PF-119: the loan's collateral should fall by the amount sold");
         uint256 principalCut = before.principal - afterLoan.principal;
-        uint256 lenderIn = usdc.balanceOf(lender) - lenderBefore;
+        require(usdc.balanceOf(lender) == lenderWalletBefore && usdc.balanceOf(borrower) == borrowerWalletBefore,
+            "PF-119: nothing should reach a wallet");
+        uint256 lenderIn = _vaultBalance(usdc, lender) - lenderBefore;
         uint256 treasuryIn = _treasuryUsdc() - treasuryBefore;
-        uint256 borrowerIn = usdc.balanceOf(borrower) - borrowerBefore;
-        require(principalCut > 0 && principalCut <= lenderIn, "PF-119: the principal cut should be paid to the lender");
+        uint256 borrowerIn = _vaultBalance(usdc, borrower) - borrowerBefore;
+        (,,,,,, uint256 heldAfter,) = ClaimViewFacet(diamond).getClaimable(loanId, true);
+        (, uint256 surplusAfter,) = ClaimViewFacet(diamond).getBorrowerSurplusClaim(loanId);
+        require(heldAfter - heldBefore == lenderIn, "PF-119: the lender's part should be held for the lender position");
+        require(surplusAfter - surplusBefore == borrowerIn, "PF-119: any surplus should be held for the borrower position");
+        require(principalCut > 0 && principalCut <= lenderIn, "PF-119: the principal cut should be part of the lender's held share");
         require(lenderIn + treasuryIn + borrowerIn == proceeds,
             "PF-119: the lender, treasury and borrower shares should add up to the proceeds");
         // Whatever the lender received above the principal cut, plus the

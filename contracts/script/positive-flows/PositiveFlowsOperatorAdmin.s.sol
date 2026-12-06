@@ -11,6 +11,7 @@ import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../../src/facets/RepayFacet.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
+import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {AdminFacet} from "../../src/facets/AdminFacet.sol";
 import {TreasuryFacet} from "../../src/facets/TreasuryFacet.sol";
@@ -520,11 +521,20 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     }
 
     /// @dev What `_fillRoundTrip` measures as the fee: the initiation fee on
-    ///      LOAN_AMOUNT at `lifBps`, less the matcher's share, which goes
-    ///      back to the accepting borrower (the matcher on a direct accept).
-    ///      The round-trip borrower holds no VPFI, so no discount applies.
+    ///      LOAN_AMOUNT for the round trip's term at base rate `lifBps`, less
+    ///      the matcher's share, which goes back to the accepting borrower
+    ///      (the matcher on a direct accept). The fee is read from the
+    ///      Diamond's own quote (#3649, the rate by term), which must be the
+    ///      base rate for a term inside the base term; the matcher's share is
+    ///      {_matcherShareOf}. The
+    ///      round-trip borrower holds no VPFI, so no discount applies.
     function _netInitiationFee(uint256 lifBps) internal view returns (uint256) {
-        uint256 gross = (LOAN_AMOUNT * lifBps) / 10_000;
-        return gross - (gross * ConfigFacet(diamond).getLifMatcherFeeBps()) / 10_000;
+        (uint256 gross, uint256 rateBpsDown,) =
+            FeeLevelsFacet(diamond).quoteLoanInitiationFee(LOAN_AMOUNT, DURATION_DAYS);
+        (, uint256 baseTermDays,,) = FeeLevelsFacet(diamond).getLoanInitiationFeeTerms();
+        if (DURATION_DAYS <= baseTermDays) {
+            require(rateBpsDown == lifBps, "PF-324: the round trip's term should pay the base initiation rate");
+        }
+        return gross - _matcherShareOf(gross, LOAN_AMOUNT);
     }
 }
