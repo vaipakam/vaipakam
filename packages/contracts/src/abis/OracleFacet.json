@@ -110,6 +110,40 @@
   },
   {
     "type": "function",
+    "name": "crossCheckNeeded",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "needed",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "feedId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "maxAgeSec",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "newestPublishTime",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getAssetPrice",
     "inputs": [
       {
@@ -1377,6 +1411,22 @@
   },
   {
     "type": "error",
+    "name": "CrossCheckReadingNeeded",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "feedId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "CrossFacetCallFailed",
     "inputs": [
       {
@@ -2469,6 +2519,11 @@
     "type": "error",
     "name": "OracleCrossCheckDivergence",
     "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
       {
         "name": "chainlinkPrice",
         "type": "uint256",
