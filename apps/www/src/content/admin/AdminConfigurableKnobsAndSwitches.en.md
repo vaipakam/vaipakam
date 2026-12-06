@@ -1246,9 +1246,10 @@ kill-switch above. No range bound (bool).
 - **Setter:** `LenderIntentFacet.setLenderIntentEnabled(bool)`
   (`ADMIN_ROLE`; timelocked post-handover) → emits
   `LenderIntentEnabledSet`.
-- **Independent of `cfgAutoLendEnabled`.** That flag only refuses new
-  auto-lend opt-ins; it stops no fill. To stop intent fills in an
-  incident, flip THIS switch off.
+- **The one Auto-lend switch.** The older `cfgAutoLendEnabled` flag,
+  which only refused new opt-ins to a retired marker, was removed with
+  that marker (#3691). To stop intent fills in an incident, flip THIS
+  switch off.
 
 ### Standing-intent admission floor (`minIntentFillNumeraire`)
 
@@ -1742,37 +1743,15 @@ pair OFF on the retail deploy.
 
 ## T-092 auto-lifecycle kill switches
 
-Three admin master flags gating the auto-lend / auto-refinance /
-auto-extend surface. All three default `false` on a fresh deploy.
+Two admin master flags gating the auto-refinance / auto-extend
+surface (the third, `cfgAutoLendEnabled`, was removed in #3691). Both
+default `false` on a fresh deploy.
 Each is an independent break-glass — flipping one off only stops
 the matching keeper-driven path; the per-user consent storage stays
 intact and users can still revoke their own opt-ins. Storage lives
 on `ProtocolConfig`, setters + getters on `AdminFacet`. Read in the
 dapp via the Protocol Console (`/admin`) under the **Auto-Lifecycle
 Kill Switches** category.
-
-### `cfgAutoLendEnabled`
-
-Master flag for the auto-lend opt-in.
-
-- **Getter:** `AdminFacet.getAutoLendEnabled() -> bool`
-- **Setter:** `AdminFacet.setAutoLendEnabled(bool)`
-- **What `false` blocks:** new opt-ins via
-  `AutoLifecycleFacet.setAutoLendConsent(true)` revert
-  `AutoLendDisabled`. Existing consent is unaffected; users can
-  still revoke (`setAutoLendConsent(false)` remains permitted) to
-  avoid trapping users in consent when the admin disables the
-  feature.
-- **When to flip on:** once governance has rehearsed an auto-lend
-  end-to-end cycle on a testnet and is satisfied the matcher's
-  composition with the auto-lend posting flow doesn't introduce
-  unexpected lender-side risk.
-- **When to flip off:** if a real-world scenario surfaces where
-  auto-lend posts standing offers under terms the lender wouldn't
-  have accepted manually (e.g., a mass-vault-deposit script gets
-  matched against the worst counterparties available). Flipping
-  off freezes new opt-ins; existing standing offers remain on the
-  book until cancelled or matched.
 
 ### `cfgAutoRefinanceEnabled`
 
@@ -1881,18 +1860,18 @@ Master flag for the in-place loan extension.
 
 ### Independence from per-user consent
 
-The three flags are independent. Flipping `cfgAutoLendEnabled` off
-does NOT disable `cfgAutoExtendEnabled` — users with both-side
-extend caps set continue to benefit from the auto-extend pass even
-while auto-lend is paused. Each flag emits a `Set` event carrying the
-new value, so the flip history is reconstructible from the logs without
-a state migration — but the parameter is NOT `indexed`
-(`event AutoLendEnabledSet(bool enabled)`), so a consumer must fetch the
-events and decode them; it cannot filter by value at the RPC.
+The two flags are independent of each other and of the per-user
+consents. Each emits a `Set` event carrying the new value, so the flip
+history is reconstructible from the logs without a state migration —
+but the parameter is NOT `indexed` (`event AutoExtendEnabledSet(bool
+enabled)`), so a consumer must fetch the events and decode them; it
+cannot filter by value at the RPC. (A third flag, `cfgAutoLendEnabled`,
+was removed in #3691; Auto-lend is governed by the standing-intent
+switch above.)
 
 ### Recommended operational mode
 
-`(false, false, false)` on a fresh deploy. After audit + testnet
+`(false, false)` on a fresh deploy. After audit + testnet
 rehearsal, flip in sequence:
 1. `cfgAutoExtendEnabled` first — the safest path because both
    sides explicitly consent per-loan + the cap intersection logic
@@ -1901,8 +1880,6 @@ rehearsal, flip in sequence:
    larger (Phase 2b's binding-by-loan-id + assetType + amount-range
    + collateral + prepay matching), but the per-loan opt-in still
    constrains it.
-3. `cfgAutoLendEnabled` last — touches the standing-offer book
-   directly, so flipping it on is the highest-impact change.
 
 Each flip is reversible at zero cost beyond gas.
 
