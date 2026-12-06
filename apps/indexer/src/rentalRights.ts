@@ -27,6 +27,7 @@
 import type { Env } from './env';
 import { LAST_EVENT_UPSERT_SET } from './lastEvent';
 import type { Cost } from './subrequestBudget';
+import type { SeedMark } from './seedMarks';
 
 /** The decoded log fields this module reads. */
 export interface RentalLog {
@@ -231,12 +232,18 @@ export async function seedRentalRights(
   chainId: number,
   through: number,
   now: number,
+  knownMarks?: readonly SeedMark[],
 ): Promise<RentalSeedStep> {
-  const state = await db
-    .prepare('SELECT kind, last_block FROM indexer_cursor WHERE chain_id = ? AND kind IN (?, ?)')
-    .bind(chainId, RENTAL_SEED_CURSOR_KIND, RENTAL_SEED_PROGRESS_KIND)
-    .all<{ kind: string; last_block: number }>();
-  const marks = state.results ?? [];
+  // #3945 — the pass reads every seed's marks in one query and hands them in
+  // (`readSeedMarks`); a caller without them pays this read itself.
+  const marks =
+    knownMarks ??
+    ((
+      await db
+        .prepare('SELECT kind, last_block FROM indexer_cursor WHERE chain_id = ? AND kind IN (?, ?)')
+        .bind(chainId, RENTAL_SEED_CURSOR_KIND, RENTAL_SEED_PROGRESS_KIND)
+        .all<SeedMark>()
+    ).results ?? []);
   if (marks.some((m) => m.kind === RENTAL_SEED_CURSOR_KIND)) return { state: 'seeded' };
   const progressRow = marks.find((m) => m.kind === RENTAL_SEED_PROGRESS_KIND);
   const after = progressRow?.last_block ?? -1;

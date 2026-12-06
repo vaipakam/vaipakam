@@ -63,8 +63,21 @@ import { orphanMoveAffordable, withdrawOrphanLoan } from './loanOrphans';
 // see the module for why the copy it replaced was a defect (#2190 round 3).
 import { LOAN_STATUS_TO_INDEXER_TERMINAL } from './loanStatusProjection';
 import { recordLoanLifecycle } from './loanLifecycleGuard';
-import { RENTAL_SEED_PASS_COST, recordRentalRights, seedRentalRights } from './rentalRights';
-import { BOOK_SEED_PASS_COST, recordAutoLendBook, seedAutoLendBook } from './autoLendBook';
+import {
+  RENTAL_SEED_CURSOR_KIND,
+  RENTAL_SEED_PASS_COST,
+  RENTAL_SEED_PROGRESS_KIND,
+  recordRentalRights,
+  seedRentalRights,
+} from './rentalRights';
+import { readSeedMarks, type SeedMark } from './seedMarks';
+import {
+  BOOK_SEED_CURSOR_KIND,
+  BOOK_SEED_PASS_COST,
+  BOOK_SEED_PROGRESS_KIND,
+  recordAutoLendBook,
+  seedAutoLendBook,
+} from './autoLendBook';
 import {
   quarantineStatements,
   discloseQuarantineReleases,
@@ -256,8 +269,21 @@ const MAX_RANGE_PER_CALL = 5_000n;
  * recovers, never the cursor: the cursor write is the first request after the
  * scan core and the reserve always covers it. Re-tune it from the spend every
  * pass reports at its exit, not from a recount.
+ *
+ * #3945 — measured on the pending-lane fixture's quiet steady-state pass:
+ * from the cursor write to the pending lane the pass spends 15 D1 queries and
+ * no chain read, which this reserve covers exactly. The lane itself is outside
+ * it (see `PENDING_LANE_COST`).
  */
 export const SCAN_TAIL_RESERVE: Cost = { external: 3, d1Queries: 15 };
+
+/** #3945 — the cursor kinds the two seed steps read, fetched in one query. */
+const SEED_MARK_KINDS = [
+  RENTAL_SEED_CURSOR_KIND,
+  RENTAL_SEED_PROGRESS_KIND,
+  BOOK_SEED_CURSOR_KIND,
+  BOOK_SEED_PROGRESS_KIND,
+] as const;
 
 /** The logs of each block that has any, in chain order, each block's logs in
  *  log order — the unit the scan core finishes or leaves for the next pass. */
@@ -2367,9 +2393,23 @@ async function runChainPass(
   // Blocks above the cursor are the scan's. Until the last step writes the
   // mark the rental reads answer 503; a failed step is retried from the
   // progress the last good one recorded (Codex #3908 r2).
+  //
+  // #3945 — both seeds' marks are read in ONE query (`readSeedMarks`), and a
+  // seed whose mark is present is not called: a seeded chain pays one query
+  // here per pass, not one per seed. A failed read leaves `seedMarks`
+  // undefined and each seed reads its own marks, as before.
+  let seedMarks: SeedMark[] | undefined;
   try {
-    if (affords(budget, plus(RENTAL_SEED_PASS_COST, SCAN_TAIL_RESERVE))) {
-      await seedRentalRights(env.DB, chainId, Number(lastBlock), Math.floor(Date.now() / 1000));
+    if (affords(budget, plus({ external: 0, d1Queries: 1 }, SCAN_TAIL_RESERVE))) {
+      seedMarks = await readSeedMarks(env.DB, chainId, SEED_MARK_KINDS);
+    }
+  } catch (err) {
+    console.warn(`[chainIndexer] chain ${chainId}: seed marks could not be read`, redactedError(err));
+  }
+  const seeded = (kind: string) => seedMarks?.some((m) => m.kind === kind) === true;
+  try {
+    if (!seeded(RENTAL_SEED_CURSOR_KIND) && affords(budget, plus(RENTAL_SEED_PASS_COST, SCAN_TAIL_RESERVE))) {
+      await seedRentalRights(env.DB, chainId, Number(lastBlock), Math.floor(Date.now() / 1000), seedMarks);
     }
   } catch (err) {
     console.warn(`[chainIndexer] chain ${chainId}: rental seed failed`, redactedError(err));
@@ -2377,8 +2417,8 @@ async function runChainPass(
   // #4147 — the same bounded seed for the Auto-lend book (autoLendBook.ts):
   // until its mark is written the book's reads say it is not ready.
   try {
-    if (affords(budget, plus(BOOK_SEED_PASS_COST, SCAN_TAIL_RESERVE))) {
-      await seedAutoLendBook(env.DB, chainId, Number(lastBlock), Math.floor(Date.now() / 1000));
+    if (!seeded(BOOK_SEED_CURSOR_KIND) && affords(budget, plus(BOOK_SEED_PASS_COST, SCAN_TAIL_RESERVE))) {
+      await seedAutoLendBook(env.DB, chainId, Number(lastBlock), Math.floor(Date.now() / 1000), seedMarks);
     }
   } catch (err) {
     console.warn(`[chainIndexer] chain ${chainId}: Auto-lend book seed failed`, redactedError(err));
@@ -8649,8 +8689,18 @@ function scanWindowEnd(scanFrom: bigint, head: bigint): bigint {
 /** #3411 — what one pending-lane refresh costs: the latest block number and
  *  one `eth_getLogs` (external), and the value and sale-creator reads plus the
  *  replacing batch (D1: up to two statements each for the reads, four for the
- *  write). */
-const PENDING_LANE_COST: Cost = { external: 2, d1Queries: 8 };
+ *  write).
+ *
+ *  #3945 — the lane holds NO floor in the scan. A scan whose window reaches
+ *  the head could keep this cost back, but on a busy block range that stops
+ *  the final feed short to protect a best-effort lane, which is the wrong
+ *  priority: the scan wins, the lane is skipped on that pass with a log, and
+ *  an unrefreshed lane is served as unknown once stale (`PENDING_STALE_SEC`).
+ *  What is pinned instead is the QUIET steady-state pass: `pendingLane.test.ts`
+ *  requires the lane to refresh with this whole cost taken off the ceiling, so
+ *  a new read ahead of the lane fails a test rather than starving the lane on
+ *  every pass. */
+export const PENDING_LANE_COST: Cost = { external: 2, d1Queries: 8 };
 
 /**
  * #3411 part 2 — refresh the pending lane (`pendingLane.ts`): read the blocks
