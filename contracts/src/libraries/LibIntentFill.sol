@@ -11,9 +11,8 @@ import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibIntentTerms} from "./LibIntentTerms.sol";
-import {LibSignedOffer} from "./LibSignedOffer.sol";
 import {LibOfferMatchExecute} from "./LibOfferMatchExecute.sol";
-import {OfferMaterializeFacet} from "../facets/OfferMaterializeFacet.sol";
+import {OfferBookFacet} from "../facets/OfferBookFacet.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
 import {MarketLedgerFacet} from "../facets/MarketLedgerFacet.sol";
 import {OfferPriceGuardFacet} from "../facets/OfferPriceGuardFacet.sol";
@@ -32,7 +31,8 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *         time, its lifecycle terms admitted, the pair calm unless the slot's
  *         owner switched that check off, its loan-to-value limit
  *         resolvable), draw the fill from the owner's lending balance the
- *         same way, materialize the lender slice the same way, and record the
+ *         same way at the step that delivers it, build the lender side as a
+ *         value the same way (#3851: nothing rests on the book), and record the
  *         loan's slot origin the same way. A route adds only what is its own:
  *         the solver route its keeper-authorization check and service-capacity
  *         charge, the instant route its instant-market consent.
@@ -142,12 +142,15 @@ library LibIntentFill {
         if (reqColl == 0 || reqColl == type(uint256).max) revert LenderIntentCollateralUnresolvable();
     }
 
-    /// @dev Draw the fill from the owner's lending balance in the asset
-    ///      (#3811; reverts `LendingBalanceInsufficient` past it; the keeper
-    ///      feed is kept by the writer), and materialize the single-fill
-    ///      lender slice (creator = lender) at the slot's minimum rate. The
-    ///      ledger follows in {recordSlotLoan}.
-    function drawAndMaterialize(
+    /// @dev Build the slot's lender side for this fill as a value (#3851):
+    ///      single-fill (creator = the slot's owner) at the slot's minimum
+    ///      rate, carrying the slot's market link, the collateral the slot's
+    ///      loan-to-value limit requires and the request's interest mode and
+    ///      repayment shape, already checked against the slot in {admitFill}.
+    ///      Nothing rests on the book: the principal stays under the owner's
+    ///      lending-balance lien until the match core draws it, in the step
+    ///      that delivers it.
+    function slotLenderValue(
         address lender,
         address lendingAsset,
         address collateralAsset,
@@ -158,13 +161,12 @@ library LibIntentFill {
         uint256 durationDays,
         bool useFullTermInterest,
         bool allowsPartialRepay
-    ) internal returns (uint256 sliceOfferId) {
-        LibEncumbrance.unlienLendingBalance(lender, lendingAsset, fillAmount);
+    ) internal returns (LibVaipakam.Offer memory) {
         LibVaipakam.CreateOfferParams memory p;
         p.offerType = LibVaipakam.OfferType.Lender;
         p.lendingAsset = lendingAsset;
         p.amount = fillAmount;
-        p.amountMax = fillAmount; // single-fill slice
+        p.amountMax = fillAmount; // single fill
         p.interestRateBps = minRateBps; // the lender's floor
         p.interestRateBpsMax = LibVaipakam.MAX_INTEREST_BPS; // accept any rate ≥ floor
         p.collateralAsset = collateralAsset;
@@ -177,22 +179,36 @@ library LibIntentFill {
         p.creatorRiskAndTermsConsent = true; // consent captured when the slot was set
         p.fillMode = LibVaipakam.FillMode.Partial;
         p.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.None;
-        // #2727 / #3619 — the slice carries the request's interest mode and
-        // repayment shape, already checked against the slot in {admitFill}.
         p.useFullTermInterest = useFullTermInterest;
         p.allowsPartialRepay = allowsPartialRepay;
         {
-            // #3635 A — the slice carries the slot's market link, so the
+            // #3635 A — the side carries the slot's market link, so the
             // match core reads the slot's effective floor for this fill's
             // term. The band was checked on the slot's floor when the slot
-            // was set; the slice is that write, not a new one.
+            // was set; this side is that write, not a new one.
             LibVaipakam.LenderIntent storage intent =
                 LibVaipakam.storageSlot().lenderIntent[lender][lendingAsset][collateralAsset][slot];
             p.linkKind = intent.linkKind;
             p.linkMarginBps = intent.linkMarginBps;
             p.rateFarFromAverageAcknowledged = true;
         }
-        sliceOfferId = materialize(p, lender);
+        return buildValue(p, lender);
+    }
+
+    /// @dev Check and build a side that never rests on the book, through the
+    ///      one host of the creation rule for such a side
+    ///      (`OfferBookFacet.buildOfferValue`). Bubbles the inner revert.
+    function buildValue(LibVaipakam.CreateOfferParams memory params, address creator)
+        internal
+        returns (LibVaipakam.Offer memory)
+    {
+        return abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeWithSelector(OfferBookFacet.buildOfferValue.selector, creator, params),
+                IVaipakamErrors.CrossFacetCallFailed.selector
+            ),
+            (LibVaipakam.Offer)
+        );
     }
 
     /// @dev Record the loan's slot origin after the match: the origin key (so
@@ -232,7 +248,8 @@ library LibIntentFill {
         );
     }
 
-    /// @dev The lender slice is the match ACCEPTOR, so its own OfferCreated
+    /// @dev A collection offer's lender slice (the collection draw still rests
+    ///      one, until stage 3 of #3851) is the match ACCEPTOR, so its own OfferCreated
     ///      NFT and reverse-map entry are orphaned: burn and unmap them so it
     ///      is not a phantom open offer.
     function retireLenderSlice(LibVaipakam.Storage storage s, uint256 sliceOfferId) internal {
@@ -243,31 +260,5 @@ library LibIntentFill {
             abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector, slicePosToken),
             LibOfferMatchExecute.NFTBurnFailed.selector
         );
-    }
-
-    /// @dev Materialize a single-fill slice as an on-chain offer with
-    ///      `creator` through the self-gated committed-capital entry (checks
-    ///      and liens free vault balance; draws neither the depository ledger
-    ///      nor the Ready balance, #3344). Bubbles the inner revert.
-    function materialize(LibVaipakam.CreateOfferParams memory params, address creator)
-        internal
-        returns (uint256 sliceOfferId)
-    {
-        // slither-disable-next-line low-level-calls
-        (bool ok, bytes memory res) = address(this).call(
-            abi.encodeWithSelector(
-                OfferMaterializeFacet.createCommittedSliceVault.selector, creator, params,
-                LibSignedOffer.MakerFull(false, 0, false) // #1949 — a slice carries no maker Full
-            )
-        );
-        if (!ok) {
-            if (res.length > 0) {
-                assembly {
-                    revert(add(res, 0x20), mload(res))
-                }
-            }
-            revert LibOfferMatchExecute.SignedOfferMaterializeFailed();
-        }
-        sliceOfferId = abi.decode(res, (uint256));
     }
 }

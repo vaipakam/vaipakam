@@ -1213,9 +1213,11 @@ library LibVaipakam {
      * @notice Where a loan came from (#3851), stated on its opening event
      *         with a reference whose meaning the kind sets.
      * @dev    Accept: a direct accept of a stored offer (reference = that
-     *         offer's id). BookMatch: a match of two stored offers
-     *         (reference = the lender offer's id). Slot: a fill from an
-     *         Auto-lend slot (reference = the slot number). SignedOffer: a
+     *         offer's id). BookMatch: a match whose lender side is a stored
+     *         offer (reference = that offer's id): two stored offers, or an
+     *         instant borrow filled from a lender's offer on the book. Slot:
+     *         a fill from an Auto-lend slot (reference = the slot number; the
+     *         slot's owner is the loan's lender). SignedOffer: a
      *         fill of an offer signed off the book (reference = the signed
      *         offer's hash). CollectionParent: a fill of a collection offer
      *         (reference = the parent offer's id). Append-only.

@@ -116,7 +116,8 @@ contract CarriedEntriesDiamondOnlyTest is SetupTest {
             creatorMaxCStar: 0,
             durationDays: 30,
             integrator: address(0),
-            isRefinanceAccept: false
+            isRefinanceAccept: false,
+            creatorFull: false
         });
         vm.prank(outsider);
         _expectRefused();

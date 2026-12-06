@@ -72,6 +72,12 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().offerIdToLoanId[offerId] = loanId;
     }
 
+    /// @notice #3851 test-only — read the `offerId → loanId` link directly,
+    ///         so a same-call fill can be shown to leave id 0's entry empty.
+    function getOfferIdToLoanIdRaw(uint256 offerId) external view returns (uint256) {
+        return LibVaipakam.storageSlot().offerIdToLoanId[offerId];
+    }
+
     /// @notice #1503 item 25 test-only — read the position-token → loan reverse
     ///         index directly. The migration tests mock `mintNFT`/`burnNFT`
     ///         (their diamonds are built per test file), so the burned/minted

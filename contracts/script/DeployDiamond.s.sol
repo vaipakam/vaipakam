@@ -2562,12 +2562,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      off-chain offer or an intent slice into an on-chain offer at fill
     ///      (#396 v0.5; vault-backed and Permit2-witness funding).
     function _getOfferMaterializeSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](5);
+        s = new bytes4[](4);
         s[0] = OfferMaterializeFacet.createSignedOfferVault.selector;
         s[1] = OfferMaterializeFacet.createSignedOfferWallet.selector;
         s[2] = OfferMaterializeFacet.createCollectionSlice.selector;
         s[3] = OfferMaterializeFacet.createSignedCollectionSlice.selector;
-        s[4] = OfferMaterializeFacet.createCommittedSliceVault.selector;
     }
 
     /// @dev Selectors for `ReadyBalanceFacet` (#3344) — a protected
@@ -2703,7 +2702,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      matching surface. Carved out of OfferFacet to bring it
     ///      under EIP-170; same selectors, separate facet.
     function _getOfferMatchSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         // `matchOffers` is the write entry bots submit; `previewMatch`
         // is the structured-error view they consult before
         // submitting. `matchSignedOffer` (#396 v0.6) lives on
@@ -2716,6 +2715,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3328 — the Diamond-only match core the collection offer's
         // `matchCollectionOffer` self-calls (one runtime copy of the core).
         s[2] = OfferMatchFacet.matchCoreInternal.selector;
+        // #3851 stage 2 — the Diamond-only match core on offer values, for a
+        // fill that builds a side in the call (instant borrow, slot match).
+        s[3] = OfferMatchFacet.matchCoreValues.selector;
     }
 
     /// @dev #3443 — the signed-offer keeper-matcher (#396 v0.6), split off
@@ -3814,7 +3816,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
     /// @dev Selectors for `OfferBookFacet` (#3242) — the offer book's entry step and its bounds.
     function _getOfferBookSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](7);
         s[0] = OfferBookFacet.openOfferOnBook.selector;
         s[1] = OfferBookFacet.requireOfferValueAdmitted.selector;
         s[2] = OfferBookFacet.getOfferBookBounds.selector;
@@ -3822,6 +3824,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = OfferBookFacet.requireOfferHolder.selector;
         // #3851 stage 1 — the one writer of a new offer record.
         s[5] = OfferBookFacet.recordOffer.selector;
+        // #3851 stage 2 — check and build a side that never rests on the book.
+        s[6] = OfferBookFacet.buildOfferValue.selector;
     }
 
     /// @dev Selectors for `SaleFloorFacet` (#3359) — the forced-sale floor

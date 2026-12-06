@@ -216,6 +216,37 @@ library LibOfferMatchExecute {
         );
     }
 
+    /// @notice The match core for a fill that builds one side in the call
+    ///         (#3851): a side named by a non-zero id is loaded from storage
+    ///         here, once, whatever else the caller put in it, and is held to
+    ///         the refusals keyed by a stored offer; a side with id zero is
+    ///         the value its builder (the slot rule or the instant borrow)
+    ///         checked and built in this call.
+    function executeMatchLoaded(
+        LibVaipakam.Offer memory L,
+        LibVaipakam.Offer memory B,
+        uint256 borrowerCollFloor,
+        address matcher,
+        LibVaipakam.LoanSource kind,
+        bytes32 ref
+    ) internal returns (uint256 loanId) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (L.id != 0) L = _loadStored(s, L.id);
+        if (B.id != 0) B = _loadStored(s, B.id);
+        _requireStoredMatchable(s, L.id, B.id);
+        return executeMatchValues(L, B, borrowerCollFloor, matcher, kind, ref);
+    }
+
+    /// @dev A stored offer as a value; an id with no stored offer is refused.
+    function _loadStored(LibVaipakam.Storage storage s, uint256 offerId)
+        private
+        view
+        returns (LibVaipakam.Offer memory o)
+    {
+        o = s.offers[offerId];
+        if (o.id != offerId) revert InvalidOfferType();
+    }
+
     /// @dev The refusals keyed by a stored offer's id, which a value built in
     ///      the call can never meet.
     function _requireStoredMatchable(
@@ -234,9 +265,40 @@ library LibOfferMatchExecute {
         // (no identity-gate divergence), and the old lien is retagged atomically.
         // A LENDER offer is never refinance-tagged. Anything tagged that fails
         // admission reverts here, exactly as the atomic path would.
+        // A side built in the call (id 0) has none of these rows: skipped
+        // by name, so no id-keyed row is ever read for it.
+        if (lenderOfferId != 0) _requireStoredLenderMatchable(s, lenderOfferId);
+        if (borrowerOfferId != 0) _requireStoredBorrowerMatchable(s, borrowerOfferId);
+    }
+
+    /// @dev The lender-side refusals keyed by a stored offer's id.
+    function _requireStoredLenderMatchable(LibVaipakam.Storage storage s, uint256 lenderOfferId) private view {
         if (s.offers[lenderOfferId].refinanceTargetLoanId != 0) {
             revert RefinanceTaggedOfferNotMatchable();
         }
+        // #1001 (S3, Codex #1070 r4) — a linked Preclose Option-3 offset offer is
+        // a LENDER offer that MUST settle through `completeOffsetInternal`, which
+        // only fires on the direct `acceptOffer` path (the auto-complete hop keys
+        // on the accepted offer's `offsetOfferToLoanId`). On the match path the
+        // accepted-flip defers to the dust-close block and the offset auto-
+        // complete never runs, so a matched offset would consume the vehicle
+        // WITHOUT settling the old lender. Reject up front (bots skip it at
+        // preview), exactly as a sale vehicle is rejected on the borrower side.
+        if (s.offsetOfferToLoanId[lenderOfferId] != 0) {
+            revert OffsetVehicleNotMatchable();
+        }
+        // #3328 — a collection offer fills only through its own entry, which
+        // matches a one-token slice of it, never the offer itself.
+        if (s.collectionOffer[lenderOfferId].set.kind != LibVaipakam.CollateralSetKind.None) {
+            revert IVaipakamErrors.CollectionParentNotFillable(lenderOfferId);
+        }
+    }
+
+    /// @dev The borrower-side refusals keyed by a stored offer's id.
+    function _requireStoredBorrowerMatchable(LibVaipakam.Storage storage s, uint256 borrowerOfferId)
+        private
+        view
+    {
         // #951 (redesign D3) — a lender position-sale vehicle is a full-principal,
         // all-or-nothing transfer accepted ONLY through the direct `acceptOffer`
         // path, where `offer.accepted` is set before the auto-complete hop. On the
@@ -248,22 +310,6 @@ library LibOfferMatchExecute {
         // range/partial order. See LenderSaleVehicleRedesign.md D3.
         if (s.saleOfferToLoanId[borrowerOfferId] != 0) {
             revert SaleVehicleNotMatchable();
-        }
-        // #1001 (S3, Codex #1070 r4) — a linked Preclose Option-3 offset offer is
-        // a LENDER offer that MUST settle through `completeOffsetInternal`, which
-        // only fires on the direct `acceptOffer` path (the auto-complete hop keys
-        // on the accepted offer's `offsetOfferToLoanId`). On the match path the
-        // accepted-flip defers to the dust-close block and the offset auto-
-        // complete never runs, so a matched offset would consume the vehicle
-        // WITHOUT settling the old lender. Reject up front (bots skip it at
-        // preview), exactly as the sale vehicle is rejected above.
-        if (s.offsetOfferToLoanId[lenderOfferId] != 0) {
-            revert OffsetVehicleNotMatchable();
-        }
-        // #3328 — a collection offer fills only through its own entry, which
-        // matches a one-token slice of it, never the offer itself.
-        if (s.collectionOffer[lenderOfferId].set.kind != LibVaipakam.CollateralSetKind.None) {
-            revert IVaipakamErrors.CollectionParentNotFillable(lenderOfferId);
         }
         // #3844 — a borrower offer posted to take over a loan's obligation is
         // consumed only by that loan's handover, never matched into a new loan.

@@ -18,14 +18,15 @@ import {LibIntentFill} from "../libraries/LibIntentFill.sol";
  * @author Vaipakam Developer Team
  * @notice #393 v1-b — the standing-intent fill: a solver (directly, through an
  *         aggregator adapter, or through the backstop vault) fills a lender's
- *         STANDING INTENT against an on-chain borrower offer, materializing the
- *         lender slice and initiating the loan through the shared match core.
+ *         STANDING INTENT against an on-chain borrower offer, building the
+ *         slot's lender side as a value (#3851: no slice rests on the book)
+ *         and initiating the loan through the shared match core.
  * @dev    #1219 (S-4) — split out of `OfferMatchFacet`, which sat 293 B under
  *         the EIP-170 ceiling when the capacity gates arrived (less than one
  *         cross-facet call), so the three fill gates could not inline there.
  *         This entry is the one the capacity design names for the solver,
  *         backstop and adapter routes, so it is the clean host for its gate.
- *         The execution core runs through `OfferMatchFacet.matchCoreInternal`
+ *         The execution core runs through `OfferMatchFacet.matchCoreValues`
  *         (#3635 A: inlined here it put this facet over EIP-170 once the rate
  *         link joined the core), with the solver named as the matcher, so the
  *         match share still goes to `msg.sender` (the solver / LIF recipient). Same storage, same Diamond, same selector: callers change
@@ -37,7 +38,9 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
     // ─── #393 v1-b — LenderIntentVault fill path ─────────────────────────
 
     /// @notice A keeper/solver filled a lender's standing intent against an
-    ///         on-chain borrower counterparty, materializing the slice loan.
+    ///         on-chain borrower counterparty. `sliceOfferId` is zero since
+    ///         #3851: the slot's lender side is built in the call and never
+    ///         rests on the book (the field is kept so the topic is unchanged).
     event IntentMatched(
         address indexed lender,
         address indexed matcher,
@@ -56,11 +59,11 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice #393 v1-b — fill a lender's STANDING INTENT against an on-chain
     ///         borrower counterparty. The solver (`msg.sender`) earns the 1% LIF.
-    ///         Materializes a single-fill lender offer from the intent's bounds —
+    ///         Builds a single-fill lender side from the intent's bounds —
     ///         rate floor `[minRateBps, MAX_INTEREST_BPS]`, the counterparty's
     ///         term (≤ `maxDurationDays`), and the collateral the intent's
     ///         `maxInitLtvBps` requires — with `creator = lender`, then routes it
-    ///         through the same audited `executeMatch` as `matchOffers`. The
+    ///         through the same match core as `matchOffers`. The
     ///         lender stays lender-of-record (`loan.lender == lender`), so every
     ///         downstream claim/VPFI/KYC/sanctions site is unchanged.
     /// @param lender              The standing-intent owner (= loan lender).
@@ -123,17 +126,22 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
             cp.durationDays, cp.useFullTermInterest, cp.allowsPartialRepay, fillAmount
         );
 
-        // #3811 — the fill is drawn from the owner's lending balance in the
-        // asset (a fill can never lend more than is set aside) and materialized as a
-        // single-fill lender slice (creator = lender) at the slot's floor rate.
-        uint256 sliceOfferId = LibIntentFill.drawAndMaterialize(
+        // #3851 — the slot's lender side is built as a value at the slot's
+        // floor rate (creator = lender); nothing rests on the book. Its
+        // principal stays under the owner's lending-balance lien (#3811)
+        // until the match core draws it, in the step that delivers it.
+        LibVaipakam.Offer memory lenderSide = LibIntentFill.slotLenderValue(
             lender, lendingAsset, collateralAsset, slot, fillAmount, reqColl,
             intent.minRateBps, cp.durationDays, cp.useFullTermInterest, cp.allowsPartialRepay
         );
-
-        // Shared core (lender direction; borrower is the counterparty), hosted
-        // once on OfferMatchFacet; the solver is named as the matcher.
-        loanId = OfferMatchFacet(address(this)).matchCoreInternal(sliceOfferId, counterpartyOfferId, 0, msg.sender);
+        // Shared core (lender direction; borrower is the stored counterparty,
+        // loaded by the core), hosted once on OfferMatchFacet; the solver is
+        // named as the matcher, the slot as the loan's source.
+        LibVaipakam.Offer memory borrowerSide;
+        borrowerSide.id = counterpartyOfferId;
+        loanId = OfferMatchFacet(address(this)).matchCoreValues(
+            lenderSide, borrowerSide, 0, msg.sender, LibVaipakam.LoanSource.Slot, bytes32(uint256(slot))
+        );
         // #1219 — one fill, charged to the actor the route names (direct solver,
         // the adapter's bound operator, or the outer initiator's free tier — see
         // `LibServiceCapacity.routeActor`), LAST, so a refused charge reverts the
@@ -147,11 +155,10 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
 
         // The originating slot key (so the release survives a lender-position
         // sale), the roll-discovery entry and, on the ledger's host, the slot's
-        // live principal and figures; then retire the orphaned lender slice.
+        // live principal and figures.
         LibIntentFill.recordSlotLoan(
             s, loanId, lender, lendingAsset, collateralAsset, slot, fillAmount
         );
-        LibIntentFill.retireLenderSlice(s, sliceOfferId);
 
         emit IntentMatched(
             lender,
@@ -159,7 +166,7 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
             lendingAsset,
             collateralAsset,
             slot,
-            sliceOfferId,
+            0, // #3851 — no lender slice rests on the book
             counterpartyOfferId,
             loanId,
             fillAmount
