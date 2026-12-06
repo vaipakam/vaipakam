@@ -447,11 +447,24 @@ loan and a withdrawal stay refused.
 
 No passing of time lifts the refusal.
 It ends only when the reading no longer counts, or by a mute or a removal under their own rules.
+Anyone may record that a close-out is held this way; an event says so, and another says when it
+ends.
 
 - **Against:** PRC-T06.
 - **Watch:** no step goes ahead on a primary answer while a reading that counts differs from it.
 - **Tests owed:** the defaults for a never, with a differing reading kept fresh past the silence
-  wait, and an announcement made while it counts.
+  wait, an announcement made while it counts, and the two events.
+
+### PRC-115 · rule
+
+**Who:** the price guard.
+**When:** the cross-check silence wait of PRC-113 is counted on a network that has a sequencer.
+
+Time the network's sequencer is down does not count toward the wait, nor toward the second wait
+after it.
+
+- **Tests owed:** the defaults for a rule, with an outage inside the wait, one inside the second
+  wait, and a network with no sequencer.
 
 ## 2.4 Secondary sources
 

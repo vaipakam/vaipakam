@@ -51,7 +51,8 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-111 | N | New. Raised by threat PRC-T06. Approved by the owner on 2026-11-22, 13:30 UTC. | 9f43367ecbf8c161 |
 | PRC-112 | N | New. Raised by threat PRC-T06. Approved by the owner on 2026-11-22, 13:30 UTC. Changed by the owner decision of 2026-12-03 (01:18 UTC): a close-out alone may go ahead after the silence wait of PRC-113. Text approved by the owner on 2026-12-06, 00:08 UTC. | 990a9d99bc69e16e |
 | PRC-113 | N | New. Owner decision 2026-12-03 (01:18 UTC): a close-out, and no other step, may go ahead on the primary answer after an announced wait with no reading from the cross-check. Approved by the owner on 2026-12-06, 00:08 UTC. | 796d22af2374ce25 |
-| PRC-114 | N | New. Owner decision 2026-12-03 (01:18 UTC): the wait covers silence only; a reading that differs is never lifted by time. Approved by the owner on 2026-12-06, 00:08 UTC. | 4ca69a029dd50275 |
+| PRC-114 | N | New. Owner decision 2026-12-03 (01:18 UTC): the wait covers silence only; a reading that differs is never lifted by time. Approved by the owner on 2026-12-06, 00:08 UTC; the two events on 2026-12-06, 00:10 UTC. | 1cdab92b14277a0c |
+| PRC-115 | N | New. Owner decision 2026-12-06 (00:10 UTC): time the sequencer is down does not count toward the silence wait. Approved by the owner on 2026-12-06, 00:10 UTC. |  |
 | PRC-120 | K | OP "Quorum rule", step 1, and "When a source reads as unavailable" | 4e604d9d4a70cd7f |
 | PRC-121 | K | OP "Quorum rule", step 2. PR "Secondary Oracle Quorum" | b5c7dd281973f3cc |
 | PRC-122 | K | LS "What is not versioned": "A mute only refuses more: the source's agreement stops counting and its disagreement still refuses. A removal also drops the source's refusals, so it loosens the quorum". | bb6e5afaf416483d |

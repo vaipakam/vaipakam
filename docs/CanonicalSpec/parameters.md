@@ -104,7 +104,7 @@ The ids are permanent.
 | PRM-111 | The NFT count: the NFTs a vault may withdraw within the limit's window | 20 | NFTs | 5 to 500 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-057, VLT-059 |
 | PRM-112 | The platform's room for one asset, refilling evenly over the limit's window | 2,000,000. At a mainnet's launch 500,000, raised as balances grow | units of account | Never below 2 times a vault's room (PRM-110) | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-055, VLT-059 |
 | PRM-113 | The trusted withdrawal addresses a vault may hold | 5 | addresses | 1 to 10 | Governance | A lowering applies when made and removes no address already trusted. A raising waits 3 days more | VLT-095, VLT-098 |
-| PRM-114 | The cross-check silence wait | 1 | hours | 30 minutes to 6 hours | The guard's owner | The guard's delay | PRC-113 |
+| PRM-114 | The cross-check silence wait | 1 | hours | 30 minutes to 6 hours | The guard's owner | The guard's delay | PRC-113, PRC-115 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
 that lies inside PRM-004, are other parameters. They are owed by the close-out rules.

@@ -6,8 +6,8 @@ Every test the PRC statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-230 statements and 7 models owe 3576 obligations:
-83 abuse, 2259 dimension-pair, 225 extra, 194 functional, 55 invariant, 93 pair, 204 process, 216 refused, 28 route, 62 step, 157 unit.
+231 statements and 7 models owe 3580 obligations:
+83 abuse, 2259 dimension-pair, 226 extra, 195 functional, 55 invariant, 93 pair, 205 process, 216 refused, 28 route, 62 step, 158 unit.
 
 ## Statements
 
@@ -105,7 +105,11 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-113 extra` | with an announcement refused while a reading counts, a close-out an instant before and after the wait and after twice the wait, a reading after the announcement that confirms and one that differs, a primary answer outside its window, and a new loan after the wait |
 | `PRC-114 invariant` | held through random walks |
 | `PRC-114 abuse PRC-T06` |  |
-| `PRC-114 extra` | with a differing reading kept fresh past the silence wait, and an announcement made while it counts |
+| `PRC-114 extra` | with a differing reading kept fresh past the silence wait, an announcement made while it counts, and the two events |
+| `PRC-115 unit` |  |
+| `PRC-115 functional` |  |
+| `PRC-115 process` | on at least one path |
+| `PRC-115 extra` | with an outage inside the wait, one inside the second wait, and a network with no sequencer |
 | `PRC-120 unit` |  |
 | `PRC-120 functional` |  |
 | `PRC-120 process` | on at least one path |
