@@ -67,12 +67,24 @@ describe('stepsToward', () => {
   });
   it('lists every step from protected mode off to Maximum, recovery address first', () => {
     expect(stepsToward('maximum', f({ enabled: false, recoveryInForce: false, readyHeld: [{ asset: USDC, amount: 5n }] }))).toEqual([
-      { kind: 'enable' },
       { kind: 'recovery', pendingAt: 0 },
+      { kind: 'enable' },
       { kind: 'inviteSigner', more: 2, waiting: 0 },
       { kind: 'cosignOn' },
       { kind: 'releaseReady' },
     ]);
+  });
+  it('asks for a recovery address before switching protected mode on, even toward Basic', () => {
+    expect(stepsToward('basic', f({ enabled: false, recoveryInForce: false }))).toEqual([{ kind: 'recovery', pendingAt: 0 }, { kind: 'enable' }]);
+    // A waiting address is enough to switch on; a signer still needs it in force.
+    expect(stepsToward('basic', f({ enabled: false, recoveryInForce: false, recoveryPendingAt: 99 }))).toEqual([{ kind: 'enable' }]);
+    expect(stepsToward('strong', f({ enabled: false, recoveryInForce: false, recoveryPendingAt: 99, readyIdleSeconds: 7 * DAY })).slice(0, 2)).toEqual([
+      { kind: 'enable' },
+      { kind: 'recovery', pendingAt: 99 },
+    ]);
+  });
+  it('keeps an unread step at Maximum when not every vault asset could be checked for Ready', () => {
+    expect(stepsToward('maximum', f({ signers: 2, requireCosign: true, readyComplete: false }))).toEqual([{ kind: 'unread' }]);
   });
   it('shows a recovery request that already waits with its date', () => {
     expect(stepsToward('strong', f({ recoveryInForce: false, recoveryPendingAt: 1234, signers: 0, readyIdleSeconds: 7 * DAY }))[0]).toEqual({ kind: 'recovery', pendingAt: 1234 });

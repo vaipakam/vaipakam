@@ -34,7 +34,10 @@ test('the level reads off, then Basic once protected mode is on, and lists the s
   await connectNotCurrent(page);
   const level = page.getByTestId('preset');
   await expect(level.getByTestId('preset-met')).toHaveAttribute('data-kind', 'off', { timeout: 60_000 });
-  await expect(level.getByTestId('preset-steps').getByTestId('preset-step').first()).toHaveAttribute('data-kind', 'enable');
+  // A recovery address comes before protected mode can be switched on.
+  const first = level.getByTestId('preset-steps').getByTestId('preset-step');
+  await expect(first.nth(0)).toHaveAttribute('data-kind', 'recovery');
+  await expect(first.nth(1)).toHaveAttribute('data-kind', 'enable');
   await expect(level).toContainText('No level stops a payment a loan owes another party');
 
   await enableProtection(sc, 'lender', 2 * DAY);

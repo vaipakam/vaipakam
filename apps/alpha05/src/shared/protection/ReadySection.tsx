@@ -169,13 +169,15 @@ export function ReadySection({ chain, own, ready, safety }: Props) {
       ) : (
         <ul className="plain" data-testid="ready-held">
           {r.held.map((h) => {
-            const matured = h.pending > 0n && nowSec >= h.pendingAt;
-            const waiting = h.pending > 0n && !matured;
-            const releasable = h.stored > 0n || matured;
+            // The read keeps `pending` only for a top-up still waiting; a
+            // matured one is already in `stored`. The clock decides when a
+            // waiting one can no longer be cancelled.
+            const waiting = h.pending > 0n && nowSec < h.pendingAt;
+            const releasable = h.stored > 0n || (h.pending > 0n && !waiting);
             return (
               <li key={h.asset} data-testid="ready-asset" data-asset={h.asset}>
                 <p className="row-head">
-                  {format('ready.heldLine', { amount: tokenAmount(h.stored + (matured ? h.pending : 0n), h.asset, meta ?? null, format) })}
+                  {format('ready.heldLine', { amount: tokenAmount(h.stored + (waiting ? 0n : h.pending), h.asset, meta ?? null, format) })}
                 </p>
                 {h.stored > 0n && h.amount === 0n && <p className="tier-b">{text('ready.notCounting')}</p>}
                 {waiting && (
