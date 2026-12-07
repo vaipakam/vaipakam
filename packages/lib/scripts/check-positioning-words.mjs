@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * The "peer-to-peer" wording rule (#3317, 2026-11-08; #4305): "P2P",
- * "peer-to-peer" and "person-to-person" are a regulated label in several
- * places, so no surface describes Vaipakam with them. The line to use
+ * "peer-to-peer" and "person-to-person" are the retired product label
+ * (#3317), so no surface describes Vaipakam with them. The line to use
  * instead is "non-custodial, vault-to-vault lending and borrowing at a fixed
  * rate and term that the lender and borrower agree, with no pool and no
  * middleman".
