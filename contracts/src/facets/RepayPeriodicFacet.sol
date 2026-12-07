@@ -291,10 +291,11 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
                 SettlementLegFacet.holdLenderFromVaultOrPark.selector,
-                loanId,
-                loan.borrower,
-                loan.prepayAsset,
-                lenderShare
+                // #3268 — rent pays no principal.
+                LibVaipakam.LegTerms(
+                    loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderShare, 0
+                ),
+                loan.borrower
             ),
             bytes4(0)
         );

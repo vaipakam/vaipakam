@@ -9626,6 +9626,11 @@ library LibVaipakam {
     /// @param interestGross #3396 — for an open-loan record, the holder's gross
     ///                      interest in `amount`, booked as held on release.
     /// @param interestNet   #3396 — the same interest net of the fee.
+    /// @param purpose       #3268 — what the leg pays for (see {LegPurpose});
+    ///                      `None` for an in-kind leg, which is no payment.
+    /// @param principalPart #3268 — the part of `amount` that lowers the
+    ///                      principal still owed. A record that grows (an
+    ///                      open-loan record) adds each payment's part.
     struct ParkedLeg {
         address payer;
         address asset;
@@ -9636,6 +9641,34 @@ library LibVaipakam {
         bool reserveAll;
         uint256 interestGross;
         uint256 interestNet;
+        LegPurpose purpose;
+        uint256 principalPart;
+    }
+
+    /// @notice #3268 — what a lender leg pays for. Part 3 of the vault work
+    ///         records the same purpose on the vault's receipt or held
+    ///         record, so a leg names it where it is paid, never later.
+    ///         `Repayment` is the only purpose that lowers the principal
+    ///         still owed. A refinance payoff is the old loan's `Repayment`.
+    enum LegPurpose {
+        None,
+        Opening,
+        Repayment,
+        Purchase
+    }
+
+    /// @notice #3268 — the terms every lender leg crosses the settlement seam
+    ///         with (`SettlementLegFacet`): the loan, the lender position
+    ///         token it pays, what it pays for, the asset, the amount and the
+    ///         part of it that is principal (never more than `amount`). The
+    ///         seam refuses terms that do not name the loan's lender token.
+    struct LegTerms {
+        uint256 loanId;
+        uint256 positionTokenId;
+        LegPurpose purpose;
+        address asset;
+        uint256 amount;
+        uint256 principalPart;
     }
 
 

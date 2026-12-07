@@ -117,6 +117,13 @@ contract ParkEveryLenderLegTest is SetupTest {
         w.setFrozen(lVault, true);
     }
 
+    /// @dev #3268 — a repayment leg's terms on the scaffolded loan.
+    function _t(uint256 amount, uint256 principal) internal view returns (LibVaipakam.LegTerms memory) {
+        return LibVaipakam.LegTerms(
+            LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, amount, principal
+        );
+    }
+
     /// @dev Puts `amount` of the lending asset in `user`'s vault, tracked.
     function _fundVault(address user, uint256 amount) internal {
         address v = _vault(user);
@@ -154,6 +161,8 @@ contract ParkEveryLenderLegTest is SetupTest {
         (LibVaipakam.ParkedLeg memory leg, uint256 open) = _heldLeg(borrower);
         assertEq(leg.payer, borrower, "parked for the borrower as payer");
         assertEq(leg.amount, 150 ether, "the second park adds to the first");
+        assertEq(uint8(leg.purpose), uint8(LibVaipakam.LegPurpose.Repayment), "a repayment");
+        assertEq(leg.principalPart, 150 ether, "both parks were principal, and it adds up");
         assertEq(open, 1, "one record");
         assertEq(_bal(bVault), 150 ether, "it waits in the borrower's vault");
         assertEq(_bal(lVault), 0, "nothing reached the frozen vault");
@@ -190,7 +199,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(LOAN, 100 ether);
         vm.prank(address(diamond));
-        bool parked = SettlementLegFacet(address(diamond)).holdLenderFromPayerOrPark(LOAN, other, mockERC20, 40 ether, 0, 0);
+        bool parked = SettlementLegFacet(address(diamond)).holdLenderFromPayerOrPark(_t(40 ether, 0), other, 0, 0);
         assertTrue(parked, "parked");
 
         (LibVaipakam.ParkedLeg memory a, uint256 open) = _heldLeg(borrower);
@@ -239,7 +248,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         _scaffold(false);
         ERC20Mock(mockERC20).mint(address(diamond), 30 ether);
         vm.prank(address(diamond));
-        uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(LOAN, borrower, mockERC20, 30 ether, 0, 0);
+        uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(_t(30 ether, 30 ether), borrower, 0, 0);
         assertEq(delivered, 30 ether, "all of it accounted for");
         (LibVaipakam.ParkedLeg memory leg,) = _heldLeg(borrower);
         assertEq(leg.amount, 30 ether, "held record for the borrower's vault");
@@ -253,7 +262,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         _scaffold(true);
         _fundVault(borrower, 20 ether);
         vm.prank(address(diamond));
-        bool parked = SettlementLegFacet(address(diamond)).holdLenderFromVaultOrPark(LOAN, borrower, mockERC20, 20 ether);
+        bool parked = SettlementLegFacet(address(diamond)).holdLenderFromVaultOrPark(_t(20 ether, 0), borrower);
         assertTrue(parked, "parked");
         (LibVaipakam.ParkedLeg memory leg,) = _heldLeg(borrower);
         assertEq(leg.amount, 20 ether, "held record");
@@ -266,7 +275,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         _scaffold(false);
         vm.prank(address(diamond));
         bool parked = SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(
-            borrower, LOAN, mockERC20, 60 ether, false, 0, 0
+            _t(60 ether, 50 ether), borrower, false, 0, 0
         );
         assertTrue(parked, "parked");
         LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN);
@@ -279,7 +288,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         _scaffold(true);
         _fundVault(borrower, 25 ether);
         vm.prank(address(diamond));
-        bool parked = SettlementLegFacet(address(diamond)).settleRentalPrecloseSharesOrPark(LOAN, 0, 25 ether);
+        bool parked = SettlementLegFacet(address(diamond)).settleRentalPrecloseSharesOrPark(_t(25 ether, 0), 0);
         assertTrue(parked, "parked");
         assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN).amount, 25 ether, "terminal record");
         assertEq(_bal(bVault), 25 ether, "stays in the renter's vault");
@@ -291,7 +300,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         _scaffold(false);
         ERC20Mock(mockERC20).mint(address(diamond), PRINCIPAL);
         vm.prank(address(diamond));
-        bool parked = SettlementLegFacet(address(diamond)).freezeLenderProceedsOrPark(LOAN, PRINCIPAL);
+        bool parked = SettlementLegFacet(address(diamond)).freezeLenderProceedsOrPark(_t(PRINCIPAL, PRINCIPAL));
         assertTrue(parked, "parked");
         LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN);
         assertEq(leg.amount, PRINCIPAL, "terminal record");
@@ -310,7 +319,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         _enterGuard();
         vm.prank(address(diamond));
         bool parked = SettlementLegFacet(address(diamond)).refinancePayoffOrPark(
-            LOAN, newLender, mockERC20, 400 ether, 100 ether
+            _t(500 ether, PRINCIPAL), newLender, 400 ether
         );
         assertTrue(parked, "parked");
         LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN);
@@ -330,17 +339,123 @@ contract ParkEveryLenderLegTest is SetupTest {
         _enterGuard();
         vm.prank(address(diamond));
         vm.expectRevert();
-        SettlementLegFacet(address(diamond)).refinancePayoffOrPark(LOAN, newLender, mockERC20, 400 ether, 0);
+        SettlementLegFacet(address(diamond)).refinancePayoffOrPark(_t(400 ether, 400 ether), newLender, 400 ether);
     }
 
     /// @notice Every entry is self-only.
     function test_Entries_SelfOnly() public {
         _scaffold(false);
         vm.expectRevert();
-        SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(LOAN, borrower, mockERC20, 1, 0, 0);
+        SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(_t(1, 0), borrower, 0, 0);
         vm.expectRevert();
-        SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(borrower, LOAN, mockERC20, 1, false, 0, 0);
+        SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(_t(1, 0), borrower, false, 0, 0);
         vm.expectRevert();
-        SettlementLegFacet(address(diamond)).refinancePayoffOrPark(LOAN, lender, mockERC20, 1, 0);
+        SettlementLegFacet(address(diamond)).refinancePayoffOrPark(_t(1, 0), lender, 1);
+    }
+    // -- #3268: every leg carries its terms --------------------------------
+
+    /// @notice A parked terminal record carries the leg's purpose and its
+    ///         principal part, and the leg states both in its event.
+    function test_Terms_ParkRecordCarriesPurposeAndPrincipal() public {
+        _scaffold(false);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit SettlementLegFacet.LenderLegPaid(
+            LOAN, LENDER_TOKEN_ID, borrower, LibVaipakam.LegPurpose.Repayment, mockERC20, 60 ether, 50 ether, true
+        );
+        vm.prank(address(diamond));
+        SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(_t(60 ether, 50 ether), borrower, false, 0, 0);
+        LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN);
+        assertEq(uint8(leg.purpose), uint8(LibVaipakam.LegPurpose.Repayment), "the record's purpose");
+        assertEq(leg.principalPart, 50 ether, "the record's principal part");
+    }
+
+    /// @notice A forced sale's lender share parks with its terms too.
+    function test_Terms_DepositShareParkCarriesTerms() public {
+        _scaffold(false);
+        ERC20Mock(mockERC20).mint(address(diamond), 70 ether);
+        vm.prank(address(diamond));
+        (uint256 credited, bool parked) =
+            SettlementLegFacet(address(diamond)).depositLenderShareOrPark(_t(70 ether, 70 ether), borrower);
+        assertTrue(parked, "parked");
+        assertEq(credited, 70 ether, "all of it reached the borrower's vault");
+        LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN);
+        assertEq(leg.amount, 70 ether, "terminal record");
+        assertEq(leg.principalPart, 70 ether, "the principal part");
+        assertEq(_bal(bVault), 70 ether, "waits in the borrower's vault");
+    }
+
+    /// @notice Terms that name another token, no purpose, or more principal
+    ///         than the leg carries are refused.
+    function test_Terms_Refused() public {
+        _scaffold(false);
+        LibVaipakam.LegTerms memory t = _t(10 ether, 0);
+        t.positionTokenId = BORROWER_TOKEN_ID;
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                SettlementLegFacet.LegTermsRefused.selector, LOAN, BORROWER_TOKEN_ID, LENDER_TOKEN_ID, 10 ether, 0
+            )
+        );
+        SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(t, borrower, false, 0, 0);
+
+        t = _t(10 ether, 0);
+        t.purpose = LibVaipakam.LegPurpose.None;
+        vm.prank(address(diamond));
+        vm.expectRevert();
+        SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(t, borrower, false, 0, 0);
+
+        vm.prank(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                SettlementLegFacet.LegTermsRefused.selector, LOAN, LENDER_TOKEN_ID, LENDER_TOKEN_ID, 10 ether, 11 ether
+            )
+        );
+        SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(_t(10 ether, 11 ether), borrower, false, 0, 0);
+    }
+
+    /// @notice A held record refuses a second park with another purpose.
+    function test_Terms_HeldRecordKeepsOnePurpose() public {
+        _scaffold(false);
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayPartial(LOAN, 100 ether);
+        ERC20Mock(mockERC20).mint(address(diamond), 5 ether);
+        LibVaipakam.LegTerms memory t = _t(5 ether, 0);
+        t.purpose = LibVaipakam.LegPurpose.Purchase;
+        vm.prank(address(diamond));
+        vm.expectRevert();
+        SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(t, borrower, 0, 0);
+    }
+
+    /// @notice An internal match's principal leg goes vault to vault through
+    ///         the seam and states its terms; a token that refuses it reverts
+    ///         the match (no park: the match is optional).
+    function test_MatchedLeg_DeliversOrReverts() public {
+        _scaffold(false);
+        _fundVault(borrower, 40 ether);
+        _enterGuard(); // a match runs inside the Diamond's guard
+        // The paying loan: its borrower's collateral is the receiving loan's
+        // lending asset.
+        LibVaipakam.Loan memory paying;
+        paying.id = 2;
+        paying.borrower = borrower;
+        paying.collateralAsset = mockERC20;
+        TestMutatorFacet(address(diamond)).setLoan(2, paying);
+        vm.prank(address(diamond));
+        vm.expectRevert();
+        SettlementLegFacet(address(diamond)).payMatchedLeg(_t(40 ether, 40 ether), borrower, 2);
+        assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN).amount, 0, "nothing parked");
+
+        w.setFrozen(lVault, false);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit SettlementLegFacet.LenderLegPaid(
+            LOAN, LENDER_TOKEN_ID, borrower, LibVaipakam.LegPurpose.Repayment, mockERC20, 40 ether, 40 ether, false
+        );
+        vm.prank(address(diamond));
+        SettlementLegFacet(address(diamond)).payMatchedLeg(_t(40 ether, 40 ether), borrower, 2);
+        assertEq(_bal(lVault), 40 ether, "in the lender's vault");
+        assertEq(_bal(bVault), 0, "out of the paying vault");
+
+        vm.expectRevert();
+        SettlementLegFacet(address(diamond)).payMatchedLeg(_t(1, 1), borrower, 2);
     }
 }

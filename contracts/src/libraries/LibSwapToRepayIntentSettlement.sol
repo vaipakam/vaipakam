@@ -408,7 +408,21 @@ library LibSwapToRepayIntentSettlement {
         // the proceeds in the stored borrower's vault under a lien for the
         // lender side when the token refuses the lender's vault.
         LibFacet.crossFacetCall(
-            abi.encodeCall(SettlementLegFacet.freezeLenderProceedsOrPark, (loanId, plan.lenderDue)), bytes4(0)
+            abi.encodeCall(
+                SettlementLegFacet.freezeLenderProceedsOrPark,
+                // #3268 — the close-out repays the principal outstanding.
+                (
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        loan.lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        loan.principalAsset,
+                        plan.lenderDue,
+                        plan.principal
+                    )
+                )
+            ),
+            bytes4(0)
         );
 
         // #3629 — the principal surplus is held for the borrower position: in

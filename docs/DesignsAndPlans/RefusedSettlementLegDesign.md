@@ -252,3 +252,58 @@ The curated refreshes refuse a Diamond from before this change
 (`PredatesHeldLegPark`): the crossing is a fresh deploy or the all-facets
 refresh. The keeper pass for `releaseParkedHeldLeg` is a recorded gap and
 ships disarmed.
+
+## 11. Every leg carries its terms (#3268, seam first)
+
+Ruling of 2026-12-07 (design note
+`2026-12-07-3268-receipt-exception-routes-ruling`): before the receipt work
+(part 3 of the secured vault), every route that pays the lender side's due
+goes through `SettlementLegFacet`, and every entry takes its final shape now,
+so part 3 adds proofs without reshaping the seam.
+
+**One argument, `LegTerms`.** Each lender entry takes
+`LegTerms(loanId, positionTokenId, purpose, asset, amount, principalPart)`.
+`purpose` is one of `Opening`, `Repayment`, `Purchase` (today every lender
+leg is a `Repayment`; `None` is refused). `principalPart` is the part of
+`amount` that repays principal, computed by the caller from its own plan
+(the payoff plan's principal, the partial amount, the liquidation's principal
+repaid, `min(principal, lender share)` for a forced sale or a retry, zero for
+an interest or rental payment). The host refuses terms that name another
+position token than the loan's lender token, carry no purpose, or claim more
+principal than the amount (`LegTermsRefused`, internal: the platform builds
+the terms itself).
+
+**One event.** Every leg emits `LenderLegPaid(loanId, positionTokenId, payer,
+purpose, asset, amount, principalPart, parked)`. When less arrives than was
+sent, the principal part is the smaller of the stated part and what arrived:
+principal is paid first.
+
+**The record keeps the terms.** A parked record (`ParkedLeg`) now carries
+`purpose` and `principalPart`. A terminal record is one per loan, as before.
+A held record takes only parks of the same asset and purpose, and adds the
+principal parts. Each park record still maps one to one to a held or terminal
+record; the release carries the terms with it.
+
+**The routes moved onto the seam.**
+
+- The discounted liquidation's lender share: `depositLenderShareOrPark`,
+  parked in the liquidator's vault, where the money came from; the
+  liquidator's VPFI reservation applies only when it was not parked.
+- The fallback retry's lender share: `depositLenderShareOrPark`, parked in
+  the borrower's vault (the retry sold the borrower's collateral). The lender
+  claim now moves a parked leg after the claim-time fallback resolution, so a
+  share the retry parked inside the same claim is moved before the payout.
+- An internal match's principal leg: `payMatchedLeg`, vault to vault, with no
+  park. A match is optional; a token that refuses the leg reverts the match
+  and the loans stay where they were for the ordinary close-out, which has
+  its own park.
+- `deliverLenderDueOrPark`, which no route called, is gone.
+
+**What stays outside, and why.** The in-kind default's collateral move
+(`moveInKindCollateralOrPark`), the fallback's collateral slices
+(`moveFallbackSliceOrPark`) and the fallback match's dust row hand the lender
+collateral, not a payment: they are the `IN_KIND` and `TAKEN` ends of the
+collateral lien that part 3 names, not lender legs. The auto-extension's
+charge pays the holder's interest on a loan that stays open through the fee
+host and the held store's own booking, not a close-out leg; it moves to the
+seam with the receipt work if part 3 needs it there.

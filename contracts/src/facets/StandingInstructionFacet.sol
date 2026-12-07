@@ -609,18 +609,21 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///         reserve path, which computed both amounts and books the
     ///         repayment. The borrowing is the loan's: the walk bound the
     ///         repayment only to a loan that counts in it.
+    /// @param  t     #3268 — the lender's due as a lender leg: its amount is
+    ///               the due and its principal part what it repays.
     /// @param  basis The treasury share's fee basis (#3649 stage 3).
     /// @return lenderParked Whether the lender's due was parked.
     function payRepaymentFromReserve(
-        uint256 loanId,
+        LibVaipakam.LegTerms calldata t,
         address holder,
         uint256 treasuryShare,
-        uint256 lenderDue,
         ITreasuryFeeHost.FeeBasis calldata basis
     ) external returns (bool lenderParked) {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address asset = s.loans[loanId].principalAsset;
+        uint256 loanId = t.loanId;
+        address asset = t.asset;
+        uint256 lenderDue = t.amount;
         // The reserve is reduced by the whole amount whatever happens next,
         // so a parked leg is never "unused reserve" its depositor could take.
         LibEncumbrance.unlienBorrowingReserve(
@@ -640,7 +643,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         }
         lenderParked = abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeCall(SettlementLegFacet.deliverLenderDueFromVaultOrPark, (loanId, holder, asset, lenderDue)),
+                abi.encodeCall(SettlementLegFacet.deliverLenderDueFromVaultOrPark, (t, holder)),
                 IVaipakamErrors.VaultDepositFailed.selector
             ),
             (bool)

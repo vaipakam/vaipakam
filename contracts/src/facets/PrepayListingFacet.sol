@@ -678,7 +678,21 @@ contract PrepayListingFacet is
         // refuses the lender's vault, the proceeds wait in the stored
         // borrower's vault under a lien for the lender side.
         LibFacet.crossFacetCall(
-            abi.encodeCall(SettlementLegFacet.freezeLenderProceedsOrPark, (loanId, lenderAmount)), bytes4(0)
+            abi.encodeCall(
+                SettlementLegFacet.freezeLenderProceedsOrPark,
+                // #3268 — the sale repays the principal outstanding.
+                (
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        loan.lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        loan.principalAsset,
+                        lenderAmount,
+                        plan.principal
+                    )
+                )
+            ),
+            bytes4(0)
         );
         // #3669 — a refused share waits, liened, in the borrower's vault; its
         // floor split (#3649 stage 3) is fixed then and applied at release.

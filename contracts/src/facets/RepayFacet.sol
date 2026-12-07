@@ -395,16 +395,24 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // stage 3), so a parked share keeps it.
             ITreasuryFeeHost.FeeBasis memory basis =
                 LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan));
+            // #3268 — the lender's due repays the loan, principal first.
+            LibVaipakam.LegTerms memory leg = LibVaipakam.LegTerms(
+                loanId,
+                loan.lenderTokenId,
+                LibVaipakam.LegPurpose.Repayment,
+                loan.principalAsset,
+                plan.lenderDue,
+                plan.principal
+            );
             bool parked = abi.decode(
                 LibFacet.crossFacetCallReturn(
                     reserveHolder == address(0)
                         ? abi.encodeCall(
-                            SettlementLegFacet.payRepaymentLegs,
-                            (loanId, msg.sender, loan.principalAsset, plan.treasuryShare, plan.lenderDue, basis)
+                            SettlementLegFacet.payRepaymentLegs, (leg, msg.sender, plan.treasuryShare, basis)
                         )
                         : abi.encodeCall(
                             StandingInstructionFacet.payRepaymentFromReserve,
-                            (loanId, reserveHolder, plan.treasuryShare, plan.lenderDue, basis)
+                            (leg, reserveHolder, plan.treasuryShare, basis)
                         ),
                     VaultDepositFailed.selector
                 ),
@@ -540,7 +548,14 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             LibFacet.crossFacetCall(
                 abi.encodeCall(
                     SettlementLegFacet.payRentalLegs,
-                    (loanId, loan.borrower, loan.prepayAsset, treasuryShare, lenderShare)
+                    (
+                        // #3268 — rent pays no principal.
+                        LibVaipakam.LegTerms(
+                            loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderShare, 0
+                        ),
+                        loan.borrower,
+                        treasuryShare
+                    )
                 ),
                 VaultDepositFailed.selector
             );
@@ -820,10 +835,16 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(
                     SettlementLegFacet.holdLenderFromPayerOrPark.selector,
-                    loan.id,
+                    // #3268 — the partial amount is the principal it repays.
+                    LibVaipakam.LegTerms(
+                        loan.id,
+                        loan.lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        loan.principalAsset,
+                        partialAmount + lenderShare,
+                        partialAmount
+                    ),
                     msg.sender,
-                    loan.principalAsset,
-                    partialAmount + lenderShare,
                     // #1209 / #1808 — the interest in the payout: open seller
                     // claims are paid out of it before the holder.
                     accrued,
@@ -905,10 +926,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(
                     SettlementLegFacet.holdLenderFromVaultOrPark.selector,
-                    loan.id,
-                    loan.borrower,
-                    loan.prepayAsset,
-                    lenderShare
+                    // #3268 — rent pays no principal.
+                    LibVaipakam.LegTerms(
+                        loan.id, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderShare, 0
+                    ),
+                    loan.borrower
                 ),
                 bytes4(0)
             );

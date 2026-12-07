@@ -753,7 +753,20 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
                     SettlementLegFacet.refinancePayoffOrPark,
-                    (oldLoanId, newLender, asset, net, borrowerToOldLender)
+                    (
+                        // #3268 — the old loan's repayment, principal first;
+                        // the new loan's opening is its own record.
+                        LibVaipakam.LegTerms(
+                            oldLoanId,
+                            oldLoan.lenderTokenId,
+                            LibVaipakam.LegPurpose.Repayment,
+                            asset,
+                            lenderDue,
+                            oldLoan.principal < lenderDue ? oldLoan.principal : lenderDue
+                        ),
+                        newLender,
+                        net
+                    )
                 ),
                 bytes4(0)
             ),

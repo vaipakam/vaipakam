@@ -614,7 +614,17 @@ contract ForcedSaleFacet is IVaipakamErrors {
         (lenderNet, parked) = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeWithSelector(
-                    SettlementLegFacet.depositLenderShareOrPark.selector, loanId, loan.principalAsset, lenderNet
+                    SettlementLegFacet.depositLenderShareOrPark.selector,
+                    // #3268 — principal first, as booked above.
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        loan.lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        loan.principalAsset,
+                        lenderNet,
+                        sp.lender < loan.principal ? sp.lender : loan.principal
+                    ),
+                    loan.borrower
                 ),
                 VaultDepositFailed.selector
             ),

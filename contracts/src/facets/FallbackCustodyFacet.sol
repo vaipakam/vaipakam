@@ -807,8 +807,30 @@ contract FallbackCustodyFacet is
             // transfer ticks protocolTrackedVaultBalance so the eventual
             // claimAsLender's vaultWithdrawERC20 doesn't underflow).
             // #2440 — the claim below names what the vault received.
-            lenderGets = LibSanctionedLock.depositLocked(
-                s, loan.lender, loanId, loan.principalAsset, lenderGets
+            // #3268 — through the settlement seam: the lender's due is a
+            // repayment leg carrying its principal part. A token that refuses
+            // the lender side's vault leaves the share, liened, in the
+            // borrower's vault (where the retry's proceeds were sold from), and
+            // the lender's claim moves it before paying out.
+            (lenderGets,) = abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(
+                        SettlementLegFacet.depositLenderShareOrPark,
+                        (
+                            LibVaipakam.LegTerms(
+                                loanId,
+                                loan.lenderTokenId,
+                                LibVaipakam.LegPurpose.Repayment,
+                                loan.principalAsset,
+                                lenderGets,
+                                lenderGets < loan.principal ? lenderGets : loan.principal
+                            ),
+                            loan.borrower
+                        )
+                    ),
+                    IVaipakamErrors.VaultDepositFailed.selector
+                ),
+                (uint256, bool)
             );
             // #998 S10 (#1006) — no per-site marker: the fail-closed freeze of a
             // registered-flagged CLAIMANT is now stamped + checked centrally at the

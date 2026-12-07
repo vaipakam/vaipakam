@@ -59,7 +59,7 @@ library LibTestSettlementLeg {
     /// @dev Mirrors `DeployDiamond._getSettlementLegSelectors`.
     function selectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](24);
-        s[0] = SettlementLegFacet.deliverLenderDueOrPark.selector;
+        s[0] = SettlementLegFacet.payMatchedLeg.selector;
         s[1] = SettlementLegFacet.moveInKindCollateralOrPark.selector;
         s[2] = SettlementLegFacet.inKindMove.selector;
         s[3] = SettlementLegFacet.releaseParkedLeg.selector;

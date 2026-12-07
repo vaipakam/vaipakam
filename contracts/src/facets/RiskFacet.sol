@@ -1068,10 +1068,16 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
                 LibFacet.crossFacetCallReturn(
                     abi.encodeWithSelector(
                         SettlementLegFacet.holdLenderResidentOrPark.selector,
-                        loanId,
+                        // #3268 — the principal reduction this step books.
+                        LibVaipakam.LegTerms(
+                            loanId,
+                            loan.lenderTokenId,
+                            LibVaipakam.LegPurpose.Repayment,
+                            loan.principalAsset,
+                            lenderProceeds,
+                            principalRepaid
+                        ),
                         loan.borrower,
-                        loan.principalAsset,
-                        lenderProceeds,
                         // #1209 / #1808 — the interest in the payout, gross and
                         // net of the fee: open seller claims are paid first.
                         interestPortion,

@@ -116,6 +116,8 @@ const DELIBERATELY_NOT_HANDLED = {
     '#3396 — custody provenance for an open-loan lender payment the token refused: it waits in the payer\'s vault under a lien for the lender side. The payment step (partial repayment, periodic interest, partial liquidation, handover) is recorded by its own event, so no loans-row field changes; the app reads getParkedHeldLeg, and indexer surfacing of the held record is deferred with the parked-leg surfacing',
   HeldLegReleased:
     '#3396 — pairs with HeldLegParked: a permissionless release moved the record into the lender side\'s vault and held store; no loans-row field changes (the held store is read live)',
+  LenderLegPaid:
+    '#3268 — one event per lender leg that leaves through the settlement seam, naming the loan, the lender position token, the payer, the purpose, the amount and its principal part, and whether it was parked. The payment step itself is recorded by its own event (LoanRepaid, PartialRepaid, the liquidation and default events, the match), which the indexer already handles, so no loans-row field changes; surfacing the per-leg record (with the vault-event ledger) is deferred',
   LoanKeeperEnabled: 'per-loan keeper authorization — not modelled in the indexer schema',
   OfferKeeperEnabled: 'per-offer keeper authorization — not modelled',
   OfferPriceGuardSet:

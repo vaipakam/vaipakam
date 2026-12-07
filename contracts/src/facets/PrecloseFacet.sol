@@ -337,7 +337,21 @@ contract PrecloseFacet is
                 LibFacet.crossFacetCallReturn(
                     abi.encodeCall(
                         SettlementLegFacet.payLenderPayoffOrPark,
-                        (msg.sender, loanId, loan.principalAsset, plan.lenderDue, false, 0, 0)
+                        (
+                            // #3268 — the payoff repays the loan, principal first.
+                            LibVaipakam.LegTerms(
+                                loanId,
+                                loan.lenderTokenId,
+                                LibVaipakam.LegPurpose.Repayment,
+                                loan.principalAsset,
+                                plan.lenderDue,
+                                plan.principal
+                            ),
+                            msg.sender,
+                            false,
+                            0,
+                            0
+                        )
                     ),
                     VaultDepositFailed.selector
                 ),
@@ -499,7 +513,13 @@ contract PrecloseFacet is
             LibFacet.crossFacetCall(
                 abi.encodeCall(
                     SettlementLegFacet.settleRentalPrecloseSharesOrPark,
-                    (loanId, treasuryFee, lenderShare)
+                    (
+                        // #3268 — rent pays no principal.
+                        LibVaipakam.LegTerms(
+                            loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderShare, 0
+                        ),
+                        treasuryFee
+                    )
                 ),
                 bytes4(0)
             );
@@ -925,7 +945,16 @@ contract PrecloseFacet is
                 LibFacet.crossFacetCallReturn(
                     abi.encodeCall(
                         SettlementLegFacet.payLenderPayoffOrPark,
-                        (msg.sender, loanId, payAsset, lenderShare, true, parkedInterest[0], parkedInterest[1])
+                        (
+                            // #3268 — interest and the term top-up: no principal.
+                            LibVaipakam.LegTerms(
+                                loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, payAsset, lenderShare, 0
+                            ),
+                            msg.sender,
+                            true,
+                            parkedInterest[0],
+                            parkedInterest[1]
+                        )
                     ),
                     bytes4(0)
                 ),
@@ -1051,10 +1080,11 @@ contract PrecloseFacet is
                 LibFacet.crossFacetCall(
                     abi.encodeWithSelector(
                         SettlementLegFacet.holdLenderFromVaultOrPark.selector,
-                        loanId,
-                        loan.borrower,
-                        loan.prepayAsset,
-                        lenderTotal
+                        // #3268 — rent pays no principal.
+                        LibVaipakam.LegTerms(
+                            loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderTotal, 0
+                        ),
+                        loan.borrower
                     ),
                     bytes4(0)
                 );

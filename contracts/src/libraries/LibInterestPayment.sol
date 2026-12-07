@@ -129,7 +129,15 @@ library LibInterestPayment {
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
                     SettlementLegFacet.holdLenderResidentOrPark,
-                    (loanId, parkIn, asset, lenderAmount, recovered, lenderAmount)
+                    (
+                        // #3268 — interest only: no principal.
+                        LibVaipakam.LegTerms(
+                            loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, asset, lenderAmount, 0
+                        ),
+                        parkIn,
+                        recovered,
+                        lenderAmount
+                    )
                 ),
                 bytes4(0)
             ),

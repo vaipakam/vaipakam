@@ -496,7 +496,20 @@ contract PrecloseOffsetFacet is
             LibFacet.crossFacetCallReturn(
                 abi.encodeWithSelector(
                     SettlementLegFacet.payLenderPayoffOrPark.selector,
-                    loan.borrower, loanId, payAssetOffset, lenderTotal, true, uint256(0), uint256(0)
+                    // #3268 — the old loan's payoff, principal first (a rental
+                    // repays no principal: its principal figure is the rent).
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        loan.lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        payAssetOffset,
+                        lenderTotal,
+                        loan.assetType == LibVaipakam.AssetType.ERC20 ? loan.principal : 0
+                    ),
+                    loan.borrower,
+                    true,
+                    uint256(0),
+                    uint256(0)
                 ),
                 bytes4(0)
             ),

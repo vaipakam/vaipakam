@@ -1497,6 +1497,11 @@
     "NoParkedHeldLeg": {
       "actor": "user",
       "message": "There is no waiting payment from this payer on this loan to release."
+    },
+    "LegTermsRefused": {
+      "actor": "nobody",
+      "message": "A payment to the lender side was described with terms that do not match the loan (another position token, no purpose, or more principal than the payment). The platform builds these terms itself, so this is a fault in the platform, not something the caller did. Nothing moved. Please report it with the transaction.",
+      "internal": true
     }
   }
 }

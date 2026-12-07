@@ -119,9 +119,41 @@
     "name": "payRepaymentFromReserve",
     "inputs": [
       {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "t",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.LegTerms",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "positionTokenId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "purpose",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LegPurpose"
+          },
+          {
+            "name": "asset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "principalPart",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
       },
       {
         "name": "holder",
@@ -130,11 +162,6 @@
       },
       {
         "name": "treasuryShare",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "lenderDue",
         "type": "uint256",
         "internalType": "uint256"
       },

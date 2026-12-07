@@ -451,10 +451,22 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // stored borrower's vault under a lien for the lender side, and the
         // close-out still completes. The intent fill and the collateral sale
         // reach the same entry.
-        _callEncumb2(
-            SettlementLegFacet.freezeLenderProceedsOrPark.selector,
-            loanId,
-            plan.lenderDue
+        LibFacet.crossFacetCall(
+            abi.encodeCall(
+                SettlementLegFacet.freezeLenderProceedsOrPark,
+                // #3268 — the close-out repays the principal outstanding.
+                (
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        loan.lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        loan.principalAsset,
+                        plan.lenderDue,
+                        plan.principal
+                    )
+                )
+            ),
+            bytes4(0)
         );
 
         // Surplus principal → CURRENT borrower-position NFT holder's

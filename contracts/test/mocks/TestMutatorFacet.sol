@@ -2025,12 +2025,19 @@ contract TestMutatorFacet {
         uint256 amount
     ) external {
         _selfCall(
-            abi.encodeWithSelector(
-                SettlementLegFacet.holdLenderFromVaultOrPark.selector,
-                loanId,
-                fromUser,
-                asset,
-                amount
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        LibVaipakam.storageSlot().loans[loanId].lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        asset,
+                        amount,
+                        0
+                    ),
+                    fromUser
+                )
             )
         );
     }

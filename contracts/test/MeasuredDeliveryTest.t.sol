@@ -621,7 +621,10 @@ contract MeasuredDeliveryTest is SetupTest {
 
         vm.prank(address(diamond));
         uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
-            LOAN, borrower, mockERC20, amount, amount, amount
+            LibVaipakam.LegTerms(LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, amount, 0),
+            borrower,
+            amount,
+            amount
         );
         assertEq(delivered, _less(amount), "reports what arrived");
     }
@@ -637,7 +640,10 @@ contract MeasuredDeliveryTest is SetupTest {
 
         vm.prank(address(diamond));
         uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
-            LOAN, borrower, mockERC20, amount, amount, amount
+            LibVaipakam.LegTerms(LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, amount, 0),
+            borrower,
+            amount,
+            amount
         );
 
         assertEq(delivered, amount, "the whole payout arrived");
@@ -664,7 +670,10 @@ contract MeasuredDeliveryTest is SetupTest {
         vm.recordLogs();
         vm.prank(address(diamond));
         uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
-            LOAN, borrower, mockERC20, amount, amount, amount
+            LibVaipakam.LegTerms(LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, amount, 0),
+            borrower,
+            amount,
+            amount
         );
 
         assertEq(delivered, _less(amount), "the vault received less than was sent");
@@ -711,7 +720,10 @@ contract MeasuredDeliveryTest is SetupTest {
         vm.recordLogs();
         vm.prank(address(diamond));
         uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
-            LOAN, borrower, mockERC20, amount, amount, amount
+            LibVaipakam.LegTerms(LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, amount, 0),
+            borrower,
+            amount,
+            amount
         );
 
         assertEq(delivered, amount, "the whole payout arrived");
@@ -765,7 +777,9 @@ contract MeasuredDeliveryTest is SetupTest {
             abi.encodeWithSelector(IVaipakamErrors.TokenDeliveryShort.selector, mockERC20, due, _less(due))
         );
         vm.prank(address(diamond));
-        SettlementLegFacet(address(diamond)).freezeLenderProceedsOrPark(LOAN, due);
+        SettlementLegFacet(address(diamond)).freezeLenderProceedsOrPark(
+            LibVaipakam.LegTerms(LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, due, due)
+        );
     }
 
     /// @notice #2440 — the same swap-to-repay's principal surplus to the

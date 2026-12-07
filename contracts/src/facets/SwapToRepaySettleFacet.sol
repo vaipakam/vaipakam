@@ -209,7 +209,20 @@ contract SwapToRepaySettleFacet is IVaipakamErrors {
                 LibFacet.crossFacetCallReturn(
                     abi.encodeCall(
                         SettlementLegFacet.holdLenderResidentOrPark,
-                        (loanId, loan.borrower, loan.principalAsset, lenderTotal, plan.interest, plan.lenderShare)
+                        (
+                            // #3268 — the principal this step books.
+                            LibVaipakam.LegTerms(
+                                loanId,
+                                loan.lenderTokenId,
+                                LibVaipakam.LegPurpose.Repayment,
+                                loan.principalAsset,
+                                lenderTotal,
+                                plan.principal
+                            ),
+                            loan.borrower,
+                            plan.interest,
+                            plan.lenderShare
+                        )
                     ),
                     bytes4(0)
                 ),

@@ -3190,12 +3190,19 @@ contract PrecloseFacetTest is Test {
         // lender-position holder, funded from the exiting borrower's prepay vault.
         vm.expectCall(
             address(diamond),
-            abi.encodeWithSelector(
-                SettlementLegFacet.holdLenderFromVaultOrPark.selector,
-                activeLoanId,
-                borrower,
-                mockERC20,
-                expLender
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        activeLoanId,
+                        LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        mockERC20,
+                        expLender,
+                        0
+                    ),
+                    borrower
+                )
             )
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
@@ -3237,12 +3244,19 @@ contract PrecloseFacetTest is Test {
         _mockRentalTransferCalls();
         vm.expectCall(
             address(diamond),
-            abi.encodeWithSelector(
-                SettlementLegFacet.holdLenderFromVaultOrPark.selector,
-                activeLoanId,
-                borrower,
-                mockERC20,
-                expLender
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        activeLoanId,
+                        LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        mockERC20,
+                        expLender,
+                        0
+                    ),
+                    borrower
+                )
             )
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
@@ -3324,9 +3338,19 @@ contract PrecloseFacetTest is Test {
         _mockRentalTransferCalls();
         vm.expectCall(
             address(diamond),
-            abi.encodeWithSelector(
-                SettlementLegFacet.holdLenderFromVaultOrPark.selector,
-                activeLoanId, borrower, mockERC20, uint256(500 ether)
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        activeLoanId,
+                        LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        mockERC20,
+                        uint256(500 ether),
+                        0
+                    ),
+                    borrower
+                )
             )
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
@@ -3367,9 +3391,19 @@ contract PrecloseFacetTest is Test {
         _mockRentalTransferCalls();
         vm.expectCall(
             address(diamond),
-            abi.encodeWithSelector(
-                SettlementLegFacet.holdLenderFromVaultOrPark.selector,
-                activeLoanId, borrower, mockERC20, uint256(693 ether)
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        activeLoanId,
+                        LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        mockERC20,
+                        uint256(693 ether),
+                        0
+                    ),
+                    borrower
+                )
             )
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
@@ -3410,9 +3444,19 @@ contract PrecloseFacetTest is Test {
         _mockRentalTransferCalls();
         vm.expectCall(
             address(diamond),
-            abi.encodeWithSelector(
-                SettlementLegFacet.holdLenderFromVaultOrPark.selector,
-                activeLoanId, borrower, mockERC20, uint256(693 ether)
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        activeLoanId,
+                        LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        mockERC20,
+                        uint256(693 ether),
+                        0
+                    ),
+                    borrower
+                )
             )
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
