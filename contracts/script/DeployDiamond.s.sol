@@ -2073,7 +2073,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     function _deployRateReference(address admin) internal {
         uint64 delay_ = Deployments.requiresProductionGovernance() ? uint64(7 days) : uint64(0);
         rateReference = ArtifactDeploy.deploy(
-            type(RateReference).name, abi.encode(admin, admin, diamond, delay_)
+            type(RateReference).name, abi.encode(admin, admin, delay_)
         );
     }
 

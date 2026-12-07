@@ -83,8 +83,8 @@ class Fake {
   pointer: Address | null = REFERENCE;
   stalenessIntervals = 3;
   series: FakeSeries[] = [];
-  /** asset → series ids an update writes (newest and older with loans). */
-  live = new Map<Address, number[]>();
+  /** asset → its newest series (opening a newer one retires the last). */
+  newest = new Map<Address, number>();
   pending = new Map<Address, number>();
   sent: Address[] = [];
   lastLogs: ReturnType<typeof updatedLog>[] = [];
@@ -100,7 +100,7 @@ class Fake {
       minSpacing: s.minSpacing ?? 300,
       outcome: s.outcome,
     });
-    if (how === 'live') this.live.set(a, [...(this.live.get(a) ?? []), id]);
+    if (how === 'live') this.newest.set(a, id);
     if (how === 'pending') this.pending.set(a, id);
     return id;
   }
@@ -126,8 +126,8 @@ class Fake {
         const s = this.series[Number(a[0]) - 1];
         return { sources: [], interval: s.interval, minSpacing: s.minSpacing, stepBpsPerHour: 50, toleranceBps: 100, ceilingBps: 10_000 };
       }
-      case 'liveSeries':
-        return this.live.get((a[0] as string).toLowerCase() as Address) ?? [];
+      case 'newestSeries':
+        return this.newest.get((a[0] as string).toLowerCase() as Address) ?? 0;
       case 'pendingSeries':
         return this.pending.get((a[0] as string).toLowerCase() as Address) ?? 0;
       default:
@@ -148,7 +148,8 @@ class Fake {
 
   private written(a: Address): number[] {
     const p = this.pending.get(a);
-    return [...(this.live.get(a) ?? []), ...(p ? [p] : [])];
+    const n = this.newest.get(a);
+    return [...(n ? [n] : []), ...(p ? [p] : [])];
   }
 
   /** The reference's update rule. */
@@ -259,16 +260,16 @@ describe("one chain's run", () => {
     expect(line).toContain('held=3(HeldNoAgreement)');
   });
 
-  it('writes a pending series and every live one the asset carries, and skips a retired one', async () => {
+  it('writes the newest series and a pending one, and skips a retired one', async () => {
     const f = new Fake();
     const a = asset(1);
     f.add(a, { age: 5 * HOUR }, 'retired'); // still Live, no longer written
-    const older = f.add(a, { age: HOUR });
+    const newest = f.add(a, { age: HOUR });
     const pending = f.add(a, { age: HOUR }, 'pending');
     const r = await updateOnce(CHAIN, DIAMOND, deps(f));
     expect(f.sent).toEqual([a]);
     expect(r.written).toBe(2);
-    expect(r.updates.map((u) => u.seriesId).sort()).toEqual([older, pending]);
+    expect(r.updates.map((u) => u.seriesId).sort()).toEqual([newest, pending]);
     expect(r.stale, 'a retired series reads no rate link').toEqual([]);
   });
 

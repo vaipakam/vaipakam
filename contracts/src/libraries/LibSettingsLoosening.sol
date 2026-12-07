@@ -16,10 +16,8 @@ import {LibStandingInstructions} from "./LibStandingInstructions.sol";
  *         ({ExitInstructionSettingsFacet}) and a gather
  *         ({BorrowingFacet.gather}) read the same rule here, so a gather can
  *         never put a loan under settings a direct change would have had to
- *         wait for.
- * @dev    A floating-rate renewal setting is not built yet; when it is, it
- *         joins {extendLoosens} (switching it on, or a higher highest margin,
- *         loosens).
+ *         wait for. (Floating-rate loans were not adopted, #4173, so no
+ *         floating-rate renewal setting joins {extendLoosens}.)
  */
 library LibSettingsLoosening {
     /// @notice Whether moving the exit instruction from `cur` to `next`

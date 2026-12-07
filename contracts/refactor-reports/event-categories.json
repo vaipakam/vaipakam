@@ -216,7 +216,6 @@
     "MISSING_TAG SecondaryRemovalProposed(uint8,address,uint256)",
     "MISSING_TAG SecondaryRemoved(uint8)",
     "MISSING_TAG SeriesCancelled(address,uint32)",
-    "MISSING_TAG SeriesLoanCount(uint32,uint32)",
     "MISSING_TAG SeriesOpened(address,uint32,uint32)",
     "MISSING_TAG SeriesProposed(address,uint32,((address,address,bytes32)[],uint32,uint32,uint16,uint16,uint16),uint256,uint64)",
     "MISSING_TAG SeriesRetired(address,uint32)",
