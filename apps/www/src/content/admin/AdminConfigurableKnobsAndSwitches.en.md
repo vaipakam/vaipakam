@@ -91,13 +91,13 @@ term rounded up, so raising any of the four can make a standing
 signed order unfillable until the fee comes back down.
 
 **It is charged in the LENDING ASSET, not in VPFI.** #1352 moved the
-fee into the lending asset, and #1980 removed the old peg-custody
-borrower path from the code: no loan puts any VPFI into borrower-LIF
-custody, and no loan earns a settlement rebate. That is NOT the
+fee into the lending asset, and #1980 removed the old peg-held
+borrower path from the code: no loan puts any VPFI into a borrower-LIF
+holding, and no loan earns a settlement rebate. That is NOT the
 broader claim that no VPFI moves at origination: a loan whose party
 opts into the **Full tariff** does hand that party's non-refundable
 `C*` into the Diamond, credited to the recycle bucket. Different
-custody, different counter, no rebate. The borrower's
+holder, different counter, no rebate. The borrower's
 time-weighted VPFI hold tier is applied as a **direct reduction of
 the lending-asset fee at acceptance** (the "HoldOnly" path), pinned
 at origination so a post-hoc top-up cannot game it. Two conditions
@@ -110,7 +110,7 @@ floor no matter how much VPFI is held or which tariff is opted into.
 
 There is no older lifecycle still running. The platform is pre-live
 and every chain is deployed fresh, so no loan was ever opened on the
-peg-custody path; the up-front VPFI charge, the rebate at proper
+peg-held path; the up-front VPFI charge, the rebate at proper
 close and the forfeit on default are gone from the code (#1980).
 No knob turns them back on.
 
@@ -468,7 +468,7 @@ redeploy.
 > `VPFI_PER_ETH_FIXED_PHASE1` — the launch-era conversion class (§14.2)
 > is forbidden, so a flat native-VPFI tariff replaces it. Consequently
 > the tariff has **no numeraire linkage**, and is tuned only via
-> `setNotificationFee`. The billed tariff moves into Diamond custody and
+> `setNotificationFee`. The billed tariff moves to the Diamond and
 > credits the recycle bucket (`RecycleSource.NotificationFee`) — the
 > first live non-forfeit absorption class (governor §4.1 Layer 0) — never
 > routed to treasury.
@@ -1029,8 +1029,8 @@ optional:
   previous lender keeps the proceeds themselves, not merely the
   discount). The periodic-interest auto-liquidation leg is NOT one of
   them — an earlier revision of this note counted it as a sixth; it
-  deducts a handling fee on swap PROCEEDS and charges no lender yield
-  fee at all, so the bump has nothing to reduce there. The collateral
+  deducts a handling fee on swap PROCEEDS and charges no lender
+  yield fee at all, so the bump has nothing to reduce there. The collateral
   prepay-SALE terminals were listed here too and are also REMOVED: they
   do pay a raw treasury leg with no eligibility call, but that leg is an
   ADDITIVE consideration item funded from the sale price — the lender
@@ -1961,7 +1961,7 @@ after handover — the same posture as the #399 backstop switches.
   (mass mis-priced auto-actions). It is the broad incident lever; the
   per-user keeper revoke is the narrow one.
 
-### `aggregatorAdaptersPaused` — external yield-aggregator pause
+### `aggregatorAdaptersPaused` — external aggregator pause
 
 - **Getter:** `AdminFacet.aggregatorAdaptersPaused() → bool` (#1637).
   Read it after the setter to confirm the switch took effect.
