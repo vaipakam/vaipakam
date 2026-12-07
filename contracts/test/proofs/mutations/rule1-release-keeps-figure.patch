@@ -1,4 +1,5 @@
 # proof: VaultLienProof
+# check: check_lienEntriesKeepLedger
 # breaks: releasing a loan's lien leaves its amount in the vault's liened figure
 --- a/contracts/src/libraries/LibEncumbrance.sol
 +++ b/contracts/src/libraries/LibEncumbrance.sol

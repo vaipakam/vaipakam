@@ -1,4 +1,5 @@
 # proof: VaultLienProof
+# check: check_freePayoutLeavesLiensCovered
 # breaks: the free balance no longer subtracts liened value
 --- a/contracts/src/libraries/LibEncumbrance.sol
 +++ b/contracts/src/libraries/LibEncumbrance.sol

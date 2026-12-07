@@ -1,4 +1,5 @@
 # proof: BorrowerClaimLienProof
+# check: check_releaseFreesOnce
 # breaks: a released lien keeps its amount, so a claim step reading the amount would arm a claim from it
 --- a/contracts/src/libraries/LibEncumbrance.sol
 +++ b/contracts/src/libraries/LibEncumbrance.sol

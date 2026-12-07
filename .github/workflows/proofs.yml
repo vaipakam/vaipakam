@@ -2,7 +2,12 @@
 #
 # Runs contracts/script/run-proofs.sh: the static "only writer" checks, the
 # symbolic proofs under contracts/test/proofs/ with halmos, and each
-# recorded mutation, which must make its proof fail. What each proof covers,
+# recorded mutation, which must make its proof fail. Each proof and each
+# mutation is its own job, from the lists the script prints: run as one job,
+# the solvers of a hard mutation starved the runner until it lost contact
+# with the service, twice, at about 77 minutes and with no log kept (W6a).
+# The one check to read is "Proofs (halmos, pinned)", which passes only when
+# every job did. What each proof covers,
 # its bounds and what it does not prove: docs/procedures/Proofs.md.
 #
 # Not in the fast lane: it runs on its own, only when a file the proofs
@@ -35,10 +40,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  proofs:
-    name: Proofs (halmos, pinned)
+  static:
+    name: Proofs - static checks
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: contracts
+    outputs:
+      proofs: ${{ steps.lists.outputs.proofs }}
+      mutations: ${{ steps.lists.outputs.mutations }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Static checks
+        run: bash script/run-proofs.sh --static-only
+
+      - name: List the proofs and the mutations
+        id: lists
+        run: |
+          echo "proofs=$(bash script/run-proofs.sh --list proofs)" >> "$GITHUB_OUTPUT"
+          echo "mutations=$(bash script/run-proofs.sh --list mutations)" >> "$GITHUB_OUTPUT"
+
+  proof:
+    name: Proof - ${{ matrix.proof }}
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        proof: ${{ fromJSON(needs.static.outputs.proofs) }}
     defaults:
       run:
         working-directory: contracts
@@ -62,13 +97,76 @@ jobs:
       - name: Install halmos (hash-pinned)
         run: python -m pip install --require-hashes --no-deps -r test/proofs/requirements.txt
 
-      - name: Static checks, proofs and mutations
-        run: bash script/run-proofs.sh --mutations
+      - name: Prove
+        env:
+          PROOF: ${{ matrix.proof }}
+        run: bash script/run-proofs.sh --proof "$PROOF"
 
-      - name: Keep the logs
+      - name: Keep the log
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: proof-logs
+          name: proof-log-${{ matrix.proof }}
           path: contracts/out-proofs/logs/
           if-no-files-found: ignore
+
+  mutation:
+    name: Mutation - ${{ matrix.mutation }}
+    needs: [static, proof]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mutation: ${{ fromJSON(needs.static.outputs.mutations) }}
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install Foundry
+        uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
+        with:
+          version: v1.8.6
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - name: Install halmos (hash-pinned)
+        run: python -m pip install --require-hashes --no-deps -r test/proofs/requirements.txt
+
+      - name: The mutation must make its check fail
+        env:
+          MUTATION: ${{ matrix.mutation }}
+        run: bash script/run-proofs.sh --mutation "$MUTATION"
+
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mutation-log-${{ matrix.mutation }}
+          path: contracts/out-proofs/logs/
+          if-no-files-found: ignore
+
+  proofs:
+    name: Proofs (halmos, pinned)
+    needs: [static, proof, mutation]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every proofs job passed
+        env:
+          STATIC: ${{ needs.static.result }}
+          PROOF: ${{ needs.proof.result }}
+          MUTATION: ${{ needs.mutation.result }}
+        run: |
+          echo "static: $STATIC, proofs: $PROOF, mutations: $MUTATION"
+          [[ "$STATIC" == success && "$PROOF" == success && "$MUTATION" == success ]]

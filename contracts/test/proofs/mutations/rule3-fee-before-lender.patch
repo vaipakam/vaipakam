@@ -1,4 +1,5 @@
 # proof: LiquidationOrderProof
+# check: check_lenderSecond
 # breaks: the handling fee is taken before the lender's side
 --- a/contracts/src/libraries/LibForcedSaleSplit.sol
 +++ b/contracts/src/libraries/LibForcedSaleSplit.sol

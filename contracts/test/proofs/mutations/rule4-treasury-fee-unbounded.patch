@@ -1,4 +1,5 @@
 # proof: FeeCeilingProof
+# check: check_settersKeepInvariant
 # breaks: setFeesConfig no longer refuses a treasury fee above the ceiling
 --- a/contracts/src/facets/ConfigFacet.sol
 +++ b/contracts/src/facets/ConfigFacet.sol

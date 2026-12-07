@@ -15,7 +15,15 @@ does.
   fail.
 - **CI:** `.github/workflows/proofs.yml`, on its own (not the fast lane): on
   pull requests that touch `contracts/src/` or the proofs, nightly, and on
-  request. It is not a required check.
+  request. It is not a required check. The static checks, each proof and
+  each mutation run as separate jobs (from `run-proofs.sh --list`), each
+  keeping its log; the check to read is "Proofs (halmos, pinned)", which
+  passes only when all of them did. Run one locally with `--proof <Contract>`
+  or `--mutation <file.patch>`.
+- **Solver bounds:** at most two z3 processes for a proof, each capped by
+  z3's own `-memory` option (halmos's `--solver-max-memory` reaches only its
+  in-process solver). Run as one job with a solver per CPU and no cap, the
+  fee-order mutation starved a 16 GB runner until it lost contact.
 - **Build:** the `proofs` profile in `contracts/foundry.toml` compiles `src/`
   with the production settings (viaIR, optimizer 200, `prague`), so the code
   proved is the code deployed.
@@ -217,8 +225,13 @@ facet, and are held by the ordinary tests. Each rule above says where.
 ## Mutations
 
 Each patch under `contracts/test/proofs/mutations/` breaks one rule in
-`src/`. `run-proofs.sh --mutations` applies each alone, runs its proof,
-requires a counterexample, and restores the tree. A proof that still passes
+`src/`. Its `# proof:` line names the proof and its `# check:` line the
+check it breaks (a `# proof: static` patch is refused by the static checks
+instead). `run-proofs.sh --mutations` applies each alone, runs only that
+check, requires a counterexample from it, and restores the tree. A mutation
+stops at its first counterexample and runs one solver with a larger cap: the
+fee-order mutation's counterexample needs z3 to solve the real 256-bit
+multiply and divide, which took about 7 minutes and 4 GB locally. A proof that still passes
 under its mutation has stopped checking its rule. When the code a patch edits
 moves, regenerate the patch; a patch that no longer applies fails the run.
 

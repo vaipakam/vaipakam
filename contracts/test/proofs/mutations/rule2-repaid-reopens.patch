@@ -1,4 +1,5 @@
 # proof: LoanCloseOnceProof
+# check: check_closedStaysClosed
 # breaks: a Repaid loan may return to Active
 --- a/contracts/src/libraries/LibLifecycle.sol
 +++ b/contracts/src/libraries/LibLifecycle.sol
