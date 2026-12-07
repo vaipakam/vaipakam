@@ -140,7 +140,7 @@ nivel bajo de un préstamo largo acaban dejando de contar, mientras que
 un promedio sobre toda la vida del préstamo los habría conservado. El
 cambio reforzó la defensa contra la recarga breve y acortó la memoria.
 
-**Eso vale para la comisión de rendimiento del prestamista.** La tasa del
+**Eso vale para la comisión sobre intereses del prestamista.** La tasa del
 prestatario para la comisión de iniciación se lee una sola vez al aceptarse el
 préstamo; después, ni un retiro ni una recarga la mueven.
 
@@ -1120,7 +1120,7 @@ del rol:
   principal más intereses menos el recorte de tesorería fijado al
   crear tu préstamo (`{liveValue:treasuryFeeBps}`% para préstamos
   creados a la tasa actual; reducido aún más por tu descuento de
-  yield-fee VPFI ponderado por tiempo cuando el consentimiento está
+  interest-fee VPFI ponderado por tiempo cuando el consentimiento está
   activado). Quema el NFT de
   posición de prestamista.
 - **Iniciar retiro anticipado** — pone el NFT de posición de
@@ -1908,7 +1908,7 @@ más arriba; la gobernanza puede cambiarlos.
 
 A qué se aplica el descuento:
 
-- **Como prestamista**, a la comisión de rendimiento que el protocolo
+- **Como prestamista**, a la comisión sobre intereses que el protocolo
   retiene de los intereses que ganas. Se lee cada vez que se liquidan
   intereses, por ejemplo en el reembolso, el cierre anticipado o la
   refinanciación, con tu tier en ese momento, no con el que tenías al
@@ -2220,7 +2220,7 @@ En una testnet cuyo registro de despliegue publica activos de prueba, Home los l
 
 ### Home: descuento en comisiones
 
-`setVPFIDiscountConsent` fija una bandera por wallet en el Diamond de esta cadena. Desactivada, el descuento por tenencia es 0. Activada, la comisión de inicio del préstamo del prestatario se reduce al aceptar, en el activo prestado (la ruta de precio de VPFI nunca forma parte del camino del prestatario), y la comisión sobre el rendimiento del prestamista se descuenta en cada liquidación según el nivel efectivo vigente entonces. La entrega sigue `getVPFIDiscountConfig`: con la tasa de VPFI y su activo de referencia ambos fijados, la comisión descontada se debita en VPFI del vault del prestamista y este conserva todos los intereses; si no, se reduce la propia comisión de la tesorería y no se mueve VPFI. Si ese cargo no puede ejecutarse en una liquidación (sin cotización vigente, con poco VPFI libre registrado en el vault o con ese VPFI bloqueado como garantía), la comisión de esa liquidación no recibe descuento por tenencia. La llamada es `whenNotPaused`, así que la pausa global la cierra en ambos sentidos. Activarla está sujeto a los Términos, desactivarla no, y ninguna de las dos difunde un nivel a los mirrors. El descuento del prestatario solo se aplica si el activo prestado es líquido al aceptar (un préstamo ilíquido paga la LIF completa), y todo descuento está limitado al 50 % de la comisión. Desde #3562, el descuento por nivel de tenencia de un prestamista en un préstamo nunca supera el registrado para el titular cuando tomó la posición de prestamista (`lenderEntryDiscount`, escrito cada vez que el token del prestamista obtiene un titular; una transferencia simple conserva el menor entre la cifra registrada y la del receptor).
+`setVPFIDiscountConsent` fija una bandera por wallet en el Diamond de esta cadena. Desactivada, el descuento por tenencia es 0. Activada, la comisión de inicio del préstamo del prestatario se reduce al aceptar, en el activo prestado (la ruta de precio de VPFI nunca forma parte del camino del prestatario), y la comisión sobre los intereses del prestamista se descuenta en cada liquidación según el nivel efectivo vigente entonces. La entrega sigue `getVPFIDiscountConfig`: con la tasa de VPFI y su activo de referencia ambos fijados, la comisión descontada se debita en VPFI del vault del prestamista y este conserva todos los intereses; si no, se reduce la propia comisión de la tesorería y no se mueve VPFI. Si ese cargo no puede ejecutarse en una liquidación (sin cotización vigente, con poco VPFI libre registrado en el vault o con ese VPFI bloqueado como garantía), la comisión de esa liquidación no recibe descuento por tenencia. La llamada es `whenNotPaused`, así que la pausa global la cierra en ambos sentidos. Activarla está sujeto a los Términos, desactivarla no, y ninguna de las dos difunde un nivel a los mirrors. El descuento del prestatario solo se aplica si el activo prestado es líquido al aceptar (un préstamo ilíquido paga la LIF completa), y todo descuento está limitado al 50 % de la comisión. Desde #3562, el descuento por nivel de tenencia de un prestamista en un préstamo nunca supera el registrado para el titular cuando tomó la posición de prestamista (`lenderEntryDiscount`, escrito cada vez que el token del prestamista obtiene un titular; una transferencia simple conserva el menor entre la cifra registrada y la del receptor).
 
 <a id="home-rewards"></a>
 
@@ -2402,7 +2402,7 @@ El `periodicInterestCadence` de una oferta de préstamo sigue la regla de la sol
 
 ### Lend: La tarifa de comisión Full en una oferta
 
-La adhesión del prestamista es el mismo `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, enviado después de `createOffer`. Se rechaza con `OfferAlreadyAccepted` una vez que la oferta se toma entera o se cierra; una oferta emparejada en parte todavía la acepta, para sus préstamos posteriores. La cotización es `quoteCStar` en `amount` y `amountMax`, y el tope toma por defecto la cotización en `amountMax`. Cada préstamo se comprueba por sí solo contra `maxCStar`, al precio de su principal, con las mismas condiciones que una solicitud (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, o una degradación donde se permita); la comprobación del prestamista usa el VPFI libre actual de la bóveda. Una tarifa cobrada marca el `lenderMode` del préstamo como Full, y cada liquidación de la comisión de rendimiento del prestamista suma entonces `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) al descuento del titular de la posición sobre la parte del protocolo, con tope en `MAX_FEE_DISCOUNT_BPS` (5000), con o sin el consentimiento al descuento por tenencia. Una prórroga en el sitio (`repriceFeeEntitlementOnExtension`) pone la marca en None para el nuevo plazo.
+La adhesión del prestamista es el mismo `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, enviado después de `createOffer`. Se rechaza con `OfferAlreadyAccepted` una vez que la oferta se toma entera o se cierra; una oferta emparejada en parte todavía la acepta, para sus préstamos posteriores. La cotización es `quoteCStar` en `amount` y `amountMax`, y el tope toma por defecto la cotización en `amountMax`. Cada préstamo se comprueba por sí solo contra `maxCStar`, al precio de su principal, con las mismas condiciones que una solicitud (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, o una degradación donde se permita); la comprobación del prestamista usa el VPFI libre actual de la bóveda. Una tarifa cobrada marca el `lenderMode` del préstamo como Full, y cada liquidación de la comisión sobre intereses del prestamista suma entonces `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) al descuento del titular de la posición sobre la parte del protocolo, con tope en `MAX_FEE_DISCOUNT_BPS` (5000), con o sin el consentimiento al descuento por tenencia. Una prórroga en el sitio (`repriceFeeEntitlementOnExtension`) pone la marca en None para el nuevo plazo.
 
 <a id="lend-offer-review"></a>
 

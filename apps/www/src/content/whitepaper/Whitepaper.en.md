@@ -123,7 +123,7 @@ The platform's user-facing surface, as specified for the reference web applicati
 
 ### 2.3 Roles
 
-**Lender.** Creates lending offers (setting principal aside in their vault, locked while the offer is live) or accepts borrower offers. Earns interest less the yield fee; holds the lender-side position NFT, which carries the claim rights to repayment proceeds and default settlements. May exit early by selling the position or via the documented early-withdrawal options.
+**Lender.** Creates lending offers (setting principal aside in their vault, locked while the offer is live) or accepts borrower offers. Earns interest less the interest fee (the platform's share of the interest a lender receives, `{liveValue:treasuryFeeBps}`%); holds the lender-side position NFT, which carries the claim rights to repayment proceeds and default settlements. May exit early by selling the position or via the documented early-withdrawal options.
 
 **Borrower.** Creates borrowing offers (locking collateral) or accepts lender offers. Receives principal net of the loan-initiation fee, must maintain the loan's health constraints, and holds the borrower-side position NFT, which carries the rights to reclaim collateral and any surplus at settlement.
 
@@ -135,7 +135,7 @@ The platform's user-facing surface, as specified for the reference web applicati
 
 **Matcher.** Any caller of `matchOffers` when range-order matching is enabled. Like liquidation, matching is permissionless because it can only execute a valid pairing of two live consenting offers under deterministic rules; the matcher earns a configured share of the loan-initiation fee flow (default 1%, governance-tunable).
 
-**Treasury / operator.** The treasury collects protocol fees — the loan-initiation fee (set by the loan's term, §5.5), the yield fee on interest and rental earnings, late-fee intake, and liquidation-handling entitlements — and is managed through `TreasuryFacet` and admin configuration. Operators run the off-chain surfaces (keeper worker, indexer, deploy ceremonies) but hold no special on-chain authority beyond the roles granted to them.
+**Treasury / operator.** The treasury collects protocol fees — the loan-initiation fee (set by the loan's term, §5.5), the interest fee on lender interest and rental fees, late-fee intake, and liquidation-handling entitlements — and is managed through `TreasuryFacet` and admin configuration. Operators run the off-chain surfaces (keeper worker, indexer, deploy ceremonies) but hold no special on-chain authority beyond the roles granted to them.
 
 **Governance (multisig → timelock).** Privileged authority is split by blast radius after handover: a Timelock holds the role root (`DEFAULT_ADMIN_ROLE`), the delayed-action roles (admin, oracle/risk/vault administration, `UNPAUSER_ROLE`) and ERC-173 Diamond ownership; the Governance Safe proposes Timelock operations and holds only a revoke-only emergency role on the Diamond; and the deployer renounces every privileged role once grants are confirmed. No single signer can grant a role, hand over the Diamond, or upgrade code without waiting out the Timelock delay in public. All parameter changes flow through bounded, range-validated setters composed as Safe/Timelock batches. Broader VPFI token-holder governance is Phase 2 scope.
 
@@ -225,7 +225,7 @@ All facets read and write one storage struct through `LibVaipakam` at a fixed ER
 
 Two conventions run through all protocol math: rates, fees, and ratios are expressed in basis points (1/10,000, `BASIS_POINTS = 10000`), and Health Factor and value quantities are scaled to 1e18 (`HF_SCALE`).
 
-Compile-time constants (fixed until a facet upgrade) include: `HF_LIQUIDATION_THRESHOLD` = 1e18 (liquidation triggers below HF 1.0); `RENTAL_BUFFER_BPS` = 500 (the 5% NFT-rental prepayment buffer); `MAX_SWAP_TO_REPAY_SLIPPAGE_BPS` = 300 (the borrower swap-to-repay slippage ceiling); `MAX_LIQUIDATOR_INCENTIVE_BPS` = 300 (the liquidator incentive cap); and the 1-hour global grace-period floor (paired with its 90-day ceiling). Several other headline figures are compile-time *defaults* behind bounded runtime governance knobs rather than fixed constants: `TREASURY_FEE_BPS` = 1000 (the `{liveValue:treasuryFeeBps}`% yield fee, retunable within a hard ceiling and snapshotted per loan at origination), `VOLATILITY_LTV_THRESHOLD_BPS` = 11000 (the 110% LTV collapse threshold, governance-overridable), `MAX_LIQUIDATION_SLIPPAGE_BPS` = 600 (the liquidation slippage cap, governance-configurable), and `LIQUIDATION_HANDLING_FEE_BPS` = 200 (the liquidation handling charge), and the initiation fee's term rule — `LOAN_INITIATION_FEE_BPS` = 20 (the base rate), `LIF_BASE_TERM_DAYS_DEFAULT` = 30, `LIF_YEARLY_BPS_DEFAULT` = 100 and `LIF_YEAR_DAYS_DEFAULT` = 365 (Section 5.5).
+Compile-time constants (fixed until a facet upgrade) include: `HF_LIQUIDATION_THRESHOLD` = 1e18 (liquidation triggers below HF 1.0); `RENTAL_BUFFER_BPS` = 500 (the 5% NFT-rental prepayment buffer); `MAX_SWAP_TO_REPAY_SLIPPAGE_BPS` = 300 (the borrower swap-to-repay slippage ceiling); `MAX_LIQUIDATOR_INCENTIVE_BPS` = 300 (the liquidator incentive cap); and the 1-hour global grace-period floor (paired with its 90-day ceiling). Several other headline figures are compile-time *defaults* behind bounded runtime governance knobs rather than fixed constants: `TREASURY_FEE_BPS` = 1000 (the `{liveValue:treasuryFeeBps}`% interest fee, retunable within a hard ceiling and snapshotted per loan at origination), `VOLATILITY_LTV_THRESHOLD_BPS` = 11000 (the 110% LTV collapse threshold, governance-overridable), `MAX_LIQUIDATION_SLIPPAGE_BPS` = 600 (the liquidation slippage cap, governance-configurable), and `LIQUIDATION_HANDLING_FEE_BPS` = 200 (the liquidation handling charge), and the initiation fee's term rule — `LOAN_INITIATION_FEE_BPS` = 20 (the base rate), `LIF_BASE_TERM_DAYS_DEFAULT` = 30, `LIF_YEARLY_BPS_DEFAULT` = 100 and `LIF_YEAR_DAYS_DEFAULT` = 365 (Section 5.5).
 
 Governance-tunable parameters are runtime storage values constrained by compile-time bounds. The loan-admission Health Factor floor defaults to `MIN_HEALTH_FACTOR` = 1.5e18 but is retunable within a hard band of [1.2e18, 2.0e18]; a retune applies only to future admissions, never to the liquidation trigger or to open loans. The same bounded-knob discipline covers liquidity-check slippage budgets, TWAP consistency windows, depth-tier probe sizes and per-tier LTV boxes (defaults 50%/60%/65% initial LTV for tiers 1–3, ceiling-capped at 80%), grace-bucket schedules, matcher fee share, oracle staleness and deviation bounds, and treasury-conversion thresholds. Every numeric setter validates against explicit minimum/maximum ranges and reverts through the shared typed `ParameterOutOfRange` error, so a misconfiguration is visible and auditable rather than silently accepted.
 
@@ -393,7 +393,7 @@ A Vaipakam loan is defined at initiation by its principal (asset and amount), co
 - **Duration.** The launch product range is **1 to 365 days**, with the live maximum exposed through protocol configuration. The primary create flow presents standard buckets — 7, 14, 30, 60, 90, 180, and 365 days — because Range Orders match duration as an exact value, so bucketing improves match density without duration-range semantics; specialized flows (refinance, preclose) keep free-form entry. The 365-day product maximum is a product default, not a protocol invariant: the on-chain governance ceiling for the configurable maximum is approximately **4,385 days**, so longer-tenor products can be enabled later without a contract change. Both the interface and the on-chain initiation path enforce the live configured bound.
 - **Interest modes.** The protocol default is **full-term interest**: the borrower commits to the interest for the entire agreed term, even if repaid early. An offer may opt into **pro-rata** interest, which accrues only for the days the loan is actually outstanding. The mode is fixed at the offer and disclosed in the mandatory consent (section 5.4).
 - **Fixed maturity boundary.** Once initiated, the loan's maturity is fixed by its original start time and committed duration. Partial repayment, partial liquidation, swap-to-repay, or any other non-terminal principal reduction may re-stamp the interest-accrual basis for the remaining principal, but must never move the maturity, shorten the committed duration, change the grace-period slot, or restart the grace clock. Repeated small payments after maturity cannot roll the lender's default deadline forward — and symmetrically, no partial action can pull the borrower's default deadline earlier.
-- **Origination-snapshotted fees.** Both fee rates a loan is subject to — the lender-side yield fee and the borrower-side initiation fee — are snapshotted onto the loan at creation. A later governance retune applies only to loans created afterward; an open loan settles at the rates it was originated under.
+- **Origination-snapshotted fees.** Both fee rates a loan is subject to — the lender-side interest fee and the borrower-side initiation fee — are snapshotted onto the loan at creation. A later governance retune applies only to loans created afterward; an open loan settles at the rates it was originated under.
 
 ### 6.2 Interest and Late Fees
 
@@ -412,7 +412,7 @@ with the rate as an annual fraction (stored on-chain in basis points and divided
 
 **Late fees are additive.** If repayment lands after the due date — within the grace window, or forced afterward — a late fee applies **in addition to** the continued grace-window interest; it never substitutes for that interest. The schedule: 1% of the outstanding principal (or overdue rental amount, for rentals) on the first day past due, increasing by 0.5 percentage points per further day, capped at 5% in total.
 
-**The lender yield fee.** Treasury collects `{liveValue:treasuryFeeBps}`% of the amounts earned by the lender — and the fee base includes both interest and late fees (and rental fees, on the rental leg). The fee is deducted automatically when those amounts are settled or claimed, at the rate snapshotted onto the loan at origination.
+**The lender interest fee.** Treasury collects `{liveValue:treasuryFeeBps}`% of the amounts earned by the lender — and the fee base includes both interest and late fees (and rental fees, on the rental leg). The fee is deducted automatically when those amounts are settled or claimed, at the rate snapshotted onto the loan at origination.
 
 ### 6.3 Grace Periods
 
@@ -436,7 +436,7 @@ Governance may retune each row's duration boundary and grace length within per-s
 **Full repayment** of an ERC-20 loan may be submitted by the borrower **or by any third party** willing to pay on the borrower's behalf. (NFT-rental close-out is the exception: it settles from the borrower's own vaulted prepayment, so the protocol requires the borrower to submit it.) Payment alone never grants rights: a third-party repayer is only the payment sender — the collateral remains claimable exclusively by the current holder of the borrower-side position NFT (section 6.5). A full repayment executes atomically:
 
 - principal plus interest (plus any late fee) is collected;
-- the settlement waterfall runs — the lender's entitlement is set aside for claim, treasury takes its yield-fee share, and borrower-side reward state is settled;
+- the settlement waterfall runs — the lender's entitlement is set aside for claim, treasury takes its interest-fee share, and borrower-side reward state is settled;
 - the collateral is released to the borrower-side claim; and
 - the loan transitions to `Repaid`.
 
@@ -465,7 +465,7 @@ Governance may retune each row's duration boundary and grace length within per-s
 Vaipakam settles by **pull, not push**. Terminal transitions compute and record each side's entitlement; the assets are then collected through `ClaimFacet` (`claimAsLender` / `claimAsBorrower`) by presenting the corresponding position NFT.
 
 - **Claim rights follow `ownerOf`.** Every claim path authorizes the **current holder** of the relevant position NFT — not the wallet that originally opened the position. Position NFTs are transferable, so a secondary-market holder claims exactly what the original party would have; payouts are delivered directly to the current holder's wallet, with any internal vault plumbing auto-provisioned on demand. Keeper approval, rental `userOf` status, or having funded a repayment never confer claim authority.
-- **Lender side:** principal plus interest (net of the yield fee) after repayment; collateral or collateral-equivalent recovery after default or a failed-liquidation fallback; rental fees on the rental leg.
+- **Lender side:** principal plus interest (net of the interest fee) after repayment; collateral or collateral-equivalent recovery after default or a failed-liquidation fallback; rental fees on the rental leg.
 - **Borrower side:** the collateral back after full repayment; the prepayment buffer after proper rental closure; and any surplus remaining after a liquidation covers all obligations.
 - **Fallback claims.** For a loan in the failed-liquidation fallback state, the claim surface exposes a read-only fallback snapshot — the lender, treasury, and borrower collateral slices, the principal due, and the fallback's `active` / `retryAttempted` state — so interfaces can render the exact split before the lender claims. The lender may claim immediately (there is no separate post-failure waiting window), but until that claim actually executes the borrower may still cure the position by fully repaying or by adding enough collateral to restore the required thresholds; a completed cure cancels the fallback. During the lender's claim the protocol may attempt the liquidation once more; if that retry also fails, settlement is made in collateral units — the lender's entitlement plus a 3% premium, a 2% treasury handling entitlement, and any remainder attributable to the borrower — with the lender receiving the full remaining collateral instead when its value no longer covers the entitlement.
 - **Position close-out.** Once both sides have claimed, the loan reaches `Settled` and the position NFTs are updated to their terminal status and burned.
@@ -953,7 +953,7 @@ disadvantaging the original lender. NFT rentals are not eligible.
   overdue period, that period must be settled first; the refinance reverts until the original lender is made whole for
   it.
 - **Original lender settlement.** The exiting lender is repaid principal plus **full-term interest on the loan's
-  remaining committed term** — their maximum possible earnings on that loan — which structurally satisfies the
+  remaining committed term** — the most interest they could receive on that loan — which structurally satisfies the
   original-lender protection rule. No additional rate-shortfall top-up is charged on refinance: the shortfall mechanic
   applies only on the obligation-transfer / offset paths, where the lender *stays* on the loan at the new rate. This
   payoff rule applies regardless of the loan's interest mode; the pre-signature disclosure states it plainly.
@@ -1094,7 +1094,7 @@ Because the canonical token's pool locks (rather than burns) on outbound bridgin
 
 Adding VPFI to a user's Vaipakam Vault qualifies the user for tiered discounts on the two protocol fees:
 
-- the lender-side Yield Fee of `{liveValue:treasuryFeeBps}`%, charged on lender interest **and** late fees at settlement (both are lender earnings economically, so both are in the fee base); and
+- the lender-side Interest Fee of `{liveValue:treasuryFeeBps}`%, charged on lender interest **and** late fees at settlement (the lender receives both, so both are in the fee base); and
 - the borrower-side Loan Initiation Fee, a share of the lending-asset amount set by the loan's term (Section 5.5), charged at loan initiation.
 
 The same tier table applies to both sides:
@@ -1106,7 +1106,7 @@ The same tier table applies to both sides:
 | Tier 3 | ≥ `{liveValue:tier3Min}` and ≤ `{liveValue:tier4Min}` | `{liveValue:tier3DiscountBps}`% |
 | Tier 4 | > `{liveValue:tier4Min}` | `{liveValue:tier4DiscountBps}`% |
 
-A balance below `{liveValue:tier1Min}` VPFI is Tier 0 and receives no discount. The effective fee on either side is the base fee times one minus the applicable discount — for example, the effective Yield Fee is `{liveValue:treasuryFeeBps}`% × (1 − discount), and the effective initiation fee is the rate for the loan's term × (1 − discount), delivered on the borrower side as a direct reduction of the fee charged at acceptance (Section 12.5). Tier thresholds and per-tier discount percentages are governance-tunable; the setter enforces monotonicity, so a higher balance can never earn a smaller discount, and every change is versioned so cached tier data on other chains cannot keep applying a superseded table.
+A balance below `{liveValue:tier1Min}` VPFI is Tier 0 and receives no discount. The effective fee on either side is the base fee times one minus the applicable discount — for example, the effective Interest Fee is `{liveValue:treasuryFeeBps}`% × (1 − discount), and the effective initiation fee is the rate for the loan's term × (1 − discount), delivered on the borrower side as a direct reduction of the fee charged at acceptance (Section 12.5). Tier thresholds and per-tier discount percentages are governance-tunable; the setter enforces monotonicity, so a higher balance can never earn a smaller discount, and every change is versioned so cached tier data on other chains cannot keep applying a superseded table.
 
 Three qualifying rules bound the tier basis:
 
@@ -1118,7 +1118,7 @@ Vault-held VPFI is a special non-collateral asset: it never counts toward collat
 
 ### 12.4 Time-Weighted Discount Accumulator
 
-The discount actually applied to the **lender yield fee** at settlement is **not a point-in-time tier lookup**, though it is resolved at the moment the fee is charged. The distinction is where the time-weighting lives: it is in the **tier**, not in a per-loan average. The borrower's initiation-fee discount resolves differently and earlier — it is fixed when the loan is accepted, so a later balance change does not move it; see Section 12.5.
+The discount actually applied to the **lender interest fee** at settlement is **not a point-in-time tier lookup**, though it is resolved at the moment the fee is charged. The distinction is where the time-weighting lives: it is in the **tier**, not in a per-loan average. The borrower's initiation-fee discount resolves differently and earlier — it is fixed when the loan is accepted, so a later balance change does not move it; see Section 12.5.
 
 The protocol maintains a per-user holding history over the user's protocol-tracked vaulted VPFI balance. Every mutation of that balance re-stamps the history at the **post-mutation** balance, recording each day's closing balance and each day's **lowest** balance. A user's effective tier is then derived from that history in three steps, all of which must pass:
 
@@ -1162,7 +1162,7 @@ VPFI is a utility token for fee discounts and reward infrastructure, with govern
 
 ### 12.7 Treasury Recycling
 
-VPFI received by treasury as fees (VPFI-paid lender yield fees, where that delivery mode is configured) is recycled through a **governance-configurable** conversion path rather than a hard-coded split. Governance sets an ordered list of conversion targets, each with a per-target allocation in basis points that must sum to 100%, plus global eligibility thresholds — a minimum value in the protocol's active numeraire and a maximum interval since the last conversion — that gate when a conversion may run and prevent dust-sized executions. The historical 38 / 38 / 24 (ETH / wBTC / retained-VPFI) split sometimes cited for this flow is illustrative only; the launch allocation is a deploy-time governance choice. Converted output remains held by the protocol-controlled treasury and is never a user reward push.
+VPFI received by treasury as fees (VPFI-paid lender interest fees, where that delivery mode is configured) is recycled through a **governance-configurable** conversion path rather than a hard-coded split. Governance sets an ordered list of conversion targets, each with a per-target allocation in basis points that must sum to 100%, plus global eligibility thresholds — a minimum value in the protocol's active numeraire and a maximum interval since the last conversion — that gate when a conversion may run and prevent dust-sized executions. The historical 38 / 38 / 24 (ETH / wBTC / retained-VPFI) split sometimes cited for this flow is illustrative only; the launch allocation is a deploy-time governance choice. Converted output remains held by the protocol-controlled treasury and is never a user reward push.
 
 The 2%-of-supply Bug Bounty allocation is a plain multisig-held operational treasury bucket, administered by the operator; any disposal of a surplus in that bucket is a deliberate multisig treasury action, not protocol behaviour.
 

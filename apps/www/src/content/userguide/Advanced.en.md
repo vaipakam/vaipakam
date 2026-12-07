@@ -79,7 +79,8 @@ The two legs work differently, and it is worth knowing which one
 you are reading about. **As a borrower**, the discount is a direct
 reduction of the Loan Initiation Fee, charged in the lending asset
 at acceptance; nothing is debited from your vault for it. **As a
-lender**, the yield-fee discount applies at settlement, and where
+lender**, the discount on the interest fee (the platform's share of the interest a lender receives)
+applies at settlement, and where
 the protocol has a VPFI price reference configured it can instead
 be settled in VPFI from your vault, leaving you the whole fee in
 the lending asset.
@@ -94,7 +95,7 @@ Tier ladder:
 | 4    | > `{liveValue:tier4Min}`         | `{liveValue:tier4DiscountBps}`%   |
 
 Tier is computed against your **post-change** vault balance the
-moment you add or withdraw VPFI. **For the lender yield fee**
+moment you add or withdraw VPFI. **For the lender interest fee**
 the rate that is actually charged is resolved at settlement from
 your tier at that moment — there is no separate average taken over
 each loan's own lifetime. Your tier itself is the guard: it is a
@@ -139,7 +140,7 @@ withdrawal nor a top-up. The anti-gaming protection on that side
 is the minimum holding period and the history clamp described
 above, not the lifetime weighting.
 
-The discount applies to the lender yield fee at settlement, and
+The discount applies to the lender interest fee at settlement, and
 to the borrower Loan Initiation Fee — where it is a **direct
 reduction of the fee you pay in the lending asset**, applied when
 the loan is accepted. No VPFI is taken from your vault to pay
@@ -154,7 +155,7 @@ that fee, and there is no rebate to claim afterwards.
 > waiting for money that cannot arrive.
 
 > **Network gas is separate.** The discount above is on Vaipakam's
-> **protocol fees** (yield fee `{liveValue:treasuryFeeBps}`%, Loan
+> **protocol fees** (interest fee `{liveValue:treasuryFeeBps}`%, Loan
 > Initiation Fee). The blockchain
 > **network gas fee** every on-chain action requires — paid to
 > validators on Base / Sepolia / Arbitrum / etc. when you create an
@@ -669,7 +670,7 @@ accidentally tick it on an ineligible offer.
   fill would: the loan becomes repaid; the lender's due (the
   full coupon when the loan was created with
   `useFullTermInterest = true`, the interest accrued so far
-  otherwise, plus any lender yield-fee discount) is placed in
+  otherwise, plus any lender interest-fee discount) is placed in
   the lender's vault and paid to the current lender-position
   holder through the ordinary lender claim; the treasury
   receives its cut net of that discount; and the rest is sent
@@ -1061,7 +1062,7 @@ Permissionless actions available to anyone regardless of role:
 - **Claim as lender** — terminal-only. Returns principal plus
   interest minus the treasury cut fixed at your loan's creation
   (`{liveValue:treasuryFeeBps}`% for loans created at the current
-  rate; further reduced by your time-weighted VPFI yield-fee
+  rate; further reduced by your time-weighted VPFI interest-fee
   discount when consent is on). Burns the lender position NFT.
 - **Initiate early withdrawal** — list the lender position NFT
   for sale at an asking price. A buyer who completes the sale
@@ -2098,7 +2099,7 @@ change them.
 
 What the discount applies to:
 
-- **As a lender**, the yield fee the protocol keeps from the
+- **As a lender**, the interest fee the protocol keeps from the
   interest you earn. It is read each time interest is settled,
   for example at repayment, preclose or refinance, at your tier at
   that moment, not your tier when the loan began.
@@ -2408,7 +2409,7 @@ approved operator.
 Diamond. Off, the hold-tier discount is 0. On, the borrower's loan
 initiation fee is reduced at acceptance in the lending asset (the
 VPFI pricing route is never part of the borrower path), and the
-lender's yield fee is discounted at each settlement at the effective
+lender's interest fee is discounted at each settlement at the effective
 tier then in force. Delivery follows `getVPFIDiscountConfig`: with
 both the VPFI rate and its reference asset set, the discounted fee
 is debited in VPFI from the lender's vault and the lender keeps all
@@ -2603,7 +2604,7 @@ A lending offer's `periodicInterestCadence` follows the request's rule (above), 
 
 ### Lend: The Full Fee Tariff on an Offer
 
-The lender's opt-in is the same `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, sent after `createOffer`. It is refused with `OfferAlreadyAccepted` once the offer is taken in full or closed; a partly matched offer still takes it, for its later loans. The quote is `quoteCStar` at `amount` and `amountMax`, and the ceiling defaults to the quote at `amountMax`. Each loan is checked against `maxCStar` on its own, priced at its principal, under the same conditions as a request (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, or a downgrade where allowed); the lender's check uses the vault's live free VPFI. A charged tariff stamps the loan's `lenderMode` as Full, and every lender yield-fee settlement then adds `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) to the position holder's discount on the protocol's share, capped at `MAX_FEE_DISCOUNT_BPS` (5000), with or without the hold-discount consent. An extension in place (`repriceFeeEntitlementOnExtension`) sets the stamp to None for the new term.
+The lender's opt-in is the same `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, sent after `createOffer`. It is refused with `OfferAlreadyAccepted` once the offer is taken in full or closed; a partly matched offer still takes it, for its later loans. The quote is `quoteCStar` at `amount` and `amountMax`, and the ceiling defaults to the quote at `amountMax`. Each loan is checked against `maxCStar` on its own, priced at its principal, under the same conditions as a request (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, or a downgrade where allowed); the lender's check uses the vault's live free VPFI. A charged tariff stamps the loan's `lenderMode` as Full, and every lender interest-fee settlement then adds `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) to the position holder's discount on the protocol's share, capped at `MAX_FEE_DISCOUNT_BPS` (5000), with or without the hold-discount consent. An extension in place (`repriceFeeEntitlementOnExtension`) sets the stamp to None for the new term.
 
 <a id="lend-offer-review"></a>
 

@@ -86,8 +86,8 @@ You can turn the switch off at any time. If you withdraw VPFI from
 vault your tier drops in real time.
 
 > **Note on blockchain network gas.** The discount above applies to
-> Vaipakam's **protocol fees** (the Yield Fee and Loan Initiation
-> Fee). The small **network gas fee** every on-chain action also
+> Vaipakam's **protocol fees** (the Interest Fee, the platform's share of the interest a lender receives,
+> and the Loan Initiation Fee). The small **network gas fee** every on-chain action also
 > requires — paid to the blockchain validators when you create an
 > offer, accept, repay, claim, etc. — is a separate charge that goes
 > to the network, not to Vaipakam. The protocol can't discount it

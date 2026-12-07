@@ -85,7 +85,7 @@ toggle입니다. 한 번만 켜면 됩니다.
 tier가 실시간으로 떨어집니다.
 
 > **Blockchain network gas 관련 안내.** 위의 discount는 Vaipakam의
-> **protocol fees**(Yield Fee, Loan Initiation Fee)에 적용됩니다.
+> **protocol fees**(이자 수수료, Loan Initiation Fee)에 적용됩니다.
 > 모든 on-chain action에 필요한 작은 **gas fee** (offer create,
 > accept, repay, claim 등을 할 때 blockchain validators에게 pay하는
 > 것)는 별도의 charge로, network로 가며 Vaipakam에게 가지 않습니다.

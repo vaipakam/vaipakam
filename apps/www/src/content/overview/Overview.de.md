@@ -105,12 +105,12 @@ Er klickt auf **Zurückzahlen**, unterschreibt eine Transaktion, und
 1.006,58 USDC fließen in die Kreditabwicklung. Daraus:
 
 - Sie erhalten **`{liveValue:exampleLenderNet}` USDC** (Hauptbetrag + Zinsen abzüglich
-  einer Renditegebühr von `{liveValue:treasuryFeeBps}` % nur auf den Zinsanteil)
-- Die Treasury erhält **`{liveValue:exampleTreasuryYieldFee}` USDC** als Renditegebühr
+  einer Zinsgebühr von `{liveValue:treasuryFeeBps}` % nur auf den Zinsanteil)
+- Die Treasury erhält **`{liveValue:exampleTreasuryYieldFee}` USDC** als Zinsgebühr
 - Das WETH des Kreditnehmers wird entsperrt
 
 Diese Beträge sind auf den Cent gerundet. Die exakten Zinsen betragen
-6,575342 USDC und die exakte Renditegebühr `{liveValue:exampleTreasuryYieldFeeExact}` USDC. Wer eine
+6,575342 USDC und die exakte Zinsgebühr `{liveValue:exampleTreasuryYieldFeeExact}` USDC. Wer eine
 gerundete Zahl von einer anderen abzieht, landet deshalb einen Cent
 daneben — abgerechnet wird mit den ungerundeten Beträgen.
 
@@ -225,11 +225,11 @@ nicht annehmen, bis Sie das Zustimmungskästchen ankreuzen.
 
 Zwei Gebühren, beide klein:
 
-- **Renditegebühr — `{liveValue:treasuryFeeBps}` %** der **Zinsen**,
+- **Zinsgebühr — `{liveValue:treasuryFeeBps}` %** der **Zinsen**,
   die Sie als Kreditgeber verdienen (nicht des Hauptbetrags). Bei
   einem 30-Tage-Kredit zu 8 % APR über 1.000 USDC verdient der
   Kreditgeber ~6,58 USDC Zinsen, davon sind ~0,132 USDC die
-  Renditegebühr beim Standard-Satz.
+  Zinsgebühr beim Standard-Satz.
 - **Kreditinitiierungsgebühr** — ein Anteil des Verleihbetrags, der
   von der Laufzeit des Kredits abhängt, vom Kreditnehmer bei der
   Erstellung gezahlt: `{liveValue:loanInitiationFeeBps}` % für eine Laufzeit bis
@@ -240,7 +240,7 @@ Zwei Gebühren, beide klein:
 
 Beide Gebühren können um **bis zu `{liveValue:tier4DiscountBps}` %
 rabattiert** werden, indem Sie VPFI im Vault halten (siehe unten).
-Bei Default oder Liquidation wird keine Renditegebühr auf
+Bei Default oder Liquidation wird keine Zinsgebühr auf
 zurückgewonnene Zinsen erhoben — das Protokoll profitiert nicht von
 einem gescheiterten Kredit.
 
@@ -259,7 +259,7 @@ zwei Zahlen oben.
 > jedes anderen Tokens auf derselben Chain zahlen würden. Der Betrag
 > hängt von der Chain und der Netzwerk-Auslastung im Moment ab,
 > nicht von der Größe Ihres Kredits. Die obigen Protokollgebühren
-> (Renditegebühr `{liveValue:treasuryFeeBps}` %
+> (Zinsgebühr `{liveValue:treasuryFeeBps}` %
 > und Kreditinitiierungsgebühr)
 > sind vollständig getrennt vom Netzwerk-Gas und die einzigen, die
 > das Protokoll selbst erhebt.

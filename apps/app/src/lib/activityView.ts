@@ -373,7 +373,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // zero amount, when the position NFT returns to the stored party). One
   // static label serves both, so it names the update, not a direction.
   TierExclusionUpdated: { label: 'VPFI discount-tier exclusion updated', category: 'other', priority: 12 },
-  VPFIYieldFeeDiscountApplied: { label: 'Yield fee discount applied (paid in VPFI)', category: 'loan-close', priority: 12 },
+  VPFIYieldFeeDiscountApplied: { label: 'Interest fee discount applied (paid in VPFI)', category: 'loan-close', priority: 12 },
   VaultRentalUpdated: { label: 'Rental access updated', category: 'loan-modify', priority: 12 },
   // #2703 — kinds the participants rule (@vaipakam/lib/activityParticipants)
   // admits to a wallet's page because the wallet is a party: its own

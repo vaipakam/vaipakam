@@ -141,11 +141,11 @@ qu'une moyenne sur toute la vie du prêt les aurait conservés. Le
 changement a renforcé la défense contre le rechargement bref et
 raccourci la mémoire.
 
-**Cela vaut pour le yield-fee du prêteur.** Le taux de l'emprunteur sur les
+**Cela vaut pour le interest-fee du prêteur.** Le taux de l'emprunteur sur les
 frais d'initiation est lu une seule fois, à l'acceptation du prêt ; ensuite, ni
 un retrait ni un rechargement ne le modifient.
 
-La remise s'applique au yield-fee du prêteur au moment du
+La remise s'applique au interest-fee du prêteur au moment du
 règlement et au Loan Initiation Fee de l'emprunteur, où elle est
 une **réduction directe des frais que tu paies dans l'actif
 prêté**, appliquée à l'acceptation du prêt. Aucun VPFI n'est
@@ -162,7 +162,7 @@ rabais à réclamer ensuite.
 > qui ne peut pas arriver.
 
 > **Le gas du réseau est séparé.** La remise ci-dessus s'applique
-> aux **frais de protocole** de Vaipakam (yield-fee
+> aux **frais de protocole** de Vaipakam (interest-fee
 > `{liveValue:treasuryFeeBps}` %, Loan Initiation Fee). Les **frais de gas du
 > réseau blockchain** que requiert chaque action on-chain — payés
 > aux validateurs sur Base / Sepolia / Arbitrum / etc. lors de la
@@ -709,7 +709,7 @@ pouvez pas accidentellement le cocher sur une offre non éligible.
   remboursement au moment du remplissage : le prêt devient
   remboursé ; le dû du prêteur (le coupon complet quand le prêt a
   été créé avec `useFullTermInterest = true`, sinon les intérêts
-  accumulés jusque-là, plus toute remise sur les frais de rendement
+  accumulés jusque-là, plus toute remise sur les frais sur intérêts
   du prêteur) est placé dans le vault du prêteur et payé au
   détenteur actuel de la position prêteur via le claim prêteur
   ordinaire ; la trésorerie reçoit son prélèvement net de cette
@@ -1122,7 +1122,7 @@ Actions permissionless disponibles à tous quel que soit le rôle :
 - **Réclamer en tant que prêteur** — uniquement en état terminal. Rend
   principal plus intérêts moins la coupe de trésorerie figée à la
   création de ton prêt (`{liveValue:treasuryFeeBps}`% pour les prêts
-  créés au taux actuel ; encore réduite par ta remise yield-fee VPFI
+  créés au taux actuel ; encore réduite par ta remise interest-fee VPFI
   pondérée dans le temps quand le consentement est activé). Brûle le NFT de
   position de prêteur.
 - **Initier un retrait anticipé** — liste le NFT de position de
@@ -2421,7 +2421,7 @@ Le `periodicInterestCadence` d'une offre de prêt suit la règle de la demande (
 
 ### Lend : Le tarif de frais Full sur une offre
 
-L'adhésion du prêteur est le même `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, envoyé après `createOffer`. Elle est refusée avec `OfferAlreadyAccepted` dès que l'offre est prise en entier ou fermée ; une offre appariée en partie l'accepte encore, pour ses prêts suivants. La cotation est `quoteCStar` à `amount` et `amountMax`, et le plafond prend par défaut la cotation à `amountMax`. Chaque prêt est vérifié seul contre `maxCStar`, au prix de son principal, aux mêmes conditions qu'une demande (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, ou un déclassement s'il est permis) ; la vérification du prêteur utilise le VPFI libre actuel du coffre. Un tarif perçu marque le `lenderMode` du prêt comme Full, et chaque règlement des frais de rendement du prêteur ajoute alors `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) à la remise du détenteur de la position sur la part du protocole, plafonnée à `MAX_FEE_DISCOUNT_BPS` (5000), avec ou sans le consentement à la remise de détention. Une prolongation sur place (`repriceFeeEntitlementOnExtension`) met la marque à None pour la nouvelle durée.
+L'adhésion du prêteur est le même `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, envoyé après `createOffer`. Elle est refusée avec `OfferAlreadyAccepted` dès que l'offre est prise en entier ou fermée ; une offre appariée en partie l'accepte encore, pour ses prêts suivants. La cotation est `quoteCStar` à `amount` et `amountMax`, et le plafond prend par défaut la cotation à `amountMax`. Chaque prêt est vérifié seul contre `maxCStar`, au prix de son principal, aux mêmes conditions qu'une demande (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, ou un déclassement s'il est permis) ; la vérification du prêteur utilise le VPFI libre actuel du coffre. Un tarif perçu marque le `lenderMode` du prêt comme Full, et chaque règlement des frais sur intérêts du prêteur ajoute alors `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) à la remise du détenteur de la position sur la part du protocole, plafonnée à `MAX_FEE_DISCOUNT_BPS` (5000), avec ou sans le consentement à la remise de détention. Une prolongation sur place (`repriceFeeEntitlementOnExtension`) met la marque à None pour la nouvelle durée.
 
 <a id="lend-offer-review"></a>
 

@@ -98,12 +98,12 @@ Interest = 1,000 USDC × 8% × (30 / 365) = ~6.58 USDC
 USDC loan settlement में move होते हैं। इसमें से:
 
 - आपको **`{liveValue:exampleLenderNet}` USDC** मिलते हैं (principal + interest, interest
-  वाले हिस्से पर केवल `{liveValue:treasuryFeeBps}`% Yield Fee घटाकर)
-- Treasury को **`{liveValue:exampleTreasuryYieldFee}` USDC** Yield Fee के रूप में मिलते हैं
+  वाले हिस्से पर केवल `{liveValue:treasuryFeeBps}`% ब्याज शुल्क घटाकर)
+- Treasury को **`{liveValue:exampleTreasuryYieldFee}` USDC** ब्याज शुल्क के रूप में मिलते हैं
 - Borrower का WETH unlock हो जाता है
 
 ये आंकड़े cent तक round किए गए हैं। सटीक interest 6.575342 USDC है और
-सटीक Yield Fee `{liveValue:exampleTreasuryYieldFeeExact}` USDC, इसलिए एक round किए गए आंकड़े से दूसरा
+सटीक ब्याज शुल्क `{liveValue:exampleTreasuryYieldFeeExact}` USDC, इसलिए एक round किए गए आंकड़े से दूसरा
 घटाने पर आप एक cent दूर रह जाते हैं — protocol बिना round किए amounts
 पर settle करता है।
 
@@ -211,10 +211,10 @@ accept नहीं करने देगा।
 
 सिर्फ दो fees हैं, और दोनों छोटी हैं:
 
-- **Yield Fee — `{liveValue:treasuryFeeBps}`%** उस **interest** का
+- **ब्याज शुल्क — `{liveValue:treasuryFeeBps}`%** उस **interest** का
   जो आप lender के रूप में कमाते हैं (principal का नहीं)। 1,000 USDC
   के 30-day 8% APR loan पर lender ~6.58 USDC interest कमाता है,
-  जिसमें से ~0.132 USDC default rate पर Yield Fee है।
+  जिसमें से ~0.132 USDC default rate पर ब्याज शुल्क है।
 - **Loan Initiation Fee** — lending amount का हिस्सा, जो loan की
   अवधि से तय होता है, origination पर borrower द्वारा paid: `{liveValue:lifBaseTermDays}`
   दिन तक की अवधि के लिए `{liveValue:loanInitiationFeeBps}`%, फिर `{liveValue:lifYearDays}` दिन पर
@@ -224,7 +224,7 @@ accept नहीं करने देगा।
 
 दोनों fees को vault में VPFI hold करके **`{liveValue:tier4DiscountBps}`%
 तक discount** किया जा सकता है (नीचे देखें)। Default या liquidation पर
-recovered interest पर कोई Yield Fee collect नहीं होती — protocol
+recovered interest पर कोई ब्याज शुल्क collect नहीं होती — protocol
 failed loan से profit नहीं करता।
 
 कोई withdrawal fees नहीं, कोई idle fees नहीं, कोई streaming fees
@@ -239,7 +239,7 @@ failed loan से profit नहीं करता।
 > को जाती है, **Vaipakam को नहीं** — यह वही fee है जो आप उसी chain
 > पर कोई भी token भेजने पर pay करते। यह amount chain और उस वक्त
 > की network congestion पर depend करती है, आपके loan के size पर
-> नहीं। ऊपर बताई गई protocol fees (Yield Fee
+> नहीं। ऊपर बताई गई protocol fees (ब्याज शुल्क
 > `{liveValue:treasuryFeeBps}`%, Loan Initiation Fee)
 > पूरी तरह network gas से अलग
 > हैं और सिर्फ यही दो charges protocol खुद collect करता है।

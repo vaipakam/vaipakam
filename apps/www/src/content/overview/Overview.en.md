@@ -90,12 +90,12 @@ They click **Repay**, sign a transaction, and 1,006.58 USDC moves
 into the loan settlement. From this:
 
 - You receive **`{liveValue:exampleLenderNet}` USDC** (principal + interest minus a `{liveValue:treasuryFeeBps}`%
-  Yield Fee on the interest portion only)
-- The treasury receives **`{liveValue:exampleTreasuryYieldFee}` USDC** as the Yield Fee
+  Interest Fee, the platform's share of the interest a lender receives, taken on the interest portion only)
+- The treasury receives **`{liveValue:exampleTreasuryYieldFee}` USDC** as the Interest Fee
 - The borrower's WETH is unlocked
 
 Those figures are rounded to the cent. The exact interest is
-6.575342 USDC and the exact Yield Fee `{liveValue:exampleTreasuryYieldFeeExact}` USDC, so subtracting
+6.575342 USDC and the exact Interest Fee `{liveValue:exampleTreasuryYieldFeeExact}` USDC, so subtracting
 one rounded number from another leaves you a cent off — the protocol
 settles on the unrounded amounts.
 
@@ -203,11 +203,11 @@ tick the consent box.
 
 Two fees, both tiny:
 
-- **Yield Fee — `{liveValue:treasuryFeeBps}`%** of the **interest
-  and late fees** you earn as a lender (not of the principal — both
-  are lender earnings, so both are in the fee base). On a 30-day 8% APR
-  loan of 1,000 USDC, the lender earns ~6.58 USDC of interest, of
-  which ~0.132 USDC is the Yield Fee at the default rate.
+- **Interest Fee — `{liveValue:treasuryFeeBps}`%**, the platform's share of the interest a lender receives. It is
+  taken from the **interest and late fees** you receive as a lender,
+  never from the principal. On a 30-day 8% APR
+  loan of 1,000 USDC, the lender receives ~6.58 USDC of interest, of
+  which ~0.132 USDC is the Interest Fee at the default rate.
 - **Loan Initiation Fee** — a share of the lending amount set by
   the loan's term, paid by the borrower at origination:
   `{liveValue:loanInitiationFeeBps}`% for a term of up to `{liveValue:lifBaseTermDays}` days, rising
@@ -217,10 +217,10 @@ Two fees, both tiny:
 
 Both fees can be **discounted up to `{liveValue:tier4DiscountBps}`%** by holding VPFI in the vault
 (see below). On default or liquidation, recovered funds go toward
-the lender's principal first; the **Yield Fee** applies only to the
+the lender's principal first; the **Interest Fee** applies only to the
 interest / late-fee portion of what is actually recovered above
 that principal. If the recovery doesn't even cover the principal,
-no **Yield Fee** is taken at all. One separate charge does apply in
+no **Interest Fee** is taken at all. One separate charge does apply in
 that scenario: when collateral is sold on a market to cover the
 debt, a small **liquidation handling charge** (2% of the sale
 proceeds by default) is deducted before the proceeds are applied to
@@ -240,7 +240,7 @@ a forced collateral sale after a default or liquidation.
 > network, **not to Vaipakam** — it's the same fee you'd pay sending
 > any token on the same chain. The amount depends on the chain and
 > on network congestion at the moment, not on the size of your loan.
-> The platform fees above (Yield Fee `{liveValue:treasuryFeeBps}`%
+> The platform fees above (Interest Fee `{liveValue:treasuryFeeBps}`%
 > and the Loan Initiation Fee) are
 > entirely separate from network gas and are the only charges the
 > protocol itself collects.

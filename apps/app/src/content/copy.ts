@@ -1791,7 +1791,7 @@ const copySource = {
     listYouCanLose: 'Temporary use of the NFT while it is rented — the renter can never transfer or sell it.',
     listWhenEnds: 'When the rental ends, the renter’s rights reset automatically; you claim your fees and reclaim the NFT from the rental’s detail page.',
     rentYouMayOwe: 'Nothing more — fees are prepaid.',
-    rentFeesNote: 'The price shown is the rental fee; Vaipakam’s cut comes out of the owner’s earnings, not on top of yours.',
+    rentFeesNote: 'The price shown is the rental fee; Vaipakam’s cut comes out of the rental fee the owner receives, not on top of yours.',
     listingsLoading: 'Loading rental listings…',
     tryAgain: 'Try again',
     title: 'Rent or lend an NFT',
@@ -4273,7 +4273,7 @@ const copySource = {
       // P2). `FeeEntitlement` is keyed by loanId, NOT by lender, and no
       // sale path resets it — only `repriceFeeEntitlementOnExtension`
       // touches the stamp. So the lender NFT carries `lenderMode ==
-      // Full` to the buyer, who inherits the yield-fee bump for the
+      // Full` to the buyer, who inherits the interest-fee bump for the
       // remaining term without paying any `C*` of their own. The seller
       // paid that in VPFI up front and keeps only the part already
       // settled.
@@ -4850,7 +4850,7 @@ const copySource = {
         loseNothingBeyondPay: 'Nothing beyond what you pay.',
         feesRepay: 'No extra Vaipakam fee to repay — the protocol’s cut comes out of the lender’s interest.',
         feesPreclose: 'No extra Vaipakam fee to close early — the protocol’s cut comes out of the lender’s interest.',
-        feesYield: 'The protocol’s yield fee comes out of the interest before payout.',
+        feesYield: 'The interest fee (the platform’s share of the interest a lender receives) comes out of the interest before payout.',
         feesRental: 'The protocol’s cut comes out of the rental fees before payout.',
         endsRepay: 'Immediately — the loan settles and your side is released.',
         endsPreclose: 'Immediately — the loan settles today and your collateral is released.',
@@ -6819,7 +6819,7 @@ const copySource = {
       ['basePct', 'baseDays', 'yearPct', 'yearDays', 'yieldPct'],
     ),
     // Non-committal variant for the disconnected /help fallback — the
-    // exact loan-initiation and yield-fee percentages are live,
+    // exact loan-initiation and interest-fee percentages are live,
     // governance-tunable config (a wallet-free RPC read pulls the ABI,
     // which /help stays clear of on first paint, UX2-008). Quoting a
     // hardcoded default here could publish a stale rate if governance
@@ -7351,7 +7351,7 @@ const copySource = {
       SwapAdapterSucceeded: 'Swap route used',
       SwapAllAdaptersFailed: 'Every swap route failed',
       TierExclusionUpdated: 'VPFI discount-tier exclusion updated',
-      VPFIYieldFeeDiscountApplied: 'Yield fee discount applied (paid in VPFI)',
+      VPFIYieldFeeDiscountApplied: 'Interest fee discount applied (paid in VPFI)',
       VaultRentalUpdated: 'Rental access updated',
       ApprovalForAll: 'Approval for all position NFTs',
       NFTMinted: 'Position NFT minted',

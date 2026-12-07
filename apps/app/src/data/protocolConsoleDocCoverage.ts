@@ -116,7 +116,6 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Repatriation endpoints (`repatriationEndpoints`, `repatriationTokenAdminRegistry`)': {
     notShown: 'rewards-and-recycling',
   },
-  'KYC tier 0 / tier 1 thresholds (numeraire)': { notShown: 'not-on-retail' },
   'Standing-intent fill switch (`lenderIntentEnabled`)': { shown: ['lenderIntentEnabled'] },
   'Standing-intent admission floor (`minIntentFillNumeraire`)': { shown: ['minIntentFillNumeraire'] },
   'Offer-book bounds (`minOfferValueNumeraire`, `maxOpenOffersPerWallet`)': {

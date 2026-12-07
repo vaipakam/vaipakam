@@ -94,12 +94,12 @@ borrower가 **Repay**를 click하고 transaction에 sign하면, 1,006.58
 USDC가 loan settlement로 이동합니다. 여기서:
 
 - 당신은 **`{liveValue:exampleLenderNet}` USDC**를 받습니다 (principal + interest에서
-  interest 부분에만 적용되는 `{liveValue:treasuryFeeBps}`% Yield Fee를 뺀 금액)
-- Treasury는 **`{liveValue:exampleTreasuryYieldFee}` USDC**를 Yield Fee로 받습니다
+  interest 부분에만 적용되는 `{liveValue:treasuryFeeBps}`% 이자 수수료를 뺀 금액)
+- Treasury는 **`{liveValue:exampleTreasuryYieldFee}` USDC**를 이자 수수료로 받습니다
 - Borrower의 WETH는 unlock됩니다
 
 이 숫자들은 cent 단위로 반올림한 값입니다. 정확한 interest는 6.575342 USDC,
-정확한 Yield Fee는 `{liveValue:exampleTreasuryYieldFeeExact}` USDC이므로, 반올림한 숫자끼리 빼면 1 cent가
+정확한 이자 수수료는 `{liveValue:exampleTreasuryYieldFeeExact}` USDC이므로, 반올림한 숫자끼리 빼면 1 cent가
 어긋납니다. protocol은 반올림하지 않은 금액으로 settle합니다.
 
 dashboard에 **Claim** button이 보입니다. click하면 `{liveValue:exampleLenderNet}` USDC가
@@ -198,10 +198,10 @@ collateral의 in-kind settlement path를 설명합니다. consent box를 tick하
 
 fees는 두 가지이며, 둘 다 작습니다.
 
-- **Yield Fee — `{liveValue:treasuryFeeBps}`%** lender로서 얻는
+- **이자 수수료 — `{liveValue:treasuryFeeBps}`%** lender로서 얻는
   **interest**의 비율입니다 (principal의 비율이 아닙니다). 1,000 USDC를
   30-day 8% APR로 lending하는 loan에서는 lender가 약 6.58 USDC interest를
-  얻고, 그중 default rate에서 약 0.132 USDC가 Yield Fee입니다.
+  얻고, 그중 default rate에서 약 0.132 USDC가 이자 수수료입니다.
 - **Loan Initiation Fee** — loan 기간에 따라 정해지는 lending amount의
   비율이며, origination 시 borrower가 pay합니다. 기간 `{liveValue:lifBaseTermDays}`일까지는
   `{liveValue:loanInitiationFeeBps}`%, `{liveValue:lifYearDays}`일에 `{liveValue:lifYearlyBps}`%까지 고르게 오르고, 그 이후에는
@@ -210,7 +210,7 @@ fees는 두 가지이며, 둘 다 작습니다.
 
 두 fee 모두 vault에 VPFI를 hold하면 **최대 `{liveValue:tier4DiscountBps}`%
 discount**를 받을 수 있습니다(아래 참고). default나 liquidation에서는
-recovered interest에 Yield Fee가 collect되지 않습니다 — protocol은
+recovered interest에 이자 수수료가 collect되지 않습니다 — protocol은
 failed loan에서 profit하지 않습니다.
 
 withdrawal fees, idle fees, streaming fees, principal에 대한 "performance"
@@ -223,7 +223,7 @@ fees는 없습니다. protocol이 가져가는 것은 위의 두 fee뿐입니다
 > network로 갑니다 — **Vaipakam으로 가지 않습니다**. 같은 chain에서
 > 다른 token을 보낼 때 pay하는 fee와 동일합니다. 금액은 chain과
 > 그 시점의 network 혼잡도에 따라 달라지며, loan의 size에는 의존하지
-> 않습니다. 위의 protocol fees(Yield Fee `{liveValue:treasuryFeeBps}`%,
+> 않습니다. 위의 protocol fees(이자 수수료 `{liveValue:treasuryFeeBps}`%,
 > Loan Initiation Fee)는
 > network gas와 완전히 별개이며, protocol 자체가 collect하는 것은
 > 이 두 가지뿐입니다.

@@ -179,8 +179,8 @@
     "liquidationDesc": "Fällt der Health Factor unter den Schwellenwert? Eine erlaubnisfreie DEX-Liquidation greift. Ist die Karenzzeit abgelaufen? Es folgt der zeitbasierte Default mit Sicherheitenübertragung.",
     "precloseTitle": "Vorzeitige Schließung und Refinanzierung",
     "precloseDesc": "Der Borrower kann vorzeitig zurückzahlen, die Schuld an einen anderen Borrower übertragen oder mit einer neuen Lender-Position verrechnen – stets unter Schutz des ursprünglichen Lenders.",
-    "alertsTitle": "Smarte Benachrichtigungen",
-    "alertsDesc": "Plattformfinanzierte SMS- und E-Mail-Benachrichtigungen für LTV-Warnungen, Rückzahlungserinnerungen, Liquidationsereignisse und auszahlbare Mittel."
+    "alertsTitle": "Positionswarnungen",
+    "alertsDesc": "Kostenlose Telegram-Warnungen, wenn der Health Factor eines Kredits fällt, bevor eine Rückzahlung oder Karenzzeit endet und bevor periodische Zinsen fällig werden. Push-Benachrichtigungen gibt es, wo der Absender sie unterstützt, bezahlt nur mit Zustimmung Ihrer Wallet."
   },
   "howItWorksSection": {
     "sectionLabel": "So funktioniert es",
@@ -200,12 +200,12 @@
     "step3Desc": "Position über das Dashboard überwachen. Bei steigendem LTV Sicherheiten ergänzen. Bei robustem Health Factor Überschüsse entnehmen. Vor dem Erreichen kritischer Schwellen benachrichtigt werden.",
     "step3Detail1": "LTV-Überwachung in Echtzeit",
     "step3Detail2": "Sicherheitenverwaltung",
-    "step3Detail3": "SMS- und E-Mail-Warnungen",
+    "step3Detail3": "Telegram- und Push-Warnungen",
     "step4Title": "Abwickeln oder beanspruchen",
     "step4Desc": "Pünktlich zurückzahlen und Sicherheiten zurückerhalten. Der Lender beansprucht Kapital plus Zinsen über das NFT. Bei einem Default folgen Liquidation oder vollständige Sicherheitenübertragung gemäß Protokollregeln.",
     "step4Detail1": "NFT zur Auszahlung vorlegen",
     "step4Detail2": "Säumniszuschläge auf 5% begrenzt",
-    "step4Detail3": "Laufzeitabhängige Kreditinitiierungsgebühr (0,2% bis 30 Tage) + 10% Renditegebühr auf Zinsen",
+    "step4Detail3": "Laufzeitabhängige Kreditinitiierungsgebühr (0,2% bis 30 Tage) + 10% Zinsgebühr auf Zinsen",
     "step4Detail4": "Gestaffelter VPFI-Rabatt: 10% / 15% / 20% / 24% auf beide Gebühren je nach Vault-Guthaben"
   },
   "security": {
@@ -369,7 +369,7 @@
         "q": "Welche Gebühren erhebt die Plattform?",
         "a1": "Zwei Hauptgebühren plus eine Säumnisstaffel:",
         "li1": "<s>Kreditstartgebühr — nach Laufzeit des Kredits</s> auf ERC-20-Kredite: 0,2 % für eine Laufzeit bis 30 Tage, gleichmäßig steigend auf 1 % bei 365 Tagen, darüber hinaus 1 % pro Jahr, anteilig. Sie wird beim Kreditstart vom Hauptbetrag abgezogen, sodass der Kreditnehmer den angebotenen Betrag abzüglich der Gebühr erhält, aber weiterhin den vollen Hauptbetrag schuldet. Eine spätere Verlängerung fügt die Gebühr für die zusätzliche Laufzeit hinzu. Das sind die Standardeinstellungen, die die Governance anpassen kann.",
-        "li2": "<s>Renditegebühr — 10 %</s> auf von Kreditgebern verdiente Zinsen und auf von NFT-Eignern verdiente Mietgebühren.",
+        "li2": "<s>Zinsgebühr — 10 %</s> auf von Kreditgebern verdiente Zinsen und auf von NFT-Eignern verdiente Mietgebühren.",
         "li3": "<s>Säumniszuschläge:</s> 1 % pauschal am Tag des Versäumnisses, plus 0,5 % je weiterem Tag, gedeckelt auf 5 % des Hauptbetrags. Säumniszuschläge fließen an die Treasury.",
         "a2": "VPFI-Halter können <em>beide</em> Hauptgebühren über eine einzige plattformweite Zustimmung reduzieren — siehe den Eintrag zum VPFI-Rabatt unten."
       },
@@ -380,7 +380,7 @@
         "tableVault": "VPFI im Vault",
         "tableDiscount": "Rabatt",
         "tableInitiation": "Effektive Initiierung",
-        "tableYield": "Effektive Renditegebühr",
+        "tableYield": "Effektive Zinsgebühr",
         "row3Vault": "≥ 5.000, ≤ 20.000",
         "row4Vault": "> 20.000"
       },

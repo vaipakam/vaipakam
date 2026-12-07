@@ -150,7 +150,7 @@ per-party Full tariff is enabled and confirmed for that loan, a flat
 +10-point bonus — and the sum is then clamped to 50%
 (`MAX_FEE_DISCOUNT_BPS`) before it is applied. So configuring a
 90%-BPS tier does not create a 90% discount; it creates a discount
-that clamps to half. The same clamp bounds the lender-side yield-fee
+that clamps to half. The same clamp bounds the lender-side interest-fee
 discount.
 
 The accumulator that produces the time-weighted value re-stamps at
@@ -1030,7 +1030,7 @@ optional:
   discount). The periodic-interest auto-liquidation leg is NOT one of
   them — an earlier revision of this note counted it as a sixth; it
   deducts a handling fee on swap PROCEEDS and charges no lender
-  yield fee at all, so the bump has nothing to reduce there. The collateral
+  interest fee at all, so the bump has nothing to reduce there. The collateral
   prepay-SALE terminals were listed here too and are also REMOVED: they
   do pay a raw treasury leg with no eligibility call, but that leg is an
   ADDITIVE consideration item funded from the sale price — the lender
@@ -1174,32 +1174,6 @@ Address wiring for the #1568 Mode-A planned-surplus repatriation
 transport. Address-shaped, no numeric range. They are what makes a
 flagged surplus actionable; until they are set the surplus flag is
 purely advisory.
-
-## KYC (industrial-fork only — OFF on retail)
-
-### KYC tier 0 / tier 1 thresholds (numeraire)
-
-Range each: **[100, 1,000,000]** in 1e18-scaled numeraire-units —
-which, under the post-deploy default (`numeraireSymbol` empty,
-`ethNumeraireFeed` pointing at Chainlink ETH/USD), is read as USD
-($100 to $1M). Tier 0 must be < tier 1.
-
-> KYC is **OFF on the retail deploy** per CLAUDE.md — the
-> `kycEnforcementEnabled` flag stays `false` post-deploy; the
-> threshold values aren't read. These bounds are
-> belt-and-suspenders for the retail deploy and load-bearing for
-> the industrial fork.
-
-> **Generalizing Numeraire — B1 (2026-05-03).** The thresholds are stored in
-> numeraire-units (storage fields `kycTier0ThresholdNumeraire` /
-> `kycTier1ThresholdNumeraire`). After B1, both the threshold AND
-> the asset value are in numeraire-units (`getAssetPrice` returns
-> numeraire-quoted natively from the rotated Chainlink feeds), so
-> the comparison sites (`OfferFacet`, `RiskFacet`,
-> `DefaultedFacet`) compare numeraire-vs-numeraire — no boundary
-> conversion. The reference currency is fixed at deploy (see
-> "Numeraire, fixed at deploy" under "Periodic Interest Payment"
-> below); `updateKYCThresholds` re-tunes within it.
 
 ## Range orders and the matching kill-switch
 
@@ -1421,7 +1395,7 @@ numeraire (`PriceGuardNumeraireMismatch`). Moving a deployment to another
 reference currency is a fresh deployment.
 
 Every value denominated in it (`minPrincipalForFinerCadence`, the offer
-value floor, the standing-intent floor, the KYC tier thresholds) is tuned on
+value floor and the standing-intent floor) is tuned on
 its own setter, within the one numeraire. The feeds that quote it are guard
 entries (`EthNumeraireFeed`, `PythFeedId`, above).
 
@@ -1515,7 +1489,7 @@ no treasury pointer in the protocol registry. `AdminFacet.getTreasury()`
 reads the `TREASURY` of the CURRENT vault code (zero when no beacon is
 installed).
 
-The treasury is the destination for all yield-fee and loan-initiation-fee
+The treasury is the destination for all interest-fee and loan-initiation-fee
 flows that don't go to the matcher kickback or the VPFI tier discount
 (a direct reduction of the fee charged, not a rebate — see the
 Loan Initiation Fee section above).
@@ -1724,19 +1698,16 @@ follow-up drain.
 
 ### Sanctions oracle address
 
-(any `ISanctionsList`; never Chainalysis's retired on-chain oracle.
-Mainnets are meant to use Vaipakam's own `SanctionsList` — the OFAC SDN
-digital-currency addresses kept on-chain under split roles (an automated adder may only list; the
-multisig remover alone may delist, decided 2026-10-18), with the
-source file's hash and publication date recorded per update, OR-composed
-with RedStone's Sanctions Oracle where it is deployed (owner decision on
-#2443, 2026-10-17). Where the adder runs is still open, and no
-script configures a mainnet yet; testnets use the admin's
-`TestnetSanctionsOverlay`). Zero leaves the
-sanctions check fail-open during the deploy window (intentional);
-non-zero enables Tier-1 sanctions screening on protocol entrypoints.
-See CLAUDE.md "Retail-deploy policy" — sanctions ON, KYC + country-
-pair OFF on the retail deploy.
+`ProfileFacet.setSanctionsOracle(address)`, held by the Diamond owner
+(the admin multisig, then the timelock), sets the on-chain list the
+Diamond screens wallets against. A flagged wallet is refused at the
+entry points that open a position, move value to it or claim (offers,
+accepts, vault creation, VPFI moves, liquidation calls, early exits,
+preclose, refinance and claims); repayment, default and time-based
+liquidation stay open so the other party can be made whole. While
+it is unset, no wallet is screened. How the list is kept is described in
+the operations file `docs/ops/SanctionsListOperations.md`, which is not
+published here.
 
 ---
 

@@ -78,7 +78,7 @@ loan 开始时以 loan 自身的 asset 收取——不会为此花费任何 VPFI
 您可以随时关闭这个开关。如果您从 vault 中提取 VPFI，您的 tier
 会实时下降。
 
-> **关于 blockchain 网络 gas 的说明。** 上面的 discount 适用于 Vaipakam 的 **protocol fees**（Yield Fee、Loan Initiation Fee）。每次 on-chain action 都需要支付的小额 **gas fee**（在您 create offer、accept、repay、claim 等操作时支付给 blockchain validators）是另一笔费用，归网络所有，不归 Vaipakam。协议本身从不收到这笔费用，因此无法对其打折。
+> **关于 blockchain 网络 gas 的说明。** 上面的 discount 适用于 Vaipakam 的 **protocol fees**（利息费、Loan Initiation Fee）。每次 on-chain action 都需要支付的小额 **gas fee**（在您 create offer、accept、repay、claim 等操作时支付给 blockchain validators）是另一笔费用，归网络所有，不归 Vaipakam。协议本身从不收到这笔费用，因此无法对其打折。
 
 <a id="dashboard.rewards-summary"></a>
 

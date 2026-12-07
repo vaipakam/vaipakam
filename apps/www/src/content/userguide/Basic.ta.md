@@ -97,7 +97,7 @@ switch-ஐ எப்போது வேண்டுமானாலும் OFF 
 VPFI-ஐ எடுத்துவிட்டால், உங்கள் tier real-time-இல் குறையும்.
 
 > **Blockchain network gas பற்றிய note.** மேலே உள்ள discount
-> Vaipakam-ன் **protocol fees** (Yield Fee, Loan Initiation Fee)
+> Vaipakam-ன் **protocol fees** (வட்டிக் கட்டணம், Loan Initiation Fee)
 > மீது மட்டுமே apply ஆகும். ஒவ்வொரு on-chain action-ம் தேவைப்படும்
 > சிறிய **gas fee** (offer create, accept, repay, claim போது
 > blockchain validators-க்கு pay செய்யப்படுவது) - அது தனி charge,
