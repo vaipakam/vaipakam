@@ -53,7 +53,7 @@ const OFFER_PAGE = 20;
  *  Auto-lend list up to its view cap, the pair's first offers), so
  *  `complete` is false when either list is longer than what was read: the
  *  review then never says no lender can take the borrow. */
-export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTerms, borrower: Hex): Promise<{ sources: InstantSource[]; complete: boolean; found: Candidate[] }> {
+export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTerms, borrower: Hex): Promise<{ complete: boolean; found: Candidate[] }> {
   const [intents, offers] = await Promise.all([readLenderIntents(c, diamond), readPairOfferIds(c, diamond, t.lending, t.collateral, OFFER_PAGE)]);
   const eligible = eligibleSlots(intents.intents, t.lending, t.collateral, intents.at, borrower, t.termDays, t.maxRateBps);
   let unread = 0;
@@ -77,7 +77,7 @@ export async function readSources(c: PublicClient, diamond: Hex, t: BorrowNowTer
   const found = [...consented, ...fromOffers].filter((x): x is Candidate => x !== null);
   if (found.length === 0 && unread > 0) throw new Error(`${unread} borrow source(s) could not be read`);
   const complete = BigInt(intents.scanned) >= intents.total && BigInt(offers.ids.length) >= offers.total;
-  return { sources: orderSources(found, t.order).map((x) => x.source), complete, found };
+  return { complete, found };
 }
 
 /** The spread the other order is estimated at: the borrower's own when
@@ -135,10 +135,12 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
       () => null,
     ),
   ]);
-  const { sources, complete: searchComplete } = found;
-  // The estimate stops where the protocol's fill bound stops (#4067), so it
-  // never shows more covered than one transaction can fill.
-  const choice = sourceChoice(found.found, t.amount, t.order, spreadForOther(t), config.maxFills);
+  const { complete: searchComplete } = found;
+  // The list names no more sources than this network lets one borrow name
+  // (#3985), and the estimate stops where the fill bound stops (#4067), so
+  // it never shows more covered than one transaction can fill.
+  const sources = orderSources(found.found, t.order, config.maxSources).map((x) => x.source);
+  const choice = sourceChoice(found.found, t.amount, t.order, spreadForOther(t), config);
   const fromVault = free < t.collateralOffered ? free : t.collateralOffered;
   const walletPart = t.collateralOffered - fromVault;
   const approvalNeeded = walletPart > 0n && allowance < walletPart;
