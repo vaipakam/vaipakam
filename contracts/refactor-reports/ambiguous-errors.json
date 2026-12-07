@@ -1,9 +1,9 @@
 {
   "report": "ambiguous-errors",
   "counts": {
-    "entries": 1782,
+    "entries": 1781,
     "counts": {
-      "ambiguous": 1763,
+      "ambiguous": 1762,
       "text": 19,
       "reasonless": 0,
       "errors": 1520,
@@ -38,7 +38,6 @@
     "ambiguous AutoLifecycleSettingsFacet.setAutoExtendBorrowerCaps(uint256,bool,uint16,uint16,uint64,uint256) :: InvalidCaps() x2",
     "ambiguous AutoLifecycleSettingsFacet.setAutoExtendLenderCaps(uint256,bool,uint16,uint16,uint64) :: EnforcedPause() x2",
     "ambiguous AutoLifecycleSettingsFacet.setAutoExtendLenderCaps(uint256,bool,uint16,uint16,uint64) :: InvalidCaps() x2",
-    "ambiguous AutoLifecycleSettingsFacet.setAutoLendConsent(bool) :: EnforcedPause() x2",
     "ambiguous AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan(bool) :: EnforcedPause() x2",
     "ambiguous AutoLifecycleSettingsFacet.setAutoRefinanceCaps(uint256,bool,uint16,uint64) :: EnforcedPause() x2",
     "ambiguous AutoLifecycleSettingsFacet.setAutoRefinanceCaps(uint256,bool,uint16,uint64) :: InvalidCaps() x2",
