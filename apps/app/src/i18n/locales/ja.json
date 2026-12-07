@@ -2924,6 +2924,7 @@
         "AutoExtendBorrowerCapsChanged": "自動延長の上限を更新",
         "AutoExtendLenderCapsChanged": "自動延長の上限を更新",
         "AutoListOptOutCleared": "猶予期間中の自動出品：有効",
+        "AutoListOptedOut": "猶予期間中の自動出品：無効",
         "AutoRefinanceCapsChanged": "自動借り換えの上限を更新",
         "AdvanceTaken": "前払いを受領",
         "AdvanceRepaidByHolder": "前払いを返済",

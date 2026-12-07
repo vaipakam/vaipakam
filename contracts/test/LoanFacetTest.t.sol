@@ -655,6 +655,37 @@ contract LoanFacetTest is Test {
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Active));
     }
 
+    /// @dev #3534 — a loan keeps the liquidation handling fee and the
+    ///      liquidator incentive cap it opened under: a later governance
+    ///      change applies to new loans only.
+    function testInitiateLoan_stampsLiquidationTermsAtInit() public {
+        ConfigFacet(address(diamond)).setLiquidationConfig(150, 0, 250);
+        uint256 offerId = createOffer(
+            mockERC20,
+            mockCollateralERC20,
+            LibVaipakam.AssetType.ERC20,
+            1000 ether,
+            2000 ether,
+            30,
+            0,
+            0
+        );
+        LibAcceptTerms.AcceptTerms memory _t =
+            LibAcceptTestSigner.buildTerms(address(diamond), borrower, offerId, true, 0);
+        bytes memory _sig = LibAcceptTestSigner.sign(address(diamond), _t, borrowerPk);
+        vm.prank(borrower);
+        uint256 loanId = OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
+
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(loan.liquidationHandlingFeeBpsAtInit, 150, "handling fee stamped");
+        assertEq(loan.maxLiquidatorIncentiveBpsAtInit, 250, "incentive cap stamped");
+
+        ConfigFacet(address(diamond)).setLiquidationConfig(400, 0, 100);
+        loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(loan.liquidationHandlingFeeBpsAtInit, 150, "retune leaves the open loan's fee");
+        assertEq(loan.maxLiquidatorIncentiveBpsAtInit, 250, "retune leaves the open loan's cap");
+    }
+
     function testInitiateLoanRevertsLowHF() public {
         // Mock low HF
         vm.mockCall(

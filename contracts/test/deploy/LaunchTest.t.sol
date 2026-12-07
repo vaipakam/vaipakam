@@ -1235,7 +1235,12 @@ contract LaunchTest is Test {
     function test_Testnet_RefusesAnOracleThatIsNoSanctionsList() public {
         vm.chainId(84532);
         vm.startPrank(admin);
-        ProfileFacet(diamond).setSanctionsOracle(address(new LaunchCodeStub()));
+        // #3929: the setter refuses a screen that cannot answer, so set an
+        // answering one and then replace its code: the launch probe must
+        // still catch a screen that stopped being a sanctions list.
+        address screen = address(new MockSanctionsList());
+        ProfileFacet(diamond).setSanctionsOracle(screen);
+        vm.etch(screen, address(new LaunchCodeStub()).code);
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
         _addAdapter(address(new LaunchAdapterStub()));

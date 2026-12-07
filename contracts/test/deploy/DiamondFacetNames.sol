@@ -181,7 +181,10 @@ abstract contract DiamondFacetNames {
     ///      154 → 155 with `OfferAcceptTermsFacet` (the accept-terms check,
     ///      split off OfferAcceptFacet for EIP-170, #3851).
     ///      155 → 156 with `OutflowLimitFacet` (#3206, the withdrawal limit).
-    function cutFacetNames() internal pure returns (string[156] memory) {
+    ///      156 → 157 with `SwapToRepaySettleFacet` (the partial
+    ///      swap-to-repay's settlement, split off SwapToRepayPartialFacet
+    ///      for EIP-170).
+    function cutFacetNames() internal pure returns (string[157] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -408,6 +411,9 @@ abstract contract DiamondFacetNames {
             "FlashLoanFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
+            // The partial swap-to-repay's settlement (EIP-170 split off
+            // SwapToRepayPartialFacet).
+            "SwapToRepaySettleFacet",
             "SwapToRepayIntentFacet",
             "TreasuryFacet",
             "VaipakamNFTFacet",

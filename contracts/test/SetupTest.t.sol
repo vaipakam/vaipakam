@@ -74,6 +74,7 @@ import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
+import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -730,7 +731,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](157);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](158);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1464,6 +1465,13 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(OutflowLimitFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getOutflowLimitFacetSelectors()
+        });
+        // The partial swap-to-repay's settlement (EIP-170 split off
+        // SwapToRepayPartialFacet).
+        cuts[157] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(SwapToRepaySettleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getSwapToRepaySettleFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

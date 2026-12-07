@@ -3355,6 +3355,11 @@
   },
   {
     "type": "error",
+    "name": "KeeperLatchFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "KeeperNotApproved",
     "inputs": []
   },
@@ -3418,6 +3423,17 @@
         "name": "maxSecs",
         "type": "uint32",
         "internalType": "uint32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "KeeperStopped",
+    "inputs": [
+      {
+        "name": "keeper",
+        "type": "address",
+        "internalType": "address"
       }
     ]
   },
@@ -5559,6 +5575,17 @@
     "type": "error",
     "name": "SaleOfferAlreadyExists",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "SanctionsOracleInvalid",
+    "inputs": [
+      {
+        "name": "oracle",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

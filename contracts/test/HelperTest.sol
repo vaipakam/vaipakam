@@ -150,6 +150,7 @@ import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
+import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -851,7 +852,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](47);
+        selectors = new bytes4[](50);
         selectors[0] = AdminFacet.getTreasury.selector;
         selectors[1] = AdminFacet.setZeroExProxy.selector;
         selectors[2] = AdminFacet.setallowanceTarget.selector;
@@ -905,6 +906,10 @@ contract HelperTest {
         // #3173 — the bounded escape period.
         selectors[45] = AdminFacet.setEscapeGraceSeconds.selector;
         selectors[46] = AdminFacet.getEscapeGraceSeconds.selector;
+        // #4325 — the per-address keeper stop.
+        selectors[47] = AdminFacet.stopKeeper.selector;
+        selectors[48] = AdminFacet.unstopKeeper.selector;
+        selectors[49] = AdminFacet.isKeeperStopped.selector;
         return selectors;
     }
 
@@ -913,7 +918,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](32);
+        selectors = new bytes4[](34);
         selectors[0] = ProfileFacet.updateKYCStatus.selector;
         selectors[1] = ProfileFacet.getUserCountry.selector;
         selectors[2] = ProfileFacet.isKYCVerified.selector;
@@ -952,6 +957,9 @@ contract HelperTest {
         selectors[30] = ProfileFacet.setOfferCreatorFullTariff.selector;
         // #2984 — the three-way sanctions read.
         selectors[31] = ProfileFacet.sanctionsStatus.selector;
+        // #3974 — the strict opening screen's marker.
+        selectors[32] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
+        selectors[33] = ProfileFacet.latchOfferKeepersToLoan.selector;
         return selectors;
     }
 
@@ -1404,13 +1412,14 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](7);
         selectors[0] = RepayPeriodicFacet.autoDeductDaily.selector;
         selectors[1] = RepayPeriodicFacet.previewPeriodicSettle.selector;
         selectors[2] = RepayPeriodicFacet.nextPeriodCheckpoint.selector;
         selectors[3] = RepayPeriodicFacet.settlePeriodicInterest.selector;
         selectors[4] = RepayPeriodicFacet.bookInterestPayment.selector;
         selectors[5] = RepayPeriodicFacet.payInterest.selector;
+        selectors[6] = RepayPeriodicFacet.previewPartialRepay.selector; // #3299
     }
 
     /// T-090 — Borrower-initiated swap-to-repay facet selectors.
@@ -1423,6 +1432,13 @@ contract HelperTest {
         selectors[0] = SwapToRepayFacet.swapToRepayFull.selector;
         selectors[1] = SwapToRepayFacet.previewSwapToRepayFull.selector;
         selectors[2] = SwapToRepayFacet.swapToRepayFullByInstruction.selector;
+    }
+
+    /// @dev Mirrors `DeployDiamond._getSwapToRepaySettleSelectors`.
+    function getSwapToRepaySettleFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = SwapToRepaySettleFacet.settlePartialSwapProceeds.selector;
+        selectors[1] = SwapToRepaySettleFacet.previewSwapToRepayPartial.selector;
     }
 
     /// #2416 — the partial swap-to-repay route (split off SwapToRepayFacet).
@@ -1639,7 +1655,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](27);
+        selectors = new bytes4[](29);
         selectors[0] = RiskAccessFacet.setVaultRiskTier.selector;
         selectors[1] = RiskAccessFacet.setIlliquidPairConsent.selector;
         selectors[2] = RiskAccessFacet.commitRiskTermsBump.selector; // #730 r5
@@ -1667,6 +1683,8 @@ contract HelperTest {
         selectors[24] = RiskAccessFacet.setVaultRiskTierChecked.selector; // #1522
         selectors[25] = RiskAccessFacet.getRiskTierMutationNonce.selector; // #1522
         selectors[26] = RiskAccessFacet.requireActorMayTransact.selector; // the gate loan creation self-calls
+        selectors[27] = RiskAccessFacet.getPairConsentUnlockAt.selector; // #3229
+        selectors[28] = RiskAccessFacet.getMidTierAckUnlockAt.selector; // #3229
     }
 
     /// @dev #1104 — preview cluster + cross-facet gate asserts split into
@@ -3730,7 +3748,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](11);
+        selectors = new bytes4[](14);
         selectors[0] = NFTPrepayListingFacet.postPrepayListing.selector;
         selectors[1] = NFTPrepayListingFacet.updatePrepayListing.selector;
         selectors[2] = NFTPrepayListingFacet.cancelPrepayListing.selector;
@@ -3747,6 +3765,9 @@ contract HelperTest {
         selectors[9] = NFTPrepayListingFacet.syncPrepaySaleListing.selector;
         // #2984 — the sync's own party set (keeper backstop read).
         selectors[10] = NFTPrepayListingFacet.prepaySaleListingParties.selector;
+        selectors[11] = NFTPrepayListingFacet.optOutOfAutoList.selector; // #3182
+        selectors[12] = NFTPrepayListingFacet.getPrepayListingDutchGraceMargin.selector; // #3185
+        selectors[13] = NFTPrepayListingFacet.getPrepayListingAutoListConduit.selector; // #3185
         return selectors;
     }
 

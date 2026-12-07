@@ -1,0 +1,61 @@
+// Tests for contracts/script/check-sanctions-screens.mjs (PLT-065, VLT-173).
+//
+// Hand-built AST nodes in the shape solc emits, as in the loan-terms writer
+// check's tests, which share the walk.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { REGISTRY_SITES, screenSites, verdict } from '../../../contracts/script/check-sanctions-screens.mjs';
+
+const libCall = (name) => ({
+  nodeType: 'FunctionCall',
+  src: '0:1:0',
+  expression: { nodeType: 'MemberAccess', memberName: name, expression: { nodeType: 'Identifier', name: 'LibVaipakam' } },
+  arguments: [],
+});
+const localCall = (name) => ({ nodeType: 'FunctionCall', src: '0:1:0', expression: { nodeType: 'Identifier', name }, arguments: [] });
+const registryRead = () => ({ nodeType: 'MemberAccess', memberName: 'sanctionsConfirmedFlagged', src: '0:1:0', expression: { nodeType: 'Identifier', name: 's' } });
+
+function unit(path, contract, fn, statements) {
+  return {
+    nodeType: 'SourceUnit',
+    absolutePath: path,
+    nodes: [
+      {
+        nodeType: 'ContractDefinition',
+        name: contract,
+        nodes: [{ nodeType: 'FunctionDefinition', kind: 'function', name: fn, body: { nodeType: 'Block', statements } }],
+      },
+    ],
+  };
+}
+
+test('opening-rule calls are counted apart from lenient ones; other calls are ignored', () => {
+  const f = screenSites([
+    unit('src/facets/X.sol', 'X', 'open', [libCall('assertMayOpenScreen'), localCall('_openingBlocked'), libCall('other')]),
+    unit('src/facets/X.sol', 'X', 'close', [libCall('_assertNotSanctioned'), libCall('isSanctionedAddress')]),
+  ]);
+  assert.equal(f.strict.get('src/facets/X.sol:X.open').count, 2);
+  assert.equal(f.lenient.get('src/facets/X.sol:X.close').count, 2);
+  assert.equal(f.lenient.has('src/facets/X.sol:X.open'), false);
+});
+
+test('an unlisted lenient read fails; a listed one with its count passes; a changed count, a stale entry and a missing reason fail', () => {
+  const f = screenSites([unit('src/facets/X.sol', 'X', 'close', [libCall('_assertNotSanctioned')])]);
+  const none = { strict: new Map(), lenient: new Map(), registry: new Map() };
+  assert.ok(verdict(f, [], []).some((p) => p.includes('src/facets/X.sol:X.close') && p.includes('assertMayOpenScreen')));
+  assert.deepEqual(verdict(f, [{ site: 'src/facets/X.sol:X.close', uses: 1, reason: 'a close-out' }], []), []);
+  assert.ok(verdict(f, [{ site: 'src/facets/X.sol:X.close', uses: 2, reason: 'a close-out' }], []).some((p) => p.includes('found 1')));
+  assert.ok(verdict(none, [{ site: 'src/facets/X.sol:X.close', uses: 1, reason: 'r' }], []).some((p) => p.includes('remove the entry')));
+  assert.ok(verdict(f, [{ site: 'src/facets/X.sol:X.close', uses: 1, reason: ' ' }], []).some((p) => p.includes('without a reason')));
+});
+
+test('the registry is read only at its listed sites', () => {
+  const bad = screenSites([unit('src/facets/X.sol', 'X', 'f', [registryRead()])]);
+  assert.ok(verdict(bad, [], REGISTRY_SITES).some((p) => p.includes('src/facets/X.sol:X.f') && p.includes('confirmedFlagged')));
+  const [file, rest] = REGISTRY_SITES[0].site.split(':');
+  const [contract, fn] = rest.split('.');
+  const ok = screenSites([unit(file, contract, fn, Array.from({ length: REGISTRY_SITES[0].uses }, registryRead))]);
+  assert.deepEqual(verdict(ok, [], [REGISTRY_SITES[0]]), []);
+  assert.ok(verdict(ok, [], REGISTRY_SITES).some((p) => p.includes('remove the entry')));
+});

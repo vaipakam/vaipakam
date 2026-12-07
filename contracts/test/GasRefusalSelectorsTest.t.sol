@@ -11,6 +11,7 @@ import {ProtocolBroadcastFacet} from "../src/facets/ProtocolBroadcastFacet.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {RateReference} from "../src/oracle/reference/RateReference.sol";
+import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 
 /// @dev Holds each named gas refusal {LibGasRefusal} lists equal to the
 ///      error it names, and checks the list's two answers.
@@ -24,6 +25,7 @@ contract GasRefusalSelectorsTest is Test {
         assertEq(LibGasRefusal.PLATFORM_APPLY_OUT_OF_GAS, VaultProtectionBase.PlatformApplyOutOfGas.selector);
         assertEq(LibGasRefusal.COLLECTION_CALL_GAS_SHORT, VaipakamVaultImplementation.CollectionCallGasShort.selector);
         assertEq(LibGasRefusal.UPDATE_OUT_OF_GAS, RateReference.UpdateOutOfGas.selector);
+        assertEq(LibGasRefusal.ADVANCE_PAYOUT_OUT_OF_GAS, LenderSideFacet.AdvancePayoutOutOfGas.selector);
     }
 
     function test_isNamed_readsTheSelectorOnly() public pure {

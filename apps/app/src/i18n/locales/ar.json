@@ -2924,6 +2924,7 @@
         "AutoExtendBorrowerCapsChanged": "تم تحديث حدود التمديد التلقائي",
         "AutoExtendLenderCapsChanged": "تم تحديث حدود التمديد التلقائي",
         "AutoListOptOutCleared": "الإدراج التلقائي في فترة السماح مُفعّل",
+        "AutoListOptedOut": "الإدراج التلقائي في فترة السماح متوقف",
         "AutoRefinanceCapsChanged": "تم تحديث حدود إعادة التمويل التلقائية",
         "AdvanceTaken": "تم أخذ سلفة",
         "AdvanceRepaidByHolder": "تم سداد السلفة",

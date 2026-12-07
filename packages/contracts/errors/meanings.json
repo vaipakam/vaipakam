@@ -19,6 +19,15 @@
       "actor": "user",
       "message": "Your account does not have the required role for this action."
     },
+    "SanctionsOracleInvalid": {
+      "actor": "operator",
+      "message": "The sanctions screen address given is not a contract that answers the screen's check (it has no code, it reverted, or its answer was not yes or no). Nothing was changed; the screen stays as it was."
+    },
+    "AdvancePayoutOutOfGas": {
+      "actor": "user",
+      "message": "The transaction did not carry enough gas for the payment owed on this position's advance, which runs in the same step. Nothing was changed. Send it again with a higher gas limit.",
+      "internal": false
+    },
     "AlreadyRecorded": {
       "actor": "nobody",
       "message": "The marketplace listing record refused an order the platform built itself (its order was already recorded, or its record was missing). The listing step checks this before it reaches the record, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
@@ -1045,6 +1054,22 @@
       "actor": "operator",
       "message": "There is no pending urgent approval for this governance change. Nothing was changed."
     },
+    "BadReplacementDelay": {
+      "actor": "user",
+      "message": "The replacement delay must be zero (unset) or between 7 and 28 days."
+    },
+    "ReplacementOpen": {
+      "actor": "user",
+      "message": "A replacement of this account's owner is proposed. The replacement delay cannot change until that proposal is completed or withdrawn."
+    },
+    "NoReviewNote": {
+      "actor": "operator",
+      "message": "A security version of the vault code must carry the hash of its review note. Nothing was registered."
+    },
+    "NotASecurityPatch": {
+      "actor": "operator",
+      "message": "The emergency switch can only move vaults onto a security version that patches the version being revoked. Name that patch, or use the timelocked revoke."
+    },
     "RenterForwardRefused": {
       "actor": "user",
       "message": "The rental could not start because the item's collection refused to record the renter. Nothing was moved. Try another item, or ask the collection's operator why it refuses."
@@ -1397,6 +1422,15 @@
     "LimitChangeTooEarly": {
       "actor": "user",
       "message": "This loosening of the withdrawal limit cannot apply before the time the error states. Nothing changed."
+    },
+    "KeeperStopped": {
+      "actor": "operator",
+      "message": "This keeper address has been stopped by the platform for every account, so it cannot act. The account owner can approve a different keeper; the platform's admin can lift the stop."
+    },
+    "KeeperLatchFailed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The new loan could not copy its offer's keeper settings. This is a platform fault; please retry later."
     }
   }
 }

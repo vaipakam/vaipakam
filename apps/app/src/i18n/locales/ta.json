@@ -2924,6 +2924,7 @@
         "AutoExtendBorrowerCapsChanged": "தானியங்கி நீட்டிப்பு வரம்புகள் புதுப்பிக்கப்பட்டன",
         "AutoExtendLenderCapsChanged": "தானியங்கி நீட்டிப்பு வரம்புகள் புதுப்பிக்கப்பட்டன",
         "AutoListOptOutCleared": "சலுகைக் காலத் தானியங்கி பட்டியலிடல் இயக்கத்தில்",
+        "AutoListOptedOut": "சலுகைக் காலத் தானியங்கி பட்டியலிடல் நிறுத்தத்தில்",
         "AutoRefinanceCapsChanged": "தானியங்கி மறுநிதியளிப்பு வரம்புகள் புதுப்பிக்கப்பட்டன",
         "AdvanceTaken": "முன்பணம் பெறப்பட்டது",
         "AdvanceRepaidByHolder": "முன்பணம் திருப்பிச் செலுத்தப்பட்டது",

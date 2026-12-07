@@ -371,11 +371,11 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         // defect in the extension itself is stopped by the global pause.
         if (keeperActed && !s.protocolCfg.cfgAutoExtendEnabled) revert AutoExtendDisabled();
         if (keeperActed) LibServiceCapacity.chargeKeeper(); // #1219 — one keeper action
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         address borrowerNftOwner = LibPositionNFT.ownerOf(loan.borrowerTokenId);
         address lenderNftOwner = LibPositionNFT.ownerOf(loan.lenderTokenId);
-        LibVaipakam._assertNotSanctioned(borrowerNftOwner);
-        LibVaipakam._assertNotSanctioned(lenderNftOwner);
+        LibVaipakam.assertMayOpenScreen(borrowerNftOwner);
+        LibVaipakam.assertMayOpenScreen(lenderNftOwner);
         // #3734 / #3864 — an extension starts a new term, so it asks the
         // opening rule (the network is open) and both sides must have
         // accepted the Terms in force: the wallet that manages each position

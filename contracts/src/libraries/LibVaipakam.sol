@@ -2886,6 +2886,14 @@ library LibVaipakam {
         // its rate is partly a copy of the reference, so figures built from
         // the platform's own loans leave it out. Set once at origination.
         bool rateFromLink;
+        // #3534 — the two close-out settings that move money on a forced
+        // sale, STAMPED at origination so a later retune never re-prices an
+        // open loan: the treasury's liquidation handling fee and the protocol
+        // cap on the liquidator's incentive. Read only through
+        // {effectiveLiquidationHandlingFeeBps} / {effectiveMaxLiquidatorIncentiveBps}.
+        // Append-only tail fields.
+        uint16 liquidationHandlingFeeBpsAtInit;
+        uint16 maxLiquidatorIncentiveBpsAtInit;
     }
 
     /**
@@ -9473,6 +9481,14 @@ library LibVaipakam {
         /// @dev #3206 — per account, the vault's NFT count (one per token id
         ///      sent to a wallet). Written only by `LibOutflowLimiter`.
         mapping(address => OutflowBucket) outflowNftRoom;
+        /// @dev #4325 — keeper addresses governance has stopped for every
+        ///      account (VLT-420). A stopped address passes no delegated
+        ///      keeper check, no `KEEPER_ROLE` gate and no adapter keeper
+        ///      gate. Written only by `AdminFacet.stopKeeper` (the pause
+        ///      Safe or the admin, at once) and `AdminFacet.unstopKeeper`
+        ///      (the admin, so the Timelock's wait after handover).
+        ///      Appended — append-only.
+        mapping(address => bool) keeperStopped;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -11413,6 +11429,11 @@ library LibVaipakam {
     uint64 internal constant BACKSTOP_MIN_DELAY_DEFAULT = 1 days;
 
     uint256 internal constant MAX_APPROVED_KEEPERS = 5;
+    /// @dev #4325 — a user's keeper list may hold stopped addresses beyond
+    ///      the live cap (a stop does not remove the user's own entry), but
+    ///      never more than this many entries in all, so every walk of the
+    ///      list stays bounded.
+    uint256 internal constant MAX_KEEPER_LIST_ENTRIES = 2 * MAX_APPROVED_KEEPERS;
 
     // ─── Phase 6: Keeper action bitmask constants ────────────────────────────
     // Each keeper carries a `uint16` bitmask of actions they're authorised to
@@ -11904,6 +11925,26 @@ library LibVaipakam {
         return atInit == 0 ? LEGACY_TREASURY_FEE_BPS : uint256(atInit);
     }
 
+    /// @dev #3534 — the liquidation handling fee `loan` originated under, from
+    ///      its `liquidationHandlingFeeBpsAtInit` stamp. Every origination
+    ///      stamps it (the live setting never reads as zero), so a zero stamp
+    ///      means a record written without origination; it reads the protocol
+    ///      default, never the live setting, so no retune reaches an open loan.
+    function effectiveLiquidationHandlingFeeBps(Loan storage loan) internal view returns (uint256) {
+        uint16 atInit = loan.liquidationHandlingFeeBpsAtInit;
+        return atInit == 0 ? LIQUIDATION_HANDLING_FEE_BPS : uint256(atInit);
+    }
+
+    /// @dev #3534 — the protocol cap on the liquidator's incentive `loan`
+    ///      originated under, from its `maxLiquidatorIncentiveBpsAtInit`
+    ///      stamp; a zero stamp reads the protocol default, as above. The
+    ///      collateral's own ceiling (`assetRiskParams.liqBonusBps`) still
+    ///      lowers it where set.
+    function effectiveMaxLiquidatorIncentiveBps(Loan storage loan) internal view returns (uint256) {
+        uint16 atInit = loan.maxLiquidatorIncentiveBpsAtInit;
+        return atInit == 0 ? MAX_LIQUIDATOR_INCENTIVE_BPS : uint256(atInit);
+    }
+
     /// @dev Phase 1 follow-up — auto-pause duration (seconds) used by
     ///      `LibPausable.autoPause`. Governance-tunable via
     ///      `ConfigFacet.setAutoPauseDurationSeconds` within
@@ -12193,6 +12234,11 @@ library LibVaipakam {
     }
 
     /// @dev #633 — global delegated-keeper pause (default false=active).
+    /// @notice #4325 — governance stopped `keeper` for every account.
+    function keeperStopped(address keeper) internal view returns (bool) {
+        return storageSlot().keeperStopped[keeper];
+    }
+
     function cfgKeepersPaused() internal view returns (bool) {
         return storageSlot().protocolCfg.keepersPaused;
     }
@@ -13161,11 +13207,26 @@ library LibVaipakam {
     /// @param oracle The sanctions oracle contract address, or zero.
     function setSanctionsOracle(address oracle) internal {
         LibDiamond.enforceIsContractOwner();
+        // #3929 — a non-zero screen must answer: code at the address, and a
+        // probe `isSanctioned(address(0))` that returns one well-formed bool.
+        // A `try` at the read sites does not catch a return it cannot decode,
+        // so a bad address here would hard-revert every screened step instead
+        // of following the outage rule. Zero still turns the screen off.
+        if (oracle != address(0)) _requireAnsweringScreen(oracle);
         Storage storage s = storageSlot();
         address prev = s.sanctionsOracle;
         s.sanctionsOracle = oracle;
         if (oracle != address(0)) s.sanctionsOracleEverSet = true; // the latch never clears (#2459 r1)
         emit SanctionsOracleSet(prev, oracle);
+    }
+
+    /// @dev #3929 — refuse a screen address that cannot answer a read.
+    function _requireAnsweringScreen(address oracle) private view {
+        if (oracle.code.length == 0) revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
+        (bool ok, bytes memory ret) =
+            oracle.staticcall(abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, address(0)));
+        if (!ok || ret.length != 32) revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
+        if (abi.decode(ret, (uint256)) > 1) revert IVaipakamErrors.SanctionsOracleInvalid(oracle);
     }
 
     /// @notice #1222 M3 B2-b — TRUE when this chain is a reward-mesh
@@ -13471,6 +13532,79 @@ library LibVaipakam {
         }
     }
 
+    // ─── PLT-065 — the strict OPENING screen ─────────────────────────
+    //
+    // Two named gates, one read rule ({sanctionsStatus}):
+    //  * {assertMayOpenScreen} — for a step that opens a position, takes a
+    //    new commitment, brings new money into a vault (other than a cure of
+    //    an open loan) or buys from the platform. While the screen is SET and
+    //    cannot be read, such a step is refused and nothing moves.
+    //  * {_assertNotSanctioned} (above, fail-open) — for a wallet's own
+    //    withdrawal and collection and every close-out, which stay open while
+    //    the screen cannot be read.
+    // An UNSET screen (address zero, the deploy window) passes both: a network
+    // with no screen set checks nothing. `contracts/script/check-sanctions-
+    // screens.mjs` (pre-deploy step 1d3s) holds the list of opening sites and
+    // refuses one that asks the fail-open gate.
+
+    /// @notice Whether the opening screen refuses `who` now: the screen is set
+    ///         and `who` is flagged (directly or through a vault's banned
+    ///         adoption source, VLT-173), or the screen is set and cannot be read.
+    /// @dev    The bool twin of {assertMayOpenScreen} for a step that SKIPS a
+    ///         refused party (a fill source, a slot) instead of reverting.
+    function openingScreenBlocks(address who) internal view returns (bool) {
+        if (storageSlot().sanctionsOracle == address(0)) return false;
+        return sanctionsStatus(who) != SanctionsRead.Clean;
+    }
+
+    /// @notice {assertMayOpenScreen}'s refusal as encoded revert data (empty
+    ///         when it passes), for a step that lists every refusal instead of
+    ///         reverting on the first (a preview, a refusal list).
+    function openingScreenRefusal(address who) internal view returns (bytes memory) {
+        if (storageSlot().sanctionsOracle == address(0)) return "";
+        SanctionsRead st = sanctionsStatus(who);
+        if (st == SanctionsRead.Flagged) return abi.encodeWithSelector(SanctionedAddress.selector, who);
+        if (st == SanctionsRead.Unavailable) {
+            return abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        }
+        return "";
+    }
+
+    /// @notice PLT-065 opening gate. Reverts `SanctionedAddress(who)` when
+    ///         `who` reads flagged, and `SanctionsOracleUnavailable()` when the
+    ///         screen is set but its read fails (either leg, the vault's banned
+    ///         source included). No-op when the screen is unset.
+    function assertMayOpenScreen(address who) internal view {
+        if (storageSlot().sanctionsOracle == address(0)) return;
+        SanctionsRead st = sanctionsStatus(who);
+        if (st == SanctionsRead.Flagged) revert SanctionedAddress(who);
+        if (st == SanctionsRead.Unavailable) revert IVaipakamErrors.SanctionsOracleUnavailable();
+    }
+
+    /// @notice The screen for a SETTING (O* rows of the PLT-065 site list):
+    ///         a change that widens what the wallet commits (turns a consent on,
+    ///         raises a cap) asks the strict opening gate; one that narrows or
+    ///         turns off asks only the fail-open gate, so a wallet can always
+    ///         step back while the screen cannot be read.
+    function assertSettingScreen(address who, bool widening) internal view {
+        if (widening) assertMayOpenScreen(who);
+        else _assertNotSanctioned(who);
+    }
+
+    /// @notice The committed outage backstop for `who`: the wallet carries a
+    ///         confirmed-flagged marker, or its vault is banned from an adoption
+    ///         whose source carries one (VLT-173: the ban is the vault's, keyed
+    ///         by the account, so it binds the owner wallet in force).
+    /// @dev    The one reader of `sanctionsConfirmedFlagged` for an "is this
+    ///         party barred while the screen cannot be read" decision. Writers
+    ///         (register / self-heal) still write the mapping directly.
+    function confirmedFlagged(address who) internal view returns (bool) {
+        Storage storage s = storageSlot();
+        if (s.sanctionsConfirmedFlagged[who]) return true;
+        address src = s.vaultBannedSource[who];
+        return src != address(0) && s.sanctionsConfirmedFlagged[src];
+    }
+
     /// @notice FAIL-CLOSED twin of {isSanctionedAddress}/{_assertNotSanctioned}
     ///         (#998 S10 / #1006). Reverts `SanctionedAddress(who)` when `who`
     ///         (or its recovery-declared source) is flagged, AND reverts
@@ -13555,7 +13689,7 @@ library LibVaipakam {
         st = sanctionsStatus(who);
         if (st == SanctionsRead.Flagged) return (true, st); // oracle-up authoritative flag
         if (st == SanctionsRead.Clean) return (false, st); // oracle-up clean — stale marker ignored
-        return (storageSlot().sanctionsConfirmedFlagged[who], st); // Unavailable ⇒ outage backstop
+        return (confirmedFlagged(who), st); // Unavailable ⇒ outage backstop (VLT-173 source included)
     }
 
     /// @notice Revert `SanctionedAddress(who)` when {isRecipientBarred} holds.
@@ -13717,7 +13851,7 @@ library LibVaipakam {
         SanctionsRead st = sanctionsStatus(party);
         if (st == SanctionsRead.Flagged) return true;
         if (st == SanctionsRead.Clean) return false;
-        return storageSlot().sanctionsConfirmedFlagged[party];
+        return confirmedFlagged(party);
     }
 
     function _assertMovePartyNotSanctioned(address party) private {
@@ -13733,7 +13867,7 @@ library LibVaipakam {
         } else {
             // Unavailable here means OUTAGE (oracle is set — checked above), so
             // fail CLOSED on a previously-confirmed flag.
-            if (storageSlot().sanctionsConfirmedFlagged[party]) {
+            if (confirmedFlagged(party)) {
                 revert SanctionedAddress(party);
             }
         }

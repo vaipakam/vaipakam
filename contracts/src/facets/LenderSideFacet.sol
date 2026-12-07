@@ -23,6 +23,7 @@ import {ILenderSideHost} from "../interfaces/ILenderSideHost.sol";
 import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
 
 /**
  * @title  LenderSideFacet
@@ -144,6 +145,15 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
 
     /// @notice Nothing is set aside for `loanId`'s advance.
     error NothingSetAside(uint256 loanId);
+    /// @notice The slot owner's payout in the holder's step failed for want
+    ///         of gas. The whole step reverts instead of deferring the
+    ///         payout, so the gas a caller picks never decides whether the
+    ///         payout runs now.
+    error AdvancePayoutOutOfGas();
+
+    /// @dev What {settleAtTake} needs after a failed payout to record the
+    ///      deferral and let the holder's step finish.
+    uint256 private constant PAYOUT_GAS_MARGIN = 30_000;
 
     uint256 private constant YEAR = 365 days;
 
@@ -216,8 +226,15 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         // as its own self-call: if it fails for any reason, it rolls back on
         // its own (records, liens and money as they were), the set-aside
         // waits for {payAdvance}, and the holder's step goes ahead (#3803).
+        // A payout that failed for want of gas (a named gas refusal under it,
+        // or a call that left almost nothing of what it was given) reverts
+        // the step instead: only a refusal of its own defers it.
+        uint256 given = gasleft();
         (bool ok, bytes memory reason) = address(this).call(abi.encodeCall(this.payOutAtTake, (loanId)));
-        if (!ok) emit AdvancePayoutDeferred(loanId, a.slotOwner, reason);
+        if (!ok) {
+            if (LibGasRefusal.starved(reason, given, PAYOUT_GAS_MARGIN)) revert AdvancePayoutOutOfGas();
+            emit AdvancePayoutDeferred(loanId, a.slotOwner, reason);
+        }
     }
 
     /**

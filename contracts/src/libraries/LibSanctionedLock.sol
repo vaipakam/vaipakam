@@ -380,7 +380,7 @@ library LibSanctionedLock {
             return false;
         }
         // Unavailable: fail-closed on a prior authoritative confirmation only.
-        return s.sanctionsConfirmedFlagged[who];
+        return LibVaipakam.confirmedFlagged(who);
     }
 
     function recordFrozenClaimant(
@@ -432,7 +432,7 @@ library LibSanctionedLock {
         // can't freeze an honest claimant.
         bool freeze = st == LibVaipakam.SanctionsRead.Flagged
             ? true
-            : s.sanctionsConfirmedFlagged[intendedClaimant];
+            : LibVaipakam.confirmedFlagged(intendedClaimant);
         if (!freeze) return;
         // #1123 registry population — enrol this closing holder so the fail-closed
         // position-movement gate can bar them from shuffling a still-open position

@@ -106,6 +106,7 @@ import PositionWorthFacetABI from './PositionWorthFacet.json';
 import FallbackMatchLegFacetABI from './FallbackMatchLegFacet.json';
 import OutflowLimitFacetABI from './OutflowLimitFacet.json';
 import OutflowLimitConfigABI from './OutflowLimitConfig.json';
+import SwapToRepaySettleFacetABI from './SwapToRepaySettleFacet.json';
 import LenderAdvanceFacetABI from './LenderAdvanceFacet.json';
 import LenderSideFacetABI from './LenderSideFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
@@ -345,6 +346,7 @@ export {
   FallbackMatchLegFacetABI,
   OutflowLimitFacetABI,
   OutflowLimitConfigABI,
+  SwapToRepaySettleFacetABI,
   LenderAdvanceFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,

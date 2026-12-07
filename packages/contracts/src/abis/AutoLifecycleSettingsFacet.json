@@ -1065,6 +1065,11 @@
   },
   {
     "type": "error",
+    "name": "SanctionsOracleUnavailable",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "TooManyPendingChanges",
     "inputs": [
       {

@@ -73,6 +73,7 @@
     "PositionWorthFacet",
     "FallbackMatchLegFacet",
     "OutflowLimitFacet",
+    "SwapToRepaySettleFacet",
     "LenderAdvanceFacet",
     "LenderSideFacet",
     "ExitInstructionFacet",

@@ -429,6 +429,55 @@ contract ProtectedVaultTest is Test {
         assertEq(_depo().adoptionNonce(user), 2);
     }
 
+    // ─── VLT-173 / PLT-065: the banned source through an outage ─────────
+
+    /// @dev An adoption from a flagged source registers the SOURCE as
+    ///      confirmed flagged, so while the screen cannot be read the account
+    ///      still cannot move a position; an opening step is refused as an
+    ///      outage; a withdrawal stays open. Clearing the source lifts it.
+    function testBannedSourceHoldsThroughOutageAndLiftsWhenCleared() public {
+        _deposit20(20 ether);
+        token.mint(_vault(user), 50 ether);
+        sanctionsList.setFlagged(source, true);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes memory sig = _adoptSig(address(token), K20, 0, source, 50 ether, deadline);
+        vm.prank(user);
+        _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);
+        assertTrue(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(source), "source registered");
+        assertFalse(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(user), "the wallet's own entry untouched");
+        _mintTo(user, 1);
+
+        sanctionsList.setRevertOnRead(true);
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, user));
+        _core().transferFrom(user, friend, 1);
+        vm.prank(user);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _depo().depositToVault(K20, address(token), 0, 1 ether);
+
+        sanctionsList.setRevertOnRead(false);
+        sanctionsList.setFlagged(source, false);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(source);
+        assertFalse(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(source), "source cleared");
+        sanctionsList.setRevertOnRead(true);
+        vm.prank(user);
+        _core().transferFrom(user, friend, 1);
+        assertEq(_core().ownerOf(1), friend);
+    }
+
+    /// @dev PLT-065: a wallet's own withdrawal stays open while the screen
+    ///      cannot be read; a deposit (new money in) is refused.
+    function testOutageRefusesDepositButNotWithdrawal() public {
+        _deposit20(20 ether);
+        sanctionsList.setRevertOnRead(true);
+        vm.prank(user);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _depo().depositToVault(K20, address(token), 0, 1 ether);
+        uint256 before = token.balanceOf(user);
+        _queue(5 ether, user);
+        assertEq(token.balanceOf(user), before + 5 ether, "withdrawal paid");
+    }
+
     // ─── #3780: a contract wallet adopts through ERC-1271 ────────────────
 
     uint256 constant WALLET_OWNER_KEY = 0xB0B;
@@ -884,6 +933,96 @@ contract ProtectedVaultTest is Test {
         vm.prank(keeper);
         _prot().lockVaultFor(user);
         assertTrue(_locked());
+    }
+
+    // ─── Keeper stop list (#4325, VLT-420) ───────────────────────────────
+
+    function _approveLockKeeper() internal {
+        vm.startPrank(user);
+        ProfileFacet(address(diamond)).setKeeperAccess(true);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+        vm.stopPrank();
+    }
+
+    function testStoppedKeeperCannotLockAVault() public {
+        _enable();
+        _approveLockKeeper();
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        assertTrue(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+        vm.prank(keeper);
+        vm.expectRevert(IVaipakamErrors.KeeperAccessRequired.selector);
+        _prot().lockVaultFor(user);
+        assertFalse(_locked());
+    }
+
+    function testUnstoppedKeeperLocksAgain() public {
+        _enable();
+        _approveLockKeeper();
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        AdminFacet(address(diamond)).unstopKeeper(keeper);
+        assertFalse(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+        vm.prank(keeper);
+        _prot().lockVaultFor(user);
+        assertTrue(_locked());
+    }
+
+    function testApprovingAStoppedKeeperIsRefused() public {
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.KeeperStopped.selector, keeper));
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+    }
+
+    function testPauserStopsButOnlyTheAdminLiftsAStop() public {
+        address pauser = makeAddr("pauser");
+        AccessControlFacet(address(diamond)).grantRole(keccak256("PAUSER_ROLE"), pauser);
+        vm.prank(pauser);
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        assertTrue(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+        vm.prank(pauser);
+        vm.expectRevert();
+        AdminFacet(address(diamond)).unstopKeeper(keeper);
+        assertTrue(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+    }
+
+    /// @notice #4325: a stop and its lift each emit KeeperStopSet, naming
+    ///         the keeper, the new state and who changed it.
+    function testStopAndUnstopEmitKeeperStopSet() public {
+        address pauser = makeAddr("pauser");
+        AccessControlFacet(address(diamond)).grantRole(keccak256("PAUSER_ROLE"), pauser);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit AdminFacet.KeeperStopSet(keeper, true, pauser);
+        vm.prank(pauser);
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit AdminFacet.KeeperStopSet(keeper, false, address(this));
+        AdminFacet(address(diamond)).unstopKeeper(keeper);
+        assertFalse(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+    }
+
+    function testOthersCannotStopAKeeper() public {
+        vm.prank(thief);
+        vm.expectRevert();
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        assertFalse(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+    }
+
+    function testStoppedKeeperDoesNotFillTheApprovedCap() public {
+        vm.startPrank(user);
+        uint256 cap = LibVaipakam.MAX_APPROVED_KEEPERS;
+        for (uint256 i; i < cap; ++i) {
+            ProfileFacet(address(diamond)).approveKeeper(
+                makeAddr(string(abi.encodePacked("k", vm.toString(i)))), LibVaipakam.KEEPER_ACTION_LOCK_VAULT
+            );
+        }
+        address extra = makeAddr("extra");
+        vm.expectRevert();
+        ProfileFacet(address(diamond)).approveKeeper(extra, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+        vm.stopPrank();
+        AdminFacet(address(diamond)).stopKeeper(makeAddr("k0"));
+        vm.prank(user);
+        ProfileFacet(address(diamond)).approveKeeper(extra, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
     }
 
     function testKeeperWithoutTheLockBitCannotLock() public {

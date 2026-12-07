@@ -28,6 +28,8 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibPartialRepay} from "../libraries/LibPartialRepay.sol";
+import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 
 /**
  * @title RepayPeriodicFacet
@@ -50,11 +52,46 @@ import {LibDelivery} from "../libraries/LibDelivery.sol";
  *        {previewPeriodicSettle}  — view: preview the next periodic-interest
  *                                   checkpoint result.
  *        {nextPeriodCheckpoint}   — view: upcoming-checkpoint timestamp.
+ *        {previewPartialRepay}    — view: what a partial repayment would
+ *                                   refuse or charge now (#3299).
  *        {settlePeriodicInterest} — permissionless settler: closes the
  *                                   current periodic-interest period,
  *                                   auto-liquidating collateral on shortfall.
  */
 contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErrors {
+
+    /// @notice {previewPartialRepay}'s answer (#3299).
+    /// @param refusal         The ABI-encoded error `repayPartial` would
+    ///        raise now, or empty when it would go ahead.
+    /// @param interestCharged ERC-20: the interest the payment charges (the
+    ///        accrual not yet settled, plus `lateFee`). Rental: the fee for the
+    ///        days paid, drawn from the prepaid amount.
+    /// @param lateFee         ERC-20, past the due date: the late fee on the
+    ///        principal retired, included in `interestCharged`.
+    /// @param treasuryShare   The treasury's share of `interestCharged` BEFORE
+    ///        any lender yield-fee discount (see `discountMayApply`).
+    /// @param lenderShare     The lender position's share of `interestCharged`
+    ///        before that discount; any open seller claims are paid from it
+    ///        first.
+    /// @param payerTotal      What leaves the payer: ERC-20, `partialAmount +
+    ///        interestCharged` from the paying wallet; rental, the fee from the
+    ///        renter's prepaid amount. A discount only moves part of the
+    ///        treasury share to the lender side, so it never changes this.
+    /// @param remainingAfter  ERC-20: the principal left. Rental: the days left.
+    /// @param discountMayApply True when the treasury share is not zero and the
+    ///        lender position's holder (or the loan's stamp) qualifies for a
+    ///        yield-fee discount; the size is resolved at payment, from the
+    ///        holder's standing then.
+    struct PartialRepayPreview {
+        bytes refusal;
+        uint256 interestCharged;
+        uint256 lateFee;
+        uint256 treasuryShare;
+        uint256 lenderShare;
+        uint256 payerTotal;
+        uint256 remainingAfter;
+        bool discountMayApply;
+    }
 
     /// @notice Emitted when auto daily deduct is triggered for an NFT rental.
     /// @param loanId The ID of the loan.
@@ -469,6 +506,57 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         canSettleNow =
             loan.status == LibVaipakam.LoanStatus.Active &&
             block.timestamp >= graceEndsAt;
+    }
+
+    /// @notice What `RepayFacet.repayPartial(loanId, partialAmount)` would do
+    ///         now (#3299): whether it refuses, and if not what it charges and
+    ///         where the charge goes.
+    /// @dev    The refusals and the charge are {LibPartialRepay}'s, the rule
+    ///         the entry acts on, so the two cannot disagree. Checked here in
+    ///         the entry's order: a live swap-to-repay commit
+    ///         (`IntentPending`), a live refinance request
+    ///         (`RefinanceRequestOpen`), then the loan-level refusals.
+    ///         NOT covered, and stated so: who may pay (the entry checks the
+    ///         caller: an ERC-20 payer not on the lender's side, a rental's
+    ///         renter), the payer's balance and approval, the health-factor
+    ///         monotonicity gate, and which periodic-interest periods the
+    ///         payment closes (the entry closes every covered period inline).
+    /// @param  loanId        The loan.
+    /// @param  partialAmount The principal (ERC-20) or the days (rental) the
+    ///         payment would retire.
+    /// @return p The preview; `p.refusal` is the ABI-encoded error the entry
+    ///         would raise, empty when none, and every figure is zero when it
+    ///         is not empty.
+    function previewPartialRepay(uint256 loanId, uint256 partialAmount)
+        external
+        view
+        returns (PartialRepayPreview memory p)
+    {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        if (LibVaipakam.storageSlot().intentCommits[loanId].orderHash != bytes32(0)) {
+            p.refusal = abi.encodeWithSelector(IntentPending.selector, loanId);
+            return p;
+        }
+        uint256 requestId = LibRefinanceRequest.live(loanId);
+        if (requestId != 0) {
+            p.refusal = abi.encodeWithSelector(RefinanceRequestOpen.selector, loanId, requestId);
+            return p;
+        }
+        p.refusal = LibPartialRepay.encoded(LibPartialRepay.refusal(loan, partialAmount));
+        if (p.refusal.length != 0) return p;
+        if (loan.assetType == LibVaipakam.AssetType.ERC20) {
+            (, p.interestCharged, p.lateFee) = LibPartialRepay.erc20Charge(loan, partialAmount);
+            p.payerTotal = partialAmount + p.interestCharged;
+            p.remainingAfter = loan.principal - partialAmount;
+        } else {
+            p.interestCharged = loan.principal * partialAmount;
+            p.payerTotal = p.interestCharged;
+            p.remainingAfter = LibVaipakam.remainingRentalDays(loan) - partialAmount;
+        }
+        (p.treasuryShare, p.lenderShare) = LibEntitlement.splitTreasury(loan, p.interestCharged);
+        p.discountMayApply =
+            p.treasuryShare != 0 &&
+            LibVPFIDiscount.lenderYieldFeeEligible(loan, LibPositionNFT.ownerOf(loan.lenderTokenId));
     }
 
     /// @notice Convenience view returning ONLY the upcoming-checkpoint

@@ -778,6 +778,27 @@ contract RiskAccessFacetTest is SetupTest {
         );
     }
 
+    /// @dev #3229 — the two unlock times are readable: zero before anything is
+    ///      recorded, then the recorded time plus the cooldown in force.
+    function test_pairUnlockTimes_readable() public {
+        RiskAccessFacet(address(diamond)).setRiskAccessUnlockCooldown(uint64(1 days));
+        LibRiskAccess.PairId memory p = _erc20Pair(mockERC20, mockCollateralERC20);
+        RiskAccessFacet raf = RiskAccessFacet(address(diamond));
+        assertEq(raf.getPairConsentUnlockAt(lender, p), 0, "no consent recorded");
+        assertEq(raf.getMidTierAckUnlockAt(lender, p), 0, "no ack recorded");
+
+        uint64 at = uint64(block.timestamp);
+        vm.prank(lender);
+        raf.setIlliquidPairConsent(p, true);
+        vm.prank(lender);
+        raf.setMidTierPairAck(p);
+        assertEq(raf.getPairConsentUnlockAt(lender, p), at + 1 days, "consent unlock = now + cooldown");
+        assertEq(raf.getMidTierAckUnlockAt(lender, p), at + 1 days, "ack unlock = now + cooldown");
+        assertTrue(raf.isPairConsentPending(lender, p), "pending until then");
+        // Another vault reads its own record.
+        assertEq(raf.getPairConsentUnlockAt(borrower, p), 0, "per vault");
+    }
+
     // ════════════════════════════════════════════════════════════════════════
     // PROTOCOL-MANAGED VAULT (raw tier reported, bypasses freshness/cooldown)
     // ════════════════════════════════════════════════════════════════════════

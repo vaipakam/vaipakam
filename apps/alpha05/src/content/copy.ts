@@ -3461,6 +3461,7 @@ export const copy = {
       AutoExtendLenderCapsChanged: B('The lender’s automatic extension limits changed.'),
       AutoLendConsentChanged: B('Auto-lend consent changed.'),
       AutoListOptOutCleared: B('The opt-out from automatic sale listing was cleared.'),
+      AutoListOptedOut: B('The loan was opted out of automatic sale listing.'),
       AutoOptInOnNewLoanChanged: B('The automation default for new loans changed.'),
       AutoRefinanceCapsChanged: B('Automatic refinance limits changed.'),
       BackstopAbsorbedLoan: B('The protocol’s backstop took over a loan position.'),

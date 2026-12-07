@@ -2924,6 +2924,7 @@
         "AutoExtendBorrowerCapsChanged": "Limites de prolongation automatique mises à jour",
         "AutoExtendLenderCapsChanged": "Limites de prolongation automatique mises à jour",
         "AutoListOptOutCleared": "Mise en vente automatique en période de grâce activée",
+        "AutoListOptedOut": "Mise en vente automatique en période de grâce désactivée",
         "AutoRefinanceCapsChanged": "Limites de refinancement automatique mises à jour",
         "AdvanceTaken": "Avance prise",
         "AdvanceRepaidByHolder": "Avance remboursée",

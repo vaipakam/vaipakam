@@ -29,6 +29,7 @@ import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
+import {ProfileFacet} from "./ProfileFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
@@ -259,7 +260,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // owner as the other side.
         address acceptorOwner = LibOfferRefund.acceptorSideOwner(acceptor);
         if (acceptorOwner != acceptor) {
-            LibVaipakam._assertNotSanctioned(acceptorOwner);
+            LibVaipakam.assertMayOpenScreen(acceptorOwner);
             LibProtectedAccount.requireCanOpen(acceptorOwner);
         }
         if (acceptorOwner == offerHolder) revert SelfTradeForbidden(acceptorOwner);
@@ -1017,6 +1018,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         bool isSaleVehicle
     ) private {
         loan.treasuryFeeBpsAtInit = uint16(LibVaipakam.cfgTreasuryFeeBps());
+        // #3534 — the close-out settings that move money on a forced sale.
+        loan.liquidationHandlingFeeBpsAtInit = uint16(LibVaipakam.cfgLiquidationHandlingFeeBps());
+        loan.maxLiquidatorIncentiveBpsAtInit = uint16(LibVaipakam.cfgMaxLiquidatorIncentiveBps());
         // The 0.1% LIF is charged by `OfferAcceptFacet` ONLY on a fresh ERC-20
         // origination (inside its `assetType == ERC20` branch). Two accept
         // paths never pay it: a lender-sale-vehicle accept (Codex #989 P3 — a
@@ -1039,28 +1043,26 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
 
     /// @dev Copy the offer's per-keeper enable flags onto the new loan
     ///      (Phase 6). Iterates the offer creator's bounded approved-keepers
-    ///      list (cap `MAX_APPROVED_KEEPERS` = 5) and latches any keeper
+    ///      list (bounded by `MAX_KEEPER_LIST_ENTRIES`) and latches any keeper
     ///      that was marked enabled on the offer into the loan's
     ///      `loanKeeperEnabled` mapping. Post-acceptance, each NFT holder
     ///      can edit their own loan-level enables via
-    ///      `ProfileFacet.setLoanKeeperEnabled`. No-op for offers with no
-    ///      keepers enabled — the whole function early-exits on an empty
-    ///      creator whitelist.
+    ///      `ProfileFacet.setLoanKeeperEnabled`. A stopped keeper (#4325) is
+    ///      never latched. The loop runs on ProfileFacet
+    ///      (`latchOfferKeepersToLoan`).
     function _latchOfferKeepersToLoan(
         uint256 loanId,
         uint256 offerId,
         address offerHolder
     ) private {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address[] storage keepers = s.approvedKeepersList[offerHolder];
-        uint256 len = keepers.length;
-        for (uint256 i; i < len; ) {
-            address k = keepers[i];
-            if (s.offerKeeperEnabled[offerId][k]) {
-                s.loanKeeperEnabled[loanId][k] = true;
-            }
-            unchecked { ++i; }
-        }
+        // #4325 — hosted on ProfileFacet (beside the keeper lists and the
+        // stop list) so LoanFacet keeps its EIP-170 room.
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(
+                ProfileFacet.latchOfferKeepersToLoan.selector, loanId, offerId, offerHolder
+            ),
+            KeeperLatchFailed.selector
+        );
     }
 
     /// @dev Refresh the lender's VPFI fee-discount tier record at loan

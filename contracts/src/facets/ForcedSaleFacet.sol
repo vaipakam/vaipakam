@@ -515,9 +515,9 @@ contract ForcedSaleFacet is IVaipakamErrors {
             uint256 expected = LibFallback.expectedSwapOutput(
                 address(this), loan.collateralAsset, loan.principalAsset, sold
             );
-            b = LibEntitlement.liquidatorIncentiveBps(loan.collateralAsset, proceeds, expected);
+            b = LibEntitlement.liquidatorIncentiveBps(loan, proceeds, expected);
         }
-        sp = LibForcedSaleSplit.split(debt, proceeds, b, LibVaipakam.cfgLiquidationHandlingFeeBps());
+        sp = LibForcedSaleSplit.split(debt, proceeds, b, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan));
     }
 
     /// @dev Periodic booking (the loan stays open): the handling fee to the

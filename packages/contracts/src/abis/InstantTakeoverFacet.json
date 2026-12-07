@@ -880,6 +880,11 @@
   },
   {
     "type": "error",
+    "name": "SanctionsOracleUnavailable",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "SellerClaimsFull",
     "inputs": [
       {

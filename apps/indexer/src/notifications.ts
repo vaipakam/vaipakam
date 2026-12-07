@@ -314,6 +314,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   LoanPartiallyLiquidated: 'partial-liquidation companion — loan stays ACTIVE with reduced size (NOT terminal), unlike the mapped terminal HFLiquidationTriggered',
   AutoDailyDeducted: 'NFT-rental daily-fee deduction — high-frequency, not per-event notified',
   AutoListOptOutCleared: 'UI-facing auto-list signal — no loan-state notification',
+  AutoListOptedOut: 'UI-facing auto-list signal — no loan-state notification',
   PartialCollateralWithdrawn: 'own action — the borrower withdrew their own excess collateral',
   RepayPartialPeriodAdvanced: 'companion to PartialRepaid (mapped) — no separate row',
   PrepayListingPosted: 'own action — the borrower listed their own collateral for prepay sale',

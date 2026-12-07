@@ -2924,6 +2924,7 @@
         "AutoExtendBorrowerCapsChanged": "自动延期限制已更新",
         "AutoExtendLenderCapsChanged": "自动延期限制已更新",
         "AutoListOptOutCleared": "宽限期自动挂单：开启",
+        "AutoListOptedOut": "宽限期自动挂单：关闭",
         "AutoRefinanceCapsChanged": "自动再融资限制已更新",
         "AdvanceTaken": "已获得预支",
         "AdvanceRepaidByHolder": "预支已偿还",

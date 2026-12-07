@@ -374,7 +374,7 @@ contract ClaimFacet is
         LibVaipakam.Loan storage loan = s.loans[loanId];
         LibAuth.requireLenderNftOwner(loan);
         // Tier-1 sanctions: the opt-in authorizes a future fund flow to this owner.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertSettingScreen(msg.sender, optIn);
         if (optIn) {
             // Absorbable shape: FallbackPending + live snapshot + NOT topped-up
             // (a top-up routes the normal claim, see {claimAsLenderViaBackstop}).

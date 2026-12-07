@@ -146,6 +146,8 @@ contract VaultBeaconTest is Test {
         return abi.encodePacked(r, s, v);
     }
 
+    bytes32 internal constant NOTE = keccak256("review note");
+
     function _marker(address vault) internal view returns (uint256) {
         (bool ok, bytes memory ret) = vault.staticcall(abi.encodeWithSignature("versionMarker()"));
         return ok ? abi.decode(ret, (uint256)) : 1;
@@ -329,39 +331,46 @@ contract VaultBeaconTest is Test {
     }
 
     /// The guardian's revoke works only while the Diamond is paused, and
-    /// only onto a registered, live successor.
-    function test_guardianRevokeOnlyWhilePaused_andOnlyToRegisteredCode() public {
+    /// only onto a security version that patches the revoked one and has
+    /// been registered a full code delay (#3536).
+    function test_guardianRevokeOnlyWhilePaused_andOnlyOntoASeasonedPatch() public {
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 1, NOTE);
+
         vm.prank(guardian);
         vm.expectRevert(VaultBeacon.NotPaused.selector);
-        beacon.guardianRevokeVersion(1, 2);
+        beacon.guardianRevokeVersion(1, fix);
 
         AdminFacet(address(diamond)).pause();
-        vm.prank(guardian);
-        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionNotLive.selector, uint256(9)));
+        // Not a patch of 1: no such version, a feature version, no successor.
+        vm.startPrank(guardian);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotASecurityPatch.selector, uint256(1), uint256(9)));
         beacon.guardianRevokeVersion(1, 9);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotASecurityPatch.selector, uint256(1), uint256(2)));
+        beacon.guardianRevokeVersion(1, 2);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotASecurityPatch.selector, uint256(3), uint256(0)));
+        beacon.guardianRevokeVersion(3, 0);
+        // A patch of 1 is not a patch of 3.
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotASecurityPatch.selector, uint256(3), fix));
+        beacon.guardianRevokeVersion(3, fix);
 
-        // A version registered now is too new for the guardian's revoke.
-        uint256 id4 = beacon.registerVersion(address(new VaultImplV3Marker()));
-        uint256 usableAt = beacon.versionUsableAt(id4);
+        // The patch was registered at this same moment: too new.
+        uint256 usableAt = beacon.versionUsableAt(fix);
         assertEq(usableAt, block.timestamp + beacon.MIN_CODE_DELAY(), "usable a code delay after registration");
-        vm.prank(guardian);
-        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionTooNew.selector, id4, usableAt));
-        beacon.guardianRevokeVersion(1, id4);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionTooNew.selector, fix, usableAt));
+        beacon.guardianRevokeVersion(1, fix);
+        vm.stopPrank();
         vm.warp(usableAt);
 
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotGuardian.selector, stranger));
-        beacon.guardianRevokeVersion(1, id4);
+        beacon.guardianRevokeVersion(1, fix);
 
         vm.prank(guardian);
-        beacon.guardianRevokeVersion(1, id4);
-        assertEq(beacon.currentVersionId(), id4);
-        assertEq(_marker(vaultA), 3);
+        beacon.guardianRevokeVersion(1, fix);
+        assertEq(beacon.currentVersionId(), fix);
+        assertEq(_marker(vaultA), 2);
     }
 
-    /// #3436 invariant 1: no version becomes current until a full code delay
-    /// after its registration, on every path. A Timelock that registers code
-    /// cannot have the guardian (or a short proposal) run it sooner.
     /// #3983 (VLT-231): an owner's pin to a version registered less than
     /// the code delay ago is refused with the time from which it can be
     /// pinned, and nothing changes; from that time the pin is accepted.
@@ -387,10 +396,14 @@ contract VaultBeaconTest is Test {
         assertEq(beacon.pinnedVersion(vaultA), id4, "pinned once the version has waited");
     }
 
+    /// #3436 invariant 1: no version becomes current, or is named as a
+    /// successor, until a full code delay after its registration, on every
+    /// path. A Timelock that registers code cannot have the guardian (or a
+    /// short proposal) run it sooner.
     function test_noVersionBecomesCurrentBeforeItHasBeenVisibleACodeDelay() public {
         vm.warp(block.timestamp + 30 days);
         address v4 = address(new VaultImplV3Marker());
-        uint256 id4 = beacon.registerVersion(v4);
+        uint256 id4 = beacon.registerSecurityVersion(v4, 1, NOTE);
         uint256 usableAt = beacon.versionUsableAt(id4);
         assertEq(usableAt, block.timestamp + beacon.MIN_CODE_DELAY());
 
@@ -408,6 +421,95 @@ contract VaultBeaconTest is Test {
         beacon.guardianRevokeVersion(1, id4);
         assertEq(beacon.currentVersionId(), id4);
         assertEq(beacon.versionUsableAt(99), 0, "no such version");
+    }
+
+    // ─── Security versions and successors (#3428, #3536) ─────────────────
+
+    /// A security version records what it patches and its review note; a
+    /// feature version records neither.
+    function test_securityVersionRecordsItsLineage() public {
+        address impl = address(new VaultImplV2Marker());
+        vm.expectRevert(VaultBeacon.NoReviewNote.selector);
+        beacon.registerSecurityVersion(impl, 3, bytes32(0));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.VersionNotLive.selector, uint256(9)));
+        beacon.registerSecurityVersion(impl, 9, NOTE);
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", stranger));
+        beacon.registerSecurityVersion(impl, 3, NOTE);
+
+        vm.expectEmit(true, true, false, true, address(beacon));
+        emit VaultBeacon.VaultVersionRegistered(4, impl, VaultBeacon.VersionClass.Security, 3, NOTE);
+        uint256 fix = beacon.registerSecurityVersion(impl, 3, NOTE);
+        (VaultBeacon.VersionClass c, uint256 patches, bytes32 note, uint256 succ, uint256 at) =
+            beacon.versionLineage(fix);
+        assertEq(uint8(c), uint8(VaultBeacon.VersionClass.Security));
+        assertEq(patches, 3);
+        assertEq(note, NOTE);
+        assertEq(succ, 0);
+        assertEq(at, block.timestamp);
+        (c, patches, note,,) = beacon.versionLineage(2);
+        assertEq(uint8(c), uint8(VaultBeacon.VersionClass.Feature));
+        assertEq(patches, 0);
+        assertEq(note, bytes32(0));
+    }
+
+    /// Revoking a pinned version onto its security patch moves the pinned
+    /// vaults to the patch, not to the current version; unpinned vaults are
+    /// untouched. The proposal carries the successor's lineage.
+    function test_revokedPinFollowsItsPatch_andKeepsThePinnedFeatures() public {
+        _pinAlice(3);
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 3, NOTE);
+        vm.expectEmit(true, true, false, true, address(beacon));
+        emit VaultBeacon.VaultRevokeProposed(
+            3, fix, block.timestamp + beacon.MIN_CODE_DELAY(), VaultBeacon.VersionClass.Security, 3, NOTE
+        );
+        beacon.proposeRevoke(3, fix);
+        vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
+        beacon.executeRevoke();
+        assertEq(beacon.resolvedVersionOf(vaultA), fix, "the pinned vault runs the patch");
+        assertEq(beacon.resolvedVersionOf(vaultB), 1, "the unpinned vault stays on current");
+        (,,, uint256 succ,) = beacon.versionLineage(3);
+        assertEq(succ, fix);
+    }
+
+    /// A feature version can never be named as the successor of a version
+    /// that is not current: it would override the pins on it.
+    function test_aFeatureSuccessorNeverOverridesAPin() public {
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.BadSuccessor.selector, uint256(3), uint256(2)));
+        beacon.proposeRevoke(3, 2);
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.BadSuccessor.selector, uint256(3), uint256(3)));
+        beacon.proposeRevoke(3, 3);
+    }
+
+    /// Revoking the current version onto a feature version moves the current
+    /// pointer; a vault pinned to the old current runs the new current.
+    function test_revokingCurrentOntoAFeatureVersionMovesCurrent() public {
+        _pinAlice(1);
+        beacon.proposeRevoke(1, 3);
+        vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
+        beacon.executeRevoke();
+        assertEq(beacon.currentVersionId(), 3);
+        assertEq(beacon.resolvedVersionOf(vaultA), 3);
+    }
+
+    /// A pin follows a chain of patches (a patch revoked onto its own patch)
+    /// to the live one.
+    function test_revokedPinFollowsAChainOfPatches() public {
+        _pinAlice(3);
+        uint256 fix1 = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 3, NOTE);
+        _revoke(3, fix1);
+        uint256 fix2 = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), fix1, NOTE);
+        _revoke(fix1, fix2);
+        assertEq(beacon.resolvedVersionOf(vaultA), fix2);
+        // Revoked with no successor named: the pin falls back to current.
+        _revoke(fix2, 0);
+        assertEq(beacon.resolvedVersionOf(vaultA), 1);
+    }
+
+    function _revoke(uint256 id, uint256 successorId) internal {
+        beacon.proposeRevoke(id, successorId);
+        vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
+        beacon.executeRevoke();
     }
 
     // ─── Registration ────────────────────────────────────────────────────

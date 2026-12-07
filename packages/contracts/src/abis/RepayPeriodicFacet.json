@@ -96,6 +96,72 @@
   },
   {
     "type": "function",
+    "name": "previewPartialRepay",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "partialAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "p",
+        "type": "tuple",
+        "internalType": "struct RepayPeriodicFacet.PartialRepayPreview",
+        "components": [
+          {
+            "name": "refusal",
+            "type": "bytes",
+            "internalType": "bytes"
+          },
+          {
+            "name": "interestCharged",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lateFee",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "treasuryShare",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "lenderShare",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "payerTotal",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "remainingAfter",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "discountMayApply",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "previewPeriodicSettle",
     "inputs": [
       {
@@ -2125,8 +2191,24 @@
   },
   {
     "type": "error",
+    "name": "KeeperLatchFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "KeeperNotApproved",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "KeeperStopped",
+    "inputs": [
+      {
+        "name": "keeper",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",
@@ -4326,6 +4408,17 @@
     "inputs": [
       {
         "name": "who",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SanctionsOracleInvalid",
+    "inputs": [
+      {
+        "name": "oracle",
         "type": "address",
         "internalType": "address"
       }

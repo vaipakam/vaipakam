@@ -507,7 +507,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         address incoming,
         address borrowerNow
     ) private view {
-        LibVaipakam._assertNotSanctioned(incoming);
+        LibVaipakam.assertMayOpenScreen(incoming);
         if (LibVaipakam.positionMovePartyBlocked(holder)) revert LibVaipakam.SanctionedAddress(holder);
         if (LibVaipakam.positionMovePartyBlocked(incoming)) revert LibVaipakam.SanctionedAddress(incoming);
         LibCompliance.enforceCountryAndKyc(

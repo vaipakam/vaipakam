@@ -66,6 +66,10 @@ library LibAuth {
     function requireActiveKeeper() internal view {
         LibAccessControl.checkRole(LibAccessControl.KEEPER_ROLE, msg.sender);
         if (LibVaipakam.cfgKeepersPaused()) revert IVaipakamErrors.KeepersPaused();
+        // #4325 — a stopped address keeps no keeper power, the role's
+        // included: the pause Safe's one stop contains a lost key at once,
+        // and the emergency revoker's role removal follows as the lasting fix.
+        if (LibVaipakam.keeperStopped(msg.sender)) revert IVaipakamErrors.KeeperStopped(msg.sender);
     }
 
     // ─── #3526 — the manager rule ─────────────────────────────────────────
@@ -232,6 +236,8 @@ library LibAuth {
         address nftOwner
     ) internal view returns (bool) {
         if (LibVaipakam.cfgKeepersPaused()) return false;
+        // #4325 — a stopped keeper passes no delegated check, for anyone.
+        if (LibVaipakam.keeperStopped(keeper)) return false;
         // A replacement voids every keeper grant the retired holder made.
         if (LibProtectedAccount.manager(nftOwner) != nftOwner) return false;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -287,6 +293,9 @@ library LibAuth {
         if (mgr != principal) return false;
         // #633 — global delegated-keeper pause (principal can still self-act).
         if (LibVaipakam.cfgKeepersPaused()) return false;
+        // #4325 — a stopped keeper passes no delegated check, for anyone,
+        // the vault's lock-only approval included (VLT-420).
+        if (LibVaipakam.keeperStopped(solver)) return false;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         return
             s.keeperAccessEnabled[principal] &&

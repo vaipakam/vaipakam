@@ -1074,6 +1074,16 @@
             "name": "rateFromLink",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "liquidationHandlingFeeBpsAtInit",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiquidatorIncentiveBpsAtInit",
+            "type": "uint16",
+            "internalType": "uint16"
           }
         ]
       }

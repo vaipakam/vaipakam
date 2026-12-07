@@ -8,6 +8,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 
 /**
  * @title AutoLifecycleFacetTest
@@ -64,6 +65,25 @@ contract AutoLifecycleFacetTest is SetupTest {
             )
         );
         vm.prank(bob);
+        _s().setAutoLendConsent(true);
+    }
+
+    /// @dev PLT-065: while the screen is set and cannot be read, a setting
+    ///      that widens (consent on) is refused as an outage; one that
+    ///      narrows (consent off) still goes through.
+    function test_SetAutoLendConsent_OutageWidenRefusedNarrowPasses() public {
+        MockSanctionsList oracle = new MockSanctionsList();
+        address user = makeAddr("user");
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(oracle));
+        vm.prank(user);
+        _s().setAutoLendConsent(true);
+        oracle.setRevertOnRead(true);
+        vm.prank(user);
+        _s().setAutoLendConsent(false);
+        assertFalse(_s().getAutoLendConsent(user));
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        vm.prank(user);
         _s().setAutoLendConsent(true);
     }
 

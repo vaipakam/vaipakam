@@ -867,6 +867,11 @@
   },
   {
     "type": "error",
+    "name": "SanctionsOracleUnavailable",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "TokenOverDebit",
     "inputs": [
       {
