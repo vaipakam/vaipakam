@@ -329,7 +329,7 @@ class FakeMirror {
   };
 
   getTransactionCount = async () => 7;
-  waitForTransactionReceipt = async () => ({ status: 'success', logs: [], blockNumber: 1n });
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: [], blockNumber: 1n });
 
   client(): PublicClient {
     return this as unknown as PublicClient;

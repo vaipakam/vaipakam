@@ -415,6 +415,13 @@ export const CLASSIFICATION = {
       'within 10 minutes, a lease past its maximum term is taken, and §6 clears it while the ' +
       'keeper is stopped, so a forged lease cannot hold the restored keeper off',
   },
+  keeper_nonce_takeover: {
+    class: 'replay-derived',
+    reason:
+      'per-acquisition nonce reconcile record (#4320), keeper-PRIVATE (keeper migration 0018); ' +
+      'keyed by the lease acquisition, and §6 clears the lease while the keeper is stopped, so a ' +
+      'restored keeper starts a new acquisition and reconciles every network again before its first send',
+  },
   keeper_fallback_alert: {
     class: 'replay-derived',
     reason:

@@ -14,5 +14,6 @@
   "0013_match_availability.sql",
   "0014_match_availability_look_week.sql",
   "0015_keeper_tier_evidence.sql",
-  "0016_safety_relayer_ledger.sql"
+  "0016_safety_relayer_ledger.sql",
+  "0018_keeper_nonce_takeover.sql"
 ]

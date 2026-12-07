@@ -70,7 +70,7 @@ class Fake {
   getChainId = async () => CHAIN;
   getBlock = async () => ({ number: 121n, timestamp: NOW });
   getTransactionCount = async () => 7;
-  waitForTransactionReceipt = async () => ({ status: 'success', logs: [], blockNumber: 121n });
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: [], blockNumber: 121n });
 
   deps(): SequencerRecordDeps {
     const client = this as unknown as PublicClient;

@@ -49,6 +49,7 @@
 // Gated by KEEPER_ENABLED + REWARD_SANCTIONS_KEEPER_ENABLED.
 
 import { BaseError, ContractFunctionRevertedError, createPublicClient, formatUnits, http, parseAbi, parseEventLogs, type Abi, type Address, type Hex, type Log, type PublicClient } from 'viem';
+import { ownReceipt } from './ownReceipt';
 import {
   DIAMOND_ABI_VIEM,
   InteractionRewardsLensFacetABI,
@@ -1502,7 +1503,7 @@ async function send(
     // restarts are all read from it, by one rule ({@link readLedger}).
     const entry: SentTx = { owner: owner.toLowerCase(), fn, tx: hash };
     budget.sent?.push(entry);
-    const receipt = await ctx.client.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+    const receipt = await ownReceipt(ctx.client, { hash, timeout: RECEIPT_TIMEOUT_MS });
     entry.receipt = { status: receipt.status, logs: receipt.logs as Log[] };
     if (receipt.status !== 'success') {
       console.error(`[keeper] rewardSanctionsHold ${fn} owner=${owner} reverted on chain: tx=${hash}`);
