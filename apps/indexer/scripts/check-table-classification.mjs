@@ -422,6 +422,13 @@ export const CLASSIFICATION = {
       'keyed by the lease acquisition, and §6 clears the lease while the keeper is stopped, so a ' +
       'restored keeper starts a new acquisition and reconciles every network again before its first send',
   },
+  keeper_sanctions_freshness: {
+    class: 'replay-derived',
+    reason:
+      'when the keeper first saw a sanctions-list publication part applied (#4319), keeper-PRIVATE ' +
+      '(keeper migration 0019); an empty table restarts the one-day wait from the next run, and the ' +
+      'alert already says its time counts only from that run',
+  },
   keeper_fallback_alert: {
     class: 'replay-derived',
     reason:

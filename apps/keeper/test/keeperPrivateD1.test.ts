@@ -57,6 +57,7 @@ const EXPECTED_PRIVATE = [
   'keeper_remit_ack',
   'keeper_remit_ack_frontier',
   'keeper_runner_lease',
+  'keeper_sanctions_freshness',
   'keeper_sanctions_screen',
   'keeper_sanctions_watch',
   'keeper_send',
