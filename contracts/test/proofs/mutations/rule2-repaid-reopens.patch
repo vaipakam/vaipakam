@@ -1,0 +1,13 @@
+# proof: LoanCloseOnceProof
+# breaks: a Repaid loan may return to Active
+--- a/contracts/src/libraries/LibLifecycle.sol
++++ b/contracts/src/libraries/LibLifecycle.sol
+@@ -212,7 +212,7 @@
+                 to == LibVaipakam.LoanStatus.InternalMatched;
+         }
+         if (from == LibVaipakam.LoanStatus.Repaid) {
+-            return to == LibVaipakam.LoanStatus.Settled;
++            return to == LibVaipakam.LoanStatus.Settled || to == LibVaipakam.LoanStatus.Active;
+         }
+         if (from == LibVaipakam.LoanStatus.Defaulted) {
+             return to == LibVaipakam.LoanStatus.Settled;

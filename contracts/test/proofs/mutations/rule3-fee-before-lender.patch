@@ -1,0 +1,13 @@
+# proof: LiquidationOrderProof
+# breaks: the handling fee is taken before the lender's side
+--- a/contracts/src/libraries/LibForcedSaleSplit.sol
++++ b/contracts/src/libraries/LibForcedSaleSplit.sol
+@@ -37,7 +37,7 @@
+         uint256 base = proceeds < debt ? proceeds : debt;
+         sp.bonus = (base * bonusBps) / LibVaipakam.BASIS_POINTS;
+         uint256 rest = proceeds - sp.bonus;
+-        sp.lender = rest < debt ? rest : debt;
++        uint256 feeFirst = (debt * handlingFeeBps) / LibVaipakam.BASIS_POINTS; feeFirst = rest < feeFirst ? rest : feeFirst; rest -= feeFirst; sp.lender = rest < debt ? rest : debt; rest += feeFirst;
+         rest -= sp.lender;
+         uint256 feeDue = (debt * handlingFeeBps) / LibVaipakam.BASIS_POINTS;
+         sp.fee = rest < feeDue ? rest : feeDue;

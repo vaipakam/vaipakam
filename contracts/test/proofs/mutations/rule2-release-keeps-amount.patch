@@ -1,0 +1,12 @@
+# proof: BorrowerClaimLienProof
+# breaks: a released lien keeps its amount, so a claim step reading the amount would arm a claim from it
+--- a/contracts/src/libraries/LibEncumbrance.sol
++++ b/contracts/src/libraries/LibEncumbrance.sol
+@@ -166,7 +166,6 @@ library LibEncumbrance {
+         // non-zero `amount` is a footgun (it let `claimAsLenderWithRetry`
+         // fold a bogus full-collateral claim off a released row). Callers
+         // that read `.amount` now always see 0 once released.
+-        lien.amount = 0;
+         notifyTierExclusion(loanId, false);
+     }
+ 

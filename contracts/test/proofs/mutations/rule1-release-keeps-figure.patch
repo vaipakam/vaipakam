@@ -1,0 +1,12 @@
+# proof: VaultLienProof
+# breaks: releasing a loan's lien leaves its amount in the vault's liened figure
+--- a/contracts/src/libraries/LibEncumbrance.sol
++++ b/contracts/src/libraries/LibEncumbrance.sol
+@@ -157,7 +157,6 @@
+         // release lifts it, and that release deletes the parked row first.
+         // Every other release, the borrower claim's included, leaves it.
+         if (s.parkedLenderLeg[loanId].collateralLien) return;
+-        _decrementAggregate(lien.user, lien.asset, lien.tokenId, lien.amount);
+         _unpledge(lien.asset, lien.assetType, lien.amount);
+         lien.released = true;
+         // #569 round-7 P1 — zero the per-loan amount on release so a

@@ -322,3 +322,32 @@ runs = 1000
 runs = 100
 
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
+
+# ── #4188 — machine-checked proofs ─────────────────────────────────────────
+# The symbolic proofs under test/proofs/ run with halmos (pinned by hash in
+# test/proofs/requirements.txt, run by .github/workflows/proofs.yml), which builds through forge. This profile
+# compiles src/ and the proofs only, with the same compile settings as
+# default, so the proven bytecode is the production bytecode. Not a forge
+# test lane: run `bash script/run-proofs.sh`.
+[profile.proofs]
+src = "src"
+out = "out-proofs"
+cache_path = "cache-proofs"
+libs = ["lib"]
+test = "test/proofs"
+script = "test/proofs"
+solc_version = '0.8.29'
+evm_version = 'prague'
+viaIR = true
+optimizer = true
+optimizer_runs = 200
+threads = 8
+skip = [
+  "lib/chainlink-ccip/**/*.t.sol",
+  "lib/chainlink-evm/**/*.t.sol",
+  "lib/chainlink-ccip/**/test/**",
+  "lib/chainlink-evm/**/test/**",
+]
+
+[profile.proofs.lint]
+lint_on_build = false
