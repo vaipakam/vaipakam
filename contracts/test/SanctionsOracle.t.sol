@@ -59,6 +59,13 @@ contract SanctionsOracleTest is RiskFacetTest {
 
     // ─── Admin gating ──────────────────────────────────────────────────────
 
+    /// @dev #3974: the marker configure and launch read before a list with an
+    ///      outside screen may be set. True on code that carries the strict rule.
+    function test_marker_StrictOpeningScreenReadsTrue() public view {
+        assertTrue(ProfileFacet(address(diamond)).sanctionsOpeningScreenStrict());
+    }
+
+
     function test_setSanctionsOracle_NonOwnerReverts() public {
         MockSanctionsList m = new MockSanctionsList();
         vm.prank(attacker);

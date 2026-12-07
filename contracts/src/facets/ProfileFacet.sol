@@ -748,6 +748,22 @@ contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors 
         return LibVaipakam.storageSlot().sanctionsOracle;
     }
 
+    /// @notice Whether this Diamond screens opening steps by the strict rule
+    ///         (PLT-065, #3974): a screen it cannot read refuses every new
+    ///         position, while close-outs stay open. Always true on code that
+    ///         carries the rule.
+    /// @dev    The strict rule is compiled into many facets and adds no
+    ///         selector of its own, so this marker is how a deploy script or
+    ///         the launch check tells a Diamond built with it from an older
+    ///         one. On an older Diamond the selector is not routed and the
+    ///         call reverts `FunctionDoesNotExist`. A sanctions list that
+    ///         reads an outside screen may be set only where this reads true:
+    ///         before the strict rule, an unreadable screen read as "not
+    ///         flagged".
+    function sanctionsOpeningScreenStrict() external pure returns (bool) {
+        return true;
+    }
+
     /**
      * @notice Returns true iff the configured sanctions oracle reports
      *         `who` as currently flagged. Returns false when no oracle
