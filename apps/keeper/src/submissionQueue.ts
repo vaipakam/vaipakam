@@ -84,7 +84,7 @@ import { describeFailure, summarizeFailure } from '@vaipakam/lib/errorDescriptio
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { SubrequestBudgetExhausted } from './subrequestBudget';
 import { assertEpochsHold } from './epochFence';
-import { signGuarded } from './signingGuard';
+import { LeaseLapsedBeforeBroadcast, requireLeaseForBroadcast, signGuarded } from './signingGuard';
 import { noteSend } from './decisionRecord';
 import {
   armedNonceReservations,
@@ -367,6 +367,9 @@ export function isDefinitiveRejection(err: unknown): boolean {
   // Refused before the nonce read, settings or the nonce record unreadable,
   // or the record not written before broadcast (#3240): nothing sent.
   if (chain.some((e) => e instanceof SubmissionRouteUnread)) return true;
+  // Discarded after signing because the lease no longer left the broadcast
+  // margin (#4320): checked before any network call, nothing sent.
+  if (chain.some((e) => e instanceof LeaseLapsedBeforeBroadcast)) return true;
   if (chain.some((e) => e instanceof TimeoutError || e instanceof HttpRequestError)) return false;
   if (chain.some((e) => NONCE_TAKEN.test(String((e as { message?: unknown }).message ?? '')))) {
     return false;
@@ -412,6 +415,8 @@ export async function broadcastSigned(
   // #3920 — every broadcast is recorded with the pass and subject that caused
   // it: accepted, or possibly relayed with no answer. A send that never left
   // (a deferral, an unreadable route, a node's outright refusal) is not one.
+  // #4320 — only while this pass's lease leaves the broadcast margin.
+  await requireLeaseForBroadcast(chainId);
   try {
     const hash = await broadcastSignedOnce(wallet, chainId, serialized, notAfterMs, now);
     noteBroadcast(chainId, serialized, hash, true);
@@ -749,6 +754,7 @@ export function queuedWallet(
           await prepareTransactionRequest(base, { ...(args as object), account } as never),
         );
         const serialized = await signGuarded(chainId, account, request as object);
+        await requireLeaseForBroadcast(chainId);
         try {
           const hash = await sendRawTransaction(base, { serializedTransaction: serialized });
           noteBroadcast(chainId, serialized, hash, true);

@@ -234,9 +234,21 @@ current. Until then it logs `[keeper-host] tick declined: D1 migration(s) …
 not applied` (or the private database's own line) and runs nothing; the next
 tick after the indexer's deploy applies them runs normally.
 
+**The fence (#4320).** A tick's passes sign only while that tick's claim
+still holds. Before every signature the pass renews the lease under its own
+claim (same runner, same acquisition, unexpired by the database's clock) and
+refuses to sign if it cannot; a claim of a lapsed lease, even by the same
+runner, starts a new acquisition, so it does not license a pass begun under
+the old one. Before every broadcast the pass checks that at least 5 minutes of
+the lease remain, measured on the machine's monotonic clock from when that
+renewal was issued, and otherwise discards the signed bytes, sends nothing and
+releases the nonce. So a stalled pass (a hung RPC, a suspended machine) sends
+nothing once a successor could hold the lease, and any broadcast leaves at
+least 5 minutes before one could.
+
 The lease is a guard, not the plan. It cannot tell two runners apart if they
-share a name, and a pass stuck for longer than 10 minutes could overlap a
-successor. So the procedure still holds:
+share a name, and a standby on the same key is not safe until the new
+holder's nonce takeover (#4320, part 2) ships. So the procedure still holds:
 
 1. **The Worker's schedule stays EMPTY** while any machine runs. Since
    #2497 the Worker's `scheduled` handler also declines every invocation by name
@@ -715,8 +727,9 @@ empty.
 
 ## 7. Not yet true
 
-- **The lease is not a fencing token** (§2). It stops a second runner from
-  starting ticks, not a pass that outlives the lease from finishing.
+- **A new lease holder does not yet reconcile the nonce record** (§2, #4320
+  part 2): a nonce the old holder reserved but never sent waits out its own
+  record window before it is refilled. Until that ships, run one machine.
 - **Batch atomicity over the D1 HTTP API is unverified, and nothing relies on
   it.** Both `batch` call sites ([`apps/keeper/src/hfBandNotifications.ts`](../../apps/keeper/src/hfBandNotifications.ts)) are idempotent
   and already run as two separate batches, so a partial write leaves the same

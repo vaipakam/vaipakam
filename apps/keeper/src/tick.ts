@@ -25,7 +25,8 @@ import {
   maintenanceSkipNotice,
 } from '@vaipakam/lib/d1Maintenance';
 import { KEEPER_PASSES, cadenceSkipReason, runDeadline } from './passSchedule';
-import { claimRunnerLease } from './runnerLease';
+import { claimRunnerLease, createPassLeaseFence, LEASE_NAME } from './runnerLease';
+import { runUnderLeaseFence } from './signingGuard';
 import { adoptKeeperDeployments } from './keeperEpoch';
 import { armEpochFence } from './epochFence';
 import { signingKeyHealth } from './signingKeyAlert';
@@ -129,6 +130,19 @@ export async function runKeeperTick(
     // eslint-disable-next-line no-console
     console.log(`[keeper] runner "${env.KEEPER_RUNNER_ID}" acquired the one-runner lease`);
   }
+
+  // #4320 — the fence. Every pass this tick launches signs only while this
+  // claim still holds: each signature renews the lease under this tick's own
+  // acquisition first and refuses if it lapsed, and each broadcast needs the
+  // broadcast margin still left, else the signed bytes are discarded. So a
+  // stalled pass sends nothing once a standby host may take over.
+  const keeperDb = env.KEEPER_DB;
+  const fence = { lease: LEASE_NAME, holder: env.KEEPER_RUNNER_ID as string, acquiredAt: lease.acquiredAt };
+  const launchUnfenced = launch;
+  launch = (passName, run) =>
+    launchUnfenced(passName, () =>
+      runUnderLeaseFence(createPassLeaseFence(keeperDb, fence), run),
+    );
 
   // T-078 — resolve the Secrets Store bindings once, here at the
   // entry point; every scheduled pass gets the plain resolved env.

@@ -25,7 +25,9 @@
  *     jumped backwards; either way, honouring it would idle the keeper for
  *     however long the row says;
  *   - a successful claim moves the expiry to `now + LEASE_TTL_MS`, and keeps
- *     `acquired_at` unless the holder changed;
+ *     `acquired_at` only while the same holder renews an UNEXPIRED lease. A
+ *     new holder, or the same holder claiming a lapsed lease, starts a new
+ *     acquisition, which is what fences off a pass begun under the old one;
  *   - "now" is the DATABASE's clock, read inside the statement, never the
  *     claimant's. The Worker and a machine keep independent clocks, so a
  *     runner whose clock ran ahead would otherwise see a live lease as
@@ -45,12 +47,16 @@
  * (the table is missing, the database is unreachable) does not run, which is
  * the safe direction for a process that signs.
  *
- * What this is NOT: a fencing token. A runner whose single pass outlives the
- * TTL without the minute clock renewing could overlap a successor. The
- * machine host renews on minutes it skips for a still-running tick, and the
- * TTL is many times the length of a normal tick, so that needs a pass stuck
- * for ten minutes AND a second runner configured, and the decline line names
- * the holder either way.
+ * The fence (#4320). A claim alone could not stop a runner whose single
+ * pass outlives the TTL: a standby host takes the lapsed lease and both send.
+ * So a held claim returns the lease's `acquired_at` as a fence token, and
+ * every signature first calls {@link renewHeldLease} with it (armed in
+ * `signingGuard.ts` by the tick). That renewal succeeds only while the row
+ * still names this holder, under this same acquisition, and has not expired
+ * by the database's clock. A pass whose lease lapsed, even with no successor
+ * yet, signs nothing more: its next tick must claim again, which starts a new
+ * acquisition and a new pass. A refused renewal never extends the lease, so a
+ * stalled runner cannot keep a standby out.
  */
 
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -67,11 +73,27 @@ export const LEASE_TTL_MS = 10 * 60_000;
  */
 export const LEASE_MAX_TERM_MS = LEASE_TTL_MS;
 
+/**
+ * How much of the lease must remain for a signed send to be broadcast
+ * (#4320, design ruling 2026-12-07). Every signature renews the lease to a
+ * full {@link LEASE_TTL_MS} first, so this discards a send whose renewal was
+ * issued more than `TTL - margin` (five minutes) before its broadcast, and
+ * any broadcast leaves at least five minutes before a standby could take
+ * over. See {@link createPassLeaseFence} for how it is measured.
+ */
+export const LEASE_BROADCAST_MARGIN_MS = 5 * 60_000;
+
 /** The single lease row's key. */
 export const LEASE_NAME = 'keeper';
 
 export type LeaseClaim =
-  | { held: true; acquired: boolean }
+  | {
+      held: true;
+      acquired: boolean;
+      /** The lease's `acquired_at` (database milliseconds): the fence token
+       *  every send of this pass presents to {@link renewHeldLease}. */
+      acquiredAt: number;
+    }
   | { held: false; reason: string };
 
 /**
@@ -109,6 +131,7 @@ export async function claimRunnerLease(
           WHERE true
          ON CONFLICT (lease) DO UPDATE SET
            acquired_at = CASE WHEN keeper_runner_lease.holder = excluded.holder
+                               AND keeper_runner_lease.expires_at > excluded.renewed_at
                               THEN keeper_runner_lease.acquired_at
                               ELSE excluded.acquired_at END,
            holder = excluded.holder,
@@ -122,7 +145,11 @@ export async function claimRunnerLease(
       .bind(lease, holder, ttlMs, maxTermMs)
       .first<{ acquired_at: number; renewed_at: number }>();
     if (row !== null) {
-      return { held: true, acquired: Number(row.acquired_at) === Number(row.renewed_at) };
+      return {
+        held: true,
+        acquired: Number(row.acquired_at) === Number(row.renewed_at),
+        acquiredAt: Number(row.acquired_at),
+      };
     }
     const other = await db
       .prepare('SELECT holder, expires_at FROM keeper_runner_lease WHERE lease = ?1')
@@ -142,4 +169,109 @@ export async function claimRunnerLease(
       reason: `could not claim the one-runner lease (${redactedError(err, { stack: false })})`,
     };
   }
+}
+
+/** What a pass presents to {@link renewHeldLease}: who it is, which lease,
+ *  and the acquisition its claim returned. */
+export interface LeaseFence {
+  lease: string;
+  holder: string;
+  acquiredAt: number;
+}
+
+export type LeaseRenewal = { held: true } | { held: false; reason: string };
+
+/**
+ * Renew the lease for a pass that already holds it, and only then (#4320).
+ *
+ * Unlike {@link claimRunnerLease} this never takes a lease: it succeeds only
+ * when the row names the same holder, carries the same `acquired_at` (the
+ * pass's own acquisition, so a lease that lapsed and was re-claimed by this
+ * holder's next tick does not license the older pass), and has not expired by
+ * the database's clock. Never throws: any failure refuses.
+ */
+export async function renewHeldLease(
+  db: D1Database,
+  fence: LeaseFence,
+  ttlMs: number = LEASE_TTL_MS,
+): Promise<LeaseRenewal> {
+  try {
+    const row = await db
+      .prepare(
+        `UPDATE keeper_runner_lease
+            SET renewed_at = (SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)),
+                expires_at = (SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)) + ?4
+          WHERE lease = ?1
+            AND holder = ?2
+            AND acquired_at = ?3
+            AND expires_at > (SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER))
+         RETURNING renewed_at`,
+      )
+      .bind(fence.lease, fence.holder, fence.acquiredAt, ttlMs)
+      .first<{ renewed_at: number }>();
+    if (row !== null) return { held: true };
+    const now = await db
+      .prepare(
+        `SELECT holder, acquired_at, expires_at,
+                CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) AS now
+           FROM keeper_runner_lease WHERE lease = ?1`,
+      )
+      .bind(fence.lease)
+      .first<{ holder: string; acquired_at: number; expires_at: number; now: number }>();
+    if (now === null) return { held: false, reason: 'the one-runner lease row is gone' };
+    if (now.holder !== fence.holder) {
+      return { held: false, reason: `runner "${now.holder}" now holds the one-runner lease` };
+    }
+    if (Number(now.acquired_at) !== fence.acquiredAt) {
+      return { held: false, reason: 'the one-runner lease was re-acquired since this pass began' };
+    }
+    return {
+      held: false,
+      reason: `this pass's one-runner lease lapsed at ${new Date(Number(now.expires_at)).toISOString()}`,
+    };
+  } catch (err) {
+    return {
+      held: false,
+      reason: `could not confirm the one-runner lease (${redactedError(err, { stack: false })})`,
+    };
+  }
+}
+
+/**
+ * The fence one pass holds (#4320): {@link renewHeldLease} before each
+ * signature, and before each broadcast a check that the broadcast margin is
+ * still left. The margin is measured from the moment the last successful
+ * renewal was ISSUED, on the host's MONOTONIC clock (security K1): the
+ * database set the expiry to its own time plus the TTL at or after that
+ * moment, so `issued + TTL` is the earliest the lease can lapse, whatever
+ * the host's wall clock says. The check makes no call, so nothing can stall
+ * between it and the send.
+ */
+export function createPassLeaseFence(
+  db: D1Database,
+  fence: LeaseFence,
+  monotonicMs: () => number = () => performance.now(),
+  ttlMs: number = LEASE_TTL_MS,
+  marginMs: number = LEASE_BROADCAST_MARGIN_MS,
+): { renew(): Promise<LeaseRenewal>; beforeBroadcast(): Promise<LeaseRenewal> } {
+  let renewedFrom: number | null = null;
+  return {
+    async renew() {
+      const issued = monotonicMs();
+      const verdict = await renewHeldLease(db, fence, ttlMs);
+      renewedFrom = verdict.held ? issued : null;
+      return verdict;
+    },
+    async beforeBroadcast() {
+      if (renewedFrom === null) return { held: false, reason: 'no renewal of the one-runner lease precedes this send' };
+      const left = renewedFrom + ttlMs - monotonicMs();
+      if (left < marginMs) {
+        return {
+          held: false,
+          reason: `only ${Math.max(0, Math.floor(left / 1000))} s of the one-runner lease remain, under the ${marginMs / 1000} s broadcast margin`,
+        };
+      }
+      return { held: true };
+    },
+  };
 }

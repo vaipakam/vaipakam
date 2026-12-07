@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { WorkerEnv } from '../src/env';
-import { claimRunnerLease, LEASE_MAX_TERM_MS, LEASE_TTL_MS } from '../src/runnerLease';
+import { claimRunnerLease, LEASE_MAX_TERM_MS, LEASE_NAME, LEASE_TTL_MS, renewHeldLease } from '../src/runnerLease';
 import { runKeeperTick } from '../src/tick';
 import { createTickRunner } from '../host/scheduler';
 import { buildHostEnv } from '../host/hostEnv';
@@ -34,7 +34,7 @@ describe('claimRunnerLease', () => {
   it('lets the first runner acquire, and renews for the same runner', async () => {
     const { db, raw } = fresh();
     const before = Date.now();
-    expect(await claimRunnerLease(db, 'host:a')).toEqual({ held: true, acquired: true });
+    expect(await claimRunnerLease(db, 'host:a')).toMatchObject({ held: true, acquired: true });
     const first = raw.prepare('SELECT acquired_at, renewed_at, expires_at FROM keeper_runner_lease').get() as Record<string, number>;
     // The time is the database's own clock (here the same machine's, so it
     // brackets this test's), and the expiry is that time plus the TTL.
@@ -42,7 +42,7 @@ describe('claimRunnerLease', () => {
     expect(first.acquired_at).toBeLessThanOrEqual(Date.now() + 1000);
     expect(first.expires_at).toBe(first.renewed_at + LEASE_TTL_MS);
     age(raw, 60_000);
-    expect(await claimRunnerLease(db, 'host:a')).toEqual({ held: true, acquired: false });
+    expect(await claimRunnerLease(db, 'host:a')).toMatchObject({ held: true, acquired: false });
     const second = raw.prepare('SELECT acquired_at, renewed_at, expires_at FROM keeper_runner_lease').get() as Record<string, number>;
     expect(second.acquired_at).toBe(first.acquired_at - 60_000);
     expect(second.expires_at).toBe(second.renewed_at + LEASE_TTL_MS);
@@ -62,7 +62,7 @@ describe('claimRunnerLease', () => {
     const { db, raw } = fresh();
     await claimRunnerLease(db, 'host:a');
     age(raw, LEASE_TTL_MS);
-    expect(await claimRunnerLease(db, 'host:b')).toEqual({ held: true, acquired: true });
+    expect(await claimRunnerLease(db, 'host:b')).toMatchObject({ held: true, acquired: true });
     expect(raw.prepare('SELECT holder FROM keeper_runner_lease').get()).toEqual({ holder: 'host:b' });
     // The old holder, coming back, is now the one refused.
     expect((await claimRunnerLease(db, 'host:a')).held).toBe(false);
@@ -75,7 +75,7 @@ describe('claimRunnerLease', () => {
     raw
       .prepare("INSERT INTO keeper_runner_lease VALUES ('keeper', 'squatter', 0, 0, ?1)")
       .run(Date.now() + 365 * 24 * 3_600_000);
-    expect(await claimRunnerLease(db, 'host:a')).toEqual({ held: true, acquired: true });
+    expect(await claimRunnerLease(db, 'host:a')).toMatchObject({ held: true, acquired: true });
     const row = raw.prepare('SELECT holder, renewed_at, expires_at FROM keeper_runner_lease').get() as Record<string, unknown>;
     expect(row.holder).toBe('host:a');
     expect(row.expires_at).toBe((row.renewed_at as number) + LEASE_TTL_MS);

@@ -40,6 +40,7 @@
 // ceilings, parsed by the same function). A chain the variable does not name
 // uses the built-in figure for that chain.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { decodeFunctionData, type Hex, type LocalAccount } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { chainWeiEntry } from './feeCeiling';
@@ -276,6 +277,77 @@ export function guardBeforeSigning<R extends object>(chainId: number, request: R
 }
 
 /**
+ * The one-runner lease fence (#4320): a check that the pass about to sign
+ * still holds the lease it started under. The tick runs every pass it
+ * launches inside {@link runUnderLeaseFence}, with a check bound to its own
+ * claim, so a pass that outlives its lease (a stalled RPC, a paused machine)
+ * signs nothing once a standby may have taken over. Held per pass in async
+ * context, never in process state: on the machine a new tick can start while
+ * an older tick's passes still run, and each must answer for its own claim.
+ */
+type LeaseVerdict = { held: true } | { held: false; reason: string };
+
+/** The two questions a pass's lease answers: renew before a signature, and
+ *  a read-only check that enough lease remains before a broadcast. */
+export interface LeaseFence {
+  renew(): Promise<LeaseVerdict>;
+  beforeBroadcast(): Promise<LeaseVerdict>;
+}
+
+const leaseFenceStore = new AsyncLocalStorage<LeaseFence>();
+
+/** Run `fn` with every signature and broadcast inside it held to `fence`. */
+export function runUnderLeaseFence<T>(fence: LeaseFence, fn: () => Promise<T>): Promise<T> {
+  return leaseFenceStore.run(fence, fn);
+}
+
+/** A send discarded after signing because the pass's lease no longer leaves
+ *  the broadcast margin (#4320). Raised before any network call, so nothing
+ *  was sent and the slot may release the nonce. */
+export class LeaseLapsedBeforeBroadcast extends Error {
+  override readonly name = 'LeaseLapsedBeforeBroadcast';
+}
+
+async function ask(q: () => Promise<LeaseVerdict>): Promise<LeaseVerdict> {
+  try {
+    return await q();
+  } catch (err) {
+    return { held: false, reason: `the lease check failed (${err instanceof Error ? err.name : 'error'})` };
+  }
+}
+
+/**
+ * Refuse, before anything is signed, when the surrounding pass no longer
+ * holds its lease; on success the lease is renewed under the pass's own
+ * acquisition. Outside a fence (a script, a unit test) there is no lease to
+ * answer for, so nothing is checked; every tick pass runs inside one.
+ */
+async function requireLeaseFence(chainId: number): Promise<void> {
+  const fence = leaseFenceStore.getStore();
+  if (fence === undefined) return;
+  const verdict = await ask(() => fence.renew());
+  if (verdict.held) return;
+  const reason = `this runner no longer holds the one-runner lease (${verdict.reason}). Nothing was signed.`;
+  console.warn(`[signing-guard] chain=${chainId} ${reason}`);
+  throw new SigningRefused(chainId, reason);
+}
+
+/**
+ * The last check before signed bytes leave (#4320): throws
+ * {@link LeaseLapsedBeforeBroadcast}, and the bytes are discarded, unless the
+ * pass's lease still leaves the broadcast margin. No-op outside a fence.
+ */
+export async function requireLeaseForBroadcast(chainId: number): Promise<void> {
+  const fence = leaseFenceStore.getStore();
+  if (fence === undefined) return;
+  const verdict = await ask(() => fence.beforeBroadcast());
+  if (verdict.held) return;
+  const reason = `discarded a signed send on chain ${chainId}: ${verdict.reason}. Nothing was sent.`;
+  console.warn(`[signing-guard] ${reason}`);
+  throw new LeaseLapsedBeforeBroadcast(reason);
+}
+
+/**
  * Check `request` ({@link guardBeforeSigning}) and sign it with the local
  * key, over the configured chain id. Every place the keeper key signs goes
  * through here.
@@ -289,6 +361,7 @@ export function guardBeforeSigning<R extends object>(chainId: number, request: R
  * its own.
  */
 export async function signGuarded(chainId: number, account: unknown, request: object): Promise<Hex> {
+  await requireLeaseFence(chainId);
   const guarded = guardBeforeSigning(chainId, request);
   const signer = account as { type?: unknown; signTransaction?: unknown } | null | undefined;
   if (typeof signer !== 'object' || signer === null || signer.type !== 'local' || typeof signer.signTransaction !== 'function') {
