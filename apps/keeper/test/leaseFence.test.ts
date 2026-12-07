@@ -173,6 +173,30 @@ describe('a pass under the fence', () => {
     expect(back).toBeInstanceOf(LeaseLapsedBeforeBroadcast);
   });
 
+  it('counts the margin from before the renew request, so a slow reply eats into it', async () => {
+    const { db } = fresh();
+    let mono = 1_000_000;
+    const fence = await claimFence(db, 'host:a');
+    // Every statement the renewal sends takes most of the broadcast window to answer.
+    const slowDb = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === 'prepare') {
+          return (sql: string) => {
+            mono += LEASE_TTL_MS - LEASE_BROADCAST_MARGIN_MS + 1;
+            return target.prepare(sql);
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const pass = createPassLeaseFence(slowDb, fence, () => mono);
+    const outcome = await runUnderLeaseFence(pass, async () => {
+      await signGuarded(84532, account, REQUEST);
+      return requireLeaseForBroadcast(84532).catch((e: unknown) => e);
+    });
+    expect(outcome).toBeInstanceOf(LeaseLapsedBeforeBroadcast);
+  });
+
   it('refuses a broadcast that no renewal preceded', async () => {
     const { db } = fresh();
     const pass = createPassLeaseFence(db, await claimFence(db, 'host:a'));
