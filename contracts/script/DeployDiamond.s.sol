@@ -5488,7 +5488,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// scalar snapshot + three paginated list views collapse the
     /// frontend Dashboard's 13-RPC first-load into 3 calls.
     function _getMetricsDashboardSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](9);
+        s = new bytes4[](10);
         s[0] = MetricsDashboardFacet.getUserDashboardSnapshot.selector;
         s[1] = MetricsDashboardFacet.getUserDashboardLoans.selector;
         s[2] = MetricsDashboardFacet.getUserDashboardOffers.selector;
@@ -5505,6 +5505,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[7] = MetricsDashboardFacet.getLoansBatch.selector;
         // `MAX_BATCH_IDS` is likewise a `public constant`; hash its signature.
         s[8] = bytes4(keccak256("MAX_BATCH_IDS()"));
+        // #3214 — the claim-pending rule per position.
+        s[9] = MetricsDashboardFacet.getClaimPendingBatch.selector;
     }
 
     /// Phase 4.1 / #3734 / #3864 — Terms of Service: acceptance (own

@@ -1577,6 +1577,11 @@
     "WithdrawalDelayOutOfRange": {
       "actor": "operator",
       "message": "The withdrawal delay for every account must be between 12 and 72 hours."
+    },
+    "BatchLengthMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The app asked about a different number of loans and loan sides, so nothing was read. This is a fault in the app, not something you did."
     }
   }
 }

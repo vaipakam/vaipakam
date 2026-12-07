@@ -2405,7 +2405,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](9);
+        selectors = new bytes4[](10);
         selectors[0] = MetricsDashboardFacet.getUserDashboardSnapshot.selector;
         selectors[1] = MetricsDashboardFacet.getUserDashboardLoans.selector;
         selectors[2] = MetricsDashboardFacet.getUserDashboardOffers.selector;
@@ -2418,6 +2418,7 @@ contract HelperTest {
         selectors[6] = MetricsDashboardFacet.getOffersWithState.selector;
         selectors[7] = MetricsDashboardFacet.getLoansBatch.selector;
         selectors[8] = bytes4(keccak256("MAX_BATCH_IDS()"));
+        selectors[9] = MetricsDashboardFacet.getClaimPendingBatch.selector;
         return selectors;
     }
 
