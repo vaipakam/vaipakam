@@ -231,7 +231,7 @@ const localesFor = (slug) =>
 
 const llms = `# Vaipakam
 
-> Vaipakam is a decentralized, non-custodial peer-to-peer lending, borrowing and NFT rental protocol. Users set their own terms and deal vault-to-vault — every user's assets sit in their own on-chain smart-contract vault; there is no shared pool and no middleman. Interest rates, durations, and collateral are chosen per offer by the participants.
+> Vaipakam is non-custodial, vault-to-vault lending and borrowing at a fixed rate and term that the lender and borrower agree, with no pool and no middleman. It also offers NFT rental. Every user's assets sit in their own on-chain smart-contract vault, and the rate, duration and collateral are chosen per offer by the participants.
 
 Key facts:
 - Smart contracts use the EIP-2535 Diamond standard; per-user vaults are isolated UUPS proxies.

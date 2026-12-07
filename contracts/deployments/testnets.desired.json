@@ -43,8 +43,8 @@
     "_why": "Owner decision for the fresh deploy (2026-11-22): the old offers and loans are abandoned. The prior Diamonds keep them on-chain; every off-chain reader moves to the new ones."
   },
   "terms": {
-    "version": 4,
-    "_why": "Terms v4 (PR #3784) is set on-chain with the next deploy; the hash is read from apps/www/src/pages/terms/versions.ts."
+    "version": 1,
+    "_why": "The Terms restart at version 1 with the fresh deploys (owner decision 2026-12-07, #4305); it is set on-chain with the next deploy, and the hash is read from apps/www/src/pages/terms/versions.ts."
   },
   "records": {
     "keeperAddress": "keeper"

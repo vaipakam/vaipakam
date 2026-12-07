@@ -658,16 +658,18 @@ handover). Order matters: §5.1–§5.4 before launch; §5.5 governs launch timi
   machine, add the key, then re-export (§7) (DeploymentRunbook "Auto-lend keeper
   address (#625 WI-1)").
 
-### 5.3 Terms of Service (`LegalFacet.setCurrentTos`)
+### 5.3 Terms of Service (`LegalFacet.publishTos`)
 
 A fresh Diamond has `currentTosVersion==0`, which **disables the ToS gate**
-(LegalFacet.sol `isTermsAccepted` notes). Not required for launch. To enable
-it, publish version N in `apps/www/src/pages/terms/versions.ts` (latest entry
-today: version 4), deploy `apps/www` first, then
-`setCurrentTos(N, <keccak hash from versions.ts>)` (ADMIN_ROLE; version must
-strictly increase; hash non-zero) (GovernanceRunbook "Bumping the Terms of
-Service"). **On this deploy: arm it with version 2 on all three chains**
-(owner decision, §12 item 5).
+(LegalFacet.sol `isTermsAccepted` notes). The Terms restart at **version 1**
+with the fresh deploys (owner decision 2026-12-07, #4305): it is the only entry
+in `apps/www/src/pages/terms/versions.ts`. Deploy `apps/www` first and check
+`/terms/v1` and its fingerprint, then
+`publishTos(1, <keccak hash from versions.ts>)` (ADMIN_ROLE; version must
+strictly increase; hash non-zero) and read `getCurrentTos()` back
+(GovernanceRunbook "Bumping the Terms of Service", "At a fresh deploy").
+**On this deploy: arm it with version 1 on all three chains** (owner
+decision, §12 item 5).
 
 ### 5.4 Reward-custody activation (every chain, after configure, before launch)
 
@@ -1112,19 +1114,16 @@ then take `main` at that point as the deploy's commit (§1.1).
    day (`dayId` must be greater than today's, §5.5 step 3). So rewards start
    at the next 00:00 UTC: Base launches then, and the mirrors follow once
    Base's day broadcast reaches them (§5.5 steps 4–5).
-5. **Terms of Service gate: on, version 2, on all three chains.** After the
-   contracts exist, set `setCurrentTos(2, <hash>)` on each Diamond (§5.3).
-   The hash is the keccak256 of `docs/Terms/TermsOfService.md`; on
-   2026-11-15 it was
-   `0xecbdf420b0b626087e8549f00c68c663ebac79c220eb1f65c55f11b4b3c2605e`.
+5. **Terms of Service gate: on, version 1, on all three chains.** After the
+   contracts exist and `apps/www` serves `/terms/v1`, set
+   `publishTos(1, <hash>)` on each Diamond (§5.3). The Terms restarted at
+   version 1 for the fresh deploys (owner decision 2026-12-07, #4305); the
+   earlier test editions 1 to 4 are not served any more and git keeps their
+   texts. The hash is the keccak256 of `docs/Terms/TermsOfService.md`; on
+   2026-12-07 it was
+   `0xc532127269b264af1f4c6549739a7c5687e7f8a8a56f2c8aff30a8f3242e405a`.
    Recompute it at deploy time; if the file changed, stop and ask. Read
-   `getCurrentTos()` before (expect 0) and after (expect 2 and the hash).
-   Version 3 was published on 2026-11-18 (it rewords one risk line; hash
-   `0xcb4518feedc5580707caccaf5c42024ff8cc4f111d60ef10135094e67b7f8245`).
-   Version 4 was published on 2026-11-19 (it extends the lending risk line;
-   hash `0x6f7480be70c9c176725083139c9869a4285e83993c73beb0f6be805c7f013a78`).
-   A deploy after that date arms the latest published version instead, and
-   an existing chain moves to it only by the owner's own `setCurrentTos`.
+   `getCurrentTos()` before (expect 0) and after (expect 1 and the hash).
 6. **Keeper: arm the same passes as are armed now, plus the hourly price
    checkpoint (`PRICE_CHECKPOINT_ENABLED`); grant `WATCHER_ROLE` and
    `NOTIF_BILLER_ROLE`.** Before the deploy, record the flags currently set

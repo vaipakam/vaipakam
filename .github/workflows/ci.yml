@@ -1122,6 +1122,44 @@ jobs:
           # fail — a published version's bytes are load-bearing for
           # acceptances already recorded against its hashes.
           CHANGED=$(git diff --name-only --diff-filter=a "$BASE_SHA" HEAD -- 'apps/www/src/pages/terms/v*.md')
+          # The one stated exception (#4305, owner decision 2026-12-07,
+          # reviewed by governance): the prelive Terms restart at version
+          # 1. The approved transitions are written HERE, in the workflow,
+          # not in a data file the next PR could update beside an archive:
+          # each names the file's exact blob on the base and its outcome
+          # (removed, or replaced by exactly one new blob). Once the
+          # restart is on the base those base blobs are gone, so these
+          # lines match nothing and the rule applies as written. Reusing
+          # the exception would mean editing this step, which is the same
+          # bar as removing the check. Every excepted path is printed.
+          # Delete this block after the fresh deploys.
+          declare -A RESTART_BASE=(
+            [apps/www/src/pages/terms/v1.md]=91f44b73e807464550688d5dfcd0d09cc942c0ad
+            [apps/www/src/pages/terms/v2.md]=8a62e05639b2604a349dafabdb886aa9f3586f62
+            [apps/www/src/pages/terms/v3.md]=510e1ff655ccf891cc3d1673407b207cb08d0b07
+            [apps/www/src/pages/terms/v4.md]=62bfd90642f6ddb2619984beed9a677123149ca1
+          )
+          # The outcome: a blob for a replacement, "removed" for a removal.
+          declare -A RESTART_HEAD=(
+            [apps/www/src/pages/terms/v1.md]=7c23ecd352b757e253d8f0a2444432628a930685
+            [apps/www/src/pages/terms/v2.md]=removed
+            [apps/www/src/pages/terms/v3.md]=removed
+            [apps/www/src/pages/terms/v4.md]=removed
+          )
+          if [[ -n "$CHANGED" ]]; then
+            KEPT=""
+            while IFS= read -r f; do
+              [[ -z "$f" ]] && continue
+              HAVE=$(git rev-parse --verify --quiet "$BASE_SHA:$f" || true)
+              NOW=$(git rev-parse --verify --quiet "HEAD:$f" || echo removed)
+              if [[ -n "${RESTART_BASE[$f]:-}" && "${RESTART_BASE[$f]}" == "$HAVE" && "${RESTART_HEAD[$f]}" == "$NOW" ]]; then
+                echo "::warning::$f changed under the stated Terms restart exception (#4305): base blob $HAVE, now $NOW"
+              else
+                KEPT+="$f"$'\n'
+              fi
+            done <<< "$CHANGED"
+            CHANGED=$(printf '%s' "$KEPT" | sed '/^$/d')
+          fi
           if [[ -n "$CHANGED" ]]; then
             echo "::error::published Terms version files were modified or deleted — they are frozen forever (acceptances are recorded against their hashes). A Terms change is a NEW v<N>.md + registry entry, never an edit:"
             echo "$CHANGED"

@@ -90,12 +90,12 @@
     },
     "seo": {
       "home": {
-        "title": "Vaipakam — P2P lending, borrowing और NFT rental",
+        "title": "Vaipakam — vault-से-vault lending, borrowing और NFT rental",
         "description": "दूसरे लोगों के साथ सीधे उधार दें, उधार लें और NFT किराए पर लें। अपनी शर्तें खुद तय करें — आपकी संपत्ति ब्लॉकचेन पर आपके अपने वॉल्ट में रहती है, न कोई साझा पूल, न कोई बिचौलिया।"
       },
       "borrow": {
         "title": "एसेट उधार लें — Vaipakam",
-        "description": "अपनी कोई संपत्ति कोलैटरल के रूप में लॉक करें और ज़रूरी टोकन पाएँ। आपकी चुनी शर्तों पर सीधे व्यक्ति-से-व्यक्ति लोन, ब्लॉकचेन पर आपके अपने वॉल्ट से।"
+        "description": "अपनी कोई संपत्ति कोलैटरल के रूप में लॉक करें और ज़रूरी टोकन पाएँ। आपकी तय की गई स्थिर दर और अवधि पर सीधे वॉल्ट-से-वॉल्ट लोन, ब्लॉकचेन पर आपके अपने वॉल्ट से।"
       },
       "lend": {
         "title": "उधार देकर कमाएँ — Vaipakam",
@@ -111,7 +111,7 @@
       },
       "desk": {
         "title": "रेट डेस्क — Vaipakam",
-        "description": "Asset pair और duration के हिसाब से live person-to-person lending rates, executed-rate history और signed-offer book।"
+        "description": "Asset pair और duration के हिसाब से live lending rates, executed-rate history और signed-offer book।"
       },
       "vpfi": {
         "title": "VPFI फ़ीस छूट — Vaipakam",
