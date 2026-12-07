@@ -334,6 +334,29 @@
   },
   {
     "type": "function",
+    "name": "latchOfferKeepersToLoan",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "offerHolder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "meetsKYCRequirement",
     "inputs": [
       {
@@ -2468,8 +2491,24 @@
   },
   {
     "type": "error",
+    "name": "KeeperLatchFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "KeeperNotApproved",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "KeeperStopped",
+    "inputs": [
+      {
+        "name": "keeper",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

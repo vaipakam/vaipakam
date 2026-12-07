@@ -32,6 +32,9 @@ interface IVaipakamErrors {
     error RewardMigrationFailed();
     error NFTMintFailed();
     error NFTStatusUpdateFailed();
+    /// @notice #4325 — the self-call that latches an offer's keepers onto
+    ///         its new loan failed without a reason of its own.
+    error KeeperLatchFailed();
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();
     error VaultResolutionFailed();

@@ -1279,6 +1279,15 @@
     "SourceNeedsHolder": {
       "actor": "user",
       "message": "Only the position holder can sell through this buyer."
+    },
+    "KeeperStopped": {
+      "actor": "operator",
+      "message": "This keeper address has been stopped by the platform for every account, so it cannot act. The account owner can approve a different keeper; the platform's admin can lift the stop."
+    },
+    "KeeperLatchFailed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The new loan could not copy its offer's keeper settings. This is a platform fault; please retry later."
     }
   }
 }

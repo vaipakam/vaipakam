@@ -884,6 +884,26 @@ contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors 
         LibVaipakam.assertPositionSaleMoveNotSanctioned(seller, buyer);
     }
 
+    /// @notice #4325 — Diamond-internal host for loan creation's keeper latch:
+    ///         copies the offer's per-keeper enables onto the new loan, from
+    ///         the offer holder's own approved list (at most
+    ///         `MAX_KEEPER_LIST_ENTRIES` entries), skipping any keeper on the
+    ///         stop list. Hosted here, beside the lists it reads, because
+    ///         LoanFacet has no EIP-170 room. Self-only.
+    function latchOfferKeepersToLoan(uint256 loanId, uint256 offerId, address offerHolder) external {
+        if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        address[] storage keepers = s.approvedKeepersList[offerHolder];
+        uint256 len = keepers.length;
+        for (uint256 i; i < len; ) {
+            address k = keepers[i];
+            if (s.offerKeeperEnabled[offerId][k] && !s.keeperStopped[k]) {
+                s.loanKeeperEnabled[loanId][k] = true;
+            }
+            unchecked { ++i; }
+        }
+    }
+
     /// @notice Mirror of the `onlyDiamondInternal` pattern used by
     ///         `EncumbranceMutateFacet` / `VaultFactoryFacet`.
     error OnlyDiamondInternal();

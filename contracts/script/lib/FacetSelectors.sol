@@ -115,9 +115,9 @@ library FacetSelectors {
         s[19] = VaultFactoryFacet.vaultDeliverERC20From.selector;
     }
 
-    /// @notice Full external selector surface of {ProfileFacet} (33).
+    /// @notice Full external selector surface of {ProfileFacet} (34).
     function profile() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](33);
+        s = new bytes4[](34);
         s[0] = ProfileFacet.updateKYCStatus.selector;
         s[1] = ProfileFacet.getUserCountry.selector;
         s[2] = ProfileFacet.isKYCVerified.selector;
@@ -156,6 +156,7 @@ library FacetSelectors {
         s[31] = ProfileFacet.sanctionsStatus.selector;
         // #3974 — the strict opening screen's marker.
         s[32] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
+        s[33] = ProfileFacet.latchOfferKeepersToLoan.selector;
     }
 
     /// @notice Full external selector surface of {VaipakamNFTFacet} (26) — mirrors
