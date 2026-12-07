@@ -143,7 +143,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // each fires inside the transaction whose own event represents it (the fill,
   // the failed liquidation, a claim, a cure, a match).
   SwapToRepayIntentLotPulled: { label: 'Swap-to-repay collateral taken', category: 'loan-repay', priority: 12 },
-  FallbackCustodyMoved: { label: 'Collateral custody updated', category: 'collateral', priority: 12 },
+  FallbackCustodyMoved: { label: 'Collateral holding updated', category: 'collateral', priority: 12 },
   // #3865 — emitted beside LiquidationFallback at entry: below it, so the
   // failed sale names the row.
   FallbackEndScheduled: { label: 'Settlement date set after a failed sale', category: 'loan-default', priority: 11 },
@@ -216,7 +216,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // rendered humanized English in every locale.
   InteractionRewardsClaimed: { label: 'Rewards claimed', category: 'other', priority: 60 },
   RewardDeliveredToVault: { label: 'Rewards delivered to your vault', category: 'other', priority: 55 },
-  VPFIDepositedToVault: { label: 'VPFI deposited to vault', category: 'other', priority: 60 },
+  VPFIDepositedToVault: { label: 'VPFI added to vault', category: 'other', priority: 60 },
   VPFIWithdrawnFromVault: { label: 'VPFI withdrawn from vault', category: 'other', priority: 60 },
   VaultVpfiDebited: { label: 'VPFI spent from vault', category: 'other', priority: 50 },
   // #3205 part 2 — every movement out of a vault, and a just-in-time

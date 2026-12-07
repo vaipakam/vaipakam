@@ -1811,7 +1811,7 @@ const copySource = {
     // UX-047 — a direct browse action on the otherwise-sparse landing.
     browseCta: 'Browse NFTs available to rent',
     custodyNote:
-      'The NFT never leaves vault custody. The renter receives temporary use rights only — not ownership.',
+      'The NFT stays in the owner\'s vault. The renter receives temporary use rights only — not ownership.',
     postListing: 'Post rental listing',
     listingPosted: 'Rental listing posted',
     listingPostedNext:
@@ -7196,7 +7196,7 @@ const copySource = {
       SwapToRepayIntentCancelled: 'Swap-to-repay cancelled',
       SwapToRepayIntentForceCancelled: 'Swap-to-repay cancelled',
       SwapToRepayIntentLotPulled: 'Swap-to-repay collateral taken',
-      FallbackCustodyMoved: 'Collateral custody updated',
+      FallbackCustodyMoved: 'Collateral holding updated',
       FallbackEndScheduled: 'Settlement date set after a failed sale',
       FallbackFinishedInKind: 'Settled in kind on its settlement date',
       PeriodicInterestSettled: 'Interest settled',

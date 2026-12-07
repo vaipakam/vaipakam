@@ -1769,7 +1769,7 @@ Master flag for the auto-lend opt-in.
   unexpected lender-side risk.
 - **When to flip off:** if a real-world scenario surfaces where
   auto-lend posts standing offers under terms the lender wouldn't
-  have accepted manually (e.g., a mass-vault-deposit script gets
+  have accepted manually (e.g., a script that adds to many vaults at once gets
   matched against the worst counterparties available). Flipping
   off freezes new opt-ins; existing standing offers remain on the
   book until cancelled or matched.
