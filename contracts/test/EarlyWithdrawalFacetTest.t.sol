@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
+import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTiming} from "../src/libraries/LibTiming.sol";
@@ -477,7 +478,9 @@ contract EarlyWithdrawalFacetTest is Test {
             functionSelectors: helperTest.getReferralFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
-        cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
+        cuts = LibTestAcceptTermsCut.withAcceptTermsHost(
+            LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
+        ); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
@@ -2030,7 +2033,7 @@ contract EarlyWithdrawalFacetTest is Test {
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         // The signed (old) principal no longer equals the live principal → reverts.
         vm.expectRevert(
-            abi.encodeWithSelector(OfferAcceptFacet.OfferTermsMismatch.selector, uint8(6))
+            abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(6))
         );
         vm.prank(buyer);
         OfferAcceptFacet(address(diamond)).acceptOffer(saleOfferId, t, sig);
@@ -2089,7 +2092,7 @@ contract EarlyWithdrawalFacetTest is Test {
         bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, buyerPk);
 
         vm.expectRevert(
-            abi.encodeWithSelector(OfferAcceptFacet.OfferTermsMismatch.selector, uint8(18))
+            abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(18))
         );
         vm.prank(buyer);
         OfferAcceptFacet(address(diamond)).acceptOffer(saleOfferId, t, sig);
@@ -3052,7 +3055,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ld.collateralAmount = ld.collateralAmount / 2;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         vm.expectRevert(
-            abi.encodeWithSelector(OfferAcceptFacet.OfferTermsMismatch.selector, uint8(7))
+            abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(7))
         );
         vm.prank(buyer);
         OfferAcceptFacet(address(diamond)).acceptOffer(saleOfferId, t, sig);

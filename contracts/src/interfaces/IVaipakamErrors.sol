@@ -1913,4 +1913,39 @@ interface IVaipakamErrors {
     ///         lending asset, which is right only while every position it
     ///         holds is one its slot opened.
     error PositionToAggregatorAdapter(address adapter);
+
+    // ─── The accept-terms check (#662) ─────────────────────────────────
+    // Raised by `OfferAcceptTermsFacet` (split off `OfferAcceptFacet` for
+    // EIP-170 room). Declared here, not on the facet, so every facet's ABI,
+    // and so the accept facet's, still decodes them.
+
+    /// @notice A field of the signed `AcceptTerms` did not equal the stored
+    ///         offer's value (or its role-correct endpoint). `field` is a 1-based
+    ///         index identifying the first diverging field, so the frontend can
+    ///         point the acceptor at exactly what drifted between what they
+    ///         signed and what the chain holds. A `uint8` (not a `bytes32` tag)
+    ///         to keep the accept facet under the EIP-170 size limit when it was
+    ///         declared there. Legend:
+    ///         1 offerKey · 2 offerCreator · 3 offerType · 4 lendingAsset ·
+    ///         5 collateralAsset · 6 amount · 7 collateralAmount ·
+    ///         8 interestRateBps · 9 durationDays · 10 tokenId ·
+    ///         11 collateralTokenId · 12 quantity · 13 collateralQuantity ·
+    ///         14 assetType · 15 collateralAssetType · 16 prepayAsset ·
+    ///         17 useFullTermInterest · 18 allowsPartialRepay ·
+    ///         19 allowsPrepayListing · 20 allowsParallelSale ·
+    ///         21 refinanceTargetLoanId · 22 parallelSaleOrderHash ·
+    ///         23 periodicInterestCadence · 24 linkedLoanId.
+    error OfferTermsMismatch(uint8 field);
+    /// @notice The EIP-712 `AcceptTerms` signature did not verify for
+    ///         `terms.acceptor` (ECDSA or ERC-1271).
+    error AcceptSignatureInvalid();
+    /// @notice `terms.acceptor` was not the account whose funds move on this
+    ///         accept (the direct caller, or the resolved signed-offer
+    ///         acceptor) — the digest is bound to one account by design.
+    ///         Parameterless to keep the facet under EIP-170 (the caller holds
+    ///         both addresses); same rationale for the two below.
+    error AcceptorMismatch();
+    /// @notice `terms.nonce` was already consumed by `terms.acceptor` — a
+    ///         captured acceptance signature cannot be replayed.
+    error AcceptNonceUsed();
 }

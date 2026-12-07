@@ -410,6 +410,7 @@ FACETS=(
   "OwnershipFacet"
   "ReceiverFacet"
   "OfferAcceptFeeFacet"
+  "OfferAcceptTermsFacet"
   "RewardClaimWalkFacet"
   "RewardForfeitWalkFacet"
   "RewardSweepWalkFacet"

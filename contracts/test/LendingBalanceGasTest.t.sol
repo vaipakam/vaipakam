@@ -147,9 +147,9 @@ contract LendingBalanceGasTest is InstantMarketBase {
         assertLe(g, baseGas + limit * perFillGas, "within the costs the bound is worked out from");
     }
 
-    /// @dev Ethereum, Base and OP (EIP-7825): 2 fills.
+    /// @dev Ethereum, Base and OP (EIP-7825): 1 fill (#3851 stage 0).
     function test_gas_borrowAtTheFillBound_eip7825() public {
-        _borrowAtTheFillBound(8453, 2);
+        _borrowAtTheFillBound(8453, 1);
     }
 
     /// @dev Arbitrum and Polygon (32M): the bound there.
@@ -218,5 +218,5 @@ contract LendingBalanceGasTest is InstantMarketBase {
     uint256 internal constant STEP_CEILING = 1_140_000;
     uint256 internal constant VIEW_CEILING = 1_040_000;
     /// @dev The fill bound on 32M networks at the measured costs.
-    uint256 internal constant LIMIT_32M = 4;
+    uint256 internal constant LIMIT_32M = 3;
 }

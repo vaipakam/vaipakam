@@ -18,7 +18,7 @@
  * a budget RAISED without a changed reason: a raise is a decision, and the
  * row says why it was taken.
  *
- * Instant borrow is measured with 1, 2, 4 and 8 sources, and with one
+ * Instant borrow is measured with 1, 2 and 3 sources (8 is listed, never measured), and with one
  * skipped source before one fill (a skip refused early and one refused
  * late). The suite's guard reads feeds the suite sets up, so every
  * instant-borrow figure here lifts each price-guard read to the worst cost of
