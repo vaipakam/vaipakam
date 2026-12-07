@@ -79,6 +79,7 @@ import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
+import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {TestOfferFloor} from "./helpers/TestOfferFloor.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
@@ -613,7 +614,7 @@ contract SetupTest is Test {
         treasuryFacet = TreasuryFacet(ArtifactDeploy.deploy(type(TreasuryFacet).name));
         payrollFacet = PayrollFacet(ArtifactDeploy.deploy(type(PayrollFacet).name));
         vpfiTokenFacet = VPFITokenFacet(ArtifactDeploy.deploy(type(VPFITokenFacet).name));
-        testMutatorFacet = new TestMutatorFacet();
+        testMutatorFacet = TestMutatorFacet(ArtifactDeploy.deploy(type(TestMutatorFacet).name));
         configFacet = ConfigFacet(ArtifactDeploy.deploy(type(ConfigFacet).name));
         numeraireConfigFacet = NumeraireConfigFacet(ArtifactDeploy.deploy(type(NumeraireConfigFacet).name));
         // #168 Track A — Phase-2 facet quartet construction (cut below).
@@ -695,10 +696,14 @@ contract SetupTest is Test {
         rewardCommitmentFacet = RewardCommitmentFacet(ArtifactDeploy.deploy(type(RewardCommitmentFacet).name));
         repatriationFacet = RepatriationFacet(ArtifactDeploy.deploy(type(RepatriationFacet).name));
         rewardReporterFacet = RewardReporterFacet(ArtifactDeploy.deploy(type(RewardReporterFacet).name));
-        helperTest = new HelperTest();
+        helperTest = HelperTest(ArtifactDeploy.deploy(type(HelperTest).name));
 
         // Deploy vault impl
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        vaultImpl = VaipakamVaultImplementation(
+            ArtifactDeploy.deploy(
+                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none())
+            )
+        );
 
         // Cut facets into diamond. #229 closes the test-vs-prod drift
         // that #168 Track A narrowed: 28 → 37 cut[] entries, matching
@@ -723,7 +728,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](154);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](155);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1439,6 +1444,12 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getFallbackMatchLegFacetSelectors()
+        });
+        // #3748 — flash lending on a lender's lending balance.
+        cuts[154] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(FlashLoanFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getFlashLoanFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

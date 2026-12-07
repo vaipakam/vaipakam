@@ -1034,6 +1034,41 @@ The deploy follows the list in three places:
 - **`DeployDiamond`** deploys the rate reference only where the
   `rate-reference` row is not `not-installed`; elsewhere the protocol
   registry names none and every market-linked read reports "no reference".
+- **`flash-lending` and `internal-match`** are switches, not installs, and
+  both default off in the Diamond. `internal-match` stays `off` on every
+  network until its fixes deploy. `flash-lending` is `on` on every network
+  (owner decision 2026-12-02): `DeployDiamond` step 5h reads the row and,
+  while the deployer still holds `ADMIN_ROLE`, sets the lender fee bounds
+  from `contracts/script/launch/launch-settings.json` (5/5 bps at launch)
+  and turns the switch on. The
+  handover gate and the daily launch check read each from the Diamond's own
+  settings getter and report a chain whose switch disagrees with its row.
+  Changing a switch's launch state is a decision recorded by changing its
+  row first.
+- **Where `flash-lending` is on**, the daily launch check also compares the
+  flash fee bounds with the governed values in
+  `contracts/script/launch/launch-settings.json` (5/5 bps at launch, within a
+  100 bps cap) and the platform part of the fee (0 at launch, `getFlashPlatformShare`;
+  unknown on a Diamond that does not route it), and runs five probes on its local copy of the chain,
+  sending nothing: a loan from a lender with no consent draws nothing, a
+  lender can turn consent off while the platform is paused, a sanctioned
+  caller is refused, a closing network refuses every caller, and a one-unit
+  flash loan from a lender whose consent the chain records (found from
+  `FlashConsentSet` since the deploy block), repaid with its fee, leaves the
+  treasury's and the Diamond's balance of the asset unchanged. That last
+  probe is unknown until some lender has consented and holds the asset.
+  On a Diamond still paused before launch, the borrowing probes first lift
+  the pause on the local copy through an `UNPAUSER_ROLE` holder they know
+  of (otherwise unknown). Its public
+  line carries the fee bounds and the probe counts; set
+  `LAUNCH_CHECK_DETAIL=true` on an operator's own run for each probe's
+  result.
+- **A feature switched on beside flash lending needs a flash-reach review
+  first.** A flash loan reaches every other feature in the same transaction,
+  so on a main network every other row that is `on` must name its review in
+  a non-empty `flashReach`, or the launch list is refused (the deploy, the
+  handover gate and the daily check all stop). A feature that has no row yet
+  gets one, with that review, before its switch goes on.
 - **After the last deploy step**, `RecordLaunchList.s.sol` (read-only)
   writes the chain's `notInstalled` declaration into its `addresses.json`:
   every row the list expects `not-installed`, each proved on the chain

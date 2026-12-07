@@ -350,6 +350,22 @@
         "namespace_id": "1015",
         "simple": { "limit": 30, "period": 60 },
       },
+      {
+        // #4201 — POST /safety-step, per address of origin. A holder sends
+        // one message per safety step; the budget bounds the signature and
+        // chain reads a caller spraying bodies can cause.
+        "name": "SAFETY_STEP_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "1016",
+        "simple": { "limit": 10, "period": 60 },
+      },
+      {
+        // #4201 — POST /safety-step, per signer (key signer:<network>:<address>).
+        "name": "SAFETY_STEP_SIGNER_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "1017",
+        "simple": { "limit": 6, "period": 60 },
+      },
     ],
   },
 

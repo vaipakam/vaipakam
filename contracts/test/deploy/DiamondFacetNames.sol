@@ -176,7 +176,9 @@ abstract contract DiamondFacetNames {
     ///      152 → 153 with `FallbackMatchLegFacet` (the fallback record's
     ///      side of an internal match leg, split off
     ///      RiskMatchLiquidationFacet for EIP-170).
-    function cutFacetNames() internal pure returns (string[153] memory) {
+    ///      153 → 154 with `FlashLoanFacet` (#3748, flash lending on a
+    ///      lender's lending balance).
+    function cutFacetNames() internal pure returns (string[154] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -397,6 +399,8 @@ abstract contract DiamondFacetNames {
             // The fallback record's side of an internal match leg (EIP-170
             // split off RiskMatchLiquidationFacet).
             "FallbackMatchLegFacet",
+            // Flash lending on a lender's lending balance (#3748).
+            "FlashLoanFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             "SwapToRepayIntentFacet",

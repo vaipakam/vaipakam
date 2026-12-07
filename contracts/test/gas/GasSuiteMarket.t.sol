@@ -139,6 +139,7 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
             top = uint8(v);
         }
         string memory o = "instantConfig";
+        vm.serializeString(o, "forge", vm.getFoundryVersion());
         vm.serializeUint(o, "defaultBound", dflt);
         vm.serializeUint(o, "topBound", top);
         string memory json = vm.serializeUint(o, "maxSources", top);
@@ -176,6 +177,7 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
         }
         assertGt(least, 0, "measured");
         string memory o = "guardSuiteRead";
+        vm.serializeString(o, "forge", vm.getFoundryVersion());
         vm.serializeString(o, "read", leastName);
         string memory json = vm.serializeUint(o, "gas", least);
         vm.createDir(string.concat(OUT_DIR, "config/"), true);

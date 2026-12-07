@@ -9,6 +9,11 @@ import {LibPausable} from "./libraries/LibPausable.sol";
 import {LibFillLock} from "./libraries/LibFillLock.sol";
 import {IPostInteraction} from "@1inch/limit-order-protocol/contracts/interfaces/IPostInteraction.sol";
 
+/// @dev The one entry a flash loan admits from outside while it is open (#3748, FlashLoanFacet).
+interface IFlashContinueEntry {
+    function flashContinue() external;
+}
+
 /**
  * @title VaipakamDiamond
  * @author Vaipakam Developer Team
@@ -71,12 +76,20 @@ contract VaipakamDiamond {
         // post-hook may enter. Every other entry -- mutators, views, multicall, whatever the selector
         // -- is refused here, before the selector lookup, so no facet has to remember to check
         // (owner decision O5 = (i), 2026-10-07). Cost: one TLOAD on every call.
+        //
+        // #3748 -- the flash-loan entry lock shares the slot, holding {LibFillLock.FLASH}. While a
+        // flash loan is open only self-calls and `flashContinue` (which accepts only the vault the
+        // plan expects next) may enter: no view, no settlement callback, no limit-order hook. The two
+        // locks exclude each other because each is opened only through {LibFillLock.acquire}.
         bytes32 fillLock = LibFillLock.heldBy();
-        if (
-            fillLock != bytes32(0) && msg.sender != address(this)
-                && msg.sig != IPostInteraction.postInteraction.selector
-        ) {
-            revert LibFillLock.FillInProgress(fillLock);
+        if (fillLock != bytes32(0) && msg.sender != address(this)) {
+            if (fillLock == LibFillLock.FLASH) {
+                if (msg.sig != IFlashContinueEntry.flashContinue.selector) {
+                    revert LibFillLock.FlashLoanInProgress();
+                }
+            } else if (msg.sig != IPostInteraction.postInteraction.selector) {
+                revert LibFillLock.FillInProgress(fillLock);
+            }
         }
         LibDiamond.DiamondStorage storage ds = LibDiamond.diamondStorage();
         address facet = ds.selectorToFacetAndPosition[msg.sig].facetAddress;

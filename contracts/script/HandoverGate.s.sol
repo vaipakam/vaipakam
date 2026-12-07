@@ -99,6 +99,9 @@ contract HandoverGate is Script {
         address cctRegistry;
         /// @dev `Deployments.requiresProductionGovernance()` for the chain.
         bool production;
+        /// @dev True: the Timelock must hold no urgent approver
+        ///      (HandoverPlan.noUrgentApprover); false: the Pauser Safe alone.
+        bool noUrgentApprover;
         /// @dev #3824 — the launch list and the chain's `addresses.json`,
         ///      compared through `LaunchListCheck` (the one comparison the
         ///      daily launch check also runs).
@@ -368,8 +371,11 @@ contract HandoverGate is Script {
         expected[3] = _one(inp.executor);
         // The Pauser Safe alone may approve an urgent fix at the restart
         // delay; the proposer never may (the timelock refuses that pairing).
+        // At launch on a production chain nobody may (owner decision
+        // 2026-12-01): the set must be empty until a queued grant adds the
+        // Pauser Safe and TIMELOCK_URGENT_APPROVER is set to say so.
         roles[4] = HandoverPlan.URGENT_APPROVER_ROLE;
-        expected[4] = _one(inp.pauserSafe);
+        expected[4] = inp.noUrgentApprover ? new address[](0) : _one(inp.pauserSafe);
 
         // Completeness, as for the Diamond: the constructor is the only place
         // the delay changes from zero (the floor, checked below, is > 0).
@@ -976,6 +982,7 @@ contract HandoverGate is Script {
         inp.rateGovernor = HandoverPlan.readOptional(json, "vpfiPoolRateGovernor");
         inp.cctRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
         inp.production = Deployments.requiresProductionGovernance();
+        inp.noUrgentApprover = HandoverPlan.noUrgentApprover(inp.production);
         inp.listJson = LaunchList.load();
         inp.addressesJson = json;
         inp.listingExecutor = HandoverPlan.readOptional(json, "collateralListingExecutor");

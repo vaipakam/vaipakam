@@ -953,7 +953,7 @@
     },
     "VaipakamFeedRegistry.execute(uint256,struct:VaipakamFeedRegistry.Change[])": {
       "class": "user",
-      "why": "the proposer executes its own feed change after the delay; a change nobody executes leaves the current feeds in place"
+      "why": "the proposer executes its own feed change after the delay (the feed service, ops/feed-registry, executes its own proposals); a change nobody executes leaves the current feeds in place"
     },
     "VaipakamRewardMessenger.initialize(address,address,address,bool,uint256,uint256)": {
       "class": "init",
@@ -1239,6 +1239,14 @@
       "class": "gap",
       "issue": "#3246",
       "why": "the account's manager withdraws its own unused borrowing reserve; for a RECOVERED account anyone may return it to the account's vault, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
+    },
+    "FlashLoanFacet.flashLoan(address,uint256,uint16,address[],bytes)": {
+      "class": "user",
+      "why": "the borrower's own flash loan; it lends to the caller only, and the caller repays within the call"
+    },
+    "FlashLoanFacet.setFlashConsent(address,bool,uint16,bool,uint64)": {
+      "class": "user",
+      "why": "the lender's own flash consent on its lending balance in one asset"
     }
   }
 }

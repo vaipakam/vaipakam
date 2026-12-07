@@ -49,6 +49,10 @@ library LibLoan {
         // already refuses at its own entry; this holds it at the one place
         // the stored lender changes hands.
         LibAdvance.requireUnlocked(s, loanId);
+        // An aggregator adapter holds only the lender positions its own slot
+        // opens: no sale or takeover hands it one (its share price counts its
+        // whole vault holding, which is right only for its own positions).
+        if (s.isAggregatorAdapter[newLender]) revert IVaipakamErrors.PositionToAggregatorAdapter(newLender);
         LibVaipakam.Loan storage loan = s.loans[loanId];
         _requirePositionMayLeave(loan.lenderTokenId);
         // Both sale routes have moved the held balance into the buyer's vault
