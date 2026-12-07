@@ -384,6 +384,19 @@
   },
   {
     "type": "function",
+    "name": "sanctionsOpeningScreenStrict",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "pure"
+  },
+  {
+    "type": "function",
     "name": "sanctionsStatus",
     "inputs": [
       {
