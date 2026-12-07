@@ -32,6 +32,7 @@ import { usePublicClient, useWalletClient } from 'wagmi';
 import { copy } from '../../content/copy';
 import { useActiveChain } from '../../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../../contracts/diamond';
+import { acceptLoanStep } from '../../data/networkFeeConfirm';
 import {
   useSignedOfferAcceptTermsSigning,
   useAcceptorCeilingRecheck,
@@ -394,7 +395,7 @@ export function SignedFillConfirm({
         // #3327 — no co-signature: an order that names a co-signer is
         // refused before this point (`signedOrderTakerRefusal`).
         NO_FILL_AUTH,
-      ]);
+      ], { loanStep: acceptLoanStep(payload.terms) });
       setFilledHash(hash);
       void queryClient.invalidateQueries({ queryKey: ['deskSignedBook'] });
       void queryClient.invalidateQueries({ queryKey: ['deskBook'] });

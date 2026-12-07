@@ -155,6 +155,20 @@ export function Help() {
             ))}
           </dl>
         </section>
+        {/* #4321 — the per-network setting for the network fee card,
+            stated where the app lists what differs by network. */}
+        <section id="network-fee" className="card" data-testid="help-network-fee">
+          <h3>{copy.networkFee.helpTitle}</h3>
+          <p style={{ marginTop: 0 }}>{copy.networkFee.helpLede}</p>
+          <dl className="receipt" style={{ margin: 0 }}>
+            {SUPPORTED_CHAINS.map((c) => (
+              <div key={c.chainId} className="receipt-row">
+                <dt>{c.name}</dt>
+                <dd>{c.networkFeeConfirm ? copy.networkFee.helpOn : copy.networkFee.helpOff}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
         {/* T-054 — the stuck-token explainer, the ONLY in-app path to
             /recover (the page is deliberately unlisted; reading this
             first is the dust-poisoning safety gate). */}

@@ -84,16 +84,35 @@ export function chunkForMulticall<T>(items: readonly T[], size = MAX_MULTICALL_C
  */
 export async function bestEffortGasLimit(
   calls: readonly EncodedMulticallCall[],
-  node: {
-    /** Estimates one `multicall` with these items; rejects when it reverts. */
-    estimate: (calls: EncodedMulticallCall[]) => Promise<bigint>;
-    /** Runs one `multicall` with these items and returns its results. */
-    simulate: (calls: EncodedMulticallCall[]) => Promise<readonly MulticallResult[]>;
-  },
+  node: BestEffortGasNode,
+): Promise<bigint | undefined> {
+  const estimate = await bestEffortGasEstimate(calls, node);
+  return estimate === undefined ? undefined : gasLimitFromEstimate(estimate);
+}
+
+/** The node reads {@link bestEffortGasEstimate} needs. */
+export interface BestEffortGasNode {
+  /** Estimates one `multicall` with these items; rejects when it reverts. */
+  estimate: (calls: EncodedMulticallCall[]) => Promise<bigint>;
+  /** Runs one `multicall` with these items and returns its results. */
+  simulate: (calls: EncodedMulticallCall[]) => Promise<readonly MulticallResult[]>;
+}
+
+/**
+ * The bare gas estimate behind {@link bestEffortGasLimit}, before the shared
+ * margin: the strict form of the batch, or the marked form when some item
+ * would fail now. `undefined` when there is no figure (nothing would run, or
+ * the chain moved between the reads). #4321's network fee card prices this,
+ * so the fee it shows is the one the batch's items actually need, never the
+ * starved best-effort estimate.
+ */
+export async function bestEffortGasEstimate(
+  calls: readonly EncodedMulticallCall[],
+  node: BestEffortGasNode,
 ): Promise<bigint | undefined> {
   const strict = calls.map((c) => ({ ...c, allowFailure: false }));
   try {
-    return gasLimitFromEstimate(await node.estimate(strict));
+    return await node.estimate(strict);
   } catch {
     // Some item would revert now; size from the ones that run.
   }
@@ -101,7 +120,7 @@ export async function bestEffortGasLimit(
     const results = await node.simulate([...calls]);
     const marked = calls.map((c, i) => ({ ...c, allowFailure: results[i]?.success !== true }));
     if (marked.every((c) => c.allowFailure)) return undefined;
-    return gasLimitFromEstimate(await node.estimate(marked));
+    return await node.estimate(marked);
   } catch {
     return undefined;
   }

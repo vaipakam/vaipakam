@@ -9,7 +9,7 @@
  * stay reachable by URL in both modes (they are deeper tools, not
  * disabled features).
  */
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   BadgeCheck,
@@ -45,6 +45,7 @@ import { NotificationBell } from './NotificationBell';
 import { EmptyState } from './EmptyState';
 import { LegalGate } from './LegalGate';
 import { DiagnosticsDrawer } from './DiagnosticsDrawer';
+import { getNetworkFeeConfirm, subscribeNetworkFeeConfirm } from '../data/networkFeeConfirm';
 import { NetworkBanner } from './NetworkBanner';
 import { SeoMeta } from './SeoMeta';
 // UX2-008 — SanctionsBanner is the shell's ONLY eager Diamond-ABI
@@ -58,6 +59,27 @@ import { SeoMeta } from './SeoMeta';
 const SanctionsBanner = lazy(() =>
   import('./SanctionsBanner').then((m) => ({ default: m.SanctionsBanner })),
 );
+
+// #4321 — the network fee card reads the Diamond ABI, so it is lazy too and
+// mounted only on a network whose chain setting turns it on (the only place
+// the write path asks for it).
+const NetworkFeeConfirmHost = lazy(() =>
+  import('./NetworkFeeConfirmHost').then((m) => ({ default: m.NetworkFeeConfirmHost })),
+);
+
+/** If the card's chunk cannot load, a waiting write must not hang: it is
+ *  answered as cancelled (nothing sent), which the step reports. */
+function NetworkFeeHostUnavailable() {
+  const request = useSyncExternalStore(
+    subscribeNetworkFeeConfirm,
+    getNetworkFeeConfirm,
+    getNetworkFeeConfirm,
+  );
+  useEffect(() => {
+    request?.answer(false);
+  }, [request]);
+  return null;
+}
 
 /** Nav labels are stored as KEYS into `copy.chrome.nav` and resolved
  *  at render time — resolving here at module scope would freeze the
@@ -377,6 +399,14 @@ export function AppShell() {
           </div>
         </main>
       </div>
+
+      {walletChain?.networkFeeConfirm ? (
+        <ErrorBoundary fallback={<NetworkFeeHostUnavailable />}>
+          <Suspense fallback={null}>
+            <NetworkFeeConfirmHost />
+          </Suspense>
+        </ErrorBoundary>
+      ) : null}
 
       {/* Support drawer: connection health + report-a-problem, on
           every page (#1028 item 4). Fixed-positioned; probes run only

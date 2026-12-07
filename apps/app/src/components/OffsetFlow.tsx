@@ -26,6 +26,7 @@ import { isPositiveDecimal, captureTxError } from '../lib/errors';
 import { flowDisabled } from '../lib/killSwitch';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
+import { loanFeeStep } from '../data/networkFeeConfirm';
 import { ensureAllowance, trackApproval } from '../contracts/erc20';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import {
@@ -479,7 +480,7 @@ export function OffsetFlow({
         // question yet, as on every other offer write.
         false,
         validUntil,
-      ]);
+      ], { loanStep: loanFeeStep(row) });
       const created = parseEventLogs({
         abi: DIAMOND_ABI_VIEM,
         logs: receipt.logs,

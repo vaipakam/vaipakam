@@ -2816,3 +2816,27 @@ a.item-row:hover {
   white-space: normal;
   min-width: 12ch;
 }
+
+/* #4321 — the network fee card the write path pauses on before the wallet
+   prompt. Centred on wide screens, near-full-width on phones. */
+.network-fee-card {
+  position: fixed;
+  z-index: 42;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px);
+  padding: var(--space-4);
+}
+
+.network-fee-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
