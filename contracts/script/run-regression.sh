@@ -108,7 +108,9 @@ fi
 # Planning notes go to stderr while listing, so stdout is the plan alone.
 note() { if [ "$MODE" = run ]; then echo "$@"; else echo "$@" >&2; fi; }
 
-# Subdirectories that hold *.t.sol (excluding invariants, which run separately).
+# Subdirectories that hold *.t.sol (excluding invariants, which run separately,
+# and proofs: the halmos symbolic proofs under test/proofs hold no forge test
+# and run in their own workflow, proofs.yml, #4188).
 # A new such subdir must be added here; the exhaustiveness guard fails loudly
 # if one appears that isn't covered.
 SUBDIRS=(scenarios deploy fork seaport token gas paths)
@@ -259,7 +261,7 @@ for f in test/*.t.sol; do COVERED["$f"]=1; done
 for d in "${SUBDIRS[@]}"; do for f in test/"$d"/*.t.sol; do COVERED["$f"]=1; done; done
 MISSED=()
 while IFS= read -r f; do [[ -n "${COVERED[$f]:-}" ]] || MISSED+=("$f"); done \
-  < <(find test -name '*.t.sol' ! -path 'test/invariants/*' | sort)
+  < <(find test -name '*.t.sol' ! -path 'test/invariants/*' ! -path 'test/proofs/*' | sort)
 if (( ${#MISSED[@]} > 0 )); then
   echo "" >&2
   echo "ERROR: ${#MISSED[@]} non-invariant test file(s) not covered by any chunk — add the dir to SUBDIRS:" >&2
