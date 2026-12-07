@@ -532,6 +532,22 @@
   },
   {
     "type": "error",
+    "name": "BorrowerSideNewlyHeld",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "opensAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "BroadcastClockDivergence",
     "inputs": [
       {
@@ -871,6 +887,22 @@
     "inputs": [
       {
         "name": "executor",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "CollateralNotInCallersVault",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "collateralVaultOwner",
         "type": "address",
         "internalType": "address"
       }

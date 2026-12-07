@@ -129,6 +129,11 @@ library LibStandingInstructions {
     ///         would lift the health factor to the exit level, so it acts
     ///         first.
     uint8 internal constant SKIP_TOP_UP_FIRST = 14;
+    /// @notice #4211 — the run would pay the lender's side by selling the
+    ///         collateral while the borrower side is newly held: it waits
+    ///         for the withdrawal delay in force after the holder took that
+    ///         side (`LibHolderStepGuard`).
+    uint8 internal constant SKIP_NEWLY_HELD = 15;
 
     /// @notice The governed least gap between two health-factor settings
     ///         (the top-up's trigger and target; the exit's level and the

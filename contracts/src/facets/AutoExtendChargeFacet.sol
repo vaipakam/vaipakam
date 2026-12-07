@@ -349,7 +349,13 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         LibDepositoryLedger.spend(holder, asset, 0, amount - fromReserve);
         LibReadyBalance.spendViaHost(holder, asset, amount - fromReserve);
         emit ExtendChargeDrawn(loan.id, holder, asset, fromReserve, amount - fromReserve, reserved);
-        LibVaultOutflow.toDiamondExact(holder, asset, amount, loan.id, reason);
+        // #4211 — two moves, named by where the money came from: the reserve
+        // part under the charge's own reason (a reserve draw never waits),
+        // the part beyond it as a holder payment, which the outflow policy's
+        // holder-step guard refuses while the borrower side is newly held or
+        // the account is locked. Paid wholly from the reserve, it runs.
+        LibVaultOutflow.toDiamondExact(holder, asset, fromReserve, loan.id, reason);
+        LibVaultOutflow.toDiamondExact(holder, asset, amount - fromReserve, loan.id, OutflowReason.HOLDER_PAYMENT);
     }
 
     /// @dev #3649 — charge the initiation fee for the term the extension

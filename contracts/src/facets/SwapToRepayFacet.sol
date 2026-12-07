@@ -393,7 +393,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibDelivery.requireFull(
             loan.collateralAsset,
             sellAmount,
-            LibSanctionedLock.pullToDiamond(s, loan.borrower, loan.collateralAsset, sellAmount, loanId, OutflowReason.SWAP)
+            LibSanctionedLock.pullToDiamond(s, loan.borrower, loan.collateralAsset, sellAmount, loanId, OutflowReason.HOLDER_SALE)
         );
 
         (bool success, uint256 outputAmount, uint256 adapterUsed, uint256 actualCollateralConsumed) =

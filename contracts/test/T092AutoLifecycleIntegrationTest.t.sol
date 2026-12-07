@@ -1917,6 +1917,40 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertEq(reserved, 1, "a refused extension takes nothing");
     }
 
+    /// @notice #4211 — only the renewal's draw BEYOND its reserve is a
+    ///         holder payment, under the outflow policy's holder-step guard:
+    ///         a locked holder's renewal paid wholly from the reserve runs,
+    ///         and one that needs the free balance is refused by the lock.
+    function test_4211_lockedHolder_reserveOnlyRuns_beyondReserveRefused() public {
+        uint256 loan1 = _buildActiveLoan();
+        uint256 loan2 = _buildActiveLoan();
+        LibTestPayout.withdrawAllFree(address(diamond), borrower);
+        uint64 farExpiry = uint64(block.timestamp + 400 days);
+        for (uint256 i = 0; i < 2; i++) {
+            uint256 id = i == 0 ? loan1 : loan2;
+            vm.prank(borrower);
+            _s().setAutoExtendBorrowerCaps(0, id, true, 0, 1000, farExpiry, type(uint256).max);
+            vm.prank(lender);
+            _s().setAutoExtendLenderCaps(id, true, 0, 1000, farExpiry);
+        }
+        _fundReserve(loan1, borrower, EXTEND_RESERVE);
+        _fundReserve(loan2, borrower, 1);
+        ERC20Mock(mockERC20).mint(borrower, 50 ether);
+        vm.startPrank(borrower);
+        ERC20(mockERC20).approve(address(diamond), 50 ether);
+        VaultDepositoryFacet(address(diamond)).depositToVault(uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 50 ether);
+        vm.stopPrank();
+        _warpToExtendWindow(loan2);
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+        _f().extendLoanInPlace(loan2, 500, 30);
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loan1, 500, 30);
+    }
+
     /// @notice #2814 — the charge at the end of the window is the most an
     ///         extension of this term can cost, and an extension at that
     ///         moment charges exactly it.

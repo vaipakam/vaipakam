@@ -121,6 +121,19 @@ interface IVaipakamErrors {
     error NotBorrower();
     error NotLender();
     error NotNFTOwner();
+    /// @notice #4211 — a repayment or a collateral top-up from the vault was
+    ///         asked while the loan's collateral sits in
+    ///         `collateralVaultOwner`'s vault, not the caller's (the position
+    ///         was not consolidated). The wallet steps stay open.
+    error CollateralNotInCallersVault(uint256 loanId, address collateralVaultOwner);
+    /// @notice #4211 — a step at the borrower side holder's own choice that
+    ///         pays the lender's side from a vault (a repayment from the
+    ///         vault, a renewal's charge beyond its reserve, a sale of the
+    ///         collateral to repay) was asked before the holder had held the
+    ///         side for the withdrawal delay in force. It opens at `opensAt`
+    ///         (0: no receipt recorded). A repayment from a wallet and a
+    ///         reserve draw stay open.
+    error BorrowerSideNewlyHeld(uint256 loanId, uint256 opensAt);
     /// @notice #594 — a standalone consolidation was attempted on a position in
     ///         an excluded live state (e.g. FallbackPending, a live prepay
     ///         listing, or a live swap-to-repay intent). Eager hooks skip these

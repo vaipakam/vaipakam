@@ -854,12 +854,17 @@ contract SwapToRepayIntentFacetTest is SetupTest {
     }
 
     function _scaffoldLoan(uint256 loanId) internal {
+        // #4211: minted a day back, so the borrower side has been held past
+        // the holder-step wait when the fill draws the lot.
+        uint256 nowTs = vm.getBlockTimestamp();
+        vm.warp(nowTs - 1 days);
         TestMutatorFacet(address(diamond)).mintNFTRaw(
             lenderEoa, /* tokenId */ loanId * 2 - 1
         );
         TestMutatorFacet(address(diamond)).mintNFTRaw(
             borrowerEoa, /* tokenId */ loanId * 2
         );
+        vm.warp(nowTs);
 
         LibVaipakam.Loan memory loan;
         loan.principal = LOAN_PRINCIPAL;
