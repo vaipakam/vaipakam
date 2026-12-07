@@ -2508,10 +2508,11 @@ it, lies inside its fixed range (PRC-411).
 Nothing owed to a party is stored in the unit.
 A loan's principal, interest and collateral, a lien, a claim, a vault's balance and a split at
 a close-out in kind are amounts of tokens.
-No vault of any kind holds a figure in the unit: a user's vault, the backstop's and the
-treasury's alike. Their checks and limits are ratios, amounts of tokens or shares of a balance.
-No loan, lien, claim or vault stores a figure in the unit, and no lien stores a guard or a
-price version.
+No vault of any kind holds a figure in the unit, a user's vault, the backstop's and the
+treasury's alike, but for the withdrawal limit's figures a vault keeps for its own line
+(VLT-730): owed to nobody, and treated at a change of unit as VLT-750 states. A vault's other
+checks and limits are ratios, amounts of tokens or shares of a balance.
+No loan, lien or claim stores a figure in the unit, and no lien stores a guard or a price version.
 
 - **Against:** PRC-T17.
 - **Watch:** not watchable from chain data alone. The map and its check carry it (PRC-441).
@@ -2802,7 +2803,7 @@ One map lists every stored figure that is a value, a rate per unit, a weight, a 
 ratio, with its kind.
 It covers every contract of the platform, the backstop's vault, the treasury's vault and every
 message between networks among them, so the check can show that no vault holds a figure in the
-unit (PRC-405).
+unit that PRC-405 does not allow.
 A figure with no kind in the map is not read against a value from the guard.
 The map is built with the rule of PRC-401, and not after it.
 
@@ -2817,8 +2818,8 @@ A check reads what is stored and the code, and refuses a build with any of these
 A stored figure multiplied by, divided into or compared with a value read from the guard,
 whose kind the map does not name.
 A figure read otherwise than its kind allows, a measured figure kept as a value among them.
-A figure in the unit on a loan, a lien, a claim or a vault. A guard or a price version stored
-on a lien.
+A figure in the unit on a loan, a lien, a claim or a vault, but for a vault's withdrawal limit
+(PRC-405). A guard or a price version stored on a lien.
 A price read for a loan on a guard that is not in force, outside the one separate way (PRC-022).
 A threshold that reads as nothing or overflows at either end of the scale's range [PRM-055].
 

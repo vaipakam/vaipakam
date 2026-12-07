@@ -159,7 +159,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-402 | C | UD section 1: a setter takes its figure in the unit in force and converts before the range check, and a change converts every figure by changing one stored number. Changed: a change of a figure that waits is converted when it is proposed, and the proposal publishes both figures. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 40055ffafad29cd8 |
 | PRC-403 | C | UD section 1, "Rounding is stated per figure". Changed: rounding holds for every read through the scale as well, and a rate per unit rounds down. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | aa7b32491002f75f |
 | PRC-404 | N | New. Raised by threat PRC-T17. Approved by the owner on 2026-11-22, 14:31 UTC. | 14b9b87c62b4defd |
-| PRC-405 | N | New. Raised by threat PRC-T17. Approved by the owner on 2026-11-22, 14:31 UTC. | ba126874f3904cb8 |
+| PRC-405 | N | New. Raised by threat PRC-T17. Approved by the owner on 2026-11-22, 14:31 UTC. Changed: a vault may keep the withdrawal limit's figures for its own line (VLT-730), owed to nobody and treated at a change of unit as VLT-750 states, raised by the second review of vault section 8. Changed with the owner's approval of 2026-12-06, 23:58 UTC. | 620b8ef713cb3075 |
 | PRC-406 | N | New. Raised by threat PRC-T13. Approved by the owner on 2026-11-22, 14:31 UTC. | 767b2855f688fbb0 |
 | PRC-410 | K | UD section 2: a change of unit is a replacement whose proposal names a unit and a rate, and the step writes the unit record at the apply. Section 3, step 2, for the wait. | eb5feca9015e8b69 |
 | PRC-411 | K | UD G7, and "Correcting an unchecked rate": the rate as corrected stays inside the range one change may have. | aefd20eaba27c0f1 |
@@ -174,8 +174,8 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-430 | C | UD section 6. Changed: a correction names one rate for every network that applied the change unchecked, and an added network takes the product of rates too. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 85d480afb287321d |
 | PRC-431 | N | New. Raised by threat PRC-T13. Approved by the owner on 2026-11-22, 14:31 UTC. | 004a9a1faaa4e2ec |
 | PRC-432 | C | UD section 6: a network behind, what drifts while it is, and the two ways out. Changed: no refusal on a network that is behind, a keeper pass backs the apply on every network, and the check across networks reports a difference of scale and each network's readiness. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | 0da46197567032c7 |
-| PRC-440 | K | UD section 8: the map, what it covers, and that it is built with the rule. | 97337aea160f90c2 |
-| PRC-441 | K | UD section 8: the check and what it refuses. | 7fb0320cbe1fdea2 |
+| PRC-440 | K | UD section 8: the map, what it covers, and that it is built with the rule. Changed: the check shows no vault holds a figure in the unit that PRC-405 does not allow. Changed with the owner's approval of 2026-12-06, 23:58 UTC. | 5e3d2299a7a3cb6b |
+| PRC-441 | K | UD section 8: the check and what it refuses. Changed: the check allows a vault's withdrawal limit figures (PRC-405). Changed with the owner's approval of 2026-12-06, 23:58 UTC. | ca34741706f485dc |
 | PRC-450 | K | UD section 7: the app, the notices and the Terms. | c09f73d139a356c1 |
 | PRC-451 | C | UD section 7: the indexer and the keeper. Changed: the liquidation, default and periodic settlement passes never stand down for a change of unit. Only a pass that compares against the keeper's own configuration does. Changed with the owner's approval of 2026-11-22, 14:31 UTC. | a0c5d27b93cfdb78 |
 | PRC-500 | K | PR, liquid asset criteria 1, 2 and 5: a price path and the test at the floor size, judged from the active network alone. MR decision 2: no list and no per-asset step admits an asset. PLT-123. | aed0fdb9a7942887 |
@@ -310,6 +310,9 @@ owner's confirmation. Each was read for conflict before it was entered.
   the held range, at the security review's request. Five figures they alone use are held with
   them. Citations of the held statements are removed from the text of this folder, and three
   sentences are shortened with them.
+- PRC-405, PRC-440 and PRC-441 let a vault keep the withdrawal limit's figures for its own
+  line (VLT-730), owed to nobody. Raised by the second review of vault section 8; the owner
+  approved on 2026-12-06, 23:58 UTC.
 
 ## Dropped
 
