@@ -40,7 +40,7 @@
  * steps. Those are the path runner's, and carry the model's name in place of
  * a statement id.
  */
-import { ANY_ROLE, ID_RE, QUALIFIER_ONLY, citedIds, STRANGER, THREAT_ID_RE, glossaryOf, modelDomain, readHoldsThrough, readPartyEntry, readRefusedFor, rowParties } from './parse.mjs';
+import { ANY_ROLE, ID_RE, QUALIFIER_ONLY, citedIds, STRANGER, THREAT_ID_RE, glossaryOf, modelDomain, readHoldsThrough, readPartyEntry, readRefusedFor, refusedFrom, rowParties } from './parse.mjs';
 
 /** A short, stable key part: lower case, words joined by hyphens, no articles in front. */
 export function slug(text) {
@@ -153,7 +153,9 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
   const stepKeys = uniq(cited.filter((c) => c.kind === 'step').map((c) => `${modelKey(c.model)}.${slug(c.row.Step)}`));
   // A refusal owes one test from each state its step runs from (§10.1):
   // the states are the model's own rows for that step, so a step that runs
-  // from Open and from Locked owes two refusal tests, not one.
+  // from Open and from Locked owes two refusal tests, not one. A row that
+  // names the state it is refused from ("From Open: …") owes its test from
+  // that state alone: the refusal is the state itself, which no row runs from.
   // A row may scope the statement's parties to those of its own step
   // ("PLT-060 for flagged owner; flagged destination"): `scope` then holds
   // their keys for that step's keys, and the statement's whole list stands
@@ -164,7 +166,8 @@ export function statementObligations(s, cited = [], glossary = { parties: [], qu
     cited
       .filter((c) => c.kind === 'refusal')
       .flatMap((c) => {
-        const from = uniq(c.model.steps.filter((r) => r.Step === c.row.Step).map((r) => r.From));
+        const named = refusedFrom(c.row['Refused by']);
+        const from = named ? [named] : uniq(c.model.steps.filter((r) => r.Step === c.row.Step).map((r) => r.From));
         const at = `${modelKey(c.model)}.`;
         const keys = from.length ? from.map((f) => `${at}${slug(f)}.${slug(c.row.Step)}`) : [`${at}${slug(c.row.Step)}`];
         if (c.parties) for (const k of keys) scope.set(k, uniq([...(scope.get(k) ?? []), ...c.parties.map(partyKey)]));

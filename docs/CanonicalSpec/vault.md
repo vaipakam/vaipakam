@@ -730,15 +730,15 @@ An allowance left open by a fault stays bounded by VLT-060 until someone closes 
 
 | From | Step | Who | Guarded by | To |
 | --- | --- | --- | --- | --- |
-| None | Grant | The platform, inside a swap or a sale | VLT-061, VLT-062 | Open |
-| Closed | Grant | The platform, inside a swap or a sale | VLT-061, VLT-062 | Open |
+| None | Grant | The platform, inside a swap or a sale | VLT-061 | Open |
+| Closed | Grant | The platform, inside a swap or a sale | VLT-061 | Open |
 | Open | Close | The step that opened it, or anyone | VLT-063, VLT-064, VLT-068 | Closed |
 
 **Refusals out of state:**
 
 | Step | Refused by |
 | --- | --- |
-| Grant | While one is open, VLT-062 |
+| Grant | From Open: while one is open, VLT-062 |
 | Close | With none open a close changes nothing. VLT-064 names its only state, an allowance that is open |
 
 ## 1.6 What arrives
@@ -2643,6 +2643,12 @@ At the step that replaces the price guard a pin that is waiting names a version 
 retired guard too, since no other could be asked for (VLT-231). So it lapses in the same
 call, and a vault waiting to change its pin ends "Unpinned" (VLT-234).
 An ordinary revoke takes one version in a call, and reaches the same end by two rows.
+
+A revoke does not visit every vault, so a waiting pin to the revoked version lapses without a
+step of its own. It is lapsed from the revoke on: it is refused if it is applied (VLT-231), a
+new pin may be asked as if nothing waited, and a read of what waits shows it lapsed. The vault
+never runs the revoked version (VLT-233). The row "The version asked for is revoked" states
+that end, whenever it is found.
 
 The pin delay is a figure beside the states, and changes none of them.
 Raising it takes effect at once, by the owner, or by the platform as far as PRM-006 with

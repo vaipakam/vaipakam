@@ -174,6 +174,17 @@ test('test 5: a step with no refusal out of state, two rows it cannot tell apart
   assert.ok(has(f, 'model', /no route from "Not created" reaches the end state "Recovered"/));
 });
 
+test('a refusal out of state may name the state it is refused from: one of its states, and not one its step runs from', () => {
+  const stmts = REFUSAL('VLT-012') + STMT('VLT-013', 'rule');
+  const rows = ['| Not created | Create | Anyone | VLT-013 | Open |', '| Open | Recover | The owner | VLT-013 | Recovered |'];
+  const ok = run([['vlt.md', stmts + MODEL(rows, ['| Create | From Open: while one is open, VLT-012 |', '| Recover | VLT-012 |'])], ['record.md', RECORD([['VLT-012'], ['VLT-013']])]]);
+  assert.ok(!ok.some((x) => /is refused from/.test(x.message)), JSON.stringify(ok));
+  const unknown = run([['vlt.md', stmts + MODEL(rows, ['| Create | From Locked: while locked, VLT-012 |', '| Recover | VLT-012 |'])], ['record.md', RECORD([['VLT-012'], ['VLT-013']])]]);
+  assert.ok(has(unknown, 'model', /the refusal of "Create" is refused from "Locked", which is not in its States list/));
+  const runs = run([['vlt.md', stmts + MODEL(rows, ['| Create | From Not created: before one exists, VLT-012 |', '| Recover | VLT-012 |'])], ['record.md', RECORD([['VLT-012'], ['VLT-013']])]]);
+  assert.ok(has(runs, 'model', /the refusal of "Create" is refused from "Not created", a state the step runs from/));
+});
+
 test('a model: a held citation passes, a missing dimension citation and a figure in its text are refused', () => {
   const stmts = REFUSAL('VLT-012') + STMT('VLT-013', 'rule');
   const model = MODEL(
