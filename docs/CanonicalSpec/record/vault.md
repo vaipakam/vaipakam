@@ -92,7 +92,7 @@ section 8 at commit `fd82367df8`.
 | VLT-090 | C | Kept: OP "4. Pause", and PLT-040. Changed: the refusal also states when the escape route opens. Changed with the owner's approval of 2026-11-22, 09:17 UTC. | 0faecefa499768ba |
 | VLT-091 | K | VO "Pause escape and implementation pinning", first and second items, with the recovery address. Mistake VLT-M20. | 2c87e3f9463cbbfd |
 | VLT-092 | K | Owner decision 2026-11-06, OP "2", "The owner's allowlist never gates protocol classes". VO "Optional account protection": "never delays payments it owes to counterparties", and "A settlement to a locked owner stays in the vault" | d33e7355fb318fae |
-| VLT-093 | N | New. The design thread's ruling of 2026-12-02 on the escape withdrawal under the limit: it pays at once and is counted. VLT-091 and VLT-050 for what else applies. Approved by the owner on 2026-12-02, 16:21 UTC. | 3c17101babb256bc |
+| VLT-093 | N | New. The design thread's ruling of 2026-12-02 on the escape withdrawal under the limit: it pays at once and is counted. VLT-091 and VLT-050 for what else applies. Approved by the owner on 2026-12-02, 16:21 UTC. Changed: an escape of an asset with a price and none vouched for counts as the whole threshold and empties the vault's and the platform's room for that asset (OL "5"), raised by the third review of section 8. Changed with the owner's approval of 2026-12-07, 00:04 UTC. | d8affcc9aa23358c |
 | VLT-094 | N | New. Owner decision 2026-12-02 (18:27 UTC): the owner may adjust the vault's own withdrawal limit; tightening applies at once and loosening waits. The vault's own threshold, delay and room. Approved by the owner on 2026-12-02, 18:28 UTC. | aec34d1c5fe2b2a3 |
 | VLT-095 | N | New. Owner decision 2026-12-02 (18:27 UTC): the owner may adjust the vault's own withdrawal limit; tightening applies at once and loosening waits. Trusted withdrawal addresses. Approved by the owner on 2026-12-02, 18:28 UTC. | 59241286898b4dcb |
 | VLT-096 | N | New. Owner decision 2026-12-02 (18:27 UTC): the owner may adjust the vault's own withdrawal limit; tightening applies at once and loosening waits. Raised by threat VLT-T47. Approved by the owner on 2026-12-02, 18:28 UTC. | d72dcd4d06a65204 |
@@ -292,7 +292,7 @@ section 8 at commit `fd82367df8`.
 | VLT-700 | N | New. OL "8" (one queue, in the vault; the row's time is the later of the two waits). Approved by the owner on 2026-12-06, 05:16 UTC. | 4256590ff70f866d |
 | VLT-701 | N | New. OL "8" (the 16-row bound stays; a full queue refuses only the owner's own new withdrawal). The owner's decision of 2026-12-02, 16:21 UTC. Approved by the owner on 2026-12-06, 05:16 UTC. | e74e1d32c530bcc8 |
 | VLT-702 | N | New. OL "8" (release by anyone after its time, both lines re-check, release in parts) and "7". The design thread's ruling of 2026-12-06 on the build's fit: a recipient no longer allowed ends the row as VLT-513 states; in a pause the release is the escape's (VLT-093). Approved by the owner on 2026-12-06, 05:16 UTC. | 4f6a1adcefc759c1 |
-| VLT-703 | N | New. OL "5" and "6"; the owner's decision of 2026-12-02, 16:21 UTC (counted at release, at the larger of the two values). Approved by the owner on 2026-12-06, 05:16 UTC. Changed: a cancel ends only what still waits; a part already released stays counted. Changed with the owner's approval of 2026-12-06, 23:58 UTC. | 713a6ef953963d6e |
+| VLT-703 | N | New. OL "5" and "6"; the owner's decision of 2026-12-02, 16:21 UTC (counted at release, at the larger of the two values). Approved by the owner on 2026-12-06, 05:16 UTC. Changed: a cancel ends only what still waits; a part already released stays counted. Changed with the owner's approval of 2026-12-06, 23:58 UTC. Changed: a release with no price vouched for counts as VLT-093 states. Changed with the owner's approval of 2026-12-07, 00:04 UTC. | 2fcc52d2dacc6ada |
 | VLT-704 | N | New. OL "7" and "8"; the owner's decision of 2026-12-02, 16:21 UTC (no wallet may release a held withdrawal early). Raised by threat VLT-T49. Approved by the owner on 2026-12-06, 05:16 UTC. Changed: a row's time is set when it is held and a raise of a protected account's delay makes it later, as VLT-510 states, where it said the time was fixed. Changed with the owner's approval of 2026-12-06, 14:21 UTC. | ab15aa7243adf602 |
 | VLT-705 | N | New. OL "8" (cancel). Approved by the owner on 2026-12-06, 05:16 UTC. Changed: a cancel frees only what the row still held; a part already released stays counted (VLT-703). Changed with the owner's approval of 2026-12-06, 23:58 UTC. | 2b73127177c4ef28 |
 | VLT-710 | N | New. OL "8" (a lock for every account; an unprotected unlock waits the withdrawal delay). The owner's answer of 2026-12-06, 05:16 UTC, to the one point put to the owner. Approved by the owner on 2026-12-06, 05:16 UTC. | 71d0320a00fecba8 |
@@ -410,6 +410,9 @@ owner's confirmation. Each was read for conflict before it was entered.
   stays counted. VLT-184 lets a lock apply at the vault when the platform's side fails, that
   side following whole when brought in line, and VLT-328 and VLT-421 follow it. Raised by the
   second review of section 8; the owner approved on 2026-12-06, 23:58 UTC.
+- VLT-093 says how an escape counts with no price vouched for: as the whole threshold, and it
+  empties the vault's and the platform's room for its asset; VLT-703 cites it for a release.
+  Raised by the third review of section 8; the owner approved on 2026-12-07, 00:04 UTC.
 
 ## Mistakes answered
 

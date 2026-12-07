@@ -293,7 +293,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-093 unit` |  |
 | `VLT-093 functional` |  |
 | `VLT-093 process` | on at least one path |
-| `VLT-093 extra` | with an escape past the threshold and past each room |
+| `VLT-093 extra` | with an escape past the threshold and past each room, and one with no price vouched for followed by a withdrawal within the window |
 | `VLT-100 unit` |  |
 | `VLT-100 functional` |  |
 | `VLT-100 process` | on at least one path |

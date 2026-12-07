@@ -885,10 +885,14 @@ A payment owed to a locked owner stays in the vault and does not stop the step t
 **When:** the owner makes the escape withdrawal of VLT-091.
 
 The withdrawal limit does not queue the escape withdrawal: it pays at once.
-It is counted against the limit's window and rooms.
+It is counted against the limit's window and rooms. Where its asset has a price and none is
+vouched for, it counts as the whole threshold, so every later withdrawal the threshold binds
+waits until it leaves the window, and it empties the vault's and the platform's room for that
+asset.
 A lock, and the delay of protection, apply to it as VLT-050 states.
 
-- **Tests owed:** the defaults for a rule, with an escape past the threshold and past each room.
+- **Tests owed:** the defaults for a rule, with an escape past the threshold and past each room,
+  and one with no price vouched for followed by a withdrawal within the window.
 
 ## Outcome under each condition of the platform (section 1)
 
@@ -5015,7 +5019,7 @@ waiting for no room and no price (VLT-093). A locked vault releases nothing (VLT
 A withdrawal paid at once counts when it pays. A held one counts as waiting while it waits
 (VLT-054), and toward the window when it is released, however long it waited.
 It counts at the larger of its value when it was held and its value when released, and a part
-released counts that share of both.
+released counts that share of both. Released with no price vouched for, it counts as VLT-093 states.
 A withdrawal stays counted for the whole window and at most one hour longer, never shorter.
 A cancel ends what still waits, which then counts for nothing; a part already released stays
 counted.
