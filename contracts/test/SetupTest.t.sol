@@ -1451,6 +1451,7 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(FlashLoanFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getFlashLoanFacetSelectors()
+        });
         // #3851 — the accept-terms check, split off OfferAcceptFacet (EIP-170).
         cuts[155] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(OfferAcceptTermsFacet).name),
