@@ -4884,7 +4884,6 @@
     "CollateralAmountMaxMustBePositive": "Enter a maximum collateral amount greater than zero.",
     "AlreadyRegistered()": "Country already registered — cannot change after initial set.",
     "FlashOutcomeRefused": "The flash loan was undone because the borrower did not end it correctly: the receiver did not get the whole amount, or the lender's vault was not repaid the amount plus its fee. Nothing was lent.",
-    "LevelRefused": "The rate level could not be added: its rate is out of range, the list for that side is full, it would cross a level of the other side, or an open level already has that rate. Nothing was changed.",
     "ExitLevelOutOfBounds": "The exit level must be within the allowed range shown. Nothing was changed.",
     "ReentrancyGuardReentrantCall": "Transaction reverted due to reentrancy protection. Please retry.",
     "NotNFTOwner": "You must own the position NFT to perform this action.",
