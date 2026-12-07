@@ -545,7 +545,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
                     IInterestPaymentHost.bookInterestPayment,
-                    (loanId, debt, sp.lender, LibInterestPayment.SOURCE_PERIODIC_SALE)
+                    (loanId, debt, sp.lender, LibInterestPayment.SOURCE_PERIODIC_SALE, loan.borrower)
                 ),
                 bytes4(0)
             ),

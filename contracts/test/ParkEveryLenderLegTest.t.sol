@@ -239,7 +239,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         _scaffold(false);
         ERC20Mock(mockERC20).mint(address(diamond), 30 ether);
         vm.prank(address(diamond));
-        uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(LOAN, mockERC20, 30 ether, 0, 0);
+        uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(LOAN, borrower, mockERC20, 30 ether, 0, 0);
         assertEq(delivered, 30 ether, "all of it accounted for");
         (LibVaipakam.ParkedLeg memory leg,) = _heldLeg(borrower);
         assertEq(leg.amount, 30 ether, "held record for the borrower's vault");
@@ -337,7 +337,7 @@ contract ParkEveryLenderLegTest is SetupTest {
     function test_Entries_SelfOnly() public {
         _scaffold(false);
         vm.expectRevert();
-        SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(LOAN, mockERC20, 1, 0, 0);
+        SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(LOAN, borrower, mockERC20, 1, 0, 0);
         vm.expectRevert();
         SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(borrower, LOAN, mockERC20, 1, false, 0, 0);
         vm.expectRevert();

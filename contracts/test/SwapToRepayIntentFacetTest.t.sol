@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
@@ -508,6 +509,29 @@ contract SwapToRepayIntentFacetTest is SetupTest {
         assertEq(collateralAsset.balanceOf(borrowerVault), LOAN_COLLATERAL - lot, "and it is all in the vault");
         assertEq(_lien(), LOAN_COLLATERAL - lot, "liened exactly once, for exactly the claim");
         assertEq(uint256(_borrowerLock()), uint256(LibPositionNFT.RouteReason.None), "the fill releases the position lock");
+    }
+
+    /// @dev #3396 second treasury-legs ruling — a filled intent's treasury
+    ///      share, refused by the treasury, waits in the stored borrower's
+    ///      vault; the fill still closes the loan.
+    function test_Fill_TreasuryRefuses_ShareParksInBorrowerVault() public {
+        vm.warp(block.timestamp + 10 days);
+        SwapToRepayIntentFacet.FusionOrderParams memory params = _armHappyCommit();
+        vm.recordLogs();
+        vm.prank(borrowerEoa);
+        SwapToRepayIntentFacet(address(diamond)).commitSwapToRepayIntent(LOAN_ID, params);
+        bytes32 orderHash = _committedOrderHash();
+        uint256 lot = SwapToRepayIntentFacet(address(diamond)).getIntentCommit(LOAN_ID).makerAmount;
+        principalAsset.mint(address(fusionLOP), params.takerAmount);
+        RefuseTreasury.refuse(address(diamond));
+        LibOneTxSwapFill.fill(
+            address(fusionLOP), address(diamond), borrowerVault, orderHash, address(collateralAsset), lot,
+            address(0xF111), address(principalAsset), params.takerAmount
+        );
+        vm.clearMockedCalls();
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN_ID);
+        assertEq(uint256(l.status), uint256(LibVaipakam.LoanStatus.Repaid), "the fill closes the loan");
+        assertGt(RefuseTreasury.parked(address(diamond), l.borrower, address(principalAsset)), 0, "the treasury share parked");
     }
 
     function _borrowerLock() internal view returns (LibPositionNFT.RouteReason) {

@@ -372,9 +372,10 @@ library LibSwapToRepayIntentSettlement {
             }
         }
 
-        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(
-            loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet). #3396 —
+        // a refused share waits in the stored borrower's vault (source 2).
+        LibFacet.treasuryShareOrPark(
+            2, loan.borrower, loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan)));
 
         // #658 PR-B — the intent fill is the LENDER-side close-out of this loan
         // (the borrower side was consolidated at COMMIT; its auction lot left

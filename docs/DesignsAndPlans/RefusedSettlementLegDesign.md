@@ -41,6 +41,8 @@ What parks, and what does not:
 | --- | --- | --- |
 | Full repay | borrower wallet to lender vault | parks in the borrower's vault for the lender side; the claim releases it |
 | Partial repay, periodic interest from the payer | payer wallet to lender vault | parks in the payer's vault as a held record for the lender position (#3396) |
+| Interest paid from a wallet (anyone) or from the holder's payment reserve | Diamond to lender vault | parks where the money came from: the paying wallet's owner's vault (created if it has none), or the reserve holder's vault, as a held record (#3396, second ruling) |
+| Internal match interest | the paying loan's borrower vault to lender vault | parks in the paying loan's borrower's vault as a held record (#3396) |
 | Periodic forced sale, partial liquidation, swap-to-repay partial settlement | sale proceeds on the Diamond to lender vault | parks in the stored borrower's vault as a held record (#3396) |
 | Rental servicing from the borrower's vault | borrower vault to lender vault | stays in the borrower's vault as a held record (#3396) |
 | Preclose direct | borrower wallet to lender vault | parks in the borrower's vault for the lender side (#3396) |
@@ -49,7 +51,7 @@ What parks, and what does not:
 | Swap-to-repay full, collateral sale, filled swap intent | sale proceeds on the Diamond to lender vault | parks in the stored borrower's vault for the lender side, reserved until the claim (#3396) |
 | Refinance payoff | new lender's net principal and the borrower's top-up to the old lender's vault | the opening payment is delivered into the borrower's vault and the payoff stays there under the old loan's lien; the old loan is Repaid (#3396). If the borrower's vault refuses too, the refinance reverts |
 | In-kind default (ERC-20, ERC-721, ERC-1155) | borrower vault to lender vault | stays in the borrower's vault for the lender side |
-| Treasury share of any of the above | payer to treasury | parks in the payer's vault for the treasury |
+| Treasury share of any of the above, and of the discounted liquidation, the extension charge and the advance | payer to treasury | parks for the treasury where the money came from: the payer's vault, the stored borrower's for sale proceeds, the liquidator's for the discounted liquidation |
 | Lender exits (direct sale, listing, takeover, sale to a slot, advance) | buyer to seller | refuses the whole step (VLT-073: such a payment is never held) |
 | Loan origination, offer posting, claims, withdrawals | any | refuses, as today: nothing is open yet, or only the frozen party's own leg waits |
 
@@ -154,9 +156,10 @@ What still refuses:
 - **Lender exits.** A sale of the lender's side, a takeover, a sale to a
   slot and an advance refuse the whole step when the seller's leg cannot be
   delivered. VLT-073 states it: such a payment is never held.
-- **The treasury share of a consented extension and of an advance.** The
-  extension charge refuses unless all of it arrives, and the advance is a
-  lender exit.
+- **The lender legs of a consented extension and of an advance.** A lender
+  whose own vault refuses simply has their own loan not extended, or their
+  own advance not opened; repayment of the loan still parks. Their treasury
+  shares park (section 9).
 - **Origination, offer posting, claims and withdrawals**, as before.
 
 ## 9. The treasury share
@@ -169,17 +172,23 @@ lien for the treasury, added to one row per owner and asset. The forced and
 terminal sites call it through `LibFacet.treasuryShareOrPark`: full repay
 (wallet and rental), the time-based default's rental buffer and fee, the
 forced sale's terminal share, the prepay sale's settlement and the
-fallback retry's distribution. Since the treasury-legs ruling of
-2026-12-06 (`/mnt/project-files/designs/notes/2026-12-06-3396-treasury-legs-ruling.md`) the
-voluntary and open-loan sites call it too: partial repayment (wallet and
-rental), preclose direct, the obligation handover (interest and rental),
-the offset completion, the daily rental deduction, the interest booking
-shared by the periodic forced sale, the payment reserve and the wallet
-interest payment, the periodic forced sale's fee, the partial liquidation
-(handling fee and interest share) and the partial swap-to-repay. The plain helpers stay only for the
-treasury's own operations, the steps listed in §8, and three terminal
-sites the ruling did not name (the full swap-to-repay, the filled swap
-intent's settlement and the discounted liquidation), which are with design.
+fallback retry's distribution. Since the two treasury-legs rulings of
+2026-12-06 (`/mnt/project-files/designs/notes/2026-12-06-3396-treasury-legs-ruling.md`
+and `...-ruling-2.md`) every other settlement and payment site calls it
+too: partial repayment (wallet and rental), preclose direct, the obligation
+handover (interest and rental), the offset completion, the daily rental
+deduction, the periodic forced sale's fee, the partial liquidation
+(handling fee and interest share), the partial and full swap-to-repay, the
+filled swap intent's settlement, the discounted liquidation, the extension
+charge (interest share and fee) and the advance (opening fee and the cut on
+each payment). Each parks where the money came from: the payer's wallet or
+vault, the stored borrower's vault for sale proceeds, the liquidator's vault
+for the discounted liquidation's share (it comes out of the liquidator's
+payment), the holder's vault for the extension charge drawn from it. The
+interest booking parks both its legs by source: the paying wallet's owner,
+the reserve's holder, the paying loan's borrower for an internal match, or
+the stored borrower for a forced sale. The plain helpers stay only for the
+treasury's own operations.
 
 `releaseParkedTreasury(owner, asset)` is open to anyone: it sends the whole
 row to the treasury the vault code names and accrues what arrived. Its
@@ -198,7 +207,9 @@ Their callers self-call `SettlementLegFacet` instead:
 - `payLenderPayoffOrPark` (preclose direct, handover, offset completion),
   `holdLenderFromPayerOrPark` (partial repay, a payer's periodic payment),
   `holdLenderResidentOrPark` (proceeds on the Diamond: periodic forced sale,
-  partial liquidation, partial swap-to-repay),
+  partial liquidation, partial swap-to-repay, and every interest booking;
+  its caller names the vault a refused leg parks in, where the money came
+  from),
   `holdLenderFromVaultOrPark` (rental servicing),
   `settleRentalPrecloseSharesOrPark`, `freezeLenderProceedsOrPark` (full
   swap-to-repay, collateral sale, filled swap intent) and

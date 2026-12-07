@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {SetupTest} from "./SetupTest.t.sol";
@@ -186,6 +187,19 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         _f().extendLoanInPlace(loanId, 500, 45);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45);
+    }
+
+    /// @notice #3396 second treasury-legs ruling — a frozen treasury does
+    ///         not stop the borrower's extension: its treasury shares go back
+    ///         into the holder's vault under a lien for the treasury.
+    function test_3396_Extend_TreasuryShareParks() public {
+        uint256 loanId = _setupExtendableLoan();
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId, 500, 45);
+        vm.clearMockedCalls();
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45, "extended");
+        assertGt(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "the treasury share parked");
     }
 
     /// @notice #3175 — with the switch off, someone holding neither position

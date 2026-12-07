@@ -584,7 +584,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
                     IInterestPaymentHost.bookInterestPayment,
-                    (loanId, amount, amount, LibInterestPayment.SOURCE_PAYMENT_RESERVE)
+                    (loanId, amount, amount, LibInterestPayment.SOURCE_PAYMENT_RESERVE, holder)
                 ),
                 bytes4(0)
             ),

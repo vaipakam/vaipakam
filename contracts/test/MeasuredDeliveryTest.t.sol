@@ -621,7 +621,7 @@ contract MeasuredDeliveryTest is SetupTest {
 
         vm.prank(address(diamond));
         uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
-            LOAN, mockERC20, amount, amount, amount
+            LOAN, borrower, mockERC20, amount, amount, amount
         );
         assertEq(delivered, _less(amount), "reports what arrived");
     }
@@ -637,7 +637,7 @@ contract MeasuredDeliveryTest is SetupTest {
 
         vm.prank(address(diamond));
         uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
-            LOAN, mockERC20, amount, amount, amount
+            LOAN, borrower, mockERC20, amount, amount, amount
         );
 
         assertEq(delivered, amount, "the whole payout arrived");
@@ -664,7 +664,7 @@ contract MeasuredDeliveryTest is SetupTest {
         vm.recordLogs();
         vm.prank(address(diamond));
         uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
-            LOAN, mockERC20, amount, amount, amount
+            LOAN, borrower, mockERC20, amount, amount, amount
         );
 
         assertEq(delivered, _less(amount), "the vault received less than was sent");
@@ -711,7 +711,7 @@ contract MeasuredDeliveryTest is SetupTest {
         vm.recordLogs();
         vm.prank(address(diamond));
         uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
-            LOAN, mockERC20, amount, amount, amount
+            LOAN, borrower, mockERC20, amount, amount, amount
         );
 
         assertEq(delivered, amount, "the whole payout arrived");

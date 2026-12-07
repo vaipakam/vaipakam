@@ -769,7 +769,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         LibSanctionedLock.beginMoveOut(s, custody);
         uint256 cutPaid = cut == 0
             ? 0
-            : LibFacet.vaultFeeToTreasury(custody, asset, cut, LibFeeFloor.interest(interest, a.treasuryFeeBps));
+            // #3396 — a cut the treasury refuses stays in the custody vault
+            // under a lien for the treasury; `cutPaid` is then 0.
+            : LibFacet.treasuryShareOrPark(1, custody, asset, cut, LibFeeFloor.interest(interest, a.treasuryFeeBps));
         LibAdvancePayAuth.authorize(loanId, LibAdvancePayAuth.REPAYMENT, amount - cut);
         uint256 delivered = LibVaultOutflow.toAdvanceLender(custody, asset, amount - cut, loanId);
         LibAdvancePayAuth.clear(loanId, LibAdvancePayAuth.REPAYMENT);

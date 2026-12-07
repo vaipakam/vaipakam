@@ -233,8 +233,11 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
      *         partial liquidation, a partial swap-to-repay): open seller
      *         claims first, then the rest into the stored lender's vault, held
      *         for the position holder's claim; or, when the token refuses
-     *         that deposit, into the stored borrower's vault (the sold
-     *         collateral was theirs) under a lien for the lender side.
+     *         that deposit, into `parkIn`'s vault under a lien for the lender
+     *         side. `parkIn` is where the money came from (second
+     *         treasury-legs ruling, 2026-12-06): the stored borrower for a
+     *         sale of the collateral, the paying wallet's owner or the
+     *         reserve's holder for an interest payment.
      * @dev    A forced flow: acts on what arrived and returns it; the caller
      *         decides what a short return means (#2440).
      * @return delivered The sellers' part plus what reached the vault it was
@@ -242,6 +245,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
      */
     function holdLenderResidentOrPark(
         uint256 loanId,
+        address parkIn,
         address asset,
         uint256 amount,
         uint256 interestGross,
@@ -250,7 +254,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         _onlySelf();
         if (amount == 0) return 0;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
         (uint256 sellersGross, uint256 sellersNet) =
             _paySellersFirst(loanId, address(0), asset, interestGross, interestNet);
         uint256 holderAmount = amount - sellersNet;
@@ -264,8 +267,8 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             held = abi.decode(ret, (uint256));
             _bookHeld(loanId, asset, held, gross, net);
         } else {
-            held = _parkFromDiamond(s, loanId, asset, holderAmount, ret);
-            _parkHeld(s, loanId, loan.borrower, asset, held, gross, net);
+            held = _parkFromDiamond(s, parkIn, loanId, asset, holderAmount, ret);
+            _parkHeld(s, loanId, parkIn, asset, held, gross, net);
         }
         delivered = sellersNet + held;
     }
@@ -339,7 +342,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             if (ok) {
                 LibDelivery.requireFull(asset, lenderDue, abi.decode(ret, (uint256)));
             } else {
-                LibDelivery.requireFull(asset, lenderDue, _parkFromDiamond(s, loanId, asset, lenderDue, ret));
+                LibDelivery.requireFull(asset, lenderDue, _parkFromDiamond(s, s.loans[loanId].borrower, loanId, asset, lenderDue, ret));
                 _park(s, loanId, loan.borrower, asset, LibVaipakam.AssetType.ERC20, 0, lenderDue, false, true);
                 parked = true;
             }
@@ -593,7 +596,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         (bool ok, bytes memory ret) = _attempt(abi.encodeCall(this.depositToStoredLender, (loanId, asset, amount)));
         if (ok) return (abi.decode(ret, (uint256)), false);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        credited = _parkFromDiamond(s, loanId, asset, amount, ret);
+        credited = _parkFromDiamond(s, s.loans[loanId].borrower, loanId, asset, amount, ret);
         _park(s, loanId, s.loans[loanId].borrower, asset, LibVaipakam.AssetType.ERC20, 0, credited, false, false);
         parked = true;
     }
@@ -1042,14 +1045,16 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     }
 
     /// @dev #3396 — a lender leg the Diamond holds, refused by the token on
-    ///      its way to the stored lender's vault, deposited instead into the
-    ///      stored borrower's vault (the money came from a sale of their
-    ///      collateral, or pays their loan) under the parked-leg lien. The
+    ///      its way to the stored lender's vault, deposited instead into
+    ///      `owner`'s vault (where the money came from: the stored borrower
+    ///      for a sale of their collateral or a payoff of their loan) under
+    ///      the parked-leg lien. The
     ///      Diamond must hold the whole leg; otherwise the failure is not the
     ///      token's refusal of the move, and it surfaces as it always did.
-    /// @return credited What reached the borrower's vault.
+    /// @return credited What reached `owner`'s vault.
     function _parkFromDiamond(
         LibVaipakam.Storage storage s,
+        address owner,
         uint256 loanId,
         address asset,
         uint256 amount,
@@ -1058,9 +1063,8 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         if (IERC20(asset).balanceOf(address(this)) < amount) {
             LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
         }
-        address borrower = s.loans[loanId].borrower;
-        credited = LibSanctionedLock.depositLocked(s, borrower, loanId, asset, amount);
-        LibEncumbrance.encumberParkedLeg(borrower, asset, credited);
+        credited = LibSanctionedLock.depositLocked(s, owner, loanId, asset, amount);
+        LibEncumbrance.encumberParkedLeg(owner, asset, credited);
     }
 
     /// @dev #3396 — a lender leg from `fromUser`'s own vault into the stored

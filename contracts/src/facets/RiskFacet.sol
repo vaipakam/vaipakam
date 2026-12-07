@@ -1069,6 +1069,7 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
                     abi.encodeWithSelector(
                         SettlementLegFacet.holdLenderResidentOrPark.selector,
                         loanId,
+                        loan.borrower,
                         loan.principalAsset,
                         lenderProceeds,
                         // #1209 / #1808 — the interest in the payout, gross and

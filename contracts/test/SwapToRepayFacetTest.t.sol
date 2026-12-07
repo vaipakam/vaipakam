@@ -277,6 +277,22 @@ contract SwapToRepayFacetTest is SetupTest {
         );
     }
 
+    /// #3396 second treasury-legs ruling — the full swap's treasury share,
+    /// refused by the treasury, waits in the stored borrower's vault, and the
+    /// loan still closes.
+    function test_swapToRepayFull_TreasuryShareParks() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ false, /* useFullTermInterest */ false);
+        adapter1.setOutputMultiplierBps(10_000);
+        vm.warp(block.timestamp + 10 days);
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(borrowerEoa);
+        SwapToRepayFacet(address(diamond)).swapToRepayFull(1, _adapterTryList(1), 1_100 ether, type(uint64).max);
+        vm.clearMockedCalls();
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(1);
+        assertEq(uint256(l.status), uint256(LibVaipakam.LoanStatus.Repaid), "loan closed");
+        assertGt(RefuseTreasury.parked(address(diamond), l.borrower, l.principalAsset), 0, "the treasury share parked");
+    }
+
     /// #3396 treasury-legs ruling — the partial swap's treasury share, refused
     /// by the treasury, waits in the stored borrower's vault, and the part
     /// repayment completes.

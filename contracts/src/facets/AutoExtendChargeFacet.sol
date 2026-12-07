@@ -247,7 +247,9 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         _drawFromHolder(loan, borrowerHolder, lenderShare + treasuryShare, OutflowReason.INTEREST);
         // 2. Forward treasury share + record accrual. #2440 — measured,
         //    accrued as it arrived (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(principalAsset, treasuryShare, LibFeeFloor.interest(interestGross, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        //    #3396 — a refused share goes back into the holder's vault, where
+        //    it was drawn from, under a lien for the treasury (source 2).
+        LibFacet.treasuryShareOrPark(2, borrowerHolder, principalAsset, treasuryShare, LibFeeFloor.interest(interestGross, LibVaipakam.effectiveTreasuryFeeBps(loan)));
         // 3. Seller claims first, then the lender's vault.
         (uint256 sellersGross, uint256 sellersNet) = LibInterestLedger.paySellersFirst(
             s, loan, address(0), principalAsset, interestGross, lenderShare
@@ -347,7 +349,9 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         if (fee > 0) {
             _drawFromHolder(loan, holder, fee, OutflowReason.FEE);
             // #3649 stage 3 — no floor: the reserve's whole.
-            LibFacet.transferToTreasury(loan.principalAsset, fee, LibFeeFloor.extension());
+            // #3396 — a refused fee goes back into the holder's vault under a
+            // lien for the treasury (source 2).
+            LibFacet.treasuryShareOrPark(2, holder, loan.principalAsset, fee, LibFeeFloor.extension());
         }
         emit ExtensionFeeCharged(loan.id, holder, loan.principalAsset, fee, paidDays, newPaidDays);
     }

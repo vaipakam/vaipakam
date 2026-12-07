@@ -12,7 +12,7 @@ import {LibFeeFloor} from "./LibFeeFloor.sol";
 /// @notice The one host of {LibInterestPayment.book}, reached by self-call:
 ///         `RepayPeriodicFacet.bookInterestPayment`.
 interface IInterestPaymentHost {
-    function bookInterestPayment(uint256 loanId, uint256 gross, uint256 recovered, uint8 source)
+    function bookInterestPayment(uint256 loanId, uint256 gross, uint256 recovered, uint8 source, address parkIn)
         external
         returns (uint256 lenderPaid, uint256 settled);
 }
@@ -90,9 +90,15 @@ library LibInterestPayment {
 
     /// @notice Book `recovered` of `gross` interest, sitting in the Diamond,
     ///         as paid on `loanId`. See the library notes.
+    /// @param parkIn Whose vault a refused leg (the lender side's or the
+    ///         treasury's) waits in: where the money came from (second
+    ///         treasury-legs ruling, 2026-12-06). The paying wallet's owner
+    ///         for {SOURCE_WALLET} (their vault is created if they have none),
+    ///         the reserve's holder for {SOURCE_PAYMENT_RESERVE}, the stored
+    ///         borrower for a sale of the collateral.
     /// @return lenderPaid What the lender side received.
     /// @return settled    What was added to the loan's settled interest.
-    function book(uint256 loanId, uint256 gross, uint256 recovered, uint8 source)
+    function book(uint256 loanId, uint256 gross, uint256 recovered, uint8 source, address parkIn)
         internal
         returns (uint256 lenderPaid, uint256 settled)
     {
@@ -117,13 +123,13 @@ library LibInterestPayment {
         // side receives is all interest, so the gross of it is what was
         // recovered and its net is the lender side's amount.
         // #3396 — through the one host of a refused lender leg: when the token
-        // refuses the lender's vault, the share waits in the stored borrower's
-        // vault under a lien for the lender side, and the payment still books.
+        // refuses the lender's vault, the share waits in `parkIn`'s vault
+        // under a lien for the lender side, and the payment still books.
         lenderPaid = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
                     SettlementLegFacet.holdLenderResidentOrPark,
-                    (loanId, asset, lenderAmount, recovered, lenderAmount)
+                    (loanId, parkIn, asset, lenderAmount, recovered, lenderAmount)
                 ),
                 bytes4(0)
             ),
@@ -133,10 +139,10 @@ library LibInterestPayment {
         // the interest recovered, so it carries the interest basis (#3649
         // stage 3): the host splits it at the floor and the reserve's part is
         // recorded, as on a full repayment or a forced sale.
-        // #3396 — a refused share waits in the stored borrower's vault, as
-        // the lender leg above does (Diamond source 2).
+        // #3396 — a refused share waits in `parkIn`'s vault, as the lender
+        // leg above does (Diamond source 2).
         LibFacet.treasuryShareOrPark(
-            2, loan.borrower, asset, treasuryAmount, LibFeeFloor.interest(recovered, LibVaipakam.effectiveTreasuryFeeBps(loan))
+            2, parkIn, asset, treasuryAmount, LibFeeFloor.interest(recovered, LibVaipakam.effectiveTreasuryFeeBps(loan))
         );
 
         settled = lenderPaid + treasuryAmount;

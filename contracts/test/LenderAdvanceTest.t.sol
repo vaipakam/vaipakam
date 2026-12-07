@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {InstantMarketBase} from "./InstantMarketTest.t.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
@@ -220,6 +221,40 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(a.principalOwed, amount, "owes the gross amount");
         assertEq(a.rateBps, ADVANCE_RATE, "the slot's rate");
         assertEq(a.slotOwner, lender2);
+    }
+
+    /// @dev #3396 second treasury-legs ruling — the advance's opening fee,
+    ///      refused by the treasury, stays in the slot owner's vault for it,
+    ///      and the advance opens.
+    function test_openingFee_treasuryRefuses_parksWithSlotOwner() public {
+        _open();
+        uint256 amount = 500 ether;
+        LenderAdvanceFacet.AdvancePreview memory p =
+            LenderAdvanceFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
+        assertGt(p.fee, 0, "the fixture charges a fee");
+        RefuseTreasury.refuse(address(diamond));
+        _take(amount);
+        vm.clearMockedCalls();
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertTrue(a.open, "open");
+        assertEq(RefuseTreasury.parked(address(diamond), lender2, mockERC20), p.fee, "the fee parked");
+    }
+
+    /// @dev #3396 second treasury-legs ruling — the treasury's cut of an
+    ///      advance payment, refused, stays in the custody vault for it, and
+    ///      the payment goes through.
+    function test_paymentCut_treasuryRefuses_parksInCustody() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        (, uint256 interest) = _advance();
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(lender);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, interest + 100 ether);
+        vm.clearMockedCalls();
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertEq(a.principalOwed, 200 ether, "the payment went through");
+        assertGt(RefuseTreasury.parked(address(diamond), lender, mockERC20), 0, "the cut parked in the custody vault");
     }
 
     function test_refusedWhileSwitchOff() public {

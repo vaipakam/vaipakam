@@ -844,7 +844,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 LibFacet.crossFacetCallReturn(
                     abi.encodeCall(
                         IInterestPaymentHost.bookInterestPayment,
-                        (loanId, booked, booked, LibInterestPayment.SOURCE_INTERNAL_MATCH)
+                        (loanId, booked, booked, LibInterestPayment.SOURCE_INTERNAL_MATCH, payingBorrower)
                     ),
                     bytes4(0)
                 ),

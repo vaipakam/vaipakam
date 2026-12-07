@@ -5419,6 +5419,27 @@ contract RiskFacetTest is Test {
         vm.clearMockedCalls();
     }
 
+    /// @notice #3396 second treasury-legs ruling — a frozen treasury never
+    ///         stops a liquidation: the discounted liquidation's treasury
+    ///         share comes out of the liquidator's payment and waits in the
+    ///         liquidator's vault.
+    function testTriggerLiquidationDiscounted_TreasuryShareParksWithLiquidator() public {
+        uint256 loanId = createAndAcceptOffer();
+        vm.warp(block.timestamp + 15 days);
+        _mockDiscountPathHappy(loanId);
+        deal(mockERC20, address(this), 4000 ether);
+        IERC20(mockERC20).approve(address(diamond), 4000 ether);
+        RefuseTreasury.refuse(address(diamond));
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "the liquidation completed"
+        );
+        assertGt(RefuseTreasury.parked(address(diamond), address(this), mockERC20), 0, "parked with the liquidator");
+        vm.clearMockedCalls();
+    }
+
     // ─────────────────────────────────────────────────────────────────────
     // #2697 — the discounted liquidation's preview names its figures
     // ─────────────────────────────────────────────────────────────────────

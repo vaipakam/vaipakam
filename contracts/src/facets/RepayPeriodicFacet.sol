@@ -623,7 +623,7 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         address asset = loan.principalAsset;
         LibDelivery.pullExact(asset, msg.sender, address(this), paid);
         (, uint256 settled) = LibInterestPayment.book(
-            loanId, paid, paid, LibInterestPayment.SOURCE_WALLET
+            loanId, paid, paid, LibInterestPayment.SOURCE_WALLET, msg.sender
         );
         // Credited only with interest that arrived: a lender delivery that
         // arrives short undoes the payment.
@@ -643,12 +643,12 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
     ///         periodic forced sale (`ForcedSaleFacet`) and the "pay my
     ///         interest" standing instruction (`StandingInstructionFacet`);
     ///         each closes the period its own way, once.
-    function bookInterestPayment(uint256 loanId, uint256 gross, uint256 recovered, uint8 source)
+    function bookInterestPayment(uint256 loanId, uint256 gross, uint256 recovered, uint8 source, address parkIn)
         external
         returns (uint256 lenderPaid, uint256 settled)
     {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
-        return LibInterestPayment.book(loanId, gross, recovered, source);
+        return LibInterestPayment.book(loanId, gross, recovered, source, parkIn);
     }
 
     /// @notice Permissionless settler. Closes the loan's current

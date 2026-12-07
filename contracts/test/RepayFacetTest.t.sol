@@ -2363,6 +2363,33 @@ contract RepayFacetTest is Test {
         RepayPeriodicFacet(address(diamond)).autoDeductDaily(2);
     }
 
+    /// @dev #3396 second treasury-legs ruling — a stranger's interest
+    ///      payment from their wallet parks BOTH legs in the stranger's own
+    ///      vault (created by the payment) when the lender's vault and the
+    ///      treasury refuse; nothing lands in the borrower's vault.
+    function testPayInterestByStranger_LegsParkInPayersVault() public {
+        helperOfferLoan();
+        LibVaipakam.Loan memory hi = LoanFacet(address(diamond)).getLoanDetails(1);
+        hi.interestRateBps = 100_000;
+        TestMutatorFacet(address(diamond)).setLoan(1, hi);
+        vm.warp(block.timestamp + 20 days);
+        address friend = _payer("friend", 10_000);
+        RefuseTreasury.refuse(address(diamond));
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(SettlementLegFacet.depositToStoredLender.selector), "lender refuses"
+        );
+        vm.prank(friend);
+        uint256 paid = RepayPeriodicFacet(address(diamond)).payInterest(1, type(uint256).max);
+        vm.clearMockedCalls();
+        assertGt(paid, 0, "the payment booked");
+        (LibVaipakam.ParkedLeg memory leg,) = SettlementLegFacet(address(diamond)).getParkedHeldLeg(1, friend);
+        assertGt(leg.amount, 0, "the lender leg parked with the payer");
+        assertGt(RefuseTreasury.parked(address(diamond), friend, mockERC20), 0, "the treasury share parked with the payer");
+        (LibVaipakam.ParkedLeg memory bLeg,) = SettlementLegFacet(address(diamond)).getParkedHeldLeg(1, borrower);
+        assertEq(bLeg.amount, 0, "nothing parked with the borrower");
+        assertEq(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "nor the treasury share");
+    }
+
     /// @dev #3396 treasury-legs ruling — the daily deduction's treasury
     ///      share the treasury refuses stays in the renter's vault for it, and
     ///      the day is still deducted.

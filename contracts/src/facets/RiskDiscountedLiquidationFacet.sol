@@ -381,8 +381,10 @@ contract RiskDiscountedLiquidationFacet is
         );
         uint256 lenderProceeds = totalDebt - treasuryInterestFee;
 
-        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(loan.principalAsset, treasuryInterestFee, LibFeeFloor.interest(interestPortion, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet). #3396 —
+        // the share came from the liquidator's payment, so a refused share
+        // waits in the liquidator's vault (source 2).
+        LibFacet.treasuryShareOrPark(2, msg.sender, loan.principalAsset, treasuryInterestFee, LibFeeFloor.interest(interestPortion, LibVaipakam.effectiveTreasuryFeeBps(loan)));
 
         // Lender's proceeds to their vault. #821 — vault-lock for a flagged lender.
         // #2440 — the claim names what the vault received.
