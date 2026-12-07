@@ -90,12 +90,12 @@
     },
     "seo": {
       "home": {
-        "title": "Vaipakam — préstamos P2P, crédito y alquiler de NFT",
+        "title": "Vaipakam — préstamos de vault a vault, crédito y alquiler de NFT",
         "description": "Presta, pide prestado y alquila NFTs directamente con otras personas. Define tus propios términos — tus activos permanecen en tu propio vault en la blockchain, sin pool y sin intermediarios."
       },
       "borrow": {
         "title": "Pedir activos prestados — Vaipakam",
-        "description": "Bloquea una garantía que ya posees y recibe los tokens que necesitas. Préstamos directos de persona a persona con los términos que elijas, desde tu propio vault en la blockchain."
+        "description": "Bloquea una garantía que ya posees y recibe los tokens que necesitas. Préstamos directos de vault a vault, a una tasa y un plazo fijos que tú acuerdas, desde tu propio vault en la blockchain."
       },
       "lend": {
         "title": "Gana prestando — Vaipakam",
@@ -111,7 +111,7 @@
       },
       "desk": {
         "title": "Mesa de tasas — Vaipakam",
-        "description": "Tasas de préstamo persona a persona en vivo por par de activos y duración, historial de tasas ejecutadas y libro de ofertas firmadas."
+        "description": "Tasas de préstamo en vivo por par de activos y duración, historial de tasas ejecutadas y libro de ofertas firmadas."
       },
       "vpfi": {
         "title": "Descuentos de comisiones VPFI — Vaipakam",

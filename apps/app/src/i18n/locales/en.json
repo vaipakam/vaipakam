@@ -90,12 +90,12 @@
     },
     "seo": {
       "home": {
-        "title": "Vaipakam — P2P lending, borrowing & NFT rental",
+        "title": "Vaipakam — vault-to-vault lending, borrowing & NFT rental",
         "description": "Lend, borrow, and rent NFTs directly with other people. Set your own terms — your assets stay in your own vault on the blockchain, with no pool and no middleman."
       },
       "borrow": {
         "title": "Borrow assets — Vaipakam",
-        "description": "Lock collateral you own and receive the tokens you need. Direct person-to-person loans on terms you choose, from your own vault on the blockchain."
+        "description": "Lock collateral you own and receive the tokens you need. Direct vault-to-vault loans at a fixed rate and term you agree, from your own vault on the blockchain."
       },
       "lend": {
         "title": "Earn by lending — Vaipakam",
@@ -111,7 +111,7 @@
       },
       "desk": {
         "title": "Rate Desk — Vaipakam",
-        "description": "Live person-to-person lending rates by asset pair and duration, executed-rate history, and the signed-offer book."
+        "description": "Live lending rates by asset pair and duration, executed-rate history, and the signed-offer book."
       },
       "vpfi": {
         "title": "VPFI fee discounts — Vaipakam",

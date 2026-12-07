@@ -1015,6 +1015,26 @@ On a fresh network step 1 ships with no on-chain action until the
 first version is published; that first `publishTos` or `announceTos`
 is the moment the rule starts asking wallets on that network.
 
+**At a fresh deploy (Terms start again at version 1).** A fresh Diamond starts with no
+Terms in force, and its first version is version 1, published in the fresh-deploy window
+while the Diamond is still paused. The order is fixed:
+
+1. Deploy `apps/www` from the commit whose registry publishes version 1 (through the
+   package `deploy` script, never a bare `wrangler deploy`). Then open `/terms/v1` on
+   the live site and confirm two things: it serves the version 1 text, and its
+   displayed fingerprint equals the hash `apps/www/src/pages/terms/versions.ts`
+   records for version 1. Do not go on while either one differs.
+2. Only then run the plan's Terms step (guide 5.3): `publishTos(1, <that hash>)`
+   from the admin key, before the governance handover.
+3. Read it back. `getCurrentTos()` must return exactly `1` and the same hash. The
+   plan's read-back line refuses anything else. A mismatch means the chain records a
+   hash the site does not show, so stop and treat it as a failed deploy step. Do not
+   launch until it is fixed.
+
+`deploy-plan.mjs` refuses a `terms.version` the registry does not publish, so the
+desired file and the site cannot name different versions. The order above ensures
+the site serves the version before the chain asks anyone to accept it.
+
 ### Enabling progressive risk access (#671)
 
 The progressive-risk gate (per-vault tiers + per-pair illiquid consent +

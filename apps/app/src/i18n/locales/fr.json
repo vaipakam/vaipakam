@@ -90,12 +90,12 @@
     },
     "seo": {
       "home": {
-        "title": "Vaipakam — prêt P2P, emprunt et location de NFT",
+        "title": "Vaipakam — prêt de vault à vault, emprunt et location de NFT",
         "description": "Prêtez, empruntez et louez des NFT directement avec d’autres personnes. Fixez vos propres conditions — vos actifs restent dans votre propre vault sur la blockchain, sans pool et sans intermédiaire."
       },
       "borrow": {
         "title": "Emprunter des actifs — Vaipakam",
-        "description": "Bloquez une garantie que vous possédez et recevez les tokens dont vous avez besoin. Des prêts directs de personne à personne, aux conditions que vous choisissez, depuis votre propre vault sur la blockchain."
+        "description": "Bloquez une garantie que vous possédez et recevez les tokens dont vous avez besoin. Des prêts directs de vault à vault, à un taux et une durée fixes que vous convenez, depuis votre propre vault sur la blockchain."
       },
       "lend": {
         "title": "Gagner en prêtant — Vaipakam",

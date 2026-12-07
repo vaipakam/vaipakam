@@ -90,12 +90,12 @@
     },
     "seo": {
       "home": {
-        "title": "Vaipakam — P2P-Kredite, Leihen und NFT-Vermietung",
+        "title": "Vaipakam — Kredite von Vault zu Vault, Leihen und NFT-Vermietung",
         "description": "Verleihen, leihen und mieten Sie NFTs direkt mit anderen Menschen. Legen Sie Ihre eigenen Konditionen fest — Ihre Assets bleiben in Ihrem eigenen Vault auf der Blockchain, ohne Pool und ohne Mittelsmann."
       },
       "borrow": {
         "title": "Assets leihen — Vaipakam",
-        "description": "Hinterlegen Sie eigene Sicherheiten und erhalten Sie die Tokens, die Sie brauchen. Direkte Kredite von Person zu Person zu Konditionen, die Sie wählen, aus Ihrem eigenen Vault auf der Blockchain."
+        "description": "Hinterlegen Sie eigene Sicherheiten und erhalten Sie die Tokens, die Sie brauchen. Direkte Kredite von Vault zu Vault zu einem festen Zinssatz und einer festen Laufzeit, die Sie vereinbaren, aus Ihrem eigenen Vault auf der Blockchain."
       },
       "lend": {
         "title": "Durch Verleihen verdienen — Vaipakam",
@@ -111,7 +111,7 @@
       },
       "desk": {
         "title": "Zins-Desk — Vaipakam",
-        "description": "Live-Zinssätze für Person-zu-Person-Kredite nach Asset-Paar und Laufzeit, Historie ausgeführter Sätze und das Buch signierter Angebote."
+        "description": "Live-Zinssätze für Kredite nach Asset-Paar und Laufzeit, Historie ausgeführter Sätze und das Buch signierter Angebote."
       },
       "vpfi": {
         "title": "VPFI-Gebührenrabatte — Vaipakam",

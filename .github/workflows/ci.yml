@@ -1122,6 +1122,28 @@ jobs:
           # fail — a published version's bytes are load-bearing for
           # acceptances already recorded against its hashes.
           CHANGED=$(git diff --name-only --diff-filter=a "$BASE_SHA" HEAD -- 'apps/www/src/pages/terms/v*.md')
+          # The one stated exception (#4305, owner decision 2026-12-07):
+          # the prelive Terms restart at version 1. A path passes only
+          # when .github/terms-restart-ack.json names it WITH the exact
+          # blob it has on the base, so the entries cover the retired
+          # test editions' bytes and nothing else; once the restart is on
+          # the base those blobs are gone and the file matches nothing.
+          # Every excepted path is printed.
+          ACK=.github/terms-restart-ack.json
+          if [[ -n "$CHANGED" && -f "$ACK" ]]; then
+            KEPT=""
+            while IFS= read -r f; do
+              [[ -z "$f" ]] && continue
+              WANT=$(jq -r --arg p "$f" '.allowed[] | select(.path == $p) | .baseBlob' "$ACK")
+              HAVE=$(git rev-parse "$BASE_SHA:$f" 2>/dev/null || true)
+              if [[ -n "$WANT" && "$WANT" == "$HAVE" ]]; then
+                echo "::warning::$f changed under the stated Terms restart exception (#4305, $ACK), base blob $HAVE"
+              else
+                KEPT+="$f"$'\n'
+              fi
+            done <<< "$CHANGED"
+            CHANGED=$(printf '%s' "$KEPT" | sed '/^$/d')
+          fi
           if [[ -n "$CHANGED" ]]; then
             echo "::error::published Terms version files were modified or deleted — they are frozen forever (acceptances are recorded against their hashes). A Terms change is a NEW v<N>.md + registry entry, never an edit:"
             echo "$CHANGED"

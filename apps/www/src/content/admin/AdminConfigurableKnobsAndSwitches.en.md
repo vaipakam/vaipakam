@@ -268,7 +268,7 @@ It does **not** change how any loan is priced — only the admission gate.
 guidance + automated/delegated pricing**, NOT to override human-typed offer
 rates. **Default `address(0)` = the IDENTITY model: the user-supplied rate
 stands, today's behaviour, zero-config.** Vaipakam's market rate is set by the
-human P2P order book (price discovery); registering a model never rewrites a
+human order book (price discovery); registering a model never rewrites a
 manually-created offer — it is consulted only by the dApp (as a suggestion)
 and by automated flows (auto-lend / auto-roll / keeper-posted intents, #393;
 risk premiums, #394) that price the offers they post on a user's behalf.

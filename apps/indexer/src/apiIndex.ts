@@ -18,7 +18,7 @@
 const API_INDEX = {
   service: 'vaipakam-indexer',
   description:
-    'Public read-only JSON API for Vaipakam — decentralized P2P lending, borrowing and NFT rental. Data is indexed from the on-chain Diamond contract. All endpoints are keyless GETs with open CORS.',
+    'Public read-only JSON API for Vaipakam — non-custodial, vault-to-vault lending and borrowing at a fixed rate and term that the lender and borrower agree, with no pool and no middleman, plus NFT rental. Data is indexed from the on-chain Diamond contract. All endpoints are keyless GETs with open CORS.',
   docs: 'https://vaipakam.com/llms.txt',
   website: 'https://vaipakam.com/',
   // The connected app. `app.vaipakam.com` is bound and serving the
