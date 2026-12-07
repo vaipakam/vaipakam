@@ -863,8 +863,8 @@ contract TestMutatorFacet {
         return LibVaipakam.storageSlot().totalLoansEverCreated;
     }
 
-    function getTerminalBadOrSettledCounter() external view returns (uint256) {
-        return LibVaipakam.storageSlot().terminalBadOrSettledCount;
+    function getLoansEndedBadlyCounter() external view returns (uint256) {
+        return LibVaipakam.storageSlot().loansEndedBadlyCount;
     }
 
     function getInterestRateBpsSumCounter() external view returns (uint256) {

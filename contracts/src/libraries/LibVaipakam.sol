@@ -4280,10 +4280,11 @@ library LibVaipakam {
         ///      nextLoanId on a diamond that has only ever created loans
         ///      via LoanFacet.initiateLoan.
         uint256 totalLoansEverCreated;
-        /// @dev Count of loans currently in {Defaulted, Settled} — the
-        ///      "loan ended badly or has been wound down" set that
-        ///      MetricsFacet.getProtocolStats.defaultRateBps consumes.
-        uint256 terminalBadOrSettledCount;
+        /// @dev #3616 — RETIRED. Counted loans that entered {Defaulted,
+        ///      Settled}, which counted a repaid and claimed loan as a
+        ///      default. The slot keeps its place and is no longer written
+        ///      or read; the default rate reads `loansEndedBadlyCount`.
+        uint256 retiredTerminalBadOrSettledCount;
         /// @dev Σ interestRateBps across every loan ever initiated.
         ///      Divided by totalLoansEverCreated to yield averageApr.
         uint256 interestRateBpsSum;
@@ -9548,6 +9549,15 @@ library LibVaipakam {
         ///      `VaultOutflowFacet.setWithdrawalDelay` within 12 to 72 hours.
         ///      Appended.
         uint32 withdrawalDelaySec;
+        /// @dev #3616 — monotone count of loans that ended badly: the edge
+        ///      into Defaulted (a time-based default or a liquidation) or
+        ///      into InternalMatched (a match liquidation), each reachable
+        ///      only from the active set, so a loan counts at most once. A
+        ///      repaid loan, and the claim that moves a loan to Settled, never
+        ///      count. Written only by `LibMetricsHooks.onLoanStatusChanged`;
+        ///      `MetricsFacet.getProtocolStats.defaultRateBps` reads it.
+        ///      Appended.
+        uint256 loansEndedBadlyCount;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

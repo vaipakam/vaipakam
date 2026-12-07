@@ -322,27 +322,21 @@ library LibMetricsHooks {
             // the lender's vault and becomes re-lendable.
         }
 
-        // terminalBadOrSettledCount tracks the "defaulted or settled" set
-        // that MetricsFacet.getProtocolStats' defaultRateBps consumes. Only
-        // the transition INTO the set counts — Defaulted → Settled stays
-        // within the set and must not double-count.
-        bool wasTerminal = from == LibVaipakam.LoanStatus.Defaulted ||
-            from == LibVaipakam.LoanStatus.Settled;
-        bool isTerminal = to == LibVaipakam.LoanStatus.Defaulted ||
-            to == LibVaipakam.LoanStatus.Settled;
-        if (!wasTerminal && isTerminal) s.terminalBadOrSettledCount += 1;
         // Instant market §8 — a loan leaving the active set stops counting
         // toward Lent (an Active <-> FallbackPending edge changes nothing).
         LibMarketLedger.syncLoan(s, loan);
-        // #3720 — an integrator's public record counts a loan it brought that
-        // defaulted or was liquidated within 7 days of opening. Only the two
-        // edges that END a loan badly count: into Defaulted (a time-based
+        // #3720 / #3616 — the one "ended badly" rule. The protocol's default
+        // rate (`loansEndedBadlyCount`, read by MetricsFacet.getProtocolStats)
+        // and an integrator's public record (a loan it brought that
+        // defaulted or was liquidated within 7 days of opening) both count
+        // the same two edges, the only ones that END a loan badly: into Defaulted (a time-based
         // default or a liquidation) and into InternalMatched (a match
         // liquidation). Both are reachable only from the active set, so each
         // loan counts at most once. Settled is NOT one of them: a repaid loan
         // settles too, and Defaulted / InternalMatched -> Settled is the same
         // bad end being claimed, already counted.
         if (to == LibVaipakam.LoanStatus.Defaulted || to == LibVaipakam.LoanStatus.InternalMatched) {
+            s.loansEndedBadlyCount += 1;
             LibIntegrator.onLoanBadEnd(loan);
         }
     }
