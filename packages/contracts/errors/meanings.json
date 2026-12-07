@@ -1431,6 +1431,59 @@
       "actor": "nobody",
       "internal": true,
       "message": "The new loan could not copy its offer's keeper settings. This is a platform fault; please retry later."
+    },
+    "CollateralSwapLoanShape": {
+      "actor": "user",
+      "message": "This loan cannot swap its collateral: only a loan of a token against token collateral, both priced as liquid, can."
+    },
+    "CollateralSwapAssetRefused": {
+      "actor": "user",
+      "message": "That asset cannot be the new collateral. It must be a different token from the loan's collateral and lending asset, not paused, and priced as liquid now."
+    },
+    "CollateralSwapPastDue": {
+      "actor": "user",
+      "message": "The loan is past its due date, so its collateral cannot be swapped. Repay the loan instead."
+    },
+    "CollateralSwapPeriodDue": {
+      "actor": "user",
+      "message": "An interest period has ended with interest still owed. Pay the interest first, then swap the collateral."
+    },
+    "CollateralSwapLoanBusy": {
+      "actor": "user",
+      "message": "The loan is under another open step (an offset offer, a collateral sale listing, a commit, a refinance request or a lender sale listing). Close that step first, then swap the collateral."
+    },
+    "CollateralSwapInBorrowing": {
+      "actor": "user",
+      "message": "This loan counts in a borrowing. Take it out of the borrowing first, then swap its collateral."
+    },
+    "SwapInNotOffered": {
+      "actor": "user",
+      "message": "The lender has not agreed to collateral swaps onto this asset. The lender agrees by turning on the swap-in consent on their Auto-lend slot for this pair."
+    },
+    "SwapInTermPastSlot": {
+      "actor": "user",
+      "message": "The loan runs past the longest term the lender's slot for the new asset accepts, so the lender has not agreed to this swap."
+    },
+    "SwapInRateBelowSlot": {
+      "actor": "user",
+      "message": "The loan's rate is below what the lender's slot for the new asset asks for the time left, so the lender has not agreed to this swap."
+    },
+    "SwapInLtvAboveSlot": {
+      "actor": "user",
+      "message": "After the swap the loan-to-value would be above what the lender's slot for the new asset accepts. Add collateral first, then swap."
+    },
+    "CollateralSwapAllRoutesFailed": {
+      "actor": "user",
+      "message": "No swap route could sell the collateral for at least the least you accept. Nothing changed. Try again, or with a lower minimum."
+    },
+    "CollateralSwapPartialFill": {
+      "actor": "user",
+      "message": "The swap route sold only part of the collateral, and a loan holds one collateral asset, so the swap was refused. Nothing changed. Try another route."
+    },
+    "CollateralSwapSimulated": {
+      "actor": "nobody",
+      "message": "The collateral swap preview's own run, which always unwinds. It is read by the preview and should never reach a transaction. Please report it with the transaction.",
+      "internal": true
     }
   }
 }

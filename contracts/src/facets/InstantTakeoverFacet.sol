@@ -15,7 +15,7 @@ import {LibSaleInstruction} from "../libraries/LibSaleInstruction.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibLoan} from "../libraries/LibLoan.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
-import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
+import {LibSlotAsNew} from "../libraries/LibSlotAsNew.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibSlotSale} from "../libraries/LibSlotSale.sol";
@@ -433,23 +433,12 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
             if (!consent.takeover) revert InstantTakeoverNotOffered();
             LibTiming.requireIntentAged(incoming, consent.setAt);
         }
-        LibIntentTerms.Lifecycle verdict =
-            LibIntentTerms.lifecycleVerdict(intent.acceptsProRata, false, loan.allowsPartialRepay);
-        if (verdict == LibIntentTerms.Lifecycle.FullTermRequired) revert LibIntentFill.LenderIntentFullTermRequired();
-        if (verdict == LibIntentTerms.Lifecycle.PartialRepayNotAllowed) {
-            revert LibIntentFill.LenderIntentPartialRepayNotAllowed();
-        }
+        LibSlotAsNew.requireLifecycle(intent, loan);
         {
-            uint256 maturity = LibLoanClock.maturity(loan);
-            if (
-                maturity > block.timestamp + uint256(intent.maxDurationDays) * 1 days
-                    || (intent.lendUntil != 0 && maturity > intent.lendUntil)
-            ) revert InstantTakeoverTermPastSlot(maturity);
-            // #3635 A — the slot's effective floor for the term the loan has
-            // left, as if it were opened now: a linked slot reads its linked
-            // rate, and refuses by name while the link cannot be used.
-            uint256 left = maturity > block.timestamp ? maturity - block.timestamp : 0;
-            uint256 floorBps = LibIntentFill.slotFloor(intent, loan.principalAsset, (left + 1 days - 1) / 1 days);
+            // The slot's terms as if the loan were opened now, by the one rule
+            // the collateral swap reads too ({LibSlotAsNew}).
+            (bool termFits, uint256 maturity, uint256 floorBps) = LibSlotAsNew.termAndFloor(intent, loan);
+            if (!termFits) revert InstantTakeoverTermPastSlot(maturity);
             price = buy
                 ? LibSlotSale.price(
                     loan.principal,

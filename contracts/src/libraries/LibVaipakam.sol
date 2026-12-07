@@ -1780,6 +1780,20 @@ library LibVaipakam {
         uint64 setAt;
     }
 
+    /// @notice #4191 — an Auto-lend slot's consent to a collateral swap: a
+    ///         loan whose lender position the slot's owner holds may have its
+    ///         whole collateral swapped onto the slot's collateral asset, when
+    ///         the loan meets the slot's terms as if it were opened now.
+    ///         Cleared whenever the slot's terms are set again or the slot is
+    ///         cancelled, so a consent never outlives the terms it was given
+    ///         against.
+    /// @param consent The slot agrees to swaps onto its collateral asset.
+    /// @param setAt   When the consent was given (a swap waits the intent age).
+    struct SwapInSlot {
+        bool consent;
+        uint64 setAt;
+    }
+
     /// @notice #3790 K2 — what a lender's sale instruction lets anyone do
     ///         with the position (`LibSaleInstruction`).
     enum SaleInstructionKind {
@@ -9489,6 +9503,13 @@ library LibVaipakam {
         ///      (the admin, so the Timelock's wait after handover).
         ///      Appended — append-only.
         mapping(address => bool) keeperStopped;
+        /// @dev #4191 — each Auto-lend slot's consent to the loans its owner
+        ///      holds the lender position of being swapped onto the slot's
+        ///      collateral asset ({SwapInSlot}), keyed like `lenderIntent`.
+        ///      Written only by `CollateralSwapFacet.setSwapInSlot` and
+        ///      cleared by `LenderIntentFacet.setLenderIntent` /
+        ///      `cancelLenderIntent`. Appended — append-only.
+        mapping(address => mapping(address => mapping(address => mapping(uint8 => SwapInSlot)))) swapInSlot;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

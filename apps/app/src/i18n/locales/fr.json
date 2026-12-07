@@ -2897,6 +2897,7 @@
         "InstantLoanOpened": "Prêt ouvert par un emprunt instantané",
         "InstantSlotSet": "Réglages du marché instantané mis à jour",
         "InstantTakenOver": "Prêt repris par un autre prêteur",
+        "CollateralSwapped": "Garantie échangée contre un autre actif",
         "LoanSoldToSlot": "Prêt vendu à un acheteur Auto-lend",
         "ReadyMoved": "Solde Ready mis à jour",
         "ReadyTopUpRequested": "Recharge du solde Ready demandée",
@@ -2936,6 +2937,7 @@
         "AdvanceInKindSplit": "Garantie partagée avec une avance",
         "AdvanceSlotSet": "Consentement aux avances mis à jour",
         "BuyingSlotSet": "Consentement à l’achat de prêts mis à jour",
+        "SwapInSlotSet": "Consentement à l’échange de garantie mis à jour",
         "SaleInstructionSet": "Instruction de vente définie",
         "SaleInstructionCleared": "Instruction de vente supprimée",
         "AdvancesEnabledSet": "Avances activées ou désactivées",
@@ -5145,6 +5147,18 @@
     "PositionToAggregatorAdapter": "Les jetons de position ne peuvent pas être envoyés à un adaptateur d'agrégateur : un adaptateur ne détient que les positions de prêteur ouvertes par son propre emplacement Auto-lend. Rien n'a été déplacé. Envoyez plutôt le jeton vers un portefeuille.",
     "PriceReadEmptyRevert": "Une lecture de prix dans cette étape a échoué sans en donner la raison ; l'étape a donc été refusée plutôt que de continuer sans le prix. Rien n'a bougé. Réessayez ; si cela se reproduit, les opérateurs doivent vérifier les réglages de prix.",
     "PriceNotKept": "Le prix de l'un des actifs de ce prêt n'a pas pu être lu entièrement avant le début de l'étape ; rien n'a donc été évalué et rien n'a bougé. Renvoyez-la avec une limite de gas plus élevée ; si l'échec persiste, la source de prix ne répond pas.",
-    "VaultReadFailed": "Le taux de change d'une part de vault n'a pas pu être lu : le vault n'a pas répondu, ou a répondu sous une forme que la plateforme n'accepte pas. La part est considérée comme sans prix jusqu'à ce qu'il réponde."
+    "VaultReadFailed": "Le taux de change d'une part de vault n'a pas pu être lu : le vault n'a pas répondu, ou a répondu sous une forme que la plateforme n'accepte pas. La part est considérée comme sans prix jusqu'à ce qu'il réponde.",
+    "CollateralSwapPastDue": "Le prêt a dépassé son échéance, sa garantie ne peut donc pas être échangée. Remboursez plutôt le prêt.",
+    "CollateralSwapAssetRefused": "Cet actif ne peut pas être la nouvelle garantie. Il doit être un jeton différent de la garantie et de l’actif prêté, non suspendu et évalué comme liquide maintenant.",
+    "CollateralSwapLoanShape": "Ce prêt ne peut pas échanger sa garantie : seul un prêt de jeton contre une garantie en jeton, tous deux évalués comme liquides, le peut.",
+    "CollateralSwapAllRoutesFailed": "Aucune route d’échange n’a pu vendre la garantie pour au moins votre minimum. Rien n’a changé. Réessayez, ou avec un minimum plus bas.",
+    "SwapInNotOffered": "Le prêteur n’a pas accepté les échanges de garantie vers cet actif. Il les accepte en activant le consentement d’échange sur son emplacement Auto-lend pour cette paire.",
+    "SwapInLtvAboveSlot": "Après l’échange, le ratio prêt-valeur dépasserait ce que l’emplacement du prêteur pour le nouvel actif accepte. Ajoutez d’abord de la garantie, puis échangez.",
+    "CollateralSwapPartialFill": "La route d’échange n’a vendu qu’une partie de la garantie, et un prêt ne détient qu’un seul actif de garantie, l’échange a donc été refusé. Rien n’a changé. Essayez une autre route.",
+    "CollateralSwapLoanBusy": "Le prêt fait l’objet d’une autre étape ouverte (une offre de compensation, une mise en vente de la garantie, un engagement, une demande de refinancement ou une mise en vente par le prêteur). Clôturez d’abord cette étape, puis échangez la garantie.",
+    "CollateralSwapInBorrowing": "Ce prêt fait partie d’un groupe d’emprunts. Retirez-le d’abord du groupe, puis échangez sa garantie.",
+    "SwapInRateBelowSlot": "Le taux du prêt est inférieur à ce que l’emplacement du prêteur pour le nouvel actif demande pour la durée restante ; le prêteur n’a donc pas accepté cet échange.",
+    "CollateralSwapPeriodDue": "Une période d’intérêts s’est terminée avec des intérêts encore dus. Payez d’abord les intérêts, puis échangez la garantie.",
+    "SwapInTermPastSlot": "Le prêt dure au-delà de la durée maximale que l’emplacement du prêteur pour le nouvel actif accepte ; le prêteur n’a donc pas accepté cet échange."
   }
 }

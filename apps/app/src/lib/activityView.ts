@@ -193,6 +193,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   FlashLoan: { label: 'Flash loan taken and repaid', category: 'other', priority: 60 },
   FlashLoanSource: { label: 'Your balance lent in a flash loan', category: 'other', priority: 60 },
   InstantTakenOver: { label: 'Loan taken over by another lender', category: 'loan-modify', priority: 82 },
+  CollateralSwapped: { label: 'Collateral swapped for another asset', category: 'collateral', priority: 80 },
   LoanSoldToSlot: { label: 'Loan sold to an Auto-lend buyer', category: 'loan-modify', priority: 82 },
   // #3344 — the account's Ready balance (protected mode).
   ReadyMoved: { label: 'Ready balance updated', category: 'other', priority: 50 },
@@ -266,6 +267,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   AdvanceInKindSplit: { label: 'Collateral split with an advance', category: 'loan-default', priority: 30 },
   AdvanceSlotSet: { label: 'Advance consent updated', category: 'other', priority: 40 },
   BuyingSlotSet: { label: 'Loan-buying consent updated', category: 'other', priority: 40 },
+  SwapInSlotSet: { label: 'Collateral-swap consent updated', category: 'other', priority: 40 },
   SaleInstructionSet: { label: 'Sale instruction set', category: 'other', priority: 40 },
   SaleInstructionCleared: { label: 'Sale instruction cleared', category: 'other', priority: 40 },
   AdvancesEnabledSet: { label: 'Advances switched on or off', category: 'other', priority: 20 },

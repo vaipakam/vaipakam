@@ -283,6 +283,9 @@ export interface DeploymentFacets {
   outflowLimitFacet?: HexAddress;
   /** The partial swap-to-repay's settlement (EIP-170 split off the partial route). */
   swapToRepaySettleFacet?: HexAddress;
+  /** #4191 — the whole collateral swap on an open loan. */
+  collateralSwapFacet?: HexAddress;
+  collateralSwapCheckFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */

@@ -184,7 +184,9 @@ abstract contract DiamondFacetNames {
     ///      156 → 157 with `SwapToRepaySettleFacet` (the partial
     ///      swap-to-repay's settlement, split off SwapToRepayPartialFacet
     ///      for EIP-170).
-    function cutFacetNames() internal pure returns (string[157] memory) {
+    ///      153 → 155 with `CollateralSwapFacet` and
+    ///      `CollateralSwapCheckFacet` (#4191).
+    function cutFacetNames() internal pure returns (string[159] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -409,6 +411,9 @@ abstract contract DiamondFacetNames {
             "FallbackMatchLegFacet",
             // Flash lending on a lender's lending balance (#3748).
             "FlashLoanFacet",
+            // The whole collateral swap on an open loan (#4191).
+            "CollateralSwapFacet",
+            "CollateralSwapCheckFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             // The partial swap-to-repay's settlement (EIP-170 split off

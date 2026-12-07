@@ -117,6 +117,8 @@ import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
 import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
+import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
+import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -449,7 +451,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // new (an Add); `previewSwapToRepayPartial` moves off SwapToRepayFacet (a
     // Replace) and `partialSwapPlan` is retired (the stale-route sweep removes
     // it). Refreshed together with SwapToRepayPartialFacet.
-    uint256 public constant EXPECTED_FACETS = 157;
+    // 153 -> 155: CollateralSwapFacet and CollateralSwapCheckFacet (#4191,
+    // the whole collateral swap and its rules). Their selectors are new (Adds);
+    // the two are refreshed together.
+    uint256 public constant EXPECTED_FACETS = 159;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1694,6 +1699,14 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "swapToRepaySettleFacet",
             ArtifactDeploy.deploy(type(SwapToRepaySettleFacet).name),
             _getSwapToRepaySettleSelectors()
+        );
+        items[157] = Item(
+            "collateralSwapFacet", ArtifactDeploy.deploy(type(CollateralSwapFacet).name), _getCollateralSwapSelectors()
+        );
+        items[158] = Item(
+            "collateralSwapCheckFacet",
+            ArtifactDeploy.deploy(type(CollateralSwapCheckFacet).name),
+            _getCollateralSwapCheckSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

@@ -2897,6 +2897,7 @@
         "InstantLoanOpened": "通过即时借款开始的贷款",
         "InstantSlotSet": "即时市场设置已更新",
         "InstantTakenOver": "贷款已由另一位出借人接手",
+        "CollateralSwapped": "抵押品已换成另一种资产",
         "LoanSoldToSlot": "贷款已出售给 Auto-lend 买方",
         "ReadyMoved": "Ready 余额已更新",
         "ReadyTopUpRequested": "已申请补充 Ready 余额",
@@ -2936,6 +2937,7 @@
         "AdvanceInKindSplit": "抵押品已与预支分割",
         "AdvanceSlotSet": "预支同意已更新",
         "BuyingSlotSet": "购买贷款的同意已更新",
+        "SwapInSlotSet": "抵押品更换的同意已更新",
         "SaleInstructionSet": "已设置出售指令",
         "SaleInstructionCleared": "已清除出售指令",
         "AdvancesEnabledSet": "预支已开启或关闭",
@@ -5145,6 +5147,18 @@
     "PositionToAggregatorAdapter": "头寸代币不能发送到聚合器适配器：适配器只持有其自身 Auto-lend 位开立的出借人头寸。未移动任何资产。请改为将代币发送到钱包。",
     "PriceReadEmptyRevert": "此步骤中的一次价格读取失败且未说明原因，因此该步骤被拒绝，而不是在没有价格的情况下继续。没有任何资产移动。请重试；如果仍然发生，运营方应检查价格设置。",
     "PriceNotKept": "在步骤开始前未能完整读取此贷款某项资产的价格，因此没有进行任何定价，也没有任何资产移动。请用更高的 gas 上限重新发送；如果仍然失败，说明价格来源没有响应。",
-    "VaultReadFailed": "无法读取Vault 份额的兑换率：Vault 没有响应，或以平台不接受的形式响应。在其响应之前，该份额视为没有价格。"
+    "VaultReadFailed": "无法读取Vault 份额的兑换率：Vault 没有响应，或以平台不接受的形式响应。在其响应之前，该份额视为没有价格。",
+    "CollateralSwapPastDue": "该贷款已过到期日，因此不能更换其抵押品。请改为偿还贷款。",
+    "CollateralSwapAssetRefused": "该资产不能作为新的抵押品。它必须是不同于贷款抵押品和出借资产的代币，未被暂停，且当前被定价为流动资产。",
+    "CollateralSwapLoanShape": "该贷款不能更换抵押品：只有以代币为抵押品的代币贷款、且两者均被定价为流动资产时才可以。",
+    "CollateralSwapAllRoutesFailed": "没有任何兑换路径能以不低于您最低要求的价格卖出抵押品。未作任何更改。请重试，或降低最低要求。",
+    "SwapInNotOffered": "出借人尚未同意将抵押品更换为该资产。出借人需在该交易对的 Auto-lend 槽位上开启更换同意。",
+    "SwapInLtvAboveSlot": "更换后贷款价值比将超过出借人在新资产槽位上接受的上限。请先补充抵押品，再进行更换。",
+    "CollateralSwapPartialFill": "兑换路径只卖出了部分抵押品，而一笔贷款只能持有一种抵押资产，因此更换被拒绝。未作任何更改。请尝试其他路径。",
+    "CollateralSwapLoanBusy": "该贷款正处于另一个未完成的步骤中（抵消报价、抵押品出售挂单、承诺、再融资请求或出借人出售挂单）。请先结束该步骤，再更换抵押品。",
+    "CollateralSwapInBorrowing": "该贷款属于一个借款组合。请先将其移出组合，再更换其抵押品。",
+    "SwapInRateBelowSlot": "该贷款的利率低于出借人在新资产槽位上对剩余期限要求的利率，因此出借人未同意此次更换。",
+    "CollateralSwapPeriodDue": "一个计息期已结束但仍有未付利息。请先支付利息，再更换抵押品。",
+    "SwapInTermPastSlot": "该贷款的期限超过了出借人在新资产槽位上接受的最长期限，因此出借人未同意此次更换。"
   }
 }

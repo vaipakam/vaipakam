@@ -74,6 +74,8 @@
     "FallbackMatchLegFacet",
     "OutflowLimitFacet",
     "SwapToRepaySettleFacet",
+    "CollateralSwapFacet",
+    "CollateralSwapCheckFacet",
     "LenderAdvanceFacet",
     "LenderSideFacet",
     "ExitInstructionFacet",

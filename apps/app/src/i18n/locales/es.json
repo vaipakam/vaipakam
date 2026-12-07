@@ -2897,6 +2897,7 @@
         "InstantLoanOpened": "Préstamo iniciado por un préstamo instantáneo",
         "InstantSlotSet": "Ajustes del mercado instantáneo actualizados",
         "InstantTakenOver": "Préstamo asumido por otro prestamista",
+        "CollateralSwapped": "Garantía cambiada por otro activo",
         "LoanSoldToSlot": "Préstamo vendido a un comprador de Auto-lend",
         "ReadyMoved": "Saldo Ready actualizado",
         "ReadyTopUpRequested": "Recarga del saldo Ready solicitada",
@@ -2936,6 +2937,7 @@
         "AdvanceInKindSplit": "Garantía repartida con un anticipo",
         "AdvanceSlotSet": "Consentimiento de anticipos actualizado",
         "BuyingSlotSet": "Consentimiento para comprar préstamos actualizado",
+        "SwapInSlotSet": "Consentimiento para cambiar la garantía actualizado",
         "SaleInstructionSet": "Instrucción de venta establecida",
         "SaleInstructionCleared": "Instrucción de venta eliminada",
         "AdvancesEnabledSet": "Anticipos activados o desactivados",
@@ -5145,6 +5147,18 @@
     "PositionToAggregatorAdapter": "Los tokens de posición no se pueden enviar a un adaptador de agregador: un adaptador solo guarda las posiciones de prestamista que abre su propio espacio de Auto-lend. No se movió nada. Envía el token a una billetera.",
     "PriceReadEmptyRevert": "Una lectura de precio en este paso falló sin indicar el motivo, así que el paso se rechazó en lugar de continuar sin el precio. No se movió nada. Inténtalo de nuevo; si sigue ocurriendo, los operadores deben revisar la configuración de precios.",
     "PriceNotKept": "El precio de uno de los activos de este préstamo no pudo leerse por completo antes de que empezara el paso, así que no se valoró ni se movió nada. Envíalo de nuevo con un límite de gas mayor; si sigue fallando, la fuente de precios no está respondiendo.",
-    "VaultReadFailed": "No se pudo leer el tipo de cambio de una participación del Vault: el Vault no respondió, o respondió en un formato que la plataforma no acepta. La participación se trata como sin precio hasta que responda."
+    "VaultReadFailed": "No se pudo leer el tipo de cambio de una participación del Vault: el Vault no respondió, o respondió en un formato que la plataforma no acepta. La participación se trata como sin precio hasta que responda.",
+    "CollateralSwapPastDue": "El préstamo ha superado su vencimiento, por lo que su garantía no se puede cambiar. Reembolse el préstamo en su lugar.",
+    "CollateralSwapAssetRefused": "Ese activo no puede ser la nueva garantía. Debe ser un token distinto de la garantía y del activo prestado, no estar pausado y estar valorado como líquido ahora.",
+    "CollateralSwapLoanShape": "Este préstamo no puede cambiar su garantía: solo puede hacerlo un préstamo de token contra garantía en token, ambos valorados como líquidos.",
+    "CollateralSwapAllRoutesFailed": "Ninguna ruta de intercambio pudo vender la garantía por al menos su mínimo. No cambió nada. Inténtelo de nuevo o con un mínimo más bajo.",
+    "SwapInNotOffered": "El prestamista no ha aceptado cambios de garantía a este activo. Lo acepta activando el consentimiento de cambio en su espacio Auto-lend para este par.",
+    "SwapInLtvAboveSlot": "Tras el cambio, la relación préstamo-valor superaría lo que acepta el espacio del prestamista para el nuevo activo. Añada garantía primero y luego cambie.",
+    "CollateralSwapPartialFill": "La ruta de intercambio vendió solo una parte de la garantía, y un préstamo tiene un solo activo de garantía, así que el cambio se rechazó. No cambió nada. Pruebe otra ruta.",
+    "CollateralSwapLoanBusy": "El préstamo tiene otro paso abierto (una oferta de compensación, una venta de la garantía, un compromiso, una solicitud de refinanciación o una venta del prestamista). Cierre primero ese paso y luego cambie la garantía.",
+    "CollateralSwapInBorrowing": "Este préstamo forma parte de un grupo de préstamos. Sáquelo primero del grupo y luego cambie su garantía.",
+    "SwapInRateBelowSlot": "La tasa del préstamo está por debajo de lo que pide el espacio del prestamista para el nuevo activo según el plazo restante, así que el prestamista no ha aceptado este cambio.",
+    "CollateralSwapPeriodDue": "Un período de intereses terminó con intereses aún pendientes. Pague primero los intereses y luego cambie la garantía.",
+    "SwapInTermPastSlot": "El préstamo dura más que el plazo máximo que acepta el espacio del prestamista para el nuevo activo, así que el prestamista no ha aceptado este cambio."
   }
 }

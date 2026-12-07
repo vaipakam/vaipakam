@@ -96,6 +96,8 @@ import {OutflowLimitConfig} from "../src/governance/OutflowLimitConfig.sol";
 import {IOutflowLimitConfig} from "../src/interfaces/IOutflowLimitConfig.sol";
 import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
 import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
+import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
+import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -703,6 +705,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         OutflowLimitFacet outflowLimitFacet = OutflowLimitFacet(ArtifactDeploy.deploy(type(OutflowLimitFacet).name));
         SwapToRepaySettleFacet swapToRepaySettleFacet =
             SwapToRepaySettleFacet(ArtifactDeploy.deploy(type(SwapToRepaySettleFacet).name));
+        CollateralSwapFacet collateralSwapFacet =
+            CollateralSwapFacet(ArtifactDeploy.deploy(type(CollateralSwapFacet).name));
+        CollateralSwapCheckFacet collateralSwapCheckFacet =
+            CollateralSwapCheckFacet(ArtifactDeploy.deploy(type(CollateralSwapCheckFacet).name));
         // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
         SaleAdmissionFacet saleAdmissionFacet =
             SaleAdmissionFacet(ArtifactDeploy.deploy(type(SaleAdmissionFacet).name));
@@ -779,7 +785,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](157);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](159);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -958,6 +964,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[155] = _buildCut(address(outflowLimitFacet), _getOutflowLimitSelectors());
         // The partial swap-to-repay's settlement, split off SwapToRepayPartialFacet (EIP-170).
         cuts[156] = _buildCut(address(swapToRepaySettleFacet), _getSwapToRepaySettleSelectors());
+        cuts[157] = _buildCut(address(collateralSwapFacet), _getCollateralSwapSelectors());
+        cuts[158] = _buildCut(address(collateralSwapCheckFacet), _getCollateralSwapCheckSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1776,6 +1784,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("fallbackMatchLegFacet", address(fallbackMatchLegFacet));
         Deployments.writeFacet("outflowLimitFacet", address(outflowLimitFacet));
         Deployments.writeFacet("swapToRepaySettleFacet", address(swapToRepaySettleFacet));
+        Deployments.writeFacet("collateralSwapFacet", address(collateralSwapFacet));
+        Deployments.writeFacet("collateralSwapCheckFacet", address(collateralSwapCheckFacet));
         Deployments.writeFacet("saleAdmissionFacet", address(saleAdmissionFacet));
         Deployments.writeFacet("backstopAbsorbFacet", address(backstopAbsorbFacet));
         Deployments.writeFacet("intentPreviewFacet", address(intentPreviewFacet));
@@ -2884,6 +2894,26 @@ contract DeployDiamond is Script, ArtifactRootBase {
     function _getFallbackMatchLegSelectors() internal pure returns (bytes4[] memory s) {
         s = new bytes4[](1);
         s[0] = FallbackMatchLegFacet.settleMatchLeg.selector;
+    }
+
+    /// @dev Selectors for `CollateralSwapFacet` (#4191): the swap and the
+    ///      preview's run.
+    function _getCollateralSwapSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](2);
+        s[0] = CollateralSwapFacet.swapCollateral.selector;
+        s[1] = CollateralSwapFacet.simulateSwapCollateral.selector;
+    }
+
+    /// @dev Selectors for `CollateralSwapCheckFacet` (#4191): the slot's
+    ///      consent, the swap's checks and its preview.
+    function _getCollateralSwapCheckSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](6);
+        s[0] = CollateralSwapCheckFacet.setSwapInSlot.selector;
+        s[1] = CollateralSwapCheckFacet.getSwapInSlot.selector;
+        s[2] = CollateralSwapCheckFacet.requireSwapOpen.selector;
+        s[3] = CollateralSwapCheckFacet.requireSwapAdmissible.selector;
+        s[4] = CollateralSwapCheckFacet.expectedSwapOut.selector;
+        s[5] = CollateralSwapCheckFacet.previewSwapCollateral.selector;
     }
 
     /// @dev Selectors for `PositionWorthFacet` (#3667 part D) — the one
