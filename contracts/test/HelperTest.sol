@@ -1347,7 +1347,7 @@ contract HelperTest {
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderSideSelectors`.
     function getLenderSideFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](11);
+        selectors = new bytes4[](12);
         selectors[0] = LenderSideFacet.bookArrival.selector;
         selectors[1] = LenderSideFacet.bookFinal.selector;
         selectors[2] = LenderSideFacet.settleAtTake.selector;
@@ -1360,6 +1360,7 @@ contract HelperTest {
         // #3396 — the held store's booking of an open-loan lender payment.
         selectors[9] = LenderSideFacet.bookHeldArrival.selector;
         selectors[10] = LenderSideFacet.paySellersFirstOpen.selector;
+        selectors[11] = LenderSideFacet.getPastAdvances.selector;
     }
 
     /// @dev #3669 — the refused settlement leg host. Mirrors

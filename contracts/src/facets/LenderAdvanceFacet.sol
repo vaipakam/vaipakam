@@ -625,6 +625,15 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
 
         // The record first: the position is locked from here on.
         LibVaipakam.Advance storage a = s.advances[loanId];
+        // A closed earlier advance on this loan: keep its figures readable
+        // before the record starts again ({LibVaipakam.AdvancePast}).
+        if (a.openedAt != 0) {
+            LibVaipakam.AdvancePast storage past = s.advancePast[loanId];
+            past.count += 1;
+            past.advanced += a.advanced;
+            past.interestPaid += a.interestPaid;
+            past.shortfall += a.shortfall;
+        }
         delete s.advances[loanId];
         a.slotOwner = slotOwner;
         a.collateralAsset = coll;

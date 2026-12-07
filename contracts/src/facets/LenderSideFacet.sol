@@ -425,6 +425,16 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     }
 
     /**
+     * @notice The earlier advances on `loanId`, summed: those closed and
+     *         followed by a new one. {getAdvance} is the latest advance;
+     *         this is the rest, so every advance a loan has had stays
+     *         readable from state.
+     */
+    function getPastAdvances(uint256 loanId) external view returns (LibVaipakam.AdvancePast memory) {
+        return LibVaipakam.storageSlot().advancePast[loanId];
+    }
+
+    /**
      * @notice The rate a direct in-kind default of a loan with an open
      *         advance is split at: collateral units per `den` principal units
      *         at the current oracle, as a fallback would store it.

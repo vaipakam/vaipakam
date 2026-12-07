@@ -2947,7 +2947,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      Diamond-internal booking entries, the advance's payment to its
     ///      slot owner, the holder's repayment and the read.
     function _getLenderSideSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](11);
+        s = new bytes4[](12);
         s[0] = LenderSideFacet.bookArrival.selector;
         s[1] = LenderSideFacet.bookFinal.selector;
         s[2] = LenderSideFacet.settleAtTake.selector;
@@ -2960,6 +2960,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3396 — the held store's booking of an open-loan lender payment.
         s[9] = LenderSideFacet.bookHeldArrival.selector;
         s[10] = LenderSideFacet.paySellersFirstOpen.selector;
+        s[11] = LenderSideFacet.getPastAdvances.selector;
     }
 
     /// @dev Selectors for `RecoveryClawbackFacet` (#3246 part 2) — the

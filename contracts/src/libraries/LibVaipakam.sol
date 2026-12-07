@@ -1969,6 +1969,27 @@ library LibVaipakam {
         uint64 setAt;
     }
 
+    /// @notice The advances on one loan that have closed and been followed
+    ///         by a new one, summed. Opening a second advance on a loan
+    ///         starts a fresh {Advance} record, so the earlier one's figures
+    ///         are added here first and stay readable without replaying
+    ///         events (`LenderSideFacet.getPastAdvances`). The record in
+    ///         `advances` is always the latest advance; this is the rest.
+    /// @param count        How many earlier advances are summed here.
+    /// @param advanced     Their principal advanced, in the principal asset.
+    /// @param interestPaid Their interest booked as paid.
+    /// @param shortfall    Their stated shortfall. A second advance opens
+    ///                     only on an Active loan, and a shortfall is stated
+    ///                     only at the loan's end, so this stays 0 today; it
+    ///                     is carried so no figure of a closed advance is
+    ///                     ever dropped.
+    struct AdvancePast {
+        uint32 count;
+        uint256 advanced;
+        uint256 interestPaid;
+        uint256 shortfall;
+    }
+
     /// @dev #3328 — the kind of collateral set a collection offer names.
     ///      `None` marks an offer that is not a collection offer.
     enum CollateralSetKind {
@@ -9534,6 +9555,10 @@ library LibVaipakam {
         /// @dev #3396 — per loan, how many {parkedHeldLeg} records are open.
         ///      The lender side's terminal claim waits until it is zero.
         mapping(uint256 => uint256) parkedHeldCount;
+        /// @dev Per loan, the earlier advances' figures ({AdvancePast}),
+        ///      added by `LenderAdvanceFacet` when a new advance replaces a
+        ///      closed one in `advances`. Appended — append-only.
+        mapping(uint256 => AdvancePast) advancePast;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

@@ -360,6 +360,46 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(uint8(o.openRoute), uint8(LenderCashOutFacet.OpenRoute.None), "the lock lifted");
     }
 
+    /// @dev A second advance on the same loan starts a fresh record; the
+    ///      first one's figures stay readable from state, summed in
+    ///      {LenderSideFacet.getPastAdvances}, not only in its events.
+    function test_secondAdvanceKeepsTheFirstOnesFigures() public {
+        _open();
+        uint256 amount = 300 ether;
+        _take(amount);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        (, uint256 interest) = _advance();
+        assertGt(interest, 0, "interest accrued");
+        ERC20Mock(mockERC20).mint(lender, amount + interest);
+        vm.prank(lender);
+        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        vm.prank(lender);
+        VaultDepositoryFacet(address(diamond)).depositToVault(
+            uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, amount + interest
+        );
+        vm.prank(lender);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, type(uint256).max);
+        (LibVaipakam.Advance memory first,) = _advance();
+        assertFalse(first.open, "first closed");
+        LibVaipakam.AdvancePast memory none = LenderSideFacet(address(diamond)).getPastAdvances(loanId);
+        assertEq(none.count, 0, "nothing past while the first is the latest");
+
+        vm.roll(block.number + 1);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+        _take(100 ether);
+
+        (LibVaipakam.Advance memory second,) = _advance();
+        assertTrue(second.open, "second open");
+        assertEq(second.advanced, 100 ether, "fresh record");
+        assertEq(second.interestPaid, 0, "fresh interest");
+        LibVaipakam.AdvancePast memory past = LenderSideFacet(address(diamond)).getPastAdvances(loanId);
+        assertEq(past.count, 1, "one earlier advance");
+        assertEq(past.advanced, amount, "its principal kept");
+        assertEq(past.interestPaid, first.interestPaid, "its interest kept");
+        assertEq(past.shortfall, first.shortfall, "its shortfall kept");
+    }
+
     // ─── §10.5 / §10.9 The order of payment at the loan's end ───────────
 
     /// @dev The borrower repays in full: the advance and its interest come
