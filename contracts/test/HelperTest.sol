@@ -149,6 +149,7 @@ import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -1252,6 +1253,18 @@ contract HelperTest {
         selectors[7] = ReferralFacet.quoteBorrowerFee.selector;
     }
 
+    /// @dev #3206 — mirrors `DeployDiamond._getOutflowLimitSelectors`.
+    function getOutflowLimitFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](7);
+        s[0] = OutflowLimitFacet.limitWithdraw.selector;
+        s[1] = OutflowLimitFacet.limitRelease.selector;
+        s[2] = OutflowLimitFacet.outflowLimits.selector;
+        s[3] = OutflowLimitFacet.withdrawRoom.selector;
+        s[4] = OutflowLimitFacet.vaultWithdrawRoom.selector;
+        s[5] = OutflowLimitFacet.withdrawWindow.selector;
+        s[6] = OutflowLimitFacet.wouldWait.selector;
+    }
+
     /// @dev Mirrors `DeployDiamond._getFallbackMatchLegSelectors`.
     function getFallbackMatchLegFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](1);
@@ -1560,7 +1573,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](13);
+        selectors = new bytes4[](15);
         selectors[0] = SignedOfferFacet.acceptSignedOffer.selector;
         selectors[1] = SignedOfferFacet.acceptSignedOfferWithPermit.selector;
         selectors[2] = SignedOfferFacet.cancelSignedOffer.selector;
@@ -1577,6 +1590,10 @@ contract HelperTest {
         selectors[11] = SignedOfferFacet.hashSignedOfferSet.selector;
         // The match route's signed-offer half (self-call only).
         selectors[12] = SignedOfferFacet.takeSignedMatchSlice.selector;
+        // #3973 (VLT-183) — the signer's own voids of an accept-terms and an
+        // adoption signature.
+        selectors[13] = SignedOfferFacet.voidAcceptNonce.selector;
+        selectors[14] = SignedOfferFacet.voidAdoptionNonce.selector;
     }
 
     function getLenderIntentFacetSelectors()

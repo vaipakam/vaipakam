@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {IProtocolRegistryReader} from "../../src/interfaces/IProtocolRegistryReader.sol";
 import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
+import {MockOutflowLimitConfig} from "./MockOutflowLimitConfig.sol";
 
 interface IDiamondConfigRead {
     function getBackstopVault() external view returns (address);
@@ -26,8 +27,14 @@ interface IDiamondConfigRead {
 contract MockProtocolRegistry is IProtocolRegistryReader {
     address public immutable diamond;
 
+    /// @notice #3206 — the withdrawal limit settings OUTFLOW_LIMIT answers
+    ///         with while unset: open limits, so a suite not about the limit
+    ///         withdraws as before.
+    address public immutable defaultOutflowLimit;
+
     constructor(address diamond_) {
         diamond = diamond_;
+        defaultOutflowLimit = address(new MockOutflowLimitConfig());
     }
 
     mapping(bytes32 => address) private _pointer;
@@ -59,6 +66,7 @@ contract MockProtocolRegistry is IProtocolRegistryReader {
         a = _pointer[key];
         // BACKSTOP answers with the Diamond's configured backstop
         // account when unset (on a real chain the same change writes both).
+        if (a == address(0) && key == RegistryKeys.OUTFLOW_LIMIT) return defaultOutflowLimit;
         if (a == address(0) && key == RegistryKeys.BACKSTOP && diamond != address(0)) {
             try IDiamondConfigRead(diamond).getBackstopVault() returns (address b) {
                 a = b;

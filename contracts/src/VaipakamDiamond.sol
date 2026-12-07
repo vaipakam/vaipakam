@@ -7,6 +7,7 @@ import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {LibDiamond} from "@diamond-3/libraries/LibDiamond.sol";
 import {LibPausable} from "./libraries/LibPausable.sol";
 import {LibFillLock} from "./libraries/LibFillLock.sol";
+import {LibNativeIn} from "./libraries/LibNativeIn.sol";
 import {IPostInteraction} from "@1inch/limit-order-protocol/contracts/interfaces/IPostInteraction.sol";
 
 /// @dev The one entry a flash loan admits from outside while it is open (#3748, FlashLoanFacet).
@@ -31,6 +32,9 @@ interface IFlashContinueEntry {
  */
 contract VaipakamDiamond {
     error FunctionDoesNotExist();
+    /// @notice #3970 (PLT-100) — a plain transfer of the network's coin that no step asked for:
+    ///         `from` sent `amount`, and nothing was taken.
+    error NativeCoinRefused(address from, uint256 amount);
 
     /**
      * @notice Constructs the VaipakamDiamond proxy.
@@ -113,7 +117,17 @@ contract VaipakamDiamond {
     }
 
     /**
-     * @dev Receive function to accept ETH transfers.
+     * @notice A plain transfer of the network's coin (no calldata). Refused unless a step is
+     *         expecting coin from this sender now (#3970, PLT-100; `LibNativeIn`). A payable
+     *         entry takes coin with its call through the fallback, and is not affected.
+     *         One rule whatever the amount, zero included.
+     * @dev    The balance can still rise by force (a `selfdestruct`, a block reward), which no
+     *         contract can refuse. No accounting reads the raw balance: the one read, the tier
+     *         push's fee cost, compares its own call's before and after and saturates at zero.
      */
-    receive() external payable {}
+    receive() external payable {
+        if (msg.sender != LibNativeIn.expected()) {
+            revert NativeCoinRefused(msg.sender, msg.value);
+        }
+    }
 }

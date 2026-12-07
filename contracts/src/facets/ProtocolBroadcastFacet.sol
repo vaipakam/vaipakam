@@ -6,6 +6,7 @@ import {LibAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibTierRecord} from "../libraries/LibTierRecord.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
+import {LibNativeIn} from "../libraries/LibNativeIn.sol";
 
 /// @dev Outbound surface on `VaipakamRewardMessenger` for the per-user
 ///      tier push, one broadcast lane at a time (#898 / #911).
@@ -519,12 +520,21 @@ contract ProtocolBroadcastFacet is DiamondReentrancyGuard, DiamondPausable {
 
         uint256 before = address(this).balance;
         _requireGas(SEND_CALL_GAS);
+        // #3970 — the messenger returns the unspent fee by a plain transfer,
+        // the one such transfer the Diamond takes: admitted from it alone,
+        // for this call alone.
+        LibNativeIn.open(address(m));
         try m.sendTierUpdateTo{value: fee, gas: SEND_CALL_GAS}(
             dst, p.user, p.tier, p.bps, computedAt, p.nonce, p.expiry, p.version, payable(address(this))
         ) {
+            LibNativeIn.close();
             // What actually left the Diamond: the fee less any refund the
-            // messenger returned in the same call.
-            uint256 cost = before - address(this).balance;
+            // messenger returned in the same call. Saturates at zero (#3970):
+            // coin forced in during the call (which no contract can refuse)
+            // never turns a delivered push into a reverted action; that coin
+            // is the sender's loss.
+            uint256 afterBal = address(this).balance;
+            uint256 cost = before > afterBal ? before - afterBal : 0;
             if (callerPays) callerFunds -= cost;
             else s.protocolBroadcastBudget -= cost;
             lane.nonce = p.nonce;
@@ -535,6 +545,7 @@ contract ProtocolBroadcastFacet is DiamondReentrancyGuard, DiamondPausable {
             lane.sentAt = computedAt;
             emit ProtocolTierBroadcastSent(p.user, dst, p.tier, p.bps, p.nonce, cost, callerPays);
         } catch {
+            LibNativeIn.close();
             emit TierPushDeferred(p.user, dst, p.nonce, TierPushDeferral.Send);
         }
         return callerFunds;

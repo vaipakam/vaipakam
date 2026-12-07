@@ -8,6 +8,8 @@ import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
+import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
+import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
@@ -218,6 +220,42 @@ contract AcceptTermBindingTest is SetupTest {
         vm.expectRevert(
             IVaipakamErrors.AcceptNonceUsed.selector
         );
+        _accept(o2, t, sig);
+    }
+    // ── #3973: the signer voids an unused accept signature ───────────────────
+
+    /// @dev Void first: an accept signed with a voided nonce is refused, and the
+    ///      void itself is open while the platform is paused.
+    function test_3973_voidedAcceptNonceRefusesTheSignature() public {
+        uint256 offerId = _lenderOffer(mockERC20, mockCollateralERC20);
+        LibAcceptTerms.AcceptTerms memory t = _build(offerId);
+        bytes memory sig = _sign(t);
+
+        AdminFacet(address(diamond)).pause();
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit SignedOfferFacet.AcceptNonceVoided(borrower, t.nonce);
+        vm.prank(borrower);
+        SignedOfferFacet(address(diamond)).voidAcceptNonce(t.nonce);
+        AdminFacet(address(diamond)).unpause();
+
+        vm.expectRevert(OfferAcceptFacet.AcceptNonceUsed.selector);
+        _accept(offerId, t, sig);
+    }
+
+    /// @dev Use first: the accept stands, and a later void of the same nonce
+    ///      changes nothing for it. A void marks only the caller's own nonces.
+    function test_3973_acceptThenVoid_andAVoidBindsOnlyItsCaller() public {
+        uint256 o1 = _lenderOffer(mockERC20, mockCollateralERC20);
+        LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, o1);
+        vm.prank(borrower);
+        SignedOfferFacet(address(diamond)).voidAcceptNonce(o1);
+
+        // Someone else voiding the borrower's next nonce does not touch it.
+        uint256 o2 = _lenderOffer(mockERC20, mockCollateralERC20);
+        LibAcceptTerms.AcceptTerms memory t = _build(o2);
+        bytes memory sig = _sign(t);
+        vm.prank(lender);
+        SignedOfferFacet(address(diamond)).voidAcceptNonce(t.nonce);
         _accept(o2, t, sig);
     }
 }

@@ -9460,6 +9460,19 @@ library LibVaipakam {
         /// @dev #3748 — each lender's flash consent per lending asset
         ///      (`FlashConsent`). Appended.
         mapping(address => mapping(address => FlashConsent)) flashConsent;
+        /// @dev #3206 — per account, the withdrawal limit's 24-hour meter and
+        ///      pending reservation ({OutflowMeter}). Written only by
+        ///      `LibOutflowLimiter`. Appended — append-only.
+        mapping(address => OutflowMeter) outflowMeter;
+        /// @dev #3206 — per account, per asset, the room one vault has
+        ///      ({OutflowBucket}). Written only by `LibOutflowLimiter`.
+        mapping(address => mapping(address => OutflowBucket)) outflowVaultRoom;
+        /// @dev #3206 — per asset, the room all vaults together have.
+        ///      Written only by `LibOutflowLimiter`.
+        mapping(address => OutflowBucket) outflowPlatformRoom;
+        /// @dev #3206 — per account, the vault's NFT count (one per token id
+        ///      sent to a wallet). Written only by `LibOutflowLimiter`.
+        mapping(address => OutflowBucket) outflowNftRoom;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -9763,6 +9776,38 @@ library LibVaipakam {
         ///      allowlist activation the row was queued for (0 for a payout to
         ///      the manager). Appended — a mapping value may grow.
         uint64 destGen;
+        /// @dev #3206 — why the withdrawal limit held the row
+        ///      (`LibOutflowLimiter.REASON_*`; 0 = the limit did not, only
+        ///      the protected delay). Appended — a mapping value may grow.
+        uint8 limitReason;
+        /// @dev #3206 — the row's value when queued, in whole units of the
+        ///      unit of account, rounded up: what it adds to the account's
+        ///      pending reservation until it is released or cancelled. A
+        ///      part release takes its share off. Appended.
+        uint128 limitValue;
+    }
+
+    /// @notice #3206 — one account's withdrawal meter. `sums` holds 25
+    ///         hourly totals of what was paid to a wallet, in whole units of
+    ///         the unit of account rounded up, as saturating 32-bit fields,
+    ///         eight to a word; the total for hour `h` sits at position
+    ///         `h % 25`. `hour` is the last hour written, so every position
+    ///         for an hour since then is cleared before it is read.
+    ///         `reserved` is the sum of the account's queued rows'
+    ///         `limitValue`. `tag` is the unit of account the sums are in.
+    struct OutflowMeter {
+        uint256[4] sums;
+        uint64 hour;
+        uint128 reserved;
+        bytes32 tag;
+    }
+
+    /// @notice #3206 — a room, kept as what was drawn: the room now is the
+    ///         capacity less what was drawn, after the refill since `last`.
+    ///         An unwritten room is full.
+    struct OutflowBucket {
+        uint128 drawn;
+        uint64 last;
     }
 
     /// @notice Protected account mode — a position-NFT transfer held back

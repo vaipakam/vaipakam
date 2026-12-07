@@ -481,6 +481,10 @@
       "class": "user",
       "why": "the owner or the guardian applies a secondary-source removal it proposed once the fixed 48-hour wait has passed; a removal nobody executes leaves the source muted, still able to refuse a price"
     },
+    "OutflowLimitConfig.execute(uint8)": {
+      "class": "user",
+      "why": "governance applies a loosening of the withdrawal limit it proposed through the Timelock once the settings' own delay has passed; a change nobody executes leaves the current, tighter setting in place"
+    },
     "ProtocolRegistry.executeAdd(bytes32,address)": {
       "class": "user",
       "why": "governance applies a change it proposed through the Timelock once the registry's own delay has passed; a change nobody executes leaves the current entry in place"
@@ -885,6 +889,14 @@
       "class": "user",
       "why": "the signer cancels its own signed offers below a floor"
     },
+    "SignedOfferFacet.voidAcceptNonce(uint256)": {
+      "class": "user",
+      "why": "the signer's own action, no keeper owed: it voids one of its own unused accept signatures"
+    },
+    "SignedOfferFacet.voidAdoptionNonce()": {
+      "class": "user",
+      "why": "the signer's own action, no keeper owed: it voids its own unused adoption acknowledgement"
+    },
     "StandingInstructionFacet.runCollateralTopUp(uint256)": {
       "class": "keeper",
       "pass": "standingInstructions",
@@ -1007,9 +1019,9 @@
       "class": "gated",
       "gate": "runs only the vault's fixed VaultLedger code (#3379 B3), whose every write refuses any caller but the Diamond (`LedgerNotDiamond`) and any call not made by delegatecall from the vault (`NotDelegateCall`); the vault's balance record changes only through the platform's bookings"
     },
-    "VaultBeacon.cancelPin(address,bytes)": {
+    "VaultBeacon.cancelPin(address,uint64,bytes)": {
       "class": "gated",
-      "gate": "the Diamond (its protected-mode cancel path), or the vault owner's EIP-712 CancelPin signature over (vault, nonce) verified at the beacon against the owner wallet the vault recorded; cancelling only ever refuses a change"
+      "gate": "the Diamond (its protected-mode cancel path), or the vault owner's EIP-712 CancelPin signature over (vault, nonce, expiry), refused after its expiry, verified at the beacon against the owner wallet the vault recorded; cancelling only ever refuses a change"
     },
     "VaultBeacon.executeCurrentVersion()": {
       "class": "keeper",
@@ -1035,9 +1047,9 @@
       "flag": "VAULT_BEACON_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/vaultBeaconUpkeep.ts"
     },
-    "VaultBeacon.setPinDelay(address,uint256,bytes)": {
+    "VaultBeacon.setPinDelay(address,uint256,uint64,bytes)": {
       "class": "gated",
-      "gate": "the vault owner's EIP-712 PinDelay signature over (vault, delay, nonce), verified at the beacon against the owner wallet the vault recorded; a lowering then waits the current delay"
+      "gate": "the vault owner's EIP-712 PinDelay signature over (vault, delay, nonce, expiry), refused after its expiry, verified at the beacon against the owner wallet the vault recorded; a lowering then waits the current delay"
     },
     "VaultDepositoryFacet.disownUntracked(uint8,address,uint256)": {
       "class": "user",

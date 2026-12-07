@@ -180,7 +180,8 @@ abstract contract DiamondFacetNames {
     ///      lender's lending balance).
     ///      154 → 155 with `OfferAcceptTermsFacet` (the accept-terms check,
     ///      split off OfferAcceptFacet for EIP-170, #3851).
-    function cutFacetNames() internal pure returns (string[155] memory) {
+    ///      155 → 156 with `OutflowLimitFacet` (#3206, the withdrawal limit).
+    function cutFacetNames() internal pure returns (string[156] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -519,7 +520,9 @@ abstract contract DiamondFacetNames {
             // #3843 — backstop Role B governance, split off BackstopFacet.
             "BackstopAbsorbFacet",
             // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
-            "IntentPreviewFacet"
+            "IntentPreviewFacet",
+            // #3206 — the withdrawal limit's host.
+            "OutflowLimitFacet"
         ];
     }
 }

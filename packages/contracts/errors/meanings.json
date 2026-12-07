@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1351,
+  "maxErrorsWithoutEntry": 1349,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -1065,6 +1065,30 @@
       "actor": "user",
       "message": "The handover named a request that was not posted to take over this loan. The new borrower agrees to a handover only by posting a request that names the loan. Nothing was sent."
     },
+    "PausedUntilEscape": {
+      "actor": "user",
+      "message": "The platform is paused, so nothing can leave a vault right now. The time shown is when the escape route opens: from then on you can withdraw your own free balance to your own wallet (or to your recovery address, if one is set). A time of zero means this pause opens no escape route. Nothing was sent."
+    },
+    "NoPayoutQueuedInPause": {
+      "actor": "user",
+      "message": "The platform is paused, so no new payout can be queued. A payout queued before the pause waits until the pause ends or the escape route opens. Nothing was queued and nothing was sent."
+    },
+    "SignatureExpired": {
+      "actor": "user",
+      "message": "The signature is past the expiry it states, or states none. Sign the request again with a new expiry. Nothing changed."
+    },
+    "NotVaultOwner": {
+      "actor": "user",
+      "message": "Only the vault's owner can void its unused signatures. Nothing changed."
+    },
+    "NativeCoinRefused": {
+      "actor": "user",
+      "message": "The platform does not take the network's coin sent on its own, only as part of a step that asks for it. The coin was not taken and stays with the sender."
+    },
+    "EscapeClosed": {
+      "actor": "user",
+      "message": "The escape route is not open yet. The time shown is when it opens under the current pause; a time of zero means no administrative pause is in force, so use the ordinary withdrawal. Nothing was sent."
+    },
     "HandoverOfferTokenMoved": {
       "actor": "user",
       "message": "The takeover request's position has moved to another wallet since it was posted, so the person holding it now is not the one who posted it and holds the collateral behind it. The handover cannot use it. Nothing was sent. Whoever holds the request's position can still cancel it and collect what it holds."
@@ -1328,6 +1352,51 @@
     "VaultReadFailed": {
       "actor": "nobody",
       "message": "A vault share's exchange rate could not be read: the vault did not answer, or answered in a form the platform does not accept. The share is treated as having no price until it does."
+    },
+    "OutflowLimitUnset": {
+      "actor": "operator",
+      "message": "The platform names no withdrawal limit settings, so withdrawals are refused rather than paid without a limit. The operator must name the settings in the protocol registry. Nothing moved."
+    },
+    "OutflowWaitsForPrice": {
+      "actor": "user",
+      "message": "This queued withdrawal waits until the asset's price is vouched for again; it is never valued at zero. Send the release again later. Nothing moved, and the withdrawal stays queued."
+    },
+    "OutflowWaitsForNumeraire": {
+      "actor": "operator",
+      "message": "The withdrawal limit settings are in another unit of account than the platform's, so valued withdrawals wait until they are set again. The withdrawal stays queued and nothing moved."
+    },
+    "OutflowRoomEmpty": {
+      "actor": "user",
+      "message": "The withdrawal limit has no room left for this asset now, in this vault or across all vaults. The room refills over time; send the release again later. The withdrawal stays queued with its place and nothing moved."
+    },
+    "OutflowLimitOnlyDiamondInternal": {
+      "actor": "nobody",
+      "message": "A step of the withdrawal limit that only the platform itself may call was called from outside. This is a fault in the caller, not in your account. Nothing changed.",
+      "internal": true
+    },
+    "LimitOutOfBounds": {
+      "actor": "operator",
+      "message": "The withdrawal limit setting is outside its coded floor and ceiling, which the error states. Nothing changed."
+    },
+    "PlatformRoomBelowVaultRooms": {
+      "actor": "operator",
+      "message": "The room for all vaults together must be at least two vault rooms, so one vault can never use the whole line. Nothing changed."
+    },
+    "LimitUnchanged": {
+      "actor": "operator",
+      "message": "The withdrawal limit setting already has this value. Nothing changed."
+    },
+    "LimitChangePending": {
+      "actor": "operator",
+      "message": "A loosening of this withdrawal limit setting is already waiting; apply or cancel it first. Nothing changed."
+    },
+    "NoLimitChange": {
+      "actor": "operator",
+      "message": "No change of this withdrawal limit setting is waiting. Nothing changed."
+    },
+    "LimitChangeTooEarly": {
+      "actor": "user",
+      "message": "This loosening of the withdrawal limit cannot apply before the time the error states. Nothing changed."
     }
   }
 }

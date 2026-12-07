@@ -106,11 +106,11 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     bytes32 public constant VAULT_LAYOUT_ID = keccak256("vaipakam.vault.layout.v1");
 
     bytes32 private constant PIN_CHANGE_TYPEHASH =
-        keccak256("PinChange(address vault,uint256 target,uint256 nonce)");
+        keccak256("PinChange(address vault,uint256 target,uint256 nonce,uint64 expiry)");
     bytes32 private constant CANCEL_PIN_TYPEHASH =
-        keccak256("CancelPin(address vault,uint256 nonce)");
+        keccak256("CancelPin(address vault,uint256 nonce,uint64 expiry)");
     bytes32 private constant PIN_DELAY_TYPEHASH =
-        keccak256("PinDelay(address vault,uint256 delay,uint256 nonce)");
+        keccak256("PinDelay(address vault,uint256 delay,uint256 nonce,uint64 expiry)");
 
     // ─── Types ───────────────────────────────────────────────────────────
 
@@ -187,6 +187,8 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     event VaultPinDelayLowerRequested(address indexed vault, uint256 newDelay, uint256 executableAt);
     event VaultPinDelayLowerCancelled(address indexed vault, uint256 newDelay, address indexed by);
     event GuardianSet(address indexed oldGuardian, address indexed newGuardian);
+    /// @notice #3973 (VLT-183) — `vault`'s owner voided pin signature nonce `nonce`.
+    event PinNonceVoided(address indexed vault, uint256 nonce);
 
     // ─── Errors ──────────────────────────────────────────────────────────
 
@@ -212,6 +214,10 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     error RenounceDisabled();
     error DelayTooLong(uint256 requested, uint256 max);
     error VersionTooNew(uint256 id, uint256 usableAt);
+    /// @notice #3973 (PLT-112) — a pin signature past its expiry, or with none (zero).
+    error SignatureExpired(uint64 expiry);
+    /// @notice Only the vault's own owner voids its pin signatures.
+    error NotVaultOwner(address vault, address caller);
 
     // ─── Construction ────────────────────────────────────────────────────
 
@@ -363,16 +369,24 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     // ─── Pins (the owner's choice, held here) ────────────────────────────
 
     /// @notice Request pinning `vault` to version `id`, with its owner's
-    ///         signature over (vault, id, nonce). The Diamond only.
-    function requestPin(address vault, uint256 id, bytes calldata signature) external onlyDiamond {
+    ///         signature over (vault, id, nonce, expiry), submitted no later
+    ///         than `expiry` (#3973). The Diamond only. A version
+    ///         registered less than {MIN_CODE_DELAY} ago is refused with
+    ///         `VersionTooNew(id, usableAt)`, the time from which it can be
+    ///         pinned (#3983), so a pin can never run code that was not
+    ///         visible in the registry for the full wait.
+    function requestPin(address vault, uint256 id, uint64 expiry, bytes calldata signature) external onlyDiamond {
         _requireLive(id);
-        _requestPinChange(vault, id, signature);
+        // Version 1 is the code a fresh deployment starts with, current from
+        // the deploy before any vault exists: the one exception to the wait.
+        if (id != 1) _requireSeasoned(id);
+        _requestPinChange(vault, id, expiry, signature);
     }
 
     /// @notice Request unpinning `vault`, with its owner's signature over
-    ///         (vault, 0, nonce). The Diamond only.
-    function requestUnpin(address vault, bytes calldata signature) external onlyDiamond {
-        _requestPinChange(vault, 0, signature);
+    ///         (vault, 0, nonce, expiry). The Diamond only.
+    function requestUnpin(address vault, uint64 expiry, bytes calldata signature) external onlyDiamond {
+        _requestPinChange(vault, 0, expiry, signature);
     }
 
     /// @notice Apply a requested pin change once its delay has passed. Anyone.
@@ -391,13 +405,16 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     }
 
     /// @notice Cancel a requested pin change. The Diamond (its protected-mode
-    ///         cancel path), or anyone carrying the owner's signature over
-    ///         (vault, nonce). Cancelling only ever refuses a change.
-    function cancelPin(address vault, bytes calldata signature) external {
+    ///         cancel path; `expiry` and `signature` are then ignored), or
+    ///         anyone carrying the owner's signature over (vault, nonce,
+    ///         expiry) before `expiry`. Cancelling only ever refuses a change.
+    function cancelPin(address vault, uint64 expiry, bytes calldata signature) external {
         PendingPin memory p = _pendingPin[vault];
         if (p.executableAt == 0) revert NoPinChange(vault);
         if (msg.sender != diamond) {
-            _consumeSignature(vault, keccak256(abi.encode(CANCEL_PIN_TYPEHASH, vault, nonces[vault])), signature);
+            _consumeSignature(
+                vault, keccak256(abi.encode(CANCEL_PIN_TYPEHASH, vault, nonces[vault], expiry)), expiry, signature
+            );
         }
         delete _pendingPin[vault];
         emit VaultPinCancelled(vault, p.target, msg.sender);
@@ -434,12 +451,15 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     }
 
     /// @notice Change `vault`'s pin delay with its owner's signature over
-    ///         (vault, delay, nonce). Anyone may submit it. A raise takes
+    ///         (vault, delay, nonce, expiry). Anyone may submit it before
+    ///         `expiry`. A raise takes
     ///         effect at once, with no cap; a lowering waits the current delay
     ///         and is then applied by {executePinDelay}.
-    function setPinDelay(address vault, uint256 delay, bytes calldata signature) external {
+    function setPinDelay(address vault, uint256 delay, uint64 expiry, bytes calldata signature) external {
         _checkDelay(delay);
-        _consumeSignature(vault, keccak256(abi.encode(PIN_DELAY_TYPEHASH, vault, delay, nonces[vault])), signature);
+        _consumeSignature(
+            vault, keccak256(abi.encode(PIN_DELAY_TYPEHASH, vault, delay, nonces[vault], expiry)), expiry, signature
+        );
         uint256 old = pinDelay[vault];
         if (delay >= old) {
             // Equal: nothing to change, but a pending lowering is withdrawn.
@@ -461,19 +481,36 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         _setDelay(vault, pinDelay[vault], p.delay);
     }
 
-    /// @notice The EIP-712 digest an owner signs to pin (`target` = id) or unpin (`target` = 0).
-    function pinChangeDigest(address vault, uint256 target) external view returns (bytes32) {
-        return _hashTypedDataV4(keccak256(abi.encode(PIN_CHANGE_TYPEHASH, vault, target, nonces[vault])));
+    /// @notice The EIP-712 digest an owner signs to pin (`target` = id) or
+    ///         unpin (`target` = 0), usable until `expiry`.
+    function pinChangeDigest(address vault, uint256 target, uint64 expiry) external view returns (bytes32) {
+        return _hashTypedDataV4(keccak256(abi.encode(PIN_CHANGE_TYPEHASH, vault, target, nonces[vault], expiry)));
     }
 
-    /// @notice The EIP-712 digest an owner signs to cancel a pending pin change.
-    function cancelPinDigest(address vault) external view returns (bytes32) {
-        return _hashTypedDataV4(keccak256(abi.encode(CANCEL_PIN_TYPEHASH, vault, nonces[vault])));
+    /// @notice The EIP-712 digest an owner signs to cancel a pending pin
+    ///         change, usable until `expiry`.
+    function cancelPinDigest(address vault, uint64 expiry) external view returns (bytes32) {
+        return _hashTypedDataV4(keccak256(abi.encode(CANCEL_PIN_TYPEHASH, vault, nonces[vault], expiry)));
     }
 
-    /// @notice The EIP-712 digest an owner signs to set the pin delay.
-    function pinDelayDigest(address vault, uint256 delay) external view returns (bytes32) {
-        return _hashTypedDataV4(keccak256(abi.encode(PIN_DELAY_TYPEHASH, vault, delay, nonces[vault])));
+    /// @notice The EIP-712 digest an owner signs to set the pin delay,
+    ///         usable until `expiry`.
+    function pinDelayDigest(address vault, uint256 delay, uint64 expiry) external view returns (bytes32) {
+        return _hashTypedDataV4(keccak256(abi.encode(PIN_DELAY_TYPEHASH, vault, delay, nonces[vault], expiry)));
+    }
+
+    /// @notice #3973 (VLT-183) — the vault's own owner voids every unused pin
+    ///         signature it gave out, by moving the vault's nonce on by one.
+    ///         A direct call; open while the platform is paused (the beacon
+    ///         reads no pause for it). It only ever refuses a change.
+    function voidPinNonce(address vault) external {
+        address owner = IVaultOwnerRecord(vault).vaultOwner();
+        if (owner == address(0) || msg.sender != owner) revert NotVaultOwner(vault, msg.sender);
+        uint256 voided = nonces[vault];
+        unchecked {
+            nonces[vault] = voided + 1;
+        }
+        emit PinNonceVoided(vault, voided);
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
@@ -556,9 +593,11 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         emit VaultVersionRevoked(id, successorId, byGuardian);
     }
 
-    function _requestPinChange(address vault, uint256 target, bytes calldata signature) private {
+    function _requestPinChange(address vault, uint256 target, uint64 expiry, bytes calldata signature) private {
         if (_pendingPin[vault].executableAt != 0) revert PinChangePending(vault);
-        _consumeSignature(vault, keccak256(abi.encode(PIN_CHANGE_TYPEHASH, vault, target, nonces[vault])), signature);
+        _consumeSignature(
+            vault, keccak256(abi.encode(PIN_CHANGE_TYPEHASH, vault, target, nonces[vault], expiry)), expiry, signature
+        );
         uint256 delay = pinDelay[vault];
         if (delay == 0) {
             emit VaultPinRequested(vault, target, block.timestamp);
@@ -603,7 +642,13 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     /// @dev Verify the vault owner's signature (EOA or ERC-1271) over `structHash`
     ///      and consume the vault's nonce. The owner is the wallet the vault
     ///      itself recorded at creation, never an answer from the Diamond.
-    function _consumeSignature(address vault, bytes32 structHash, bytes calldata signature) private {
+    ///      #3973 (PLT-112): refused past `expiry`, and when `expiry` is zero.
+    ///      The expiry bounds when the signature may be submitted; a change
+    ///      it requested keeps its own delay.
+    function _consumeSignature(address vault, bytes32 structHash, uint64 expiry, bytes calldata signature)
+        private
+    {
+        if (expiry == 0 || block.timestamp > expiry) revert SignatureExpired(expiry);
         address signer = IVaultOwnerRecord(vault).vaultOwner();
         if (signer == address(0) || !SignatureChecker.isValidSignatureNow(signer, _hashTypedDataV4(structHash), signature)) {
             revert InvalidSignature(vault, signer);

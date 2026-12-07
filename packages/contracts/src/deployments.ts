@@ -280,6 +280,7 @@ export interface DeploymentFacets {
   positionWorthFacet?: HexAddress;
   /** The fallback record's side of an internal match leg (EIP-170 split off the match facet). */
   fallbackMatchLegFacet?: HexAddress;
+  outflowLimitFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */
@@ -391,6 +392,11 @@ export interface Deployment {
    *  the unusual state and the status. Read `READS()` on the reference in
    *  force rather than this key. Optional until the next fresh deploy. */
   rateReferenceReads?: HexAddress;
+  /** #3206 — the withdrawal limit settings (`OutflowLimitConfig`), read
+   *  through the registry's `OUTFLOW_LIMIT` pointer (read the pointer, not
+   *  this key, to find the settings in force). Optional until each chain's
+   *  next fresh deploy writes it. */
+  outflowLimitConfig?: HexAddress;
   treasury: HexAddress;
   admin: HexAddress;
   facets: DeploymentFacets;

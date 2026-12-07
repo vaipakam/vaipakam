@@ -38,4 +38,10 @@ library RegistryKeys {
     /// @notice Set: the marketplace conduits (every Seaport conduit a listing
     ///         executor uses) a vault may approve inside a fill (#3205 part 2).
     bytes32 internal constant CONDUITS = keccak256("vaipakam.registry.conduits");
+
+    /// @notice Pointer: the withdrawal limit settings, `OutflowLimitConfig`
+    ///         (#3206). Every withdrawal to a wallet reads it; a Diamond whose
+    ///         registry names none refuses withdrawals rather than paying
+    ///         them unlimited.
+    bytes32 internal constant OUTFLOW_LIMIT = keccak256("vaipakam.registry.outflowLimit");
 }

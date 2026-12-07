@@ -734,7 +734,9 @@ contract VaipakamVaultImplementation is
      * @notice Close the open allowance, if any, and report what the spender
      *         took. Within the transaction that opened it only the Diamond
      *         may (it books what was taken); afterwards anyone may, since a
-     *         leftover grant can only be reduced (§3.5 rule 2).
+     *         leftover grant can only be reduced (§3.5 rule 2). It stays
+     *         open while the platform is paused: it reads no pause, because
+     *         closing can only reduce what the vault has exposed (#3969).
      * @dev    Consumption is measured from the approval itself, never from the
      *         vault's balance, so a donation in the meantime cannot mask a
      *         spend. ERC-721: if the vault no longer owns the token the token

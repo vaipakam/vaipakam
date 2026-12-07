@@ -27,6 +27,8 @@ import {MockProtocolRegistry} from "../mocks/MockProtocolRegistry.sol";
 import {LibTestPriceGuard} from "./LibTestPriceGuard.sol";
 import {VaultOutflowFacet} from "../../src/facets/VaultOutflowFacet.sol";
 import {VaultDepositoryFacet} from "../../src/facets/VaultDepositoryFacet.sol";
+import {OutflowLimitFacet} from "../../src/facets/OutflowLimitFacet.sol";
+import {IOutflowLimitConfig} from "../../src/interfaces/IOutflowLimitConfig.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {IDiamondLoupe} from "@diamond-3/interfaces/IDiamondLoupe.sol";
 
@@ -65,6 +67,36 @@ library LibTestVaultBeacon {
         );
         VaultFactoryFacet(diamond).initializeVaultBeacon(address(beacon));
         installOutflowPolicy(diamond);
+        installOutflowLimit(diamond);
+    }
+
+    /// @notice #3206 — the withdrawal limit's host, for a hand-built test
+    ///         Diamond whose facet list does not route it. Its settings come
+    ///         from the registry's OUTFLOW_LIMIT pointer, which a
+    ///         `MockProtocolRegistry` answers with open limits until a suite
+    ///         sets its own.
+    function installOutflowLimit(address diamond) internal {
+        bytes4[] memory sel = new bytes4[](7);
+        sel[0] = OutflowLimitFacet.limitWithdraw.selector;
+        sel[1] = OutflowLimitFacet.limitRelease.selector;
+        sel[2] = OutflowLimitFacet.outflowLimits.selector;
+        sel[3] = OutflowLimitFacet.withdrawRoom.selector;
+        sel[4] = OutflowLimitFacet.vaultWithdrawRoom.selector;
+        sel[5] = OutflowLimitFacet.withdrawWindow.selector;
+        sel[6] = OutflowLimitFacet.wouldWait.selector;
+        try IDiamondLoupe(diamond).facetAddress(sel[0]) returns (address host) {
+            if (host != address(0)) return;
+        } catch {}
+        try OutflowLimitFacet(diamond).outflowLimits() returns (address, IOutflowLimitConfig.Limits memory) {
+            return;
+        } catch {}
+        IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
+        cut[0] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(OutflowLimitFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: sel
+        });
+        IDiamondCut(diamond).diamondCut(cut, address(0), "");
     }
 
     /// @notice The endpoints the vault code of `diamond`'s current beacon fixes.
