@@ -12,6 +12,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import {
   classifyFillRefusal,
   d1TakeoverRecord,
+  fillWithCancel,
   MAX_TAKEOVER_FILLS,
   planNonceFills,
   readNonceCheckRpcs,
@@ -24,6 +25,7 @@ import { memoryNonceReservations } from '../src/privateNonce';
 import { ownReceipt, TransactionReplaced } from '../src/ownReceipt';
 import { runUnderLeaseFence, signGuarded, SigningRefused } from '../src/signingGuard';
 import { createSqliteD1 } from './helpers/sqliteD1';
+import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { PREPARED_FEES_84532 } from './helpers/preparedFees';
 
 const DDL = readFileSync(new URL('../migrations/0018_keeper_nonce_takeover.sql', import.meta.url), 'utf8');
@@ -132,6 +134,56 @@ describe('classifyFillRefusal', () => {
     expect(classifyFillRefusal(new Error('replacement transaction underpriced'))).toBe('taken');
     expect(classifyFillRefusal(new Error('outer', { cause: new Error('nonce too low') }))).toBe('mined');
     expect(classifyFillRefusal(new Error('request timed out'))).toBeNull();
+    expect(classifyFillRefusal(new Error('already known'))).toBe('taken');
+  });
+
+  it('does not read a plain underpriced refusal as a taken nonce (Codex #4331 r1)', () => {
+    expect(classifyFillRefusal(new Error('transaction underpriced'))).toBeNull();
+    expect(classifyFillRefusal(new Error('outer', { cause: new Error('transaction underpriced: tip too low') }))).toBeNull();
+  });
+});
+
+describe('fillWithCancel', () => {
+  const account = privateKeyToAccount(`0x${'22'.repeat(32)}` as Hex);
+  function wallet(estimate: bigint | undefined) {
+    const asked: Record<string, unknown>[] = [];
+    return {
+      asked,
+      client: {
+        account,
+        prepareTransactionRequest: async (req: Record<string, unknown>) => {
+          asked.push(req);
+          return { ...req, gas: estimate, maxFeePerGas: 100n, maxPriorityFeePerGas: 8n };
+        },
+      } as never,
+    };
+  }
+
+  it("asks the node for the gas and adds the keeper's margin, never a fixed 21,000 (Codex #4331 r1)", async () => {
+    // An Arbitrum-like estimate: a plain transfer plus the L1 data cost.
+    const w = wallet(48_000n);
+    let signed: Record<string, unknown> | undefined;
+    const out = await fillWithCancel(
+      w.client,
+      42161,
+      7,
+      async (req) => {
+        signed = req as Record<string, unknown>;
+        return '0x01' as Hex;
+      },
+      async () => `0x${'cc'.repeat(32)}` as Hex,
+    );
+    expect(out).toBe('sent');
+    expect(w.asked[0].gas).toBeUndefined();
+    expect(signed?.gas).toBe(gasLimitFromEstimate(48_000n));
+    expect(signed?.nonce).toBe(7);
+    expect(signed?.maxFeePerGas).toBe(126n);
+  });
+
+  it('refuses to sign without an estimate', async () => {
+    await expect(fillWithCancel(wallet(undefined).client, 1, 0, async () => '0x01' as Hex, async () => '0x01' as Hex)).rejects.toThrow(
+      'no gas estimate',
+    );
   });
 });
 
@@ -146,7 +198,6 @@ describe('runNonceTakeoverStep', () => {
       reservations: memoryNonceReservations(),
       lease: 'keeper',
       acquiredAt: 1000,
-      acquired: true,
       networks: [NET, { id: 1, name: 'Ethereum', rpc: 'https://rpc.invalid' }],
       checkRpcsText: '84532=https://a.example,1=https://b.example',
       keeperBlocked: () => null,
@@ -174,15 +225,41 @@ describe('runNonceTakeoverStep', () => {
     const { deps, calls } = step();
     await runNonceTakeoverStep(deps);
     // The next tick is not an acquisition, but Ethereum is still pending.
-    const blocked = await runNonceTakeoverStep({ ...deps, acquired: false });
+    const blocked = await runNonceTakeoverStep(deps);
     expect([...blocked.keys()]).toEqual([1]);
     expect(calls).toEqual([84532, 1, 1]);
   });
 
-  it('does nothing when no takeover is open', async () => {
-    const { deps, calls } = step({ acquired: false });
-    expect((await runNonceTakeoverStep(deps)).size).toBe(0);
+  it('opens the acquisition on a later tick when the first open was lost (Codex #4331 r1)', async () => {
+    let opens = 0;
+    const { deps, record, calls } = step();
+    const flaky = {
+      ...record,
+      open: async (...a: Parameters<typeof record.open>) => {
+        opens += 1;
+        if (opens === 1) throw new Error('D1 unavailable');
+        return record.open(...a);
+      },
+    };
+    // The claim's tick: the open fails, so every network is refused.
+    expect((await runNonceTakeoverStep({ ...deps, record: flaky })).size).toBe(2);
     expect(calls).toEqual([]);
+    // The next tick (or a restart) opens the rows and reconciles.
+    const blocked = await runNonceTakeoverStep({ ...deps, record: flaky });
+    expect([...blocked.keys()]).toEqual([1]);
+    expect(calls).toEqual([84532, 1]);
+  });
+
+  it('never reopens a network already reconciled under the acquisition', async () => {
+    const { deps, calls } = step({
+      reconcile: async (n: TakeoverNetwork): Promise<ReconcileResult> => {
+        calls.push(n.id);
+        return { ok: true, mined: 0, pending: 0, filled: [] };
+      },
+    });
+    expect((await runNonceTakeoverStep(deps)).size).toBe(0);
+    expect((await runNonceTakeoverStep(deps)).size).toBe(0);
+    expect(calls).toEqual([84532, 1]);
   });
 
   it('holds every pending network while the keeper is not armed, and sends nothing', async () => {

@@ -262,7 +262,6 @@ export async function runKeeperTick(
     reservations,
     lease: LEASE_NAME,
     acquiredAt: lease.acquiredAt,
-    acquired: lease.acquired,
     networks: chains.map((c) => ({ id: c.id, name: c.name, rpc: c.rpc })),
     checkRpcsText: resolved.NONCE_CHECK_RPCS,
     keeperBlocked: () => (isKeeperEnabled(resolved) ? null : 'the keeper is not armed'),

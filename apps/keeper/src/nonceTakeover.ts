@@ -39,6 +39,8 @@ import { createPublicClient, http, keccak256 } from 'viem';
 import type { KeeperD1 } from './env';
 import type { NonceReservations } from './privateNonce';
 import { parseChainId } from './chainIdList';
+import { summarizeFailure } from '@vaipakam/lib/errorDescription';
+import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 
 /** The secret naming the extra RPCs the takeover reads counts from. */
 export const NONCE_CHECK_RPCS_VAR = 'NONCE_CHECK_RPCS';
@@ -203,23 +205,26 @@ export async function reconcileNetwork(deps: ReconcileDeps): Promise<ReconcileRe
     try {
       filled.push({ nonce, outcome: await deps.fillNonce(nonce) });
     } catch (err) {
-      return { ok: false, reason: `nonce ${nonce} could not be filled (${err instanceof Error ? err.message.slice(0, 160) : 'error'})` };
+      return { ok: false, reason: `nonce ${nonce} could not be filled (${summarizeFailure(err, 160)})` };
     }
   }
   return { ok: true, mined: plan.mined, pending: plan.pending, filled };
 }
 
-/** A node's answer that the nonce already holds a transaction. */
-const TAKEN = /already known|known transaction|replacement transaction underpriced|transaction underpriced/i;
+/** A node's answer that the nonce already holds a transaction. A plain
+ *  "transaction underpriced" (the fee is below the node's floor) says nothing
+ *  about the nonce, so it is not one of these: the fill stays unknown and the
+ *  takeover pending. */
+const TAKEN = /already known|known transaction|replacement transaction underpriced/i;
 /** A node's answer that the nonce is already mined. */
 const MINED = /nonce too low/i;
 
 /** Read a fill's refusal: a nonce already spoken for is a finished fill. */
 export function classifyFillRefusal(err: unknown): FillOutcome | null {
   for (let e: unknown = err, i = 0; e && i < 8; e = (e as { cause?: unknown }).cause, i += 1) {
-    const msg = String((e as { message?: unknown }).message ?? '');
-    if (MINED.test(msg)) return 'mined';
-    if (TAKEN.test(msg)) return 'taken';
+    // Only tested against the patterns, never kept or logged (#2759).
+    if (MINED.test(String((e as { message?: unknown }).message ?? ''))) return 'mined';
+    if (TAKEN.test(String((e as { message?: unknown }).message ?? ''))) return 'taken';
   }
   return null;
 }
@@ -240,8 +245,11 @@ export function countReadersFor(own: PublicClient, checkRpcs: readonly string[])
 /**
  * Fill `nonce` with a zero-value transfer to the keeper itself, its fees
  * raised by a quarter over the network's current figures so it can replace a
- * waiting transaction. Signed and broadcast through the keeper's one signing
- * guard and broadcast path.
+ * waiting transaction. Its gas is the node's estimate with the keeper's usual
+ * margin, never a fixed 21,000: on a network whose gas figure carries the L1
+ * data cost (Arbitrum) a plain transfer needs more. Signed and broadcast
+ * through the keeper's one signing guard (which applies its fee ceilings)
+ * and broadcast path.
  */
 export async function fillWithCancel(
   wallet: WalletClient,
@@ -257,13 +265,13 @@ export async function fillWithCancel(
     to: account.address,
     value: 0n,
     nonce,
-    gas: 21_000n,
     chain: undefined,
   } as never)) as Record<string, unknown>;
+  if (typeof prepared.gas !== 'bigint') throw new Error('the cancel has no gas estimate');
   const bump = (v: unknown) => (typeof v === 'bigint' ? (v * 5n) / 4n + 1n : v);
   const request = {
     ...prepared,
-    gas: 21_000n,
+    gas: gasLimitFromEstimate(prepared.gas),
     maxFeePerGas: bump(prepared.maxFeePerGas),
     maxPriorityFeePerGas: bump(prepared.maxPriorityFeePerGas),
     gasPrice: bump(prepared.gasPrice),
@@ -298,8 +306,6 @@ export interface TakeoverStepDeps {
   reservations: NonceReservations;
   lease: string;
   acquiredAt: number;
-  /** True when this tick's claim started the acquisition. */
-  acquired: boolean;
   networks: readonly TakeoverNetwork[];
   /** `NONCE_CHECK_RPCS`, as set. */
   checkRpcsText: string | undefined;
@@ -326,7 +332,11 @@ export async function runNonceTakeoverStep(deps: TakeoverStepDeps): Promise<Map<
   const blocked = new Map<number, string>();
   let pending: Set<number>;
   try {
-    if (deps.acquired) await deps.record.open(deps.lease, deps.acquiredAt, deps.networks.map((n) => n.id));
+    // Every tick, not only the claim's: a failed open, or a restart between
+    // the claim and the open, must not leave the acquisition with no pending
+    // rows (and so signing unreconciled). The insert keeps a row already
+    // there, so a reconciled network stays reconciled.
+    await deps.record.open(deps.lease, deps.acquiredAt, deps.networks.map((n) => n.id));
     pending = await deps.record.pending(deps.lease, deps.acquiredAt);
   } catch (err) {
     // Unknown whether a takeover is pending: refuse every network this tick.
@@ -349,7 +359,7 @@ export async function runNonceTakeoverStep(deps: TakeoverStepDeps): Promise<Map<
       continue;
     }
     const result = await deps.reconcile(network, checks.rpcs.get(network.id) ?? []).catch(
-      (err: unknown): ReconcileResult => ({ ok: false, reason: err instanceof Error ? err.message.slice(0, 160) : 'error' }),
+      (err: unknown): ReconcileResult => ({ ok: false, reason: summarizeFailure(err, 160) }),
     );
     if (!result.ok) {
       blocked.set(network.id, `the nonce takeover is not done: ${result.reason}`);
