@@ -49,7 +49,7 @@
     "documentation": "Dokumentation",
     "smartContracts": "Smart Contracts",
     "discord": "Discord",
-    "disclaimer": "Vaipakam ist ein dezentrales, nicht-verwahrendes Protokoll. KYC ist nicht erforderlich. Benutzer sind selbst für die Einhaltung gesetzlicher Vorschriften verantwortlich.",
+    "disclaimer": "Vaipakam ist ein dezentrales, nicht verwahrendes Protokoll. Nutzer sind selbst für die Einhaltung der für sie geltenden Vorschriften verantwortlich.",
     "protocolConsole": "Protokoll-Konsole"
   },
   "languagePicker": {
@@ -140,9 +140,9 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Vault-to-Vault-Kreditvergabe",
-    "titleLine2": "Sicher on-chain",
+    "titleLine2": "Fester Zins. Feste Laufzeit.",
     "subtitlePrefix": "Vaipakam",
-    "subtitleBody": "lässt Sie Token zu einem festen Zinssatz und einer festen Laufzeit verleihen und ausleihen, die Kreditgeber und Kreditnehmer vereinbaren, und NFTs vermieten. Verleihmittel und Sicherheiten liegen im eigenen, nicht verwahrenden Vault jedes Nutzers. Jede Position wird durch ein einzigartiges NFT verfolgt — transparent, nachvollziehbar und vertrauenslos vom Angebot bis zur Abwicklung.",
+    "subtitleBody": "lässt Sie Token zu einem festen Zinssatz und einer festen Laufzeit verleihen und ausleihen, die Kreditgeber und Kreditnehmer vereinbaren, und NFTs vermieten. Verleihmittel und Sicherheiten liegen im eigenen, nicht verwahrenden Vault jedes Nutzers. Jede Position wird durch ein eigenes NFT verfolgt, sodass jeder Schritt vom Angebot bis zur Abwicklung on-chain sichtbar ist.",
     "launchApp": "Vaipakam öffnen",
     "howItWorks": "So funktioniert es",
     "statP2pValue": "Fest",
@@ -163,12 +163,12 @@
   },
   "features": {
     "sectionLabel": "Funktionen",
-    "title": "Alles für vertrauensfreie Kreditvergabe",
-    "subtitle": "Ein vollständiges DeFi-Kreditprotokoll auf Basis des Diamond Standards, das ERC-20-Token und vermietbare NFTs auf Ethereum, Polygon und Arbitrum unterstützt.",
+    "title": "Alles, was Sie brauchen, um zu Ihren Bedingungen zu verleihen und zu leihen",
+    "subtitle": "Ein vollständiges DeFi-Kreditprotokoll auf Basis des Diamond Standards, das ERC-20-Token und vermietbare NFTs auf Ethereum, Base, Polygon, Arbitrum, Optimism und BNB Chain unterstützt.",
     "p2pTitle": "Vault-to-Vault-Verleihen und -Leihen",
     "p2pDesc": "Erstellen oder Annehmen von Angeboten für ERC-20-Token zu Ihren Konditionen – Zinssatz, Sicherheitenart und Laufzeit. Der vereinbarte Zinssatz gilt für die gesamte Laufzeit des Kredits. Er ändert sich nur, wenn beide Seiten einer Verlängerung kurz vor Ende zustimmen oder wenn der Kreditnehmer den Kredit an einen neuen Kreditnehmer übergibt; dann erhält der Kreditgeber jeden Zins ersetzt, der ihm entginge. Ohne zwischengeschaltete Pools.",
     "nftTitle": "NFT-Vermietung (ERC-4907)",
-    "nftDesc": "Vermietung von ERC-721- und ERC-1155-NFTs zu Tagespreisen. Der Borrower erhält die Nutzungsrechte, während das NFT im Vault verbleibt.",
+    "nftDesc": "Vermieten Sie ERC-721- und ERC-1155-NFTs mit Tagespreisen. Kreditnehmer erhalten Nutzungsrechte, während das NFT im Vault des Eigentümers bleibt.",
     "vaultTitle": "Isolierter Vault pro Nutzer",
     "vaultDesc": "Jeder Nutzer erhält einen eigenen UUPS-aktualisierbaren Vault-Proxy. Keine Vermischung von Mitteln – die Vermögenswerte sind stets isoliert.",
     "nftPositionTitle": "Positionsverfolgung per NFT",
@@ -209,21 +209,21 @@
     "step4Detail4": "Gestaffelter VPFI-Rabatt: 10% / 15% / 20% / 24% auf beide Gebühren je nach Vault-Guthaben"
   },
   "security": {
-    "sectionLabel": "Sicherheit und Vertrauen",
-    "title": "In jeder Schicht auf Sicherheit ausgelegt",
-    "subtitle": "Von der Smart-Contract-Architektur bis zur Liquidationsmechanik priorisiert jede Designentscheidung die Sicherheit der Vermögenswerte. Jede Karte unten verlinkt auf das zugrunde liegende On-Chain-Artefakt – der Standard kann eigenständig überprüft werden.",
+    "sectionLabel": "Sicherheit",
+    "title": "Wie jede Ebene aufgebaut ist",
+    "subtitle": "Von der Smart-Contract-Architektur bis zur Liquidationsmechanik beschreibt jede Karte unten, was eine Designentscheidung bewirkt, und verlinkt das On-Chain-Artefakt dahinter, damit Sie es selbst prüfen können. Nichts davon beseitigt Smart-Contract-, Preis- oder Marktrisiken.",
     "diamondTitle": "Diamond Standard (EIP-2535)",
     "diamondDesc": "Modulare Proxy-Architektur. Einzelne Facetten lassen sich aktualisieren, ohne das Protokoll zu unterbrechen. Sämtliche Aufrufe laufen über einen einzigen Diamond-Eintrittspunkt.",
     "vaultTitle": "Isolierter Vault pro Nutzer",
     "vaultDesc": "Jeder Nutzer erhält einen dedizierten UUPS-Proxy als Vault. Keine Vermischung von Mitteln. Pflicht-Upgrades blockieren Interaktionen, bis der Nutzer aktualisiert hat.",
     "transparencyTitle": "On-Chain-Transparenz",
     "transparencyDesc": "Jedes Angebot, jeder Kredit und jede Statusänderung wird on-chain protokolliert. Vaipakam-NFTs dienen als überprüfbarer Eigentumsnachweis der Position.",
-    "slippageTitle": "Slippage- und Liquidationssicherheit",
+    "slippageTitle": "Slippage- und Liquidationsgrenzen",
     "slippageDesc": "Die DEX-Liquidation bricht ab, wenn die Slippage 6% überschreitet. Stattdessen erfolgt eine vollständige Sicherheitenübertragung über das NFT-Claim-Modell. Keine erzwungenen Verlust-Swaps.",
     "auditTitle": "Audit vor Mainnet ausstehend",
     "auditDesc": "Auf OpenZeppelin-Verträgen aufgebaut, mit Notfall-Pausekontrollen. Vor dem Mainnet-Deployment sind Drittparteien-Audits erforderlich; Berichte werden veröffentlicht, sobald sie verfügbar sind.",
-    "kycTitle": "Non-Custodial und ohne KYC",
-    "kycDesc": "Phase 1 startet mit KYC-Prüfungen im Pass-Through-Modus. Vaipakam ist non-custodial; jeder Nutzer ist für die eigene regulatorische Compliance verantwortlich. Sanktionsländer- und Tiered-KYC-Logik bleibt im Code für eine spätere Aktivierung durch die Governance."
+    "kycTitle": "Nicht verwahrende Vaults",
+    "kycDesc": "Ihre Vermögenswerte liegen in Ihrem eigenen Vault, einem Smart Contract, der Ihrer Wallet gehört, und nur Sie können daraus abheben. Nutzer sind selbst für die Einhaltung der für sie geltenden Vorschriften verantwortlich."
   },
   "cta": {
     "sectionLabel": "Loslegen",
@@ -264,7 +264,7 @@
       },
       "basics-collateral": {
         "q": "Warum erfordert das Leihen eine „Sicherheit\"?",
-        "a1": "Eine Sicherheit ist ein Vermögenswert, der für die Dauer des Kredits gesperrt wird, um die Rückzahlung zu garantieren. Da der Kreditgeber den Kreditnehmer nicht persönlich kennt, braucht er eine glaubwürdige Zusage, dass dieser nicht einfach mit den geliehenen Mitteln verschwindet.",
+        "a1": "Eine Sicherheit ist ein Vermögenswert, der für die Dauer des Kredits gesperrt wird, um die Rückzahlung abzusichern. Da der Kreditgeber den Kreditnehmer nicht persönlich kennt, braucht er eine glaubwürdige Zusage, dass der Kreditnehmer nicht einfach mit den geliehenen Mitteln verschwindet.",
         "a2": "Jeder Kredit auf Vaipakam ist <s>überbesichert</s>, das heißt, die hinterlegte Sicherheit ist mehr wert als der geliehene Betrag. Wird der Kredit wie vereinbart zurückgezahlt, erhält der Kreditnehmer alles ohne Auflagen zurück. Andernfalls hat der Kreditgeber einen vom Protokoll erzwungenen Weg, die Sicherheit einzufordern."
       },
       "basics-chains": {
@@ -289,8 +289,8 @@
       },
       "basics-custody": {
         "q": "Wer hält mein Geld eigentlich, während ein Kredit aktiv ist?",
-        "a1": "Niemand im klassischen Sinn. Die Vermögenswerte liegen in einem Smart-Contract-Vault, den nur der Nutzer und die protokolleigenen Regeln bewegen können. Jeder Nutzer hat seinen eigenen isolierten Vault — Mittel werden niemals mit Fremden zusammengelegt — und jede Freigabe folgt einer Regel, die schon vor dem Klick auf „Akzeptieren\" on-chain veröffentlicht war.",
-        "a2": "Die Verträge sind quelloffen, und vor dem Mainnet-Deployment sind Drittparteien-Audits erforderlich. Vaipakam kann Guthaben nicht umleiten oder zurückholen; im Notfall kann das Team höchstens neue Aktionen pausieren, während bestehende Rückzahlungs-, Anspruchs- oder Ausstiegswege verfügbar bleiben."
+        "a1": "Niemand außer Ihnen. Ihre Vermögenswerte liegen in Ihrem eigenen Vault, einem Smart Contract, der Ihrer Wallet gehört, und werden nie mit Mitteln anderer Nutzer vermischt. Nur Sie können daraus abheben. Die Plattform bewegt, was darin liegt, nur im Rahmen der Kredite und Angebote, denen Sie zustimmen, und jede Änderung am Code des Vaults wird mindestens 7 Tage vor ihrem Inkrafttreten angekündigt.",
+        "a2": "Die Verträge sind quelloffen, und vor dem Mainnet-Deployment sind Drittparteien-Audits erforderlich. Im Notfall kann das Team neue Aktionen pausieren, während bestehende Rückzahlungs-, Anspruchs- oder Ausstiegswege verfügbar bleiben. Eine Pause, der Kontoschutz oder das Abhebungslimit können eine Abhebung verzögern."
       },
       "basics-vpfi-intro": {
         "q": "Was ist VPFI, und brauche ich welche, um die App zu nutzen?",
@@ -317,7 +317,7 @@
       "early-exit": {
         "q": "Kann ich meine Position vorzeitig schließen?",
         "a1": "Ja — beide Seiten haben Ausstiege, die die Ökonomie der Gegenpartei wahren:",
-        "li1": "<s>Vorzeitige Rückzahlung des Kreditnehmers:</s> Hauptbetrag plus die für die volle Laufzeit angefallenen Zinsen können jederzeit gezahlt werden; der Kreditgeber erhält weiterhin die zugesicherte Rendite.",
+        "li1": "<s>Vorzeitige Rückzahlung des Kreditnehmers:</s> Hauptbetrag plus die für die volle Laufzeit angefallenen Zinsen können jederzeit gezahlt werden; der Kreditgeber erhält weiterhin die zu Beginn vereinbarten Zinsen.",
         "li2": "<s>Schuldübertragung / -ausgleich:</s> Die Schuld wird einem anderen Kreditnehmer übergeben, oder eine ausgleichende neue Position reduziert das Engagement, ohne den Kreditgeber zu berühren.",
         "li3": "<s>Vorzeitiger Ausstieg / Verkauf des Kreditgebers:</s> Das Positions-NFT wird an einen anderen Kreditgeber verkauft oder ein Ausgleichsangebot platziert. Der zugrunde liegende Kredit läuft für den Kreditnehmer unverändert weiter."
       },
@@ -369,7 +369,7 @@
         "q": "Welche Gebühren erhebt die Plattform?",
         "a1": "Zwei Hauptgebühren plus eine Säumnisstaffel:",
         "li1": "<s>Kreditstartgebühr — nach Laufzeit des Kredits</s> auf ERC-20-Kredite: 0,2 % für eine Laufzeit bis 30 Tage, gleichmäßig steigend auf 1 % bei 365 Tagen, darüber hinaus 1 % pro Jahr, anteilig. Sie wird beim Kreditstart vom Hauptbetrag abgezogen, sodass der Kreditnehmer den angebotenen Betrag abzüglich der Gebühr erhält, aber weiterhin den vollen Hauptbetrag schuldet. Eine spätere Verlängerung fügt die Gebühr für die zusätzliche Laufzeit hinzu. Das sind die Standardeinstellungen, die die Governance anpassen kann.",
-        "li2": "<s>Renditegebühr — 10 %</s> auf von Kreditgebern verdiente Zinsen und auf von NFT-Eignern verdiente Mieteinnahmen.",
+        "li2": "<s>Renditegebühr — 10 %</s> auf von Kreditgebern verdiente Zinsen und auf von NFT-Eignern verdiente Mietgebühren.",
         "li3": "<s>Säumniszuschläge:</s> 1 % pauschal am Tag des Versäumnisses, plus 0,5 % je weiterem Tag, gedeckelt auf 5 % des Hauptbetrags. Säumniszuschläge fließen an die Treasury.",
         "a2": "VPFI-Halter können <em>beide</em> Hauptgebühren über eine einzige plattformweite Zustimmung reduzieren — siehe den Eintrag zum VPFI-Rabatt unten."
       },
@@ -386,7 +386,7 @@
       },
       "vpfi-rewards": {
         "q": "Wie kann ich VPFI-Belohnungen verdienen?",
-        "li2": "<s>Interaktionsbelohnungen</s> zahlen VPFI auf gezahlte oder erhaltene Kreditzinsen aus, gedeckelt bei <s2>0,5 VPFI pro 0,001 ETH Zinsen</s2> je Nutzer, gespeist aus dem 30-%-Pool für Interaktionsbelohnungen (69 Mio. VPFI). Die Deckelung verhindert Wash-Loan-Farming."
+        "li2": "<s>Interaktionsbelohnungen</s> zahlen VPFI auf gezahlte oder erhaltene Kreditzinsen aus, gedeckelt bei <s2>0,5 VPFI pro 0,001 ETH Zinsen</s2> je Nutzer, gespeist aus dem 30-%-Kontingent für Interaktionsbelohnungen (69 Mio. VPFI). Die Deckelung verhindert Wash-Loan-Farming."
       },
       "tokenomics": {
         "q": "Wie sieht die VPFI-Tokenomics aus?",
@@ -437,11 +437,11 @@
   },
   "discordPage": {
     "title": "Vaipakam Discord beitreten",
-    "tagline": "Im Gespräch bleiben mit dem Kernteam, anderen Kreditgebern und Kreditnehmern, Sicherheitsstrategie-Notizen austauschen und frühzeitig Signale zu neuen Deployments erhalten. Die Moderation folgt demselben non-custodial, KYC-freien Ethos wie das Protokoll selbst.",
+    "tagline": "Chatten Sie mit dem Kernteam und anderen Kreditgebern und Kreditnehmern, tauschen Sie Notizen zu Sicherheiten-Strategien aus und erfahren Sie früh von neuen Deployments. Die Moderation folgt demselben offenen, nicht verwahrenden Ansatz wie das Protokoll selbst.",
     "ctaButton": "Discord beitreten",
     "ctaAria": "Vaipakam Discord-Einladung in einem neuen Tab öffnen",
     "finePrintPrefix": "Öffnet ",
-    "finePrintSuffix": " in einem neuen Tab. Das Vaipakam-Team fragt auf Discord niemals nach Wallet-Signaturen, Seed-Phrasen oder KYC — wer Ihnen in einer DM etwas anderes behauptet, gibt sich als Team aus."
+    "finePrintSuffix": " in einem neuen Tab. Das Vaipakam-Team fragt auf Discord niemals nach Wallet-Signaturen, Seed-Phrasen oder Ausweisdokumenten — wer Ihnen in einer DM etwas anderes behauptet, gibt sich als Team aus."
   },
   "consent": {
     "dismissAria": "Verwerfen — wir fragen beim nächsten Besuch erneut",

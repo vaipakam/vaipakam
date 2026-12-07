@@ -49,7 +49,7 @@
     "documentation": "Documentation",
     "smartContracts": "Contrats intelligents",
     "discord": "Discord",
-    "disclaimer": "Vaipakam est un protocole décentralisé et non dépositaire. Aucun KYC n'est requis. Chaque utilisateur reste responsable de sa propre conformité réglementaire.",
+    "disclaimer": "Vaipakam est un protocole décentralisé et non dépositaire. Les utilisateurs sont responsables de leur propre conformité réglementaire.",
     "protocolConsole": "Console du Protocole"
   },
   "languagePicker": {
@@ -140,9 +140,9 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Prêts vault-to-vault",
-    "titleLine2": "Sécurisé on-chain",
+    "titleLine2": "Taux fixe. Durée fixe.",
     "subtitlePrefix": "Vaipakam",
-    "subtitleBody": "vous permet de prêter et d'emprunter des tokens à un taux et une durée fixes convenus entre prêteur et emprunteur, et de louer des NFTs. Les fonds à prêter et les garanties attendent dans le vault propre et non dépositaire de chaque utilisateur. Chaque position est suivie par un NFT unique — transparente, traçable et sans confiance de l'offre au règlement.",
+    "subtitleBody": "vous permet de prêter et d'emprunter des tokens à un taux et une durée fixes convenus entre prêteur et emprunteur, et de louer des NFTs. Les fonds à prêter et les garanties attendent dans le vault propre et non dépositaire de chaque utilisateur. Chaque position est suivie par son propre NFT, de sorte que chaque étape, de l'offre au règlement, est visible on-chain.",
     "launchApp": "Ouvrir Vaipakam",
     "howItWorks": "Comment ça marche",
     "statP2pValue": "Fixe",
@@ -163,12 +163,12 @@
   },
   "features": {
     "sectionLabel": "Fonctionnalités",
-    "title": "Tout le nécessaire pour un prêt sans tiers de confiance",
-    "subtitle": "Un protocole de prêt DeFi complet bâti sur le Diamond Standard, prenant en charge les tokens ERC-20 et les NFT louables sur Ethereum, Polygon et Arbitrum.",
+    "title": "Tout ce qu'il faut pour prêter et emprunter à vos conditions",
+    "subtitle": "Un protocole de prêt DeFi complet bâti sur le Diamond Standard, prenant en charge les tokens ERC-20 et les NFT louables sur Ethereum, Base, Polygon, Arbitrum, Optimism et BNB Chain.",
     "p2pTitle": "Prêts et emprunts vault-to-vault",
     "p2pDesc": "Créer ou accepter des offres sur des tokens ERC-20 aux conditions que vous fixez — taux d'intérêt, type de collatéral et durée du prêt. Le taux convenu s'applique pendant toute la durée du prêt. Il ne change que si les deux parties acceptent de prolonger le prêt près de son terme, ou si l'emprunteur cède le prêt à un nouvel emprunteur ; le prêteur reçoit alors tout intérêt qu'il perdrait. Aucun pool intermédiaire.",
     "nftTitle": "Location de NFT (ERC-4907)",
-    "nftDesc": "Louer des NFT ERC-721 et ERC-1155 avec une tarification journalière. L'emprunteur obtient les droits d'usage tandis que le NFT reste en sécurité dans le vault.",
+    "nftDesc": "Louer des NFT ERC-721 et ERC-1155 avec une tarification journalière. L'emprunteur obtient les droits d'usage tandis que le NFT reste dans le vault de son propriétaire.",
     "vaultTitle": "Vault isolé par utilisateur",
     "vaultDesc": "Chaque utilisateur dispose de son propre proxy du vault UUPS évolutif. Aucun mélange de fonds — les actifs restent toujours isolés.",
     "nftPositionTitle": "Suivi des positions par NFT",
@@ -209,21 +209,21 @@
     "step4Detail4": "Remise VPFI par paliers : 10% / 15% / 20% / 24% sur les deux frais selon le solde dans le vault"
   },
   "security": {
-    "sectionLabel": "Sécurité et confiance",
-    "title": "Conçu pour la sécurité à chaque couche",
-    "subtitle": "De l'architecture des smart contracts à la mécanique de liquidation, chaque choix de conception privilégie la sécurité des actifs. Chaque carte ci-dessous renvoie à l'artefact on-chain qui en témoigne — le standard peut être vérifié indépendamment.",
+    "sectionLabel": "Sécurité",
+    "title": "Comment chaque couche est construite",
+    "subtitle": "De l'architecture des smart contracts aux mécanismes de liquidation, chaque carte ci-dessous indique ce que fait un choix de conception et renvoie à l'artefact on-chain qui le porte, pour que vous puissiez le vérifier vous-même. Rien de tout cela ne supprime le risque lié aux smart contracts, aux prix ou au marché.",
     "diamondTitle": "Diamond Standard (EIP-2535)",
     "diamondDesc": "Architecture proxy modulaire. Permet de mettre à jour des facettes individuelles sans interrompre le protocole. Tous les appels passent par un unique point d'entrée Diamond.",
     "vaultTitle": "Vault isolé par utilisateur",
     "vaultDesc": "Chaque utilisateur dispose d'un proxy du vault UUPS dédié. Aucun mélange de fonds. Les mises à jour obligatoires bloquent les interactions tant que l'utilisateur n'a pas mis à jour.",
     "transparencyTitle": "Transparence on-chain",
     "transparencyDesc": "Chaque offre, prêt et changement de statut est consigné on-chain. Les NFT Vaipakam servent de preuve vérifiable de la propriété de la position.",
-    "slippageTitle": "Sécurité face au slippage et à la liquidation",
+    "slippageTitle": "Limites de slippage et de liquidation",
     "slippageDesc": "La liquidation DEX est annulée si le slippage dépasse 6%. Le protocole se replie alors sur le transfert intégral du collatéral via le modèle de retrait par NFT. Aucun swap défavorable n'est forcé.",
     "auditTitle": "Audit en attente avant le mainnet",
     "auditDesc": "Construit sur les contrats OpenZeppelin avec des contrôles de pause d’urgence. Des audits tiers sont requis avant tout déploiement en mainnet ; les rapports seront publiés lorsqu’ils seront disponibles.",
-    "kycTitle": "Non-custodial et sans KYC",
-    "kycDesc": "La Phase 1 est lancée avec des contrôles KYC en mode pass-through. Vaipakam est non-custodial ; chaque utilisateur est responsable de sa propre conformité réglementaire. La logique des pays sous sanctions et du KYC par paliers reste dans le code, en attente d'une activation future par la gouvernance."
+    "kycTitle": "Vaults non dépositaires",
+    "kycDesc": "Vos actifs attendent dans votre propre vault, un smart contract qui appartient à votre wallet, et vous seul pouvez en retirer. Les utilisateurs sont responsables de leur propre conformité réglementaire."
   },
   "cta": {
     "sectionLabel": "Commencer",
@@ -264,7 +264,7 @@
       },
       "basics-collateral": {
         "q": "Pourquoi emprunter exige-t-il une « garantie » ?",
-        "a1": "La garantie est un actif verrouillé pendant toute la durée du prêt afin de garantir le remboursement. Comme le prêteur ne connaît pas personnellement l'emprunteur, il a besoin d'un engagement crédible que ce dernier ne disparaîtra pas avec les fonds prêtés.",
+        "a1": "La garantie est un actif verrouillé pendant toute la durée du prêt pour couvrir le remboursement. Comme le prêteur ne connaît pas personnellement l'emprunteur, il a besoin d'un engagement crédible que ce dernier ne disparaîtra pas avec les fonds prêtés.",
         "a2": "Tous les prêts sur Vaipakam sont <s>sur-collatéralisés</s>, c'est-à-dire que la garantie déposée vaut plus que le montant emprunté. Si le prêt est remboursé comme convenu, l'emprunteur récupère tout, sans condition. Sinon, le prêteur dispose d'une voie de recouvrement appliquée par le protocole."
       },
       "basics-chains": {
@@ -289,8 +289,8 @@
       },
       "basics-custody": {
         "q": "Qui détient réellement mon argent pendant qu'un prêt est actif ?",
-        "a1": "Personne au sens traditionnel. Les actifs résident dans un vault par smart contract que seul l'utilisateur et les règles du protocole peuvent déplacer. Chaque utilisateur dispose de son propre vault isolé — les fonds ne sont jamais mutualisés avec ceux d'inconnus — et chaque libération de fonds suit une règle publiée on-chain avant tout clic sur « accepter ».",
-        "a2": "Les contrats sont open source et des audits tiers sont requis avant tout déploiement en mainnet. Vaipakam ne peut ni rediriger ni récupérer des soldes ; au maximum, l’équipe peut suspendre les nouvelles actions en cas d’urgence tandis que les chemins existants de remboursement, de réclamation ou de sortie restent disponibles."
+        "a1": "Personne d'autre que vous. Vos actifs attendent dans votre propre vault, un smart contract qui appartient à votre wallet, et ne sont jamais mélangés aux fonds d'autres utilisateurs. Vous seul pouvez en retirer. La plateforme ne déplace ce qu'il contient que dans le cadre des prêts et des offres que vous acceptez, et toute modification du code du vault est annoncée au moins 7 jours avant de s'appliquer.",
+        "a2": "Les contrats sont open source, et des audits tiers sont requis avant le déploiement sur mainnet. En cas d'urgence, l'équipe peut mettre en pause les points d'entrée du protocole pour empêcher de nouveaux changements d'état jusqu'au retour à la normale. Une pause, la protection du compte ou la limite de retrait peuvent retarder un retrait."
       },
       "basics-vpfi-intro": {
         "q": "Qu'est-ce que VPFI, et faut-il en posséder pour utiliser l'app ?",
@@ -317,7 +317,7 @@
       "early-exit": {
         "q": "Puis-je sortir de ma position avant terme ?",
         "a1": "Oui — les deux parties disposent de sorties qui préservent l'économie de la contrepartie :",
-        "li1": "<s>Remboursement anticipé de l'emprunteur :</s> régler le principal plus la totalité des intérêts courus du terme à tout moment ; le prêteur perçoit toujours le rendement promis.",
+        "li1": "<s>Remboursement anticipé de l'emprunteur :</s> régler le principal plus la totalité des intérêts courus du terme à tout moment ; le prêteur perçoit toujours les intérêts convenus au départ.",
         "li2": "<s>Transfert / compensation de dette :</s> céder la dette à un autre emprunteur, ou créer une position compensatoire qui réduit l'exposition sans toucher au prêteur.",
         "li3": "<s>Retrait / cession anticipée du prêteur :</s> vendre le NFT de position à un autre prêteur, ou publier une offre compensatoire. Le prêt sous-jacent continue inchangé pour l'emprunteur."
       },
@@ -369,7 +369,7 @@
         "q": "Quels frais la plateforme prélève-t-elle ?",
         "a1": "Deux frais principaux, plus un barème de pénalités de retard :",
         "li1": "<s>Frais d'initiation du prêt — selon la durée du prêt</s> sur les prêts ERC-20 : 0,2 % pour une durée jusqu'à 30 jours, en hausse régulière jusqu'à 1 % à 365 jours, puis 1 % par an au-delà, au prorata. Ils sont déduits du principal au démarrage du prêt : l'emprunteur reçoit le montant proposé moins les frais mais doit toujours rembourser le principal en totalité. Prolonger un prêt plus tard ajoute les frais pour la durée ajoutée. Ce sont les réglages par défaut, que la gouvernance peut ajuster.",
-        "li2": "<s>Frais de rendement — 10 %</s> sur les intérêts perçus par les prêteurs et sur les revenus locatifs perçus par les propriétaires de NFT.",
+        "li2": "<s>Frais de rendement — 10 %</s> sur les intérêts perçus par les prêteurs et sur les frais de location perçus par les propriétaires de NFT.",
         "li3": "<s>Pénalités de retard :</s> 1 % forfaitaire le jour du défaut, plus 0,5 % par jour supplémentaire, plafonné à 5 % du principal. Les pénalités de retard reviennent au trésor.",
         "a2": "Les détenteurs de VPFI peuvent réduire <em>les deux</em> frais principaux via un consentement plateforme unique — voir l'entrée sur la remise VPFI ci-dessous."
       },
@@ -386,7 +386,7 @@
       },
       "vpfi-rewards": {
         "q": "Comment puis-je gagner des récompenses VPFI ?",
-        "li2": "<s>Récompenses d'interaction</s> versent du VPFI sur les intérêts de prêt payés ou reçus, plafonnés à <s2>0,5 VPFI pour 0,001 ETH d'intérêts</s2> par utilisateur, prélevés sur le pool de récompenses d'interaction de 30 % (69 M VPFI). Le plafond évite le farming par prêts fictifs."
+        "li2": "<s>Récompenses d'interaction</s> versent du VPFI sur les intérêts de prêt payés ou reçus, plafonnés à <s2>0,5 VPFI pour 0,001 ETH d'intérêts</s2> par utilisateur, prélevés sur l'allocation de 30 % dédiée aux récompenses d'interaction (69 M VPFI). Le plafond évite le farming par prêts fictifs."
       },
       "tokenomics": {
         "q": "Quelle est la tokenomique de VPFI ?",
@@ -437,11 +437,11 @@
   },
   "discordPage": {
     "title": "Rejoignez le Discord Vaipakam",
-    "tagline": "Échangez avec l'équipe principale, d'autres prêteurs et emprunteurs, partagez des notes de stratégie sur le collatéral et recevez des signaux anticipés sur les nouveaux déploiements. La modération suit la même éthique non-custodiale et sans KYC que le protocole lui-même.",
+    "tagline": "Échangez avec l'équipe principale et d'autres prêteurs et emprunteurs, partagez des notes sur les stratégies de garantie et soyez informé tôt des nouveaux déploiements. La modération suit la même approche ouverte et non dépositaire que le protocole lui-même.",
     "ctaButton": "Rejoindre Discord",
     "ctaAria": "Ouvrir l'invitation Discord Vaipakam dans un nouvel onglet",
     "finePrintPrefix": "Ouvre ",
-    "finePrintSuffix": " dans un nouvel onglet. L'équipe Vaipakam ne demande jamais de signatures de portefeuille, de phrases de récupération ou de KYC sur Discord — toute personne envoyant un DM en prétendant le contraire usurpe l'identité de l'équipe."
+    "finePrintSuffix": " dans un nouvel onglet. L'équipe Vaipakam ne demande jamais de signatures de portefeuille, de phrases de récupération ou de pièces d'identité sur Discord — toute personne envoyant un DM en prétendant le contraire usurpe l'identité de l'équipe."
   },
   "consent": {
     "dismissAria": "Ignorer — la question sera reposée à la prochaine visite",
