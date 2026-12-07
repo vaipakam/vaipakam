@@ -5115,6 +5115,9 @@
     "FlashRequestInvalid": "Flash loan request में कोई राशि या कोई lender नहीं बताया गया। एक राशि और कम से कम एक lender बताएँ, फिर दोबारा कोशिश करें।",
     "FlashSkipOwnerBlocked": "यह lender छोड़ दिया गया: इसका account अभी उधार नहीं दे सकता (lending बंद, flagged या locked account, कोई vault नहीं, या Terms पर current नहीं)।",
     "FlashFeeBoundsUnset": "जब तक ऋणदाता के शुल्क की सीमाएँ तय नहीं होतीं, flash lending चालू नहीं की जा सकती। कुछ नहीं बदला।",
-    "PositionToAggregatorAdapter": "Position token किसी aggregator adapter को नहीं भेजे जा सकते: adapter केवल वही ऋणदाता positions रखता है जो उसका अपना Auto-lend slot खोलता है। कुछ भी नहीं हिला। इसके बजाय token किसी wallet में भेजें।"
+    "PositionToAggregatorAdapter": "Position token किसी aggregator adapter को नहीं भेजे जा सकते: adapter केवल वही ऋणदाता positions रखता है जो उसका अपना Auto-lend slot खोलता है। कुछ भी नहीं हिला। इसके बजाय token किसी wallet में भेजें।",
+    "PriceReadEmptyRevert": "इस चरण में कीमत का एक पठन बिना कारण बताए विफल हो गया, इसलिए चरण बिना कीमत के आगे बढ़ने के बजाय अस्वीकार कर दिया गया। कुछ भी नहीं हिला। फिर से कोशिश करें; अगर यह बार-बार हो, तो ऑपरेटरों को कीमत की सेटिंग जाँचनी चाहिए।",
+    "PriceNotKept": "इस लोन की किसी एक संपत्ति की कीमत चरण शुरू होने से पहले पूरी तरह नहीं पढ़ी जा सकी, इसलिए न कुछ का मूल्य तय हुआ और न कुछ हिला। अधिक gas सीमा के साथ फिर से भेजें; अगर यह विफल होता रहे, तो कीमत का स्रोत जवाब नहीं दे रहा है।",
+    "VaultReadFailed": "Vault के एक हिस्से की विनिमय दर नहीं पढ़ी जा सकी: Vault ने जवाब नहीं दिया, या ऐसे रूप में जवाब दिया जिसे प्लेटफ़ॉर्म स्वीकार नहीं करता। जवाब मिलने तक उस हिस्से को बिना कीमत का माना जाता है।"
   }
 }

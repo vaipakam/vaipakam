@@ -5115,6 +5115,9 @@
     "FlashRequestInvalid": "Die Flash-Kredit-Anfrage nannte keinen Betrag oder keine Kreditgeber. Nennen Sie einen Betrag und mindestens einen Kreditgeber und versuchen Sie es erneut.",
     "FlashSkipOwnerBlocked": "Dieser Kreditgeber wurde übersprungen: Sein Konto kann derzeit nicht verleihen (Verleihen ausgeschaltet, ein markiertes oder gesperrtes Konto, kein Vault oder nicht auf dem aktuellen Stand der Bedingungen).",
     "FlashFeeBoundsUnset": "Flash-Kredite können erst eingeschaltet werden, wenn die Grenzen für die Gebühr eines Kreditgebers festgelegt sind. Es wurde nichts geändert.",
-    "PositionToAggregatorAdapter": "Positions-Token können nicht an einen Aggregator-Adapter gesendet werden: Ein Adapter hält nur die Kreditgeberpositionen, die sein eigener Auto-lend-Platz eröffnet. Es wurde nichts bewegt. Senden Sie das Token stattdessen an eine Wallet."
+    "PositionToAggregatorAdapter": "Positions-Token können nicht an einen Aggregator-Adapter gesendet werden: Ein Adapter hält nur die Kreditgeberpositionen, die sein eigener Auto-lend-Platz eröffnet. Es wurde nichts bewegt. Senden Sie das Token stattdessen an eine Wallet.",
+    "PriceReadEmptyRevert": "Eine Preisabfrage in diesem Schritt ist ohne Angabe von Gründen fehlgeschlagen, daher wurde der Schritt abgelehnt, statt ohne den Preis fortzufahren. Nichts wurde bewegt. Versuchen Sie es erneut; wenn es weiter passiert, sollten die Betreiber die Preiseinstellungen prüfen.",
+    "PriceNotKept": "Der Preis eines der Assets dieses Kredits konnte vor Beginn des Schritts nicht vollständig gelesen werden, daher wurde nichts bewertet und nichts bewegt. Senden Sie ihn erneut mit einem höheren Gas-Limit; wenn es weiter fehlschlägt, antwortet die Preisquelle nicht.",
+    "VaultReadFailed": "Der Umrechnungskurs eines Vault-Anteils konnte nicht gelesen werden: Der Vault hat nicht geantwortet oder in einer Form, die die Plattform nicht akzeptiert. Der Anteil gilt als preislos, bis er antwortet."
   }
 }
