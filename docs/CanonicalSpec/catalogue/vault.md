@@ -874,7 +874,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-420 unit` |  |
 | `VLT-420 functional` |  |
 | `VLT-420 process` | on at least one path |
-| `VLT-420 extra` | with a lock by each of the three, a relayed signature used twice, a lock in a pause, and that keeper's approval tried for anything else |
+| `VLT-420 extra` | with a lock by each of the three, a relayed signature used twice, a lock in a pause, that keeper's approval tried for anything else, and a lock by a keeper whose address is stopped |
 | `VLT-421 unit` |  |
 | `VLT-421 functional` |  |
 | `VLT-421 process` | on at least one path |

@@ -3587,12 +3587,14 @@ does not end it (VLT-451). A lock also ends a recovery address, or a change of i
 The owner or any signer may lock the account, by its own call or by a signature that anyone
 relays (VLT-181).
 A keeper the owner approved for locking only may lock it for the owner
-(KPR owed: the lock-only approval). That approval can do nothing else.
+(KPR owed: the lock-only approval), unless governance has stopped that keeper's address for
+every account (AUT owed: the stop list). That approval can do nothing else.
 A lock applies at once and waits for nothing: it only stops value leaving.
 It stays possible while the platform is paused (VLT-413).
 
 - **Tests owed:** the defaults for a rule, with a lock by each of the three, a relayed
-  signature used twice, a lock in a pause, and that keeper's approval tried for anything else.
+  signature used twice, a lock in a pause, that keeper's approval tried for anything else, and a
+  lock by a keeper whose address is stopped.
 
 ### VLT-421 · rule
 

@@ -94,7 +94,7 @@ The check also refuses three uses of a word:
 
 | Qualifier | Used with | Means |
 | --- | --- | --- |
-| flagged | any party | The sanctions screen flags it (PLT-060) |
+| flagged | any party | The sanctions screen flags it (PLT-060); a flag from a second screen alone counts only as PLT-067 states |
 | not-current | any party | It is not current on the Terms |
 | waiting | owner, destination, recovery-address | Its role waits and is not yet in force. A waiting signer is a nominee |
 | first | owner | It is the account's first owner wallet, whose own vault the account is (VLT-200) |
