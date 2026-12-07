@@ -14,6 +14,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 
 /// @title VaultRepayTest
 /// @notice #4211 — repaying a loan (in full or in part) and adding
@@ -285,6 +286,76 @@ contract VaultRepayTest is SetupTest {
         vm.prank(friend);
         vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
         AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 100 ether);
+    }
+
+    /// @dev While FallbackPending the borrower side is not consolidated, so a
+    ///      new holder's vault does not hold the loan's collateral: a top-up
+    ///      from that vault is refused rather than moved between vaults.
+    function test_addCollateralFromVault_collateralInAnotherVaultRefused() public {
+        _enterFallbackViaProducer(loanId);
+        address newHolder = makeAddr("newHolder");
+        LibTestPositionNFT.mockHolder(address(diamond), _loan().borrowerTokenId, newHolder);
+        _addToVault(newHolder, mockCollateralERC20, 100 ether);
+        vm.prank(newHolder);
+        vm.expectRevert(
+            abi.encodeWithSelector(AddCollateralFacet.CollateralNotInCallersVault.selector, loanId, borrower)
+        );
+        AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 100 ether);
+    }
+
+    // ─── Rentals ──────────────────────────────────────────────────────
+
+    /// @dev A rental is settled from the renter's prepayment, so neither
+    ///      vault-paid repayment accepts one.
+    function test_rental_refusedByBothEntries() public {
+        vm.prank(lender);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+            LibVaipakam.CreateOfferParams({
+                integrator: address(0),
+                lifecycleFlex: 0,
+                offerType: LibVaipakam.OfferType.Lender,
+                lendingAsset: mockNft721,
+                amount: 10,
+                interestRateBps: 500,
+                collateralAsset: address(0),
+                collateralAmount: 0,
+                durationDays: 30,
+                assetType: LibVaipakam.AssetType.ERC721,
+                tokenId: 1,
+                quantity: 1,
+                creatorRiskAndTermsConsent: true,
+                prepayAsset: mockERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                collateralTokenId: 0,
+                collateralQuantity: 0,
+                allowsPartialRepay: true,
+                allowsPrepayListing: false,
+                allowsParallelSale: false,
+                amountMax: 10,
+                interestRateBpsMax: 500,
+                collateralAmountMax: 0,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                expiresAt: 0,
+                fillMode: LibVaipakam.FillMode.Partial,
+                refinanceTargetLoanId: 0,
+                useFullTermInterest: false,
+                linkKind: 0,
+                linkMarginBps: 0,
+                rateFarFromAverageAcknowledged: false
+            }),
+            type(uint64).max
+        );
+        _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        uint256 rental = 2;
+        assertEq(uint8(LoanFacet(address(diamond)).getLoanDetails(rental).assetType), uint8(LibVaipakam.AssetType.ERC721));
+
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(VaultRepayFacet.VaultRepayNeedsErc20Loan.selector, rental));
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(rental);
+
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(VaultRepayFacet.VaultRepayNeedsErc20Loan.selector, rental));
+        VaultRepayFacet(address(diamond)).repayPartialFromVault(rental, 1);
     }
 
     function treasury_() internal view returns (address t) {
