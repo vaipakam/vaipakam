@@ -219,7 +219,7 @@ contract GasSuiteGuardRig is Test {
         uint256 at = block.timestamp - 60;
         bytes32 queryId = keccak256(abi.encode("SpotPrice", abi.encode(lower, "usd")));
         vm.mockCall(
-            tellor, abi.encodePacked(ITellor.getDataBefore.selector, queryId), abi.encode(abi.encode(usdPrice * 1e18), at)
+            tellor, abi.encodePacked(ITellor.getDataBefore.selector, queryId), abi.encode(true, abi.encode(usdPrice * 1e18), at)
         );
         string memory pair = string.concat(upper, "/USD");
         bytes32 dapiName = bytes32(bytes(pair));

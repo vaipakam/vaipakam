@@ -551,6 +551,10 @@
       "actor": "user",
       "message": "Only the wallet that created this offer can raise its amount, because the extra is taken from that wallet's vault. You can lower it, change its terms or cancel it. Nothing was changed."
     },
+    "PriceReadEmptyRevert": {
+      "actor": "nobody",
+      "message": "A price read inside this step failed without saying why, so the step was refused rather than carrying on without the price. Nothing moved. Try again; if it keeps happening, operators should look at the price settings."
+    },
     "PriceReadOutOfGas": {
       "actor": "user",
       "message": "The transaction did not carry enough gas to read the price sources in full, so nothing was read. Send it again with a higher gas limit."
@@ -1344,6 +1348,14 @@
     "FlashTooManySources": {
       "actor": "user",
       "message": "The flash loan named more lenders than one flash loan may use. Name fewer lenders, then try again."
+    },
+    "PriceNotKept": {
+      "actor": "user",
+      "message": "The price of one of this loan's assets could not be read in full before the step began, so nothing was priced and nothing moved. Send it again with a higher gas limit; if it keeps failing, the price source is not answering."
+    },
+    "VaultReadFailed": {
+      "actor": "nobody",
+      "message": "A vault share's exchange rate could not be read: the vault did not answer, or answered in a form the platform does not accept. The share is treated as having no price until it does."
     }
   }
 }

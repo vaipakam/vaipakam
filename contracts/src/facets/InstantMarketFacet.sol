@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -385,6 +386,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         LibTiming.requireDeadline(req.validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _requireRequest(s, req, sources, msg.sender);
+        // #3987 — one price per asset for the whole borrow.
+        LibPriceCache.warmPair(req.lendingAsset, req.collateralAsset);
 
         uint256 maxFills;
         (borrowingId, maxFills) = _borrowingFor(s, req, msg.sender);

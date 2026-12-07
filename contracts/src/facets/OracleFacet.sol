@@ -14,6 +14,7 @@ import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {LibNumeraireValue} from "../libraries/LibNumeraireValue.sol";
 import {LibRiskMath} from "../libraries/LibRiskMath.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
+import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
 
@@ -622,7 +623,27 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     function getAssetPrice(
         address asset
     ) external view returns (uint256 price, uint8 decimals) {
-        return LibPriceGuard.guardForRead().getAssetPrice{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
+        IPriceGuard guard = LibPriceGuard.guardForKeptRead();
+        LibPriceCache.Kept memory k = LibPriceCache.read(guard, asset);
+        if (k.hit) {
+            if (!k.priced) LibPriceCache.bubble(k.refusal);
+            return (k.price, k.decimals);
+        }
+        LibPriceGuard.requireReadGas(0);
+        return guard.getAssetPrice{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
+    }
+
+    /// @notice #3987 — keep the guard's answers for the two assets `a` and
+    ///         `b` for the rest of this transaction ({LibPriceCache}).
+    ///         Diamond-only: a state-changing entry self-calls it, through
+    ///         {LibPriceCache.warmPair}, before it prices anything.
+    /// @return notKept The first of the two whose answer could not be kept,
+    ///         or the zero address when both are kept. The caller refuses
+    ///         by name ({LibPriceCache.PriceNotKept}).
+    function warmPricePair(address a, address b) external returns (address notKept) {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        if (!LibPriceCache.warm(a)) return a;
+        if (!LibPriceCache.warm(b)) return b;
     }
 
     /// @notice The live secondary sources (Tellor, API3, DIA) for `asset`,
@@ -1416,9 +1437,19 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         view
         returns (PriceStatus status, uint256 price, uint8 decimals)
     {
+        IPriceGuard guard = LibPriceGuard.guardForKeptRead();
+        LibPriceCache.Kept memory k = LibPriceCache.read(guard, asset);
+        if (k.hit) {
+            if (k.priced) return (PriceStatus.Priced, k.price, k.decimals);
+            return (
+                LibPriceCache.refusalIsUnavailable(k.refusal) ? PriceStatus.Unavailable : PriceStatus.Divergent,
+                0,
+                0
+            );
+        }
         IPriceGuard.PriceStatus st;
-        (st, price, decimals) =
-            LibPriceGuard.guardForRead().getAssetPriceStatus{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
+        LibPriceGuard.requireReadGas(0);
+        (st, price, decimals) = guard.getAssetPriceStatus{gas: LibPriceGuard.GUARD_READ_GAS}(asset);
         status = PriceStatus(uint8(st));
     }
 

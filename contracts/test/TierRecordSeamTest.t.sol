@@ -212,8 +212,16 @@ contract TierRecordSeamTest is SetupTest {
         assertEq(uint256(dayMin), STAKE - 400 ether, "the trough inside the action is recorded");
     }
 
-    function test_UnguardedRefresh_PushesInline() public {
+    /// @dev #4184: an unchanged refresh queues a push only for a party with
+    ///      a stake or a tier pushed before, so the holder stakes first.
+    function _wirePushAndStake() internal {
         _wirePush();
+        vm.prank(user);
+        VPFIDiscountFacet(address(diamond)).depositVPFIToVault(STAKE);
+    }
+
+    function test_UnguardedRefresh_PushesInline() public {
+        _wirePushAndStake();
         vm.expectCall(address(diamond), abi.encodeCall(ProtocolBroadcastFacet.protocolBroadcastTierUpdate, (user)), 1);
         vm.expectCall(address(diamond), abi.encodeCall(ProtocolBroadcastFacet.flushTierPushes, ()), 0);
         TestMutatorFacet(address(diamond)).refreshTierRecordRaw(user);
@@ -228,7 +236,7 @@ contract TierRecordSeamTest is SetupTest {
     // ─── Missing routes ────────────────────────────────────────────────
 
     function test_MissingPushHost_RevertsByName() public {
-        _wirePush();
+        _wirePushAndStake();
         _removeRoute(ProtocolBroadcastFacet.protocolBroadcastTierUpdate.selector);
         vm.expectRevert(VPFIDiscountAccumulatorFacet.TierPushHostMissing.selector);
         TestMutatorFacet(address(diamond)).refreshTierRecordRaw(user);
@@ -312,6 +320,7 @@ contract TierRecordSeamTest is SetupTest {
     /// @dev Lending VPFI moves it into the lender's vault as offer escrow and
     ///      back on cancel; neither path stamped the record before #1820.
     function test_VpfiLendingOffer_CreateCancelWithdraw_RefreshTheRecord() public {
+        VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true); // #4184: the record lives on Base only
         VPFITokenFacet(address(diamond)).setVPFIToken(mockERC20);
         uint256 amount = 1_000 ether;
 

@@ -707,6 +707,32 @@
   },
   {
     "type": "function",
+    "name": "answerStamp",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "stamp",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "answerWrites",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "assetDirectFeed",
     "inputs": [
       {

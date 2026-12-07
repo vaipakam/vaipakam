@@ -193,7 +193,7 @@ contract SecondaryQuorumTest is Test {
         vm.mockCall(
             mockTellor,
             abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
-            abi.encode(raw, block.timestamp)
+            abi.encode(true, raw, block.timestamp)
         );
     }
 
@@ -203,7 +203,7 @@ contract SecondaryQuorumTest is Test {
         vm.mockCall(
             mockTellor,
             abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
-            abi.encode(raw, block.timestamp)
+            abi.encode(true, raw, block.timestamp)
         );
     }
 
@@ -212,7 +212,7 @@ contract SecondaryQuorumTest is Test {
         vm.mockCall(
             mockTellor,
             abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
-            abi.encode(bytes(""), uint256(0))
+            abi.encode(false, bytes(""), uint256(0))
         );
     }
 
@@ -491,7 +491,7 @@ contract SecondaryQuorumTest is Test {
         vm.mockCall(
             mockTellor,
             abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
-            abi.encode(raw, block.timestamp - 7200) // 2h old
+            abi.encode(true, raw, block.timestamp - 7200) // 2h old
         );
         (uint256 price, ) = _readPrice();
         assertEq(price, CHAINLINK_PRICE_8DEC);
@@ -534,7 +534,7 @@ contract SecondaryQuorumTest is Test {
         vm.mockCall(
             mockTellor,
             abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
-            abi.encode(raw, block.timestamp)
+            abi.encode(true, raw, block.timestamp)
         );
         (uint256 price, ) = _readPrice();
         assertEq(price, CHAINLINK_PRICE_8DEC);
@@ -654,7 +654,7 @@ contract SecondaryQuorumTest is Test {
         vm.mockCall(
             mockTellor,
             abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
-            abi.encode(raw, block.timestamp)
+            abi.encode(true, raw, block.timestamp)
         );
 
         // Default tolerance — accepts.
@@ -678,7 +678,7 @@ contract SecondaryQuorumTest is Test {
         vm.mockCall(
             mockTellor,
             abi.encodeWithSignature("getDataBefore(bytes32,uint256)"),
-            abi.encode(raw, block.timestamp - 5400) // 90min
+            abi.encode(true, raw, block.timestamp - 5400) // 90min
         );
 
         (uint256 price, ) = _readPrice();
@@ -941,12 +941,12 @@ contract TellorRecordMock {
     function getDataBefore(bytes32, uint256 timestamp)
         external
         view
-        returns (bytes memory value, uint256 timestampRetrieved)
+        returns (bool found, bytes memory value, uint256 timestampRetrieved)
     {
         for (uint256 i = entries.length; i > 0; --i) {
             Entry memory e = entries[i - 1];
-            if (e.at < timestamp) return (abi.encode(e.value), e.at);
+            if (e.at < timestamp) return (true, abi.encode(e.value), e.at);
         }
-        return (bytes(""), 0);
+        return (false, bytes(""), 0);
     }
 }

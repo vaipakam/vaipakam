@@ -835,7 +835,7 @@ contract PriceGuardConfigTest is Test {
         vm.mockCall(
             tellor,
             abi.encodePacked(ITellor.getDataBefore.selector),
-            abi.encode(abi.encode(at18), block.timestamp - 30 minutes)
+            abi.encode(true, abi.encode(at18), block.timestamp - 30 minutes)
         );
     }
 

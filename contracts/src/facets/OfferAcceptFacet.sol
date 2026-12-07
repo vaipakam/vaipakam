@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
@@ -285,6 +286,11 @@ contract OfferAcceptFacet is
         // offer BEFORE any value moves. The acceptor here is the direct caller.
         OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             offerId, _directOfferKey(offerId), terms, signature, msg.sender
+        );
+        // #3987 — one price per asset for the whole accept.
+        LibPriceCache.warmPair(
+            LibVaipakam.storageSlot().offers[offerId].lendingAsset,
+            LibVaipakam.storageSlot().offers[offerId].collateralAsset
         );
         return
             _acceptOffer(

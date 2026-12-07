@@ -529,6 +529,8 @@ contract LenderIntentCapitalTest is SetupTest {
     function test_vpfiIntent_fundAndWithdraw_tierRecordFollowsCapital() public {
         vm.prank(owner);
         VPFITokenFacet(address(diamond)).setVPFIToken(mockERC20);
+        vm.prank(owner);
+        VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true); // #4184: the tier record lives on Base only
         _setIntent();
         _fund(PRINCIPAL);
         assertEq(_capital(), PRINCIPAL, "VPFI capital funded");
@@ -549,6 +551,8 @@ contract LenderIntentCapitalTest is SetupTest {
         _fund(PRINCIPAL);
         vm.prank(owner);
         VPFITokenFacet(address(diamond)).setVPFIToken(mockERC20);
+        vm.prank(owner);
+        VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true); // #4184: the tier record lives on Base only
         _fund(PRINCIPAL);
         assertEq(_capital(), 2 * PRINCIPAL, "top-up accepted after the rotation");
     }
@@ -584,6 +588,8 @@ contract LenderIntentCapitalTest is SetupTest {
     function test_matchIntent_vpfiLending_fills() public {
         vm.prank(owner);
         VPFITokenFacet(address(diamond)).setVPFIToken(mockERC20);
+        vm.prank(owner);
+        VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true); // #4184: the tier record lives on Base only
         _setIntent();
         _fund(PRINCIPAL);
         address b = _newBorrower("b1");
@@ -804,6 +810,8 @@ contract LenderIntentCapitalTest is SetupTest {
         uint256 loanId = _fillAndRepay();
         vm.prank(owner);
         VPFITokenFacet(address(diamond)).setVPFIToken(mockERC20);
+        vm.prank(owner);
+        VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true); // #4184: the tier record lives on Base only
         vm.prank(lender);
         vm.expectRevert(
             LenderIntentFacet.LenderIntentVpfiRollUnsupported.selector
@@ -818,6 +826,8 @@ contract LenderIntentCapitalTest is SetupTest {
     function test_rollIntentLoan_vpfiLoan_refusedThenClaimed() public {
         vm.prank(owner);
         VPFITokenFacet(address(diamond)).setVPFIToken(mockERC20);
+        vm.prank(owner);
+        VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true); // #4184: the tier record lives on Base only
         uint256 loanId = _fillAndRepay();
         vm.prank(lender);
         vm.expectRevert(

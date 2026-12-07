@@ -130,3 +130,58 @@ contract GasHogPriceSource {
         while (gasleft() > RESERVE) {}
     }
 }
+
+/**
+ * @title  ScriptedReplySource
+ * @notice A source whose reply to each selector is set byte for byte (PG
+ *         shape tests): any shape, a revert, or a reply of a set huge
+ *         length. A selector with no script reverts with no data.
+ */
+contract ScriptedReplySource {
+    enum Kind {
+        None,
+        Reply,
+        Revert,
+        Huge
+    }
+
+    struct Script {
+        Kind kind;
+        bytes reply;
+        uint256 size;
+    }
+
+    mapping(bytes4 => Script) private _scripts;
+
+    function reply(bytes4 sel, bytes calldata data) external {
+        _scripts[sel] = Script(Kind.Reply, data, 0);
+    }
+
+    function fail(bytes4 sel) external {
+        _scripts[sel] = Script(Kind.Revert, "", 0);
+    }
+
+    /// @dev A successful reply of `size` bytes whose first word is `first`.
+    function huge(bytes4 sel, uint256 size) external {
+        _scripts[sel] = Script(Kind.Huge, "", size);
+    }
+
+    fallback() external {
+        bytes4 sel = msg.data.length >= 4 ? bytes4(msg.data[:4]) : bytes4(0);
+        Script storage s = _scripts[sel];
+        if (s.kind == Kind.Reply) {
+            bytes memory r = s.reply;
+            assembly ("memory-safe") {
+                return(add(r, 32), mload(r))
+            }
+        }
+        if (s.kind == Kind.Huge) {
+            uint256 size = s.size;
+            assembly {
+                mstore(0, 1)
+                return(0, size)
+            }
+        }
+        revert();
+    }
+}

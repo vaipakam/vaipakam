@@ -455,6 +455,30 @@
     "stateMutability": "view"
   },
   {
+    "type": "function",
+    "name": "warmPricePair",
+    "inputs": [
+      {
+        "name": "a",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "b",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "notKept",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
     "type": "event",
     "name": "DailyAssetPriceCaptured",
     "inputs": [
@@ -2672,6 +2696,11 @@
         "internalType": "bytes32"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "PriceReadEmptyRevert",
+    "inputs": []
   },
   {
     "type": "error",

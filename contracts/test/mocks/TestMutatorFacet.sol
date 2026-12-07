@@ -631,6 +631,13 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().vpfiToken = token;
     }
 
+    /// @notice #4184 test-only — mark this Diamond the canonical VPFI network
+    ///         (only there is a tier record kept), for test Diamonds that do
+    ///         not cut VPFITokenFacet's admin setter.
+    function setCanonicalVpfiChainRaw(bool canonical) external {
+        LibVaipakam.storageSlot().isCanonicalVpfiChain = canonical;
+    }
+
     /// #594 test — set a loan's per-loan lender-proceeds reservation (amount +
     /// asset) directly, to exercise the partially-reserved VPFI-held exclusion.
     function setLenderProceedsEncumberedRaw(
