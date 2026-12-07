@@ -151,6 +151,28 @@ describe('a pass under the fence', () => {
     });
   });
 
+  it('discards too when only the wall clock moved on (a suspended machine), never when it moved back', async () => {
+    const { db } = fresh();
+    const mono = 1_000_000;
+    let wall = 5_000_000;
+    const pass = createPassLeaseFence(db, await claimFence(db, 'host:a'), () => mono, LEASE_TTL_MS, LEASE_BROADCAST_MARGIN_MS, () => wall);
+    const forward = await runUnderLeaseFence(pass, async () => {
+      await signGuarded(84532, account, REQUEST);
+      wall += LEASE_TTL_MS - LEASE_BROADCAST_MARGIN_MS + 1;
+      return requireLeaseForBroadcast(84532).catch((e: unknown) => e);
+    });
+    expect(forward).toBeInstanceOf(LeaseLapsedBeforeBroadcast);
+    let mono2 = 1_000_000;
+    const pass2 = createPassLeaseFence(db, await claimFence(db, 'host:a'), () => mono2, LEASE_TTL_MS, LEASE_BROADCAST_MARGIN_MS, () => wall);
+    const back = await runUnderLeaseFence(pass2, async () => {
+      await signGuarded(84532, account, REQUEST);
+      wall -= 3_600_000;
+      mono2 += LEASE_TTL_MS - LEASE_BROADCAST_MARGIN_MS + 1;
+      return requireLeaseForBroadcast(84532).catch((e: unknown) => e);
+    });
+    expect(back).toBeInstanceOf(LeaseLapsedBeforeBroadcast);
+  });
+
   it('refuses a broadcast that no renewal preceded', async () => {
     const { db } = fresh();
     const pass = createPassLeaseFence(db, await claimFence(db, 'host:a'));

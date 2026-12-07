@@ -42,7 +42,7 @@ class AttestorChain {
     }
     return { result: undefined };
   };
-  waitForTransactionReceipt = async () => ({ status: 'success', logs: [], blockNumber: 2n });
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: [], blockNumber: 2n });
 
   client(): PublicClient {
     return this as unknown as PublicClient;

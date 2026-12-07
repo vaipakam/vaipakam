@@ -49,6 +49,7 @@ const EXPECTED_PRIVATE = [
   'keeper_horizon_cursor',
   'keeper_horizon_entry',
   'keeper_market_source_answer',
+  'keeper_nonce_takeover',
   'keeper_ops_alert',
   'keeper_pass_run',
   'keeper_private_nonce',

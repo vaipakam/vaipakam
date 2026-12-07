@@ -292,6 +292,9 @@ type LeaseVerdict = { held: true } | { held: false; reason: string };
 export interface LeaseFence {
   renew(): Promise<LeaseVerdict>;
   beforeBroadcast(): Promise<LeaseVerdict>;
+  /** Why nothing may be signed on `chainId` under this lease yet (a nonce
+   *  takeover still pending there, `nonceTakeover.ts`), or null. */
+  refusal?(chainId: number): string | null;
 }
 
 const leaseFenceStore = new AsyncLocalStorage<LeaseFence>();
@@ -325,6 +328,12 @@ async function ask(q: () => Promise<LeaseVerdict>): Promise<LeaseVerdict> {
 async function requireLeaseFence(chainId: number): Promise<void> {
   const fence = leaseFenceStore.getStore();
   if (fence === undefined) return;
+  const pending = fence.refusal?.(chainId) ?? null;
+  if (pending !== null) {
+    const line = `${pending}. Nothing was signed.`;
+    console.warn(`[signing-guard] chain=${chainId} ${line}`);
+    throw new SigningRefused(chainId, line);
+  }
   const verdict = await ask(() => fence.renew());
   if (verdict.held) return;
   const reason = `this runner no longer holds the one-runner lease (${verdict.reason}). Nothing was signed.`;

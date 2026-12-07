@@ -243,9 +243,13 @@ export async function renewHeldLease(
  * still left. The margin is measured from the moment the last successful
  * renewal was ISSUED, on the host's MONOTONIC clock (security K1): the
  * database set the expiry to its own time plus the TTL at or after that
- * moment, so `issued + TTL` is the earliest the lease can lapse, whatever
- * the host's wall clock says. The check makes no call, so nothing can stall
- * between it and the send.
+ * moment, so `issued + TTL` is the earliest the lease can lapse, and a wall
+ * clock set back cannot make more of it appear to remain. The elapsed time
+ * is the LARGER of the monotonic and the wall-clock reading, because Linux's
+ * monotonic clock stops while a machine is suspended and the lease's does
+ * not; a wall clock set forward can only discard a send, never let one
+ * through. The check makes no call, so nothing can stall between it and the
+ * send.
  */
 export function createPassLeaseFence(
   db: D1Database,
@@ -253,18 +257,20 @@ export function createPassLeaseFence(
   monotonicMs: () => number = () => performance.now(),
   ttlMs: number = LEASE_TTL_MS,
   marginMs: number = LEASE_BROADCAST_MARGIN_MS,
+  wallMs: () => number = Date.now,
 ): { renew(): Promise<LeaseRenewal>; beforeBroadcast(): Promise<LeaseRenewal> } {
-  let renewedFrom: number | null = null;
+  let renewedFrom: { mono: number; wall: number } | null = null;
   return {
     async renew() {
-      const issued = monotonicMs();
+      const issued = { mono: monotonicMs(), wall: wallMs() };
       const verdict = await renewHeldLease(db, fence, ttlMs);
       renewedFrom = verdict.held ? issued : null;
       return verdict;
     },
     async beforeBroadcast() {
       if (renewedFrom === null) return { held: false, reason: 'no renewal of the one-runner lease precedes this send' };
-      const left = renewedFrom + ttlMs - monotonicMs();
+      const elapsed = Math.max(monotonicMs() - renewedFrom.mono, wallMs() - renewedFrom.wall);
+      const left = ttlMs - elapsed;
       if (left < marginMs) {
         return {
           held: false,

@@ -172,7 +172,7 @@ class Fake {
   getChainId = async () => this.chainServed;
   getBlock = async () => ({ number: 120n, timestamp: this.now });
   getTransactionCount = async () => 7;
-  waitForTransactionReceipt = async () => ({ status: 'success', logs: this.lastLogs, blockNumber: 121n });
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: this.lastLogs, blockNumber: 121n });
 
   client(): PublicClient {
     return this as unknown as PublicClient;

@@ -15,7 +15,7 @@
 
 import { closedChainNames, getChainConfigs, resolveEnv, WORKER_NAME, type WorkerEnv } from './env';
 import { armSubmissionRoutes, describeSubmissionRoutes, readSubmissionRoutes } from './submissionRoute';
-import { armSigningGuard, SIGNING_GUARD_ALERT_INTERVAL_SEC } from './signingGuard';
+import { armSigningGuard, signGuarded, SIGNING_GUARD_ALERT_INTERVAL_SEC } from './signingGuard';
 import { sendOpsAlert } from './opsAlert';
 import { d1NonceReservations } from './privateNonce';
 import { d1PrivateSendRecords } from './privateRebroadcast';
@@ -27,12 +27,21 @@ import {
 import { KEEPER_PASSES, cadenceSkipReason, runDeadline } from './passSchedule';
 import { claimRunnerLease, createPassLeaseFence, LEASE_NAME } from './runnerLease';
 import { runUnderLeaseFence } from './signingGuard';
+import { broadcastSigned } from './submissionQueue';
+import {
+  countReadersFor,
+  d1TakeoverRecord,
+  fillWithCancel,
+  reconcileNetwork,
+  runNonceTakeoverStep,
+} from './nonceTakeover';
+import { createPublicClient, createWalletClient, http } from 'viem';
 import { adoptKeeperDeployments } from './keeperEpoch';
 import { armEpochFence } from './epochFence';
 import { signingKeyHealth } from './signingKeyAlert';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { armDecisionRecord, recordedRun, recordSwitches } from './decisionRecord';
-import { keeperFlagOn, PASS_ARMING_FLAGS } from './keeper';
+import { isKeeperEnabled, keeperFlagOn, PASS_ARMING_FLAGS, resolveKeeperAccount } from './keeper';
 /**
  * Run one pass and report what it cost.
  *
@@ -79,6 +88,9 @@ function switchStates(env: Parameters<typeof keeperFlagOn>[0]): Record<string, b
   for (const flag of PASS_ARMING_FLAGS) out[flag] = env[flag] === 'true' || env[flag] === '1';
   return out;
 }
+
+/** How long a takeover's cancel may take to reach the network. */
+const NONCE_TAKEOVER_SEND_WINDOW_MS = 60_000;
 
 /**
  * Run one tick. `scheduledTimeMs` is the tick's SCHEDULED epoch, not the
@@ -139,10 +151,14 @@ export async function runKeeperTick(
   const keeperDb = env.KEEPER_DB;
   const fence = { lease: LEASE_NAME, holder: env.KEEPER_RUNNER_ID as string, acquiredAt: lease.acquiredAt };
   const launchUnfenced = launch;
-  launch = (passName, run) =>
+  // Filled in by the takeover step below, before any pass launches.
+  let takeoverBlocked = new Map<number, string>();
+  launch = (passName, run) => {
+    const held = takeoverBlocked;
     launchUnfenced(passName, () =>
-      runUnderLeaseFence(createPassLeaseFence(keeperDb, fence), run),
+      runUnderLeaseFence({ ...createPassLeaseFence(keeperDb, fence), refusal: (id) => held.get(id) ?? null }, run),
     );
+  };
 
   // T-078 — resolve the Secrets Store bindings once, here at the
   // entry point; every scheduled pass gets the plain resolved env.
@@ -235,6 +251,58 @@ export async function runKeeperTick(
   );
   // eslint-disable-next-line no-console
   console.log(`[keeper] submission routes: ${describeSubmissionRoutes(routes, chains)}`);
+
+  // #4320 — a new holder of the lease reconciles each network's nonces with
+  // the chain before its first send there; until a network is done, the
+  // fence refuses every signature on it (`nonceTakeover.ts`). The state is in
+  // the private database, so a restart mid-takeover still finds it pending.
+  const reservations = d1NonceReservations(resolved.KEEPER_DB);
+  takeoverBlocked = await runNonceTakeoverStep({
+    record: d1TakeoverRecord(resolved.KEEPER_DB),
+    reservations,
+    lease: LEASE_NAME,
+    acquiredAt: lease.acquiredAt,
+    acquired: lease.acquired,
+    networks: chains.map((c) => ({ id: c.id, name: c.name, rpc: c.rpc })),
+    checkRpcsText: resolved.NONCE_CHECK_RPCS,
+    keeperBlocked: () => (isKeeperEnabled(resolved) ? null : 'the keeper is not armed'),
+    reconcile: (network, checkRpcs) => {
+      const key = resolveKeeperAccount(resolved.KEEPER_PRIVATE_KEY ?? '');
+      if ('problem' in key) return Promise.resolve({ ok: false, reason: `KEEPER_PRIVATE_KEY ${key.problem}` });
+      const wallet = createWalletClient({ account: key.account, transport: http(network.rpc) });
+      const own = createPublicClient({ transport: http(network.rpc) });
+      return runUnderLeaseFence(createPassLeaseFence(keeperDb, fence), () =>
+        reconcileNetwork({
+          chainId: network.id,
+          address: key.account.address,
+          countReaders: countReadersFor(own, checkRpcs),
+          reservations,
+          fillNonce: (nonce) =>
+            fillWithCancel(
+              wallet,
+              network.id,
+              nonce,
+              (request) => signGuarded(network.id, key.account, request),
+              (serialized) => broadcastSigned(wallet, network.id, serialized, Date.now() + NONCE_TAKEOVER_SEND_WINDOW_MS),
+            ),
+        }),
+      );
+    },
+    alert: async (network, reason) => {
+      await sendOpsAlert(
+        resolved,
+        `nonce-takeover:${network.id}`,
+        `Keeper lease takeover on ${network.name} (${network.id}) is not done, so the keeper sends nothing there: ${reason}`,
+        SIGNING_GUARD_ALERT_INTERVAL_SEC,
+        Math.floor(Date.now() / 1000),
+        network.id,
+      );
+    },
+  });
+  if (takeoverBlocked.size > 0) {
+    // eslint-disable-next-line no-console
+    console.warn(`[keeper] networks held for the lease takeover: ${[...takeoverBlocked].map(([id, r]) => `${id} (${r})`).join('; ')}`);
+  }
 
   // #3408 — a public copy of every private send still unmined after its
   // chain's stated time, where the operator allows the fallback. Every tick,

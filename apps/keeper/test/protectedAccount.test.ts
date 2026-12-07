@@ -379,9 +379,9 @@ class FakeDiamond {
   getTransactionCount = async () => 7;
   /** How long a receipt takes to arrive. */
   receiptDelayMs = 0;
-  waitForTransactionReceipt = async () => {
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => {
     if (this.receiptDelayMs > 0) await new Promise((res) => setTimeout(res, this.receiptDelayMs));
-    return { status: 'success', logs: this.lastLogs, blockNumber: 1n };
+    return { transactionHash: hash, status: 'success', logs: this.lastLogs, blockNumber: 1n };
   };
 
   client(): PublicClient {

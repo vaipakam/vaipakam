@@ -246,9 +246,25 @@ releases the nonce. So a stalled pass (a hung RPC, a suspended machine) sends
 nothing once a successor could hold the lease, and any broadcast leaves at
 least 5 minutes before one could.
 
+**The takeover (#4320).** When a tick's claim starts a new acquisition (a
+standby taking a lapsed lease, or a runner re-claiming its own after a
+lapse), each network is marked pending in the private database
+(`keeper_nonce_takeover`). Before anything is signed there, the new holder
+reads the key's mined and pending nonce counts from at least two RPCs (the
+network's own and its entries in the `NONCE_CHECK_RPCS` secret, `<chainId>=<https
+URL>` entries), keeps the highest of each, clears the nonce-record rows below
+the mined count, and fills every nonce from the pending count up to the
+highest recorded one with a zero-value transfer to itself. A nonce the old
+holder's transaction still holds is refused as a replacement or replaced; both
+leave the record consistent. Until a network is done, every signature there is
+refused and an ops alert says why; a restart mid-takeover finds it still
+pending. A takeover on a network with fewer than two answering RPCs does not
+run, so set `NONCE_CHECK_RPCS` on every keeper machine. Every receipt wait
+refuses a replacement's receipt, so a pass never reads a cancelled send as
+landed.
+
 The lease is a guard, not the plan. It cannot tell two runners apart if they
-share a name, and a standby on the same key is not safe until the new
-holder's nonce takeover (#4320, part 2) ships. So the procedure still holds:
+share a name. So the procedure still holds:
 
 1. **The Worker's schedule stays EMPTY** while any machine runs. Since
    #2497 the Worker's `scheduled` handler also declines every invocation by name
@@ -727,9 +743,9 @@ empty.
 
 ## 7. Not yet true
 
-- **A new lease holder does not yet reconcile the nonce record** (§2, #4320
-  part 2): a nonce the old holder reserved but never sent waits out its own
-  record window before it is refilled. Until that ships, run one machine.
+- **The standby host is not yet drilled** (#4320). The fence and the takeover
+  are in place; a second machine runs only after the testnet failover drill
+  records the takeover time, the first send and a stalled pass.
 - **Batch atomicity over the D1 HTTP API is unverified, and nothing relies on
   it.** Both `batch` call sites ([`apps/keeper/src/hfBandNotifications.ts`](../../apps/keeper/src/hfBandNotifications.ts)) are idempotent
   and already run as two separate batches, so a partial write leaves the same

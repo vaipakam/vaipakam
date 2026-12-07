@@ -612,6 +612,10 @@ export interface WorkerEnv extends BaseEnv {
   // access key. Not bound on the Worker, which declines every invocation;
   // the machine sets it in its env file.
   PRIVATE_TX_RPCS?: SecretBinding;
+  // #4320 — extra RPCs a new lease holder reads the keeper's nonce counts
+  // from before its first send (`nonceTakeover.ts`), `<chainId>=<https URL>`
+  // entries. A secret for the same reason. The machine sets it.
+  NONCE_CHECK_RPCS?: SecretBinding;
 }
 
 /**
@@ -645,6 +649,7 @@ export const SECRET_BINDING_KEYS = [
   'DEFILLAMA_API_KEY',
   'KEEPER_PRIVATE_KEY',
   'PRIVATE_TX_RPCS',
+  'NONCE_CHECK_RPCS',
 ] as const satisfies readonly (keyof WorkerEnv)[];
 
 /**
@@ -809,6 +814,9 @@ export interface Env extends BaseEnv {
    *  ({@link readSecretOrFailure}): unset means "every chain sends publicly",
    *  so a set-but-unreadable value must not read as that. */
   PRIVATE_TX_RPCS?: string | SecretReadFailed;
+  /** #4320 — extra nonce-count RPCs for a lease takeover. Unset or unread
+   *  leaves only the network's own RPC, and a takeover refuses on one. */
+  NONCE_CHECK_RPCS?: string;
 }
 
 /** A Secrets Store binding that is present but whose read failed. */
@@ -871,6 +879,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
       COINPAPRIKA_API_KEY: raw.COINPAPRIKA_API_KEY,
       DEFILLAMA_API_KEY: raw.DEFILLAMA_API_KEY,
       KEEPER_PRIVATE_KEY: raw.KEEPER_PRIVATE_KEY,
+      NONCE_CHECK_RPCS: raw.NONCE_CHECK_RPCS,
     }),
     readSecretOrFailure('PRIVATE_TX_RPCS', raw.PRIVATE_TX_RPCS),
   ]);
@@ -991,6 +1000,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     DEFILLAMA_API_KEY: secrets.DEFILLAMA_API_KEY,
     KEEPER_PRIVATE_KEY: secrets.KEEPER_PRIVATE_KEY,
     PRIVATE_TX_RPCS: privateTxRpcs,
+    NONCE_CHECK_RPCS: secrets.NONCE_CHECK_RPCS,
     // RPC_ZKEVM intentionally unset — Polygon zkEVM is out of scope.
   };
 }

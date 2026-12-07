@@ -17,6 +17,7 @@
  * cadence default.
  */
 import { queuedWallet, reportSendError } from './submissionQueue';
+import { ownReceipt } from './ownReceipt';
 import {
   http,
   createPublicClient,
@@ -193,7 +194,7 @@ async function captureForChain(env: Env, chain: ChainConfig): Promise<void> {
     });
     // Wait for inclusion before recording — a stuck or reorg'd tx
     // shouldn't bump the day-state and skip a future retry.
-    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 30_000 });
+    const receipt = await ownReceipt(publicClient, { hash, timeout: 30_000 });
     if (receipt.status !== 'success') {
       console.error(`[dailyOracle] chain=${chain.name} day=${todayIndex} tx=${hash} REVERTED; nothing captured, not recorded`);
       return;
