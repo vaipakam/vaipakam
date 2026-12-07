@@ -1394,6 +1394,24 @@ contract SignedOfferBookTest is SetupTest {
         assertGt(_fill(o, fresh), 0, "a fresh co-signature fills");
     }
 
+    /// @dev #3349 — a contract-wallet co-signer: the fill authorization
+    ///      passes through the wallet's ERC-1271 answer, and a key the wallet
+    ///      does not accept is refused.
+    function test_3349_contractWalletCoSignerGatesTheFill() public {
+        Mock1271Wallet wallet = new Mock1271Wallet(vm.addr(COSIGNER_PK));
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1608, 0);
+        o.coSigner = address(wallet);
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        uint64 until = uint64(block.timestamp + 10 minutes);
+
+        _expectFillRevert(
+            o,
+            _coSign(o, borrower, PRINCIPAL, until, signerPk),
+            abi.encodeWithSelector(LibSignedOffer.SignedOfferCoSignatureInvalid.selector)
+        );
+        assertGt(_fill(o, _coSign(o, borrower, PRINCIPAL, until, COSIGNER_PK)), 0, "the wallet's co-signature fills");
+    }
+
     /// @dev The four new fields are signed: changing any one breaks the
     ///      maker's signature.
     function test_3327_newFieldsAreSigned() public view {

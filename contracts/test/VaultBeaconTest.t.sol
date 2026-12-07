@@ -25,6 +25,7 @@ import {HelperTest} from "./HelperTest.sol";
 import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {MockERC1271Wallet} from "./mocks/MockERC1271Wallet.sol";
 
 /// @dev A second vault version: the same code and layout, plus a marker.
 contract VaultImplV2Marker is VaipakamVaultImplementation {
@@ -585,6 +586,34 @@ contract VaultBeaconTest is Test {
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotDiamond.selector, stranger));
         beacon.requestPin(vaultA, 2, EXP, sig);
+    }
+
+    /// #3349 — a vault whose owner is a contract wallet signs every beacon
+    ///         step through ERC-1271: a pin change, a pin-delay change and a
+    ///         cancel each pass with the wallet's answer, and a key the wallet
+    ///         does not accept is refused naming the wallet.
+    function test_aContractWalletOwnerSignsTheBeaconStepsThroughErc1271() public {
+        uint256 walletKey = 0xC0FFEE;
+        address wallet = address(new MockERC1271Wallet(vm.addr(walletKey)));
+        address vaultW = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(wallet);
+        assertEq(VaipakamVaultImplementation(vaultW).vaultOwner(), wallet, "the wallet owns the vault");
+
+        // A key the wallet does not accept is refused.
+        bytes memory wrong = _sign(BOB_KEY, beacon.pinDelayDigest(vaultW, 1 days));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.InvalidSignature.selector, vaultW, wallet));
+        beacon.setPinDelay(vaultW, 1 days, wrong);
+
+        // The pin delay, through the wallet's ERC-1271 answer.
+        beacon.setPinDelay(vaultW, 1 days, _sign(walletKey, beacon.pinDelayDigest(vaultW, 1 days)));
+        assertEq(beacon.pinDelay(vaultW), 1 days, "the delay is set");
+
+        // A pin change waits the delay, then a cancel signed the same way ends it.
+        bytes memory pin = _sign(walletKey, beacon.pinChangeDigest(vaultW, 3));
+        vm.prank(address(diamond));
+        beacon.requestPin(vaultW, 3, pin);
+        beacon.cancelPin(vaultW, _sign(walletKey, beacon.cancelPinDigest(vaultW)));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NoPinChange.selector, vaultW));
+        beacon.executePin(vaultW);
     }
 
     // ─── Protected mode: the pin delay ───────────────────────────────────
