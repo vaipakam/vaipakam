@@ -1,4 +1,4 @@
-## Thread — Vault wording sweep on the website and the app (PR #<n>)
+## Thread — Vault wording sweep on the website and the app (PR #4312)
 
 The website and the app now use one vocabulary for the vault. Assets are
 "added to your vault", never "deposited": the Vault page's controls, the
