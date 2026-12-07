@@ -87,6 +87,7 @@
     "EarlyWithdrawalSettleFacet",
     "RewardStagingViewFacet",
     "FlashLoanFacet",
+    "VaultRepayFacet",
     "ClaimFacet",
     "ClaimViewFacet",
     "LenderIntentViewFacet",

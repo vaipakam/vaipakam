@@ -52,6 +52,7 @@ import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFact
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
+import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
@@ -741,6 +742,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
             AutoExtendChargeFacet(ArtifactDeploy.deploy(type(AutoExtendChargeFacet).name));
         // #3748 — flash lending on a lender's lending balance.
         FlashLoanFacet flashLoanFacet = FlashLoanFacet(ArtifactDeploy.deploy(type(FlashLoanFacet).name));
+        VaultRepayFacet vaultRepayFacet = VaultRepayFacet(ArtifactDeploy.deploy(type(VaultRepayFacet).name));
         // #1841 - the one sale-exit verdict: the lender exit chooser's view and
         // the guard both sale entries self-call.
         SaleExitVerdictFacet saleExitVerdictFacet = SaleExitVerdictFacet(ArtifactDeploy.deploy(type(SaleExitVerdictFacet).name));
@@ -787,7 +789,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](160);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](161);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -970,6 +972,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[158] = _buildCut(address(collateralSwapCheckFacet), _getCollateralSwapCheckSelectors());
         // #3268 — the treasury park, split off SettlementLegFacet (EIP-170).
         cuts[159] = _buildCut(address(treasuryParkFacet), _getTreasuryParkSelectors());
+        // #4211 — repayment paid from the payer's own vault balance.
+        cuts[160] = _buildCut(address(vaultRepayFacet), _getVaultRepaySelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1801,6 +1805,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("earlyWithdrawalSettleFacet", address(earlyWithdrawalSettleFacet));
         Deployments.writeFacet("rewardStagingViewFacet", address(rewardStagingViewFacet));
         Deployments.writeFacet("flashLoanFacet", address(flashLoanFacet));
+        Deployments.writeFacet("vaultRepayFacet", address(vaultRepayFacet));
         Deployments.writeFacet("saleExitVerdictFacet", address(saleExitVerdictFacet));
         Deployments.writeFacet("sellerClaimFacet", address(sellerClaimFacet));
         Deployments.writeFacet("refinancePayoffFacet", address(refinancePayoffFacet));
@@ -2923,6 +2928,16 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[5] = CollateralSwapCheckFacet.previewSwapCollateral.selector;
     }
 
+    /// @dev Selectors for `VaultRepayFacet` (#4211) — the two vault-paid
+    ///      repayment entries and their two Diamond-internal leg hosts.
+    function _getVaultRepaySelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](4);
+        s[0] = VaultRepayFacet.repayLoanFromVault.selector;
+        s[1] = VaultRepayFacet.repayPartialFromVault.selector;
+        s[2] = VaultRepayFacet.payRepaymentFromVault.selector;
+        s[3] = VaultRepayFacet.payPartialFromVault.selector;
+    }
+
     /// @dev Selectors for `PositionWorthFacet` (#3667 part D) — the one
     ///      public read of a position token's worth and its blocks.
     function _getPositionWorthSelectors() internal pure returns (bytes4[] memory s) {
@@ -3801,8 +3816,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getAddCollateralSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](1);
+        s = new bytes4[](2);
         s[0] = AddCollateralFacet.addCollateral.selector;
+        s[1] = AddCollateralFacet.addCollateralFromVault.selector; // #4211
     }
 
     function _getTreasurySelectors() internal pure returns (bytes4[] memory s) {

@@ -529,7 +529,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     function vaultLegToStoredLender(uint256 loanId, address owner, address asset, uint256 amount) external {
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaultOutflow.toDiamondExact(owner, asset, amount, loanId, OutflowReason.STANDING_INSTRUCTION);
+        LibVaultOutflow.toDiamondExact(owner, asset, amount, loanId, OutflowReason.REPAYMENT);
         LibSanctionedLock.depositLockedInFull(s, s.loans[loanId].lender, loanId, asset, amount);
     }
 

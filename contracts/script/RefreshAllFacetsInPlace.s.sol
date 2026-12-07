@@ -87,6 +87,7 @@ import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFact
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
+import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
@@ -461,7 +462,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 159 -> 160: TreasuryParkFacet (#3268), the treasury park split off
     // SettlementLegFacet. Its three selectors move off SettlementLegFacet (a
     // Replace each); refreshed together with SettlementLegFacet.
-    uint256 public constant EXPECTED_FACETS = 160;
+    // 160 -> 161: VaultRepayFacet (#4211, repayment from the payer's own
+    // vault balance). Its selectors are new (Adds); RepayFacet self-calls
+    // its leg hosts, so the two are refreshed together.
+    uint256 public constant EXPECTED_FACETS = 161;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1770,6 +1774,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         items[159] = Item(
             "treasuryParkFacet", ArtifactDeploy.deploy(type(TreasuryParkFacet).name), _getTreasuryParkSelectors()
         );
+        items[160] = Item("vaultRepayFacet", ArtifactDeploy.deploy(type(VaultRepayFacet).name), _getVaultRepaySelectors());
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` moved here from ConfigFacet (EIP-170).

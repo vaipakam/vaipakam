@@ -188,7 +188,9 @@ abstract contract DiamondFacetNames {
     ///      `CollateralSwapCheckFacet` (#4191).
     ///      159 → 160 with `TreasuryParkFacet` (the treasury park, split
     ///      off SettlementLegFacet, #3268).
-    function cutFacetNames() internal pure returns (string[160] memory) {
+    ///      160 → 161 with `VaultRepayFacet` (#4211, repayment from the
+    ///      payer's own vault balance).
+    function cutFacetNames() internal pure returns (string[161] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -416,6 +418,8 @@ abstract contract DiamondFacetNames {
             // The whole collateral swap on an open loan (#4191).
             "CollateralSwapFacet",
             "CollateralSwapCheckFacet",
+            // Repayment from the payer's own vault balance (#4211).
+            "VaultRepayFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             // The partial swap-to-repay's settlement (EIP-170 split off

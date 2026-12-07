@@ -310,6 +310,7 @@ export interface DeploymentFacets {
   rewardStagingViewFacet?: HexAddress;
   /** #3748 — flash lending on a lender's lending balance. */
   flashLoanFacet?: HexAddress;
+  vaultRepayFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
   /** #2416 — the partial swap-to-repay route, split off swapToRepayFacet. */

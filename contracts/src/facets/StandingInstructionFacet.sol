@@ -19,6 +19,7 @@ import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
+import {LibRepaymentPayer} from "../libraries/LibRepaymentPayer.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibInterestPayment, IInterestPaymentHost} from "../libraries/LibInterestPayment.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -725,11 +726,11 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     function _payRepayment(LibVaipakam.Storage storage s, uint256 b, address holder, Plan.PaymentItem memory it) private {
         // The ordinary repayment, bound to the owner's payment reserve as
         // payer; it draws exactly what it charges.
-        LibStandingInstructions.bindReserveRepayer(it.loanId, holder);
+        LibRepaymentPayer.bind(it.loanId, holder, LibRepaymentPayer.FROM_RESERVE);
         (bool ok, bytes memory ret) = _attempt(abi.encodeWithSignature("repayLoan(uint256)", it.loanId));
         // A failed repayment never consumed the binding; clear it so nothing
         // later in this transaction can use it.
-        LibStandingInstructions.takeReserveRepayer(it.loanId);
+        LibRepaymentPayer.clear();
         if (!ok) {
             _failed(it.loanId, INSTRUCTION_REPAY_AT_DUE, ret);
             return;

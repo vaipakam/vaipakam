@@ -20,6 +20,7 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibFallbackCustody} from "../libraries/LibFallbackCustody.sol";
+import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
 
 /**
  * @title AddCollateralFacet
@@ -63,6 +64,18 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 restoredCollateralAmount,
         uint256 newHf
     );
+
+    /// @notice #4211 — a top-up from the vault was asked while the loan's
+    ///         collateral sits in `collateralVaultOwner`'s vault, not the
+    ///         caller's (the position could not be consolidated). The wallet
+    ///         top-up stays open.
+    error CollateralNotInCallersVault(uint256 loanId, address collateralVaultOwner);
+
+    /// @notice #4211 — `amount` of the caller's own vault balance joined the
+    ///         loan's collateral; emitted beside {CollateralAdded}, which is
+    ///         the same as for a wallet top-up.
+    /// @custom:event-category informational/settlement
+    event CollateralAddedFromVault(uint256 indexed loanId, address indexed payer, uint256 amount);
 
     /// @notice Emitted when a borrower adds collateral to an active loan.
     /// @param loanId The active loan ID.
@@ -109,6 +122,35 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 loanId,
         uint256 amount
     ) external nonReentrant {
+        _addCollateral(loanId, amount, false);
+    }
+
+    /**
+     * @notice Adds collateral to an active loan from the caller's own vault
+     *         balance of the collateral asset, instead of their wallet
+     *         (#4211). No wallet transfer and no approval.
+     * @dev    The same step as {addCollateral}, with another source: the
+     *         amount already sits in the vault that holds the loan's
+     *         collateral, so it only joins the loan's collateral lien and no
+     *         token moves. What may join is the caller's OWN balance only
+     *         ({LibOwnSpend}: what they could withdraw now, so never a lien,
+     *         a reserve, an offer's funds or a claim held for someone else; a
+     *         protected account's Ready balance). The position is
+     *         consolidated into the caller's vault first, as every top-up
+     *         does; where it cannot be, the collateral sits in another
+     *         party's vault and this refuses ({CollateralNotInCallersVault}),
+     *         and the wallet top-up stays open.
+     * @param loanId The ID of the active loan to top up.
+     * @param amount The additional collateral amount.
+     */
+    function addCollateralFromVault(
+        uint256 loanId,
+        uint256 amount
+    ) external nonReentrant {
+        _addCollateral(loanId, amount, true);
+    }
+
+    function _addCollateral(uint256 loanId, uint256 amount, bool fromVault) private {
         // T-090 v1.1 (#389) §5.8 — top-ups mutate
         // `loan.collateralAmount` mid-auction; the v1.1 commit's
         // `custodialCollateral` / makerAmount would drift from the
@@ -199,16 +241,24 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // counter ticks up under `loan.borrower` (where the lien lives).
         // For the common case (`msg.sender == loan.borrower`) this is
         // identical to the prior `vaultDepositERC20` self-deposit.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                VaultFactoryFacet.vaultDepositERC20From.selector,
-                msg.sender,        // payer
-                loan.borrower,     // vault owner (= lien.user)
-                loan.collateralAsset,
-                amount
-            ),
-            VaultDepositFailed.selector
-        );
+        if (fromVault) {
+            // #4211 — the amount is already in the vault that holds the
+            // collateral: it leaves the owner's own balance and joins the
+            // lien below. Nothing moves.
+            if (loan.borrower != msg.sender) revert CollateralNotInCallersVault(loanId, loan.borrower);
+            LibOwnSpend.spend(msg.sender, loan.collateralAsset, amount);
+        } else {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(
+                    VaultFactoryFacet.vaultDepositERC20From.selector,
+                    msg.sender,        // payer
+                    loan.borrower,     // vault owner (= lien.user)
+                    loan.collateralAsset,
+                    amount
+                ),
+                VaultDepositFailed.selector
+            );
+        }
 
         // Update loan collateral amount
         LibLoanCollateral.add(loan, amount);
@@ -254,6 +304,7 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             newLtv = abi.decode(result, (uint256));
         }
 
+        if (fromVault) emit CollateralAddedFromVault(loanId, msg.sender, amount);
         emit CollateralAdded(
             loanId,
             msg.sender,

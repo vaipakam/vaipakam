@@ -842,6 +842,9 @@
     "VpfiReturnSender.setVpfiToken(address)": "no preview named",
     "VpfiReturnSender.transferOwnership(address)": "no preview named",
     "VpfiReturnSender.unpause()": "no preview named",
-    "VpfiReturnSender.upgradeToAndCall(address,bytes)": "no preview named"
+    "VpfiReturnSender.upgradeToAndCall(address,bytes)": "no preview named",
+    "AddCollateralFacet.addCollateralFromVault(uint256,uint256)": "no preview named",
+    "VaultRepayFacet.repayLoanFromVault(uint256)": "no preview named",
+    "VaultRepayFacet.repayPartialFromVault(uint256,uint256)": "no preview named"
   }
 }
