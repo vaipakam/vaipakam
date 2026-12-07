@@ -293,6 +293,11 @@ interface BaseEnv {
    *  balance would not pay for the reserve of liquidations below, and a
    *  recovery message once it does again. Read-only; sends no transaction. */
   KEEPER_FEE_BALANCE_ALERT_ENABLED?: string;
+  /** 'true' arms the sanctions freshness alert (#4319, in addition to
+   *  KEEPER_ENABLED): an ops alert when a chain's own sanctions list was last
+   *  built from an OFAC publication more than 9 days old, or has had one part
+   *  applied for more than a day. Read-only; sends no transaction. */
+  SANCTIONS_FRESHNESS_ALERT_ENABLED?: string;
   /** Liquidations the fee reserve covers (positive whole number, default 20). */
   KEEPER_FEE_RESERVE_LIQUIDATIONS?: string;
   /** Gas limit assumed per liquidation (positive whole number, default
@@ -700,6 +705,7 @@ export const PLAIN_VAR_KEYS = [
   'EXPIRED_TEARDOWN_ENABLED',
   'VAULT_BEACON_UPKEEP_ENABLED',
   'KEEPER_FEE_BALANCE_ALERT_ENABLED',
+  'SANCTIONS_FRESHNESS_ALERT_ENABLED',
   'KEEPER_FEE_RESERVE_LIQUIDATIONS',
   'KEEPER_FEE_RESERVE_LIQUIDATION_GAS',
   'TERMS_ALERT_ENABLED',
@@ -929,6 +935,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     EXPIRED_TEARDOWN_ENABLED: raw.EXPIRED_TEARDOWN_ENABLED,
     VAULT_BEACON_UPKEEP_ENABLED: raw.VAULT_BEACON_UPKEEP_ENABLED,
     KEEPER_FEE_BALANCE_ALERT_ENABLED: raw.KEEPER_FEE_BALANCE_ALERT_ENABLED,
+    SANCTIONS_FRESHNESS_ALERT_ENABLED: raw.SANCTIONS_FRESHNESS_ALERT_ENABLED,
     KEEPER_FEE_RESERVE_LIQUIDATIONS: raw.KEEPER_FEE_RESERVE_LIQUIDATIONS,
     KEEPER_FEE_RESERVE_LIQUIDATION_GAS: raw.KEEPER_FEE_RESERVE_LIQUIDATION_GAS,
     TERMS_ALERT_ENABLED: raw.TERMS_ALERT_ENABLED,

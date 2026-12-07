@@ -59,6 +59,7 @@ import { PASS_CADENCE_SEC as REWARD_STAGING_UPKEEP_CADENCE_SEC, runRewardStaging
 import { PASS_CADENCE_SEC as EXPIRED_TEARDOWN_CADENCE_SEC, runExpiredTeardown } from './expiredTeardown';
 import { PASS_CADENCE_SEC as VAULT_BEACON_UPKEEP_CADENCE_SEC, runVaultBeaconUpkeep } from './vaultBeaconUpkeep';
 import { runKeeperFeeBalance } from './keeperFeeBalance';
+import { runSanctionsFreshness } from './sanctionsFreshness';
 import { runTermsAnnouncementAlert } from './termsAnnouncementAlert';
 import { PASS_CADENCE_SEC as PRICE_CHECKPOINT_CADENCE_SEC, runPriceCheckpoint } from './priceCheckpoint';
 import { PASS_CADENCE_SEC as RATE_REFERENCE_UPDATE_CADENCE_SEC, runRateReferenceUpdate } from './rateReferenceUpdate';
@@ -134,6 +135,16 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     cadenceMinutes: 1,
     why: 'warns ops when the keeper wallet cannot pay for its liquidations; fees jump in the same crash that makes liquidations due, so every tick (#3365)',
     run: runKeeperFeeBalance,
+  },
+  {
+    name: 'sanctionsFreshness',
+    // EVERY TICK, and paced inside: every staggered minute of the hour is
+    // taken. The pass looks at a chain once an hour (one batch of reads), and
+    // five minutes after a look that could not read the list
+    // (sanctionsFreshness.nextLookMs).
+    cadenceMinutes: 1,
+    why: 'warns ops when a sanctions list falls behind OFAC; the thresholds are days, so it paces itself hourly per chain, since no staggered minute is free (#4319)',
+    run: runSanctionsFreshness,
   },
   {
     name: 'matcher',

@@ -1581,6 +1581,7 @@ DELETE FROM keeper_send; \
 DELETE FROM keeper_switch_history; \
 DELETE FROM keeper_tier_evidence; \
 DELETE FROM keeper_market_source_answer; \
+DELETE FROM keeper_sanctions_freshness; \
 DELETE FROM keeper_runner_lease; \
 DELETE FROM keeper_deployment" )
 ```
