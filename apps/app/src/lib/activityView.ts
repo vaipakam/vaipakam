@@ -393,7 +393,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   MidTierPairAckSet: { label: 'Mid-tier asset pairing confirmed', category: 'other', priority: 40 },
   RiskStrictModeSet: { label: 'Strict mode setting updated', category: 'other', priority: 40 },
   // The depository vault, its payout queue and protected account mode.
-  VaultDeposited: { label: 'Deposited to vault', category: 'other', priority: 60 },
+  VaultDeposited: { label: 'Added to vault', category: 'other', priority: 60 },
   VaultWithdrawRequested: { label: 'Vault withdrawal requested', category: 'other', priority: 60 },
   UntrackedAdopted: { label: 'Tokens added to vault', category: 'other', priority: 60 },
   UntrackedDisowned: { label: 'Unsolicited tokens disowned', category: 'other', priority: 40 },

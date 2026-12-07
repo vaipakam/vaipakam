@@ -98,7 +98,7 @@ test('deposit, set a recovery address, protect, queue, cancel, list a pending ad
   } else {
     await expect(offer).toHaveCount(0);
   }
-  await page.getByRole('button', { name: /^deposit$/i }).click();
+  await page.getByRole('button', { name: /^add to vault$/i }).click();
   await expect(page.getByText(/deposited\. it can take a moment/i)).toBeVisible({ timeout: 120_000 });
   // Once the vault exists the offer is gone.
   await expect(offer).toHaveCount(0, { timeout: 60_000 });
