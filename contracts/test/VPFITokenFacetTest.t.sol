@@ -31,7 +31,7 @@ contract VPFITokenFacetTest is SetupTest {
             VPFIToken.initialize,
             (TOKEN_OWNER, INITIAL_RECIPIENT, INITIAL_MINTER)
         );
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), initData);
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initData))));
         token = VPFIToken(address(proxy));
     }
 
@@ -72,7 +72,7 @@ contract VPFITokenFacetTest is SetupTest {
             VPFIToken.initialize,
             (TOKEN_OWNER, INITIAL_RECIPIENT, INITIAL_MINTER)
         );
-        ERC1967Proxy proxy2 = new ERC1967Proxy(address(impl2), initData);
+        ERC1967Proxy proxy2 = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl2), initData))));
 
         // #575 — a rotation (non-zero previous → different) emits BOTH the
         // standard VPFITokenSet and the distinct VPFITokenRotated audit event.
