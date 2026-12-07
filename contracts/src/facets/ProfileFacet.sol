@@ -565,10 +565,21 @@ contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (s.approvedKeeperActions[msg.sender][keeper] != 0)
             revert KeeperAlreadyApproved();
-        if (s.approvedKeepersList[msg.sender].length >= LibVaipakam.MAX_APPROVED_KEEPERS)
-            revert KeeperWhitelistFull();
+        // #4325 — no one newly approves a stopped keeper, and a stopped
+        // address left on the list does not count toward the live cap. The
+        // list as a whole stays bounded (MAX_KEEPER_LIST_ENTRIES).
+        if (s.keeperStopped[keeper]) revert KeeperStopped(keeper);
+        address[] storage list = s.approvedKeepersList[msg.sender];
+        uint256 len = list.length;
+        if (len >= LibVaipakam.MAX_KEEPER_LIST_ENTRIES) revert KeeperWhitelistFull();
+        uint256 live;
+        for (uint256 i; i < len; ) {
+            if (!s.keeperStopped[list[i]]) ++live;
+            unchecked { ++i; }
+        }
+        if (live >= LibVaipakam.MAX_APPROVED_KEEPERS) revert KeeperWhitelistFull();
         s.approvedKeeperActions[msg.sender][keeper] = actions;
-        s.approvedKeepersList[msg.sender].push(keeper);
+        list.push(keeper);
         emit KeeperActionsUpdated(msg.sender, keeper, actions, 0);
     }
 

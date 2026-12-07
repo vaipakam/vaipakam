@@ -236,6 +236,54 @@ contract AggregatorAdapterTest is SetupTest {
         return adapter.idleAssets();
     }
 
+    // ─── #4325 keeper stop list ───────────────────────────────────────────────
+
+    function test_4325_stoppedKeeperCannotDriveTheAdapter() public {
+        _deposit(1_000 ether);
+        uint256 cp = _postBorrower(100 ether);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        vm.prank(keeper);
+        vm.expectRevert(abi.encodeWithSelector(AggregatorAdapterImplementation.KeeperStopped.selector, keeper));
+        adapter.matchLoan(cp, 100 ether);
+    }
+
+    function test_4325_principalNamesANewKeeper() public {
+        vm.prank(owner);
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        address fresh = makeAddr("freshKeeper");
+        vm.expectEmit(true, true, false, false, address(adapter));
+        emit AggregatorAdapterImplementation.KeeperSet(keeper, fresh);
+        vm.prank(aggregator);
+        adapter.setKeeper(fresh);
+        assertEq(adapter.keeper(), fresh, "new keeper");
+        // The stopped address is no longer the adapter's keeper at all.
+        vm.prank(keeper);
+        vm.expectRevert(AggregatorAdapterImplementation.NotKeeperOrPrincipal.selector);
+        adapter.matchLoan(1, 1);
+    }
+
+    function test_4325_onlyThePrincipalSetsTheKeeper() public {
+        vm.prank(keeper);
+        vm.expectRevert(AggregatorAdapterImplementation.NotAuthorizedPrincipal.selector);
+        adapter.setKeeper(makeAddr("x"));
+        vm.prank(owner);
+        vm.expectRevert(AggregatorAdapterImplementation.NotAuthorizedPrincipal.selector);
+        adapter.setKeeper(makeAddr("x"));
+    }
+
+    function test_4325_aStoppedAddressCannotBeNamedKeeper() public {
+        address bad = makeAddr("stoppedOne");
+        vm.prank(owner);
+        AdminFacet(address(diamond)).stopKeeper(bad);
+        vm.prank(aggregator);
+        vm.expectRevert(abi.encodeWithSelector(AggregatorAdapterImplementation.KeeperStopped.selector, bad));
+        adapter.setKeeper(bad);
+        vm.prank(aggregator);
+        vm.expectRevert(AggregatorAdapterImplementation.ZeroAddress.selector);
+        adapter.setKeeper(address(0));
+    }
+
     // ─── 1. Provisioning ───────────────────────────────────────────────────────
 
     function test_provision_registersIntentAndKeeper() public {

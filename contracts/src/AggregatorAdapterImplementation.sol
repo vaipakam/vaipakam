@@ -122,6 +122,8 @@ interface IVaipakamIntentSurface {
 
     /// @dev #633 — the Diamond's global delegated-keeper pause flag.
     function keepersPaused() external view returns (bool);
+    /// @dev #4325 — governance's per-address keeper stop.
+    function isKeeperStopped(address keeper) external view returns (bool);
 
     function paused() external view returns (bool);
 
@@ -235,6 +237,9 @@ contract AggregatorAdapterImplementation is
     /// @notice #633 — the Diamond's global delegated-keeper pause is active, so the
     ///         adapter's keeper cannot drive match/roll/claim through the adapter.
     error KeepersGloballyPaused();
+    /// @notice #4325 — governance stopped this adapter's keeper address for
+    ///         every account; the principal may name a new one ({setKeeper}).
+    error KeeperStopped(address keeper);
     /// @notice Raised when the adapter is below a mandated upgrade floor and a
     ///         new deposit is attempted (upgrade-or-halt; exit stays open).
     error AdapterUpgradeRequired();
@@ -268,6 +273,8 @@ contract AggregatorAdapterImplementation is
     event HaircutBpsSet(uint16 oldBps, uint16 newBps);
     /// @notice The principal wound the standing intent down (cancel + keeper off).
     event IntentWoundDown(address indexed principal);
+    /// @notice #4325 — the principal named a new keeper for this adapter.
+    event KeeperSet(address indexed previousKeeper, address indexed newKeeper);
     /// @notice A resolved-but-non-rollable loan's proceeds were claimed back into
     ///         the adapter and added back to the lending balance (re-entering idle/NAV).
     event LoanClaimedAndCompounded(uint256 indexed loanId, uint256 amount);
@@ -583,6 +590,25 @@ contract AggregatorAdapterImplementation is
         if (IVaipakamIntentSurface(diamond).keepersPaused()) {
             revert KeepersGloballyPaused();
         }
+        // #4325 — the adapter's keeper is stored here, not in the Diamond's
+        // delegation records, so it asks the Diamond's stop list itself.
+        if (IVaipakamIntentSurface(diamond).isKeeperStopped(msg.sender)) {
+            revert KeeperStopped(msg.sender);
+        }
+    }
+
+    /// @notice #4325 — the principal names the keeper that drives this
+    ///         adapter's matching and auto-roll, for example after
+    ///         governance stopped the old one. Only the principal; the new
+    ///         keeper gains no power beyond this adapter's forwarders, and a
+    ///         stopped address is refused.
+    function setKeeper(address newKeeper) external {
+        if (msg.sender != authorizedPrincipal) revert NotAuthorizedPrincipal();
+        if (newKeeper == address(0)) revert ZeroAddress();
+        if (IVaipakamIntentSurface(diamond).isKeeperStopped(newKeeper)) revert KeeperStopped(newKeeper);
+        address previous = keeper;
+        keeper = newKeeper;
+        emit KeeperSet(previous, newKeeper);
     }
 
     /// @dev Tier-1 screen on the REAL aggregator. Routing match/roll through the

@@ -2100,7 +2100,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getAdminSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](47);
+        s = new bytes4[](50);
         s[0] = AdminFacet.getTreasury.selector;
         s[1] = AdminFacet.setZeroExProxy.selector;
         s[2] = AdminFacet.setallowanceTarget.selector;
@@ -2161,6 +2161,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3173 — the bounded escape period.
         s[45] = AdminFacet.setEscapeGraceSeconds.selector;
         s[46] = AdminFacet.getEscapeGraceSeconds.selector;
+        // #4325 — the per-address keeper stop.
+        s[47] = AdminFacet.stopKeeper.selector;
+        s[48] = AdminFacet.unstopKeeper.selector;
+        s[49] = AdminFacet.isKeeperStopped.selector;
     }
 
     function _getProfileSelectors() internal pure returns (bytes4[] memory s) {

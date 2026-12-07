@@ -278,6 +278,9 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     event AggregatorAdaptersPausedSet(bool paused);
     /// @notice Emitted when the global delegated-keeper pause is toggled.
     event KeepersPausedSet(bool paused);
+    /// @notice #4325 — `keeper` was stopped (true) or released (false) for
+    ///         every account, by `by`.
+    event KeeperStopSet(address indexed keeper, bool stopped, address indexed by);
     /// @notice Emitted when peer-protocol LTV reads are paused/unpaused.
     event PeerLtvReadsPausedSet(bool paused);
 
@@ -299,6 +302,34 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     {
         LibVaipakam.storageSlot().protocolCfg.keepersPaused = value;
         emit KeepersPausedSet(value);
+    }
+
+    /// @notice #4325 — stop one keeper address for every account (VLT-420):
+    ///         it passes no delegated keeper check (every loan step, every
+    ///         principal step and the vault's lock-only approval), no
+    ///         `KEEPER_ROLE` gate and no aggregator adapter's keeper gate, and
+    ///         no one may newly approve it. Users' own approvals stay recorded,
+    ///         so the app can say the keeper they approved is stopped.
+    /// @dev    Protective, so the pause Safe may do it at once (PAUSER_ROLE),
+    ///         as may the admin. Releasing is {unstopKeeper}, admin only.
+    ///         A stop is a public transaction a thief can see coming: where
+    ///         the network has a public mempool, send it privately.
+    function stopKeeper(address keeper) external onlyAdminOrPauser {
+        if (keeper == address(0)) revert InvalidAddress();
+        LibVaipakam.storageSlot().keeperStopped[keeper] = true;
+        emit KeeperStopSet(keeper, true, msg.sender);
+    }
+
+    /// @notice #4325 — release a stopped keeper address. A loosening, so
+    ///         admin only: after handover it waits the Timelock.
+    function unstopKeeper(address keeper) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        LibVaipakam.storageSlot().keeperStopped[keeper] = false;
+        emit KeeperStopSet(keeper, false, msg.sender);
+    }
+
+    /// @notice #4325 — whether governance stopped `keeper` for every account.
+    function isKeeperStopped(address keeper) external view returns (bool) {
+        return LibVaipakam.storageSlot().keeperStopped[keeper];
     }
 
     /// @notice #633 — the global delegated-keeper pause flag. External so the

@@ -1059,7 +1059,8 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         uint256 len = keepers.length;
         for (uint256 i; i < len; ) {
             address k = keepers[i];
-            if (s.offerKeeperEnabled[offerId][k]) {
+            // #4325 — a stopped keeper is not latched onto a new loan.
+            if (s.offerKeeperEnabled[offerId][k] && !s.keeperStopped[k]) {
                 s.loanKeeperEnabled[loanId][k] = true;
             }
             unchecked { ++i; }

@@ -53,6 +53,22 @@ contract AdminKillSwitchTest is SetupTest {
 
     // ─── Flag 2: keeper pause (#1638 — every KEEPER_ROLE entry) ─────────────
 
+    /// #4325 — a stopped address keeps KEEPER_ROLE but every keeper entry
+    /// refuses it by name, until the admin lifts the stop.
+    function test_4325_stoppedKeeperRoleHolderIsRefused() public {
+        address asset = makeAddr("tierAsset");
+        vm.prank(owner);
+        AdminFacet(address(diamond)).stopKeeper(owner);
+        vm.prank(owner);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.KeeperStopped.selector, owner));
+        ConfigFacet(address(diamond)).setKeeperTier(asset, 2);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).unstopKeeper(owner);
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setKeeperTier(asset, 2);
+        assertEq(ConfigFacet(address(diamond)).getKeeperTier(asset), 2);
+    }
+
     function test_keepersPaused_blocksSetKeeperTier() public {
         address asset = makeAddr("tierAsset");
         vm.prank(owner);

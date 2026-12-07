@@ -840,7 +840,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](47);
+        selectors = new bytes4[](50);
         selectors[0] = AdminFacet.getTreasury.selector;
         selectors[1] = AdminFacet.setZeroExProxy.selector;
         selectors[2] = AdminFacet.setallowanceTarget.selector;
@@ -894,6 +894,10 @@ contract HelperTest {
         // #3173 — the bounded escape period.
         selectors[45] = AdminFacet.setEscapeGraceSeconds.selector;
         selectors[46] = AdminFacet.getEscapeGraceSeconds.selector;
+        // #4325 — the per-address keeper stop.
+        selectors[47] = AdminFacet.stopKeeper.selector;
+        selectors[48] = AdminFacet.unstopKeeper.selector;
+        selectors[49] = AdminFacet.isKeeperStopped.selector;
         return selectors;
     }
 

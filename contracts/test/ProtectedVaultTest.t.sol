@@ -881,6 +881,80 @@ contract ProtectedVaultTest is Test {
         assertTrue(_locked());
     }
 
+    // ─── Keeper stop list (#4325, VLT-420) ───────────────────────────────
+
+    function _approveLockKeeper() internal {
+        vm.startPrank(user);
+        ProfileFacet(address(diamond)).setKeeperAccess(true);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+        vm.stopPrank();
+    }
+
+    function testStoppedKeeperCannotLockAVault() public {
+        _enable();
+        _approveLockKeeper();
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        assertTrue(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+        vm.prank(keeper);
+        vm.expectRevert(IVaipakamErrors.KeeperAccessRequired.selector);
+        _prot().lockVaultFor(user);
+        assertFalse(_locked());
+    }
+
+    function testUnstoppedKeeperLocksAgain() public {
+        _enable();
+        _approveLockKeeper();
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        AdminFacet(address(diamond)).unstopKeeper(keeper);
+        assertFalse(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+        vm.prank(keeper);
+        _prot().lockVaultFor(user);
+        assertTrue(_locked());
+    }
+
+    function testApprovingAStoppedKeeperIsRefused() public {
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.KeeperStopped.selector, keeper));
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+    }
+
+    function testPauserStopsButOnlyTheAdminLiftsAStop() public {
+        address pauser = makeAddr("pauser");
+        AccessControlFacet(address(diamond)).grantRole(keccak256("PAUSER_ROLE"), pauser);
+        vm.prank(pauser);
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        assertTrue(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+        vm.prank(pauser);
+        vm.expectRevert();
+        AdminFacet(address(diamond)).unstopKeeper(keeper);
+        assertTrue(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+    }
+
+    function testOthersCannotStopAKeeper() public {
+        vm.prank(thief);
+        vm.expectRevert();
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        assertFalse(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+    }
+
+    function testStoppedKeeperDoesNotFillTheApprovedCap() public {
+        vm.startPrank(user);
+        uint256 cap = LibVaipakam.MAX_APPROVED_KEEPERS;
+        for (uint256 i; i < cap; ++i) {
+            ProfileFacet(address(diamond)).approveKeeper(
+                makeAddr(string(abi.encodePacked("k", vm.toString(i)))), LibVaipakam.KEEPER_ACTION_LOCK_VAULT
+            );
+        }
+        address extra = makeAddr("extra");
+        vm.expectRevert();
+        ProfileFacet(address(diamond)).approveKeeper(extra, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+        vm.stopPrank();
+        AdminFacet(address(diamond)).stopKeeper(makeAddr("k0"));
+        vm.prank(user);
+        ProfileFacet(address(diamond)).approveKeeper(extra, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+    }
+
     function testKeeperWithoutTheLockBitCannotLock() public {
         _enable();
         vm.prank(keeper);

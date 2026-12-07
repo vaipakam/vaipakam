@@ -9421,6 +9421,14 @@ library LibVaipakam {
         ///      `clearSaleInstruction`; deleted by any slot sale or takeover
         ///      of the loan (`InstantTakeoverFacet`).
         mapping(uint256 => SaleInstruction) saleInstruction;
+        /// @dev #4325 — keeper addresses governance has stopped for every
+        ///      account (VLT-420). A stopped address passes no delegated
+        ///      keeper check, no `KEEPER_ROLE` gate and no adapter keeper
+        ///      gate. Written only by `AdminFacet.stopKeeper` (the pause
+        ///      Safe or the admin, at once) and `AdminFacet.unstopKeeper`
+        ///      (the admin, so the Timelock's wait after handover).
+        ///      Appended — append-only.
+        mapping(address => bool) keeperStopped;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -11329,6 +11337,11 @@ library LibVaipakam {
     uint64 internal constant BACKSTOP_MIN_DELAY_DEFAULT = 1 days;
 
     uint256 internal constant MAX_APPROVED_KEEPERS = 5;
+    /// @dev #4325 — a user's keeper list may hold stopped addresses beyond
+    ///      the live cap (a stop does not remove the user's own entry), but
+    ///      never more than this many entries in all, so every walk of the
+    ///      list stays bounded.
+    uint256 internal constant MAX_KEEPER_LIST_ENTRIES = 2 * MAX_APPROVED_KEEPERS;
 
     // ─── Phase 6: Keeper action bitmask constants ────────────────────────────
     // Each keeper carries a `uint16` bitmask of actions they're authorised to
@@ -12129,6 +12142,11 @@ library LibVaipakam {
     }
 
     /// @dev #633 — global delegated-keeper pause (default false=active).
+    /// @notice #4325 — governance stopped `keeper` for every account.
+    function keeperStopped(address keeper) internal view returns (bool) {
+        return storageSlot().keeperStopped[keeper];
+    }
+
     function cfgKeepersPaused() internal view returns (bool) {
         return storageSlot().protocolCfg.keepersPaused;
     }

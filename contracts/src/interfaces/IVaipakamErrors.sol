@@ -218,6 +218,10 @@ interface IVaipakamErrors {
     ///         {LibAuth.requireActiveKeeper}, the one gate every such entry
     ///         point uses.
     error KeepersPaused();
+    /// @notice #4325 — governance stopped this keeper address for every
+    ///         account (`AdminFacet.stopKeeper`), so it may not act as a
+    ///         keeper, and no one may newly approve it.
+    error KeeperStopped(address keeper);
     error KeeperAlreadyApproved();
     error KeeperNotApproved();
     error KeeperWhitelistFull();
