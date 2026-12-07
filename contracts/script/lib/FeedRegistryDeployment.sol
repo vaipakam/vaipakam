@@ -28,11 +28,12 @@ import {ArtifactDeploy} from "./ArtifactDeploy.sol";
  *           production chain, and it must not be the admin. A testnet without
  *           one gets the admin, said so in the log; the handover rotates it to
  *           the Pauser Safe and the handover gate refuses anything else.
- *         - delay: the contract's default (3 days) on a production chain. A
+ *         - delay: the contract's default (7 days) on a production chain. A
  *           testnet gets `FEED_REGISTRY_DELAY_SECONDS`, 0 when unset, so its
  *           mock rig can register in the same run.
- *         - proposer: none. The feed service (#2880 step 3) is appointed when
- *           it exists; until then only the owner proposes.
+ *         - proposer: none. The feed service (#4228, ops/feed-registry/) is
+ *           appointed by the owner when it is armed; until then only the
+ *           owner proposes.
  *         - entries: none. Feeds reach it only by proposal: the mock rig's on
  *           a testnet, the reviewed bindings file's on a production chain.
  *

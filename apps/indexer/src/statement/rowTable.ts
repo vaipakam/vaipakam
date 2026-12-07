@@ -2094,6 +2094,17 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: 'vpfi',
     legs: [{ party: { arg: 'keeper' }, direction: 'in', kind: 'Keeper reward received', side: null }],
   },
+  {
+    // The lent amount leaves the lender's vault and comes back to it in the
+    // same transaction, so only the fee the owner keeps is a row. The
+    // platform's part (0 by default) arrives and leaves inside the same call
+    // and is never the lender's.
+    id: 'FlashLoanSource.lenderPart',
+    event: 'FlashLoanSource',
+    amount: { arg: 'lenderPart' },
+    asset: { arg: 'asset' },
+    legs: [{ party: { arg: 'lender' }, direction: 'in', kind: 'Flash loan fee received', side: null }],
+  },
 ];
 
 /**
@@ -2102,6 +2113,9 @@ export const ROW_RULES: readonly RowRule[] = [
  * reward-claim mutation, to be here or in ROW_RULES.
  */
 export const LEFT_OUT: Readonly<Record<string, string>> = {
+  // Flash loans.
+  FlashLoan: 'The amount leaves and returns within one transaction; each lender’s fee is stated by its FlashLoanSource row.',
+  FlashConsentSet: 'A lender’s consent setting; moves nothing.',
   // Opening and terms.
   LoanInitiatedDetails: 'The loan’s terms; the statement reads them for the per-loan view and the assets, and the amount is LoanInitiated’s.',
   OfferAccepted: 'Opens the loan whose LoanInitiated states the amounts.',

@@ -1356,6 +1356,10 @@ EOF
         2>&1 | grep -E "^status" | head -1 || true
     done
     echo "  Final partial-fill flag: $(cast call $DIAMOND_FOR_FLAGS 'getPartialFillEnabled()(bool)' --rpc-url $RPC | tr '\n' ' ')"
+    # #4129 — DeployDiamond step 5h switches flash lending on where its
+    # launch list row is `on` (every network, owner decision 2026-12-02).
+    # Read it back here; the daily launch check compares it.
+    echo "  Final flash lending switch: $(cast call $DIAMOND_FOR_FLAGS 'getFlashLendingConfig()(bool,uint16,uint16,uint8)' --rpc-url $RPC | head -1)"
   fi
 
   # ── Indexer cursor: the indexer owns it ─────────────────────────

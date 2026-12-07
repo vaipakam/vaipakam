@@ -72,6 +72,7 @@ export const ALLOWED = [
   { site: 'src/facets/RiskFacet.sol:RiskFacet.triggerPartialLiquidation', count: 1, reason: `${NON_PARTY} The partial liquidator's bonus.` },
   { site: 'src/facets/ForcedSaleFacet.sol:ForcedSaleFacet._settle', count: 1, reason: `${NON_PARTY} The keeper's bonus.` },
   { site: 'src/facets/TreasuryFacet.sol:TreasuryFacet.claimTreasuryFees', count: 1, reason: 'The admin\'s claim of the protocol\'s own fees to the treasury claimant; no user funds.' },
+  { site: 'src/vault/VaultOutsideCalls.sol:VaultOutsideCalls.flashOut', count: 1, reason: 'A loan for one transaction (#3748, #4150): the vault lends to the borrower\'s contract and the same call refuses unless the vault ends holding at least what it held plus the fee. Nothing a party is owed; the asset returns within the transaction.' },
   { site: 'src/facets/TreasuryFeeFacet.sol:TreasuryFeeFacet.collectFeeFromDiamond', count: 1, reason: 'A fee to the treasury (a protocol address); no user payout.' },
   { site: 'src/libraries/LibSanctionedLock.sol:LibSanctionedLock.depositLocked', count: 1, reason: INTO_VAULT },
   { site: 'src/libraries/LibFacet.sol:LibFacet.creditOwnVault', count: 1, reason: INTO_VAULT },

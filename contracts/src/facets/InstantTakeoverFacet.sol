@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
@@ -388,6 +389,9 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         SaleExitVerdictFacet(address(this)).requireSaleExitOpen(loanId, holder, SaleExitVerdictFacet.SaleRoute.Direct);
         borrowerNow = LibPositionNFT.ownerOf(loan.borrowerTokenId);
         if (incoming == holder || incoming == borrowerNow) revert InstantTakeoverSameParty(incoming);
+        // An aggregator adapter holds only the positions its own slot opens
+        // (the position move refuses it too); named here so the preview says so.
+        if (s.isAggregatorAdapter[incoming]) revert IVaipakamErrors.PositionToAggregatorAdapter(incoming);
         price = _admitTakeover(s, loan, incoming, slot, buy, byInstruction, holderPriceBps);
         if (buy) {
             // A locked holder's sale may not pay a rate shortfall out of the

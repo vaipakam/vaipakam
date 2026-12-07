@@ -365,6 +365,8 @@ FACETS=(
   # #3902 — split off EarlyWithdrawal and RewardStagingDomain.
   "EarlyWithdrawalSettleFacet"
   "RewardStagingViewFacet"
+  # #3748 — flash lending on a lender's lending balance.
+  "FlashLoanFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"

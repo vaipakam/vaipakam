@@ -166,7 +166,15 @@ describe('the write seam — the guard inside the statement', () => {
     // The seam is exercised, not vacuous: the keeper does write such tables.
     // (The LOCK tables left this list with #1722: the agent owns them now,
     // and its route refuses a request naming another Diamond instead.)
-    expect([...written].sort()).toEqual(['notifications', 'notify_state', 'oracle_snapshot_state', 'pre_grace_notify_state']);
+    // (#4201: the fee relayer's display copy and its queue marks join them.)
+    expect([...written].sort()).toEqual([
+      'notifications',
+      'notify_state',
+      'oracle_snapshot_state',
+      'pre_grace_notify_state',
+      'safety_relayer_status',
+      'safety_step_queue',
+    ]);
   });
 });
 

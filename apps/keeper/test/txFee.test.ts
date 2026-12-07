@@ -7,7 +7,9 @@ import { createPublicClient, custom, encodeAbiParameters, toFunctionSelector, ty
 import { baseSepolia } from 'viem/chains';
 import {
   estimateTxFeeWei,
+  estimateNonGasFeeWei,
   feeNumeraireValue,
+  receiptNonGasFeeWei,
   txFeeModel,
   txFeeUnpricedReason,
   wrappedNativeToken,
@@ -125,5 +127,40 @@ describe('feeNumeraireValue', () => {
   it('has no value on a chain with no known wrapped native token, or when the price is unreadable', async () => {
     expect((await feeNumeraireValue(reader(1n) as never, DIAMOND, 97, 1n)).kind).toBe('unpriced');
     expect((await feeNumeraireValue(reader('throw') as never, DIAMOND, 84532, 1n)).kind).toBe('unpriced');
+  });
+});
+
+describe('the fee parts outside gas x price (#4201, Codex #4260 r2)', () => {
+  const tx = { account: DIAMOND, to: DIAMOND, data: '0x' as const, gas: 50_000n };
+  it('is nothing on a gas-only chain and refuses an unknown fee model', async () => {
+    expect(await estimateNonGasFeeWei({} as never, 421614, tx)).toBe(0n);
+    await expect(estimateNonGasFeeWei({} as never, 97, tx)).rejects.toThrow(/fee model/);
+    expect(await receiptNonGasFeeWei({} as never, 1, { gasUsed: 1n, blockNumber: 1n })).toBe(0n);
+    await expect(receiptNonGasFeeWei({} as never, 97, { gasUsed: 1n, blockNumber: 1n })).rejects.toThrow(/fee model/);
+  });
+
+  it("settles an OP-stack receipt with its L1 data fee and the operator fee from the receipt's own fields", async () => {
+    const none = { readContract: async () => { throw new Error('not read'); } };
+    const r = { gasUsed: 50_000n, blockNumber: 9n, l1Fee: '0x1b58', operatorFeeScalar: '0x1e8480', operatorFeeConstant: '0xb' };
+    expect(await receiptNonGasFeeWei(none as never, 84532, r)).toBe(7_000n + 100_011n);
+  });
+
+  it('reads the operator fee parameters at the block when the receipt leaves them out', async () => {
+    const seen: unknown[] = [];
+    const c = {
+      readContract: async (q: { functionName: string; blockNumber?: bigint }) => {
+        seen.push(q.blockNumber);
+        return q.functionName === 'operatorFeeScalar' ? 2_000_000 : 11n;
+      },
+    };
+    expect(await receiptNonGasFeeWei(c as never, 84532, { gasUsed: 50_000n, blockNumber: 9n, l1Fee: 7_000n } as never)).toBe(7_000n + 100_011n);
+    expect(seen).toEqual([9n, 9n]);
+  });
+
+  it('fails closed when a part cannot be read, never settling a fee that leaves it out', async () => {
+    const down = { readContract: async () => { throw new Error('fetch failed'); } };
+    await expect(receiptNonGasFeeWei(down as never, 84532, { gasUsed: 1n, blockNumber: 1n, l1Fee: '0x1' } as never)).rejects.toThrow();
+    await expect(receiptNonGasFeeWei(down as never, 84532, { gasUsed: 1n, blockNumber: 1n })).rejects.toThrow(/L1 data fee/);
+    await expect(receiptNonGasFeeWei(down as never, 84532, { gasUsed: 1n, blockNumber: 1n, l1Fee: 'ten' } as never)).rejects.toThrow(/does not read as an amount/);
   });
 });

@@ -18,6 +18,11 @@
  * Each tick first confirms the shared database's schema (`hostTick.ts`),
  * because on a machine there is no deploy step to do it.
  *
+ * `--safety-relayer` runs the fee relayer for signed safety steps (#4201)
+ * instead of the keeper: the same bundle, its own unit, env file, key and
+ * lease (`safetyRelayerHost.ts`). Neither mode starts with the other's key in
+ * its environment.
+ *
  * `--check` loads everything, reports the configuration it would run with,
  * and exits 0 without starting the clock or touching the database. CI runs
  * each new bundle this way before publishing it, and the machine's updater
@@ -34,6 +39,7 @@ import { keeperBuild, setKeeperBuild } from '../src/decisionRecord';
 import { buildHostEnv } from './hostEnv';
 import { createHostLeaseRenewal, createHostTick } from './hostTick';
 import { createTickRunner, minuteFloor, msUntilNextMinute } from './scheduler';
+import { RELAYER_KEY, createRelayerLeaseRenewal, createRelayerTick, relayerArmed, relayerEnvRefusal } from './safetyRelayerHost';
 
 function log(line: string): void {
   // eslint-disable-next-line no-console
@@ -55,7 +61,13 @@ function readBuild(): string {
 }
 
 function main(): void {
+  if (process.argv.includes('--safety-relayer')) return relayerMain();
   setKeeperBuild(readBuild());
+  if (process.env[RELAYER_KEY]) {
+    // #4201 — the keeper never holds the relayer key.
+    log(`[keeper-host] ${RELAYER_KEY} is set in the keeper's environment; the keeper never holds the relayer key. Not starting.`);
+    process.exit(1);
+  }
   log(`[keeper-host] build: ${keeperBuild()}`);
   const { env, missingD1, refusedD1 } = buildHostEnv(process.env);
   if (refusedD1 !== null) log(`[keeper-host] ${refusedD1}; every tick will decline`);
@@ -112,6 +124,52 @@ function main(): void {
   process.on('SIGINT', () => stop('SIGINT'));
 
   log(`[keeper-host] started pid=${process.pid}; first tick at the next minute boundary`);
+  schedule();
+}
+
+/** The fee relayer's clock: one run per minute, the same stop handling. */
+function relayerMain(): void {
+  log(`[safety-relayer] build: ${readBuild()}`);
+  const refused = relayerEnvRefusal(process.env);
+  if (process.argv.includes('--check')) {
+    log(`[safety-relayer] check: build loads; ${refused ?? 'key set'}; ${relayerArmed(process.env) ? 'armed' : 'not armed'}`);
+    return;
+  }
+  if (refused !== null) {
+    log(`[safety-relayer] not starting: ${refused}`);
+    process.exit(1);
+  }
+  log(`[safety-relayer] ${relayerArmed(process.env) ? 'armed' : 'not armed (SAFETY_RELAYER_ENABLED unset): reports only, sends nothing'}`);
+  const run = createRelayerTick({ vars: () => process.env, log });
+  const runner = createTickRunner({
+    runTick: async (_at, launch) => launch('safetyRelayer', run),
+    // A run longer than the lease's TTL renews it instead of letting a
+    // failover host take it and send beside this one (Codex #4260 r4).
+    onSkip: createRelayerLeaseRenewal({ vars: () => process.env, log }),
+    log,
+  });
+  let stopping = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => {
+    timer = setTimeout(() => {
+      if (stopping) return;
+      runner.fire(minuteFloor(Date.now()));
+      schedule();
+    }, msUntilNextMinute(Date.now()));
+  };
+  const stop = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    if (timer !== undefined) clearTimeout(timer);
+    log(`[safety-relayer] ${signal}: no further runs; waiting for the one in flight`);
+    void runner.idle().then(() => {
+      log('[safety-relayer] stopped');
+      process.exit(0);
+    });
+  };
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  process.on('SIGINT', () => stop('SIGINT'));
+  log(`[safety-relayer] started pid=${process.pid}; first run at the next minute boundary`);
   schedule();
 }
 

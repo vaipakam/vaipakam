@@ -1914,6 +1914,44 @@ library LibVaipakam {
         uint256 interest;
     }
 
+    /// @dev #3748 — flash lending's governed settings. `enabled` is the
+    ///      master switch (off in the contract; the launch configuration
+    ///      switches it on, #4150). `minFeeBps` / `maxFeeBps` bound a lender's
+    ///      fee as stored, 0 <= min <= max <= 100 (both 0 until set, so the
+    ///      contract alone charges nothing; the launch configuration sets
+    ///      both, #4150). `maxSources` bounds the lenders one flash loan may
+    ///      name (0 = the instant market's fill bound). Written only by
+    ///      `FlashLoanFacet`'s ADMIN setters.
+    struct FlashLendingConfig {
+        bool enabled;
+        uint16 minFeeBps;
+        uint16 maxFeeBps;
+        uint8 maxSources;
+        /// @dev #4150 — the platform's part of a flash fee, in bps of the
+        ///      fee, 0 (the default: the lender keeps the whole fee) up to
+        ///      the yield fee rate in force. Appended in the same slot.
+        uint16 platformShareBps;
+        /// @dev #4150 — true once {FlashLoanFacet.setFlashFeeBounds} has run.
+        ///      The stored bounds are read as they are (0/0 is a real
+        ///      setting, the free path), so this flag, not a zero, says
+        ///      whether they were ever set. Flash lending cannot be turned
+        ///      on before it is. Appended in the same slot.
+        bool feeBoundsSet;
+    }
+
+    /// @dev #3748 / #3811 — a lender's consent to lend its lending balance
+    ///      in one asset for a single transaction, the fee it asks in basis
+    ///      points of the amount drawn, and when it was given (a draw waits
+    ///      the slot minimum age from it, #3443). One per lender and lending
+    ///      asset, never per slot (`LendingBalanceDesign.md` 3.8): setting a
+    ///      slot's terms does not touch it, and no slot has to be active.
+    ///      Written only by `FlashLoanFacet.setFlashConsent`.
+    struct FlashConsent {
+        bool on;
+        uint16 feeBps;
+        uint64 setAt;
+    }
+
     /// @dev #3328 — the kind of collateral set a collection offer names.
     ///      `None` marks an offer that is not a collection offer.
     enum CollateralSetKind {
@@ -9413,6 +9451,15 @@ library LibVaipakam {
         ///      `clearSaleInstruction`; deleted by any slot sale or takeover
         ///      of the loan (`InstantTakeoverFacet`).
         mapping(uint256 => SaleInstruction) saleInstruction;
+        /// @dev #3748 — flash lending's governed settings. Appended.
+        FlashLendingConfig flashCfg;
+        /// @dev #3748 — per lending asset, governance's off switch for flash
+        ///      lending. It can only remove an asset that is otherwise
+        ///      eligible; it never makes one eligible. Appended.
+        mapping(address => bool) flashAssetOff;
+        /// @dev #3748 — each lender's flash consent per lending asset
+        ///      (`FlashConsent`). Appended.
+        mapping(address => mapping(address => FlashConsent)) flashConsent;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

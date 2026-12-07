@@ -165,6 +165,19 @@
   },
   {
     "type": "function",
+    "name": "OUTSIDE_CALLS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "POSITION_NFT",
     "inputs": [],
     "outputs": [
@@ -456,6 +469,40 @@
       }
     ],
     "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "flashOut",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
     "stateMutability": "nonpayable"
   },
   {
@@ -1633,12 +1680,12 @@
     ],
     "outputs": [
       {
-        "name": "spent",
+        "name": "",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "received",
+        "name": "",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -2045,6 +2092,43 @@
   },
   {
     "type": "event",
+    "name": "VaultFlashOut",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "receiver",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "fee",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "gained",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "VaultGrantClosed",
     "inputs": [
       {
@@ -2236,6 +2320,16 @@
   {
     "type": "error",
     "name": "DiamondCallFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "FlashOutcomeRefused",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "FlashRunning",
     "inputs": []
   },
   {

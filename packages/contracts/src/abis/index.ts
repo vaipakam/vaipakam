@@ -119,6 +119,7 @@ import StandingInstructionPlanFacetABI from './StandingInstructionPlanFacet.json
 import ExitInstructionSettingsFacetABI from './ExitInstructionSettingsFacet.json';
 import EarlyWithdrawalSettleFacetABI from './EarlyWithdrawalSettleFacet.json';
 import RewardStagingViewFacetABI from './RewardStagingViewFacet.json';
+import FlashLoanFacetABI from './FlashLoanFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -352,6 +353,7 @@ export {
   ExitInstructionSettingsFacetABI,
   EarlyWithdrawalSettleFacetABI,
   RewardStagingViewFacetABI,
+  FlashLoanFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,
