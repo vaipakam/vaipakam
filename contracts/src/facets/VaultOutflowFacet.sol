@@ -22,6 +22,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
 import {LibReferral} from "../libraries/LibReferral.sol";
+import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 
 /// @dev The protected-mode payout gate's host (`VaultPayoutFacet`).
 interface IVaultOutflowPayoutGate {
@@ -254,6 +255,12 @@ contract VaultOutflowFacet is IVaipakamErrors {
     function _outflow(address user, VaultOutflowTypes.Outflow memory o) private returns (uint256 delivered) {
         // Nothing to move is a no-op, as a zero withdrawal always was.
         if (o.amount == 0) return 0;
+        // #4211 — a step at the borrower side holder's own choice that pays
+        // the lender's side from this vault (its free balance, or a sale of
+        // the loan's collateral) waits out the newly-held period and is
+        // refused while the account is locked: the one guard, asked here for
+        // the reasons it names, so no route can pay around it.
+        if (LibHolderStepGuard.isHolderStep(o.reason)) LibHolderStepGuard.enforce(o.ref, user);
         address proxy = LibFacet.getOrCreateVault(user);
         // Payout rule (2026-11-19) — an amount already in the account's own
         // vault, just released from its lien or reservation, becomes free
@@ -386,6 +393,19 @@ contract VaultOutflowFacet is IVaipakamErrors {
     }
 
     /**
+     * @notice #4211 — what stops a holder step on `loanId` paid from
+     *         `payer`'s vault now, by the one guard the policy enforces
+     *         ({LibHolderStepGuard}): `code` 0 open, 1 the account is locked,
+     *         2 the borrower side is newly held; `opensAt` is when the wait
+     *         ends (0 when no receipt is recorded, or for a lock). A
+     *         standing instruction's run reads it to skip with its reason,
+     *         and the app to show when a step from the vault opens.
+     */
+    function holderStepBlocker(uint256 loanId, address payer) external view returns (uint8 code, uint256 opensAt) {
+        return LibHolderStepGuard.blocker(loanId, payer);
+    }
+
+    /**
      * @notice Open a just-in-time allowance on `user`'s vault for this
      *         transaction (§3.5). The vault checks the spender's registry set.
      */
@@ -399,6 +419,10 @@ contract VaultOutflowFacet is IVaipakamErrors {
         // the sale settles; Stage B (#3379) bounds it by that lien at the
         // vault.
         if (g.class_ == VaultOutflowTypes.GrantClass.OrderTaker) {
+            // #4211 — the order-taker grant is the limit-order swap-to-repay
+            // lot: a sale of the collateral at the holder's choice, under the
+            // same holder-step guard as the direct sale.
+            LibHolderStepGuard.enforce(g.ref, user);
             VaultOutflowTypes.Outflow memory probe;
             probe.kind = g.kind;
             probe.asset = g.asset;

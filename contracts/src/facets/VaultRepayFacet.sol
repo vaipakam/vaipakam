@@ -8,6 +8,8 @@ import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibRepaymentPayer} from "../libraries/LibRepaymentPayer.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -33,6 +35,18 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
  *         a reserve, an offer's funds, a claim held for a position holder or a
  *         parked leg can never pay, liened or not; a protected account may
  *         spend only its Ready balance (#3344).
+ *
+ *         Who may pay from a vault ({_requireVaultPayer}): only the holder of
+ *         the loan's borrower side, from the vault that holds the loan's
+ *         collateral. Anyone else repays from a wallet.
+ *
+ *         When: every leg leaves the vault as a holder payment
+ *         (`OutflowReason.HOLDER_PAYMENT`), so the vault outflow policy asks
+ *         the one holder-step guard ({LibHolderStepGuard}) before anything
+ *         moves: the repayment opens once the holder has held the borrower
+ *         side for the withdrawal delay in force, and a locked account pays
+ *         only from a wallet. The policy host's `holderStepBlocker` states
+ *         when it opens.
  *
  *         ERC-20 loans only: a rental is settled from the renter's own
  *         prepayment, which is already in the vault.
@@ -70,7 +84,7 @@ contract VaultRepayFacet is IVaipakamErrors {
     ///         that repayment's, including the guard, the grace rule and the
     ///         fallback cure. Open during a pause as that repayment is.
     function repayLoanFromVault(uint256 loanId) external {
-        _requireErc20(loanId);
+        _requireVaultPayer(loanId);
         LibRepaymentPayer.bind(loanId, msg.sender, LibRepaymentPayer.FROM_VAULT);
         LibFacet.crossFacetCall(abi.encodeWithSignature("repayLoan(uint256)", loanId), bytes4(0));
         LibRepaymentPayer.clear();
@@ -84,7 +98,7 @@ contract VaultRepayFacet is IVaipakamErrors {
     ///         repayment's, including the lender's consent to part
     ///         repayments and the minimum part.
     function repayPartialFromVault(uint256 loanId, uint256 partialAmount) external {
-        _requireErc20(loanId);
+        _requireVaultPayer(loanId);
         LibRepaymentPayer.bind(loanId, msg.sender, LibRepaymentPayer.FROM_VAULT);
         LibFacet.crossFacetCall(
             abi.encodeWithSignature("repayPartial(uint256,uint256)", loanId, partialAmount), bytes4(0)
@@ -116,25 +130,30 @@ contract VaultRepayFacet is IVaipakamErrors {
         address asset = s.loans[loanId].principalAsset;
         uint256 amount = treasuryShare + lenderDue;
         LibOwnSpend.spend(payer, asset, amount);
+        // One holder payment out of the vault (the guarded reason), whole,
+        // into the Diamond; both legs then leave from there.
+        LibVaultOutflow.toDiamondExact(payer, asset, amount, loanId, OutflowReason.HOLDER_PAYMENT);
         bool treasuryParked = false;
         if (treasuryShare != 0) {
             (, treasuryParked) = abi.decode(
                 LibFacet.crossFacetCallReturn(
                     abi.encodeCall(
-                        SettlementLegFacet.treasuryShareOrPark, (FROM_VAULT, payer, asset, treasuryShare, basis)
+                        SettlementLegFacet.treasuryShareOrPark, (FROM_DIAMOND, payer, asset, treasuryShare, basis)
                     ),
                     TreasuryTransferFailed.selector
                 ),
                 (uint256, bool)
             );
         }
-        lenderParked = abi.decode(
+        uint256 credited;
+        (credited, lenderParked) = abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeCall(SettlementLegFacet.deliverLenderDueFromVaultOrPark, (loanId, payer, asset, lenderDue)),
+                abi.encodeCall(SettlementLegFacet.depositLenderShareOrPark, (loanId, asset, lenderDue)),
                 VaultDepositFailed.selector
             ),
-            (bool)
+            (uint256, bool)
         );
+        if (!lenderParked && credited != lenderDue) revert TokenDeliveryShort(asset, lenderDue, credited);
         emit RepaymentPaidFromVault(loanId, payer, asset, amount, treasuryShare, true, treasuryParked, lenderParked);
     }
 
@@ -168,7 +187,7 @@ contract VaultRepayFacet is IVaipakamErrors {
         address asset = loan.principalAsset;
         uint256 amount = lenderAmount + treasuryShare;
         LibOwnSpend.spend(payer, asset, amount);
-        LibVaultOutflow.toDiamondExact(payer, asset, amount, loanId, OutflowReason.REPAYMENT);
+        LibVaultOutflow.toDiamondExact(payer, asset, amount, loanId, OutflowReason.HOLDER_PAYMENT);
         uint256 delivered =
             LibCloseoutFreeze.holdActiveLenderResident(s, loanId, loan, asset, lenderAmount, interestGross, interestNet);
         if (delivered != lenderAmount) revert TokenDeliveryShort(asset, lenderAmount, delivered);
@@ -179,12 +198,18 @@ contract VaultRepayFacet is IVaipakamErrors {
     // ─── Internals ───────────────────────────────────────────────────
 
     /// @dev Source code of {SettlementLegFacet.treasuryShareOrPark} for a
-    ///      share drawn from a vault.
-    uint8 private constant FROM_VAULT = 1;
+    ///      share the Diamond holds (the holder payment moved it there).
+    uint8 private constant FROM_DIAMOND = 2;
 
-    function _requireErc20(uint256 loanId) private view {
-        if (LibVaipakam.storageSlot().loans[loanId].assetType != LibVaipakam.AssetType.ERC20) {
-            revert VaultRepayNeedsErc20Loan(loanId);
-        }
+    /// @dev Who may repay `loanId` from a vault, in order: an ERC-20 loan;
+    ///      the caller holds its borrower side; the loan's collateral sits in
+    ///      the caller's own vault (the position was consolidated to them).
+    ///      When it may (the newly-held wait and the lock) is the outflow
+    ///      policy's one guard, asked as the legs leave the vault.
+    function _requireVaultPayer(uint256 loanId) private view {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        if (loan.assetType != LibVaipakam.AssetType.ERC20) revert VaultRepayNeedsErc20Loan(loanId);
+        if (LibPositionNFT.ownerOf(loan.borrowerTokenId) != msg.sender) revert NotNFTOwner();
+        if (loan.borrower != msg.sender) revert CollateralNotInCallersVault(loanId, loan.borrower);
     }
 }

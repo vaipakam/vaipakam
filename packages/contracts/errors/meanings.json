@@ -77,6 +77,10 @@
       "actor": "user",
       "message": "The borrower wallet is flagged by the on-chain sanctions oracle, so this match can't proceed."
     },
+    "BorrowerSideNewlyHeld": {
+      "actor": "user",
+      "message": "You took this loan's borrower side recently, so paying the lender from your vault, or selling the collateral to repay, opens later, at the time shown. You can repay from your wallet now."
+    },
     "CancelCooldownActive": {
       "actor": "user",
       "message": "5-minute cancel cooldown is in effect for unfilled offers. The countdown on the row shows when the offer becomes cancellable."

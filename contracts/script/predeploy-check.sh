@@ -311,6 +311,26 @@ else
   FAIL=1
 fi
 
+# ── 1d7. Holder-step reason guard ─────────────────────────────────────
+# A step the borrower side holder chooses that pays the lender's side from a
+# vault (repayment from the vault, a renewal's charge beyond its reserve,
+# swap-to-repay, the exit runs, the limit-order lot) waits out the
+# newly-held period and is refused while the account is locked. The vault
+# outflow policy asks that one guard for the reasons it names, so each such
+# route must carry a guarded reason (#4211). Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d7/4] holder-step reason guard (#4211)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-holder-step-reasons.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ holder-step reason guard failed — move the route's outflow under" >&2
+  echo "    OutflowReason.HOLDER_PAYMENT / HOLDER_SALE (see above)" >&2
+  FAIL=1
+fi
+
 # ── 1d3. Raw payout guard ─────────────────────────────────────────────
 # The Diamond pays users only through the outflow policy or LibDelivery, the
 # two places protected mode's delay is applied (#3710 §3.8, #3568). Any other

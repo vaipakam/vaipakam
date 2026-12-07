@@ -21,6 +21,7 @@ import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibFallbackCustody} from "../libraries/LibFallbackCustody.sol";
 import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 
 /**
  * @title AddCollateralFacet
@@ -64,12 +65,6 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 restoredCollateralAmount,
         uint256 newHf
     );
-
-    /// @notice #4211 — a top-up from the vault was asked while the loan's
-    ///         collateral sits in `collateralVaultOwner`'s vault, not the
-    ///         caller's (the position could not be consolidated). The wallet
-    ///         top-up stays open.
-    error CollateralNotInCallersVault(uint256 loanId, address collateralVaultOwner);
 
     /// @notice #4211 — `amount` of the caller's own vault balance joined the
     ///         loan's collateral; emitted beside {CollateralAdded}, which is
@@ -246,6 +241,9 @@ contract AddCollateralFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // collateral: it leaves the owner's own balance and joins the
             // lien below. Nothing moves.
             if (loan.borrower != msg.sender) revert CollateralNotInCallersVault(loanId, loan.borrower);
+            // A locked account adds nothing from its vault (the lock's own
+            // refusal); the wallet top-up stays open.
+            LibProtectedAccount.requirePositionNotHeld(msg.sender);
             LibOwnSpend.spend(msg.sender, loan.collateralAsset, amount);
         } else {
             LibFacet.crossFacetCall(

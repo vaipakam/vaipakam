@@ -108,8 +108,13 @@ contract ExitInstructionTest is SetupTest {
     }
 
     function _scaffold(bool allowsPartial) internal {
+        // #4211: the borrower side has been held since the loan began (a
+        // day ago), so the holder-step wait has passed.
+        uint256 nowTs = vm.getBlockTimestamp();
+        vm.warp(nowTs - 1 days);
         TestMutatorFacet(address(diamond)).mintNFTRaw(lenderEoa, LOAN * 2 - 1);
         TestMutatorFacet(address(diamond)).mintNFTRaw(borrowerEoa, LOAN * 2);
+        vm.warp(nowTs);
         LibVaipakam.Loan memory loan;
         loan.id = LOAN;
         loan.principal = PRINCIPAL;
@@ -1013,8 +1018,12 @@ contract ExitInstructionTest is SetupTest {
 
     /// @dev A second loan of the borrower on the same pair.
     function _scaffoldSecond() internal {
+        // #4211: held since LOAN2's start (copied from LOAN's), as above.
+        uint256 nowTs = vm.getBlockTimestamp();
+        vm.warp(LoanFacet(address(diamond)).getLoanDetails(LOAN).startTime);
         TestMutatorFacet(address(diamond)).mintNFTRaw(lenderEoa, LOAN2 * 2 - 1);
         TestMutatorFacet(address(diamond)).mintNFTRaw(borrowerEoa, LOAN2 * 2);
+        vm.warp(nowTs);
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(LOAN);
         loan.id = LOAN2;
         loan.principal = PRINCIPAL / 4;
