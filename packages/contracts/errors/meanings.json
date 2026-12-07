@@ -582,7 +582,7 @@
     },
     "NoVault": {
       "actor": "user",
-      "message": "This wallet has no vault yet. Open one via a deposit or your first loan, then retry."
+      "message": "This wallet has no vault yet. Open one by adding a token to it or with your first loan, then retry."
     },
     "OfferAcceptFailed": {
       "actor": "user",

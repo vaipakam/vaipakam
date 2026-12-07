@@ -1791,7 +1791,7 @@ const copySource = {
     listYouCanLose: 'Temporary use of the NFT while it is rented — the renter can never transfer or sell it.',
     listWhenEnds: 'When the rental ends, the renter’s rights reset automatically; you claim your fees and reclaim the NFT from the rental’s detail page.',
     rentYouMayOwe: 'Nothing more — fees are prepaid.',
-    rentFeesNote: 'The price shown is the rental fee; Vaipakam’s cut comes out of the owner’s earnings, not on top of yours.',
+    rentFeesNote: 'The price shown is the rental fee; Vaipakam’s cut comes out of the rental fee the owner receives, not on top of yours.',
     listingsLoading: 'Loading rental listings…',
     tryAgain: 'Try again',
     title: 'Rent or lend an NFT',
@@ -1811,7 +1811,7 @@ const copySource = {
     // UX-047 — a direct browse action on the otherwise-sparse landing.
     browseCta: 'Browse NFTs available to rent',
     custodyNote:
-      'The NFT never leaves vault custody. The renter receives temporary use rights only — not ownership.',
+      'The NFT stays in the owner\'s vault. The renter receives temporary use rights only — not ownership.',
     postListing: 'Post rental listing',
     listingPosted: 'Rental listing posted',
     listingPostedNext:
@@ -2921,7 +2921,7 @@ const copySource = {
     // declaration (Codex #1547 r2): the wallet is flagged protocol-wide
     // and every new-position action is blocked — not just this feature.
     warnings: [
-      'If the sender you declare is on the sanctions list, your wallet is flagged and every new-position action is blocked — creating or accepting offers, deposits, recovery and the like. Existing loans can still be repaid or closed. The flag lifts only if that address is later removed from the sanctions oracle.',
+      'If the sender you declare is on the sanctions list, your wallet is flagged and every new-position action is blocked — creating or accepting offers, adding to your vault, recovery and the like. Existing loans can still be repaid or closed. The flag lifts only if that address is later removed from the sanctions oracle.',
       'Nothing leaves your vault here: the tokens are added to your vault balance, and from then on they can only leave through an ordinary withdrawal from your vault.',
       'If you did not send these tokens yourself, do not recover them. Unsolicited “dust” never affects your balances or deals — leaving it in place costs you nothing.',
     ],
@@ -3001,7 +3001,7 @@ const copySource = {
     // three surfaces say the same thing.
     bannedTitle: 'Your wallet is flagged — new positions are blocked',
     bannedBody: tmpl(
-      'The sender you declared ({{source}}) is on the sanctions list, so your wallet is flagged and every new-position action is blocked — creating or accepting offers, deposits, recovery and the like. Existing loans can still be repaid or closed. Nothing moved — the tokens stayed where they were.',
+      'The sender you declared ({{source}}) is on the sanctions list, so your wallet is flagged and every new-position action is blocked — creating or accepting offers, adding to your vault, recovery and the like. Existing loans can still be repaid or closed. Nothing moved — the tokens stayed where they were.',
       ['source'],
     ),
     bannedAutoUnlock:
@@ -3187,7 +3187,7 @@ const copySource = {
       // declaration flags the WALLET and blocks every new-position
       // action until the address is de-listed.
       body2:
-        'If you sent them yourself (or the sender acted for you), a careful flow can add them to your vault, from where you withdraw them as usual. If a stranger sent them, leave them alone: if the sender you declare turns out to be sanctions-listed, your wallet is flagged and every new-position action is blocked — creating or accepting offers, deposits, recovery and the like — until that address is de-listed (existing loans can still be repaid or closed). It’s a trap known as dust poisoning.',
+        'If you sent them yourself (or the sender acted for you), a careful flow can add them to your vault, from where you withdraw them as usual. If a stranger sent them, leave them alone: if the sender you declare turns out to be sanctions-listed, your wallet is flagged and every new-position action is blocked — creating or accepting offers, adding to your vault, recovery and the like — until that address is de-listed (existing loans can still be repaid or closed). It’s a trap known as dust poisoning.',
       link: 'Open the recovery flow',
     },
   },
@@ -3215,8 +3215,8 @@ const copySource = {
   // reports, says a protected withdrawal is queued before the user signs,
   // and points untracked assets to adoption instead of counting them.
   depository: {
-    title: 'Deposit or withdraw',
-    body: 'Keep any token or NFT in your vault without a loan. You can take out what you deposited or were paid into the vault, unless an offer or a queued payout is holding it. What the protocol keeps in your vault for a loan, an offer or a claim stays out of reach here.',
+    title: 'Add or withdraw',
+    body: 'Keep any token or NFT in your vault without a loan. You can take out what you added or were paid into the vault, unless an offer or a queued payout is holding it. What the protocol keeps in your vault for a loan, an offer or a claim stays out of reach here.',
     managedTitle: 'Withdraw from the account you manage',
     managedBody: 'This account was moved to your wallet. You can withdraw what is its owner’s to take out. It is paid to your wallet after the account’s delay.',
     assetLabel: 'Contract address',
@@ -3227,7 +3227,7 @@ const copySource = {
     decimalsUnknown: 'We couldn’t read this token’s decimal places just now, so no amount can be checked yet.',
     decimalsRetry: 'Check again',
     retiredNote: tmpl(
-      'This wallet’s account was moved to {{controller}}. That wallet manages it now: this wallet can no longer deposit into it or withdraw from it.',
+      'This wallet’s account was moved to {{controller}}. That wallet manages it now: this wallet can no longer add to it or withdraw from it.',
       ['controller'],
     ),
     rawUnitsNote: 'This token doesn’t report its decimal places, so amounts here are in its smallest raw units.',
@@ -3270,15 +3270,15 @@ const copySource = {
     queuedNote: tmpl('Protection is on, so a withdrawal waits {{delay}} before it is paid to your wallet. You or your recovery signers can cancel it meanwhile.', ['delay']),
     cosignNote: 'This account also needs a recovery signer to co-sign each payout: after the delay, it is paid only once a signer has co-signed it.',
     lockedNote: 'This account is locked, so nothing can be withdrawn until it is unlocked.',
-    deposit: 'Deposit',
+    deposit: 'Add to vault',
     withdraw: 'Withdraw to my wallet',
     withdrawQueue: 'Queue withdrawal to my wallet',
-    depositDone: 'Deposited. It can take a moment to show in your vault.',
+    depositDone: 'Added. It can take a moment to show in your vault.',
     withdrawDone: 'Withdrawn to your wallet.',
     withdrawQueued: 'Withdrawal queued. Find it under Vault protection, with its request code.',
     withdrawHeld: 'The account is locked or its queue is full, so nothing was paid: the amount stayed in your vault. Withdraw it again once the account can queue a payout.',
     queueFullNote: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
-    nftNotHeld: 'This wallet doesn’t hold that token (or not that many), so there is nothing to deposit.',
+    nftNotHeld: 'This wallet doesn’t hold that token (or not that many), so there is nothing to add.',
   },
 
   // #4064 — the protection offer on a vault's first deposit, and the one
@@ -3288,9 +3288,9 @@ const copySource = {
   // route to Ready is not on chain yet, so it is not named here.
   protectOffer: {
     title: 'Protect this account?',
-    lead: 'This is your first deposit. Protection is your choice: you can switch it on now, later, or never.',
-    off: 'As things are, what you deposit can be withdrawn to your wallet or used at once.',
-    on: 'With protection on, what you deposit would be your Protected balance: a withdrawal to a wallet waits your protection delay. Your Ready balance would be none.',
+    lead: 'This is the first time you add to your vault. Protection is your choice: you can switch it on now, later, or never.',
+    off: 'As things are, what you add can be withdrawn to your wallet or used at once.',
+    on: 'With protection on, what you add would be your Protected balance: a withdrawal to a wallet waits your protection delay. Your Ready balance would be none.',
     ready: 'Your Ready balance is what your own steps on the platform may spend at once. You add to it straight from your wallet at once, or from the Protected balance after the delay. It never pays a wallet.',
     recovery: 'Protection needs a recovery address, which you set with that address’s own signature.',
     setUp: 'Set up now',
@@ -4273,7 +4273,7 @@ const copySource = {
       // P2). `FeeEntitlement` is keyed by loanId, NOT by lender, and no
       // sale path resets it — only `repriceFeeEntitlementOnExtension`
       // touches the stamp. So the lender NFT carries `lenderMode ==
-      // Full` to the buyer, who inherits the yield-fee bump for the
+      // Full` to the buyer, who inherits the interest-fee bump for the
       // remaining term without paying any `C*` of their own. The seller
       // paid that in VPFI up front and keeps only the part already
       // settled.
@@ -4850,7 +4850,7 @@ const copySource = {
         loseNothingBeyondPay: 'Nothing beyond what you pay.',
         feesRepay: 'No extra Vaipakam fee to repay — the protocol’s cut comes out of the lender’s interest.',
         feesPreclose: 'No extra Vaipakam fee to close early — the protocol’s cut comes out of the lender’s interest.',
-        feesYield: 'The protocol’s yield fee comes out of the interest before payout.',
+        feesYield: 'The interest fee (the platform’s share of the interest a lender receives) comes out of the interest before payout.',
         feesRental: 'The protocol’s cut comes out of the rental fees before payout.',
         endsRepay: 'Immediately — the loan settles and your side is released.',
         endsPreclose: 'Immediately — the loan settles today and your collateral is released.',
@@ -5334,7 +5334,7 @@ const copySource = {
         ['count'],
       ),
       noBorrowing:
-        'This loan is not in a borrowing yet. A borrowing is your loans on one pair, managed as one; your first deposit opens one for this loan.',
+        'This loan is not in a borrowing yet. A borrowing is your loans on one pair, managed as one; the first amount you add opens one for this loan.',
       otherFree: tmpl('Other free balance in your vault: {{amount}}', ['amount']),
       chargeNow: tmpl('An extension now would charge: {{amount}}', ['amount']),
       chargeAtEnd: tmpl('At the end of the window it would charge: {{amount}}', ['amount']),
@@ -5370,7 +5370,7 @@ const copySource = {
         'We couldn’t read whether this loan can be extended right now, so adding to the reserve is off until we can. Withdrawing it is not affected.',
       amountUnread:
         'We couldn’t read this token’s details, so the amount can’t be stated exactly and the withdrawal is off until we can.',
-      review: 'Review deposit',
+      review: 'Review amount to add',
       receiptAdd: {
         youReceive: tmpl('Nothing now. {{amount}} is set aside in your vault for this loan’s borrowing.', ['amount']),
         youLock: tmpl(
@@ -5384,7 +5384,7 @@ const copySource = {
         youCanLose:
           'What extensions charge: the interest of each term they close and any late fee, under the limits both sides set.',
         fees: tmpl(
-          'No protocol fee for the deposit. Your wallet may first ask you to approve exactly {{amount}}.',
+          'No protocol fee for adding it. Your wallet may first ask you to approve exactly {{amount}}.',
           ['amount'],
         ),
         whenThisEnds: 'When you withdraw it. Repayment, default and liquidation leave it in place.',
@@ -5429,7 +5429,7 @@ const copySource = {
       unavailable: 'We couldn’t check for borrowing reserves right now. Try again shortly.',
       unread: tmpl('We couldn’t read your reserve on borrowing #{{id}} right now.', ['id']),
       truncated:
-        'Only the borrowings named by your most recent reserve deposits are checked here, so an older reserve may not be listed.',
+        'Only the borrowings named by the reserve amounts you added most recently are checked here, so an older reserve may not be listed.',
     },
   },
 
@@ -6443,9 +6443,9 @@ const copySource = {
     withdrawQueueFull: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
     withdrawProtectionUnknown: 'We couldn’t read this account’s protection settings, so withdrawing is off until we can tell whether it pays now or waits.',
     withdrawProtectionBlocked: 'This account is locked or was moved to a new wallet, so VPFI can’t be withdrawn from here. Manage it on the Protection page.',
-    depositProtectionUnknown: 'We couldn’t read this account’s protection settings, so depositing is off until we can tell whether this wallet may fund it.',
+    depositProtectionUnknown: 'We couldn’t read this account’s protection settings, so adding to it is off until we can tell whether this wallet may fund it.',
     depositRetired: tmpl(
-      'This account was moved to a new wallet, so this wallet can’t deposit into it. It is now managed by {{controller}}.',
+      'This account was moved to a new wallet, so this wallet can’t add to it. It is now managed by {{controller}}.',
       ['controller'],
     ),
     checkingAvailability: tmpl('Checking VPFI availability on {{chain}}…', ['chain']),
@@ -6461,7 +6461,7 @@ const copySource = {
     receiptDeposit: {
       youReceive: 'Nothing now — a growing fee discount on eligible loans over time.',
       youCanLose: 'Nothing — free VPFI in your vault stays withdrawable.',
-      fees: 'No Vaipakam fee on deposits.',
+      fees: 'No Vaipakam fee for adding VPFI to your vault.',
       whenThisEnds: 'Withdraw your free VPFI whenever you like.',
     },
     receiptWithdraw: {
@@ -6469,7 +6469,7 @@ const copySource = {
       fees: 'No Vaipakam fee on withdrawals.',
       whenThisEnds: 'Immediately — your remaining balance keeps earning discount history.',
     },
-    depositDone: 'Deposit confirmed. Your discount history starts building from now.',
+    depositDone: 'VPFI added. Your discount history starts building from now.',
     withdrawDone: 'Withdrawal confirmed. The VPFI is back in your wallet.',
     optOutSyncFailed: 'Your opt-out is saved on this network, but syncing it to other networks didn’t go through — it will sync with your next VPFI action, or try toggling again.',
     educationTitle: 'How the discount works',
@@ -6487,7 +6487,7 @@ const copySource = {
     statusTitle: 'Your discount status',
     inYourVault: 'In your vault',
     inYourWallet: 'In your wallet',
-    depositToActivate: ' — deposit to activate',
+    depositToActivate: ' — add to your vault to activate',
     activeDiscount: 'Active discount',
     noneRightNow: 'None right now',
     warmingUp: 'Warming up',
@@ -6512,19 +6512,19 @@ const copySource = {
     consentToggleSub: 'Without this, holding VPFI gives no discount.',
     switchToChange: 'Switch to a supported network to change this.',
     vaultActionLabel: 'Vault action',
-    deposit: 'Deposit',
+    deposit: 'Add to vault',
     withdraw: 'Withdraw',
     amountLabelDeposit: 'VPFI to move into your vault',
     amountLabelWithdraw: 'VPFI to take back to your wallet',
     max: 'Max',
     overMaxHint: ' — that’s more than you have.',
-    reviewDeposit: 'Review deposit',
+    reviewDeposit: 'Review amount to add',
     reviewWithdraw: 'Review withdraw',
     phaseApproving: 'Approving VPFI…',
     phasePermitting: 'Signing the permission… — free, no gas',
     phaseSubmitting: 'Submitting…',
     phaseWaiting: 'Waiting for wallet…',
-    depositCta: 'Deposit VPFI',
+    depositCta: 'Add VPFI to your vault',
     withdrawCta: 'Withdraw VPFI',
     title: 'VPFI discounts',
     optional:
@@ -6819,7 +6819,7 @@ const copySource = {
       ['basePct', 'baseDays', 'yearPct', 'yearDays', 'yieldPct'],
     ),
     // Non-committal variant for the disconnected /help fallback — the
-    // exact loan-initiation and yield-fee percentages are live,
+    // exact loan-initiation and interest-fee percentages are live,
     // governance-tunable config (a wallet-free RPC read pulls the ABI,
     // which /help stays clear of on first paint, UX2-008). Quoting a
     // hardcoded default here could publish a stale rate if governance
@@ -6957,7 +6957,7 @@ const copySource = {
   vault: {
     unreadableCount: tmpl('{{count}} assets', ['count'], { one: 'one asset' }),
     nftCollectionsNote: tmpl(
-      'Your vault has received NFT deposits from {{list}}. That list stays after a token is withdrawn, so the app cannot tell from it what you hold now: enter a collection and token id in the deposit card to check.',
+      'Your vault has received NFTs from {{list}}. That list stays after a token is withdrawn, so the app cannot tell from it what you hold now: enter a collection and token id in the Add or withdraw card to check.',
       ['list'],
     ),
     unreadableWarn: tmpl(
@@ -6980,14 +6980,14 @@ const copySource = {
     onChain: tmpl('on {{chain}}', ['chain']),
     noVaultTitle: 'No vault yet',
     emptyTitle: 'Nothing in your vault yet',
-    emptyBody: 'Assets appear here when you post offers, open loans, or deposit VPFI.',
+    emptyBody: 'Assets appear here when you post offers, open loans, or add VPFI.',
     badgePartlyLocked: 'Partly locked',
     badgeFree: 'Free',
     lockedFreeBreakdown: tmpl('{{locked}} locked · {{free}} free', ['locked', 'free']),
     title: 'My vault',
     lede: 'Your own on-chain account. Only your wallet controls it — Vaipakam never pools user funds.',
     noVaultYet:
-      'Your vault is created automatically with your first offer, loan, or deposit. Nothing to set up.',
+      'Your vault is created automatically with your first offer, loan, or the first thing you add to it. Nothing to set up.',
     // UX-023 — both vault empty states point forward instead of
     // dead-ending.
     emptyCta: 'Get started',
@@ -7196,7 +7196,7 @@ const copySource = {
       SwapToRepayIntentCancelled: 'Swap-to-repay cancelled',
       SwapToRepayIntentForceCancelled: 'Swap-to-repay cancelled',
       SwapToRepayIntentLotPulled: 'Swap-to-repay collateral taken',
-      FallbackCustodyMoved: 'Collateral custody updated',
+      FallbackCustodyMoved: 'Collateral holding updated',
       FallbackEndScheduled: 'Settlement date set after a failed sale',
       FallbackFinishedInKind: 'Settled in kind on its settlement date',
       PeriodicInterestSettled: 'Interest settled',
@@ -7242,7 +7242,7 @@ const copySource = {
       SignedOfferCancelFloorRaised: 'Older signed offers cancelled',
       InteractionRewardsClaimed: 'Rewards claimed',
       RewardDeliveredToVault: 'Rewards delivered to your vault',
-      VPFIDepositedToVault: 'VPFI deposited to vault',
+      VPFIDepositedToVault: 'VPFI added to vault',
       VPFIWithdrawnFromVault: 'VPFI withdrawn from vault',
       VaultVpfiDebited: 'VPFI spent from vault',
       VaultOutflow: 'Moved out of vault',
@@ -7351,7 +7351,7 @@ const copySource = {
       SwapAdapterSucceeded: 'Swap route used',
       SwapAllAdaptersFailed: 'Every swap route failed',
       TierExclusionUpdated: 'VPFI discount-tier exclusion updated',
-      VPFIYieldFeeDiscountApplied: 'Yield fee discount applied (paid in VPFI)',
+      VPFIYieldFeeDiscountApplied: 'Interest fee discount applied (paid in VPFI)',
       VaultRentalUpdated: 'Rental access updated',
       ApprovalForAll: 'Approval for all position NFTs',
       NFTMinted: 'Position NFT minted',
@@ -7364,7 +7364,7 @@ const copySource = {
       IlliquidPairConsentSet: 'Consent for an illiquid asset pairing updated',
       MidTierPairAckSet: 'Mid-tier asset pairing confirmed',
       RiskStrictModeSet: 'Strict mode setting updated',
-      VaultDeposited: 'Deposited to vault',
+      VaultDeposited: 'Added to vault',
       VaultWithdrawRequested: 'Vault withdrawal requested',
       UntrackedAdopted: 'Tokens added to vault',
       UntrackedDisowned: 'Unsolicited tokens disowned',
@@ -7532,7 +7532,7 @@ const copySource = {
     line1:
       'The connected wallet is flagged by Vaipakam’s sanctions screen, which checks the wallet and any sender it declared when recovering tokens against the configured on-chain sanctions oracle.',
     line2:
-      'New positions (offers, loans, rentals, deposits) are blocked and will not go through.',
+      'New positions (offers, loans, rentals, adding to your vault) are blocked and will not go through.',
     // The restriction holds whoever flagged the wallet, so it is shown at
     // once; only the recourse below depends on which list flagged it.
     line3:

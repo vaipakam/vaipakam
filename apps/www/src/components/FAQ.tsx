@@ -580,7 +580,7 @@ const FAQS: FaqEntry[] = [
     id: "vpfi-discount",
     category: "economics",
     searchText:
-      "vpfi discount tier vault borrower lender initiation yield fee basis points",
+      "vpfi discount tier vault borrower lender initiation interest fee yield fee basis points",
     renderA: (t) => {
       return (
         <>

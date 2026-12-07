@@ -57,11 +57,11 @@ Interest = 1,000 USDC × 8% × (30 / 365) = ~6.58 USDC
 
 他们点击 **Repay**，签署 transaction，1,006.58 USDC 进入 loan settlement。随后：
 
-- 你收到 **`{liveValue:exampleLenderNet}` USDC**（principal + interest，扣除仅针对 interest portion 的 `{liveValue:treasuryFeeBps}`% Yield Fee 后）
-- Treasury 收到 **`{liveValue:exampleTreasuryYieldFee}` USDC** 作为 Yield Fee
+- 你收到 **`{liveValue:exampleLenderNet}` USDC**（principal + interest，扣除仅针对 interest portion 的 `{liveValue:treasuryFeeBps}`% 利息费 后）
+- Treasury 收到 **`{liveValue:exampleTreasuryYieldFee}` USDC** 作为 利息费
 - Borrower 的 WETH 被 unlock
 
-以上数字均四舍五入到分。准确的 interest 是 6.575342 USDC，准确的 Yield Fee 是 `{liveValue:exampleTreasuryYieldFeeExact}` USDC；因此用一个四舍五入后的数字去减另一个，会差出一分钱 — protocol 是按未四舍五入的金额结算的。
+以上数字均四舍五入到分。准确的 interest 是 6.575342 USDC，准确的 利息费 是 `{liveValue:exampleTreasuryYieldFeeExact}` USDC；因此用一个四舍五入后的数字去减另一个，会差出一分钱 — protocol 是按未四舍五入的金额结算的。
 
 你的 dashboard 上会出现 **Claim** button。点击后，`{liveValue:exampleLenderNet}` USDC 会从 settlement 移到你的 wallet。Borrower 点击 claim 后，他们的 WETH 会回到自己的 wallet。Loan 随之 close。
 
@@ -112,14 +112,14 @@ Rental 结束后（无论是 expiry 还是 default），NFT 会回到 owner 的 
 
 只有两项 fees，且都很小：
 
-- **Yield Fee — `{liveValue:treasuryFeeBps}`%**，按你作为 lender 赚到的 **interest** 比例收取（不是 principal 的比例）。在一笔 1,000 USDC、30-day、8% APR 的 loan 中，lender 赚取约 6.58 USDC interest，其中按默认费率约 0.132 USDC 是 Yield Fee。
+- **利息费 — `{liveValue:treasuryFeeBps}`%**，按你作为 lender 赚到的 **interest** 比例收取（不是 principal 的比例）。在一笔 1,000 USDC、30-day、8% APR 的 loan 中，lender 赚取约 6.58 USDC interest，其中按默认费率约 0.132 USDC 是 利息费。
 - **Loan Initiation Fee**，按 lending amount 收取、由 loan 期限决定，由 borrower 在 origination 时支付：期限不超过 `{liveValue:lifBaseTermDays}` 天为 `{liveValue:loanInitiationFeeBps}`%，之后均匀上升，至 `{liveValue:lifYearDays}` 天时为 `{liveValue:lifYearlyBps}`%；超过后按期限每 `{liveValue:lifYearDays}` 天 `{liveValue:lifYearlyBps}`% 按比例计算。上文 30 天、1,000 USDC 的 loan 费用为 `{liveValue:exampleInitiationFee}` USDC。
 
-这两项 fees 都可以通过在 vault 中持有 VPFI 获得**最高 `{liveValue:tier4DiscountBps}`% discount**（见下文）。在 default 或 liquidation 时，recovered interest 不会收取 Yield Fee - protocol 不会从 failed loan 中获利。
+这两项 fees 都可以通过在 vault 中持有 VPFI 获得**最高 `{liveValue:tier4DiscountBps}`% discount**（见下文）。在 default 或 liquidation 时，recovered interest 不会收取 利息费 - protocol 不会从 failed loan 中获利。
 
 没有 withdrawal fees，没有 idle fees，没有 streaming fees，也没有针对 principal 的 “performance” fees。Protocol 收取的只有上面两个数字。
 
-> **关于 blockchain 网络 gas 费用的说明。** 当你 create offer、accept loan、repay、claim 或进行其他任何 on-chain action 时，你还会向把你的 transaction 写入 block 的 blockchain validators 支付一笔小额 **网络 gas 费**。这笔 gas 费支付给网络，**不归 Vaipakam**——这与你在同一条 chain 上转账任何 token 时支付的费用是同一笔费用。金额取决于 chain 和那一刻的网络拥堵程度，与 loan 大小无关。上面提到的 protocol fees（Yield Fee `{liveValue:treasuryFeeBps}`%、Loan Initiation Fee）与网络 gas 完全独立，是协议本身收取的全部费用。
+> **关于 blockchain 网络 gas 费用的说明。** 当你 create offer、accept loan、repay、claim 或进行其他任何 on-chain action 时，你还会向把你的 transaction 写入 block 的 blockchain validators 支付一笔小额 **网络 gas 费**。这笔 gas 费支付给网络，**不归 Vaipakam**——这与你在同一条 chain 上转账任何 token 时支付的费用是同一笔费用。金额取决于 chain 和那一刻的网络拥堵程度，与 loan 大小无关。上面提到的 protocol fees（利息费 `{liveValue:treasuryFeeBps}`%、Loan Initiation Fee）与网络 gas 完全独立，是协议本身收取的全部费用。
 
 ---
 

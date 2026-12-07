@@ -116,7 +116,6 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Repatriation endpoints (`repatriationEndpoints`, `repatriationTokenAdminRegistry`)': {
     notShown: 'rewards-and-recycling',
   },
-  'KYC tier 0 / tier 1 thresholds (numeraire)': { notShown: 'not-on-retail' },
   'Standing-intent fill switch (`lenderIntentEnabled`)': { shown: ['lenderIntentEnabled'] },
   'Standing-intent admission floor (`minIntentFillNumeraire`)': { shown: ['minIntentFillNumeraire'] },
   'Offer-book bounds (`minOfferValueNumeraire`, `maxOpenOffersPerWallet`)': {
@@ -157,7 +156,7 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Independence from per-user consent': { notShown: 'explanatory' },
   'Recommended operational mode': { notShown: 'explanatory' },
   '`keepersPaused` — global keeper pause': { shown: ['keepersPaused'] },
-  '`aggregatorAdaptersPaused` — external yield-aggregator pause': { notShown: 'no-getter' },
+  '`aggregatorAdaptersPaused` — external aggregator pause': { notShown: 'no-getter' },
   '`peerLtvReadsPaused` — peer-protocol data-read pause': { notShown: 'no-getter' },
   '`swapAdapterDisabled[adapter]` — per-venue swap pause': { notShown: 'per-asset-or-chain' },
 };

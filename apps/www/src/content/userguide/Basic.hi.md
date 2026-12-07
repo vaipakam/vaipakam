@@ -89,7 +89,7 @@ discount कितना बड़ा होगा यह इस पर नि�
 हैं, तो आपका tier real time में नीचे आ जाता है।
 
 > **Blockchain network gas पर note.** ऊपर बताया गया discount
-> Vaipakam की **protocol fees** (Yield Fee, Loan Initiation Fee)
+> Vaipakam की **protocol fees** (ब्याज शुल्क, Loan Initiation Fee)
 > पर apply होता है। हर on-chain action के साथ जो छोटी **gas fee**
 > लगती है (जब आप offer create, accept, repay, claim करते हैं तब
 > blockchain validators को pay की जाती है) - वह एक अलग charge है

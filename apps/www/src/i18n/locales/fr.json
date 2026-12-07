@@ -49,7 +49,7 @@
     "documentation": "Documentation",
     "smartContracts": "Contrats intelligents",
     "discord": "Discord",
-    "disclaimer": "Vaipakam est un protocole décentralisé et non dépositaire. Aucun KYC n'est requis. Chaque utilisateur reste responsable de sa propre conformité réglementaire.",
+    "disclaimer": "Vaipakam est un protocole décentralisé et non dépositaire. Les utilisateurs sont responsables de leur propre conformité réglementaire.",
     "protocolConsole": "Console du Protocole"
   },
   "languagePicker": {
@@ -69,8 +69,8 @@
     "security": "Sécurité",
     "vpfi": "VPFI",
     "vpfiLearn": "Découvrir VPFI",
-    "vpfiStakeUnstake": "Déposer / Retirer",
-    "vpfiStake": "Déposer",
+    "vpfiStakeUnstake": "Ajouter / Retirer",
+    "vpfiStake": "Ajouter",
     "vpfiUnstake": "Retirer",
     "launchApp": "Ouvrir Vaipakam",
     "toggleMenu": "Ouvrir ou fermer le menu",
@@ -129,7 +129,7 @@
     "preconnect": {
       "whatTitle": "Qu'est-ce que VPFI ?",
       "discountTitle": "Remise de frais par niveaux",
-      "discountBody": "Les VPFI détenus dans ton vault Vaipakam ouvrent droit à une remise par paliers sur les frais de protocole. Elle exige le consentement de remise activé sur la chaîne où le prêt se règle — le réglage est par chaîne, pas global — et, pour l'emprunteur, un actif prêté liquide. Un nouveau dépôt ne compte qu'après une durée minimale de détention, et c'est le palier le plus bas de la fenêtre récente qui s'applique — recharger juste avant un prêt ne le relève pas. Ton palier est établi à partir du solde de ton vault sur la chaîne canonique — un dépôt détenu uniquement sur une chaîne miroir ne le relève pas . Si tu comptes prêter ou emprunter sur une chaîne miroir, pousse le palier vers les miroirs depuis le tableau de bord une fois le délai écoulé — attendre ne suffit pas à l'y activer. Cet envoi porte aussi ton consentement sur la chaîne canonique : s'il y est désactivé, le palier diffusé est 0 quel que soit ton solde — active-le donc aussi sur la chaîne canonique, pas seulement sur la chaîne où tu règles. Un envoi ne dure pas non plus indéfiniment : un miroir cesse d'honorer un palier envoyé 60 jours après le dernier envoi qui lui est parvenu (la valeur par défaut) et te traite comme palier 0 jusqu'à ce qu'un nouveau arrive. Attention à ce que tu attends pour le renouveler : un envoi n'a lieu que si quelque chose a réellement changé — ton palier, le taux qui lui est attaché, ou la table des paliers elle-même. Réappuyer sur le bouton, ou un dépôt ou retrait qui laisse les trois inchangés, n'envoie rien et ne prolonge pas les 60 jours. Une détention stable perd donc la remise sur ce miroir à l'expiration du délai, et il n'existe pas de moyen pris en charge de renouveler un palier inchangé : chaque envoi consomme du budget cross-chain financé par le protocole, un envoi identique est donc volontairement ignoré. L'exception mérite d'être connue, car le bouton y fonctionne bien : si la gouvernance réajuste le taux de ton palier ou publie une nouvelle table, un envoi passe alors, et il vaut la peine d'être fait rapidement. Non parce que le réajustement met fin à ta remise — il ne le fait pas — mais parce que le premier envoi de N'IMPORTE QUEL utilisateur après le changement porte la nouvelle version jusqu'à ce miroir, et à partir de là tout cache resté sur l'ancienne version est traité comme palier 0 jusqu'à l'arrivée du sien. Sur un miroir fréquenté par d'autres, cela arrive vite : ce n'est pas à remettre à plus tard. Sinon, la remise revient avec le prochain envoi portant un palier éligible — attention : un retrait sous le palier 1 est aussi un changement, et il envoie le palier 0, c'est-à-dire aucune remise.",
+      "discountBody": "Les VPFI détenus dans ton vault Vaipakam ouvrent droit à une remise par paliers sur les frais de protocole. Elle exige le consentement de remise activé sur la chaîne où le prêt se règle — le réglage est par chaîne, pas global — et, pour l'emprunteur, un actif prêté liquide. Du VPFI nouvellement ajouté ne compte qu'après une durée minimale de détention, et c'est le palier le plus bas de la fenêtre récente qui s'applique — recharger juste avant un prêt ne le relève pas. Ton palier est établi à partir du solde de ton vault sur la chaîne canonique — du VPFI détenu uniquement sur une chaîne miroir ne le relève pas . Si tu comptes prêter ou emprunter sur une chaîne miroir, pousse le palier vers les miroirs depuis le tableau de bord une fois le délai écoulé — attendre ne suffit pas à l'y activer. Cet envoi porte aussi ton consentement sur la chaîne canonique : s'il y est désactivé, le palier diffusé est 0 quel que soit ton solde — active-le donc aussi sur la chaîne canonique, pas seulement sur la chaîne où tu règles. Un envoi ne dure pas non plus indéfiniment : un miroir cesse d'honorer un palier envoyé 60 jours après le dernier envoi qui lui est parvenu (la valeur par défaut) et te traite comme palier 0 jusqu'à ce qu'un nouveau arrive. Attention à ce que tu attends pour le renouveler : un envoi n'a lieu que si quelque chose a réellement changé — ton palier, le taux qui lui est attaché, ou la table des paliers elle-même. Réappuyer sur le bouton, ou un ajout ou retrait qui laisse les trois inchangés, n'envoie rien et ne prolonge pas les 60 jours. Une détention stable perd donc la remise sur ce miroir à l'expiration du délai, et il n'existe pas de moyen pris en charge de renouveler un palier inchangé : chaque envoi consomme du budget cross-chain financé par le protocole, un envoi identique est donc volontairement ignoré. L'exception mérite d'être connue, car le bouton y fonctionne bien : si la gouvernance réajuste le taux de ton palier ou publie une nouvelle table, un envoi passe alors, et il vaut la peine d'être fait rapidement. Non parce que le réajustement met fin à ta remise — il ne le fait pas — mais parce que le premier envoi de N'IMPORTE QUEL utilisateur après le changement porte la nouvelle version jusqu'à ce miroir, et à partir de là tout cache resté sur l'ancienne version est traité comme palier 0 jusqu'à l'arrivée du sien. Sur un miroir fréquenté par d'autres, cela arrive vite : ce n'est pas à remettre à plus tard. Sinon, la remise revient avec le prochain envoi portant un palier éligible — attention : un retrait sous le palier 1 est aussi un changement, et il envoie le palier 0, c'est-à-dire aucune remise.",
       "discountBullet1": "Prêteurs : une remise sur la part du trésor prélevée sur les intérêts perçus. Plus le palier VPFI que tu as tenu récemment est élevé, plus cette part est faible : ton palier vient d'une fenêtre de détention récente, puis il est ramené au point le plus bas que tu as atteint depuis le début de ta détention actuelle — un recul distinct, jusqu'à 30 jours, et non la fenêtre qu'on vient de citer — donc c'est ce que tu as tenu qui compte, pas ce que tu détiens aujourd'hui. Si une référence de prix VPFI est configurée, la remise est réglée en VPFI depuis ton vault sur la chaîne où le prêt se règle — il te faut donc assez de VPFI libre là-bas — à défaut, la remise de palier n'est pas versée et les frais sont prélevés sans elle, mais un tarif Full déjà payé conserve sa propre part.",
       "discountBullet2": "Emprunteurs : une remise sur les frais d'initiation du prêt — appliquée directement aux frais payés à l'acceptation du prêt, et non remboursée ensuite.",
       "howTitle": "Comment ça marche",
@@ -140,9 +140,9 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Prêts vault-to-vault",
-    "titleLine2": "Sécurisé on-chain",
+    "titleLine2": "Taux fixe. Durée fixe.",
     "subtitlePrefix": "Vaipakam",
-    "subtitleBody": "vous permet de prêter et d'emprunter des tokens à un taux et une durée fixes convenus entre prêteur et emprunteur, et de louer des NFTs. Les fonds à prêter et les garanties attendent dans le vault propre et non dépositaire de chaque utilisateur. Chaque position est suivie par un NFT unique — transparente, traçable et sans confiance de l'offre au règlement.",
+    "subtitleBody": "vous permet de prêter et d'emprunter des tokens à un taux et une durée fixes convenus entre prêteur et emprunteur, et de louer des NFTs. Les fonds à prêter et les garanties attendent dans le vault propre et non dépositaire de chaque utilisateur. Chaque position est suivie par son propre NFT, de sorte que chaque étape, de l'offre au règlement, est visible on-chain.",
     "launchApp": "Ouvrir Vaipakam",
     "howItWorks": "Comment ça marche",
     "statP2pValue": "Fixe",
@@ -163,12 +163,12 @@
   },
   "features": {
     "sectionLabel": "Fonctionnalités",
-    "title": "Tout le nécessaire pour un prêt sans tiers de confiance",
-    "subtitle": "Un protocole de prêt DeFi complet bâti sur le Diamond Standard, prenant en charge les tokens ERC-20 et les NFT louables sur Ethereum, Polygon et Arbitrum.",
+    "title": "Tout ce qu'il faut pour prêter et emprunter à vos conditions",
+    "subtitle": "Un protocole de prêt DeFi complet bâti sur le Diamond Standard, prenant en charge les tokens ERC-20 et les NFT louables sur Ethereum, Base, Polygon, Arbitrum, Optimism et BNB Chain.",
     "p2pTitle": "Prêts et emprunts vault-to-vault",
     "p2pDesc": "Créer ou accepter des offres sur des tokens ERC-20 aux conditions que vous fixez — taux d'intérêt, type de collatéral et durée du prêt. Le taux convenu s'applique pendant toute la durée du prêt. Il ne change que si les deux parties acceptent de prolonger le prêt près de son terme, ou si l'emprunteur cède le prêt à un nouvel emprunteur ; le prêteur reçoit alors tout intérêt qu'il perdrait. Aucun pool intermédiaire.",
     "nftTitle": "Location de NFT (ERC-4907)",
-    "nftDesc": "Louer des NFT ERC-721 et ERC-1155 avec une tarification journalière. L'emprunteur obtient les droits d'usage tandis que le NFT reste en sécurité dans le vault.",
+    "nftDesc": "Louer des NFT ERC-721 et ERC-1155 avec une tarification journalière. L'emprunteur obtient les droits d'usage tandis que le NFT reste dans le vault de son propriétaire.",
     "vaultTitle": "Vault isolé par utilisateur",
     "vaultDesc": "Chaque utilisateur dispose de son propre proxy du vault UUPS évolutif. Aucun mélange de fonds — les actifs restent toujours isolés.",
     "nftPositionTitle": "Suivi des positions par NFT",
@@ -179,8 +179,8 @@
     "liquidationDesc": "Le Health Factor passe sous le seuil ? La liquidation DEX sans permission s'enclenche. Le délai de grâce est dépassé ? Un défaut temporel déclenche le transfert du collatéral.",
     "precloseTitle": "Pré-clôture et refinancement",
     "precloseDesc": "L'emprunteur peut rembourser par anticipation, transférer la dette à un autre emprunteur ou la compenser par une nouvelle position de prêteur — tout en protégeant le prêteur initial.",
-    "alertsTitle": "Notifications intelligentes",
-    "alertsDesc": "Alertes SMS et e-mail financées par la plateforme pour les avertissements LTV, les rappels de remboursement, les événements de liquidation et les fonds à retirer."
+    "alertsTitle": "Alertes de position",
+    "alertsDesc": "Alertes Telegram gratuites quand le facteur de santé d’un prêt baisse, avant la fin d’un remboursement ou d’un délai de grâce, et avant l’échéance des intérêts périodiques. Les notifications Push sont proposées là où l’expéditeur les prend en charge, payées uniquement avec le consentement de votre wallet."
   },
   "howItWorksSection": {
     "sectionLabel": "Comment ça marche",
@@ -200,30 +200,30 @@
     "step3Desc": "Suivre la position depuis le tableau de bord. Ajouter du collatéral si le LTV augmente. Retirer l'excédent lorsque le Health Factor est solide. Être averti avant que des seuils critiques ne soient franchis.",
     "step3Detail1": "Suivi du LTV en temps réel",
     "step3Detail2": "Gestion du collatéral",
-    "step3Detail3": "Alertes SMS et e-mail",
+    "step3Detail3": "Alertes Telegram et Push",
     "step4Title": "Régler ou retirer",
     "step4Desc": "Remboursez à temps et récupérez le collatéral. Le prêteur retire le principal et les intérêts à l'aide du NFT. En cas de défaut, la liquidation ou le transfert intégral du collatéral suit les règles du protocole.",
     "step4Detail1": "Présenter le NFT pour retirer les fonds",
     "step4Detail2": "Pénalités de retard plafonnées à 5%",
-    "step4Detail3": "Frais d'initiation de prêt selon la durée (0,2% jusqu'à 30 jours) + commission de 10% sur le rendement",
+    "step4Detail3": "Frais d'initiation de prêt selon la durée (0,2% jusqu'à 30 jours) + commission de 10% sur les intérêts",
     "step4Detail4": "Remise VPFI par paliers : 10% / 15% / 20% / 24% sur les deux frais selon le solde dans le vault"
   },
   "security": {
-    "sectionLabel": "Sécurité et confiance",
-    "title": "Conçu pour la sécurité à chaque couche",
-    "subtitle": "De l'architecture des smart contracts à la mécanique de liquidation, chaque choix de conception privilégie la sécurité des actifs. Chaque carte ci-dessous renvoie à l'artefact on-chain qui en témoigne — le standard peut être vérifié indépendamment.",
+    "sectionLabel": "Sécurité",
+    "title": "Comment chaque couche est construite",
+    "subtitle": "De l'architecture des smart contracts aux mécanismes de liquidation, chaque carte ci-dessous indique ce que fait un choix de conception et renvoie à l'artefact on-chain qui le porte, pour que vous puissiez le vérifier vous-même. Rien de tout cela ne supprime le risque lié aux smart contracts, aux prix ou au marché.",
     "diamondTitle": "Diamond Standard (EIP-2535)",
     "diamondDesc": "Architecture proxy modulaire. Permet de mettre à jour des facettes individuelles sans interrompre le protocole. Tous les appels passent par un unique point d'entrée Diamond.",
     "vaultTitle": "Vault isolé par utilisateur",
     "vaultDesc": "Chaque utilisateur dispose d'un proxy du vault UUPS dédié. Aucun mélange de fonds. Les mises à jour obligatoires bloquent les interactions tant que l'utilisateur n'a pas mis à jour.",
     "transparencyTitle": "Transparence on-chain",
     "transparencyDesc": "Chaque offre, prêt et changement de statut est consigné on-chain. Les NFT Vaipakam servent de preuve vérifiable de la propriété de la position.",
-    "slippageTitle": "Sécurité face au slippage et à la liquidation",
+    "slippageTitle": "Limites de slippage et de liquidation",
     "slippageDesc": "La liquidation DEX est annulée si le slippage dépasse 6%. Le protocole se replie alors sur le transfert intégral du collatéral via le modèle de retrait par NFT. Aucun swap défavorable n'est forcé.",
     "auditTitle": "Audit en attente avant le mainnet",
     "auditDesc": "Construit sur les contrats OpenZeppelin avec des contrôles de pause d’urgence. Des audits tiers sont requis avant tout déploiement en mainnet ; les rapports seront publiés lorsqu’ils seront disponibles.",
-    "kycTitle": "Non-custodial et sans KYC",
-    "kycDesc": "La Phase 1 est lancée avec des contrôles KYC en mode pass-through. Vaipakam est non-custodial ; chaque utilisateur est responsable de sa propre conformité réglementaire. La logique des pays sous sanctions et du KYC par paliers reste dans le code, en attente d'une activation future par la gouvernance."
+    "kycTitle": "Vaults non dépositaires",
+    "kycDesc": "Vos actifs attendent dans votre propre vault, un smart contract qui appartient à votre wallet, et vous seul pouvez en retirer. Les utilisateurs sont responsables de leur propre conformité réglementaire."
   },
   "cta": {
     "sectionLabel": "Commencer",
@@ -264,8 +264,8 @@
       },
       "basics-collateral": {
         "q": "Pourquoi emprunter exige-t-il une « garantie » ?",
-        "a1": "La garantie est un actif verrouillé pendant toute la durée du prêt afin de garantir le remboursement. Comme le prêteur ne connaît pas personnellement l'emprunteur, il a besoin d'un engagement crédible que ce dernier ne disparaîtra pas avec les fonds prêtés.",
-        "a2": "Tous les prêts sur Vaipakam sont <s>sur-collatéralisés</s>, c'est-à-dire que la garantie déposée vaut plus que le montant emprunté. Si le prêt est remboursé comme convenu, l'emprunteur récupère tout, sans condition. Sinon, le prêteur dispose d'une voie de recouvrement appliquée par le protocole."
+        "a1": "La garantie est un actif verrouillé pendant toute la durée du prêt pour couvrir le remboursement. Comme le prêteur ne connaît pas personnellement l'emprunteur, il a besoin d'un engagement crédible que ce dernier ne disparaîtra pas avec les fonds prêtés.",
+        "a2": "Tous les prêts sur Vaipakam sont <s>sur-collatéralisés</s>, c'est-à-dire que la garantie bloquée vaut plus que le montant emprunté. Si le prêt est remboursé comme convenu, l'emprunteur récupère tout, sans condition. Sinon, le prêteur dispose d'une voie de recouvrement appliquée par le protocole."
       },
       "basics-chains": {
         "q": "Pourquoi y a-t-il autant de blockchains différentes (Base, Polygon, Arbitrum…) ?",
@@ -289,8 +289,8 @@
       },
       "basics-custody": {
         "q": "Qui détient réellement mon argent pendant qu'un prêt est actif ?",
-        "a1": "Personne au sens traditionnel. Les actifs résident dans un vault par smart contract que seul l'utilisateur et les règles du protocole peuvent déplacer. Chaque utilisateur dispose de son propre vault isolé — les fonds ne sont jamais mutualisés avec ceux d'inconnus — et chaque libération de fonds suit une règle publiée on-chain avant tout clic sur « accepter ».",
-        "a2": "Les contrats sont open source et des audits tiers sont requis avant tout déploiement en mainnet. Vaipakam ne peut ni rediriger ni récupérer des soldes ; au maximum, l’équipe peut suspendre les nouvelles actions en cas d’urgence tandis que les chemins existants de remboursement, de réclamation ou de sortie restent disponibles."
+        "a1": "Personne d'autre que vous. Vos actifs attendent dans votre propre vault, un smart contract qui appartient à votre wallet, et ne sont jamais mélangés aux fonds d'autres utilisateurs. Vous seul pouvez en retirer. La plateforme ne déplace ce qu'il contient que dans le cadre des prêts et des offres que vous acceptez, et toute modification du code du vault est annoncée au moins 7 jours avant de s'appliquer.",
+        "a2": "Les contrats sont open source, et des audits tiers sont requis avant le déploiement sur mainnet. En cas d'urgence, l'équipe peut mettre en pause les points d'entrée du protocole pour empêcher de nouveaux changements d'état jusqu'au retour à la normale. Une pause, la protection du compte ou la limite de retrait peuvent retarder un retrait."
       },
       "basics-vpfi-intro": {
         "q": "Qu'est-ce que VPFI, et faut-il en posséder pour utiliser l'app ?",
@@ -317,7 +317,7 @@
       "early-exit": {
         "q": "Puis-je sortir de ma position avant terme ?",
         "a1": "Oui — les deux parties disposent de sorties qui préservent l'économie de la contrepartie :",
-        "li1": "<s>Remboursement anticipé de l'emprunteur :</s> régler le principal plus la totalité des intérêts courus du terme à tout moment ; le prêteur perçoit toujours le rendement promis.",
+        "li1": "<s>Remboursement anticipé de l'emprunteur :</s> régler le principal plus la totalité des intérêts courus du terme à tout moment ; le prêteur perçoit toujours les intérêts convenus au départ.",
         "li2": "<s>Transfert / compensation de dette :</s> céder la dette à un autre emprunteur, ou créer une position compensatoire qui réduit l'exposition sans toucher au prêteur.",
         "li3": "<s>Retrait / cession anticipée du prêteur :</s> vendre le NFT de position à un autre prêteur, ou publier une offre compensatoire. Le prêt sous-jacent continue inchangé pour l'emprunteur."
       },
@@ -369,24 +369,24 @@
         "q": "Quels frais la plateforme prélève-t-elle ?",
         "a1": "Deux frais principaux, plus un barème de pénalités de retard :",
         "li1": "<s>Frais d'initiation du prêt — selon la durée du prêt</s> sur les prêts ERC-20 : 0,2 % pour une durée jusqu'à 30 jours, en hausse régulière jusqu'à 1 % à 365 jours, puis 1 % par an au-delà, au prorata. Ils sont déduits du principal au démarrage du prêt : l'emprunteur reçoit le montant proposé moins les frais mais doit toujours rembourser le principal en totalité. Prolonger un prêt plus tard ajoute les frais pour la durée ajoutée. Ce sont les réglages par défaut, que la gouvernance peut ajuster.",
-        "li2": "<s>Frais de rendement — 10 %</s> sur les intérêts perçus par les prêteurs et sur les revenus locatifs perçus par les propriétaires de NFT.",
+        "li2": "<s>Frais sur intérêts — 10 %</s> sur les intérêts perçus par les prêteurs et sur les frais de location perçus par les propriétaires de NFT.",
         "li3": "<s>Pénalités de retard :</s> 1 % forfaitaire le jour du défaut, plus 0,5 % par jour supplémentaire, plafonné à 5 % du principal. Les pénalités de retard reviennent au trésor.",
         "a2": "Les détenteurs de VPFI peuvent réduire <em>les deux</em> frais principaux via un consentement plateforme unique — voir l'entrée sur la remise VPFI ci-dessous."
       },
       "vpfi-discount": {
         "q": "Comment fonctionne la remise VPFI ?",
-        "a1": "Le VPFI détenu dans ton vault Vaipakam sur la chaîne canonique ouvre droit à un palier de remise — un dépôt qui ne se trouve que sur une chaîne miroir ne le relève pas, car le palier est lu depuis le vault canonique puis répliqué. Un consentement couvre la branche emprunteur (initiation) et prêteur (rendement) — mais il est par chaîne : le chemin de frais lit le drapeau sur la chaîne où le prêt se règle, active-le donc sur chaque chaîne où tu veux la remise. Le palier n'est pas immédiat : un nouveau dépôt doit être conservé une durée minimale (trois jours par défaut) avant de compter, et c'est le palier LE PLUS BAS détenu sur la fenêtre d'historique récente qui s'applique — recharger juste avant un prêt ne le relève donc pas. Pour l'emprunteur, la remise est une réduction directe des frais d'initiation, prélevés dans l'actif prêté à l'acceptation ; aucun VPFI n'est débité et rien n'est restitué. Elle exige aussi le consentement et un actif prêté liquide ; à défaut, la remise de palier ne s'applique pas — et sans tarif Full en jeu, cela signifie les frais complets. Une adhésion au tarif Full ne remplace pas le consentement : elle autorise sa propre part, qui s'ajoute, mais la remise de palier exige toujours le consentement activé — qui paie le tarif sans lui ne reçoit que la part du tarif, et non son palier en plus. La remise de rendement du prêteur est livrée de la même façon par défaut. Si une référence de prix VPFI est configurée, elle est réglée en VPFI depuis son vault sur la chaîne où le prêt se règle — et si le vault n'en détient pas assez, le prêteur perd la remise de palier et paie les frais de rendement sans elle, au lieu de revenir à la réduction directe — un tarif Full déjà payé conserve sa propre part. Une étape de plus si tu prêtes ou empruntes sur une chaîne miroir : ton premier dépôt diffuse un palier nul pendant la période de détention, et le simple écoulement du temps n'envoie aucun nouveau message — une fois le délai écoulé, pousse donc le palier vers les miroirs depuis le tableau de bord (ou fais un dépôt ou retrait de VPFI sur la chaîne canonique, qui recalcule le palier et le rediffuse) avant qu'il s'y applique. L'envoi lit aussi ton consentement sur la chaîne canonique : s'il y est désactivé, le palier diffusé est 0 quel que soit ton solde — active-le donc sur la chaîne canonique comme sur la chaîne où tu règles. Un palier envoyé a aussi une durée de vie : le miroir cesse de l'honorer 60 jours après le dernier envoi qui lui est parvenu (le réglage par défaut) et te traite comme palier 0 jusqu'à ce qu'un nouveau arrive. Ce qui le renouvelle est plus étroit qu'il n'y paraît. Un envoi n'a lieu que si ton palier, son taux ou la table des paliers elle-même ont changé — un envoi identique est volontairement ignoré — donc réappuyer sur le bouton du tableau de bord, ou faire un dépôt ou retrait qui laisse ton palier inchangé, n'envoie rien et ne prolonge pas les 60 jours. Une détention que tu laisses simplement en place perd donc la remise sur ce miroir à l'expiration du délai. Il n'existe pas de moyen pris en charge de renouveler un palier inchangé. Chaque envoi consomme du budget cross-chain financé par le protocole : c'est pourquoi un envoi identique est ignoré et pourquoi il n'existe volontairement aucune actualisation de routine. Considère donc qu'une remise sur miroir dure 60 jours à compter de l'envoi qui l'a établie ; elle revient avec le prochain envoi portant un palier éligible — et attention, un retrait sous le palier 1 est aussi un changement, qui envoie le palier 0 et te laisse sans aucune remise. Un cas justifie d'appuyer sur le bouton, et c'est celui où appuyer fonctionne : quand la gouvernance réajuste le taux de ton palier ou publie une nouvelle table, le changement ne voyage pas seul jusqu'aux miroirs — un envoi à palier inchangé devient alors possible et c'est lui qui le transporte. Fais-le rapidement. Ta remise ne s'arrête pas avec le réajustement lui-même, mais le premier envoi de N'IMPORTE QUEL utilisateur après le changement porte la nouvelle version jusqu'au miroir, et dès lors tout cache resté sur l'ancienne version est lu comme palier 0 jusqu'à l'arrivée du sien. Sur un miroir fréquenté, cela va vite : ce n'est pas à remettre. C'est la seule condition de cette page qui peut te coûter la remise sans faute de ta part, et une solution propre est en cours.",
+        "a1": "Le VPFI détenu dans ton vault Vaipakam sur la chaîne canonique ouvre droit à un palier de remise — du VPFI qui ne se trouve que sur une chaîne miroir ne le relève pas, car le palier est lu depuis le vault canonique puis répliqué. Un consentement couvre la branche emprunteur (initiation) et prêteur (intérêts) — mais il est par chaîne : le chemin de frais lit le drapeau sur la chaîne où le prêt se règle, active-le donc sur chaque chaîne où tu veux la remise. Le palier n'est pas immédiat : du VPFI nouvellement ajouté doit être conservé une durée minimale (trois jours par défaut) avant de compter, et c'est le palier LE PLUS BAS détenu sur la fenêtre d'historique récente qui s'applique — recharger juste avant un prêt ne le relève donc pas. Pour l'emprunteur, la remise est une réduction directe des frais d'initiation, prélevés dans l'actif prêté à l'acceptation ; aucun VPFI n'est débité et rien n'est restitué. Elle exige aussi le consentement et un actif prêté liquide ; à défaut, la remise de palier ne s'applique pas — et sans tarif Full en jeu, cela signifie les frais complets. Une adhésion au tarif Full ne remplace pas le consentement : elle autorise sa propre part, qui s'ajoute, mais la remise de palier exige toujours le consentement activé — qui paie le tarif sans lui ne reçoit que la part du tarif, et non son palier en plus. La remise sur intérêts du prêteur est livrée de la même façon par défaut. Si une référence de prix VPFI est configurée, elle est réglée en VPFI depuis son vault sur la chaîne où le prêt se règle — et si le vault n'en détient pas assez, le prêteur perd la remise de palier et paie les frais sur intérêts sans elle, au lieu de revenir à la réduction directe — un tarif Full déjà payé conserve sa propre part. Une étape de plus si tu prêtes ou empruntes sur une chaîne miroir : ton premier ajout diffuse un palier nul pendant la période de détention, et le simple écoulement du temps n'envoie aucun nouveau message — une fois le délai écoulé, pousse donc le palier vers les miroirs depuis le tableau de bord (ou fais un ajout ou retrait de VPFI sur la chaîne canonique, qui recalcule le palier et le rediffuse) avant qu'il s'y applique. L'envoi lit aussi ton consentement sur la chaîne canonique : s'il y est désactivé, le palier diffusé est 0 quel que soit ton solde — active-le donc sur la chaîne canonique comme sur la chaîne où tu règles. Un palier envoyé a aussi une durée de vie : le miroir cesse de l'honorer 60 jours après le dernier envoi qui lui est parvenu (le réglage par défaut) et te traite comme palier 0 jusqu'à ce qu'un nouveau arrive. Ce qui le renouvelle est plus étroit qu'il n'y paraît. Un envoi n'a lieu que si ton palier, son taux ou la table des paliers elle-même ont changé — un envoi identique est volontairement ignoré — donc réappuyer sur le bouton du tableau de bord, ou faire un ajout ou retrait qui laisse ton palier inchangé, n'envoie rien et ne prolonge pas les 60 jours. Une détention que tu laisses simplement en place perd donc la remise sur ce miroir à l'expiration du délai. Il n'existe pas de moyen pris en charge de renouveler un palier inchangé. Chaque envoi consomme du budget cross-chain financé par le protocole : c'est pourquoi un envoi identique est ignoré et pourquoi il n'existe volontairement aucune actualisation de routine. Considère donc qu'une remise sur miroir dure 60 jours à compter de l'envoi qui l'a établie ; elle revient avec le prochain envoi portant un palier éligible — et attention, un retrait sous le palier 1 est aussi un changement, qui envoie le palier 0 et te laisse sans aucune remise. Un cas justifie d'appuyer sur le bouton, et c'est celui où appuyer fonctionne : quand la gouvernance réajuste le taux de ton palier ou publie une nouvelle table, le changement ne voyage pas seul jusqu'aux miroirs — un envoi à palier inchangé devient alors possible et c'est lui qui le transporte. Fais-le rapidement. Ta remise ne s'arrête pas avec le réajustement lui-même, mais le premier envoi de N'IMPORTE QUEL utilisateur après le changement porte la nouvelle version jusqu'au miroir, et dès lors tout cache resté sur l'ancienne version est lu comme palier 0 jusqu'à l'arrivée du sien. Sur un miroir fréquenté, cela va vite : ce n'est pas à remettre. C'est la seule condition de cette page qui peut te coûter la remise sans faute de ta part, et une solution propre est en cours.",
         "tableTier": "Palier",
         "tableVault": "VPFI dans le vault",
         "tableDiscount": "Remise",
         "tableInitiation": "Initiation effective",
-        "tableYield": "Frais de rendement effectifs",
+        "tableYield": "Frais sur intérêts effectifs",
         "row3Vault": "≥ 5 000, ≤ 20 000",
         "row4Vault": "> 20 000"
       },
       "vpfi-rewards": {
         "q": "Comment puis-je gagner des récompenses VPFI ?",
-        "li2": "<s>Récompenses d'interaction</s> versent du VPFI sur les intérêts de prêt payés ou reçus, plafonnés à <s2>0,5 VPFI pour 0,001 ETH d'intérêts</s2> par utilisateur, prélevés sur le pool de récompenses d'interaction de 30 % (69 M VPFI). Le plafond évite le farming par prêts fictifs."
+        "li2": "<s>Récompenses d'interaction</s> versent du VPFI sur les intérêts de prêt payés ou reçus, plafonnés à <s2>0,5 VPFI pour 0,001 ETH d'intérêts</s2> par utilisateur, prélevés sur l'allocation de 30 % dédiée aux récompenses d'interaction (69 M VPFI). Le plafond évite le farming par prêts fictifs."
       },
       "tokenomics": {
         "q": "Quelle est la tokenomique de VPFI ?",
@@ -437,11 +437,11 @@
   },
   "discordPage": {
     "title": "Rejoignez le Discord Vaipakam",
-    "tagline": "Échangez avec l'équipe principale, d'autres prêteurs et emprunteurs, partagez des notes de stratégie sur le collatéral et recevez des signaux anticipés sur les nouveaux déploiements. La modération suit la même éthique non-custodiale et sans KYC que le protocole lui-même.",
+    "tagline": "Échangez avec l'équipe principale et d'autres prêteurs et emprunteurs, partagez des notes sur les stratégies de garantie et soyez informé tôt des nouveaux déploiements. La modération suit la même approche ouverte et non dépositaire que le protocole lui-même.",
     "ctaButton": "Rejoindre Discord",
     "ctaAria": "Ouvrir l'invitation Discord Vaipakam dans un nouvel onglet",
     "finePrintPrefix": "Ouvre ",
-    "finePrintSuffix": " dans un nouvel onglet. L'équipe Vaipakam ne demande jamais de signatures de portefeuille, de phrases de récupération ou de KYC sur Discord — toute personne envoyant un DM en prétendant le contraire usurpe l'identité de l'équipe."
+    "finePrintSuffix": " dans un nouvel onglet. L'équipe Vaipakam ne demande jamais de signatures de portefeuille, de phrases de récupération ou de pièces d'identité sur Discord — toute personne envoyant un DM en prétendant le contraire usurpe l'identité de l'équipe."
   },
   "consent": {
     "dismissAria": "Ignorer — la question sera reposée à la prochaine visite",

@@ -49,7 +49,7 @@
     "documentation": "Documentation",
     "smartContracts": "Smart Contracts",
     "discord": "Discord",
-    "disclaimer": "Vaipakam is a decentralized, non-custodial protocol. No KYC is required. Users are responsible for their own regulatory compliance.",
+    "disclaimer": "Vaipakam is a decentralized, non-custodial protocol. Users are responsible for their own regulatory compliance.",
     "protocolConsole": "Protocol Console"
   },
   "languagePicker": {
@@ -71,11 +71,11 @@
   },
   "discordPage": {
     "title": "Join the Vaipakam Discord",
-    "tagline": "Chat with the core team, other lenders and borrowers, swap collateral-strategy notes, and get early signal on new deployments. Moderation follows the same non-custodial, no-KYC ethos as the protocol itself.",
+    "tagline": "Chat with the core team, other lenders and borrowers, swap collateral-strategy notes, and get early signal on new deployments. Moderation follows the same open, non-custodial approach as the protocol itself.",
     "ctaButton": "Join Discord",
     "ctaAria": "Open Vaipakam Discord invite in a new tab",
     "finePrintPrefix": "Opens ",
-    "finePrintSuffix": " in a new tab. The Vaipakam team never asks for wallet signatures, seed phrases, or KYC on Discord — anyone who DMs claiming to is impersonating the team."
+    "finePrintSuffix": " in a new tab. The Vaipakam team never asks for wallet signatures, seed phrases, or identity documents on Discord — anyone who DMs claiming to is impersonating the team."
   },
   "consent": {
     "dismissAria": "Dismiss — we'll ask again next visit",
@@ -111,8 +111,8 @@
     "vpfi": "VPFI",
     "vpfiLearn": "Learn about VPFI",
     "vpfiBuy": "VPFI",
-    "vpfiStakeUnstake": "Deposit / Withdraw",
-    "vpfiStake": "Deposit",
+    "vpfiStakeUnstake": "Add / Withdraw",
+    "vpfiStake": "Add",
     "vpfiUnstake": "Withdraw",
     "launchApp": "Launch Vaipakam",
     "toggleMenu": "Toggle menu",
@@ -171,29 +171,29 @@
   "buyVpfi": {
     "title": "VPFI",
     "preconnect": {
-      "tagline": "Deposit VPFI in your vault to pay lower fees on every loan.",
+      "tagline": "Add VPFI to your vault to pay lower fees on every loan.",
       "whatTitle": "What is VPFI?",
       "whatBody1": "VPFI is Vaipakam's protocol token — acquire it on the open market or bridge it in, hold it in your Vaipakam Vault, and use it across the platform. No lockup period, freely transferable.",
-      "whatBody2": "Holding VPFI in your vault ties you to the protocol's success in two practical ways: it earns you discounts on the fees Vaipakam charges (so you keep more of what you lend, and pay less when you borrow — on the conditions set out in the discount card below), and you earn a share of the daily interaction-reward pool for every loan you take part in.",
+      "whatBody2": "Holding VPFI in your vault lowers the fees Vaipakam charges you (so you keep more of what you lend, and pay less when you borrow — on the conditions set out in the discount card below). Separately, every loan you take part in earns VPFI interaction rewards, sized by the interest on your own loans.",
       "whatBody3": "The two benefit cards below show exactly what holding VPFI gets you.",
       "discountTitle": "Tiered fee discount",
-      "discountBody": "VPFI you hold in your Vaipakam Vault earns a tiered discount on Vaipakam's protocol fees. It needs the fee-discount consent switched on for the chain the loan settles on — the setting is per chain, not global — and for a borrower a liquid lending asset. A new deposit counts only after a short minimum holding period, and the tier applied is the lowest you held over the recent window — so topping up just before a loan does not raise it. Your tier is built from your vault balance on the canonical chain — a deposit held only on a mirror chain does not raise it. If you will borrow or lend on a mirror chain, push the tier to mirrors from the dashboard once the holding period is up — waiting alone does not activate it there. That push carries your canonical-chain consent as well: with it off, tier 0 is broadcast whatever your balance — so enable consent on the canonical chain too, not only on the chain you settle on. A push does not last forever, either: a mirror stops honouring a pushed tier 60 days after the last push that reached it (the default) and treats you as tier 0 until a new one lands. Be careful what you expect to renew it — a push is only sent when something in it has actually changed — your tier, the rate attached to it, or the tier table itself. Pressing the button again, or a deposit or withdrawal that leaves all three where they are, sends nothing and does not extend the 60 days. A steady holding therefore loses the discount on that mirror when the window runs out, and there is no supported way to refresh a tier that has not changed: every push spends protocol-funded cross-chain budget, so an identical one is deliberately skipped. The exception is worth knowing, because it is one where pressing the button DOES work: if governance retunes your tier's rate or publishes a new tier table, a push then goes through, and it is worth making promptly. Not because the retune itself lapses your discount — it does not — but because the first post-change push from ANY user carries the new version to that mirror, and from that moment every cache still on the old version is treated as tier 0 until its own push arrives. On a mirror with other users that happens quickly, so this is not one to leave. Otherwise the discount returns with the next push that carries an eligible tier — note that a withdrawal below Tier 1 is also a change, and it pushes tier 0, which is no discount at all.",
+      "discountBody": "VPFI you hold in your Vaipakam Vault earns a tiered discount on Vaipakam's protocol fees. It needs the fee-discount consent switched on for the chain the loan settles on — the setting is per chain, not global — and for a borrower a liquid lending asset. VPFI you add counts only after a short minimum holding period, and the tier applied is the lowest you held over the recent window — so topping up just before a loan does not raise it. Your tier is built from your vault balance on the canonical chain — VPFI held only on a mirror chain does not raise it. If you will borrow or lend on a mirror chain, push the tier to mirrors from the dashboard once the holding period is up — waiting alone does not activate it there. That push carries your canonical-chain consent as well: with it off, tier 0 is broadcast whatever your balance — so enable consent on the canonical chain too, not only on the chain you settle on. A push does not last forever, either: a mirror stops honouring a pushed tier 60 days after the last push that reached it (the default) and treats you as tier 0 until a new one lands. Be careful what you expect to renew it — a push is only sent when something in it has actually changed — your tier, the rate attached to it, or the tier table itself. Pressing the button again, or adding or withdrawing VPFI in a way that leaves all three where they are, sends nothing and does not extend the 60 days. A steady holding therefore loses the discount on that mirror when the window runs out, and there is no supported way to refresh a tier that has not changed: every push spends protocol-funded cross-chain budget, so an identical one is deliberately skipped. The exception is worth knowing, because it is one where pressing the button DOES work: if governance retunes your tier's rate or publishes a new tier table, a push then goes through, and it is worth making promptly. Not because the retune itself lapses your discount — it does not — but because the first post-change push from ANY user carries the new version to that mirror, and from that moment every cache still on the old version is treated as tier 0 until its own push arrives. On a mirror with other users that happens quickly, so this is not one to leave. Otherwise the discount returns with the next push that carries an eligible tier — note that a withdrawal below Tier 1 is also a change, and it pushes tier 0, which is no discount at all.",
       "discountBullet1": "Lenders: a discount on the treasury cut taken from interest earned. The higher the VPFI tier you have sustained recently, the smaller the cut — your tier comes from a recent holding window, and is then held down to the lowest level you dropped to at any point since your current holding began — a separate look-back, up to 30 days, not the window just mentioned — so it is what you kept, not what you hold today. Where the protocol has a VPFI price reference configured, that discount is settled in VPFI from your vault on the chain the loan settles on — so you need enough free VPFI there — without it the hold-tier discount is not delivered and the fee is charged without it, though a Full tariff you already paid keeps its own slice.",
       "discountBullet2": "Borrowers: a discount on the loan-initiation fee — applied directly to the fee you pay when the loan is accepted, not paid back afterwards.",
       "howTitle": "How it works",
-      "howBody": "Acquire VPFI on the open market or bridge it in, then deposit it into your vault to start earning the fee discount. Cross-chain routing is handled for you — VPFI lands on whichever chain you bridged to. The tier itself is read from your canonical-chain vault, so deposit there if you want it to count.",
+      "howBody": "Acquire VPFI on the open market or bridge it in, then add it to your vault to start earning the fee discount. Cross-chain routing is handled for you — VPFI lands on whichever chain you bridged to. The tier itself is read from your canonical-chain vault, so add it there if you want it to count.",
       "analyticsHint": "Looking for protocol-wide stats and circulating supply? See the",
       "analyticsLink": "Analytics page",
-      "launchAppCta": "Launch Vaipakam to Deposit / Withdraw",
-      "launchAppHint": "Opens the app in a new tab. The deposit and withdraw controls live there once your wallet is connected."
+      "launchAppCta": "Launch Vaipakam to Add / Withdraw",
+      "launchAppHint": "Opens the app in a new tab. The add and withdraw controls live there once your wallet is connected."
     }
   },
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Vault-to-Vault",
-    "titleLine2": "Secure On-Chain",
+    "titleLine2": "Fixed Rate. Fixed Term.",
     "subtitlePrefix": "Vaipakam",
-    "subtitleBody": "lets you lend and borrow tokens at a fixed rate and term agreed between lender and borrower, and rent NFTs. Lending funds and collateral wait in each user's own non-custodial vault. Every position is tracked by a unique NFT — transparent, traceable and trustless from offer to settlement.",
+    "subtitleBody": "lets you lend and borrow tokens at a fixed rate and term agreed between lender and borrower, and rent NFTs. Lending funds and collateral wait in each user's own non-custodial vault. Every position is tracked by its own NFT, so each step from offer to settlement is visible on chain.",
     "launchApp": "Launch Vaipakam",
     "buyVpfi": "VPFI Benefits",
     "howItWorks": "How It Works",
@@ -215,12 +215,12 @@
   },
   "features": {
     "sectionLabel": "Features",
-    "title": "Everything you need for trustless lending",
-    "subtitle": "A complete DeFi lending protocol built on the Diamond Standard, supporting ERC-20 tokens and rentable NFTs across Ethereum, Polygon, and Arbitrum.",
+    "title": "Everything you need to lend and borrow on your terms",
+    "subtitle": "A complete DeFi lending protocol built on the Diamond Standard, supporting ERC-20 tokens and rentable NFTs across Ethereum, Base, Polygon, Arbitrum, Optimism and BNB Chain.",
     "p2pTitle": "Vault-to-Vault Lending & Borrowing",
     "p2pDesc": "Create or accept offers for ERC-20 tokens on terms you set — interest rate, collateral type and loan duration. The agreed rate holds for the life of the loan. It changes only if both sides agree to extend the loan near its end, or if the borrower hands the loan to a new borrower, when the lender is paid any interest they would lose. No intermediary pools.",
     "nftTitle": "NFT Rentals (ERC-4907)",
-    "nftDesc": "Rent out ERC-721 and ERC-1155 NFTs with daily pricing. Borrowers get user rights while the NFT stays safely in the vault.",
+    "nftDesc": "Rent out ERC-721 and ERC-1155 NFTs with daily pricing. Borrowers get user rights while the NFT stays in the owner's vault.",
     "vaultTitle": "Vaipakam Vaults",
     "vaultDesc": "Every user gets their own UUPS upgradeable vault proxy. No fund commingling — assets are always isolated.",
     "nftPositionTitle": "NFT Position Tracking",
@@ -231,8 +231,8 @@
     "liquidationDesc": "Health Factor drops below threshold? Permissionless DEX liquidation kicks in. Grace period expired? Time-based default with collateral transfer.",
     "precloseTitle": "Preclose & Refinance",
     "precloseDesc": "Borrowers can early-repay, transfer debt to another borrower, or offset with a new lender position — all while protecting the original lender.",
-    "alertsTitle": "Smart Notifications",
-    "alertsDesc": "Platform-funded SMS and email alerts for LTV warnings, repayment reminders, liquidation events, and claimable funds."
+    "alertsTitle": "Position Alerts",
+    "alertsDesc": "Free Telegram alerts when a loan’s health factor falls, before a repayment or grace period ends, and before periodic interest is due. Push notifications are offered where the sender supports them, paid only with your wallet’s consent."
   },
   "howItWorksSection": {
     "sectionLabel": "How It Works",
@@ -252,30 +252,30 @@
     "step3Desc": "Monitor the position via the dashboard. Add collateral if LTV rises. Withdraw excess if Health Factor is strong. Get notified before critical thresholds are breached.",
     "step3Detail1": "Real-time LTV tracking",
     "step3Detail2": "Collateral management",
-    "step3Detail3": "SMS & email alerts",
+    "step3Detail3": "Telegram and Push alerts",
     "step4Title": "Settle or Claim",
     "step4Desc": "Repay on time and reclaim the collateral. Lenders claim principal + interest using the NFT. If default occurs, liquidation or full collateral transfer follows the protocol rules.",
     "step4Detail1": "Present NFT to claim funds",
     "step4Detail2": "Late fees capped at 5%",
-    "step4Detail3": "Term-based Loan Initiation Fee (0.2% up to 30 days) + 10% Yield Fee on interest",
+    "step4Detail3": "Term-based Loan Initiation Fee (0.2% up to 30 days) + 10% Interest Fee (the platform's share of the interest a lender receives)",
     "step4Detail4": "Tiered VPFI discount: 10% / 15% / 20% / 24% off both fees by vault balance"
   },
   "security": {
-    "sectionLabel": "Security & Trust",
-    "title": "Built for safety at every layer",
-    "subtitle": "From smart contract architecture to liquidation mechanics, every design decision prioritizes the safety of assets. Each card below links to the on-chain artifact backing the claim — verify the standard yourself.",
+    "sectionLabel": "Security",
+    "title": "How each layer is built",
+    "subtitle": "From smart contract architecture to liquidation mechanics, each card below states what a design choice does and links to the on-chain artifact behind it, so you can check it yourself. None of this removes smart-contract, price or market risk.",
     "diamondTitle": "Diamond Standard (EIP-2535)",
     "diamondDesc": "Modular proxy architecture. Upgrade individual facets without disrupting the protocol. All calls route through a single diamond entry point.",
     "vaultTitle": "Vaipakam Vaults",
     "vaultDesc": "Each user gets a dedicated UUPS proxy vault. No commingling of funds. Mandatory vault upgrades block interactions until the user upgrades.",
     "transparencyTitle": "On-Chain Transparency",
     "transparencyDesc": "Every offer, loan, and status change is recorded on-chain. Vaipakam NFTs serve as verifiable proof of position ownership.",
-    "slippageTitle": "Slippage & Liquidation Safety",
+    "slippageTitle": "Slippage & Liquidation Limits",
     "slippageDesc": "DEX liquidation aborts if slippage exceeds 6%. Falls back to full collateral transfer via NFT claim model. No forced bad swaps.",
     "auditTitle": "Audit pending before mainnet",
     "auditDesc": "Built on OpenZeppelin contracts with emergency pause controls. Third-party audits are required before mainnet deployment; reports will be published when available.",
-    "kycTitle": "Non-Custodial & No KYC",
-    "kycDesc": "Vaipakam is non-custodial and does not require KYC. Users are responsible for their own regulatory compliance. Tiered-KYC and country-pair logic remains in the codebase for future governance activation if a separate industrial deployment ever needs it."
+    "kycTitle": "Non-Custodial Vaults",
+    "kycDesc": "Your assets wait in your own vault, a smart contract that belongs to your wallet, and only you can withdraw from it. Users are responsible for their own regulatory compliance."
   },
   "cta": {
     "sectionLabel": "Get Started",
@@ -316,7 +316,7 @@
       },
       "basics-collateral": {
         "q": "Why does borrowing require \"collateral\"?",
-        "a1": "Collateral is an asset locked up for the duration of the loan to guarantee repayment. Because the lender does not know the borrower personally, they need a credible commitment that the borrower will not simply walk away with the borrowed funds.",
+        "a1": "Collateral is an asset locked up for the duration of the loan to back repayment. Because the lender does not know the borrower personally, they need a credible commitment that the borrower will not simply walk away with the borrowed funds.",
         "a2": "Every loan on Vaipakam is <s>over-collateralized</s>, meaning the collateral posted is worth more than the amount borrowed. If the loan is repaid as agreed, the borrower gets it all back, no strings attached. If not, the lender has a protocol-enforced path to claim it."
       },
       "basics-chains": {
@@ -341,13 +341,13 @@
       },
       "basics-custody": {
         "q": "Who actually holds my money while a loan is active?",
-        "a1": "Nobody holds it in the traditional sense. Assets live in a smart-contract vault that only the user and the protocol's own rules can move. Each user has their own isolated vault — funds are never pooled with strangers — and every release of those funds follows a rule that was published on-chain before the user ever clicked \"accept\".",
-        "a2": "The contracts are open source, and third-party audits are required before mainnet deployment. Vaipakam cannot redirect or claw back balances; in an emergency, the team can pause protocol entry points to prevent new state changes until normal operation is restored."
+        "a1": "Nobody else holds it. Your assets wait in your own vault, a smart contract that belongs to your wallet, and they are never mixed with other users' funds. Only you can withdraw from it. The platform moves what it holds only under the loans and offers you agree to, and any change to the vault's code is announced at least 7 days before it applies.",
+        "a2": "The contracts are open source, and third-party audits are required before mainnet deployment. In an emergency, the team can pause protocol entry points to prevent new state changes until normal operation is restored. A pause, account protection or the withdrawal limit can delay a withdrawal."
       },
       "basics-vpfi-intro": {
         "q": "What is VPFI, and do I need any to use the app?",
         "a1": "VPFI is Vaipakam's native platform token. It is <s>not</s> required to lend or borrow — the app works entirely without it, and every core feature is open to anyone who shows up.",
-        "a2": "Where VPFI becomes useful is for regular users. Holding it in the Vaipakam Vaults grants a discount on platform fees — subject to the conditions in the VPFI discount entry below, and active participants also earn a share of the daily interaction-reward pool. Think of it as an optional loyalty layer, not a gate."
+        "a2": "Where VPFI becomes useful is for regular users. Holding it in your vault lowers platform fees — subject to the conditions in the VPFI discount entry below. Separately, active participants earn VPFI interaction rewards sized by their own loan activity. Think of it as an optional loyalty layer, not a gate."
       },
       "assets": {
         "q": "What assets can I lend or borrow?",
@@ -379,7 +379,7 @@
       "early-exit": {
         "q": "Can I exit my position early?",
         "a1": "Yes — both sides have exits that protect the counterparty's economics:",
-        "li1": "<s>Borrower early repayment:</s> pay principal plus the full term's accrued interest at any time; the lender still receives the yield they were promised.",
+        "li1": "<s>Borrower early repayment:</s> pay principal plus the full term's accrued interest at any time; the lender still receives the interest agreed at the start.",
         "li2": "<s>Debt transfer / offset:</s> hand the debt to another borrower, or create an offsetting new position that nets down exposure without touching the lender.",
         "li3": "<s>Lender early withdrawal / sale:</s> sell the position NFT to another lender, or post an offsetting offer. The underlying loan keeps running unchanged for the borrower."
       },
@@ -432,29 +432,29 @@
         "q": "What fees does the platform charge?",
         "a1": "Two headline fees, plus a late-payment schedule:",
         "li1": "<s>Loan Initiation Fee — set by the loan's term</s> on ERC-20 loans: 0.2% for a term of up to 30 days, rising evenly to 1% at 365 days, and beyond that 1% a year, pro rata. It is deducted from the principal at loan start, so the borrower receives the offered amount less the fee but still owes the full principal. Extending a loan later adds the fee for the added term. These are the default settings, which governance can retune.",
-        "li2": "<s>Yield Fee — 10%</s> on interest earned by lenders and on rental income earned by NFT owners.",
+        "li2": "<s>Interest Fee — 10%</s> on the interest lenders receive and on the rental fees NFT owners receive.",
         "li3": "<s>Late fees:</s> 1% flat on the day of miss, plus 0.5% per additional day, capped at 5% of principal. Late fees route to treasury.",
         "a2": "VPFI holders can reduce <em>both</em> headline fees via one consent setting, enabled per chain — see the VPFI discount entry below."
       },
       "vpfi-discount": {
         "q": "How does the VPFI discount work?",
-        "a1": "VPFI held in your canonical-chain Vaipakam Vault earns a fee-discount tier — a deposit sitting only on a mirror chain does not raise it, because the tier is read from the canonical vault and mirrored outward. One consent covers both the borrower (initiation) and lender (yield) legs — but it is per chain: the fee path reads the flag on the chain the loan settles on, so enable it on each chain you want the discount on. The tier is not immediate: a new deposit must be held for a minimum period (three days by default) before it counts at all, and the tier that applies is the lowest you held across the recent history window — so topping up just before a loan does not lift it. For the borrower the discount is a direct reduction of the initiation fee, charged in the loan's own asset at acceptance; no VPFI is deducted to pay it and nothing is returned afterwards, so the borrower receives the principal less the reduced fee. It also requires the consent and a liquid lending asset; without either, the hold-tier discount does not apply — and with no Full tariff in play that means the full fee. A Full tariff opt-in does not stand in for the consent: it authorises its own separate slice, added on top, but the hold-tier discount itself still needs the consent enabled — so a tiered borrower who pays the tariff without it receives only the tariff's slice, not their tier as well. The lender's yield-fee discount is delivered the same way by default. Where the protocol has a VPFI price reference configured, that discount is instead settled in VPFI from the lender's vault on the chain the loan settles on — and if the vault does not hold enough, the lender loses the hold-tier discount and pays the yield fee without it, rather than falling back to the direct reduction — a Full tariff already paid keeps its own slice. One more step if you borrow or lend on a mirror chain: your first deposit broadcasts a zero tier while the holding period is running, and time passing sends no new message — so once the period is up, push the tier to mirrors from the dashboard (or make a VPFI deposit or withdrawal on the canonical chain, which rolls the tier up and rebroadcasts it) before it applies there. The push also reads your canonical-chain consent: with that off it broadcasts tier 0 whatever your balance, so enable consent on the canonical chain as well as on the chain you settle on. A pushed tier also has a shelf life: the mirror stops honouring it 60 days after the last push that reached it (the default setting) and treats you as tier 0 until a new one lands. What renews it is narrower than it looks. A push is only sent when your tier, its rate, or the tier table itself has changed — an identical push is deliberately skipped — so pressing the dashboard button again, or making a deposit or withdrawal that leaves your tier where it is, sends nothing and does not extend the 60 days. A holding you simply leave alone therefore loses the discount on that mirror when the window runs out. There is no supported way to refresh a tier that has not changed. Every push spends protocol-funded cross-chain budget, which is why an identical one is skipped and why there is deliberately no routine refresh to press. So treat a mirror discount as lasting 60 days from the push that established it; it returns with the next push that carries an eligible tier — and note that a withdrawal below Tier 1 is a change too, which pushes tier 0 and leaves you with no discount at all. One case is worth pressing the button for, and it is the one where pressing it works: when governance retunes your tier's rate or publishes a new tier table, the change does not travel to mirrors on its own, so a same-tier push becomes sendable and is what carries it. Do it promptly. Your own discount does not lapse at the retune, but the first post-change push from ANY user carries the new version to that mirror, and from then on every cache still on the old version is read as tier 0 until its own push arrives. On a mirror with other users that happens quickly, so this is not one to leave. This is the one condition on this page that can cost you the discount through no fault of your own, and closing it properly is being worked on.",
+        "a1": "VPFI held in your canonical-chain Vaipakam Vault earns a fee-discount tier — VPFI sitting only on a mirror chain does not raise it, because the tier is read from the canonical vault and mirrored outward. One consent covers both the borrower (initiation) and lender (yield) legs — but it is per chain: the fee path reads the flag on the chain the loan settles on, so enable it on each chain you want the discount on. The tier is not immediate: VPFI you add must be held for a minimum period (three days by default) before it counts at all, and the tier that applies is the lowest you held across the recent history window — so topping up just before a loan does not lift it. For the borrower the discount is a direct reduction of the initiation fee, charged in the loan's own asset at acceptance; no VPFI is deducted to pay it and nothing is returned afterwards, so the borrower receives the principal less the reduced fee. It also requires the consent and a liquid lending asset; without either, the hold-tier discount does not apply — and with no Full tariff in play that means the full fee. A Full tariff opt-in does not stand in for the consent: it authorises its own separate slice, added on top, but the hold-tier discount itself still needs the consent enabled — so a tiered borrower who pays the tariff without it receives only the tariff's slice, not their tier as well. The lender's interest-fee discount is delivered the same way by default. Where the protocol has a VPFI price reference configured, that discount is instead settled in VPFI from the lender's vault on the chain the loan settles on — and if the vault does not hold enough, the lender loses the hold-tier discount and pays the interest fee without it, rather than falling back to the direct reduction — a Full tariff already paid keeps its own slice. One more step if you borrow or lend on a mirror chain: the first VPFI you add broadcasts a zero tier while the holding period is running, and time passing sends no new message — so once the period is up, push the tier to mirrors from the dashboard (or add or withdraw VPFI on the canonical chain, which rolls the tier up and rebroadcasts it) before it applies there. The push also reads your canonical-chain consent: with that off it broadcasts tier 0 whatever your balance, so enable consent on the canonical chain as well as on the chain you settle on. A pushed tier also has a shelf life: the mirror stops honouring it 60 days after the last push that reached it (the default setting) and treats you as tier 0 until a new one lands. What renews it is narrower than it looks. A push is only sent when your tier, its rate, or the tier table itself has changed — an identical push is deliberately skipped — so pressing the dashboard button again, or adding or withdrawing VPFI in a way that leaves your tier where it is, sends nothing and does not extend the 60 days. A holding you simply leave alone therefore loses the discount on that mirror when the window runs out. There is no supported way to refresh a tier that has not changed. Every push spends protocol-funded cross-chain budget, which is why an identical one is skipped and why there is deliberately no routine refresh to press. So treat a mirror discount as lasting 60 days from the push that established it; it returns with the next push that carries an eligible tier — and note that a withdrawal below Tier 1 is a change too, which pushes tier 0 and leaves you with no discount at all. One case is worth pressing the button for, and it is the one where pressing it works: when governance retunes your tier's rate or publishes a new tier table, the change does not travel to mirrors on its own, so a same-tier push becomes sendable and is what carries it. Do it promptly. Your own discount does not lapse at the retune, but the first post-change push from ANY user carries the new version to that mirror, and from then on every cache still on the old version is read as tier 0 until its own push arrives. On a mirror with other users that happens quickly, so this is not one to leave. This is the one condition on this page that can cost you the discount through no fault of your own, and closing it properly is being worked on.",
         "tableTier": "Tier",
         "tableVault": "VPFI in the vault",
         "tableDiscount": "Discount",
         "tableInitiation": "Effective initiation",
-        "tableYield": "Effective yield fee",
+        "tableYield": "Effective interest fee",
         "row3Vault": "≥ 5,000, ≤ 20,000",
         "row4Vault": "> 20,000"
       },
       "vpfi-rewards": {
         "q": "How can I earn VPFI rewards?",
         "a1": "Rewards come from one usage-based surface, keyed to your participation:",
-        "li2": "<s>Interaction rewards</s> pay VPFI on loan interest paid or received, capped at <s2>0.5 VPFI per 0.001 ETH of interest</s2> per user, drawn from the 30% interaction-rewards pool (69M VPFI). The cap prevents wash-loan farming."
+        "li2": "<s>Interaction rewards</s> pay VPFI on loan interest paid or received, capped at <s2>0.5 VPFI per 0.001 ETH of interest</s2> per user, drawn from the 30% interaction-rewards allocation (69M VPFI). The cap prevents wash-loan farming."
       },
       "tokenomics": {
         "q": "What is the VPFI tokenomics?",
-        "a1": "Hard cap of <s>230M VPFI</s>. Genesis mint is <s2>23M (10%)</s2> on Base; the remaining supply unlocks against usage and pool drawdowns.",
+        "a1": "Hard cap of <s>230M VPFI</s>. Genesis mint is <s2>23M (10%)</s2> on Base; the remaining supply unlocks against usage and allocation drawdowns.",
         "a2": "Allocations:",
         "tableBucket": "Bucket",
         "tableShare": "Share",
@@ -513,7 +513,7 @@
     },
     "buyVpfi": {
       "title": "VPFI — Vaipakam's Native Token",
-      "description": "Deposit VPFI in your Vaipakam Vault to unlock up to 24% protocol-fee discounts and earn a share of the daily interaction-reward pool."
+      "description": "Add VPFI to your own vault to unlock up to 24% protocol-fee discounts. Every loan you take part in also earns VPFI interaction rewards, sized by your own activity."
     },
     "discord": {
       "title": "Join the Vaipakam Discord — Community & Support",
@@ -533,7 +533,7 @@
     },
     "overview": {
       "title": "Vaipakam Overview — How Vault-to-Vault Lending Works",
-      "description": "A plain-English walkthrough of Vaipakam: lend, borrow, rent NFTs, protocol fees, VPFI tier discounts, and the safety guarantees behind every position."
+      "description": "A plain-English walkthrough of Vaipakam: lend, borrow, rent NFTs, protocol fees, VPFI tier discounts, and the rules behind every position, including the risks that remain."
     },
     "userGuideBasic": {
       "title": "User Guide (Basic) — Vaipakam",
