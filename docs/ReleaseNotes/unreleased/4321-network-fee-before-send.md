@@ -1,4 +1,4 @@
-## Indexer, agent and app — network fee before you send (PR #<n>)
+## Indexer, agent and app — network fee before you send (PR #4330)
 
 On Ethereum, a step in the connected app that opens or changes a loan now stops once before the wallet prompt on a short card. The card states the loan amount and the step's estimated network fee three ways: in the network's coin, in the unit of account, and as a share of the loan amount. It says nothing has been sent yet, that the figure is an estimate at the current fee level which can change before the transaction is confirmed, and it checks the estimate again every 30 seconds while it stays open. Continue goes on to the wallet; Cancel sends nothing.
 
