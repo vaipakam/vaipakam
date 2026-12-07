@@ -6,8 +6,8 @@ Every test the PLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-42 statements and 0 models owe 209 obligations:
-15 abuse, 27 extra, 79 functional, 10 invariant, 27 path, 25 process, 24 unit, 2 walk.
+43 statements and 0 models owe 213 obligations:
+15 abuse, 28 extra, 80 functional, 10 invariant, 27 path, 26 process, 25 unit, 2 walk.
 
 ## Statements
 
@@ -155,6 +155,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-066 functional` |  |
 | `PLT-066 process` | on at least one path |
 | `PLT-066 extra` | with a flagged sender of a step that lets value leave a vault and of each of the three kinds not refused, a flagged borrower's repayment from its own vault with what it is owed held, a default sent by a flagged party and by a flagged wallet that is no party, and a lot that leaves a listing-locker |
+| `PLT-067 unit` |  |
+| `PLT-067 functional` |  |
+| `PLT-067 process` | on at least one path |
+| `PLT-067 extra` | with a wallet only the second screen flags on each opening step and on a repayment, a liquidation, a claim, a withdrawal and a token move; and a second screen that reverts, burns gas or answers malformed, on the same steps |
 | `PLT-070 functional not-current-lender` | refused, and nothing changed |
 | `PLT-070 functional not-current-borrower` | refused, and nothing changed |
 | `PLT-070 functional not-current-incoming-lender` | refused, and nothing changed |

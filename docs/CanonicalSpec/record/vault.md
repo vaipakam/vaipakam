@@ -226,7 +226,7 @@ section 8 at commit `fd82367df8`.
 | VLT-412 | K | VO "Delayed changes and account replacement", first item. VLT-184, approved. | de284afe31f5fb11 |
 | VLT-413 | N | New. Raised by mistake VLT-M28, the conflict read and the security review. An unlock stays open in a pause so that VLT-091 keeps its promise to a locked account. A void in a pause: VLT-183. The Ready balance in a pause: VLT-326. Approved by the owner on 2026-11-23, 01:42 UTC. | da004225c033e313 |
 | VLT-414 | N | New. Raised by threat VLT-T39 and the security review. VO "Vault-owned authority and signed changes": "Each lock cancels the work pending at that lock. A later unlock cannot revive it". VLT-184. Approved by the owner on 2026-11-23, 01:42 UTC. Changed with section 7: a lock ends a recovery address or a change of it that waits, and a recovered account's change of its recovery address comes into force while it is locked. Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. | 4771f925f0b137d6 |
-| VLT-420 | K | VO "Optional account protection", second item. VO "Vault-owned authority and signed changes" for the relayed signature. RA "2", the decision of 2026-11-18, for an approval that can only lock. | 703c475a0b8d4ceb |
+| VLT-420 | C | VO "Optional account protection", second item. VO "Vault-owned authority and signed changes" for the relayed signature. RA "2", the decision of 2026-11-18, for an approval that can only lock. Changed: a keeper whose address governance has stopped for every account cannot lock (#4325). The owner approved on 2026-12-07, 15:02 UTC. | 0803792f6d43b6b4 |
 | VLT-421 | K | VO "Optional account protection": "A lock cancels queued payouts, applies the position-NFT holder lock, and blocks new payouts and positions". VLT-184 and VLT-328, approved. Mistake VLT-M30. Changed with section 6: a lock ends every scheduled payment (VLT-543), and it cites VLT-513 where it cited the payout queue in the owed form. Confirmed by the owner with section 6 on 2026-11-23, 05:16 UTC. Changed: what a lock ends is applied with the platform's side of the lock (VLT-184), where it said in the same transaction, with the lock's exception. Changed with the owner's approval of 2026-12-06, 23:58 UTC. | fcf44a02876a45a5 |
 | VLT-422 | K | VO "Optional account protection", the lock's item. The four steps not refused, and the refusal of a part release of collateral and of a deposit into the Ready balance, are stated nowhere: the conflict read and the security review. | 084c4df701b63ae1 |
 | VLT-423 | K | VO "Optional account protection": "It does not block loan servicing. A settlement to a locked owner stays in the vault instead of preventing settlement". LK for the setting that keeps running. | 2b6c3087fc5e9898 |
@@ -302,7 +302,7 @@ section 8 at commit `fd82367df8`.
 | VLT-740 | N | New. OL "4" and "5" (the settings in their own record, owned by governance; a room in an asset's own units). Approved by the owner on 2026-12-06, 05:16 UTC. | 1041cdca3486470a |
 | VLT-750 | N | New. OL "6" (a change of the unit: rooms start again empty, valued withdrawals held). PRC-402 and PRC-404 for the settings, which convert. Approved by the owner on 2026-12-06, 05:16 UTC. | a447c54a8c831878 |
 
-258 statements. Kept: 179. Changed: 26. New: 53.
+258 statements. Kept: 178. Changed: 27. New: 53.
 
 ## Approvals
 
@@ -413,6 +413,10 @@ owner's confirmation. Each was read for conflict before it was entered.
 - VLT-093 says how an escape counts with no price vouched for: as the whole threshold, and it
   empties the vault's and the platform's room for its asset; VLT-703 cites it for a release.
   Raised by the third review of section 8; the owner approved on 2026-12-07, 00:04 UTC.
+- VLT-420 says a keeper the owner approved for locking only cannot lock once governance has
+  stopped that keeper's address for every account, and cites the stop list as owed to the
+  authority rules. Raised by the review of a lost keeper key (#4325); the owner approved on
+  2026-12-07, 15:02 UTC.
 
 ## Mistakes answered
 
@@ -505,6 +509,7 @@ when that domain is entered.
 | APP owed: the move's warning | VLT-459 |
 | APP owed: the protection prompt | VLT-460 |
 | AUT owed: a change to the platform is tested against every registered version first. | VLT-227 |
+| AUT owed: the stop list | VLT-420 |
 | AUT owed: who governs the version registry | VLT-222 |
 | DPL owed: a launch is refused until the endpoints fixed in the vault code and those the platform is configured with agree. | VLT-244 |
 | DPL owed: the first version and its launch check | VLT-225 |

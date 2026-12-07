@@ -43,6 +43,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-064 | K | PR same section, "Secondary-Market Protection" | 77b197cda0ff54fb |
 | PLT-065 | C | Kept: PR same section: "Sanctions Oracle Availability" (#1006), "Fail-Closed Frozen-Proceeds Release", "Confirmed-Flagged Position Movement". Changed: a step that opens a position or takes a new commitment is refused while the screen cannot be read. The owner approved as option 2 on 2026-11-22 09:17 UTC. Changed again: the first sentence also names a step that brings new money into a vault that is not a cure of an open loan, and a step that buys from the platform. The owner approved on 2026-12-02 06:40 UTC. | cd549c1053934a1f |
 | PLT-066 | N | New id. Raised by the read of the parties each refusal names: PLT-060 screened the wallet acted for, the payer, the recipient and the holder, and did not say what happens when a flagged wallet only sends the step, while VLT-511, VLT-542 and VLT-632 refused it and VLT-200 and VLT-631 kept it open. The owner approved these sentences for PLT-060 on 2026-11-29, 09:31 UTC. They are placed in a statement of their own to keep PLT-060 within a statement's length, and as a statement of its own it is entered for his confirmation with this folder. | 7a2204d2a1eaea35 |
+| PLT-067 | N | New. Raised by the security review of the mainnet sanctions screen (#4319): a second screen on a network is run by others, and its flag alone would hold a wallet's claims, withdrawals and position tokens with no way for the platform's own list to clear it. Approved by the owner on 2026-12-07, 15:02 UTC, with the glossary's "flagged" row. | 1d37120dd97a88eb |
 | PLT-070 | K | TA "3. The rule" and "3.1 Where it is checked" | 5535e871508cd5ba |
 | PLT-071 | K | TA "3.2 What is never checked" | a84484a4df342ca5 |
 | PLT-072 | K | TA "3.2", "A run of a standing instruction", and "3.1", "A refused fill does not cancel anything". Owner ruling 2026-11-20. | e7ed2e105a3c51ba |
@@ -63,7 +64,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-125 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. The list stays open until the domains to come are entered: a step they bring joins it by a change the owner confirms. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 3fc8608fedc791d2 |
 | PLT-126 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 14:31, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. Open in the same way as PLT-125. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 3980fb74cf351fce |
 
-42 statements. Kept: 30. Changed: 3. New: 9.
+43 statements. Kept: 30. Changed: 3. New: 10.
 
 ## Approvals
 
@@ -101,6 +102,10 @@ owner's confirmation. Each was read for conflict before it was entered.
   owner approved for PLT-060 on 2026-11-29, placed in a statement of their own to keep PLT-060
   within a statement's length. PLT-060 cites it, and so do the two cells of the vault's outcome
   tables that name the caller.
+- PLT-067 is a new id: a flag from a network's second screen alone counts only for the steps
+  PLT-065 refuses, and every other step asks the platform's own list alone. The glossary's
+  "flagged" row cites it. Raised by the security review of the mainnet sanctions screen (#4319);
+  the owner approved on 2026-12-07, 15:02 UTC.
 
 ## Mistakes answered
 
