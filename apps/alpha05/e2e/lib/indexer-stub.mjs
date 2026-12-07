@@ -951,6 +951,10 @@ const AGENT_ROUTES = {
 function freshAgent() {
   return {
     push: 'available',
+    /** The passkey sign-up switch the stand-in answers: 'open' (the
+     *  default, as an unset var), 'switched-off', 'misconfigured', or
+     *  'down' (no answer the app can use). */
+    passkeySignup: 'open',
     /** The networks the stand-in says it bills paid push on. */
     billed: [],
     requests: [],
@@ -1249,8 +1253,16 @@ const server = http.createServer(async (req, res) => {
       // { handshake: wallet } (the bot received that wallet's latest code),
       // { next: { path, status, body } } (the next request to that path gets it).
       // { slow: { path } } (the next request to that path is answered SLOW_ANSWER_MS later).
+      // { passkeySignup: 'open' | 'switched-off' | 'misconfigured' | 'down' } (the sign-up switch).
       const body = JSON.parse(await readBody(req));
       if (body.reset === true) agent = freshAgent();
+      if (body.passkeySignup !== undefined) {
+        if (!['open', 'switched-off', 'misconfigured', 'down'].includes(body.passkeySignup)) {
+          json(res, 400, { error: `unknown passkey sign-up posture ${String(body.passkeySignup)}` });
+          return;
+        }
+        agent.passkeySignup = body.passkeySignup;
+      }
       if (body.push !== undefined) {
         if (!['available', 'agent-only', 'unavailable', 'down'].includes(body.push)) {
           json(res, 400, { error: `unknown push posture ${String(body.push)}` });
@@ -1276,6 +1288,15 @@ const server = http.createServer(async (req, res) => {
       if (body.next !== undefined) agent.next.set(body.next.path, { status: body.next.status, body: body.next.body });
       if (body.slow !== undefined) agent.slow.add(body.slow.path);
       json(res, 200, { ok: true });
+      return;
+    }
+    // The passkey sign-up switch (`GET /passkey/signup`), as the agent answers it.
+    if (url.pathname === '/passkey/signup' && req.method === 'GET') {
+      if (agent.passkeySignup === 'down') {
+        json(res, 503, { error: 'e2e stand-in: alert service down' });
+        return;
+      }
+      json(res, 200, { open: agent.passkeySignup === 'open', reason: agent.passkeySignup });
       return;
     }
     if (url.pathname === '/push/status' && req.method === 'GET') {

@@ -559,6 +559,12 @@
   //                                the surface behind it is actually gone.
   //   - DIAG_SAMPLE_RATE         — 0.0–1.0; default 1.0.
   //   - DIAG_RETENTION_DAYS      — int days; default 90.
+  // Dashboard-only var, deliberately NOT in `vars` (keep_vars keeps it;
+  // a value here would overwrite the dashboard's on every deploy):
+  //   - PASSKEY_SIGNUP_ENABLED   — whether alpha05 offers NEW passkey
+  //                                accounts (`GET /passkey/signup`).
+  //                                Unset/"true" open, "false" closed,
+  //                                anything else closed (misconfigured).
   "vars": {
     "TG_BOT_USERNAME": "",
     // ORDER IS LOAD-BEARING: frames.ts derives its link host from

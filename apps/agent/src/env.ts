@@ -167,6 +167,14 @@ interface BaseEnv {
   /** #1456 — the Push channel posted as; unset = the signer's own address.
    *  Read by the shared rail in `packages/push`. */
   PUSH_CHANNEL_ADDRESS?: string;
+  /** The passkey sign-up switch, read by the app at run time through
+   *  `GET /passkey/signup` (`passkeySignup.ts`). A dashboard var, never in
+   *  `wrangler.jsonc`'s `vars` (`keep_vars` keeps it across deploys, and a
+   *  value there would overwrite the dashboard's on every deploy). Unset or
+   *  `"true"`: new passkey accounts may be created. `"false"`: the app stops
+   *  offering new ones. Anything else: closed, reported as misconfigured.
+   *  Existing passkey accounts are never affected by it. */
+  PASSKEY_SIGNUP_ENABLED?: string;
 
   // Cloudflare built-in rate-limit bindings, configured in
   // wrangler.jsonc. Optional in the type because a deployment can lack
