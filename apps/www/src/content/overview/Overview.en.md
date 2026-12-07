@@ -18,7 +18,7 @@ how do I use it" — keep reading.
 Vaipakam is for four kinds of people:
 
 - **Lenders** — you have an asset (USDC, ETH, USDT, etc.) sitting
-  idle. You'd like it to earn interest while staying safe. You post a
+  idle. You'd like it to earn interest on terms you set. You post a
   lender offer; a borrower accepts; you earn interest on your terms.
 - **Borrowers** — you need cash for a few days, weeks, or months and
   you don't want to sell your collateral (because you think it'll go
@@ -146,7 +146,7 @@ Same flow as a loan, with two differences:
   rights" on the NFT for the rental window. Compatible games and apps
   read user rights, so the renter can play, log in, or use the NFT's
   utility without owning it.
-- **Daily fees auto-deduct** from a prepaid pool. The renter prepays
+- **Daily fees auto-deduct** from a prepaid balance. The renter prepays
   the entire rental upfront plus a 5% buffer. Each day the protocol
   releases that day's fee to the owner. If the renter wants to end
   early, the unused days refund.
@@ -157,14 +157,19 @@ their wallet.
 
 ---
 
-## What protects me?
+## What the protocol does, and what risk remains
 
-Lending and borrowing on Vaipakam isn't risk-free. But the protocol
-has several layers built in:
+Lending and borrowing on Vaipakam carries risk: smart-contract bugs,
+price moves and thin markets can all cost you money. The protocol has
+several layers built in, and each one has limits:
 
-- **Per-user vault.** Your assets sit in your own vault. The
-  protocol never pools them with other users' funds. This means a bug
-  affecting another user can't drain you.
+- **Per-user vault.** Your assets sit in your own vault, a smart
+  contract that belongs to your wallet, and they are never mixed with
+  other users' funds. Only you can withdraw from it. The platform moves
+  what it holds only under the loans and offers you agree to, and any
+  change to the vault's code is announced at least 7 days before it
+  applies. A pause, account protection or the withdrawal limit can
+  delay a withdrawal.
 - **Health Factor enforcement.** A loan can only start if collateral
   is at least 1.5× the loan value at origination. If the price moves
   against the borrower mid-loan, anyone can liquidate before the
@@ -183,8 +188,7 @@ has several layers built in:
   attackers can't use the stale-price window to grief you.
 - **Pause switches.** Every contract has emergency pause levers so
   the operator can stop new business in seconds if something looks
-  wrong, while letting existing users wind down their positions
-  safely.
+  wrong, while existing users can still wind down their positions.
 - **Audit pending before mainnet.** Mainnet deployment requires third-party security review before launch. Audit reports will be published when available. No bug bounty programme is offered.
 
 You should still understand what you're signing up for. Read the
@@ -201,7 +205,7 @@ Two fees, both tiny:
 
 - **Yield Fee — `{liveValue:treasuryFeeBps}`%** of the **interest
   and late fees** you earn as a lender (not of the principal — both
-  are lender yield, so both are in the fee base). On a 30-day 8% APR
+  are lender earnings, so both are in the fee base). On a 30-day 8% APR
   loan of 1,000 USDC, the lender earns ~6.58 USDC of interest, of
   which ~0.132 USDC is the Yield Fee at the default rate.
 - **Loan Initiation Fee** — a share of the lending amount set by
@@ -278,14 +282,14 @@ sustained.
 
 ### 2. Platform interaction rewards
 
-Every day, a fixed pool of VPFI is distributed to lenders and
-borrowers proportional to the **interest** moved through the
-protocol. You earn a share if you earned interest as a lender, or
+Every day, a fixed allocation of VPFI is shared among lenders and
+borrowers in proportion to the **interest** on their own loans. You earn a share if you earned interest as a lender, or
 if you paid interest cleanly as a borrower (no late fees, no
 default).
 
-The reward pool is biggest in the first six months and tapers over
-seven years. Early users get the largest emissions.
+The daily allocation is largest in the first six months and tapers
+over seven years. These rewards are usage rebates sized by your own
+activity, not a return on holding VPFI.
 
 ### How to get VPFI
 
@@ -337,9 +341,9 @@ If you want to **rent or list an NFT**:
 Same flow, but on the **Create Offer** page you pick "NFT rental"
 instead of ERC-20 lending. The form will guide you.
 
-If you just want to **lower your protocol fees**, deposit VPFI into
-your vault on the **Dashboard** page. That's it — your fee-discount
-tier applies automatically from that moment.
+If you just want to **lower your protocol fees**, add VPFI to your
+vault on the **Dashboard** page. Your fee-discount tier starts to count
+after a short minimum holding period (three days by default).
 
 ---
 
@@ -351,11 +355,11 @@ A few things that other DeFi platforms do that we deliberately
 - **No pooled lending.** Every loan is between two specific wallets
   with terms they both signed up for. No shared liquidity pool, no
   utilization curve, no surprise rate spikes.
-- **No proxy custody.** Your assets sit in your own vault, not in a
-  shared vault. The protocol moves them only on actions you sign.
-- **No surprise upgrades.** Vault upgrades are gated; mandatory
-  upgrades show up in the app for you to apply explicitly. Nothing
-  rewrites your vault behind your back.
+- **No shared vault.** Your assets sit in your own vault, not in a
+  shared one. The platform moves them only under the loans and offers
+  you agree to.
+- **No unannounced upgrades.** Any change to the vault's code is
+  announced at least 7 days before it applies.
 
 ---
 

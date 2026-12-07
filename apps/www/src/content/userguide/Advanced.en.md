@@ -27,8 +27,8 @@ balances tied to your loan positions. There is no commingling: other
 users' assets are never in this contract.
 
 The vault is the only place collateral, lent assets, and your
-locked VPFI sit. The protocol authenticates against it on every
-deposit and withdrawal. The implementation can be upgraded by the
+locked VPFI sit. The protocol authenticates against it every time
+you add to it or withdraw. The implementation can be upgraded by the
 protocol owner, but only through a timelock — never instantly.
 
 <a id="dashboard.your-loans"></a>
@@ -94,7 +94,7 @@ Tier ladder:
 | 4    | > `{liveValue:tier4Min}`         | `{liveValue:tier4DiscountBps}`%   |
 
 Tier is computed against your **post-change** vault balance the
-moment you deposit or withdraw VPFI. **For the lender yield fee**
+moment you add or withdraw VPFI. **For the lender yield fee**
 the rate that is actually charged is resolved at settlement from
 your tier at that moment — there is no separate average taken over
 each loan's own lifetime. Your tier itself is the guard: it is a
@@ -364,7 +364,7 @@ and the loan opens (or you cancel).
 Rental-sub-type fields. Specifies the NFT contract and token id
 (and quantity for ERC-1155), plus the daily rental fee in the
 principal asset. On acceptance, the protocol debits the prepaid
-rental from the renter's vault into custody — that's
+rental from the renter's vault and holds it — that's
 duration × daily fee, plus a 5% buffer. The NFT itself moves
 into a delegated state (via ERC-4907 user rights, or the
 equivalent ERC-1155 rental hook) so the renter has rights but
@@ -378,7 +378,8 @@ Collateral asset spec on the offer. Two liquidity classes:
 
 - **Liquid** — has a registered Chainlink price feed AND at
   least one Uniswap V3 / PancakeSwap V3 / SushiSwap V3 pool
-  with ≥ $1M of depth at the current tick. LTV and HF math
+  deep enough to pass the protocol's liquidity check (the size
+  and slippage it tests are governance settings). LTV and HF math
   apply; an HF-based liquidation runs the collateral through a
   4-DEX failover (0x → 1inch → Uniswap V3 → Balancer V2).
 - **Illiquid** — anything that fails the above. Valued at $0
@@ -397,7 +398,7 @@ not adopted.
 #### If you're the lender
 
 How much you want the borrower to lock to secure the loan.
-Liquid ERC-20s (Chainlink feed plus ≥ $1M v3 pool depth) get
+Liquid ERC-20s (Chainlink feed plus an exchange pool deep enough to pass the protocol's liquidity check) get
 LTV / HF math; illiquid ERC-20s and NFTs have no on-chain
 valuation and require both parties to consent to a
 full-collateral-on-default outcome. The HF ≥ 1.5 gate at loan
@@ -410,7 +411,7 @@ directly sets the borrower's HF headroom.
 #### If you're the borrower
 
 How much you are willing to lock to secure the loan. Liquid
-ERC-20s (Chainlink feed plus ≥ $1M v3 pool depth) get LTV / HF
+ERC-20s (Chainlink feed plus an exchange pool deep enough to pass the protocol's liquidity check) get LTV / HF
 math; illiquid ERC-20s and NFTs have no on-chain valuation and
 require both parties to consent to a full-collateral-on-default
 outcome. Your collateral is locked in your vault at
@@ -721,7 +722,7 @@ classes, surfaced at different protocol stages:
 ### Claimable Funds
 
 Claims are pull-style by design — terminal events leave the
-funds in protocol custody and the holder of the position NFT
+funds held by the protocol and the holder of the position NFT
 calls claim to move them. Both kinds of claim can sit in the
 same wallet at the same time. The role-specific tabs below
 describe each.
@@ -820,7 +821,7 @@ are grouped by transaction hash so multi-event transactions
 (for example, accept + initiate landing in the same block)
 stay together. Newest first. Surfaces offers, loans,
 repayments, claims, liquidations, NFT mints and burns, and
-VPFI vault deposits / withdrawals.
+VPFI added to or withdrawn from the vault.
 
 ---
 
@@ -850,17 +851,17 @@ Live status:
 - Wallet-level consent flag.
 
 Vault VPFI counts toward your discount tier for as long as it
-stays deposited — there is no separate "stake" action.
+stays in the vault — there is no separate "stake" action.
 
 <a id="buy-vpfi.deposit"></a>
 
-### Deposit VPFI into your vault
+### Add VPFI to your vault
 
-An explicit deposit step from your wallet to your vault on the
-same chain. Required on every chain — even the canonical one —
-because vault deposit is always an explicit user action per
+An explicit step that moves VPFI from your wallet to your vault on
+the same chain. Required on every chain — even the canonical one —
+because adding to the vault is always an explicit user action per
 spec. On chains where Permit2 is configured, the app prefers
-the single-signature path over the classic approve + deposit
+the single-signature path over the classic approve-then-transfer
 pattern; it falls back gracefully if Permit2 isn't configured
 on that chain.
 
@@ -882,15 +883,16 @@ tier still applies.
 You hold VPFI in your vault on Base, the canonical chain, and Base
 works out your tier. When you borrow or lend on another chain, that
 chain applies a copy of your tier, which Base sends over Chainlink
-CCIP after any deposit, withdrawal or other action that changes it.
+CCIP after you add or withdraw VPFI, or after any other action that
+changes it.
 
 Three things to know:
 
 - **A tier that rises with time alone needs an action on Base to
   travel.** When your holding period ends, or your average catches
-  up, without a deposit or withdrawal, Base's own figure is current
-  at once. Other chains learn it with your next deposit or
-  withdrawal on Base, of any size.
+  up, without VPFI being added or withdrawn, Base's own figure is
+  current at once. Other chains learn it the next time you add or
+  withdraw VPFI on Base, in any amount.
 - **A lower tier travels first.** The protocol sends a lower tier at
   once and pays for a higher one at most once a day per chain.
   Delivery over CCIP then usually takes minutes. Until it lands,
@@ -915,9 +917,9 @@ below. The delivery design is in the
 
 ### About Rewards
 
-The **interaction pool** pays a per-day pro-rata share of a
-fixed daily emission, weighted by your settled-interest
-contribution to that day's loan volume. Daily windows finalise
+The **interaction reward** is a usage rebate: each day's fixed
+allocation is shared in proportion to the interest your own loans
+settled within that day's loan volume. Daily windows finalise
 lazily on the first claim or settlement after window close.
 
 Rewards are minted directly on the active chain — there is no
@@ -1116,20 +1118,20 @@ Permissionless actions available to anyone regardless of role:
   by paying your loan's settlement legs directly to the
   diamond. The settlement waterfall runs atomically with the
   fill in the same transaction; the same lender-protection
-  guarantees apply (no partial fills, full reversion if any
-  step fails). Note that the custody model differs from the
+  rules apply (no partial fills, full reversion if any
+  step fails). Note that where your collateral is held differs from the
   atomic surface in one important way: the atomic surface only
   holds your collateral inside the one repay transaction (it
   either fully settles or fully reverts in a single block).
-  The intent surface holds your collateral in protocol custody
+  The intent surface holds your collateral in the protocol
   **across the entire commit lifecycle** — from the moment you
   commit until the order fills, you cancel, or someone calls
   the permissionless cancel path. Reaching the auction deadline
   does NOT automatically return your collateral; it only opens
   the cancel paths described below. If neither you nor the
   permissionless path acts after the deadline, your collateral
-  stays in diamond custody indefinitely. During the entire
-  custody window your collateral is in the diamond, not your
+  stays in the Diamond indefinitely. During that whole
+  window your collateral is in the diamond, not your
   personal vault.
     - *When to use it* — when you're not in a hurry and want
       the resolver competition to surface a slightly better
@@ -1144,7 +1146,7 @@ Permissionless actions available to anyone regardless of role:
       moment the deadline passes; you don't have to refresh.
     - *Cancel & return* — after the deadline the current
       borrower-position-NFT holder can cancel the intent. The
-      custodial collateral returns to **the loan's original
+      held collateral returns to **the loan's original
       borrower vault** (the address recorded on the loan at
       origination, which is usually you — they only diverge
       if the borrower-position NFT was transferred to a new
@@ -1158,7 +1160,7 @@ Permissionless actions available to anyone regardless of role:
       is an anti-stranding affordance, not an automatic
       recovery: the contract has no scheduled wake-up and
       pays no gas compensation, so an abandoned commit can
-      sit in diamond custody indefinitely until someone runs
+      sit in the Diamond indefinitely until someone runs
       the cancel themselves. Treat the cancel surface as
       your own responsibility.
     - *Lender protection* — if HF drops below the liquidation
@@ -1311,7 +1313,7 @@ buyer could step in at the matched price.
   the OpenSea Offers panel row (the row shows value, payment
   token, offer kind, truncated bidder, and end time). The split
   is enforced on-chain by the diamond at settlement — the
-  protocol's settlement buffer guarantees the effective ask covers
+  protocol's settlement buffer makes the effective ask cover
   the lender's settlement entitlement (which already includes
   principal plus the full coupon on full-term-interest loans
   or the pro-rata interest otherwise) plus the
@@ -1441,7 +1443,7 @@ post-mortem analysis.
 The illiquid-asset path. The lending asset, the collateral asset,
 or both don't qualify as Liquid in the protocol's classifier
 (no Chainlink feed, or no Uniswap-V3-style concentrated-liquidity
-pool above the volume threshold). Common for NFT collateral
+pool that passes the liquidity check). Common for NFT collateral
 and long-tail tokens.
 
 What happens at default time:
@@ -1520,7 +1522,7 @@ This internal-match path runs automatically:
 - **At time-based default** — same check before the default swap.
 - **At claim time** — when a lender claims a loan stuck in
   `FallbackPending`, the protocol re-checks for an opposing
-  counterparty. This is a genuine second chance: the pool of
+  counterparty. This is a genuine second chance: the set of
   matchable loans grows continuously, so a counterparty that
   didn't exist when liquidation first failed may exist by the time
   you claim.
@@ -1558,7 +1560,7 @@ short.
 
 Note: Permit2-style flows bypass the per-asset allowance on
 the protocol by using a single signature instead, so a clean
-list here does not preclude future deposits.
+list here does not preclude future pulls into your vault.
 
 ---
 
@@ -1748,9 +1750,9 @@ count"; neither is shown as 0.
 ### Recycling Account and Loop Closure
 
 The recycling account (`/metrics/recycling`) lists each
-programme day's pool, its funding and what was drawn, labelled by
+programme day's allocation, its funding and what was drawn, labelled by
 the programme's own day index, with an unfinalized day shown
-without a pool and an unarmed day marked as an estimate. Loop
+without an allocation and an unarmed day marked as an estimate. Loop
 closure (`/metrics/loop-closure`) shows, per UTC day, what claims
 paid out, what stayed in vaults and what was absorbed, against
 the moment the record reaches. Positive amounts below display
@@ -1979,8 +1981,8 @@ under the protocol's sanctions policy.
 ### What "stuck token" means
 
 Your Vaipakam Vault proxy is internal protocol storage. It
-is NOT a deposit address. Every protocol-supported deposit
-flows through Vaipakam's facet entry points, which pull
+is NOT a deposit address. Everything the protocol supports
+adding flows through Vaipakam's facet entry points, which pull
 funds from your wallet to your vault as part of an offer
 creation, loan acceptance, or stake operation. Tokens that
 arrive at the vault OUTSIDE that flow — a direct
@@ -1995,7 +1997,7 @@ Two ways tokens get stuck:
    (from the Dashboard or a block explorer) into a CEX
    withdrawal field or a wallet's send-tokens form, and
    submitted. The tokens landed in your vault without going
-   through the protocol's deposit path.
+   through the protocol's add step.
 
 2. **A third party sent them ("dust attack").** Someone
    transferred a small amount to your vault from a flagged
@@ -2012,8 +2014,8 @@ on-chain analytics tools may flag your vault as
 "sanctions-adjacent" even though you never touched the
 incoming tokens. There is no on-chain way to undo this — the
 transfer event is permanent. Vaipakam's INTERNAL
-bookkeeping is unaffected (we track only protocol-mediated
-deposits, dust never enters our counter), so your loans /
+bookkeeping is unaffected (we track only what is added
+through the protocol, dust never enters our counter), so your loans /
 stake / claims continue to work normally. But external tools
 that don't understand our accounting may surface warnings.
 
@@ -2132,7 +2134,7 @@ them a tier of zero for you. If that second step fails, the page says
 so, and the other chains keep your last tier until something sends a new
 one. Switching it off on any other chain changes only that chain.
 
-VPFI counts when the protocol records it in your vault: what you deposit
+VPFI counts when the protocol records it in your vault: what you add
 through the VPFI page, and VPFI rewards the protocol delivers into your
 vault. Tokens sent straight to your vault address are not tracked by the
 protocol and do not raise your tier.
@@ -2164,7 +2166,7 @@ Your tier comes from three separate checks, and all three must pass:
 
 What this means in practice:
 
-- A deposit just before a loan settles does not lift your tier at
+- VPFI added just before a loan settles does not lift your tier at
   once. The added amount has to work its way into the average, and
   the lowest point you touched still caps you.
 - A withdrawal that takes you below a tier's floor lowers your tier
@@ -2177,7 +2179,7 @@ What this means in practice:
 
 Base works out your tier. Every other chain applies a copy of it that
 Base sends over Chainlink CCIP. Base updates your tier record when one
-of these happens on Base: VPFI enters or leaves your vault (a deposit, a
+of these happens on Base: VPFI enters or leaves your vault (VPFI you add, a
 withdrawal or a reward delivered into it); a loan starts with you as
 lender or borrower; a loan step holds or releases VPFI of yours; or you
 make the tier-refresh call. Each update sends the other chains a new
@@ -2427,7 +2429,7 @@ at 50% of the fee. Since #3562 a lender's hold-tier discount on a loan is never 
 
 The headline is `RewardClaimFacet.simulateClaimInteractionRewards(user, 2)`, which runs the claim with the Vault venue and always reverts: `InteractionRewardsSimulation(paid, fromDay, toDay)` carries the exact figure, and any other revert is the claim's own refusal (`NoInteractionRewardsToClaim`, `InteractionDayGlobalNotFinalized(day)`, `InteractionDayAwaitingDelivery(day)`, `InteractionEmissionsNotStarted`, `EnforcedPause`, `SanctionedAddress`), shown by name. Only when no source can run the preview does Home read `previewInteractionRewards`, a lower bound, and it withholds the claim. An exact figure of zero is still offered: the protocol allows a claim that pays nothing only when it moves past reward days that paid nothing, and Home says so. Home claims through `claimInteractionRewardsTo(venue)`, which pays at most `MAX_INTERACTION_CLAIM_DAYS` (30) days per call; when a preview read at or after the finished claim's block still answers with a figure, Home offers the remainder. A claim paid from reward entries alone names no day range (0 to 0), and Home says so instead of showing days. The venue is always passed explicitly, never `Default` (0): Vault (2) for an account that `LibAccountShape.isEoaStyle` reads as a person's own (no code, or exactly an EIP-7702 delegation designator, read with `getCode`), Wallet (1) for a contract account, which is the protocol's own default rule. Advanced can change it before the review, and the receipt names and binds it. Vault credits the vault, falling back to the wallet when the credit cannot complete (no vault yet); Wallet transfers to the wallet. The preview runs with Vault whichever is chosen, since the venue changes only where a payment lands. With protected mode on (`ProtectedAccountFacet.getProtectedAccount(user).enabled`), `RewardClaimFacet` delivers to the vault whatever venue is passed, so the app names the vault and offers no choice; an unread mode names the vault too, and the re-check reads the mode again and re-shows the review if the destination changed. The outcome is read from the receipt: `InteractionRewardsClaimed` gives what was paid, and the same transaction's VPFI `Transfer` logs to the wallet and to `getUserVaultAddress(user)` give where it landed; when they do not add up to the paid figure, the destination is stated as unknown. Lifetime claimed is not shown: no per-user index route exists for it yet.
 
-Why a waiting day waits is read at the preview's block. On a home network, `RewardAggregatorFacet.isDayReadyToFinalize(day)` gives the reason a finalisation cannot run yet (no listed report, reports still within their grace time, an unusable expected-source list), or that it can run now. On a mirror, `RewardReporterFacet.getBroadcastV2Applied(day)` says whether the home network's figures arrived, and for a delivery wait `RewardRemittanceLensFacet.getDayDeliveryState(day)` and `getDayDeliveryParts(day)` (with `getGovernorCommitState()` for the arming day: only a day from then on waits for this network's report) give whether the day is priced here, whether this network's report was sent, and the parts landed against the declared whole; a day whose parts declared different wholes is disclosed as one that can be skipped unpaid. The claim's funding refusals are named with the protocol's figures: `InteractionPoolExhausted` (the pool of new VPFI is paid out and the claim has no recycled part, which does not lift), `InteractionPoolReservedShortfall` and `RecycleBucketReservedShortfall` (reserved for pending settlements), and `InteractionRewardBackingShort` (needed against available). `EnforcedPause` is named with what stays open. On a network with no reward role set, `finalizeDay` cannot run (it needs the canonical flag), so the card says no day can be finalised until a role is set, and offers no step. The new and the recycled VPFI landed are each shown against their own declared whole, since the day opens only once both are whole.
+Why a waiting day waits is read at the preview's block. On a home network, `RewardAggregatorFacet.isDayReadyToFinalize(day)` gives the reason a finalisation cannot run yet (no listed report, reports still within their grace time, an unusable expected-source list), or that it can run now. On a mirror, `RewardReporterFacet.getBroadcastV2Applied(day)` says whether the home network's figures arrived, and for a delivery wait `RewardRemittanceLensFacet.getDayDeliveryState(day)` and `getDayDeliveryParts(day)` (with `getGovernorCommitState()` for the arming day: only a day from then on waits for this network's report) give whether the day is priced here, whether this network's report was sent, and the parts landed against the declared whole; a day whose parts declared different wholes is disclosed as one that can be skipped unpaid. The claim's funding refusals are named with the protocol's figures: `InteractionPoolExhausted` (the allocation of new VPFI is paid out and the claim has no recycled part, which does not lift), `InteractionPoolReservedShortfall` and `RecycleBucketReservedShortfall` (reserved for pending settlements), and `InteractionRewardBackingShort` (needed against available). `EnforcedPause` is named with what stays open. On a network with no reward role set, `finalizeDay` cannot run (it needs the canonical flag), so the card says no day can be finalised until a role is set, and offers no step. The new and the recycled VPFI landed are each shown against their own declared whole, since the day opens only once both are whole.
 
 The lifetime line reads the indexer's `GET /rewards/claimed?chainId=&wallet=`, which sums the wallet's `InteractionRewardsClaimed` amounts (the held release included) and its `RewardDeliveredToVault` amounts from the ingest's per-user, per-claim-day ledger, keyed by the UTC day of the block. It answers no totals while no caught-up pass has recorded a moment (`pending: unrecorded`) or while the chain's one-time ledger replay runs (`pending: replaying`); otherwise it states `recordedBefore`, before which every claim is counted. A vault credit that fell back to the wallet emits no `RewardDeliveredToVault`, so it is not in the vault part.
 
@@ -2667,7 +2669,7 @@ No view returns the partial's interest ahead of the call (#3299), so the review 
 
 ### Adding Collateral: What Is Checked
 
-`addCollateral(loanId, amount)` pulls exactly `amount` of the loan's own collateral token from the caller into the borrower's vault, raises `collateralAmount` and the collateral lien, and emits `CollateralAdded` with the new health factor and LTV. It refuses a live swap-to-repay commit, a caller other than `ownerOf(borrowerTokenId)`, a loan that is neither Active nor FallbackPending, a rental, a paused collateral asset (`isAssetPaused`) and collateral `checkLiquidity` does not report as Liquid. It carries no `whenNotPaused`. The deposit goes to the vault of the recorded `loan.borrower`: an Active loan first consolidates a transferred position to the holder (`consolidateToHolder`), so that is the holder's vault, while a FallbackPending loan is not consolidated until it is cured, so the review names the recorded vault. The added tokens count in `collateralAmount`, which liquidation and default consume, and the review says so.
+`addCollateral(loanId, amount)` pulls exactly `amount` of the loan's own collateral token from the caller into the borrower's vault, raises `collateralAmount` and the collateral lien, and emits `CollateralAdded` with the new health factor and LTV. It refuses a live swap-to-repay commit, a caller other than `ownerOf(borrowerTokenId)`, a loan that is neither Active nor FallbackPending, a rental, a paused collateral asset (`isAssetPaused`) and collateral `checkLiquidity` does not report as Liquid. It carries no `whenNotPaused`. What is added goes to the vault of the recorded `loan.borrower`: an Active loan first consolidates a transferred position to the holder (`consolidateToHolder`), so that is the holder's vault, while a FallbackPending loan is not consolidated until it is cured, so the review names the recorded vault. The added tokens count in `collateralAmount`, which liquidation and default consume, and the review says so.
 
 The app reads those inputs, both asset checks live rather than from the loan's opening class, and the dry run is the protocol's last word. No view returns the health factor after a top-up, so the review states `calculateHealthFactor` and `calculateLTV` now and the finish card reads the new figures from the transaction's `CollateralAdded` log. On a FallbackPending loan the top-up cures it when the new health factor reaches the loan's minimum and the LTV is within its opening cap; the finish card checks for `LoanCuredFromFallback`. A standing approval at or above the amount is left as it is, since the pull is exactly the amount; a smaller one is raised to exactly the amount and put back if the top-up does not go through.
 
@@ -2717,25 +2719,25 @@ The app reads `getSanctionsOracle` (zero means no screen on this chain), `sancti
 
 ### Extension Reserves: What Is Checked
 
-`fundExtendReserve(loanId, amount)` deposits the loan's principal token from the borrower-position holder's wallet into their own vault and reserves it for that loan. It carries `whenNotPaused` and the sanctions screen, and is refused unless the loan is Active, an ERC-20 loan, with no periodic cadence. `getExtendFunding(loanId, holder)` returns the token, `reserved`, the holder's other free balance, and what an extension would charge now and at the end of the window; an extension charges only the current holder's vault, reserve first. `withdrawExtendReserve(account, loanId, amount)` carries `whenNotPaused`, requires the caller to be the account's manager (its own wallet, or its controller after a replacement), screens the caller (fail-open in an outage), and reverts `ExtendReserveInsufficient` past what is reserved; it is open whatever the loan's state. The app lists loans from the index's activity filed under the wallet (`ExtendReserveFunded`, `ExtendReserveWithdrawn`, `ExtendChargeDrawn`); the lookup by number reads the chain alone. It withdraws the whole reserve the review read, runs the call as a dry run in the review and again at send, and the finish card reads `ExtendReserveWithdrawn` (the amount, and what stays reserved), with `PayoutQueued` or `PayoutHeldInVault` where protected mode queued or kept the payment.
+`fundExtendReserve(loanId, amount)` moves the loan's principal token from the borrower-position holder's wallet into their own vault and reserves it for that loan. It carries `whenNotPaused` and the sanctions screen, and is refused unless the loan is Active, an ERC-20 loan, with no periodic cadence. `getExtendFunding(loanId, holder)` returns the token, `reserved`, the holder's other free balance, and what an extension would charge now and at the end of the window; an extension charges only the current holder's vault, reserve first. `withdrawExtendReserve(account, loanId, amount)` carries `whenNotPaused`, requires the caller to be the account's manager (its own wallet, or its controller after a replacement), screens the caller (fail-open in an outage), and reverts `ExtendReserveInsufficient` past what is reserved; it is open whatever the loan's state. The app lists loans from the index's activity filed under the wallet (`ExtendReserveFunded`, `ExtendReserveWithdrawn`, `ExtendChargeDrawn`); the lookup by number reads the chain alone. It withdraws the whole reserve the review read, runs the call as a dry run in the review and again at send, and the finish card reads `ExtendReserveWithdrawn` (the amount, and what stays reserved), with `PayoutQueued` or `PayoutHeldInVault` where protected mode queued or kept the payment.
 
 <a id="vault-holdings"></a>
 
 ### Your Vault: What Is Read
 
-The vault is `VaultFactoryFacet.getUserVaultAddress(wallet)`; `getOrCreateUserVault(wallet)` creates it (Tier-1 sanctions screen, no pause gate), and the finish card reads `UserVaultCreated`. Per asset, at one block: the vault's own balance (ERC-20 `balanceOf`, ERC-721 `ownerOf`, ERC-1155 `balanceOf`), `getTrackedHolding`, `withdrawableNow` and `untrackedHolding`. "In your vault" is the smaller of the balance and the tracked holding; "Free to withdraw now" is `withdrawableNow` as returned (the depository holding, capped by `freeHolding`: tracked minus liens minus the protected-mode earmark); "Held by your positions" is the counted figure minus that. Assets come from `getDepositoryAssets(wallet, offset, limit)`, paged until its returned total (an empty page before it is read as incomplete), each listed contract's standard read by ERC-165, plus the legs (lent asset, collateral, a rental's prepaid fee token) of every loan in `getUserLoansPaginated(wallet)` and every loan whose position the wallet holds, each read by `getLoanDetails` at the same block, and of every offer it ever created, from `getUserOffersPaginated(wallet)`, each read by `getOffer` (what an offer sets aside stays in its creator's vault after its position NFT is transferred). The lent asset of every standing offer in `getLenderIntentsByOwner(wallet)` is added too, cancelled ones included: funding one puts that asset in the vault without a deposit-record entry. The record keeps no NFT token ids, so every deposited NFT collection is named in a note, and only a token a loan or offer names is listed with figures. Dust is a counted figure above zero and below 1e-11 of a whole token.
+The vault is `VaultFactoryFacet.getUserVaultAddress(wallet)`; `getOrCreateUserVault(wallet)` creates it (Tier-1 sanctions screen, no pause gate), and the finish card reads `UserVaultCreated`. Per asset, at one block: the vault's own balance (ERC-20 `balanceOf`, ERC-721 `ownerOf`, ERC-1155 `balanceOf`), `getTrackedHolding`, `withdrawableNow` and `untrackedHolding`. "In your vault" is the smaller of the balance and the tracked holding; "Free to withdraw now" is `withdrawableNow` as returned (the depository holding, capped by `freeHolding`: tracked minus liens minus the protected-mode earmark); "Held by your positions" is the counted figure minus that. Assets come from `getDepositoryAssets(wallet, offset, limit)`, paged until its returned total (an empty page before it is read as incomplete), each listed contract's standard read by ERC-165, plus the legs (lent asset, collateral, a rental's prepaid fee token) of every loan in `getUserLoansPaginated(wallet)` and every loan whose position the wallet holds, each read by `getLoanDetails` at the same block, and of every offer it ever created, from `getUserOffersPaginated(wallet)`, each read by `getOffer` (what an offer sets aside stays in its creator's vault after its position NFT is transferred). The lent asset of every standing offer in `getLenderIntentsByOwner(wallet)` is added too, cancelled ones included: funding one puts that asset in the vault without an entry in the record of additions. The record keeps no NFT token ids, so every NFT collection added is named in a note, and only a token a loan or offer names is listed with figures. Dust is a counted figure above zero and below 1e-11 of a whole token.
 
 <a id="vault-deposit"></a>
 
-### Deposit into your vault
+### Add to your vault
 
-The deposit is `VaultDepositoryFacet.depositToVault(kind, asset, tokenId, amount)`: kind 0 is ERC-20, 1 ERC-721, 2 ERC-1155; the token id is 0 for an ERC-20 and the amount 1 for an ERC-721. It is `whenNotPaused`, screens the caller (Tier-1) and refuses a wallet a replacement retired (`requireManager`). The review reads, at one block, `getUserVaultAddress`, `paused`, the sanctions posture, `getProtectedAccount(wallet)`, and the wallet's balance and approval; an unread pause, screen or retirement is stated and the dry run decides. The approval is an exact ERC-20 `approve` (two steps when the token must be set to zero first), `approve(diamond, tokenId)` for an ERC-721, or `setApprovalForAll(diamond, true)` for an ERC-1155, revoked after the deposit unless it was already granted. The dry run runs after the approval; an ERC-20 is pulled with an exact-arrival check (`LibDelivery.pullExact`), so a fee-on-transfer token reverts. The finish card reads `VaultDeposited(account, asset, kind, tokenId, amount)` and the token's own transfer logs into the vault. There is no permit route for this deposit. From `getProtectedAccount(wallet)` the review also keeps `enabled`, `locked`, `delaySeconds` and `requireCosign`, and the receipt states how the deposit can leave again: at once, after the delay (with a secondary signer where required), or not while the account is locked, which `depositToVault` does not refuse. The last check before signing reads `hasAcceptedCurrentTerms` again and refuses an unaccepted version.
+Adding is `VaultDepositoryFacet.depositToVault(kind, asset, tokenId, amount)`: kind 0 is ERC-20, 1 ERC-721, 2 ERC-1155; the token id is 0 for an ERC-20 and the amount 1 for an ERC-721. It is `whenNotPaused`, screens the caller (Tier-1) and refuses a wallet a replacement retired (`requireManager`). The review reads, at one block, `getUserVaultAddress`, `paused`, the sanctions posture, `getProtectedAccount(wallet)`, and the wallet's balance and approval; an unread pause, screen or retirement is stated and the dry run decides. The approval is an exact ERC-20 `approve` (two steps when the token must be set to zero first), `approve(diamond, tokenId)` for an ERC-721, or `setApprovalForAll(diamond, true)` for an ERC-1155, revoked after the transfer unless it was already granted. The dry run runs after the approval; an ERC-20 is pulled with an exact-arrival check (`LibDelivery.pullExact`), so a fee-on-transfer token reverts. The finish card reads `VaultDeposited(account, asset, kind, tokenId, amount)` and the token's own transfer logs into the vault. There is no permit route for this step. From `getProtectedAccount(wallet)` the review also keeps `enabled`, `locked`, `delaySeconds` and `requireCosign`, and the receipt states how what was added can leave again: at once, after the delay (with a secondary signer where required), or not while the account is locked, which `depositToVault` does not refuse. The last check before signing reads `hasAcceptedCurrentTerms` again and refuses an unaccepted version.
 
 <a id="vault-withdraw"></a>
 
 ### Withdraw from your vault
 
-The withdrawal is `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)` with `account` and `recipient` both the connected wallet. It is bounded by `withdrawableNow(account, kind, asset, tokenId)` (`AmountExceedsFree` otherwise), checks `requireManager(account)`, screens the caller (Tier-1) and the recipient, and is refused while paused unless the account is protected and `isEscapeOpen` is true. The review reads, at one block, `getUserVaultAddress`, `paused`, `isEscapeOpen`, the sanctions posture, `getProtectedAccount(wallet)` and `withdrawableNow`, then dry-runs the call. Without protected mode the vault routes pay the wallet at once; with it, `LibProtectedAccount.queuePayout` queues the payout for `delaySeconds` and refuses `ProtectedVaultLocked`, `RecipientNotAllowlisted` and `TooManyPendingRows`. The finish card reads `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`, `PayoutQueued` and the token's own transfer logs from the vault to the wallet. A collection the deposit record names without token ids is withdrawn by typing the token id; the form's limit is `withdrawableNow` for that token, read each block.
+The withdrawal is `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)` with `account` and `recipient` both the connected wallet. It is bounded by `withdrawableNow(account, kind, asset, tokenId)` (`AmountExceedsFree` otherwise), checks `requireManager(account)`, screens the caller (Tier-1) and the recipient, and is refused while paused unless the account is protected and `isEscapeOpen` is true. The review reads, at one block, `getUserVaultAddress`, `paused`, `isEscapeOpen`, the sanctions posture, `getProtectedAccount(wallet)` and `withdrawableNow`, then dry-runs the call. Without protected mode the vault routes pay the wallet at once; with it, `LibProtectedAccount.queuePayout` queues the payout for `delaySeconds` and refuses `ProtectedVaultLocked`, `RecipientNotAllowlisted` and `TooManyPendingRows`. The finish card reads `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`, `PayoutQueued` and the token's own transfer logs from the vault to the wallet. A collection the record of additions names without token ids is withdrawn by typing the token id; the form's limit is `withdrawableNow` for that token, read each block.
 
 <a id="vault-safety"></a>
 
@@ -2924,13 +2926,13 @@ Closing ends your right to use the NFT at once, even if agreed days are left, an
 
 At the top of the Rewards page, one sentence says whether the reward programme runs on your network: running with VPFI held to pay rewards, running with nothing held to pay them right now, without a start date, starting at a stated time, or left the reward network, so nothing new becomes claimable there. A claim pays only from VPFI already held for rewards on that network. On a network funded from VPFI's home network, VPFI sent for a particular day can also pay that day's rewards; the sentence does not count it, so there it never says that nothing can pay. If a fact behind the sentence cannot be read, the page says so and never shows the programme as running. While the protocol is paused, the page says so: reward claims and withdrawals stop, while full and partial repayment and adding collateral stay open. Rewards are a rebate on your own use of the protocol, never a return on holding VPFI.
 
-Advanced lists what the sentence rests on: this network's reward role (VPFI's home network, which counts and funds rewards; a network that reports to the home network and is funded from there; no role set, where no reward day can be finalised until one is set; or detached), and for a network retired for good, where its leftover reward VPFI goes and how much has been sent; the programme's start time; the VPFI delivered for rewards and the VPFI recycled from fees that a claim can draw on now, each net of what pending settlements have reserved; whether reward VPFI sits in a separate custody contract or in the protocol's own balance; and whether unclaimed rewards can be removed, and after how long. A fact this network's contracts do not offer is stated as such. The page does not read whether the daily close that makes a day's rewards claimable is being run; anyone may run it, and your claim figure shows what a claim pays now. VPFI held beyond what was delivered for rewards, or beyond the programme's remaining pool, is shown beside the payable figure and is not counted as payable, because a claim pays only within both.
+Advanced lists what the sentence rests on: this network's reward role (VPFI's home network, which counts and funds rewards; a network that reports to the home network and is funded from there; no role set, where no reward day can be finalised until one is set; or detached), and for a network retired for good, where its leftover reward VPFI goes and how much has been sent; the programme's start time; the VPFI delivered for rewards and the VPFI recycled from fees that a claim can draw on now, each net of what pending settlements have reserved; whether reward VPFI sits in a separate holding contract or in the protocol's own balance; and whether unclaimed rewards can be removed, and after how long. A fact this network's contracts do not offer is stated as such. The page does not read whether the daily close that makes a day's rewards claimable is being run; anyone may run it, and your claim figure shows what a claim pays now. VPFI held beyond what was delivered for rewards, or beyond the programme's remaining allocation, is shown beside the payable figure and is not counted as payable, because a claim pays only within both.
 
 <a id="rewards-vpfi"></a>
 
 ### Rewards: VPFI in Your Vault
 
-The page reads the token with `getVPFIToken`; the zero address means VPFI is not set up on that network. At one block it reads the wallet's `balanceOf`, the vault from `getUserVaultAddress`, the counted VPFI from `getTrackedVPFIBalance`, the free amount from `withdrawableNow` and the vault's own `balanceOf`. Held is the counted amount less the free one; uncounted is the vault's balance above the counted one. Deposit VPFI is the vault's generic `depositToVault`, and Withdraw VPFI its `withdrawFromVault` (`escapeWithdraw` while the protocol is paused and the escape route is open, for an account not in protected mode), not the VPFI-only entries: the generic routes record VPFI for the tier the same way, and only they have the escape route. Each review reads `getTrackedVPFIBalance` and `getVPFIDiscountConsent` at its own block, and the outcome is measured from the transaction. `isCanonicalVpfiChain` is read with them: only VPFI's home network resolves the tier from its own counted VPFI, and the others apply a cached copy of that tier, so there the page and each receipt say a move changes no tier.
+The page reads the token with `getVPFIToken`; the zero address means VPFI is not set up on that network. At one block it reads the wallet's `balanceOf`, the vault from `getUserVaultAddress`, the counted VPFI from `getTrackedVPFIBalance`, the free amount from `withdrawableNow` and the vault's own `balanceOf`. Held is the counted amount less the free one; uncounted is the vault's balance above the counted one. Add VPFI is the vault's generic `depositToVault`, and Withdraw VPFI its `withdrawFromVault` (`escapeWithdraw` while the protocol is paused and the escape route is open, for an account not in protected mode), not the VPFI-only entries: the generic routes record VPFI for the tier the same way, and only they have the escape route. Each review reads `getTrackedVPFIBalance` and `getVPFIDiscountConsent` at its own block, and the outcome is measured from the transaction. `isCanonicalVpfiChain` is read with them: only VPFI's home network resolves the tier from its own counted VPFI, and the others apply a cached copy of that tier, so there the page and each receipt say a move changes no tier.
 
 <a id="rewards-vpfi-risks"></a>
 
@@ -3020,7 +3022,7 @@ The Console reads the indexer's `GET /config/:chainId`. It uses the snapshot onl
 
 ### Protocol Console: Which Switches Are Read
 
-Read from the settings: `partialFillEnabled`, `lenderIntentEnabled`, `autoLendEnabled` and `periodicInterestEnabled` (class 1a), `autoExtendEnabled` and `autoRefinanceEnabled` (class 1b), and `keepersPaused` (class 4). Named but not read in this version: the full fee tariff, the solver capacity limit, internal-match and discounted liquidation, the collateral-sale listing, the backstop opt-in, the keeper reward, the risk-access gate, the fee-discount price source, the reward custody cutover and the reward claim horizon. Values come from effective getters, so a default applies where governance set none; a zero rate model, address, symbol or id is written as unset, a zero dust floor as off, an empty grace schedule as the built-in default, and an `autoPauseAvailableAt` of zero as never. A setting the index cannot hear change is marked when shown from the snapshot.
+Read from the settings: `partialFillEnabled`, `lenderIntentEnabled`, `autoLendEnabled` and `periodicInterestEnabled` (class 1a), `autoExtendEnabled` and `autoRefinanceEnabled` (class 1b), and `keepersPaused` (class 4). Named but not read in this version: the full fee tariff, the solver capacity limit, internal-match and discounted liquidation, the collateral-sale listing, the backstop opt-in, the keeper reward, the risk-access gate, the fee-discount price source, the reward holding cutover and the reward claim horizon. Values come from effective getters, so a default applies where governance set none; a zero rate model, address, symbol or id is written as unset, a zero dust floor as off, an empty grace schedule as the built-in default, and an `autoPauseAvailableAt` of zero as never. A setting the index cannot hear change is marked when shown from the snapshot.
 
 <a id="recover-adopt"></a>
 
@@ -3042,7 +3044,7 @@ The page takes the latest block and reads every Diamond view at that block numbe
 
 <a id="analytics-fees"></a>
 
-### Analytics: How Fees and Custody Are Read
+### Analytics: How Fees and Treasury Holdings Are Read
 
 The fee rates are `getTreasuryFeeBps` and `getLoanInitiationFeeTerms`. The fee figures are `getTreasuryMetrics`: the total since the start is `feeLedgerTotal`, and the day and week figures tail-scan the fee ledger for at most `MAX_FEE_EVENTS_ITER` (10,000) entries, so past that they are a lower bound. Each ledger entry carries the fee's numeraire value at accrual through the best-effort rule, 0 when it could not be valued. The treasury shown is `getTreasury`, the address the current vault code names. A fee drawn from a vault goes to the treasury that vault's own code names, and `recordTreasuryAccrual` credits `treasuryBalances` whenever a fee arrives at the Diamond, so a vault pinned to older code, or an earlier configuration, can leave fees held there whatever `getTreasury` says. The page therefore always shows `getTreasuryMetrics`' held figure, summed over the assets of open loans only, with `getTreasuryConvertConfig`'s last conversion and targets. A treasury that differs from the deployment record is flagged.
 
@@ -3050,4 +3052,4 @@ The fee rates are `getTreasuryFeeBps` and `getLoanInitiationFeeTerms`. The fee f
 
 ### Analytics: How the VPFI Facts Are Read
 
-The token is the Diamond's `getVPFIToken`, and the home network is its `isCanonicalVpfiChain`, both at the page's block; a zero token reads as none set. From the token the page reads `name`, `symbol`, `decimals`, `totalSupply`, `owner` and `paused`, and on the home network also `cap`, `INITIAL_MINT` and `minter`; mintable is `cap` less `totalSupply`, never below zero. `mint` is open only to `minter`, and `setMinter` only to `owner`, so a change of minter waits on the timelock only when `owner` is the deployment's `timelock`. A bridged token is the burn-and-mint mirror, whose supply is what the home pool locked for it. The address list is the deployment record's `vpfiToken` per served network, marked home where the record carries no `vpfiMirror`. A token that differs from the record, or a `cap` other than 230,000,000 VPFI, is flagged.
+The token is the Diamond's `getVPFIToken`, and the home network is its `isCanonicalVpfiChain`, both at the page's block; a zero token reads as none set. From the token the page reads `name`, `symbol`, `decimals`, `totalSupply`, `owner` and `paused`, and on the home network also `cap`, `INITIAL_MINT` and `minter`; mintable is `cap` less `totalSupply`, never below zero. `mint` is open only to `minter`, and `setMinter` only to `owner`, so a change of minter waits on the timelock only when `owner` is the deployment's `timelock`. A bridged token is the burn-and-mint mirror, whose supply is what the home network's token pool locked for it. The address list is the deployment record's `vpfiToken` per served network, marked home where the record carries no `vpfiMirror`. A token that differs from the record, or a `cap` other than 230,000,000 VPFI, is flagged.
