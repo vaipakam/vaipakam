@@ -1,4 +1,4 @@
-# The last repository-level secrets move into environments (#3541)
+## CI — The last repository-level secrets move into environments (PR #4276)
 
 The two remaining workflow secrets that were still read outside an
 environment now come only from one. The weekly review-findings report reads

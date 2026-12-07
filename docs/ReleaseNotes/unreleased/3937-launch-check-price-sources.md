@@ -1,4 +1,4 @@
-## Governance — the daily launch check reads the price guard's sources (PR #<n>)
+## Governance — the daily launch check reads the price guard's sources (PR #4155)
 
 The daily launch check now also checks the price guard's secondary sources on
 every chain it runs for. For every asset the guard's feed registry prices, it

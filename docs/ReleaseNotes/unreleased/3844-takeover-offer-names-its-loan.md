@@ -1,4 +1,4 @@
-## Thread — An obligation handover takes only an offer that names its loan (PR #<n>)
+## Thread — An obligation handover takes only an offer that names its loan (PR #4155)
 
 An obligation handover moves a loan's debt from its borrower to a new borrower, who pledges collateral and receives no principal. Until now the leaving borrower could hand the debt to any matching open borrow request. A request to borrow is not a request to take over someone else's debt, so the handover now consumes only an offer its creator posted for that purpose, naming the loan.
 

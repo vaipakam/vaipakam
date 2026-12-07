@@ -1,4 +1,4 @@
-## Thread — Rentals: the renter update to a collection is bounded (PR #<n>)
+## Thread — Rentals: the renter update to a collection is bounded (PR #4155)
 
 When a rental opens, ends or changes hands, the user's vault passes the renter to the NFT collection itself (the collection's own rental standard), so that marketplaces and games reading the collection see the right renter. That call now runs with a fixed gas allowance, and so does the check of whether the collection supports the standard.
 
