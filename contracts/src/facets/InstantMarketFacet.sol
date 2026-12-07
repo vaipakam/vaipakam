@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -48,12 +49,23 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessControl {
     /// @notice The kind of loan a request asks for.
     uint8 internal constant KIND_FIXED = 0;
-    /// @notice The least fill bound governance may set.
-    uint8 internal constant MIN_MAX_FILLS = 2;
-    /// @notice The most sources one request may name. A source that refuses
-    ///         is skipped, so a request may name more sources than it fills;
-    ///         this bounds the walk, not the fills.
-    uint8 internal constant MAX_SOURCES = 16;
+    /// @notice The least fill bound governance may set. One since #3851
+    ///         stage 0: where two fills no longer fit a transaction, the
+    ///         bound is one and a larger borrow is two transactions, until
+    ///         same-call loan creation (stage 2) brings two fills back.
+    uint8 internal constant MIN_MAX_FILLS = 1;
+    /// @notice How many sources one request may name beyond the fill bound
+    ///         (#3985). A source that refuses is skipped, so a request may
+    ///         name more sources than it fills, but each skip costs gas the
+    ///         fill bound must leave room for: a request names at most the
+    ///         fill bound plus this many sources. One until same-call loan
+    ///         creation (#3851) makes a late skip cheaper.
+    uint256 internal constant SKIP_ALLOWANCE = 1;
+    /// @notice Measured cost of one skipped source at its dearest, a late
+    ///         skip refused at loan creation (about 1.09M, re-ruling
+    ///         2026-11-22 on #3985). The fill limit leaves room for
+    ///         {SKIP_ALLOWANCE} of them.
+    uint256 internal constant SKIP_GAS = 1_100_000;
 
     /// @notice The fill bound is sized so that the largest instant borrow
     ///         stays within this share of the network's per-transaction gas
@@ -76,12 +88,17 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ///         if a change makes a borrow at the bound dearer than these
     ///         constants allow.
     uint256 internal constant BORROW_BASE_GAS = 1_700_000;
-    /// @notice Measured cost of one fill from an Auto-lend slot at the top of
-    ///         the lender's closing-day range (two offers materialised, the
-    ///         loan, four position tokens, the liens, the ledger), about 5.02M
-    ///         measured 2026-11-29 (4.73M on 2026-11-20). A fill from a lender offer costs less. Held by the
-    ///         same gas tests.
-    uint256 internal constant FILL_GAS = 5_100_000;
+    /// @notice Cost of one fill from an Auto-lend slot (two offers
+    ///         materialised, the loan, four position tokens, the liens, the
+    ///         ledger) with every price read at its mainnet-shaped cost:
+    ///         restated 2026-12-02 (#3851 stage 0) from the design's
+    ///         measurement after #3987, two sources 16.2M and one 8.72M on a
+    ///         fork, about 7.48M apart. The suite's own guard measures about
+    ///         5.0M; the difference is the price reads the suite's feeds make
+    ///         cheap. At this figure one fill fits under EIP-7825 and three at
+    ///         32M. A fill from a lender offer costs less. Restate it from the
+    ///         measured figure when stage 2 of #3851 lands.
+    uint256 internal constant FILL_GAS = 7_500_000;
 
     /// @notice A borrower's instant-borrow request.
     /// @param lendingAsset      The asset borrowed.
@@ -200,7 +217,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     /// @notice The request is empty or malformed: no amount, no collateral,
     ///         no term, or no sources.
     error InstantRequestInvalid();
-    /// @notice More sources than one instant borrow may walk.
+    /// @notice More sources than one instant borrow may name: the fill bound
+    ///         in force plus the skip allowance ({getInstantSourceLimit}).
     error InstantTooManySources(uint256 count, uint256 max);
     /// @notice #3761 — a request named the same source twice (the same slot
     ///         of the same owner, or the same offer). A fill takes all the
@@ -228,7 +246,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         emit InstantMarketEnabledSet(enabled);
     }
 
-    /// @notice Set the most fills one instant borrow opens, from 2 up to this
+    /// @notice Set the most fills one instant borrow opens, from 1 up to this
     ///         network's fill limit ({getInstantFillLimit}). 0 restores the
     ///         default, which is the limit itself.
     function setInstantMaxFills(uint8 maxFills) external onlyRole(LibAccessControl.ADMIN_ROLE) {
@@ -263,6 +281,23 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         returns (uint256 limit, uint256 networkTxGasLimit, uint256 baseGas, uint256 perFillGas)
     {
         return (_fillLimit(), _networkTxGasLimit(), BORROW_BASE_GAS, FILL_GAS);
+    }
+
+    /// @notice The most sources one instant borrow may name on this network
+    ///         now, and why (#3985): the fill bound in force plus the skip
+    ///         allowance. A request naming more is refused
+    ///         ({InstantTooManySources}).
+    /// @return maxSources    The most sources one request may name.
+    /// @return maxFills      The fill bound in force.
+    /// @return skipAllowance How many refusing sources the list may carry.
+    /// @return perSkipGas    The measured cost of each skip the limit allows for.
+    function getInstantSourceLimit()
+        external
+        view
+        returns (uint256 maxSources, uint256 maxFills, uint256 skipAllowance, uint256 perSkipGas)
+    {
+        LibVaipakam.InstantMarketConfig storage c = LibVaipakam.storageSlot().instantCfg;
+        return (_maxSources(c), _maxFills(c), SKIP_ALLOWANCE, SKIP_GAS);
     }
 
     // ─── The slot owner's consents ────────────────────────────────────────
@@ -351,6 +386,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         LibTiming.requireDeadline(req.validUntil);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _requireRequest(s, req, sources, msg.sender);
+        // #3987 — one price per asset for the whole borrow.
+        LibPriceCache.warmPair(req.lendingAsset, req.collateralAsset);
 
         uint256 maxFills;
         (borrowingId, maxFills) = _borrowingFor(s, req, msg.sender);
@@ -541,7 +578,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
 
     /// @dev Each source at most once: a slot source is its owner and slot, an
     ///      offer source its offer id (the fields a source of the other kind
-    ///      carries are not read). Bounded by {MAX_SOURCES}.
+    ///      carries are not read). Bounded by {_maxSources}.
     function _requireDistinctSources(InstantFillFacet.InstantSource[] calldata sources) private pure {
         for (uint256 i = 1; i < sources.length; ++i) {
             bytes32 key = _sourceKey(sources[i]);
@@ -578,7 +615,8 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             req.amountWanted == 0 || req.collateralOffered == 0 || req.termDays == 0
                 || nSources == 0
         ) revert InstantRequestInvalid();
-        if (nSources > MAX_SOURCES) revert InstantTooManySources(nSources, MAX_SOURCES);
+        uint256 maxSources = _maxSources(s.instantCfg);
+        if (nSources > maxSources) revert InstantTooManySources(nSources, maxSources);
         _requireDistinctSources(sources);
         _requireEligiblePair(req.lendingAsset, req.collateralAsset);
     }
@@ -698,12 +736,20 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         return c.maxFills == 0 || c.maxFills > limit ? uint8(limit) : c.maxFills;
     }
 
-    /// @dev The most fills whose borrow fits within {TX_GAS_SHARE_BPS} of the
-    ///      network's per-transaction limit. At the measured costs this is 2
-    ///      under EIP-7825 and 4 at 32M.
+    /// @dev The most sources one request may name: the fill bound in force
+    ///      plus {SKIP_ALLOWANCE}, so every list the request may name fits
+    ///      the gas rule {_fillLimit} sizes.
+    function _maxSources(LibVaipakam.InstantMarketConfig storage c) private view returns (uint256) {
+        return uint256(_maxFills(c)) + SKIP_ALLOWANCE;
+    }
+
+    /// @dev The most fills whose borrow, with {SKIP_ALLOWANCE} skips beside
+    ///      them, fits within {TX_GAS_SHARE_BPS} of the network's
+    ///      per-transaction limit (#3985). At the measured costs this is 1
+    ///      under EIP-7825 and 3 at 32M.
     function _fillLimit() private view returns (uint256) {
         uint256 budget = _networkTxGasLimit() * TX_GAS_SHARE_BPS / 10_000;
-        return (budget - BORROW_BASE_GAS) / FILL_GAS;
+        return (budget - BORROW_BASE_GAS - SKIP_ALLOWANCE * SKIP_GAS) / FILL_GAS;
     }
 
     /// @dev The per-transaction gas limit of this network. Arbitrum (One and

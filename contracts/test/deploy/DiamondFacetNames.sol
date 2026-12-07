@@ -178,7 +178,9 @@ abstract contract DiamondFacetNames {
     ///      RiskMatchLiquidationFacet for EIP-170).
     ///      153 → 154 with `FlashLoanFacet` (#3748, flash lending on a
     ///      lender's lending balance).
-    function cutFacetNames() internal pure returns (string[154] memory) {
+    ///      154 → 155 with `OfferAcceptTermsFacet` (the accept-terms check,
+    ///      split off OfferAcceptFacet for EIP-170, #3851).
+    function cutFacetNames() internal pure returns (string[155] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -206,6 +208,8 @@ abstract contract DiamondFacetNames {
             // #1835 — the borrower-LIF charge + net delivery, split off
             // OfferAcceptFacet for EIP-170 headroom.
             "OfferAcceptFeeFacet",
+            // #3851 — the accept-terms check, split off OfferAcceptFacet.
+            "OfferAcceptTermsFacet",
             "OfferPreviewFacet",
             "OfferCancelFacet",
             "OfferCreateFacet",

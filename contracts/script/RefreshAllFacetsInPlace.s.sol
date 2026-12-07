@@ -58,6 +58,7 @@ import {PayrollFacet} from "../src/facets/PayrollFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
+import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -433,7 +434,11 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 153 -> 154: FlashLoanFacet (#3748). Its selectors are new (Adds), so
     // this script refuses a Diamond that does not already route them
     // (`PredatesFlashEntryLock`): the facet needs the new Diamond fallback.
-    uint256 public constant EXPECTED_FACETS = 154;
+    // 154 -> 155: OfferAcceptTermsFacet (#3851) - the accept-terms check,
+    // split off OfferAcceptFacet when it passed EIP-170. Its one selector,
+    // `verifyAndBindAccept`, moves hosts by Replace; the accept facet, the
+    // signed-offer and collection facets that self-call it refresh with it.
+    uint256 public constant EXPECTED_FACETS = 155;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1665,6 +1670,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             _getFallbackMatchLegSelectors()
         );
         items[153] = Item("flashLoanFacet", ArtifactDeploy.deploy(type(FlashLoanFacet).name), _getFlashLoanFacetSelectors());
+        // #3851 — the accept-terms check, split off OfferAcceptFacet.
+        items[154] = Item(
+            "offerAcceptTermsFacet",
+            ArtifactDeploy.deploy(type(OfferAcceptTermsFacet).name),
+            _getOfferAcceptTermsSelectors()
+        );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` moved here from ConfigFacet (EIP-170).

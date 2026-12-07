@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
+import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTiming} from "../src/libraries/LibTiming.sol";
@@ -477,7 +478,9 @@ contract EarlyWithdrawalFacetTest is Test {
             functionSelectors: helperTest.getReferralFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
-        cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
+        cuts = LibTestAcceptTermsCut.withAcceptTermsHost(
+            LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
+        ); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
         cuts = LibTestSplit3902Cut.withEarlyWithdrawalSettle(cuts); // #3902 split
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
@@ -2030,7 +2033,7 @@ contract EarlyWithdrawalFacetTest is Test {
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         // The signed (old) principal no longer equals the live principal → reverts.
         vm.expectRevert(
-            abi.encodeWithSelector(OfferAcceptFacet.OfferTermsMismatch.selector, uint8(6))
+            abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(6))
         );
         vm.prank(buyer);
         OfferAcceptFacet(address(diamond)).acceptOffer(saleOfferId, t, sig);
@@ -2089,7 +2092,7 @@ contract EarlyWithdrawalFacetTest is Test {
         bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, buyerPk);
 
         vm.expectRevert(
-            abi.encodeWithSelector(OfferAcceptFacet.OfferTermsMismatch.selector, uint8(18))
+            abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(18))
         );
         vm.prank(buyer);
         OfferAcceptFacet(address(diamond)).acceptOffer(saleOfferId, t, sig);
@@ -3052,7 +3055,7 @@ contract EarlyWithdrawalFacetTest is Test {
         ld.collateralAmount = ld.collateralAmount / 2;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         vm.expectRevert(
-            abi.encodeWithSelector(OfferAcceptFacet.OfferTermsMismatch.selector, uint8(7))
+            abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(7))
         );
         vm.prank(buyer);
         OfferAcceptFacet(address(diamond)).acceptOffer(saleOfferId, t, sig);
@@ -6070,6 +6073,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // harness's diamond does not cut VPFITokenFacet) so the sale's held-for-
         // lender re-reservation fires (`loan.principalAsset == s.vpfiToken`).
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(mockERC20);
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
 
         // Simulate a prior held-for-lender VPFI accrual (as
         // transferObligationViaOffer / offsetWithNewOffer now leave it):
@@ -6118,6 +6122,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///         flip from "never stamped" to "active staker" at the sale.
     function test_1817_directSaleRestampsBothPartiesVpfiCheckpoint() public {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(mockERC20);
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
 
         // Same held-for-lender scaffold as the #597 re-key test above, so the
         // sale's VPFI block (`loan.principalAsset == s.vpfiToken`) fires. The
@@ -6171,6 +6176,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///         pre-sale balance indefinitely.
     function test_1817_directSaleRestampsStoredLenderNotNftHolder() public {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(mockERC20);
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
 
         uint256 held = 500 ether;
         uint256 sellerStake = 50 ether;
@@ -6229,6 +6235,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///         which is the durable effect.)
     function test_1817_directSaleBuyerDebitTroughResetsStakeStart() public {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(mockERC20);
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
 
         // Held scaffold so the buyer is re-credited after the debit (the
         // trough is only a trough if the balance comes back up).
@@ -6285,6 +6292,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///         positive across a real zero and the stake tenure survives.
     function test_1817_directSelfSaleHeldMigrationResetsStakeStart() public {
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(mockERC20);
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
 
         // The lender's vault holds ONLY the held VPFI, so the held
         // withdrawal troughs at exactly zero before the self-redeposit.
@@ -6385,6 +6393,8 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector), "");
 
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(mockERC20);
+
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(newLender, mockERC20, 100 ether);
 
         // Fund the seller's accrued-interest pull (legacy path pays accrued
@@ -6427,6 +6437,7 @@ contract EarlyWithdrawalFacetTest is Test {
         // completion step, and give both parties a positive tracked VPFI
         // balance so the restamp's 0→positive lifecycle flip is observable.
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(mockERC20);
+        TestMutatorFacet(address(diamond)).setCanonicalVpfiChainRaw(true); // #4184: the tier record lives on Base only
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(lender, mockERC20, 100 ether);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(newLender, mockERC20, 100 ether);
 

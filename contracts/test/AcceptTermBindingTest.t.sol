@@ -107,7 +107,7 @@ contract AcceptTermBindingTest is SetupTest {
         LibAcceptTerms.AcceptTerms memory t = _build(offerId);
         t.amount = t.amount + 1; // diverge from the role-correct endpoint
         bytes memory sig = _sign(t); // valid sig over the TAMPERED terms
-        vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.OfferTermsMismatch.selector, uint8(6)));
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(6)));
         _accept(offerId, t, sig);
     }
 
@@ -116,7 +116,7 @@ contract AcceptTermBindingTest is SetupTest {
         LibAcceptTerms.AcceptTerms memory t = _build(offerId);
         t.collateralAsset = mockERC20; // swap collateral asset
         bytes memory sig = _sign(t);
-        vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.OfferTermsMismatch.selector, uint8(5)));
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(5)));
         _accept(offerId, t, sig);
     }
 
@@ -125,7 +125,7 @@ contract AcceptTermBindingTest is SetupTest {
         LibAcceptTerms.AcceptTerms memory t = _build(offerId);
         t.interestRateBps = t.interestRateBps + 1;
         bytes memory sig = _sign(t);
-        vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.OfferTermsMismatch.selector, uint8(8)));
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(8)));
         _accept(offerId, t, sig);
     }
 
@@ -175,7 +175,7 @@ contract AcceptTermBindingTest is SetupTest {
         LibAcceptTerms.AcceptTerms memory t = _build(offerId);
         (, uint256 wrongPk) = makeAddrAndKey("notTheBorrower");
         bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, wrongPk);
-        vm.expectRevert(OfferAcceptFacet.AcceptSignatureInvalid.selector);
+        vm.expectRevert(IVaipakamErrors.AcceptSignatureInvalid.selector);
         _accept(offerId, t, sig);
     }
 
@@ -185,7 +185,7 @@ contract AcceptTermBindingTest is SetupTest {
         bytes memory sig = _sign(t);
         // Submit as `lender` — msg.sender != terms.acceptor.
         vm.expectRevert(
-            OfferAcceptFacet.AcceptorMismatch.selector
+            IVaipakamErrors.AcceptorMismatch.selector
         );
         vm.prank(lender);
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
@@ -216,7 +216,7 @@ contract AcceptTermBindingTest is SetupTest {
         t.nonce = o1; // reuse the already-consumed nonce
         bytes memory sig = _sign(t);
         vm.expectRevert(
-            OfferAcceptFacet.AcceptNonceUsed.selector
+            IVaipakamErrors.AcceptNonceUsed.selector
         );
         _accept(o2, t, sig);
     }

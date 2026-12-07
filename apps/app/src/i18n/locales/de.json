@@ -5033,9 +5033,7 @@
     "ExitHealthUnreadable": "Die Gesundheit des Kredits konnte gerade nicht gelesen werden, meist weil ein Preis fehlt, daher wurde die Ausstiegsanweisung nicht ausgeführt. Es wurde nichts verkauft; sie kann laufen, sobald die Preise wieder verfügbar sind.",
     "ExitReductionTooFine": "Diese Reduzierung liegt zu nah an dem, was ein Verkauf mit dieser Toleranz erreichen kann, als dass ein Lauf sie bemessen könnte. Wählen Sie ein niedrigeres Ziel oder eine niedrigere Toleranz oder die Schließen-Form. Es wurde nichts geändert.",
     "ExitLevelAboveHealth": "Die Gesundheit des Kredits liegt bereits unter dieser Stufe, daher würde die Anweisung sofort laufen. Nutzen Sie stattdessen einen manuellen Verkauf mit Rückzahlung, oder wählen Sie eine niedrigere Stufe. Es wurde nichts geändert.",
-    "LevelForOtherAsset": "Die genannte Zinsstufe gehört zu einem anderen Wert. Wählen Sie eine Stufe für diesen Wert. Es wurde nichts geändert.",
     "FallbackEndWaitOutOfRange": "Die Wartezeit des Fallback-Zustands muss im festgelegten Tagesbereich liegen. Es wurde nichts geändert.",
-    "LevelRefused": "Die Zinsstufe konnte nicht hinzugefügt werden: Ihr Zinssatz liegt außerhalb des Bereichs, die Liste dieser Seite ist voll, sie würde eine Stufe der anderen Seite kreuzen, oder eine offene Stufe hat bereits diesen Zinssatz. Es wurde nichts geändert.",
     "ExitLevelOutOfBounds": "Die Ausstiegsstufe muss im angezeigten zulässigen Bereich liegen. Es wurde nichts geändert.",
     "BorrowingConfigInvalid": "Die Höchstzahl an Krediten einer Kreditgruppe muss im festgelegten Bereich liegen, oder null für den Standardwert sein. Es wurde nichts geändert.",
     "ExitReduceTooSoon": "Die Reduzieren-Anweisung lief bei diesem Kredit vor Kurzem und darf erst nach dem festgelegten Abstand erneut laufen. Es wurde nichts verkauft; versuchen Sie es nach der angezeigten Zeit erneut.",
@@ -5052,10 +5050,7 @@
     "LendingClosingDayLimitReached": "Ihre Auto-lend-Slots für diesen Wert würden an mehr verschiedenen Tagen schließen als erlaubt. Legen Sie den Schließtag dieses Slots auf einen bereits genutzten Tag, oder beenden Sie zuerst einen Slot. Es wurde nichts geändert.",
     "BorrowingUnknown": "Es gibt keine Kreditgruppe mit dieser Nummer. Prüfen Sie die genannte Kreditgruppe. Es wurde nichts geändert.",
     "LendingBalanceInsufficient": "Dies verlangt mehr, als das für diesen Wert zurückgelegte Verleihguthaben enthält. Es wurde nichts gesendet.",
-    "UnknownLevel": "Es gibt keine Zinsstufe mit dieser Nummer. Prüfen Sie die genannte Stufe. Es wurde nichts geändert.",
     "ExitFormInvalid": "Die Ausstiegsanweisung muss entweder den Kredit schließen oder ihn reduzieren. Es wurde nichts geändert.",
-    "FloorNotBelowCap": "Die genannte Zinsuntergrenze muss unter der Zinsobergrenze liegen. Wählen Sie Stufen mit der niedrigeren Untergrenze. Es wurde nichts geändert.",
-    "SeriesStale": "Die Zinsreferenz für diesen Wert wurde nicht aktuell genug aktualisiert oder ist ausgesetzt, daher kann ein daran gebundener Zinssatz jetzt nicht gelesen werden. Versuchen Sie es nach der Aktualisierung erneut. Es wurde nichts geändert.",
     "ExitHealthAtOrAboveLevel": "Die Gesundheit des Kredits liegt noch auf oder über der Stufe, auf die die Ausstiegsanweisung wartet, daher gibt es noch nichts auszuführen. Es wurde nichts verkauft.",
     "RestartDelayAboveStandard": "Die Neustart-Wartezeit darf nicht länger als die Standard-Wartezeit sein. Es wurde nichts geändert.",
     "LoanAlreadyInBorrowing": "Dieser Kredit ist bereits in einer Kreditgruppe. Nennen Sie stattdessen diese Kreditgruppe. Es wurde nichts geändert.",
@@ -5073,8 +5068,6 @@
     "SlippageAboveRouteCap": "Die gewünschte Preistoleranz ist weiter als das Maximum, das dieser Verkaufsweg erlaubt. Wählen Sie eine Toleranz bis zur angezeigten Obergrenze. Es wurde nichts geändert.",
     "UrgentApprovalNotPending": "Für diese Governance-Änderung steht keine dringende Freigabe aus. Es wurde nichts geändert.",
     "GatherNotDue": "Der Beitritt dieses Kredits zur Kreditgruppe wartet noch seine Frist ab. Er kann nach der angezeigten Zeit abgeschlossen werden. Es wurde nichts geändert.",
-    "LevelWrongSide": "Die genannte Zinsstufe liegt auf der anderen Seite: Es wurde eine Untergrenze angegeben, wo eine Obergrenze nötig ist, oder umgekehrt. Es wurde nichts geändert.",
-    "LevelNotOpen": "Die genannte Zinsstufe wurde stillgelegt. Wählen Sie eine offene Stufe. Es wurde nichts geändert.",
     "ExitInstructionNotSet": "Für diesen Kredit ist keine Ausstiegsanweisung dieser Form festgelegt, daher gibt es nichts auszuführen. Es wurde nichts verkauft.",
     "GatherTokenMoved": "Die Kreditnehmerposition des Kredits hat nach der Beitrittsanfrage den Besitzer gewechselt, daher gilt der Beitritt nicht mehr. Fordern Sie ihn erneut an, wenn Sie ihn weiterhin möchten. Es wurde nichts geändert.",
     "FallbackEndNotReached": "Die Fallback-Frist dieses Kredits ist noch nicht abgelaufen, daher kann er nicht in Sachwerten abgeschlossen werden. Versuchen Sie es nach dem angezeigten Datum erneut, das sich verschiebt, solange die Plattform pausiert ist. Es wurde nichts geändert.",
@@ -5148,6 +5141,9 @@
     "FlashRequestInvalid": "Die Flash-Kredit-Anfrage nannte keinen Betrag oder keine Kreditgeber. Nennen Sie einen Betrag und mindestens einen Kreditgeber und versuchen Sie es erneut.",
     "FlashSkipOwnerBlocked": "Dieser Kreditgeber wurde übersprungen: Sein Konto kann derzeit nicht verleihen (Verleihen ausgeschaltet, ein markiertes oder gesperrtes Konto, kein Vault oder nicht auf dem aktuellen Stand der Bedingungen).",
     "FlashFeeBoundsUnset": "Flash-Kredite können erst eingeschaltet werden, wenn die Grenzen für die Gebühr eines Kreditgebers festgelegt sind. Es wurde nichts geändert.",
-    "PositionToAggregatorAdapter": "Positions-Token können nicht an einen Aggregator-Adapter gesendet werden: Ein Adapter hält nur die Kreditgeberpositionen, die sein eigener Auto-lend-Platz eröffnet. Es wurde nichts bewegt. Senden Sie das Token stattdessen an eine Wallet."
+    "PositionToAggregatorAdapter": "Positions-Token können nicht an einen Aggregator-Adapter gesendet werden: Ein Adapter hält nur die Kreditgeberpositionen, die sein eigener Auto-lend-Platz eröffnet. Es wurde nichts bewegt. Senden Sie das Token stattdessen an eine Wallet.",
+    "PriceReadEmptyRevert": "Eine Preisabfrage in diesem Schritt ist ohne Angabe von Gründen fehlgeschlagen, daher wurde der Schritt abgelehnt, statt ohne den Preis fortzufahren. Nichts wurde bewegt. Versuchen Sie es erneut; wenn es weiter passiert, sollten die Betreiber die Preiseinstellungen prüfen.",
+    "PriceNotKept": "Der Preis eines der Assets dieses Kredits konnte vor Beginn des Schritts nicht vollständig gelesen werden, daher wurde nichts bewertet und nichts bewegt. Senden Sie ihn erneut mit einem höheren Gas-Limit; wenn es weiter fehlschlägt, antwortet die Preisquelle nicht.",
+    "VaultReadFailed": "Der Umrechnungskurs eines Vault-Anteils konnte nicht gelesen werden: Der Vault hat nicht geantwortet oder in einer Form, die die Plattform nicht akzeptiert. Der Anteil gilt als preislos, bis er antwortet."
   }
 }

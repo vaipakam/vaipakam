@@ -224,6 +224,9 @@ contract PrepayListingFacetTest is SetupTest {
         loan.collateralTokenId = 5;
         loan.collateralQuantity = 4;
         _installLoan(loan);
+        // #4143 — the balance record lives in the borrower's vault, so the
+        // hand-built loan needs that vault before its holding is written.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(_scBorrower);
         TestMutatorFacet(address(diamond)).setTrackedHoldingRaw(_scBorrower, nftAsset, 5, 6);
 
         IVaipakamPrepayContext.PrepayContext memory pctx =

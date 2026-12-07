@@ -24,6 +24,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OfferCreateFacet} from "./OfferCreateFacet.sol";
 import {OfferMaterializeFacet} from "./OfferMaterializeFacet.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
+import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
 import {OfferMatchFacet} from "./OfferMatchFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 
@@ -270,7 +271,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         bytes calldata signature
     ) external nonReentrant whenNotPaused returns (uint256 loanId) {
         uint256 slice = _drawSlice(offerId, tokenId, proof, msg.sender);
-        OfferAcceptFacet(address(this)).verifyAndBindAccept(slice, fillKey(offerId, tokenId), terms, signature, msg.sender);
+        OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(slice, fillKey(offerId, tokenId), terms, signature, msg.sender);
         loanId = _acceptSlice(slice, terms.riskAndTermsConsent);
         _afterFill(LibVaipakam.storageSlot(), offerId, tokenId, slice, loanId);
     }
@@ -304,7 +305,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         // Consume one loan BEFORE any external interaction (CEI).
         uint256 filledBefore = _consumeSignedLoan(o, orderHash, take.tokenId);
         uint256 slice = _materializeSignedSlice(o, take.tokenId, filledBefore);
-        OfferAcceptFacet(address(this)).verifyAndBindAccept(
+        OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             slice, signedFillKey(orderHash, take.tokenId), terms, acceptSig, msg.sender
         );
         loanId = _acceptSlice(slice, terms.riskAndTermsConsent);

@@ -662,6 +662,68 @@ contract TierPushDeliveryTest is SetupTest {
         pb.protocolBroadcastTierUpdate(user);
     }
 
+    // ─── #4184: which refresh queues a push ─────────────────────────────
+
+    /// @dev Expect the end-of-action push flush exactly `count` times.
+    function _expectFlush(uint64 count) internal {
+        vm.expectCall(address(diamond), abi.encodeWithSignature("flushTierPushes()"), count);
+    }
+
+    function test4184_NoStake_NeverPushed_RefreshQueuesNothing() public {
+        _expectFlush(0);
+        vm.prank(stranger);
+        VPFIDiscountFacet(address(diamond)).pokeMyTier();
+    }
+
+    function test4184_StakeHolder_UnchangedRefresh_StillQueued() public {
+        // Time alone can raise a held tier, so a holder is queued on a
+        // refresh that changed nothing.
+        vm.warp(block.timestamp + 1 days);
+        _expectFlush(1);
+        vm.prank(user);
+        VPFIDiscountFacet(address(diamond)).pokeMyTier();
+    }
+
+    /// @dev Cross-network: a holder with a tier on the other networks
+    ///      withdraws everything. The refresh that ends the holding is a
+    ///      change, so it is queued, and both networks receive tier 0.
+    function test4184_WithdrawAll_OtherNetworksReceiveTierZero() public {
+        _reachTierOne();
+        assertEq(_lane(MIRROR_A).delivered.tier, 1);
+        _expectFlush(1);
+        _unstakeAll();
+        assertEq(router.pendingCount(), 4, "the lowering went out on both lanes");
+        assertFalse(_lane(MIRROR_A).owed);
+        assertFalse(_lane(MIRROR_B).owed);
+        assertEq(_lane(MIRROR_A).delivered.tier, 0, "network A holds tier 0");
+        assertEq(_lane(MIRROR_B).delivered.tier, 0, "network B holds tier 0");
+    }
+
+    /// @dev Cross-network: the same, with the first delivery failing. The
+    ///      holder now has no stake and a later refresh changes nothing, but
+    ///      a tier was pushed for them before, so the refresh is still
+    ///      queued and the owed lowering goes out.
+    function test4184_WithdrawAll_FirstDeliveryFails_LaterRefreshRetries() public {
+        _reachTierOne();
+        rewardMsgr.pause();
+        _unstakeAll();
+        assertEq(router.pendingCount(), 2, "nothing sent while paused");
+        assertTrue(_lane(MIRROR_A).owed);
+        assertTrue(_lane(MIRROR_B).owed);
+        assertEq(_lane(MIRROR_A).delivered.tier, 1, "network A still holds tier 1");
+
+        rewardMsgr.unpause();
+        vm.warp(block.timestamp + 1 hours);
+        _expectFlush(1);
+        vm.prank(user);
+        VPFIDiscountFacet(address(diamond)).pokeMyTier();
+        assertEq(router.pendingCount(), 4, "the owed lowering went out on both lanes");
+        assertFalse(_lane(MIRROR_A).owed);
+        assertFalse(_lane(MIRROR_B).owed);
+        assertEq(_lane(MIRROR_A).delivered.tier, 0, "network A holds tier 0");
+        assertEq(_lane(MIRROR_B).delivered.tier, 0, "network B holds tier 0");
+    }
+
     // Accept withdrawBudget's payout.
     receive() external payable {}
 }

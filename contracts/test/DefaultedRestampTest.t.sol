@@ -9,6 +9,7 @@ import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VPFIDiscountFacet} from "../src/facets/VPFIDiscountFacet.sol";
+import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
@@ -70,6 +71,8 @@ contract DefaultedRestampTest is SetupTest {
         setupHelper();
         vpfi = mockERC20;
         TestMutatorFacet(address(diamond)).setVpfiTokenRaw(vpfi);
+        // #4184: only the canonical VPFI network keeps a tier record.
+        VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
         bVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
     }
 

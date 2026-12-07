@@ -309,6 +309,21 @@
   },
   {
     "type": "error",
+    "name": "AcceptNonceUsed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AcceptSignatureInvalid",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AcceptorMismatch",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "AccessControlUnauthorizedAccount",
     "inputs": [
       {
@@ -2131,6 +2146,17 @@
   },
   {
     "type": "error",
+    "name": "OfferTermsMismatch",
+    "inputs": [
+      {
+        "name": "field",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "OnlyMirrorRewardChain",
     "inputs": []
   },
@@ -2344,6 +2370,11 @@
   {
     "type": "error",
     "name": "PositionTokenNotAccepted",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PriceReadEmptyRevert",
     "inputs": []
   },
   {

@@ -21,6 +21,7 @@ import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentratio
 import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
+import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
 import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
@@ -214,6 +215,10 @@ contract ReplaceStaleFacets is DeployDiamond {
         // `crossFacetCall`; see the cut below for why omitting it splits the
         // accept across two builds.
         OfferAcceptFeeFacet offerAcceptFeeFacet = OfferAcceptFeeFacet(ArtifactDeploy.deploy(type(OfferAcceptFeeFacet).name));
+        // #3851 — the accept-terms check every accept self-calls, split off
+        // OfferAcceptFacet. Deployed alongside for the same reason as the fee
+        // host; see the cut below.
+        OfferAcceptTermsFacet offerAcceptTermsFacet = OfferAcceptTermsFacet(ArtifactDeploy.deploy(type(OfferAcceptTermsFacet).name));
         OracleFacet oracleFacet = OracleFacet(ArtifactDeploy.deploy(type(OracleFacet).name));
         VaultFactoryFacet vaultFactoryFacet = VaultFactoryFacet(ArtifactDeploy.deploy(type(VaultFactoryFacet).name));
         ConfigFacet configFacet = ConfigFacet(ArtifactDeploy.deploy(type(ConfigFacet).name));
@@ -256,6 +261,7 @@ contract ReplaceStaleFacets is DeployDiamond {
         console.log("OfferBookFacet:      ", address(offerBookFacet));
         console.log("OfferAcceptFacet:    ", address(offerAcceptFacet));
         console.log("OfferAcceptFeeFacet: ", address(offerAcceptFeeFacet));
+        console.log("OfferAcceptTermsFacet:", address(offerAcceptTermsFacet));
         console.log("OracleFacet:         ", address(oracleFacet));
         console.log("VaultFactoryFacet:  ", address(vaultFactoryFacet));
         console.log("ConfigFacet:         ", address(configFacet));
@@ -294,15 +300,15 @@ contract ReplaceStaleFacets is DeployDiamond {
         // the inherited `DeployDiamond` getter that defines what the Diamond
         // routes, so the surface cannot be partial (#778/#779).
         //
-        // Fifteen facets (SaleAdmissionFacet and IntentPreviewFacet joined in
-        // #3843), so at most two cuts each, plus THREE retired-selector Removes
-        // (#2459 r4's previewIntent; #2489's tariff setter; #2812's range
-        // flags) — 33 at most
+        // Sixteen facets (SaleAdmissionFacet and IntentPreviewFacet joined in
+        // #3843, OfferAcceptTermsFacet in #3851), so at most two cuts each,
+        // plus THREE retired-selector Removes (#2459 r4's previewIntent;
+        // #2489's tariff setter; #2812's range flags) — 35 at most
         // (Codex #2489 r12: a short array would panic on a fully mixed stale
         // Diamond before diamondCut ran); empty partitions are skipped and the
         // staging array is trimmed to what was actually used (a zero-selector
         // cut reverts).
-        IDiamondCut.FacetCut[] memory staging = new IDiamondCut.FacetCut[](33);
+        IDiamondCut.FacetCut[] memory staging = new IDiamondCut.FacetCut[](35);
         uint256 n;
         n = _appendPartitioned(
             staging, n, diamond, address(offerCreateFacet), _getOfferCreateSelectors()
@@ -348,6 +354,14 @@ contract ReplaceStaleFacets is DeployDiamond {
             diamond,
             address(offerAcceptFeeFacet),
             _getOfferAcceptFeeSelectors()
+        );
+        // #3851 — `verifyAndBindAccept` moved off `OfferAcceptFacet` to its own
+        // host, the same move as the fee charge above, for the same reason:
+        // on a pre-split Diamond it is routed to the old OfferAcceptFacet, so
+        // the partition emits a Replace onto the new host; on a post-split one
+        // the Replace is a no-op refresh.
+        n = _appendPartitioned(
+            staging, n, diamond, address(offerAcceptTermsFacet), _getOfferAcceptTermsSelectors()
         );
         // #2440 — the fee host the refreshed LIF charge self-calls, in the same
         // cut so no block sees the new charge without it.

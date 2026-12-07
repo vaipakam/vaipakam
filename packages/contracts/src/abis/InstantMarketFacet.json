@@ -248,6 +248,34 @@
   },
   {
     "type": "function",
+    "name": "getInstantSourceLimit",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "maxSources",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxFills",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "skipAllowance",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "perSkipGas",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "instantPairEligible",
     "inputs": [
       {
@@ -1065,6 +1093,17 @@
         "name": "guardNumeraire",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PriceNotKept",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
       }
     ]
   },

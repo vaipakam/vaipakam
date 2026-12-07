@@ -5,6 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -362,6 +363,9 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
         );
 
         // Simulate the reservation half of a consolidation/sale migration.
+        // #4143 — the reservation is written in the incoming holder's vault,
+        // so that vault exists before the migration.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(cleanTransferee);
         TestMutatorFacet(address(diamond)).callMigrateActiveHeld(LOAN_ID, cleanTransferee);
 
         assertEq(

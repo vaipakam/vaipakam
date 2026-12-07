@@ -135,6 +135,14 @@ interface IPriceGuard {
     /// @notice The current price version: the one a new loan takes.
     function priceVersion() external view returns (uint64 guardEpoch, uint64 registryEpoch);
 
+    /// @notice #3987 — a stamp that changes whenever an answer of the guard
+    ///         may change other than by an outside source moving: the guard
+    ///         epoch, the registry epoch and the guard's write count. A
+    ///         reader that keeps an answer for the rest of a transaction
+    ///         keeps it with this stamp and uses it only while the stamp is
+    ///         unchanged.
+    function answerStamp() external view returns (uint256 stamp);
+
     /// @notice The lowest price version the guard still answers (#3437): a
     ///         read is refused when its guard epoch is below `guardEpoch`, or
     ///         when its registry is `registry` and its registry epoch is below

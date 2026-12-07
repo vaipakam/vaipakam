@@ -5033,9 +5033,7 @@
     "ExitHealthUnreadable": "La santé du prêt n'a pas pu être lue pour le moment, généralement parce qu'un prix est indisponible, donc l'instruction de sortie ne s'est pas exécutée. Rien n'a été vendu ; elle pourra s'exécuter quand les prix seront revenus.",
     "ExitReductionTooFine": "Cette réduction est trop proche de ce qu'une vente à cette tolérance peut atteindre pour qu'une exécution la dimensionne. Choisissez une cible ou une tolérance plus basse, ou la forme de clôture. Rien n'a été modifié.",
     "ExitLevelAboveHealth": "La santé du prêt est déjà sous ce niveau, l'instruction s'exécuterait donc immédiatement. Utilisez plutôt une vente et un remboursement manuels, ou choisissez un niveau plus bas. Rien n'a été modifié.",
-    "LevelForOtherAsset": "Le niveau de taux indiqué appartient à un autre actif. Choisissez un niveau de cet actif. Rien n'a été modifié.",
     "FallbackEndWaitOutOfRange": "L'attente de l'état de repli doit rester dans la plage de jours fixée. Rien n'a été modifié.",
-    "LevelRefused": "Le niveau de taux n'a pas pu être ajouté : son taux est hors plage, la liste de ce côté est pleine, il croiserait un niveau de l'autre côté ou un niveau ouvert a déjà ce taux. Rien n'a été modifié.",
     "ExitLevelOutOfBounds": "Le niveau de sortie doit rester dans la plage autorisée affichée. Rien n'a été modifié.",
     "BorrowingConfigInvalid": "Le nombre maximal de prêts d'un groupe d'emprunts doit rester dans la plage fixée, ou valoir zéro pour la valeur par défaut. Rien n'a été modifié.",
     "ExitReduceTooSoon": "L'instruction de réduction s'est exécutée récemment sur ce prêt et ne pourra s'exécuter à nouveau qu'après l'intervalle fixé. Rien n'a été vendu ; réessayez après l'heure indiquée.",
@@ -5052,10 +5050,7 @@
     "LendingClosingDayLimitReached": "Vos emplacements Auto-lend sur cet actif se clôtureraient sur plus de jours différents que permis. Alignez le jour de clôture de cet emplacement sur un jour déjà utilisé, ou terminez d'abord un emplacement. Rien n'a été modifié.",
     "BorrowingUnknown": "Aucun groupe d'emprunts ne porte ce numéro. Vérifiez le groupe d'emprunts indiqué. Rien n'a été modifié.",
     "LendingBalanceInsufficient": "Cette demande dépasse ce que contient le solde de prêt mis de côté pour cet actif. Rien n'a été envoyé.",
-    "UnknownLevel": "Aucun niveau de taux ne porte ce numéro. Vérifiez le niveau indiqué. Rien n'a été modifié.",
     "ExitFormInvalid": "L'instruction de sortie doit être soit de clôturer le prêt, soit de le réduire. Rien n'a été modifié.",
-    "FloorNotBelowCap": "Le plancher de taux indiqué doit être inférieur au plafond de taux. Choisissez des niveaux où le plancher est plus bas. Rien n'a été modifié.",
-    "SeriesStale": "La référence de taux de cet actif n'a pas été mise à jour assez récemment, ou est suspendue, donc un taux qui y est lié ne peut pas être lu maintenant. Réessayez une fois qu'elle sera mise à jour. Rien n'a été modifié.",
     "ExitHealthAtOrAboveLevel": "La santé du prêt est encore au niveau attendu par l'instruction de sortie ou au-dessus, il n'y a donc rien à exécuter pour l'instant. Rien n'a été vendu.",
     "RestartDelayAboveStandard": "L'attente de redémarrage ne peut pas dépasser l'attente standard. Rien n'a été modifié.",
     "LoanAlreadyInBorrowing": "Ce prêt est déjà dans un groupe d'emprunts. Indiquez plutôt ce groupe d'emprunts. Rien n'a été modifié.",
@@ -5073,8 +5068,6 @@
     "SlippageAboveRouteCap": "La tolérance de prix demandée est plus large que le maximum autorisé par cette voie de vente. Choisissez une tolérance égale ou inférieure au plafond indiqué. Rien n'a été modifié.",
     "UrgentApprovalNotPending": "Il n'y a aucune approbation urgente en attente pour ce changement de gouvernance. Rien n'a été modifié.",
     "GatherNotDue": "L'ajout de ce prêt au groupe d'emprunts attend encore la fin de son délai. Il pourra être finalisé après l'heure indiquée. Rien n'a été modifié.",
-    "LevelWrongSide": "Le niveau de taux indiqué est de l'autre côté : un plancher a été donné là où un plafond est nécessaire, ou l'inverse. Rien n'a été modifié.",
-    "LevelNotOpen": "Le niveau de taux indiqué a été retiré. Choisissez un niveau ouvert. Rien n'a été modifié.",
     "ExitInstructionNotSet": "Ce prêt n'a pas d'instruction de sortie de cette forme définie, il n'y a donc rien à exécuter. Rien n'a été vendu.",
     "GatherTokenMoved": "La position d'emprunteur du prêt a changé de mains après la demande d'ajout au groupe d'emprunts, l'ajout ne s'applique donc plus. Refaites la demande si vous le souhaitez toujours. Rien n'a été modifié.",
     "FallbackEndNotReached": "La période de repli de ce prêt n'est pas encore terminée, il ne peut donc pas être soldé en nature. Réessayez après la date indiquée, qui recule pendant que la plateforme est en pause. Rien n'a été modifié.",
@@ -5148,6 +5141,9 @@
     "FlashRequestInvalid": "La demande de prêt flash ne désignait aucun montant ou aucun prêteur. Indiquez un montant et au moins un prêteur, puis réessayez.",
     "FlashSkipOwnerBlocked": "Ce prêteur a été ignoré : son compte ne peut pas prêter pour l'instant (prêt désactivé, compte signalé ou verrouillé, pas de coffre, ou Conditions non à jour).",
     "FlashFeeBoundsUnset": "Les prêts flash ne peuvent pas être activés tant que les bornes de la commission d'un prêteur n'ont pas été fixées. Rien n'a changé.",
-    "PositionToAggregatorAdapter": "Les jetons de position ne peuvent pas être envoyés à un adaptateur d'agrégateur : un adaptateur ne détient que les positions de prêteur ouvertes par son propre emplacement Auto-lend. Rien n'a été déplacé. Envoyez plutôt le jeton vers un portefeuille."
+    "PositionToAggregatorAdapter": "Les jetons de position ne peuvent pas être envoyés à un adaptateur d'agrégateur : un adaptateur ne détient que les positions de prêteur ouvertes par son propre emplacement Auto-lend. Rien n'a été déplacé. Envoyez plutôt le jeton vers un portefeuille.",
+    "PriceReadEmptyRevert": "Une lecture de prix dans cette étape a échoué sans en donner la raison ; l'étape a donc été refusée plutôt que de continuer sans le prix. Rien n'a bougé. Réessayez ; si cela se reproduit, les opérateurs doivent vérifier les réglages de prix.",
+    "PriceNotKept": "Le prix de l'un des actifs de ce prêt n'a pas pu être lu entièrement avant le début de l'étape ; rien n'a donc été évalué et rien n'a bougé. Renvoyez-la avec une limite de gas plus élevée ; si l'échec persiste, la source de prix ne répond pas.",
+    "VaultReadFailed": "Le taux de change d'une part de vault n'a pas pu être lu : le vault n'a pas répondu, ou a répondu sous une forme que la plateforme n'accepte pas. La part est considérée comme sans prix jusqu'à ce qu'il réponde."
   }
 }

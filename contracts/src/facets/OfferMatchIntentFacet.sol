@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -93,6 +94,8 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
             LibVaipakam.cfgAggregatorAdaptersPaused()
         ) revert AggregatorAdaptersPaused();
 
+        // #3987 — one price per asset for the whole fill.
+        LibPriceCache.warmPair(lendingAsset, collateralAsset);
         LibVaipakam.LenderIntent memory intent =
             s.lenderIntent[lender][lendingAsset][collateralAsset][slot];
         // The slot is active and its terms have stood the minimum age (#3443),
