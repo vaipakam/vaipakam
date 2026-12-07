@@ -416,7 +416,7 @@ function selftest() {
   ok(!isNonBundle('packages/contracts/src/abis/RiskFacet.json', 'apps/indexer'), 'an ABI is bundle code');
   ok(isNonBundle('apps/www/README.md', 'apps/www'), 'a README is not bundle code');
   ok(!isNonBundle('apps/www/src/content/userguide/UserGuide.en.md', 'apps/www'), 'Markdown the site embeds is bundle code');
-  ok(!isNonBundle('apps/www/src/pages/terms/v3.md', 'apps/www'), 'the terms the site embeds are bundle code');
+  ok(!isNonBundle('apps/www/src/pages/terms/v1.md', 'apps/www'), 'the terms the site embeds are bundle code');
 
   const reached = packagesReachedBy('ops/w/src/a.ts', "import x from '../../../packages/lib/src/d1Binds';\nimport y from './local';\nconst z = '../../../packages/contracts/src/deployments.json';");
   ok(reached.size === 2 && reached.has('packages/lib') && reached.has('packages/contracts'), 'relative paths into packages/ are found, local ones ignored');

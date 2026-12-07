@@ -95,7 +95,7 @@ Du kannst den Schalter jederzeit ausschalten. Wenn du VPFI aus dem
 Vault abhebst, fällt dein Tier in Echtzeit.
 
 > **Hinweis zur Blockchain-Netzwerkgebühr (Gas).** Der obige Rabatt
-> gilt für die **Protokollgebühren** von Vaipakam (Renditegebühr,
+> gilt für die **Protokollgebühren** von Vaipakam (Zinsgebühr,
 > Kreditinitiierungsgebühr). Die kleine **Gas-Gebühr**, die jede
 > On-Chain-Aktion zusätzlich erfordert — gezahlt an die
 > Blockchain-Validatoren beim Erstellen eines Angebots, Annehmen,

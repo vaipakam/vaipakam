@@ -128,11 +128,11 @@ withdraw する exploit pattern を防ぎます。どの rule が防いでいる
 外れます。loan 全体にわたる average ならそれを保持していました。今回
 の変更は短時間の top up への防御を強め、記憶を短くしたのです。
 
-**これは lender yield fee についての説明です。** 借り手の開始手数料の
+**これは lender 利息手数料 についての説明です。** 借り手の開始手数料の
 レートは loan の accept 時に一度だけ読み取られ、その後は withdraw も
 top up もそれを動かしません。
 
-discount は settlement 時の lender yield fee と borrower の
+discount は settlement 時の lender 利息手数料 と borrower の
 Loan Initiation Fee に適用されます。後者では、**lending asset で
 支払う手数料そのものの直接的な減額**として、loan の accept 時に
 適用されます。その手数料の支払いのために vault から VPFI が
@@ -147,7 +147,7 @@ Loan Initiation Fee に適用されます。後者では、**lending asset で
 > お金を待つことになります。
 
 > **Network gas は別物です。** 上記の discount は Vaipakam の
-> **protocol fees**（yield fee `{liveValue:treasuryFeeBps}`%、
+> **protocol fees**（利息手数料 `{liveValue:treasuryFeeBps}`%、
 > Loan Initiation Fee）に
 > 適用されます。すべての on-chain action に必要な **blockchain
 > network gas fee**（Base / Sepolia / Arbitrum などで offer
@@ -655,7 +655,7 @@ fill モードを自動的に `Aon` にピン留めします — parallel-sale
   時点での返済とまったく同じように決済します: ローンは返済済みになり;
   レンダーの受取分(ローンが `useFullTermInterest = true` で作成
   された場合はフルクーポン、それ以外はその時点までの発生利息、
-  それにレンダーの yield-fee 割引があればその分)はレンダーのボルトに
+  それにレンダーの interest-fee 割引があればその分)はレンダーのボルトに
   置かれ、通常のレンダー claim を通じて現在のレンダーポジション
   保有者に支払われ;トレジャリーはその割引を差し引いたカットを
   受け取り;残りは現在のボロワーポジション保有者のウォレットに
@@ -1026,7 +1026,7 @@ role に関係なく誰でも利用できる permissionless actions:
 - **Lender として claim** — terminal state のみ。Principal plus interest
   から、loan 作成時に固定された treasury cut (現在のレートで
   作成された loan は `{liveValue:treasuryFeeBps}`%) を差し引いて
-  返します (consent on の場合は time-weighted VPFI yield-fee
+  返します (consent on の場合は time-weighted VPFI interest-fee
   discount でさらに減ります)。
   Lender position NFT を burn します。
 - **Early withdrawal を開始** — 選んだ asking price で lender
@@ -1780,7 +1780,7 @@ canonical チェーンである Base 上の vault に VPFI を保有している
 
 割引の対象:
 
-- **貸し手として**は、得た利息からプロトコルが差し引くイールド手数料
+- **貸し手として**は、得た利息からプロトコルが差し引く利息手数料
   です。利息が settlement されるたびに（返済、preclose、refinance
   など）、loan 開始時ではなくその時点の tier で読み取られます。
 - **借り手として**は、loan 開始時に課される Loan Initiation Fee です。
@@ -2041,7 +2041,7 @@ factor を示し、価格のないものは件数を示します。
 
 ### Home: 手数料割引
 
-`setVPFIDiscountConsent` は、このチェーンの Diamond にウォレットごとのフラグを一つ設定します。オフなら保有ティア割引は 0 です。オンなら、借り手のローン開始手数料が受諾時に貸出資産で減額され（VPFI の価格経路が借り手側に関わることはありません）、貸し手のイールド手数料は決済のたびにその時点の実効ティアで割り引かれます。支払い方法は `getVPFIDiscountConfig` に従います。VPFI レートと参照資産の両方が設定されていれば、割引後の手数料は貸し手のボールトから VPFI で引き落とされ、貸し手は利息を全額受け取ります。そうでなければトレジャリー手数料そのものが減額され、VPFI は動きません。決済時にこの引き落としができない場合（有効な価格がない、ボールト内の追跡済みの自由な VPFI が足りない、またはその VPFI が担保としてロックされている）、その決済の手数料には保有ティア割引が適用されません。この呼び出しは `whenNotPaused` なので、グローバル一時停止中はどちらの方向にも閉じられます。オンにするには規約が必要でオフには不要、どちらもミラーへティアを送信しません。借り手の割引は受諾時に貸出資産が流動的な場合にのみ適用され（流動性のないローンは LIF を満額支払います）、どの割引も手数料の 50% が上限です。#3562 以降、あるローンでの貸し手の保有ティア割引は、保有者が貸し手ポジションを引き受けたときに記録された割引を超えることはありません（`lenderEntryDiscount`。貸し手トークンに保有者が付くたびに書き込まれ、通常の移転では記録済みの値と受取人の値のうち低いほうが残ります）。
+`setVPFIDiscountConsent` は、このチェーンの Diamond にウォレットごとのフラグを一つ設定します。オフなら保有ティア割引は 0 です。オンなら、借り手のローン開始手数料が受諾時に貸出資産で減額され（VPFI の価格経路が借り手側に関わることはありません）、貸し手の利息手数料は決済のたびにその時点の実効ティアで割り引かれます。支払い方法は `getVPFIDiscountConfig` に従います。VPFI レートと参照資産の両方が設定されていれば、割引後の手数料は貸し手のボールトから VPFI で引き落とされ、貸し手は利息を全額受け取ります。そうでなければトレジャリー手数料そのものが減額され、VPFI は動きません。決済時にこの引き落としができない場合（有効な価格がない、ボールト内の追跡済みの自由な VPFI が足りない、またはその VPFI が担保としてロックされている）、その決済の手数料には保有ティア割引が適用されません。この呼び出しは `whenNotPaused` なので、グローバル一時停止中はどちらの方向にも閉じられます。オンにするには規約が必要でオフには不要、どちらもミラーへティアを送信しません。借り手の割引は受諾時に貸出資産が流動的な場合にのみ適用され（流動性のないローンは LIF を満額支払います）、どの割引も手数料の 50% が上限です。#3562 以降、あるローンでの貸し手の保有ティア割引は、保有者が貸し手ポジションを引き受けたときに記録された割引を超えることはありません（`lenderEntryDiscount`。貸し手トークンに保有者が付くたびに書き込まれ、通常の移転では記録済みの値と受取人の値のうち低いほうが残ります）。
 
 <a id="home-rewards"></a>
 
@@ -2223,7 +2223,7 @@ Ethereum、BNB Chain、Polygon（および BNB Testnet と Polygon Amoy）では
 
 ### Lend: オファーのフル手数料タリフ
 
-貸し手のオプトインも同じ `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)` で、`createOffer` の後に送ります。オファーが全額引き受けられるか閉じると `OfferAlreadyAccepted` で拒否されます。一部がマッチしたオファーはまだ受け付け、以後のローンに適用されます。見積もりは `amount` と `amountMax` での `quoteCStar` で、上限の既定値は `amountMax` での見積もりです。各ローンは元本で価格付けされ、個別に `maxCStar` と照合され、条件はリクエストと同じです（`FeeEntitlementDisabled`、`FeeEntitlementFullOptInFailed`、`FeeEntitlementTariffAboveAuth`、または許可されている場合の格下げ）。貸し手の確認には保管庫の現在の空き VPFI を使います。タリフが取られるとローンの `lenderMode` が Full になり、以後の貸し手の利回り手数料の精算ごとに、プロトコルの取り分に対するポジション保有者の割引に `FULL_MODE_FEE_DISCOUNT_BONUS_BPS`（1000）が加わります。上限は `MAX_FEE_DISCOUNT_BPS`（5000）で、保有割引の同意の有無は問いません。その場での延長（`repriceFeeEntitlementOnExtension`）は、新しい期間についてこの記録を None にします。
+貸し手のオプトインも同じ `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)` で、`createOffer` の後に送ります。オファーが全額引き受けられるか閉じると `OfferAlreadyAccepted` で拒否されます。一部がマッチしたオファーはまだ受け付け、以後のローンに適用されます。見積もりは `amount` と `amountMax` での `quoteCStar` で、上限の既定値は `amountMax` での見積もりです。各ローンは元本で価格付けされ、個別に `maxCStar` と照合され、条件はリクエストと同じです（`FeeEntitlementDisabled`、`FeeEntitlementFullOptInFailed`、`FeeEntitlementTariffAboveAuth`、または許可されている場合の格下げ）。貸し手の確認には保管庫の現在の空き VPFI を使います。タリフが取られるとローンの `lenderMode` が Full になり、以後の貸し手の利息手数料の精算ごとに、プロトコルの取り分に対するポジション保有者の割引に `FULL_MODE_FEE_DISCOUNT_BONUS_BPS`（1000）が加わります。上限は `MAX_FEE_DISCOUNT_BPS`（5000）で、保有割引の同意の有無は問いません。その場での延長（`repriceFeeEntitlementOnExtension`）は、新しい期間についてこの記録を None にします。
 
 <a id="lend-offer-review"></a>
 

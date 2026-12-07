@@ -1,13 +1,13 @@
 # Vaipakam Terms of Service
 
-**Version:** 4
-**Effective:** 2026-11-19
+**Version:** 1
+**Effective:** 2026-12-07
 
 ## What this document is
 
 These Terms govern your use of the Vaipakam
-protocol. Vaipakam is a non-custodial, on-chain peer-to-peer lending
-and NFT-rental protocol. When you connect your wallet and interact
+protocol. Vaipakam is a non-custodial, on-chain protocol for vault-to-vault
+lending, borrowing and NFT rental. When you connect your wallet and interact
 with the app at vaipakam.com (or any other Vaipakam-branded frontend),
 you are doing so under these Terms.
 

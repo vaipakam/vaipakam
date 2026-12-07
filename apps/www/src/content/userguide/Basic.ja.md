@@ -89,7 +89,7 @@ switch はいつでも off にできます。vault から VPFI を引き出す
 と、tier はその場で下がります。
 
 > **Blockchain network gasに関する注意。** 上記のdiscountは
-> Vaipakamの**protocol fees**（Yield Fee、Loan Initiation Fee）
+> Vaipakamの**protocol fees**（利息手数料、Loan Initiation Fee）
 > に適用されます。すべてのon-chain actionに必要な小さな**gas fee**
 > （offer create、accept、repay、claimなどの際にblockchain validators
 > へ支払うもの）は別の費用で、networkへ行くものでありVaipakamへは

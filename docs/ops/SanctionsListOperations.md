@@ -1,0 +1,33 @@
+# Sanctions list operations
+
+Operator detail for the sanctions screening the Diamond does. The public
+admin settings page (`docs/ops/AdminConfigurableKnobsAndSwitches.md`,
+mirrored on the website) carries only the setting itself:
+`ProfileFacet.setSanctionsOracle`, who holds it, and what a flag blocks.
+This file is not mirrored to the website.
+
+## List source and composition
+
+Any `ISanctionsList`; never Chainalysis's retired on-chain oracle.
+Mainnets are meant to use Vaipakam's own `SanctionsList` — the OFAC SDN
+digital-currency addresses kept on-chain under split roles (an automated adder may only list; the
+multisig remover alone may delist, decided 2026-10-18), with the
+source file's hash and publication date recorded per update, OR-composed
+with RedStone's Sanctions Oracle where it is deployed (owner decision on
+#2443, 2026-10-17). Where the adder runs is still open, and no
+script configures a mainnet yet; testnets use the admin's
+`TestnetSanctionsOverlay`. Zero leaves the
+sanctions check fail-open during the deploy window (intentional);
+non-zero enables Tier-1 sanctions screening on protocol entrypoints.
+See CLAUDE.md "Retail-deploy policy" — sanctions ON, KYC + country-
+pair OFF on the retail deploy.
+
+## Services
+
+The list is kept current by the two sanctions services in
+`ops/sanctions/`: the adder lists new addresses and the delister proposes
+delistings through `SanctionsDelistingTimelock`, which the Safe may veto.
+Each runs with its own key and units beside the keeper. The update is
+computed offline by `packages/contracts/scripts/ofac-sanctions-diff.mjs`.
+See `ops/sanctions/` for setup, and `ConfigureSanctionsOracle.s.sol` for
+pointing a Diamond at a list.

@@ -137,11 +137,11 @@ tier மாதங்கள் இறுதியில் கணக்கில�
 average அவற்றைத் தக்கவைத்திருக்கும். இந்த மாற்றம் குறுகிய top up-க்கு எதிரான
 பாதுகாப்பை இறுக்கியது, நினைவகத்தைச் சுருக்கியது.
 
-**மேலே சொன்னது lender yield fee பற்றியது.** Borrower-ன் தொடக்கக் கட்டண
+**மேலே சொன்னது lender interest fee பற்றியது.** Borrower-ன் தொடக்கக் கட்டண
 விகிதம் loan accept ஆகும்போது ஒரே ஒரு முறை படிக்கப்படுகிறது; அதன் பிறகு
 withdraw-ஓ top up-ஓ அதை மாற்றாது.
 
-Discount settlement-இல் lender yield fee-க்கு பொருந்தும்; borrower-க்கு
+Discount settlement-இல் lender interest fee-க்கு பொருந்தும்; borrower-க்கு
 Loan Initiation Fee-ல் பொருந்தும் — அங்கே அது நீங்கள் lending asset-இல்
 செலுத்தும் **கட்டணத்திலேயே நேரடியான குறைப்பு**, loan accept ஆகும்போது
 பொருந்துகிறது. அந்தக் கட்டணத்தைச் செலுத்த உங்கள் vault-இலிருந்து VPFI
@@ -157,7 +157,7 @@ Loan Initiation Fee-ல் பொருந்தும் — அங்கே �
 > முடியாத பணத்திற்குக் காத்திருப்பதாகும்.
 
 > **Network gas தனியானது.** மேலே உள்ள discount Vaipakam-ன்
-> **protocol fees** (yield fee `{liveValue:treasuryFeeBps}`%,
+> **protocol fees** (interest fee `{liveValue:treasuryFeeBps}`%,
 > Loan Initiation Fee) மீது
 > apply ஆகும். ஒவ்வொரு on-chain action-ம் தேவைப்படும் **blockchain
 > network gas fee** (Base / Sepolia / Arbitrum போன்ற chain-களில்
@@ -678,7 +678,7 @@ hidden, எனவே ineligible offer-இல் தற்செயலாக tick
   settle செய்கிறது: loan repaid ஆகிறது; lender-இன் due (loan
   `useFullTermInterest = true`-உடன் உருவாக்கப்பட்டிருந்தால் full
   coupon, இல்லையெனில் இதுவரை accrued interest, கூடவே lender-இன்
-  yield-fee discount இருந்தால் அது) lender-இன் vault-இல் வைக்கப்பட்டு,
+  interest-fee discount இருந்தால் அது) lender-இன் vault-இல் வைக்கப்பட்டு,
   ordinary lender claim மூலம் current lender-position holder-க்கு
   கொடுக்கப்படுகிறது; treasury அந்த discount கழித்த தன் cut-ஐ
   பெறுகிறது; மீதி current borrower-position holder-இன் wallet-க்கு
@@ -1069,7 +1069,7 @@ Role-இப் பொருட்படுத்தாமல் யாரும�
   உங்கள் loan உருவாக்கப்பட்டபோது நிலைநிறுத்தப்பட்ட treasury cut-ஐ
   கழித்து திருப்பித் தருகிறது (தற்போதைய விகிதத்தில் உருவாக்கப்படும்
   loans-க்கு `{liveValue:treasuryFeeBps}`%; consent on ஆக
-  இருக்கும்போது உங்கள் time-weighted VPFI yield-fee discount-ஆல்
+  இருக்கும்போது உங்கள் time-weighted VPFI interest-fee discount-ஆல்
   மேலும் குறையும்).
   Lender position NFT-ஐ burn செய்கிறது.
 - **Initiate early withdrawal** — asking price-இல் lender position NFT-ஐ
@@ -1838,7 +1838,7 @@ platform இயங்கும் ஒவ்வொரு chain-இலும் pr
 தள்ளுபடி எதற்குப் பொருந்தும்:
 
 - **Lender-ஆக**, நீங்கள் ஈட்டும் வட்டியிலிருந்து protocol வைத்துக்கொள்ளும்
-  yield fee-க்கு. வட்டி settle ஆகும் ஒவ்வொரு முறையும் (உதாரணமாக
+  interest fee-க்கு. வட்டி settle ஆகும் ஒவ்வொரு முறையும் (உதாரணமாக
   repayment, preclose அல்லது refinance) அது படிக்கப்படுகிறது — loan
   தொடங்கியபோது இருந்த tier-ஆல் அல்ல, அந்தக் கணத்தின் tier-ஆல்.
 - **Borrower-ஆக**, loan தொடங்கும்போது வசூலிக்கப்படும் Loan Initiation

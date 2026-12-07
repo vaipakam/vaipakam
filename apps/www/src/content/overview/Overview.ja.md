@@ -95,12 +95,12 @@ borrowerが**Repay**をclickし、transactionにsignすると、1,006.58
 USDCがloan settlementへ移動します。そこから:
 
 - あなたは**`{liveValue:exampleLenderNet}` USDC**を受け取ります（principal + interest
-  から、interest部分にのみかかる`{liveValue:treasuryFeeBps}`% Yield Feeを差し引いた額）
-- Treasuryは**`{liveValue:exampleTreasuryYieldFee}` USDC**をYield Feeとして受け取ります
+  から、interest部分にのみかかる`{liveValue:treasuryFeeBps}`% 利息手数料を差し引いた額）
+- Treasuryは**`{liveValue:exampleTreasuryYieldFee}` USDC**を利息手数料として受け取ります
 - BorrowerのWETHはunlockされます
 
 これらの数値はcent単位に丸めてあります。正確なinterestは6.575342 USDC、
-正確なYield Feeは`{liveValue:exampleTreasuryYieldFeeExact}` USDCなので、丸めた数値どうしを引き算すると
+正確な利息手数料は`{liveValue:exampleTreasuryYieldFeeExact}` USDCなので、丸めた数値どうしを引き算すると
 1 centずれます。protocolは丸める前の金額でsettleします。
 
 dashboardに**Claim** buttonが表示されます。clickすると、`{liveValue:exampleLenderNet}`
@@ -202,10 +202,10 @@ pathが説明されています。consent boxをtickするまで、appはaccept�
 
 Feesは2つだけで、どちらも小さいものです。
 
-- **Yield Fee — `{liveValue:treasuryFeeBps}`%** lenderとして得る
+- **利息手数料 — `{liveValue:treasuryFeeBps}`%** lenderとして得る
   **interest**の割合です（principalの割合ではありません）。1,000 USDC、
   30-day、8% APRのloanでは、lenderは約6.58 USDCのinterestを得て、
-  そのうちdefault rateで約0.132 USDCがYield Feeになります。
+  そのうちdefault rateで約0.132 USDCが利息手数料になります。
 - **Loan Initiation Fee** — loanの期間で決まるlending amountの割合で、
   origination時にborrowerが支払います。期間 `{liveValue:lifBaseTermDays}` 日までは
   `{liveValue:loanInitiationFeeBps}`%、`{liveValue:lifYearDays}` 日で `{liveValue:lifYearlyBps}`% まで均等に上がり、
@@ -214,7 +214,7 @@ Feesは2つだけで、どちらも小さいものです。
 
 どちらのfeeも、vaultにVPFIをholdすることで**最大
 `{liveValue:tier4DiscountBps}`% discount**を受けられます（下記参照）。
-Defaultやliquidationの場合、recovered interestにYield Feeはかかりません
+Defaultやliquidationの場合、recovered interestに利息手数料はかかりません
 — protocolはfailed loanからprofitしません。
 
 Withdrawal fees、idle fees、streaming fees、principalへの
@@ -228,7 +228,7 @@ Withdrawal fees、idle fees、streaming fees、principalへの
 > そのgas feeはnetworkに行きます — **Vaipakamには行きません**。
 > 同じchain上で他のtokenを送るときに支払うfeeと同じものです。金額は
 > chainとその時点のnetwork混雑度に依存し、loanのsizeには依存しません。
-> 上記のprotocol fees（Yield Fee `{liveValue:treasuryFeeBps}`%、
+> 上記のprotocol fees（利息手数料 `{liveValue:treasuryFeeBps}`%、
 > Loan Initiation Fee）は
 > network gasとは完全に別物で、protocol自身が徴収するのはこの2つ
 > だけです。

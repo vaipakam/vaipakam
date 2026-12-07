@@ -120,7 +120,7 @@ For mainnet (Ethereum) and each Etherscan-family explorer
 ```
 Address:        0xDiamond...
 Suggested Name: Vaipakam: Diamond
-Description:    The main entry point for the Vaipakam P2P lending
+Description:    The main entry point for the Vaipakam vault-to-vault lending
                 protocol (EIP-2535 Diamond Standard). All facet
                 routing and shared storage. Public protocol docs:
                 https://vaipakam.com/protocol/
@@ -179,7 +179,7 @@ Subject: Vaipakam — per-user vault proxy label registration
 
 Hi Chainalysis Data Team,
 
-We're requesting a protocol label for Vaipakam, a P2P lending
+We're requesting a protocol label for Vaipakam, a vault-to-vault lending
 protocol with a per-user vault proxy architecture. We'd like the
 vault proxies to be classifiable in your address-classification
 database so taint-tracking tools (Reactor / KYT / SDK) can apply

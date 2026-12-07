@@ -90,12 +90,12 @@
     },
     "seo": {
       "home": {
-        "title": "Vaipakam — P2P 대출, 차입 및 NFT 임대",
+        "title": "Vaipakam — 볼트 간 대출, 차입 및 NFT 임대",
         "description": "다른 사람들과 직접 빌려주고, 빌리고, NFT를 대여하세요. 조건은 직접 정하고, 자산은 풀도 중개자도 없이 블록체인 위 내 볼트에 그대로 보관됩니다."
       },
       "borrow": {
         "title": "자산 빌리기 — Vaipakam",
-        "description": "보유한 담보를 잠그고 필요한 토큰을 받으세요. 직접 고른 조건으로, 블록체인 위 내 볼트에서 이루어지는 사람 대 사람 직접 대출입니다."
+        "description": "보유한 담보를 잠그고 필요한 토큰을 받으세요. 합의한 고정 금리와 기간으로, 블록체인 위 내 볼트에서 이루어지는 볼트 간 직접 대출입니다."
       },
       "lend": {
         "title": "대출로 수익 얻기 — Vaipakam",
@@ -111,7 +111,7 @@
       },
       "desk": {
         "title": "금리 데스크 — Vaipakam",
-        "description": "자산 쌍과 기간별 실시간 개인 간 대출 금리, 체결 금리 이력, 서명 오퍼북을 확인합니다."
+        "description": "자산 쌍과 기간별 실시간 대출 금리, 체결 금리 이력, 서명 오퍼북을 확인합니다."
       },
       "vpfi": {
         "title": "VPFI 수수료 할인 — Vaipakam",
@@ -892,7 +892,7 @@
       "prepaymentTokenLabel": "선불 토큰",
       "listingNamesCollateral": "이 등록은 담보 자산을 지정하지만, 대여는 담보를 받지 않습니다. 대여자는 선불금만 지불합니다. 이런 형태의 대여 등록은 앱에서 수락하지 않습니다. 수락하면 대여가 전혀 사용하지 않는 자산을 승인하게 되기 때문입니다.",
       "browseCta": "임대 가능한 NFT 둘러보기",
-      "custodyNote": "NFT는 Vault 보관에서 절대 벗어나지 않습니다. 임차인은 소유권이 아니라 임시 사용 권리만 받습니다.",
+      "custodyNote": "NFT는 소유자의 Vault에 그대로 있습니다. 임차인은 소유권이 아니라 임시 사용 권리만 받습니다.",
       "postListing": "임대 매물 등록",
       "listingPosted": "임대 매물이 등록되었습니다",
       "listingPostedNext": "매물이 열려 있는 동안 NFT는 회원님의 Vault에 보관됩니다. 임차인이 수락하면 임대가 내 포지션에 표시됩니다. 그 전에는 언제든 매물을 취소하여 NFT를 돌려받을 수 있습니다.",
@@ -1316,7 +1316,7 @@
       "review": "되찾기 내용 확인",
       "warningTitle": "되찾기 전에 읽어 주세요",
       "warnings": [
-        "신고한 발신자가 제재 목록에 있으면 회원님의 지갑에 플래그가 붙고 신규 포지션과 관련된 모든 동작이 차단됩니다. 오퍼 생성·수락, 입금, 되찾기 등이 해당합니다. 기존 대출의 상환과 종료는 계속 가능합니다. 이 플래그는 해당 주소가 나중에 제재 오라클에서 제거될 때에만 풀립니다.",
+        "신고한 발신자가 제재 목록에 있으면 회원님의 지갑에 플래그가 붙고 신규 포지션과 관련된 모든 동작이 차단됩니다. 오퍼 생성·수락, 볼트에 추가, 되찾기 등이 해당합니다. 기존 대출의 상환과 종료는 계속 가능합니다. 이 플래그는 해당 주소가 나중에 제재 오라클에서 제거될 때에만 풀립니다.",
         "여기서는 볼트에서 아무것도 나가지 않습니다. 토큰은 볼트 잔액에 추가되며, 그 후에는 일반적인 볼트 출금으로만 나갈 수 있습니다.",
         "이 토큰을 직접 보낸 것이 아니라면 되찾지 마세요. 요청하지 않은 「더스트」는 잔액이나 거래에 전혀 영향을 주지 않습니다. 그대로 두어도 잃는 것은 없습니다."
       ],
@@ -1340,7 +1340,7 @@
       "viewTx": "트랜잭션 보기",
       "recoverAnother": "다른 토큰 되찾기",
       "bannedTitle": "지갑에 플래그가 붙었습니다 — 신규 포지션이 차단됩니다",
-      "bannedBody": "신고하신 발신자({{source}})가 제재 목록에 있어 회원님의 지갑에 플래그가 붙었고 신규 포지션과 관련된 모든 동작이 차단됩니다. 오퍼 생성·수락, 입금, 되찾기 등이 해당합니다. 기존 대출의 상환과 종료는 계속 가능합니다. 아무것도 움직이지 않았습니다. 토큰은 있던 자리에 그대로 있습니다.",
+      "bannedBody": "신고하신 발신자({{source}})가 제재 목록에 있어 회원님의 지갑에 플래그가 붙었고 신규 포지션과 관련된 모든 동작이 차단됩니다. 오퍼 생성·수락, 볼트에 추가, 되찾기 등이 해당합니다. 기존 대출의 상환과 종료는 계속 가능합니다. 아무것도 움직이지 않았습니다. 토큰은 있던 자리에 그대로 있습니다.",
       "bannedAutoUnlock": "해당 주소가 나중에 제재 오라클에서 제거되면 차단은 자동으로 풀립니다.",
       "errTitle": "되찾기가 완료되지 않았습니다",
       "unknownOutcomeTitle": "트랜잭션은 확정되었으나 결과를 알 수 없습니다",
@@ -1378,7 +1378,7 @@
       "helpSection": {
         "title": "Vault에 토큰이 묶여 있나요?",
         "body1": "가끔 앱 밖에서 Vault 주소로 토큰이 들어오는 경우가 있습니다. 실수로 보낸 직접 전송이거나, 낯선 사람이 보낸 「더스트」입니다. 어떤 거래에도 포함되지 않고 잔액이나 포지션에 전혀 영향을 주지 않습니다.",
-        "body2": "직접 보내신 경우(또는 발신자가 회원님을 대신해 보낸 경우)에는 신중한 절차로 볼트에 추가한 뒤 평소처럼 볼트에서 출금할 수 있습니다. 낯선 사람이 보낸 것이라면 그대로 두세요. 신고한 발신자가 제재 목록에 있는 것으로 밝혀지면, 그 주소가 목록에서 빠질 때까지 지갑에 플래그가 붙고 신규 포지션과 관련된 모든 동작(오퍼 생성·수락, 입금, 되찾기 등)이 차단됩니다(기존 대출의 상환과 종료는 계속 가능합니다). 이는 더스트 포이즈닝이라고 알려진 함정입니다.",
+        "body2": "직접 보내신 경우(또는 발신자가 회원님을 대신해 보낸 경우)에는 신중한 절차로 볼트에 추가한 뒤 평소처럼 볼트에서 출금할 수 있습니다. 낯선 사람이 보낸 것이라면 그대로 두세요. 신고한 발신자가 제재 목록에 있는 것으로 밝혀지면, 그 주소가 목록에서 빠질 때까지 지갑에 플래그가 붙고 신규 포지션과 관련된 모든 동작(오퍼 생성·수락, 볼트에 추가, 되찾기 등)이 차단됩니다(기존 대출의 상환과 종료는 계속 가능합니다). 이는 더스트 포이즈닝이라고 알려진 함정입니다.",
         "link": "되찾기 절차 열기"
       }
     },
@@ -1761,7 +1761,7 @@
           "loseNothingBeyondPay": "회원님이 지불하는 금액을 넘지 않습니다.",
           "feesRepay": "상환에 추가 Vaipakam 수수료는 없습니다 — 프로토콜 몫은 대출자의 이자에서 나옵니다.",
           "feesPreclose": "조기 종료에 추가 Vaipakam 수수료는 없습니다 — 프로토콜 몫은 대출자의 이자에서 나옵니다.",
-          "feesYield": "프로토콜 yield fee는 지급 전에 이자에서 나옵니다.",
+          "feesYield": "프로토콜 이자 수수료는 지급 전에 이자에서 나옵니다.",
           "feesRental": "프로토콜 몫은 지급 전에 대여 수수료에서 나옵니다.",
           "endsRepay": "즉시 — 대출이 정산되고 회원님의 쪽이 해제됩니다.",
           "endsPreclose": "즉시 — 대출이 오늘 정산되고 담보가 해제됩니다.",
@@ -2470,8 +2470,8 @@
       "withdrawQueueFull": "이 계정에는 최대치인 16건의 지급과 이전이 대기 중이므로, 그중 하나가 지급되거나 취소될 때까지 새 출금을 대기열에 넣을 수 없습니다.",
       "withdrawProtectionUnknown": "이 계정의 보호 설정을 읽지 못해, 바로 지급될지 대기할지 알 수 있을 때까지 인출이 꺼져 있습니다.",
       "withdrawProtectionBlocked": "이 계정은 잠겨 있거나 새 지갑으로 옮겨져 여기서 VPFI를 인출할 수 없습니다. 보호 페이지에서 관리하세요.",
-      "depositProtectionUnknown": "이 계정의 보호 설정을 읽지 못해, 이 지갑이 입금할 수 있는지 확인될 때까지 입금이 꺼져 있습니다.",
-      "depositRetired": "이 계정은 새 지갑으로 이전되었으므로 이 지갑으로는 입금할 수 없습니다. 지금은 {{controller}}이(가) 관리합니다.",
+      "depositProtectionUnknown": "이 계정의 보호 설정을 읽지 못해, 이 지갑이 추가할 수 있는지 확인될 때까지 추가가 꺼져 있습니다.",
+      "depositRetired": "이 계정은 새 지갑으로 이전되었으므로 이 지갑으로는 추가할 수 없습니다. 지금은 {{controller}}이(가) 관리합니다.",
       "checkingAvailability": "{{chain}}에서 VPFI availability 확인 중…",
       "availabilityCheckFailed": "지금 {{chain}}에서 VPFI availability를 확인할 수 없습니다. 잠시 후 다시 시도하세요.",
       "walletBalanceHint": "wallet 안: {{amount}} VPFI",
@@ -2479,7 +2479,7 @@
       "receiptDeposit": {
         "youReceive": "지금 받는 것은 없습니다 — 시간이 지나며 대상 대출의 수수료 할인이 커집니다.",
         "youCanLose": "없음 — Vault의 사용 가능한 VPFI는 계속 출금 가능합니다.",
-        "fees": "입금에는 Vaipakam 수수료가 없습니다.",
+        "fees": "볼트에 VPFI를 추가하는 데 Vaipakam 수수료가 없습니다.",
         "whenThisEnds": "사용 가능한 VPFI는 언제든 출금할 수 있습니다."
       },
       "receiptWithdraw": {
@@ -2487,7 +2487,7 @@
         "fees": "출금에는 Vaipakam 수수료가 없습니다.",
         "whenThisEnds": "즉시 — 남은 잔액은 계속 할인 기록을 쌓습니다."
       },
-      "depositDone": "입금이 확인되었습니다. 지금부터 할인 기록이 쌓입니다.",
+      "depositDone": "VPFI를 추가했습니다. 지금부터 할인 기록이 쌓입니다.",
       "withdrawDone": "출금이 확인되었습니다. VPFI가 지갑으로 돌아왔습니다.",
       "optOutSyncFailed": "옵트아웃은 이 네트워크에 저장되었지만 다른 네트워크로 동기화되지 않았습니다 — 다음 VPFI 작업 때 동기화되거나, 토글을 다시 시도하세요.",
       "educationTitle": "할인 작동 방식",
@@ -2497,7 +2497,7 @@
       "statusTitle": "할인 상태",
       "inYourVault": "Vault 안",
       "inYourWallet": "지갑 안",
-      "depositToActivate": " — 활성화하려면 입금",
+      "depositToActivate": " — 활성화하려면 볼트에 추가",
       "activeDiscount": "활성 할인",
       "noneRightNow": "현재 없음",
       "warmingUp": "준비 중",
@@ -2512,19 +2512,19 @@
       "consentToggleSub": "이 설정이 없으면 VPFI를 보유해도 할인이 없습니다.",
       "switchToChange": "변경하려면 지원 네트워크로 전환하세요.",
       "vaultActionLabel": "Vault 작업",
-      "deposit": "입금",
+      "deposit": "볼트에 추가",
       "withdraw": "출금",
       "amountLabelDeposit": "Vault로 옮길 VPFI",
       "amountLabelWithdraw": "지갑으로 되돌릴 VPFI",
       "max": "Max",
       "overMaxHint": " — 보유량보다 많습니다.",
-      "reviewDeposit": "입금 검토",
+      "reviewDeposit": "금액 검토",
       "reviewWithdraw": "출금 검토",
       "phaseApproving": "VPFI 승인 중…",
       "phasePermitting": "권한 서명 중… — 무료, gas 없음",
       "phaseSubmitting": "제출 중…",
       "phaseWaiting": "지갑 대기 중…",
-      "depositCta": "VPFI 입금",
+      "depositCta": "VPFI를 볼트에 추가",
       "withdrawCta": "VPFI 출금",
       "title": "VPFI 할인",
       "optional": "선택사항: Vault에 VPFI를 보유하면 적격 대출의 프로토콜 수수료를 줄일 수 있습니다. Vaipakam을 사용하는 데 VPFI가 반드시 필요한 것은 아닙니다.",
@@ -2723,7 +2723,7 @@
       "unreadableCount_many": "{{count}} assets",
       "unreadableCount_other": "{{count}} assets",
       "unreadableWarn": "지금 {{assets}}를 읽을 수 없었습니다({{list}}). 아래 list에 balances가 빠졌을 수 있습니다. 보통 다음 refresh에서 해결됩니다.",
-      "nftCollectionsNote": "보관함은 {{list}}에서 NFT 입금을 받은 적이 있습니다. 이 목록은 토큰을 출금한 뒤에도 남으므로 앱이 이것만으로 지금 보유한 것을 알 수 없습니다. 확인하려면 입금 카드에 컬렉션과 토큰 ID를 입력하세요.",
+      "nftCollectionsNote": "보관함은 {{list}}에서 NFT를 받은 적이 있습니다. 이 목록은 토큰을 출금한 뒤에도 남으므로 앱이 이것만으로 지금 보유한 것을 알 수 없습니다. 확인하려면 \"추가 또는 출금\" 카드에 컬렉션과 토큰 ID를 입력하세요.",
       "sourcesDegraded": "대출 또는 오퍼 목록을 방금 백업 데이터 소스에서 읽어 왔습니다. 이 소스는 체인보다 1~2분 늦을 수 있어, 아주 최근에 열거나 받은 포지션의 자산이 아래에 빠져 있을 수 있습니다. 백업 소스가 따라잡으면 나타납니다.",
       "sourcesPartial": "지금은 오퍼 목록의 일부를 읽지 못해, 보유한 오퍼의 자산이 오래된 것이라도 아래에서 빠져 있을 수 있습니다. 잠시 후 다시 시도해 주세요.",
       "noBalancesInWindow": "처음 확인한 {{count}} tokens 중 balance가 없습니다. 계속 찾으려면 아래 scan을 넓히세요.",
@@ -2732,13 +2732,13 @@
       "onChain": "{{chain}}에서",
       "noVaultTitle": "아직 Vault가 없습니다",
       "emptyTitle": "아직 Vault에 아무것도 없습니다",
-      "emptyBody": "제안을 게시하거나 대출을 열거나 VPFI를 입금하면 자산이 여기에 표시됩니다.",
+      "emptyBody": "제안을 게시하거나 대출을 열거나 VPFI를 추가하면 자산이 여기에 표시됩니다.",
       "badgePartlyLocked": "일부 잠김",
       "badgeFree": "사용 가능",
       "lockedFreeBreakdown": "{{locked}} 잠금 · {{free}} 사용 가능",
       "title": "내 Vault",
       "lede": "당신만의 온체인 계정입니다. 오직 당신의 지갑만 이를 제어합니다 — Vaipakam은 사용자 자금을 절대 한데 모으지 않습니다.",
-      "noVaultYet": "Vault는 첫 오퍼, 대출 또는 예치와 함께 자동으로 생성됩니다. 따로 설정할 것이 없습니다.",
+      "noVaultYet": "Vault는 첫 오퍼, 대출 또는 처음 추가하는 자산과 함께 자동으로 생성됩니다. 따로 설정할 것이 없습니다.",
       "emptyCta": "시작하기",
       "emptyCtaFaucet": "테스트 자산 받기",
       "unavailable": "지금 Vault를 읽을 수 없었습니다. 자금에는 영향이 없습니다 — 잠시 후 다시 시도해 주세요.",
@@ -2871,7 +2871,7 @@
         "SwapToRepayIntentCancelled": "스왑 상환 취소됨",
         "SwapToRepayIntentForceCancelled": "스왑 상환 취소됨",
         "SwapToRepayIntentLotPulled": "swap-to-repay collateral 인출됨",
-        "FallbackCustodyMoved": "collateral 보관 업데이트됨",
+        "FallbackCustodyMoved": "collateral 보관 위치 업데이트됨",
         "FallbackEndScheduled": "매각 실패 후 정산일 설정됨",
         "FallbackFinishedInKind": "정산일에 현물로 정산됨",
         "FallbackShortfallAtInternalMatch": "내부 매칭에서 미지급으로 남은 금액 기록",
@@ -2914,7 +2914,7 @@
         "SignedOfferNonceBurned": "서명된 오퍼 무효화됨",
         "InteractionRewardsClaimed": "rewards 청구됨",
         "RewardDeliveredToVault": "rewards가 vault로 전달됨",
-        "VPFIDepositedToVault": "VPFI가 vault에 deposit됨",
+        "VPFIDepositedToVault": "VPFI를 볼트에 추가함",
         "VPFIWithdrawnFromVault": "VPFI가 vault에서 withdrawn됨",
         "VaultVpfiDebited": "vault에서 VPFI 사용됨",
         "VaultOutflow": "vault에서 이동됨",
@@ -3023,7 +3023,7 @@
         "SwapAdapterSucceeded": "스왑 경로 사용됨",
         "SwapAllAdaptersFailed": "모든 스왑 경로 실패",
         "TierExclusionUpdated": "할인 등급의 VPFI 제외 업데이트됨",
-        "VPFIYieldFeeDiscountApplied": "수익 수수료 할인 적용됨 (VPFI로 지불)",
+        "VPFIYieldFeeDiscountApplied": "이자 수수료 할인 적용됨 (VPFI로 지불)",
         "VaultRentalUpdated": "대여 이용 권한 업데이트됨",
         "ApprovalForAll": "모든 포지션 NFT에 대한 승인",
         "NFTMinted": "포지션 NFT 발행됨",
@@ -3036,7 +3036,7 @@
         "IlliquidPairConsentSet": "비유동 자산 페어 동의 업데이트됨",
         "MidTierPairAckSet": "중간 등급 자산 페어 확인됨",
         "RiskStrictModeSet": "엄격 모드 설정 업데이트됨",
-        "VaultDeposited": "볼트에 입금됨",
+        "VaultDeposited": "볼트에 추가됨",
         "VaultWithdrawRequested": "볼트 출금 요청됨",
         "UntrackedAdopted": "토큰이 볼트에 추가됨",
         "UntrackedDisowned": "원치 않은 토큰 소유 부인됨",
@@ -3157,7 +3157,7 @@
     "sanctions": {
       "title": "이 지갑은 Vaipakam의 제재 검사에 의해 플래그되었습니다.",
       "line1": "연결된 지갑은 Vaipakam의 제재 검사에 의해 플래그되었습니다. 이 검사는 지갑과 토큰 복구 시 신고한 발신자를 설정된 온체인 제재 오라클과 대조합니다.",
-      "line2": "신규 포지션(오퍼, 대출, 임대, 예치)이 차단되며 진행되지 않습니다.",
+      "line2": "신규 포지션(오퍼, 대출, 임대, 볼트에 추가)이 차단되며 진행되지 않습니다.",
       "line3": "기존 포지션의 상환 및 마감은 계속 가능하여 거래 상대방이 온전히 보전받을 수 있지만, 이 지갑으로의 청구와 지급은 플래그된 동안 차단됩니다.",
       "recourseTestList": "이 지갑은 이 테스트 네트워크의 운영자가 테스트용으로 관리하는 자체 테스트 목록에 올라 있습니다. 예상하지 못한 경우 이 테스트 네트워크의 운영자에게 문의하세요.",
       "recourseBoth": "이 지갑은 이 테스트 네트워크의 자체 테스트 목록과 그 목록이 확장하는 제재 목록 모두에 올라 있습니다. 테스트 목록에서 제거해도 다른 목록의 플래그는 해제되지 않습니다. 그 플래그가 오류라고 생각되면 해당 목록의 제공자에게 문의하세요.",
@@ -4053,8 +4053,8 @@
       "tokenId": "토큰 ID"
     },
     "depository": {
-      "title": "입금 또는 출금",
-      "body": "대출 없이도 어떤 토큰이나 NFT든 볼트에 보관하세요. 입금했거나 볼트로 지급받은 것은 오퍼나 대기 중인 지급이 묶어 두지 않는 한 인출할 수 있습니다. 대출, 오퍼 또는 청구를 위해 프로토콜이 볼트에 보관하는 것은 여기서 인출할 수 없습니다.",
+      "title": "추가 또는 출금",
+      "body": "대출 없이도 어떤 토큰이나 NFT든 볼트에 보관하세요. 추가했거나 볼트로 지급받은 것은 오퍼나 대기 중인 지급이 묶어 두지 않는 한 인출할 수 있습니다. 대출, 오퍼 또는 청구를 위해 프로토콜이 볼트에 보관하는 것은 여기서 인출할 수 없습니다.",
       "managedTitle": "관리 중인 계정에서 인출",
       "managedBody": "이 계정은 내 지갑으로 옮겨졌습니다. 소유자가 인출할 수 있는 것을 인출할 수 있습니다. 계정의 지연 시간 후 내 지갑으로 지급됩니다.",
       "assetLabel": "컨트랙트 주소",
@@ -4064,7 +4064,7 @@
       "freeUnknown": "지금은 인출 가능한 금액을 읽지 못했습니다.",
       "decimalsUnknown": "지금은 이 토큰의 소수 자릿수를 읽지 못해 아직 금액을 확인할 수 없습니다.",
       "decimalsRetry": "다시 확인",
-      "retiredNote": "이 지갑의 계정은 {{controller}}(으)로 옮겨졌습니다. 이제 그 지갑이 관리하며, 이 지갑은 더 이상 입금하거나 출금할 수 없습니다.",
+      "retiredNote": "이 지갑의 계정은 {{controller}}(으)로 옮겨졌습니다. 이제 그 지갑이 관리하며, 이 지갑은 더 이상 추가하거나 출금할 수 없습니다.",
       "rawUnitsNote": "이 토큰은 소수 자릿수를 알려 주지 않으므로 여기 금액은 가장 작은 원시 단위입니다.",
       "escapeNote": "프로토콜이 비상 출구 대기 기간을 넘겨 일시 중지되어 비상 출구가 열려 있습니다. 출금은 본인 지갑으로 바로 전송됩니다.",
       "protectionUnknown": "보호 설정이나 대기 중인 지급 대기열을 읽지 못해, 출금이 즉시 지급될지, 대기할지, 거부될지 확인될 때까지 출금이 꺼져 있습니다.",
@@ -4085,21 +4085,21 @@
       "queuedNote": "보호가 켜져 있어 출금은 지갑으로 지급되기 전에 {{delay}} 대기합니다. 그동안 본인이나 복구 서명자가 취소할 수 있습니다.",
       "lockedNote": "이 계정은 잠겨 있어 잠금이 풀릴 때까지 아무것도 출금할 수 없습니다.",
       "cosignNote": "이 계정은 지급마다 복구 서명자의 공동 서명도 필요합니다. 대기 기간이 지난 뒤 서명자가 공동 서명해야 지급됩니다.",
-      "deposit": "입금",
+      "deposit": "볼트에 추가",
       "withdraw": "내 지갑으로 출금",
       "withdrawQueue": "내 지갑으로 출금 예약",
-      "depositDone": "입금했습니다. 볼트에 표시되기까지 잠시 걸릴 수 있습니다.",
+      "depositDone": "추가했습니다. 볼트에 표시되기까지 잠시 걸릴 수 있습니다.",
       "withdrawDone": "지갑으로 출금했습니다.",
       "withdrawQueued": "출금을 예약했습니다. 볼트 보호 화면에서 요청 코드와 함께 확인할 수 있습니다.",
       "withdrawHeld": "계정이 잠겨 있거나 대기열이 가득 차서 아무것도 지급되지 않았습니다. 금액은 볼트에 그대로 있습니다. 계정이 지급을 대기열에 넣을 수 있게 되면 다시 출금하세요.",
       "queueFullNote": "이 계정에는 최대치인 16건의 지급과 이전이 대기 중이므로, 그중 하나가 지급되거나 취소될 때까지 새 출금을 대기열에 넣을 수 없습니다.",
-      "nftNotHeld": "이 지갑은 해당 토큰을 보유하고 있지 않거나 수량이 부족하므로 입금할 것이 없습니다."
+      "nftNotHeld": "이 지갑은 해당 토큰을 보유하고 있지 않거나 수량이 부족하므로 추가할 것이 없습니다."
     },
     "protectOffer": {
       "title": "이 계정을 보호하시겠어요?",
-      "lead": "첫 입금입니다. 보호는 선택 사항입니다. 지금, 나중에 켜거나, 켜지 않을 수도 있습니다.",
-      "off": "현재 상태로는 입금한 자산을 바로 지갑으로 출금하거나 사용할 수 있습니다.",
-      "on": "보호를 켜면 입금한 자산은 보호 잔액이 됩니다. 지갑으로의 출금은 보호 지연을 기다립니다. 즉시 사용 잔액은 0이 됩니다.",
+      "lead": "볼트에 처음으로 추가합니다. 보호는 선택 사항입니다. 지금, 나중에 켜거나, 켜지 않을 수도 있습니다.",
+      "off": "현재 상태로는 추가한 자산을 바로 지갑으로 출금하거나 사용할 수 있습니다.",
+      "on": "보호를 켜면 추가한 자산은 보호 잔액이 됩니다. 지갑으로의 출금은 보호 지연을 기다립니다. 즉시 사용 잔액은 0이 됩니다.",
       "ready": "즉시 사용 잔액은 플랫폼에서 본인의 작업이 바로 쓸 수 있는 금액입니다. 지갑에서 바로 채우거나, 지연 후 보호 잔액에서 채웁니다. 지갑으로는 절대 지급하지 않습니다.",
       "recovery": "보호에는 복구 주소가 필요하며, 그 주소 자체의 서명으로 설정합니다.",
       "setUp": "지금 설정",
@@ -4392,7 +4392,7 @@
         "balance": "이 대출이 속한 차입 그룹의 준비금: {{amount}}",
         "reserved": "이 대출의 다음 연장이 지금 쓸 수 있는 금액: {{amount}}",
         "shared": "이 준비금은 차입 그룹의 대출 {{count}}건이 함께 씁니다. 상시 지시가 지금 지급해야 할 금액이 먼저 따로 남겨지고, 연장에는 만기가 가장 이른 대출만 이를 씁니다.",
-        "noBorrowing": "이 대출은 아직 차입 그룹에 속하지 않습니다. 차입 그룹은 같은 페어의 회원님 대출을 하나로 관리하는 것입니다. 첫 입금 시 이 대출용 그룹이 개설됩니다.",
+        "noBorrowing": "이 대출은 아직 차입 그룹에 속하지 않습니다. 차입 그룹은 같은 페어의 회원님 대출을 하나로 관리하는 것입니다. 처음 금액을 추가하면 이 대출용 그룹이 개설됩니다.",
         "otherFree": "vault의 다른 여유 잔액: {{amount}}",
         "chargeNow": "지금 연장할 경우 요금: {{amount}}",
         "chargeAtEnd": "기간이 끝날 때의 요금: {{amount}}",
@@ -4414,13 +4414,13 @@
         "fundClosed": "준비금은 이 대출을 연장할 수 있는 동안에만 추가할 수 있습니다.",
         "fundUnknown": "지금 이 대출을 연장할 수 있는지 읽지 못해, 읽을 수 있을 때까지 준비금 추가가 꺼져 있습니다. 인출에는 영향이 없습니다.",
         "amountUnread": "이 토큰의 정보를 읽지 못해 금액을 정확히 표시할 수 없으므로, 읽을 수 있을 때까지 인출이 꺼져 있습니다.",
-        "review": "입금 검토",
+        "review": "금액 검토",
         "receiptAdd": {
           "youReceive": "지금은 없습니다. {{amount}}이(가) 이 대출이 속한 차입 그룹용으로 vault에 따로 보관됩니다.",
           "youLock": "{{amount}}이(가) 지갑에서 vault로 옮겨져 이 대출이 속한 차입 그룹용으로 예약됩니다(그룹이 없으면 이 대출용으로 개설됩니다). 계속 본인의 것이며 쓰지 않은 금액은 언제든 출금할 수 있습니다.",
           "youMayOwe": "더 없습니다. 각 연장은 먼저 이 준비금에서 쓸 수 있는 만큼, 그다음 vault의 다른 여유 {{symbol}}에서 차감되며 지갑에서는 차감되지 않습니다.",
           "youCanLose": "연장이 청구하는 것: 종료하는 각 기간의 이자와 연체료(있다면). 양측이 정한 한도 안에서입니다.",
-          "fees": "입금에는 프로토콜 수수료가 없습니다. 지갑이 먼저 정확히 {{amount}}의 승인을 요청할 수 있습니다.",
+          "fees": "추가에는 프로토콜 수수료가 없습니다. 지갑이 먼저 정확히 {{amount}}의 승인을 요청할 수 있습니다.",
           "whenThisEnds": "인출할 때. 상환, 채무 불이행, 청산은 그대로 둡니다."
         },
         "reviewWithdraw": "인출 검토",
@@ -4452,7 +4452,7 @@
         "loans": "현재 포함된 대출:",
         "unavailable": "지금은 차입 그룹 준비금을 확인하지 못했습니다. 잠시 후 다시 시도하세요.",
         "unread": "지금은 차입 그룹 #{{id}}의 준비금을 읽지 못했습니다.",
-        "truncated": "여기서는 최근 준비금 입금에 기록된 차입 그룹만 확인하므로, 오래된 준비금은 표시되지 않을 수 있습니다."
+        "truncated": "여기서는 최근 추가한 준비금에 기록된 차입 그룹만 확인하므로, 오래된 준비금은 표시되지 않을 수 있습니다."
       }
     },
     "statement": {
@@ -4837,7 +4837,7 @@
     "IlliquidPairNotConsented": "계속하려면 양쪽 모두 illiquid-asset terms에 동의해야 합니다.",
     "RiskTierTooLow": "VPFI risk tier가 이 offer의 요구치보다 낮습니다.",
     "FeeTooHigh": "이 작업의 fee가 허용된 최대치를 초과합니다.",
-    "NoVault": "이 wallet에는 아직 vault가 없습니다. deposit 또는 첫 loan으로 하나를 열고 다시 시도하세요.",
+    "NoVault": "이 지갑에는 아직 볼트가 없습니다. 토큰을 추가하거나 첫 대출로 볼트를 연 뒤 다시 시도하세요.",
     "PrincipalNotKYCd": "이 deployment에서 이 size의 action에는 identity verification(KYC)이 필요합니다.",
     "NothingHeldForOfferToken": "그 자산에서 이 오퍼의 포지션 토큰을 위해 보유된 것이 없으므로 받을 것이 없습니다.",
     "PrincipalSanctioned": "이 wallet은 on-chain sanctions oracle에 의해 flagged되어 protocol이 새 position을 열 수 없습니다.",

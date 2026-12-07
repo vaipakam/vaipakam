@@ -122,10 +122,10 @@ average는 늦은 top up으로 끌어올릴 수 있지만 최솟값은 그럴 �
 빠지지만, loan 전체에 걸친 average였다면 그대로 남았을 것입니다. 이번
 변경은 짧은 top up에 대한 방어를 강화하고 기억을 짧게 만들었습니다.
 
-**위 내용은 lender yield fee에 대한 것입니다.** 차입자의 개시 수수료율은
+**위 내용은 lender interest fee에 대한 것입니다.** 차입자의 개시 수수료율은
 loan이 accept될 때 한 번만 읽히며, 이후 withdraw나 top up으로 바뀌지 않습니다.
 
-discount는 settlement 시 lender yield fee와 borrower의 Loan Initiation
+discount는 settlement 시 lender interest fee와 borrower의 Loan Initiation
 Fee에 적용됩니다. 후자에서는 **당신이 lending asset으로 내는 수수료
 자체를 직접 깎아주는 방식**이며, loan이 accept될 때 적용됩니다. 그
 수수료를 내기 위해 vault에서 VPFI가 빠져나가지 않으며, 이후에 claim할
@@ -140,7 +140,7 @@ rebate도 없습니다.
 > 것입니다.
 
 > **Network gas는 별개입니다.** 위의 discount는 Vaipakam의
-> **protocol fees**(yield fee `{liveValue:treasuryFeeBps}`%,
+> **protocol fees**(interest fee `{liveValue:treasuryFeeBps}`%,
 > Loan Initiation Fee)에
 > 적용됩니다. 모든 on-chain action에 필요한 **blockchain network
 > gas fee**(Base / Sepolia / Arbitrum 등에서 offer create / accept
@@ -608,7 +608,7 @@ partial / IOC fill 모드는 단일 오퍼의 담보에 대해 여러 대출을
   fill 시점의 상환과 정확히 같은 방식으로 결제합니다: 대출은 상환
   완료가 되고; 렌더의 몫(대출이 `useFullTermInterest = true`로
   생성된 경우 전체 쿠폰, 그렇지 않으면 그때까지 누적된 이자, 여기에
-  렌더의 yield-fee 할인이 있으면 그만큼)은 렌더의 볼트에 놓여 일반
+  렌더의 interest-fee 할인이 있으면 그만큼)은 렌더의 볼트에 놓여 일반
   렌더 클레임을 통해 현재 렌더 포지션 보유자에게 지급되며;
   트레저리는 그 할인을 뺀 컷을 받고; 나머지는 현재 대출자 포지션
   보유자의 지갑으로 전송됩니다. 나머지를 그 지갑으로 지급할 수 없으면 나머지는
@@ -961,7 +961,7 @@ role과 관계없이 누구나 사용할 수 있는 permissionless actions:
 - **Lender로 claim** — terminal state 전용. Principal plus interest에서
   loan 생성 시 고정된 treasury cut(현재 요율로 생성된 loan은
   `{liveValue:treasuryFeeBps}`%)을 빼고 반환합니다(consent가 on이면
-  time-weighted VPFI yield-fee discount로 더 줄어듭니다). Lender position NFT를 burn합니다.
+  time-weighted VPFI interest-fee discount로 더 줄어듭니다). Lender position NFT를 burn합니다.
 - **Early withdrawal 시작** — 선택한 asking price로 lender position NFT를
   sale listing합니다. sale을 complete한 buyer가 내 side를 인수하고, 나는
   proceeds를 받습니다. sale이 fill되기 전에는 cancel할 수 있습니다.
@@ -1933,7 +1933,7 @@ health factor를 보여 주고, 가격이 없는 것은 개수를 셉니다.
 
 ### Home: 수수료 할인
 
-`setVPFIDiscountConsent`는 이 체인의 Diamond에 지갑별 플래그 하나를 설정합니다. 꺼져 있으면 보유 등급 할인은 0입니다. 켜져 있으면 차입자의 대출 개시 수수료가 수락 시 대출 자산으로 줄어들고(VPFI 가격 경로는 차입자 쪽에 절대 관여하지 않음), 대출자의 수익 수수료는 정산할 때마다 그 시점의 실효 등급으로 할인됩니다. 지급 방식은 `getVPFIDiscountConfig`를 따릅니다. VPFI 환율과 기준 자산이 모두 설정되어 있으면 할인된 수수료가 대출자의 볼트에서 VPFI로 차감되고 대출자는 이자를 모두 받습니다. 그렇지 않으면 재무 수수료 자체가 줄고 VPFI는 움직이지 않습니다. 정산 시 이 차감이 실행될 수 없으면(유효한 시세가 없거나, 볼트에 추적되는 자유 VPFI가 부족하거나, 그 VPFI가 담보로 잠겨 있는 경우) 그 정산의 수수료에는 보유 등급 할인이 적용되지 않습니다. 호출은 `whenNotPaused`이므로 전역 일시 중지는 양방향 모두를 막습니다. 켜기에는 약관이 필요하고 끄기에는 필요 없으며, 둘 다 미러에 등급을 전송하지 않습니다. 차입자 할인은 수락 시 대출 자산이 유동적일 때만 적용되며(비유동 대출은 LIF 전액을 냄), 모든 할인은 수수료의 50%로 제한됩니다. #3562부터 한 대출에 대한 대출자의 hold-tier 할인은, 보유자가 대출자 포지션을 받았을 때 기록된 할인을 절대 넘지 않습니다 (`lenderEntryDiscount`, 대출자 토큰에 보유자가 생길 때마다 기록되며, 단순 전송은 기록된 값과 받는 쪽의 값 중 낮은 쪽을 유지합니다).
+`setVPFIDiscountConsent`는 이 체인의 Diamond에 지갑별 플래그 하나를 설정합니다. 꺼져 있으면 보유 등급 할인은 0입니다. 켜져 있으면 차입자의 대출 개시 수수료가 수락 시 대출 자산으로 줄어들고(VPFI 가격 경로는 차입자 쪽에 절대 관여하지 않음), 대출자의 이자 수수료는 정산할 때마다 그 시점의 실효 등급으로 할인됩니다. 지급 방식은 `getVPFIDiscountConfig`를 따릅니다. VPFI 환율과 기준 자산이 모두 설정되어 있으면 할인된 수수료가 대출자의 볼트에서 VPFI로 차감되고 대출자는 이자를 모두 받습니다. 그렇지 않으면 재무 수수료 자체가 줄고 VPFI는 움직이지 않습니다. 정산 시 이 차감이 실행될 수 없으면(유효한 시세가 없거나, 볼트에 추적되는 자유 VPFI가 부족하거나, 그 VPFI가 담보로 잠겨 있는 경우) 그 정산의 수수료에는 보유 등급 할인이 적용되지 않습니다. 호출은 `whenNotPaused`이므로 전역 일시 중지는 양방향 모두를 막습니다. 켜기에는 약관이 필요하고 끄기에는 필요 없으며, 둘 다 미러에 등급을 전송하지 않습니다. 차입자 할인은 수락 시 대출 자산이 유동적일 때만 적용되며(비유동 대출은 LIF 전액을 냄), 모든 할인은 수수료의 50%로 제한됩니다. #3562부터 한 대출에 대한 대출자의 hold-tier 할인은, 보유자가 대출자 포지션을 받았을 때 기록된 할인을 절대 넘지 않습니다 (`lenderEntryDiscount`, 대출자 토큰에 보유자가 생길 때마다 기록되며, 단순 전송은 기록된 값과 받는 쪽의 값 중 낮은 쪽을 유지합니다).
 
 <a id="home-rewards"></a>
 
@@ -2115,7 +2115,7 @@ Ethereum, BNB Chain, Polygon(및 BNB Testnet과 Polygon Amoy)에서는 보낸 �
 
 ### Lend: 오퍼의 풀 수수료 요율
 
-대출자의 옵트인도 같은 `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`이며, `createOffer` 후에 보냅니다. 오퍼가 전부 인수되거나 닫히면 `OfferAlreadyAccepted`로 거절됩니다. 일부만 매칭된 오퍼는 아직 받아들이며, 이후 대출에 적용됩니다. 견적은 `amount`와 `amountMax`에서의 `quoteCStar`이고, 최대치의 기본값은 `amountMax`에서의 견적입니다. 각 대출은 원금으로 가격이 매겨져 하나씩 `maxCStar`와 비교되며, 조건은 요청과 같습니다(`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, 또는 허용된 경우 하향). 대출자 확인에는 금고의 현재 사용 가능한 VPFI를 씁니다. 요율이 부과되면 대출의 `lenderMode`가 Full로 기록되고, 이후 대출자 수익 수수료가 정산될 때마다 프로토콜 몫에 대한 포지션 보유자의 할인에 `FULL_MODE_FEE_DISCOUNT_BONUS_BPS`(1000)가 더해집니다. 상한은 `MAX_FEE_DISCOUNT_BPS`(5000)이며, 보유 할인 동의 여부와 관계없습니다. 제자리 연장(`repriceFeeEntitlementOnExtension`)은 새 기간에 대해 이 기록을 None으로 바꿉니다.
+대출자의 옵트인도 같은 `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`이며, `createOffer` 후에 보냅니다. 오퍼가 전부 인수되거나 닫히면 `OfferAlreadyAccepted`로 거절됩니다. 일부만 매칭된 오퍼는 아직 받아들이며, 이후 대출에 적용됩니다. 견적은 `amount`와 `amountMax`에서의 `quoteCStar`이고, 최대치의 기본값은 `amountMax`에서의 견적입니다. 각 대출은 원금으로 가격이 매겨져 하나씩 `maxCStar`와 비교되며, 조건은 요청과 같습니다(`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, 또는 허용된 경우 하향). 대출자 확인에는 금고의 현재 사용 가능한 VPFI를 씁니다. 요율이 부과되면 대출의 `lenderMode`가 Full로 기록되고, 이후 대출자 이자 수수료가 정산될 때마다 프로토콜 몫에 대한 포지션 보유자의 할인에 `FULL_MODE_FEE_DISCOUNT_BONUS_BPS`(1000)가 더해집니다. 상한은 `MAX_FEE_DISCOUNT_BPS`(5000)이며, 보유 할인 동의 여부와 관계없습니다. 제자리 연장(`repriceFeeEntitlementOnExtension`)은 새 기간에 대해 이 기록을 None으로 바꿉니다.
 
 <a id="lend-offer-review"></a>
 

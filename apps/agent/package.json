@@ -9,7 +9,7 @@
     "deploy": "node ../indexer/scripts/deploy-shared-d1.mjs verify",
     "deploy:dry": "wrangler deploy --dry-run",
     "build": "pnpm run typecheck",
-    "typecheck": "tsc -p . --noEmit",
+    "typecheck": "tsc -p . --noEmit && node ../../packages/lib/scripts/check-positioning-words.mjs src",
     "test": "vitest run"
   },
   "dependencies": {

@@ -86,8 +86,8 @@ You can turn the switch off at any time. If you withdraw VPFI from
 vault your tier drops in real time.
 
 > **Note on blockchain network gas.** The discount above applies to
-> Vaipakam's **protocol fees** (the Yield Fee and Loan Initiation
-> Fee). The small **network gas fee** every on-chain action also
+> Vaipakam's **protocol fees** (the Interest Fee, the platform's share of the interest a lender receives,
+> and the Loan Initiation Fee). The small **network gas fee** every on-chain action also
 > requires — paid to the blockchain validators when you create an
 > offer, accept, repay, claim, etc. — is a separate charge that goes
 > to the network, not to Vaipakam. The protocol can't discount it
@@ -250,7 +250,7 @@ What gets locked to secure the loan. Two flavours:
 #### If you're the lender
 
 How much you want the borrower to lock to secure the loan. Liquid
-ERC-20s (Chainlink feed + ≥$1M v3 pool depth) get LTV/HF math;
+ERC-20s (Chainlink feed plus an exchange pool deep enough to pass the protocol's liquidity check) get LTV/HF math;
 illiquid ERC-20s and NFTs have no on-chain valuation and require
 both parties to consent to a full-collateral-on-default outcome.
 
@@ -259,7 +259,7 @@ both parties to consent to a full-collateral-on-default outcome.
 #### If you're the borrower
 
 How much you are willing to lock to secure the loan. Liquid ERC-20s
-(Chainlink feed + ≥$1M v3 pool depth) get LTV/HF math; illiquid
+(Chainlink feed plus an exchange pool deep enough to pass the protocol's liquidity check) get LTV/HF math; illiquid
 ERC-20s and NFTs have no on-chain valuation and require both
 parties to consent to a full-collateral-on-default outcome.
 
@@ -427,7 +427,7 @@ the Dashboard is on — the discount only applies while it is.
 
 <a id="buy-vpfi.deposit"></a>
 
-### Deposit VPFI into your vault
+### Add VPFI to your vault
 
 VPFI in your wallet doesn't count toward the discount tier. To
 unlock the fee discount, move VPFI into your vault yourself. This
@@ -454,9 +454,9 @@ switches to the lower tier from this moment forward.
 
 ### About Rewards
 
-Vaipakam pays you a **platform-interaction reward**: every dollar
-of interest a loan you're part of actually settles earns you a
-daily share of a community-wide reward pool.
+Vaipakam pays a **platform-interaction reward**, a usage rebate
+sized by your own activity: each day's fixed allocation is shared in
+proportion to the interest your loans actually settle that day.
 
 Rewards pay out in VPFI, minted directly on the chain you're on. No
 bridges, no chain switches.
@@ -466,7 +466,7 @@ bridges, no chain switches.
 ### Claim Rewards
 
 One button claims your accrued rewards in a single transaction.
-The interaction-pool share settles once a day, so if you've earned
+The interaction reward settles once a day, so if you've earned
 some since the last settlement, it only goes live shortly after the
 next daily window closes.
 
@@ -754,7 +754,7 @@ lifetime count.
 
 ### Recycling Account and Loop Closure
 
-Where each day's reward pool came from and how much of it was
+Where each day's reward allocation came from and how much of it was
 drawn, and how much of the reward VPFI paid out by claims stays
 inside the platform. These are bookkeeping records from the
 public indexer; a figure that is not known yet says so instead of
@@ -1067,7 +1067,7 @@ discount is ever more than half the fee. On a loan you lend, it is never more th
 
 Rewards are usage rebates for your lending and borrowing on this network, counted per reward day and paid in VPFI. Home shows exactly what a claim made now would pay, because the app runs the claim as a preview first. If that preview cannot run, Home shows a lower bound instead, labelled as such, and does not offer the claim until the exact figure can be worked out. One claim pays up to 30 reward days; when more remain, Home offers to claim again, and stopping partway is safe. A claim is delivered to your vault, ready to use, or to your wallet when the vault cannot take it; a claim never opens a vault. A claim from a wallet that is a contract, such as a multi-signature wallet, goes to that wallet instead. In Advanced mode you can choose your vault or your wallet before reviewing a claim; VPFI in your vault is not locked. On VPFI's home network, VPFI in your vault counts toward your fee-discount tier and VPFI in your wallet does not; on other networks your tier comes from the home network, so the choice does not change it. With protected mode on, a claim always goes to your vault, and taking it out waits out your account's delay. When a reward day is still waiting to be finalised across networks, or for its funding to reach this network, Home names that day instead of offering a claim that would fail. Rewards are not interest or yield, and claiming never stakes or reinvests anything. Now and then a claim pays nothing but still moves past reward days that paid you nothing, so the days after them can be paid; Home says so and still offers it.
 
-When a claim waits on a reward day, Home also says what that day waits on: reports from other networks before it can be finalised, the home network's figures reaching this network, or the day's funding, with how much of it has landed. Later days wait behind it, and no step of yours clears the wait; anyone may run the step that does. On a network with no reward role set, or one that has left the reward network, no step anyone can run clears the wait, and Home says so. A day whose funding arrived in parts stating different totals can be closed unpaid after a waiting period. When the VPFI that pays a claim is not held here now, or is reserved for pending settlements, Home says so with the figures; once the programme's pool of new VPFI is paid out in full, rewards are paid only from recycled VPFI. While the protocol is paused, Home names the pause and says that full and partial repayment and adding collateral stay open.
+When a claim waits on a reward day, Home also says what that day waits on: reports from other networks before it can be finalised, the home network's figures reaching this network, or the day's funding, with how much of it has landed. Later days wait behind it, and no step of yours clears the wait; anyone may run the step that does. On a network with no reward role set, or one that has left the reward network, no step anyone can run clears the wait, and Home says so. A day whose funding arrived in parts stating different totals can be closed unpaid after a waiting period. When the VPFI that pays a claim is not held here now, or is reserved for pending settlements, Home says so with the figures; once the programme's allocation of new VPFI is paid out in full, rewards are paid only from recycled VPFI. While the protocol is paused, Home names the pause and says that full and partial repayment and adding collateral stay open.
 
 Home also shows what you have claimed on this network so far, and how much of it was delivered to your vault. Each claim counts on the UTC day it was paid, whichever destination it went to. These totals come from the index, so Home says up to when it has recorded every claim; if the index cannot answer, the total is shown as unknown, never as zero.
 
@@ -1359,19 +1359,19 @@ If you hold a loan's borrower position, you can set aside the loan's token in yo
 
 ### Your Vault
 
-Vault shows your own vault on the network you are connected to: its full address, with a link to the explorer. It is a contract the protocol keeps for your wallet alone; nothing in it is pooled with anyone else's, and assets leave it only by the protocol's rules. If you have no vault yet, the page says so and offers to create one; your first deposit or offer would create it anyway. Creating it moves nothing and asks no approval, so your wallet asks once. Each asset shows three figures from the protocol: In your vault (what the protocol counts as yours there), Free to withdraw now, and Held by your positions (what your loans, offers, claims, reserves or queued payouts keep). A token sent to your vault by a plain transfer is not counted and cannot be withdrawn until you adopt it; the row says so and links to where you adopt or disown it. The page lists the assets you deposited and the assets your loans, the offers you made and your standing offers name, so a token sent by a plain transfer shows only if one of those names it. Small and empty rows are hidden behind a switch that counts them. VPFI in your vault sets your fee-discount tier; holding it for that does not pledge it, and VPFI you pledge to a loan or offer shows as held. Each asset with something free has a Withdraw button.
+Vault shows your own vault on the network you are connected to: its full address, with a link to the explorer. It is a contract the protocol keeps for your wallet alone; nothing in it is pooled with anyone else's, and assets leave it only by the protocol's rules. If you have no vault yet, the page says so and offers to create one; the first thing you add, or your first offer, would create it anyway. Creating it moves nothing and asks no approval, so your wallet asks once. Each asset shows three figures from the protocol: In your vault (what the protocol counts as yours there), Free to withdraw now, and Held by your positions (what your loans, offers, claims, reserves or queued payouts keep). A token sent to your vault by a plain transfer is not counted and cannot be withdrawn until you adopt it; the row says so and links to where you adopt or disown it. The page lists the assets you added and the assets your loans, the offers you made and your standing offers name, so a token sent by a plain transfer shows only if one of those names it. Small and empty rows are hidden behind a switch that counts them. VPFI in your vault sets your fee-discount tier; holding it for that does not pledge it, and VPFI you pledge to a loan or offer shows as held. Each asset with something free has a Withdraw button.
 
 <a id="vault-deposit"></a>
 
-### Deposit into your vault
+### Add to your vault
 
-Deposit on the Vault page moves a token or an NFT from your wallet into your own vault, outside any loan. Choose what to deposit: a suggested token or test collection, or paste an address; whether it is a token, an NFT or a multi-token collection is read from its contract. Then type the amount, the NFT's token id, or the token id and how many. If Terms of Service are in force that you have not accepted, the app asks for them first, and asks again before you sign if you switch to a wallet that has not accepted them. The review says what leaves your wallet and into which vault; if you have no vault yet, the deposit creates it. A token asks for an approval of exactly the amount, an NFT for that one token only, and a multi-token collection for an approval that is taken back right after the deposit, in one more wallet step. The protocol checks the deposit before your wallet sends it, and refuses a token that does not arrive in full, such as one that charges a fee on transfer. If the deposit does not go through, the app asks to put an approval back. What arrives is counted as yours. Without protected mode you can withdraw it at once; with it, a withdrawal waits out your account's delay, and nothing leaves while the account is locked. The review says which applies. While the protocol is paused, deposits are closed.
+Add to vault on the Vault page moves a token or an NFT from your wallet into your own vault, outside any loan. Choose what to add: a suggested token or test collection, or paste an address; whether it is a token, an NFT or a multi-token collection is read from its contract. Then type the amount, the NFT's token id, or the token id and how many. If Terms of Service are in force that you have not accepted, the app asks for them first, and asks again before you sign if you switch to a wallet that has not accepted them. The review says what leaves your wallet and into which vault; if you have no vault yet, adding creates it. A token asks for an approval of exactly the amount, an NFT for that one token only, and a multi-token collection for an approval that is taken back right after it is added, in one more wallet step. The protocol checks the transfer before your wallet sends it, and refuses a token that does not arrive in full, such as one that charges a fee on transfer. If adding does not go through, the app asks to put an approval back. What arrives is counted as yours. Without protected mode you can withdraw it at once; with it, a withdrawal waits out your account's delay, and nothing leaves while the account is locked. The review says which applies. While the protocol is paused, adding to the vault is closed.
 
 <a id="vault-withdraw"></a>
 
 ### Withdraw from your vault
 
-Withdraw on an asset of the Vault page takes what is free back to your wallet. Free means not held by any loan, offer, claim, standing offer or queued payout; the protocol's own figure decides, and the form shows it and refuses more. An NFT your deposit record names only by its collection is withdrawn by typing its token id under that collection. The app withdraws only to the wallet that signs. The review says what leaves which vault and where it goes. Without protected mode it reaches your wallet at once. With it, the protocol queues it for your account's delay, with a secondary signer's approval if your account requires one; you can cancel a queued withdrawal from the payout queue on the Claims page, and it then stays in your vault. While the account is locked nothing can be withdrawn. Nothing leaves your wallet and no approval is asked. While the protocol is paused, withdrawals are closed until its escape route opens; see When the protocol is paused.
+Withdraw on an asset of the Vault page takes what is free back to your wallet. Free means not held by any loan, offer, claim, standing offer or queued payout; the protocol's own figure decides, and the form shows it and refuses more. An NFT your record of what you added names only by its collection is withdrawn by typing its token id under that collection. The app withdraws only to the wallet that signs. The review says what leaves which vault and where it goes. Without protected mode it reaches your wallet at once. With it, the protocol queues it for your account's delay, with a secondary signer's approval if your account requires one; you can cancel a queued withdrawal from the payout queue on the Claims page, and it then stays in your vault. While the account is locked nothing can be withdrawn. Nothing leaves your wallet and no approval is asked. While the protocol is paused, withdrawals are closed until its escape route opens; see When the protocol is paused.
 
 <a id="vault-safety"></a>
 
@@ -1389,7 +1389,7 @@ While the protocol is paused, the Vault page says so at the top: withdrawals are
 
 ### Saved addresses
 
-The Protection page, linked from the Account safety card, keeps the addresses you trust to receive payouts, for each network and wallet. The list is kept in this browser only; another browser or device has its own. To save a wallet you control, give it a name and paste its address: the page shows it in full and asks you to tick that you checked it. It then makes a link. Open the link in the wallet app that holds that address, connect that wallet and sign; signing moves nothing and costs nothing. Paste the code it shows back into the page, and the wallet is saved as verified. An exchange deposit address cannot sign, so it is saved unverified under the exchange's name once you accept three risks: a wrong address loses what is sent, the exchange may not credit a deposit sent from your vault, and the exchange may give the address to someone else later. Wherever the app takes an address for funds or control, it refuses one whose first three and last three characters match an address you already use while the rest differs, because that is how address poisoning catches people who copy from their history.
+The Protection page, linked from the Account safety card, keeps the addresses you trust to receive payouts, for each network and wallet. The list is kept in this browser only; another browser or device has its own. To save a wallet you control, give it a name and paste its address: the page shows it in full and asks you to tick that you checked it. It then makes a link. Open the link in the wallet app that holds that address, connect that wallet and sign; signing moves nothing and costs nothing. Paste the code it shows back into the page, and the wallet is saved as verified. An exchange deposit address cannot sign, so it is saved unverified under the exchange's name once you accept three risks: a wrong address loses what is sent, the exchange may not credit a transfer sent from your vault, and the exchange may give the address to someone else later. Wherever the app takes an address for funds or control, it refuses one whose first three and last three characters match an address you already use while the rest differs, because that is how address poisoning catches people who copy from their history.
 
 <a id="protection-destinations"></a>
 
@@ -1485,7 +1485,7 @@ Settings is at the foot of the menu. Mode, theme and language need no wallet and
 
 Settings also shows your risk level on this network in words, whether this network enforces it, and whether strict mode is on. If new risk terms stopped your level from counting, you can confirm it again there in one wallet step. To raise or lower your level, or to turn strict mode on or off, switch to **Advanced** mode: each change is one wallet confirmation with its own receipt, and moves no funds. Lowering takes effect at once and closes pairs above the new level to new offers and requests, your own open ones included; loans you already have are not affected. Raising can wait out the protocol's period, and the app shows when it counts.
 
-Settings also lists the standing approvals your wallet gives the protocol on this network: how much of a token it may move without asking you again, or an approval over an NFT collection or a single NFT. Each can be withdrawn in one wallet confirmation, which moves no funds. The list checks the suggested assets and every asset your deposits, loans and offers here name, and you can add another token to check; an approval for any other token is not found there, so your wallet can show the rest. If another approval also covers the same asset, such as the whole collection's for one NFT, the review names it as staying after the withdrawal.
+Settings also lists the standing approvals your wallet gives the protocol on this network: how much of a token it may move without asking you again, or an approval over an NFT collection or a single NFT. Each can be withdrawn in one wallet confirmation, which moves no funds. The list checks the suggested assets and every asset that what you added, your loans and your offers here name, and you can add another token to check; an approval for any other token is not found there, so your wallet can show the rest. If another approval also covers the same asset, such as the whole collection's for one NFT, the review names it as staying after the withdrawal.
 
 Settings also shows whether keepers may act for your wallet on this network, and which keepers you approved. Everything starts off. A keeper acts only while keeper access is on and it holds the action; a step on a loan also needs that loan or offer to name the keeper. A keeper never receives your funds and cannot claim, withdraw or transfer anything. You can turn keeper access off or remove a keeper in one wallet confirmation in either mode; to turn access on, approve a keeper or change what it may do, switch to **Advanced** mode.
 
@@ -1561,13 +1561,13 @@ At the top of the Rewards page, one sentence says whether the reward programme r
 
 ### Rewards: VPFI in Your Vault
 
-Rewards, in the menu, shows your rewards on this network, your VPFI and your fee-discount consent. Your rewards are the usage rebates Home shows, claimed the same way. Below them the page shows your VPFI: in your wallet, counted in your own vault, free to withdraw now, and held for loans, offers, claims or payouts. Counted VPFI sets your fee-discount tier, and the tier lowers your fees only while your consent is on. VPFI sent to your vault directly, without a deposit, is not counted and never raises your tier; the page shows it and points you to the Vault page to adopt it. Deposit VPFI moves VPFI from your wallet into your own vault, which only your wallet controls, after you accept the Terms if you have not yet; the first deposit creates the vault. Withdraw VPFI moves VPFI that is free back to your wallet. Each review says what the move does to your tier and whether your consent is on, and afterwards the app checks the result on the chain. On a network where VPFI is not set up, the page says so and offers neither. Only VPFI in your vault on VPFI's home network sets your tier; other networks apply a copy of the tier worked out there, so on them the page and each review say that moving VPFI changes no tier.
+Rewards, in the menu, shows your rewards on this network, your VPFI and your fee-discount consent. Your rewards are the usage rebates Home shows, claimed the same way. Below them the page shows your VPFI: in your wallet, counted in your own vault, free to withdraw now, and held for loans, offers, claims or payouts. Counted VPFI sets your fee-discount tier, and the tier lowers your fees only while your consent is on. VPFI sent to your vault directly, without the Add step, is not counted and never raises your tier; the page shows it and points you to the Vault page to adopt it. Add VPFI to your vault moves VPFI from your wallet into your own vault, a contract that belongs to your wallet and from which only you can withdraw, after you accept the Terms if you have not yet; the first VPFI you add creates the vault. Withdraw VPFI moves VPFI that is free back to your wallet. Each review says what the move does to your tier and whether your consent is on, and afterwards the app checks the result on the chain. On a network where VPFI is not set up, the page says so and offers neither. Only VPFI in your vault on VPFI's home network sets your tier; other networks apply a copy of the tier worked out there, so on them the page and each review say that moving VPFI changes no tier.
 
 <a id="rewards-vpfi-risks"></a>
 
 ### Rewards: Risks of Moving VPFI
 
-Your tier is not your balance today. It is zero until your current holding has lasted a minimum number of days. It then follows an average of your daily holdings that weights recent days more. Separately, it never exceeds the lowest tier you held on any day of your current holding, looking back at most 30 days. So a deposit raises your tier only with time, and a brief top-up does not lift it. Withdrawing part of your counted VPFI can lower your tier, and withdrawing all of it restarts your holding time from your next deposit. VPFI held for a loan, offer, claim or payout cannot be withdrawn until it is released, and a protected account's withdrawal waits its delay first. A protected account's withdrawal changes your counted VPFI and your tier only when it is released, and a cancelled one changes neither. VPFI in your vault is not collateral and backs no loan. The protocol sells no VPFI, quotes no price for it and pays nothing for holding it.
+Your tier is not your balance today. It is zero until your current holding has lasted a minimum number of days. It then follows an average of your daily holdings that weights recent days more. Separately, it never exceeds the lowest tier you held on any day of your current holding, looking back at most 30 days. So VPFI you add raises your tier only with time, and a brief top-up does not lift it. Withdrawing part of your counted VPFI can lower your tier, and withdrawing all of it restarts your holding time from the next VPFI you add. VPFI held for a loan, offer, claim or payout cannot be withdrawn until it is released, and a protected account's withdrawal waits its delay first. A protected account's withdrawal changes your counted VPFI and your tier only when it is released, and a cancelled one changes neither. VPFI in your vault is not collateral and backs no loan. The protocol sells no VPFI, quotes no price for it and pays nothing for holding it.
 
 <a id="rewards-tier"></a>
 
@@ -1585,7 +1585,7 @@ Your fee-discount tier is worked out on VPFI's home network, and every other net
 
 ### Rewards: Signing Instead of Approving
 
-Where your wallet has already approved Permit2 for VPFI, a shared contract many apps use to move tokens with a signature, the VPFI deposit review offers Sign instead of approve. You then sign a one-time transfer of exactly the amount, valid for 30 minutes, and send the deposit: two wallet steps and no approval to the protocol. The signature can be used once, only by a transaction your own wallet sends, and only into your own vault; unused, it lapses. The app never asks you to approve Permit2 itself, because that approval is open-ended and shared with other apps. Without it, the review keeps the usual approval of exactly the amount. On a network without Permit2 the choice is not offered.
+Where your wallet has already approved Permit2 for VPFI, a shared contract many apps use to move tokens with a signature, the review for adding VPFI offers Sign instead of approve. You then sign a one-time transfer of exactly the amount, valid for 30 minutes, and send the transfer: two wallet steps and no approval to the protocol. The signature can be used once, only by a transaction your own wallet sends, and only into your own vault; unused, it lapses. The app never asks you to approve Permit2 itself, because that approval is open-ended and shared with other apps. Without it, the review keeps the usual approval of exactly the amount. On a network without Permit2 the choice is not offered.
 
 <a id="desk-markets"></a>
 
@@ -1657,7 +1657,7 @@ Each switch is listed with its class and what it stops. New-position switches st
 
 ### Recover: Adopting an Asset Sent Straight to Your Vault
 
-Your vault counts only what reaches it through the protocol: a deposit, a loan, a claim. A token or NFT sent straight to your vault's address, from a wallet or an exchange, sits there uncounted, so you cannot withdraw it. The Recover page shows the protocol's own figure for what sits uncounted. If you sent it yourself, adopt it: you name the address it came from, read the declaration and type CONFIRM, then sign it and send the adoption. Nothing moves; the asset is counted as yours and leaves only through an ordinary withdrawal. The protocol screens the source again when it confirms. If the sanctions screen flags it, nothing is credited and your vault is barred until that address is de-listed, so the app never sends an adoption for a source the screen already flags. Adopting is closed while the protocol is paused, for a replaced wallet and for a contract account. Never adopt what someone else sent you.
+Your vault counts only what reaches it through the protocol: something you add, a loan, a claim. A token or NFT sent straight to your vault's address, from a wallet or an exchange, sits there uncounted, so you cannot withdraw it. The Recover page shows the protocol's own figure for what sits uncounted. If you sent it yourself, adopt it: you name the address it came from, read the declaration and type CONFIRM, then sign it and send the adoption. Nothing moves; the asset is counted as yours and leaves only through an ordinary withdrawal. The protocol screens the source again when it confirms. If the sanctions screen flags it, nothing is credited and your vault is barred until that address is de-listed, so the app never sends an adoption for a source the screen already flags. Adopting is closed while the protocol is paused, for a replaced wallet and for a contract account. Never adopt what someone else sent you.
 
 <a id="recover-disown"></a>
 

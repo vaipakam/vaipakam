@@ -53,29 +53,15 @@ export interface TermsVersionMeta {
 }
 
 export const TERMS_VERSION_METAS: readonly TermsVersionMeta[] = [
+  // The Terms restarted at version 1 for the fresh deploys (owner
+  // decision 2026-12-07, #4305): the platform is prelive, and the earlier
+  // test editions 1 to 4 were never in force on a live network. Git keeps
+  // their texts. From the fresh deploy on, the frozen rule above applies.
   {
     version: 1,
-    effective: '2026-04-24',
+    effective: '2026-12-07',
     canonicalMdKeccak256:
-      '0x536d38b08f2f0aef33256f8b9b298bf5d066e541c396bb3f18414a4baac881a7',
-  },
-  {
-    version: 2,
-    effective: '2026-11-15',
-    canonicalMdKeccak256:
-      '0xecbdf420b0b626087e8549f00c68c663ebac79c220eb1f65c55f11b4b3c2605e',
-  },
-  {
-    version: 3,
-    effective: '2026-11-18',
-    canonicalMdKeccak256:
-      '0xcb4518feedc5580707caccaf5c42024ff8cc4f111d60ef10135094e67b7f8245',
-  },
-  {
-    version: 4,
-    effective: '2026-11-19',
-    canonicalMdKeccak256:
-      '0x6f7480be70c9c176725083139c9869a4285e83993c73beb0f6be805c7f013a78',
+      '0xc532127269b264af1f4c6549739a7c5687e7f8a8a56f2c8aff30a8f3242e405a',
   },
 ];
 

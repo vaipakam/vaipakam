@@ -90,12 +90,12 @@
     },
     "seo": {
       "home": {
-        "title": "Vaipakam — préstamos P2P, crédito y alquiler de NFT",
+        "title": "Vaipakam — préstamos de vault a vault, crédito y alquiler de NFT",
         "description": "Presta, pide prestado y alquila NFTs directamente con otras personas. Define tus propios términos — tus activos permanecen en tu propio vault en la blockchain, sin pool y sin intermediarios."
       },
       "borrow": {
         "title": "Pedir activos prestados — Vaipakam",
-        "description": "Bloquea una garantía que ya posees y recibe los tokens que necesitas. Préstamos directos de persona a persona con los términos que elijas, desde tu propio vault en la blockchain."
+        "description": "Bloquea una garantía que ya posees y recibe los tokens que necesitas. Préstamos directos de vault a vault, a una tasa y un plazo fijos que tú acuerdas, desde tu propio vault en la blockchain."
       },
       "lend": {
         "title": "Gana prestando — Vaipakam",
@@ -111,7 +111,7 @@
       },
       "desk": {
         "title": "Mesa de tasas — Vaipakam",
-        "description": "Tasas de préstamo persona a persona en vivo por par de activos y duración, historial de tasas ejecutadas y libro de ofertas firmadas."
+        "description": "Tasas de préstamo en vivo por par de activos y duración, historial de tasas ejecutadas y libro de ofertas firmadas."
       },
       "vpfi": {
         "title": "Descuentos de comisiones VPFI — Vaipakam",
@@ -892,7 +892,7 @@
       "prepaymentTokenLabel": "token de prepago",
       "listingNamesCollateral": "Este anuncio indica un activo de garantía, pero un alquiler no toma garantía: el arrendatario solo paga el prepago. La app no acepta un anuncio de alquiler con esta forma, porque aceptarlo supondría reconocer un activo que el alquiler nunca usa.",
       "browseCta": "Explorar NFTs disponibles para alquilar",
-      "custodyNote": "El NFT nunca sale de la custodia del vault. El arrendatario recibe solo derechos de uso temporales — no propiedad.",
+      "custodyNote": "El NFT se queda en el vault de su dueño. El arrendatario recibe solo derechos de uso temporales — no propiedad.",
       "postListing": "Publicar listado de alquiler",
       "listingPosted": "Listado de alquiler publicado",
       "listingPostedNext": "Tu NFT queda retenido en tu vault mientras el listado esté abierto. Cuando un arrendatario acepta, el alquiler aparece en Mis posiciones; cancela el listado en cualquier momento antes de eso para recuperar el NFT.",
@@ -1316,7 +1316,7 @@
       "review": "Revisar la recuperación",
       "warningTitle": "Lee esto antes de recuperar",
       "warnings": [
-        "Si el remitente que declares está en la lista de sanciones, tu billetera queda marcada y se bloquea toda acción de posición nueva: crear o aceptar ofertas, depósitos, recuperaciones y similares. Los préstamos existentes se pueden seguir pagando o cerrando. La marca solo se levanta si esa dirección se retira más adelante del oráculo de sanciones.",
+        "Si el remitente que declares está en la lista de sanciones, tu billetera queda marcada y se bloquea toda acción de posición nueva: crear o aceptar ofertas, añadir a tu bóveda, recuperaciones y similares. Los préstamos existentes se pueden seguir pagando o cerrando. La marca solo se levanta si esa dirección se retira más adelante del oráculo de sanciones.",
         "Aquí nada sale de tu bóveda: los tokens se añaden al saldo de tu bóveda y, a partir de entonces, solo pueden salir mediante un retiro ordinario de tu bóveda.",
         "Si no enviaste tú mismo estos tokens, no los recuperes. El «polvo» no solicitado nunca afecta a tus saldos ni a tus acuerdos: dejarlo donde está no te cuesta nada."
       ],
@@ -1340,7 +1340,7 @@
       "viewTx": "Ver la transacción",
       "recoverAnother": "Recuperar otro token",
       "bannedTitle": "Tu billetera está marcada: las posiciones nuevas están bloqueadas",
-      "bannedBody": "El remitente que declaraste ({{source}}) está en la lista de sanciones, así que tu billetera queda marcada y se bloquea toda acción de posición nueva: crear o aceptar ofertas, depósitos, recuperaciones y similares. Los préstamos existentes se pueden seguir pagando o cerrando. No se movió nada: los tokens se quedaron donde estaban.",
+      "bannedBody": "El remitente que declaraste ({{source}}) está en la lista de sanciones, así que tu billetera queda marcada y se bloquea toda acción de posición nueva: crear o aceptar ofertas, añadir a tu bóveda, recuperaciones y similares. Los préstamos existentes se pueden seguir pagando o cerrando. No se movió nada: los tokens se quedaron donde estaban.",
       "bannedAutoUnlock": "El bloqueo se levanta automáticamente si esa dirección se retira más adelante del oráculo de sanciones.",
       "errTitle": "La recuperación no se completó",
       "unknownOutcomeTitle": "Transacción confirmada: resultado desconocido",
@@ -1378,7 +1378,7 @@
       "helpSection": {
         "title": "¿Tienes tokens atascados en tu Vault?",
         "body1": "A veces llegan tokens a una dirección de Vault desde fuera de la app: una transferencia directa por error, o «polvo» que envió un desconocido. No forman parte de ningún acuerdo y nunca afectan a tus saldos ni a tus posiciones.",
-        "body2": "Si los enviaste tú mismo (o el remitente actuó por ti), un flujo cuidadoso puede añadirlos a tu bóveda, desde donde los retiras como de costumbre. Si los envió un desconocido, déjalos en paz: si resulta que el remitente que declares está en la lista de sanciones, tu billetera queda marcada y se bloquea toda acción de posición nueva (crear o aceptar ofertas, depósitos, recuperaciones y similares) hasta que esa dirección salga de la lista (los préstamos existentes se pueden seguir pagando o cerrando). Es una trampa conocida como envenenamiento por polvo.",
+        "body2": "Si los enviaste tú mismo (o el remitente actuó por ti), un flujo cuidadoso puede añadirlos a tu bóveda, desde donde los retiras como de costumbre. Si los envió un desconocido, déjalos en paz: si resulta que el remitente que declares está en la lista de sanciones, tu billetera queda marcada y se bloquea toda acción de posición nueva (crear o aceptar ofertas, añadir a tu bóveda, recuperaciones y similares) hasta que esa dirección salga de la lista (los préstamos existentes se pueden seguir pagando o cerrando). Es una trampa conocida como envenenamiento por polvo.",
         "link": "Abrir el flujo de recuperación"
       }
     },
@@ -1761,7 +1761,7 @@
           "loseNothingBeyondPay": "Nada más allá de lo que pagas.",
           "feesRepay": "Sin comisión Vaipakam extra por pagar — la parte del protocolo sale del interés del prestamista.",
           "feesPreclose": "Sin comisión Vaipakam extra por cerrar temprano — la parte del protocolo sale del interés del prestamista.",
-          "feesYield": "La comisión de rendimiento del protocolo sale del interés antes del pago.",
+          "feesYield": "La comisión sobre intereses del protocolo sale del interés antes del pago.",
           "feesRental": "La parte del protocolo sale de las tarifas de alquiler antes del pago.",
           "endsRepay": "De inmediato — el préstamo se liquida y tu lado se libera.",
           "endsPreclose": "De inmediato — el préstamo se liquida hoy y tu garantía se libera.",
@@ -2470,8 +2470,8 @@
       "withdrawQueueFull": "Esta cuenta tiene 16 pagos y transferencias en espera, el máximo, así que no se puede poner en cola un nuevo retiro hasta que uno se pague o se cancele.",
       "withdrawProtectionUnknown": "No pudimos leer la configuración de protección de esta cuenta, así que retirar está desactivado hasta saber si se paga ahora o espera.",
       "withdrawProtectionBlocked": "Esta cuenta está bloqueada o se trasladó a una nueva billetera, así que no se puede retirar VPFI desde aquí. Gestiónela en la página de Protección.",
-      "depositProtectionUnknown": "No pudimos leer la configuración de protección de esta cuenta, así que los depósitos están desactivados hasta saber si esta billetera puede financiarla.",
-      "depositRetired": "Esta cuenta se traspasó a una nueva billetera, así que esta billetera no puede depositar en ella. Ahora la gestiona {{controller}}.",
+      "depositProtectionUnknown": "No pudimos leer la configuración de protección de esta cuenta, así que añadir está desactivado hasta saber si esta billetera puede financiarla.",
+      "depositRetired": "Esta cuenta se traspasó a una nueva billetera, así que esta billetera no puede añadir a ella. Ahora la gestiona {{controller}}.",
       "checkingAvailability": "Comprobando disponibilidad de VPFI en {{chain}}…",
       "availabilityCheckFailed": "No pudimos comprobar la disponibilidad de VPFI en {{chain}} ahora. Inténtalo de nuevo en un momento.",
       "walletBalanceHint": "En tu wallet: {{amount}} VPFI",
@@ -2479,7 +2479,7 @@
       "receiptDeposit": {
         "youReceive": "Nada ahora — un descuento de comisión creciente en préstamos elegibles con el tiempo.",
         "youCanLose": "Nada — el VPFI libre en tu vault sigue siendo retirable.",
-        "fees": "Sin comisión Vaipakam en depósitos.",
+        "fees": "Sin comisión Vaipakam por añadir VPFI a tu bóveda.",
         "whenThisEnds": "Retira tu VPFI libre cuando quieras."
       },
       "receiptWithdraw": {
@@ -2487,7 +2487,7 @@
         "fees": "Sin comisión Vaipakam en retiros.",
         "whenThisEnds": "De inmediato — tu saldo restante sigue acumulando historial de descuento."
       },
-      "depositDone": "Depósito confirmado. Tu historial de descuento empieza a acumularse ahora.",
+      "depositDone": "VPFI añadido. Tu historial de descuento empieza a acumularse ahora.",
       "withdrawDone": "Retiro confirmado. El VPFI está de vuelta en tu billetera.",
       "optOutSyncFailed": "Tu exclusión está guardada en esta red, pero sincronizarla con otras redes no se completó — se sincronizará con tu próxima acción VPFI, o intenta cambiar el interruptor de nuevo.",
       "educationTitle": "Cómo funciona el descuento",
@@ -2497,7 +2497,7 @@
       "statusTitle": "Tu estado de descuento",
       "inYourVault": "En tu vault",
       "inYourWallet": "En tu billetera",
-      "depositToActivate": " — deposita para activar",
+      "depositToActivate": " — añádelo a tu bóveda para activar",
       "activeDiscount": "Descuento activo",
       "noneRightNow": "Ninguno ahora",
       "warmingUp": "Calentando",
@@ -2512,19 +2512,19 @@
       "consentToggleSub": "Sin esto, mantener VPFI no da descuento.",
       "switchToChange": "Cambia a una red compatible para modificar esto.",
       "vaultActionLabel": "Acción del Vault",
-      "deposit": "Depositar",
+      "deposit": "Añadir a la bóveda",
       "withdraw": "Retirar",
       "amountLabelDeposit": "VPFI para mover a tu vault",
       "amountLabelWithdraw": "VPFI para devolver a tu billetera",
       "max": "Max",
       "overMaxHint": " — eso es más de lo que tienes.",
-      "reviewDeposit": "Revisar depósito",
+      "reviewDeposit": "Revisar importe",
       "reviewWithdraw": "Revisar retiro",
       "phaseApproving": "Aprobando VPFI…",
       "phasePermitting": "Firmando el permiso… — gratis, sin gas",
       "phaseSubmitting": "Enviando…",
       "phaseWaiting": "Esperando la billetera…",
-      "depositCta": "Depositar VPFI",
+      "depositCta": "Añadir VPFI a tu bóveda",
       "withdrawCta": "Retirar VPFI",
       "title": "Descuentos VPFI",
       "optional": "Opcional: mantén VPFI en tu vault para reducir comisiones del protocolo en préstamos elegibles. Nunca necesitas VPFI para usar Vaipakam.",
@@ -2723,7 +2723,7 @@
       "unreadableCount_many": "{{count}} activos",
       "unreadableCount_other": "{{count}} activos",
       "unreadableWarn": "No pudimos leer {{assets}} ahora ({{list}}) — la lista de abajo puede omitir saldos. Esto suele corregirse en el siguiente refresco.",
-      "nftCollectionsNote": "Tu bóveda ha recibido depósitos de NFT de {{list}}. Esa lista se mantiene después de retirar un token, así que la app no puede saber por ella lo que tienes ahora: introduce una colección y un ID de token en la tarjeta de depósito para comprobarlo.",
+      "nftCollectionsNote": "Tu bóveda ha recibido NFT de {{list}}. Esa lista se mantiene después de retirar un token, así que la app no puede saber por ella lo que tienes ahora: introduce una colección y un ID de token en la tarjeta «Añadir o retirar» para comprobarlo.",
       "sourcesDegraded": "Tu lista de préstamos u ofertas se leyó ahora mismo desde la fuente de respaldo, que puede ir uno o dos minutos por detrás de la cadena, así que puede faltar abajo un activo de una posición abierta o recibida muy recientemente. Aparecerá cuando la fuente de respaldo se ponga al día.",
       "sourcesPartial": "No se pudo leer parte de tu lista de ofertas ahora mismo, así que puede faltar abajo un activo de una oferta que tienes, sin importar su antigüedad. Inténtalo de nuevo en un momento.",
       "noBalancesInWindow": "Sin saldos entre los primeros {{count}} tokens revisados — amplía el escaneo abajo para seguir buscando.",
@@ -2732,13 +2732,13 @@
       "onChain": "en {{chain}}",
       "noVaultTitle": "Aún no hay vault",
       "emptyTitle": "Nada en tu vault todavía",
-      "emptyBody": "Los activos aparecen aquí cuando publicas ofertas, abres préstamos o depositas VPFI.",
+      "emptyBody": "Los activos aparecen aquí cuando publicas ofertas, abres préstamos o añades VPFI.",
       "badgePartlyLocked": "Parcialmente bloqueado",
       "badgeFree": "Libre",
       "lockedFreeBreakdown": "{{locked}} bloqueado · {{free}} libre",
       "title": "Mi vault",
       "lede": "Tu propia cuenta on-chain. Solo tu billetera la controla — Vaipakam nunca agrupa fondos de usuarios.",
-      "noVaultYet": "Tu vault se crea automáticamente con tu primera oferta, préstamo o depósito. Nada que configurar.",
+      "noVaultYet": "Tu vault se crea automáticamente con tu primera oferta, préstamo o lo primero que añadas. Nada que configurar.",
       "emptyCta": "Empezar",
       "emptyCtaFaucet": "Obtener activos de prueba",
       "unavailable": "No pudimos leer tu vault ahora mismo. Tus fondos no se ven afectados — inténtalo de nuevo en un momento.",
@@ -2871,7 +2871,7 @@
         "SwapToRepayIntentCancelled": "Swap-para-reembolsar cancelado",
         "SwapToRepayIntentForceCancelled": "Swap-para-reembolsar cancelado",
         "SwapToRepayIntentLotPulled": "Garantía tomada para swap-para-reembolsar",
-        "FallbackCustodyMoved": "Custodia de la garantía actualizada",
+        "FallbackCustodyMoved": "Ubicación de la garantía actualizada",
         "FallbackEndScheduled": "Fecha de liquidación fijada tras una venta fallida",
         "FallbackFinishedInKind": "Liquidado en especie en su fecha de liquidación",
         "FallbackShortfallAtInternalMatch": "Importe que quedó sin pagar en la conciliación interna registrado",
@@ -2914,7 +2914,7 @@
         "SignedOfferNonceBurned": "Oferta firmada anulada",
         "InteractionRewardsClaimed": "Recompensas reclamadas",
         "RewardDeliveredToVault": "Recompensas enviadas a tu vault",
-        "VPFIDepositedToVault": "VPFI depositado en el vault",
+        "VPFIDepositedToVault": "VPFI añadido a la bóveda",
         "VPFIWithdrawnFromVault": "VPFI retirado del vault",
         "VaultVpfiDebited": "VPFI gastado desde el vault",
         "VaultOutflow": "Salida del vault",
@@ -3023,7 +3023,7 @@
         "SwapAdapterSucceeded": "Ruta de intercambio usada",
         "SwapAllAdaptersFailed": "Todas las rutas de intercambio fallaron",
         "TierExclusionUpdated": "Exclusión de VPFI del nivel de descuento actualizada",
-        "VPFIYieldFeeDiscountApplied": "Descuento en la comisión sobre rendimiento aplicado (pagado en VPFI)",
+        "VPFIYieldFeeDiscountApplied": "Descuento en la comisión sobre intereses aplicado (pagado en VPFI)",
         "VaultRentalUpdated": "Acceso de alquiler actualizado",
         "ApprovalForAll": "Aprobación para todos los NFT de posición",
         "NFTMinted": "NFT de posición acuñado",
@@ -3036,7 +3036,7 @@
         "IlliquidPairConsentSet": "Consentimiento para un emparejamiento de activos ilíquidos actualizado",
         "MidTierPairAckSet": "Emparejamiento de activos de nivel medio confirmado",
         "RiskStrictModeSet": "Ajuste del modo estricto actualizado",
-        "VaultDeposited": "Depositado en la bóveda",
+        "VaultDeposited": "Añadido a la bóveda",
         "VaultWithdrawRequested": "Retiro de la bóveda solicitado",
         "UntrackedAdopted": "Tokens añadidos a la bóveda",
         "UntrackedDisowned": "Tokens no solicitados rechazados",
@@ -3157,7 +3157,7 @@
     "sanctions": {
       "title": "Esta billetera está marcada por el control de sanciones de Vaipakam.",
       "line1": "La billetera conectada está marcada por el control de sanciones de Vaipakam, que verifica la billetera y cualquier remitente que haya declarado al recuperar tokens frente al oráculo de sanciones on-chain configurado.",
-      "line2": "Las nuevas posiciones (ofertas, préstamos, alquileres, depósitos) están bloqueadas y no pasarán.",
+      "line2": "Las nuevas posiciones (ofertas, préstamos, alquileres, añadir a tu bóveda) están bloqueadas y no pasarán.",
       "line3": "Reembolsar y cerrar posiciones existentes sigue abierto para que tus contrapartes puedan quedar cubiertas, pero los reclamos y cobros de fondos hacia esta billetera están bloqueados mientras esté marcada.",
       "recourseTestList": "Esta billetera está en la lista de prueba propia de esta red de prueba, que su operador mantiene para pruebas. Si no esperabas esto, contacta al operador de esta red de prueba.",
       "recourseBoth": "Esta billetera está tanto en la lista de prueba propia de esta red de prueba como en la lista de sanciones que esta amplía. Quitarla de la lista de prueba no eliminaría la marca de la otra lista; si crees que esa marca es un error, contacta al proveedor de esa lista.",
@@ -4053,8 +4053,8 @@
       "tokenId": "ID del token"
     },
     "depository": {
-      "title": "Depositar o retirar",
-      "body": "Guarda cualquier token o NFT en tu Vault sin un préstamo. Puedes retirar lo que depositaste o lo que se te pagó dentro de la bóveda, salvo que una oferta o un pago en cola lo retenga. Lo que el protocolo guarda en tu Vault para un préstamo, una oferta o un reclamo queda fuera de alcance aquí.",
+      "title": "Añadir o retirar",
+      "body": "Guarda cualquier token o NFT en tu Vault sin un préstamo. Puedes retirar lo que añadiste o lo que se te pagó dentro de la bóveda, salvo que una oferta o un pago en cola lo retenga. Lo que el protocolo guarda en tu Vault para un préstamo, una oferta o un reclamo queda fuera de alcance aquí.",
       "managedTitle": "Retirar de la cuenta que gestionas",
       "managedBody": "Esta cuenta se trasladó a tu billetera. Puedes retirar lo que su titular puede sacar. Se paga a tu billetera tras la espera de la cuenta.",
       "assetLabel": "Dirección del contrato",
@@ -4064,7 +4064,7 @@
       "freeUnknown": "No pudimos leer el importe que puedes retirar en este momento.",
       "decimalsUnknown": "No pudimos leer los decimales de este token en este momento, así que aún no se puede comprobar ningún importe.",
       "decimalsRetry": "Comprobar de nuevo",
-      "retiredNote": "La cuenta de esta billetera se trasladó a {{controller}}. Ahora la gestiona esa billetera: esta ya no puede depositar en ella ni retirar de ella.",
+      "retiredNote": "La cuenta de esta billetera se trasladó a {{controller}}. Ahora la gestiona esa billetera: esta ya no puede añadir a ella ni retirar de ella.",
       "rawUnitsNote": "Este token no indica sus decimales, así que las cantidades aquí están en sus unidades base más pequeñas.",
       "escapeNote": "El protocolo lleva en pausa más tiempo que el plazo de la salida de emergencia, así que la salida de emergencia está abierta: tu retiro va directamente a tu propia billetera.",
       "protectionUnknown": "No pudimos leer la configuración de protección ni la cola de pagos en espera, así que los retiros están desactivados hasta saber si un retiro se paga ya, espera o se rechaza.",
@@ -4085,21 +4085,21 @@
       "queuedNote": "La protección está activada, así que un retiro espera {{delay}} antes de pagarse a tu billetera. Tú o tus firmantes de recuperación pueden cancelarlo mientras tanto.",
       "lockedNote": "Esta cuenta está bloqueada, así que no se puede retirar nada hasta que se desbloquee.",
       "cosignNote": "Esta cuenta también exige que un firmante de recuperación cofirme cada pago: tras la espera, solo se paga cuando un firmante lo ha cofirmado.",
-      "deposit": "Depositar",
+      "deposit": "Añadir a la bóveda",
       "withdraw": "Retirar a mi billetera",
       "withdrawQueue": "Poner en cola un retiro a mi billetera",
-      "depositDone": "Depositado. Puede tardar un momento en aparecer en tu Vault.",
+      "depositDone": "Añadido. Puede tardar un momento en aparecer en tu Vault.",
       "withdrawDone": "Retirado a tu billetera.",
       "withdrawQueued": "Retiro en cola. Lo encontrarás en Protección de la bóveda, con su código de solicitud.",
       "withdrawHeld": "La cuenta está bloqueada o su cola está llena, así que no se pagó nada: el importe se quedó en tu Vault. Vuelve a retirarlo cuando la cuenta pueda poner un pago en cola.",
       "queueFullNote": "Esta cuenta tiene 16 pagos y transferencias en espera, el máximo, así que no se puede poner en cola un nuevo retiro hasta que uno se pague o se cancele.",
-      "nftNotHeld": "Esta billetera no tiene ese token (o no esa cantidad), así que no hay nada que depositar."
+      "nftNotHeld": "Esta billetera no tiene ese token (o no esa cantidad), así que no hay nada que añadir."
     },
     "protectOffer": {
       "title": "¿Proteger esta cuenta?",
-      "lead": "Este es tu primer depósito. La protección es tu decisión: puedes activarla ahora, más tarde o nunca.",
-      "off": "Tal como está, lo que deposites puede retirarse a tu wallet o usarse de inmediato.",
-      "on": "Con la protección activada, lo que deposites sería tu saldo Protegido: un retiro a una wallet espera tu plazo de protección. Tu saldo Disponible sería cero.",
+      "lead": "Es la primera vez que añades algo a tu bóveda. La protección es tu decisión: puedes activarla ahora, más tarde o nunca.",
+      "off": "Tal como está, lo que añadas puede retirarse a tu wallet o usarse de inmediato.",
+      "on": "Con la protección activada, lo que añadas sería tu saldo Protegido: un retiro a una wallet espera tu plazo de protección. Tu saldo Disponible sería cero.",
       "ready": "Tu saldo Disponible es lo que tus propios pasos en la plataforma pueden gastar de inmediato. Lo aumentas directamente desde tu wallet al instante, o desde el saldo Protegido tras el plazo. Nunca paga a una wallet.",
       "recovery": "La protección necesita una dirección de recuperación, que configuras con la propia firma de esa dirección.",
       "setUp": "Configurar ahora",
@@ -4392,7 +4392,7 @@
         "balance": "Tu reserva para el grupo de préstamos de este préstamo: {{amount}}",
         "reserved": "La próxima extensión de este préstamo puede tomar de ella ahora: {{amount}}",
         "shared": "La reserva la comparten los {{count}} préstamos de este grupo. Primero se aparta lo que tus instrucciones permanentes deben pagar ahora, y solo el préstamo que vence antes la usa para una extensión.",
-        "noBorrowing": "Este préstamo aún no está en un grupo de préstamos. Un grupo de préstamos son tus préstamos sobre un mismo par, gestionados como uno; tu primer depósito abre uno para este préstamo.",
+        "noBorrowing": "Este préstamo aún no está en un grupo de préstamos. Un grupo de préstamos son tus préstamos sobre un mismo par, gestionados como uno; el primer importe que añadas abre uno para este préstamo.",
         "otherFree": "Otro saldo libre en tu vault: {{amount}}",
         "chargeNow": "Una extensión ahora costaría: {{amount}}",
         "chargeAtEnd": "Al final de la ventana costaría: {{amount}}",
@@ -4414,13 +4414,13 @@
         "fundClosed": "Solo se puede añadir una reserva mientras este préstamo pueda extenderse.",
         "fundUnknown": "No pudimos leer si este préstamo puede extenderse ahora, así que añadir a la reserva queda desactivado hasta que podamos. Retirarla no se ve afectado.",
         "amountUnread": "No pudimos leer los datos de este token, así que el importe no puede indicarse con exactitud y el retiro queda desactivado hasta que podamos.",
-        "review": "Revisar depósito",
+        "review": "Revisar importe",
         "receiptAdd": {
           "youReceive": "Nada por ahora. {{amount}} queda apartado en tu vault para el grupo de préstamos de este préstamo.",
           "youLock": "{{amount}} pasa de tu billetera a tu vault, reservado para el grupo de préstamos de este préstamo (se abre uno para él si no está en ninguno). Sigue siendo tuyo y puedes retirar lo no usado en cualquier momento.",
           "youMayOwe": "Nada más. Cada extensión cobra primero de esta reserva, en la medida en que pueda usarla, y luego de otro {{symbol}} libre en tu vault, nunca de tu billetera.",
           "youCanLose": "Lo que cobran las extensiones: el interés de cada plazo que cierran y cualquier recargo por demora, dentro de los límites que ambas partes fijaron.",
-          "fees": "Sin comisión del protocolo por el depósito. Tu monedero puede pedirte antes que apruebes exactamente {{amount}}.",
+          "fees": "Sin comisión del protocolo por añadirlo. Tu monedero puede pedirte antes que apruebes exactamente {{amount}}.",
           "whenThisEnds": "Cuando la retires. El reembolso, el impago y la liquidación la dejan donde está."
         },
         "reviewWithdraw": "Revisar retiro",
@@ -4452,7 +4452,7 @@
         "loans": "Préstamos que contiene ahora:",
         "unavailable": "No pudimos buscar reservas de grupos de préstamos ahora. Vuelve a intentarlo en breve.",
         "unread": "No pudimos leer tu reserva del grupo de préstamos #{{id}} ahora.",
-        "truncated": "Aquí solo se comprueban los grupos de préstamos indicados por tus depósitos de reserva más recientes, así que puede que no aparezca una reserva más antigua."
+        "truncated": "Aquí solo se comprueban los grupos de préstamos indicados por los importes de reserva que añadiste más recientemente, así que puede que no aparezca una reserva más antigua."
       }
     },
     "statement": {
@@ -4837,7 +4837,7 @@
     "IlliquidPairNotConsented": "Ambas partes deben aceptar los términos de activo ilíquido antes de continuar.",
     "RiskTierTooLow": "Tu nivel de riesgo VPFI está por debajo del requerido por esta oferta.",
     "FeeTooHigh": "La comisión de esta acción supera el máximo permitido.",
-    "NoVault": "Esta billetera aún no tiene Vault. Ábrelo mediante un depósito o tu primer préstamo y vuelve a intentar.",
+    "NoVault": "Esta billetera aún no tiene Vault. Ábrelo añadiendo un token o con tu primer préstamo y vuelve a intentar.",
     "PrincipalNotKYCd": "Esta acción requiere verificación de identidad (KYC) para este tamaño en este despliegue.",
     "NothingHeldForOfferToken": "No hay nada retenido para el token de posición de esta oferta en ese activo, así que no hay nada que cobrar.",
     "PrincipalSanctioned": "Esta billetera está marcada por el oráculo de sanciones on-chain, por lo que el protocolo no puede abrir una nueva posición para ella.",

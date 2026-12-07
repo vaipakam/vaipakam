@@ -70,7 +70,7 @@ gate 被拒绝。
 这是 wallet-level opt-in flag，把您持有的 VPFI 转化为 fee 折扣。
 **作为 borrower**，折扣是对 Loan Initiation Fee 的直接减免，在 loan 被
 accept 时以 lending asset 计收，不会从您的 vault 中扣除任何东西。
-**作为 lender**，收益费折扣在 settlement 时适用；若已配置 VPFI 价格参考，
+**作为 lender**，利息费折扣在 settlement 时适用；若已配置 VPFI 价格参考，
 也可改为从您的 vault 中以 VPFI 结算，使您保留 lending asset 中的全额费用。
 Default：off。off 表示每笔 fee 的 100% 都用 principal asset 支付；
 on 则会应用 time-weighted discount。
@@ -113,15 +113,15 @@ top up 拉高，最小值不会。
 终究会退出这段历史，而按整笔 loan 求平均则会一直保留它们。这次改动加强了
 对短暂 top up 的防御，也缩短了记忆。
 
-**以上针对的是 lender yield fee。** Borrower 的发起费费率在 loan 被 accept 时
+**以上针对的是 lender interest fee。** Borrower 的发起费费率在 loan 被 accept 时
 读取一次，此后 withdraw 或 top up 都不会改变它。
 
-discount 在 settlement 时适用于 lender yield fee，也适用于 borrower
+discount 在 settlement 时适用于 lender interest fee，也适用于 borrower
 Loan Initiation Fee——就后者而言，它是**对您以 lending asset 支付的费用的直接减免**，在 loan 被 accept 时生效。不会从您的 vault 中扣除 VPFI 来支付该费用，之后也没有任何 rebate 可以 claim。
 
 > **如果您在等待 Loan Initiation Fee 的 rebate，请读这一段。** 早期模型会预先以 VPFI 收取全额费用，在 loan 存续期间托管，并在您 claim 时退回其中一部分。**该路径已被移除。** 从未有任何 loan 在这条路径上开立，因此没有任何 loan 为其 initiation fee 托管 VPFI，也没有待领的 rebate——等待它等于等待一笔不可能到账的钱。
 
-> **Network gas 与协议费用是分开的。** 上面的 discount 适用于 Vaipakam 的 **protocol fees**（yield fee `{liveValue:treasuryFeeBps}`%、Loan Initiation Fee）。每次 on-chain action 都需要的 **blockchain 网络 gas 费**（在 Base / Sepolia / Arbitrum 等链上 create offer / accept / repay / claim / withdraw 等操作时支付给 validators）不是协议费用。Vaipakam 从不收取，由网络收取。它无法按 tier 处理或 rebate，并且取决于 submission 时该链的拥堵情况，与 loan 大小或您的 VPFI tier 无关。
+> **Network gas 与协议费用是分开的。** 上面的 discount 适用于 Vaipakam 的 **protocol fees**（interest fee `{liveValue:treasuryFeeBps}`%、Loan Initiation Fee）。每次 on-chain action 都需要的 **blockchain 网络 gas 费**（在 Base / Sepolia / Arbitrum 等链上 create offer / accept / repay / claim / withdraw 等操作时支付给 validators）不是协议费用。Vaipakam 从不收取，由网络收取。它无法按 tier 处理或 rebate，并且取决于 submission 时该链的拥堵情况，与 loan 大小或您的 VPFI tier 无关。
 
 <a id="dashboard.rewards-summary"></a>
 
@@ -537,7 +537,7 @@ GTT 报价，此到期是报价的原始 GTT 到期时间；出借人接受不�
   给 diamond 的瀑布。销售是由抵押品出资的还款，因此 diamond 结算该净额的方式与成交
   那一刻的还款完全相同：贷款变为已还款；出借人应得部分（贷款以
   `useFullTermInterest = true` 创建时为完整票面，否则为截至当时
-  累积的利息，再加上出借人的任何 yield-fee 折扣）放入出借人的
+  累积的利息，再加上出借人的任何 interest-fee 折扣）放入出借人的
   vault，并通过普通的出借人索赔支付给当前出借人仓位持有者；国库
   收取扣除该折扣后的削减；其余部分发送到当前借款人仓位持有者的
   钱包。如果其余部分无法支付到该钱包，将被保留，并通过 Claim Center
@@ -875,7 +875,7 @@ locked" 等)。
 - **Claim as lender** — 仅在 terminal state 可用。返回 principal 和 interest
   减去 loan 创建时固定的 treasury cut (按当前费率创建的 loan 为
   `{liveValue:treasuryFeeBps}`%；consent on 时，会再由您的
-  time-weighted VPFI yield-fee discount 降低)。会 burn lender position NFT。
+  time-weighted VPFI interest-fee discount 降低)。会 burn lender position NFT。
 - **Initiate early withdrawal** — 以 asking price 把 lender position
   NFT list 出售。完成销售的 buyer 会接管您这一侧；您获得 proceeds。
   sale fill 前可以 cancel。
@@ -1549,7 +1549,7 @@ governance 可以修改它。
 
 折扣适用于：
 
-- **作为 lender**：协议从您所赚利息中收取的收益费。每次结算利息时
+- **作为 lender**：协议从您所赚利息中收取的利息费。每次结算利息时
   （例如还款、preclose 或 refinance）都会读取，使用的是当时的 tier，
   而不是 loan 开始时的 tier。
 - **作为 borrower**：loan 开始时收取的 Loan Initiation Fee。只在 accept
@@ -1956,7 +1956,7 @@ Lend 通过出借人发送的 `acceptOffer(offerId, terms, signature)`，直接�
 
 ### Lend：报价的全额费用档
 
-出借人的选择同样是 `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`，在 `createOffer` 之后发送。一旦报价被全部承接或关闭，它会以 `OfferAlreadyAccepted` 被拒绝；部分撮合的报价仍可设置，适用于其之后的贷款。报价按 `quoteCStar` 在 `amount` 和 `amountMax` 计价，上限默认取 `amountMax` 处的报价。每笔贷款单独按其本金计价并对照 `maxCStar` 检查，条件与请求相同（`FeeEntitlementDisabled`、`FeeEntitlementFullOptInFailed`、`FeeEntitlementTariffAboveAuth`，或在允许时降级）；出借人的检查使用金库当前的可用 VPFI。收取费用档后，贷款的 `lenderMode` 被标记为 Full，此后每次出借人收益费结算都会把 `FULL_MODE_FEE_DISCOUNT_BONUS_BPS`（1000）加到仓位持有人对协议份额的折扣上，上限为 `MAX_FEE_DISCOUNT_BPS`（5000），无论是否开启持有折扣同意。原地延期（`repriceFeeEntitlementOnExtension`）会在新期限内把标记设为 None。
+出借人的选择同样是 `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`，在 `createOffer` 之后发送。一旦报价被全部承接或关闭，它会以 `OfferAlreadyAccepted` 被拒绝；部分撮合的报价仍可设置，适用于其之后的贷款。报价按 `quoteCStar` 在 `amount` 和 `amountMax` 计价，上限默认取 `amountMax` 处的报价。每笔贷款单独按其本金计价并对照 `maxCStar` 检查，条件与请求相同（`FeeEntitlementDisabled`、`FeeEntitlementFullOptInFailed`、`FeeEntitlementTariffAboveAuth`，或在允许时降级）；出借人的检查使用金库当前的可用 VPFI。收取费用档后，贷款的 `lenderMode` 被标记为 Full，此后每次出借人利息费结算都会把 `FULL_MODE_FEE_DISCOUNT_BONUS_BPS`（1000）加到仓位持有人对协议份额的折扣上，上限为 `MAX_FEE_DISCOUNT_BPS`（5000），无论是否开启持有折扣同意。原地延期（`repriceFeeEntitlementOnExtension`）会在新期限内把标记设为 None。
 
 <a id="lend-offer-review"></a>
 

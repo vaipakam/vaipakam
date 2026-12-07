@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project level instruction
 
-- Currently developing a project called 'Vaipakam' (a Tamil name for 'Bank') which is a 'Decentralised P2P Lending, Borrowing and NFT Rental Platform'.
+- Currently developing a project called 'Vaipakam' (a Tamil name for 'Bank') which is a 'non-custodial, vault-to-vault lending and borrowing platform (fixed rate and term agreed by lender and borrower, no pool, no middleman), with NFT rental'.
 - Follow the coding standards, style conventions and develop code by following best practices approach and with proper nat comments
 - Expects the code maintainability easier
 - Expects decisions based on architecturally strong Layered & Modular Approach
@@ -81,7 +81,7 @@ forge coverage
 
 ## Architecture
 
-This is a **decentralized P2P lending platform** using the **EIP-2535 Diamond Standard** (multi-facet proxy).
+This is a **non-custodial, vault-to-vault lending platform** using the **EIP-2535 Diamond Standard** (multi-facet proxy).
 
 ### Diamond Pattern
 

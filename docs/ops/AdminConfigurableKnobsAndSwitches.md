@@ -91,13 +91,13 @@ term rounded up, so raising any of the four can make a standing
 signed order unfillable until the fee comes back down.
 
 **It is charged in the LENDING ASSET, not in VPFI.** #1352 moved the
-fee into the lending asset, and #1980 removed the old peg-custody
-borrower path from the code: no loan puts any VPFI into borrower-LIF
-custody, and no loan earns a settlement rebate. That is NOT the
+fee into the lending asset, and #1980 removed the old peg-held
+borrower path from the code: no loan puts any VPFI into a borrower-LIF
+holding, and no loan earns a settlement rebate. That is NOT the
 broader claim that no VPFI moves at origination: a loan whose party
 opts into the **Full tariff** does hand that party's non-refundable
 `C*` into the Diamond, credited to the recycle bucket. Different
-custody, different counter, no rebate. The borrower's
+holder, different counter, no rebate. The borrower's
 time-weighted VPFI hold tier is applied as a **direct reduction of
 the lending-asset fee at acceptance** (the "HoldOnly" path), pinned
 at origination so a post-hoc top-up cannot game it. Two conditions
@@ -110,7 +110,7 @@ floor no matter how much VPFI is held or which tariff is opted into.
 
 There is no older lifecycle still running. The platform is pre-live
 and every chain is deployed fresh, so no loan was ever opened on the
-peg-custody path; the up-front VPFI charge, the rebate at proper
+peg-held path; the up-front VPFI charge, the rebate at proper
 close and the forfeit on default are gone from the code (#1980).
 No knob turns them back on.
 
@@ -150,7 +150,7 @@ per-party Full tariff is enabled and confirmed for that loan, a flat
 +10-point bonus — and the sum is then clamped to 50%
 (`MAX_FEE_DISCOUNT_BPS`) before it is applied. So configuring a
 90%-BPS tier does not create a 90% discount; it creates a discount
-that clamps to half. The same clamp bounds the lender-side yield-fee
+that clamps to half. The same clamp bounds the lender-side interest-fee
 discount.
 
 The accumulator that produces the time-weighted value re-stamps at
@@ -268,7 +268,7 @@ It does **not** change how any loan is priced — only the admission gate.
 guidance + automated/delegated pricing**, NOT to override human-typed offer
 rates. **Default `address(0)` = the IDENTITY model: the user-supplied rate
 stands, today's behaviour, zero-config.** Vaipakam's market rate is set by the
-human P2P order book (price discovery); registering a model never rewrites a
+human order book (price discovery); registering a model never rewrites a
 manually-created offer — it is consulted only by the dApp (as a suggestion)
 and by automated flows (auto-lend / auto-roll / keeper-posted intents, #393;
 risk premiums, #394) that price the offers they post on a user's behalf.
@@ -468,7 +468,7 @@ redeploy.
 > `VPFI_PER_ETH_FIXED_PHASE1` — the launch-era conversion class (§14.2)
 > is forbidden, so a flat native-VPFI tariff replaces it. Consequently
 > the tariff has **no numeraire linkage**, and is tuned only via
-> `setNotificationFee`. The billed tariff moves into Diamond custody and
+> `setNotificationFee`. The billed tariff moves to the Diamond and
 > credits the recycle bucket (`RecycleSource.NotificationFee`) — the
 > first live non-forfeit absorption class (governor §4.1 Layer 0) — never
 > routed to treasury.
@@ -1029,8 +1029,8 @@ optional:
   previous lender keeps the proceeds themselves, not merely the
   discount). The periodic-interest auto-liquidation leg is NOT one of
   them — an earlier revision of this note counted it as a sixth; it
-  deducts a handling fee on swap PROCEEDS and charges no lender yield
-  fee at all, so the bump has nothing to reduce there. The collateral
+  deducts a handling fee on swap PROCEEDS and charges no lender
+  interest fee at all, so the bump has nothing to reduce there. The collateral
   prepay-SALE terminals were listed here too and are also REMOVED: they
   do pay a raw treasury leg with no eligibility call, but that leg is an
   ADDITIVE consideration item funded from the sale price — the lender
@@ -1174,32 +1174,6 @@ Address wiring for the #1568 Mode-A planned-surplus repatriation
 transport. Address-shaped, no numeric range. They are what makes a
 flagged surplus actionable; until they are set the surplus flag is
 purely advisory.
-
-## KYC (industrial-fork only — OFF on retail)
-
-### KYC tier 0 / tier 1 thresholds (numeraire)
-
-Range each: **[100, 1,000,000]** in 1e18-scaled numeraire-units —
-which, under the post-deploy default (`numeraireSymbol` empty,
-`ethNumeraireFeed` pointing at Chainlink ETH/USD), is read as USD
-($100 to $1M). Tier 0 must be < tier 1.
-
-> KYC is **OFF on the retail deploy** per CLAUDE.md — the
-> `kycEnforcementEnabled` flag stays `false` post-deploy; the
-> threshold values aren't read. These bounds are
-> belt-and-suspenders for the retail deploy and load-bearing for
-> the industrial fork.
-
-> **Generalizing Numeraire — B1 (2026-05-03).** The thresholds are stored in
-> numeraire-units (storage fields `kycTier0ThresholdNumeraire` /
-> `kycTier1ThresholdNumeraire`). After B1, both the threshold AND
-> the asset value are in numeraire-units (`getAssetPrice` returns
-> numeraire-quoted natively from the rotated Chainlink feeds), so
-> the comparison sites (`OfferFacet`, `RiskFacet`,
-> `DefaultedFacet`) compare numeraire-vs-numeraire — no boundary
-> conversion. The reference currency is fixed at deploy (see
-> "Numeraire, fixed at deploy" under "Periodic Interest Payment"
-> below); `updateKYCThresholds` re-tunes within it.
 
 ## Range orders and the matching kill-switch
 
@@ -1421,7 +1395,7 @@ numeraire (`PriceGuardNumeraireMismatch`). Moving a deployment to another
 reference currency is a fresh deployment.
 
 Every value denominated in it (`minPrincipalForFinerCadence`, the offer
-value floor, the standing-intent floor, the KYC tier thresholds) is tuned on
+value floor and the standing-intent floor) is tuned on
 its own setter, within the one numeraire. The feeds that quote it are guard
 entries (`EthNumeraireFeed`, `PythFeedId`, above).
 
@@ -1515,7 +1489,7 @@ no treasury pointer in the protocol registry. `AdminFacet.getTreasury()`
 reads the `TREASURY` of the CURRENT vault code (zero when no beacon is
 installed).
 
-The treasury is the destination for all yield-fee and loan-initiation-fee
+The treasury is the destination for all interest-fee and loan-initiation-fee
 flows that don't go to the matcher kickback or the VPFI tier discount
 (a direct reduction of the fee charged, not a rebate — see the
 Loan Initiation Fee section above).
@@ -1724,19 +1698,16 @@ follow-up drain.
 
 ### Sanctions oracle address
 
-(any `ISanctionsList`; never Chainalysis's retired on-chain oracle.
-Mainnets are meant to use Vaipakam's own `SanctionsList` — the OFAC SDN
-digital-currency addresses kept on-chain under split roles (an automated adder may only list; the
-multisig remover alone may delist, decided 2026-10-18), with the
-source file's hash and publication date recorded per update, OR-composed
-with RedStone's Sanctions Oracle where it is deployed (owner decision on
-#2443, 2026-10-17). Where the adder runs is still open, and no
-script configures a mainnet yet; testnets use the admin's
-`TestnetSanctionsOverlay`). Zero leaves the
-sanctions check fail-open during the deploy window (intentional);
-non-zero enables Tier-1 sanctions screening on protocol entrypoints.
-See CLAUDE.md "Retail-deploy policy" — sanctions ON, KYC + country-
-pair OFF on the retail deploy.
+`ProfileFacet.setSanctionsOracle(address)`, held by the Diamond owner
+(the admin multisig, then the timelock), sets the on-chain list the
+Diamond screens wallets against. A flagged wallet is refused at the
+entry points that open a position, move value to it or claim (offers,
+accepts, vault creation, VPFI moves, liquidation calls, early exits,
+preclose, refinance and claims); repayment, default and time-based
+liquidation stay open so the other party can be made whole. While
+it is unset, no wallet is screened. How the list is kept is described in
+the operations file `docs/ops/SanctionsListOperations.md`, which is not
+published here.
 
 ---
 
@@ -1769,7 +1740,7 @@ Master flag for the auto-lend opt-in.
   unexpected lender-side risk.
 - **When to flip off:** if a real-world scenario surfaces where
   auto-lend posts standing offers under terms the lender wouldn't
-  have accepted manually (e.g., a mass-vault-deposit script gets
+  have accepted manually (e.g., a script that adds to many vaults at once gets
   matched against the worst counterparties available). Flipping
   off freezes new opt-ins; existing standing offers remain on the
   book until cancelled or matched.
@@ -1961,7 +1932,7 @@ after handover — the same posture as the #399 backstop switches.
   (mass mis-priced auto-actions). It is the broad incident lever; the
   per-user keeper revoke is the narrow one.
 
-### `aggregatorAdaptersPaused` — external yield-aggregator pause
+### `aggregatorAdaptersPaused` — external aggregator pause
 
 - **Getter:** `AdminFacet.aggregatorAdaptersPaused() → bool` (#1637).
   Read it after the setter to confirm the switch took effect.

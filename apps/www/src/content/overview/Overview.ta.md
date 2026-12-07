@@ -93,12 +93,12 @@ Interest = 1,000 USDC × 8% × (30 / 365) = ~6.58 USDC
 settlement-க்கு நகர்கிறது. அதிலிருந்து:
 
 - நீங்கள் **`{liveValue:exampleLenderNet}` USDC** பெறுகிறீர்கள் (principal + interest, ஆனால் interest
-  portion-ல் மட்டும் `{liveValue:treasuryFeeBps}`% Yield Fee கழித்த பின்)
-- Treasury **`{liveValue:exampleTreasuryYieldFee}` USDC**-ஐ Yield Fee-ஆக பெறுகிறது
+  portion-ல் மட்டும் `{liveValue:treasuryFeeBps}`% வட்டிக் கட்டணம் கழித்த பின்)
+- Treasury **`{liveValue:exampleTreasuryYieldFee}` USDC**-ஐ வட்டிக் கட்டணம்-ஆக பெறுகிறது
 - Borrower-ன் WETH unlock ஆகிறது
 
 இந்த எண்கள் cent வரை round செய்யப்பட்டவை. சரியான interest 6.575342 USDC,
-சரியான Yield Fee `{liveValue:exampleTreasuryYieldFeeExact}` USDC. எனவே round செய்த ஒரு எண்ணிலிருந்து
+சரியான வட்டிக் கட்டணம் `{liveValue:exampleTreasuryYieldFeeExact}` USDC. எனவே round செய்த ஒரு எண்ணிலிருந்து
 இன்னொன்றைக் கழித்தால் ஒரு cent வித்தியாசம் வரும் — protocol round
 செய்யாத தொகைகளில் settle செய்கிறது.
 
@@ -195,10 +195,10 @@ path-ஐ விளக்குகிறது. Consent box tick செய்ய�
 
 இரண்டு fees மட்டும்; இரண்டும் மிகச் சிறியது:
 
-- **Yield Fee — `{liveValue:treasuryFeeBps}`%** நீங்கள் lender-ஆக சம்பாதிக்கும்
+- **வட்டிக் கட்டணம் — `{liveValue:treasuryFeeBps}`%** நீங்கள் lender-ஆக சம்பாதிக்கும்
   **interest**-ல் (principal-ல் அல்ல). 1,000 USDC-க்கு 30-day 8% APR loan எடுத்தால்,
   lender சுமார் 6.58 USDC interest பெறுகிறார்; அதில் default rate-ல் சுமார் 0.132
-  USDC Yield Fee.
+  USDC வட்டிக் கட்டணம்.
 - **Loan Initiation Fee** — loan காலத்தைப் பொறுத்த lending amount-ன் ஒரு பங்கு,
   origination நேரத்தில் borrower செலுத்துவார்: `{liveValue:lifBaseTermDays}` நாட்கள் வரையிலான
   காலத்துக்கு `{liveValue:loanInitiationFeeBps}`%, பின்னர் `{liveValue:lifYearDays}` நாட்களில் `{liveValue:lifYearlyBps}`%
@@ -208,7 +208,7 @@ path-ஐ விளக்குகிறது. Consent box tick செய்ய�
 
 இரண்டு fees-மும் vault-ல் VPFI hold செய்வதன் மூலம் **`{liveValue:tier4DiscountBps}`%
 வரை discount** பெறலாம் (கீழே பார்க்கவும்). Default அல்லது liquidation நேரத்தில்
-recovered interest-ல் Yield Fee வசூலிக்கப்படாது - failed loan-இலிருந்து protocol
+recovered interest-ல் வட்டிக் கட்டணம் வசூலிக்கப்படாது - failed loan-இலிருந்து protocol
 profit செய்யாது.
 
 Withdrawal fees இல்லை, idle fees இல்லை, streaming fees இல்லை, principal-ல்
@@ -223,7 +223,7 @@ Withdrawal fees இல்லை, idle fees இல்லை, streaming fees இ�
 > chain-ல் எந்த token-ஐ அனுப்புவதற்கும் pay செய்யும் அதே fee தான்.
 > அந்த amount chain மற்றும் அந்த நேரத்தின் network congestion-ஐ
 > பொறுத்தது, உங்கள் loan size-ஐ அல்ல. மேலே குறிப்பிடப்பட்ட protocol
-> fees (Yield Fee `{liveValue:treasuryFeeBps}`%, Loan Initiation Fee)
+> fees (வட்டிக் கட்டணம் `{liveValue:treasuryFeeBps}`%, Loan Initiation Fee)
 > network gas-ஐ விட்டு முற்றிலும்
 > தனியானவை மற்றும் protocol தானே வசூலிக்கும் ஒரே charges.
 
