@@ -1125,8 +1125,9 @@ jobs:
           # The one stated exception (#4305, owner decision 2026-12-07):
           # the prelive Terms restart at version 1. A path passes only
           # when .github/terms-restart-ack.json names it WITH the exact
-          # blob it has on the base, so the entries cover the retired
-          # test editions' bytes and nothing else; once the restart is on
+          # blob it has on the base AND the change matches the entry's
+          # outcome (removed, or exactly the named new blob), so the
+          # entries cover this restart and nothing else; once it is on
           # the base those blobs are gone and the file matches nothing.
           # Every excepted path is printed.
           ACK=.github/terms-restart-ack.json
@@ -1134,10 +1135,18 @@ jobs:
             KEPT=""
             while IFS= read -r f; do
               [[ -z "$f" ]] && continue
-              WANT=$(jq -r --arg p "$f" '.allowed[] | select(.path == $p) | .baseBlob' "$ACK")
-              HAVE=$(git rev-parse "$BASE_SHA:$f" 2>/dev/null || true)
-              if [[ -n "$WANT" && "$WANT" == "$HAVE" ]]; then
-                echo "::warning::$f changed under the stated Terms restart exception (#4305, $ACK), base blob $HAVE"
+              WANT=$(jq -r --arg p "$f" '.allowed[] | select(.path == $p) | .baseBlob // empty' "$ACK")
+              HAVE=$(git rev-parse --verify --quiet "$BASE_SHA:$f" || true)
+              # The entry also names the OUTCOME: removed, or replaced by
+              # exactly one new blob. Any other rewrite of the file fails.
+              REMOVED=$(jq -r --arg p "$f" '.allowed[] | select(.path == $p) | .removed // false' "$ACK")
+              HEAD_WANT=$(jq -r --arg p "$f" '.allowed[] | select(.path == $p) | .headBlob // empty' "$ACK")
+              HEAD_HAVE=$(git rev-parse --verify --quiet "HEAD:$f" || true)
+              OUTCOME_OK=false
+              if [[ "$REMOVED" == "true" && -z "$HEAD_HAVE" ]]; then OUTCOME_OK=true; fi
+              if [[ -n "$HEAD_WANT" && "$HEAD_WANT" == "$HEAD_HAVE" ]]; then OUTCOME_OK=true; fi
+              if [[ -n "$WANT" && "$WANT" == "$HAVE" && "$OUTCOME_OK" == "true" ]]; then
+                echo "::warning::$f changed under the stated Terms restart exception (#4305, $ACK): base blob $HAVE, now ${HEAD_HAVE:-removed}"
               else
                 KEPT+="$f"$'\n'
               fi
