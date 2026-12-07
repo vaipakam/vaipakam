@@ -8,12 +8,19 @@
  * the card is open, since the fee level moves.
  */
 import { useQuery } from '@tanstack/react-query';
-import type { Abi } from 'viem';
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  ExecutionRevertedError,
+  type Abi,
+  type PublicClient,
+} from 'viem';
 import { usePublicClient } from 'wagmi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { useActiveChain } from '../chain/useActiveChain';
 import { submitErrorText } from '../lib/errors';
+import { bestEffortGasEstimate, type EncodedMulticallCall, type MulticallResult } from './multicall';
 import { feeWeiOf, networkFeeView, valuesCoinThroughWeth, type NetworkFeeView } from './networkFee';
 
 /** The step whose fee is estimated: the same call the step's button sends. */
@@ -33,6 +40,60 @@ export interface NetworkFeeStep {
 }
 
 const REFRESH_MS = 30_000;
+
+/** The step's gas estimate. A best-effort batch (the Diamond's `multicall`)
+ *  is estimated the way the write path sizes it, on its strict or marked
+ *  form (`bestEffortGasEstimate`), since estimating the best-effort form
+ *  directly can return a figure at which its items run out of gas and are
+ *  skipped. Null when the batch gives no figure. */
+async function estimateStep(
+  client: PublicClient,
+  diamond: `0x${string}`,
+  s: NetworkFeeStep,
+  account: `0x${string}`,
+): Promise<bigint | null> {
+  if (s.functionName === 'multicall' && !s.target) {
+    const estimate = await bestEffortGasEstimate(s.args[0] as EncodedMulticallCall[], {
+      estimate: (calls) =>
+        client.estimateContractGas({
+          address: diamond,
+          abi: DIAMOND_ABI_VIEM,
+          functionName: 'multicall',
+          args: [calls],
+          account,
+        }),
+      simulate: async (calls) =>
+        (
+          await client.simulateContract({
+            address: diamond,
+            abi: DIAMOND_ABI_VIEM,
+            functionName: 'multicall',
+            args: [calls],
+            account,
+          })
+        ).result as readonly MulticallResult[],
+    });
+    return estimate ?? null;
+  }
+  return client.estimateContractGas({
+    address: s.target?.address ?? diamond,
+    abi: s.target?.abi ?? DIAMOND_ABI_VIEM,
+    functionName: s.functionName,
+    args: s.args as unknown[],
+    account,
+  });
+}
+
+/** Whether the node established that the call reverts (a refusal with or
+ *  without a reason), as opposed to failing to answer. */
+export function isExecutionRefusal(err: unknown): boolean {
+  return (
+    err instanceof BaseError &&
+    err.walk(
+      (e) => e instanceof ContractFunctionRevertedError || e instanceof ExecutionRevertedError,
+    ) !== null
+  );
+}
 
 function stepKey(step: NetworkFeeStep): string {
   return JSON.stringify(step, (_k, v) => (typeof v === 'bigint' ? `${v}n` : v));
@@ -55,21 +116,21 @@ export function useNetworkFee(step: NetworkFeeStep | null): NetworkFeeView | und
       const chain = walletChain!;
       const s = step!;
       const [estimate, gasPriceWei] = await Promise.all([
-        client
-          .estimateContractGas({
-            address: s.target?.address ?? chain.diamondAddress,
-            abi: s.target?.abi ?? DIAMOND_ABI_VIEM,
-            functionName: s.functionName,
-            args: s.args as unknown[],
-            account: address!,
-          })
-          .then(
-            (gas) => ({ ok: true as const, gas }),
-            (err: unknown) => ({ ok: false as const, err }),
-          ),
+        estimateStep(client, chain.diamondAddress, s, address!).then(
+          (gas) => ({ ok: true as const, gas }),
+          (err: unknown) => ({ ok: false as const, err }),
+        ),
         client.getGasPrice().catch(() => null),
       ]);
-      if (!estimate.ok) return { kind: 'refused', reason: submitErrorText(estimate.err) };
+      // A refusal is stated only when the node established that the call
+      // reverts; an unreachable, rate-limited or unsupported estimate is
+      // "could not be read", which leaves the send to the wallet's own
+      // estimate as before (#4330 review).
+      if (!estimate.ok) {
+        return isExecutionRefusal(estimate.err)
+          ? { kind: 'refused', reason: submitErrorText(estimate.err) }
+          : { kind: 'unknown' };
+      }
       const gasUnits = estimate.gas;
       const feeWei = feeWeiOf(gasUnits, gasPriceWei);
       const weth = getDeployment(chain.chainId)?.weth;
