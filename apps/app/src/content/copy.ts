@@ -7549,7 +7549,7 @@ const copySource = {
     recourseTestListUpstreamUnread:
       'This wallet is on this test network’s own test list. Whether the sanctions list it extends also flags it could not be checked just now. If you did not expect this, contact the operator of this test network.',
     recourseOtherList:
-      'This wallet is on the sanctions list this deployment screens against. If you believe this is an error, contact that list’s provider.',
+      'This wallet is on a sanctions list this network screens against. If you believe this is an error, email support@vaipakam.com.',
     recourseBannedSource:
       'None of the lists this deployment screens against flags the wallet itself: it is flagged because the sender it declared when recovering tokens is. The flag lifts on its own once that sender is removed from the list that flags it.',
     // Shown AFTER the wallet's own line, when its declared recovery sender
@@ -7569,7 +7569,7 @@ const copySource = {
     recourseSenderTestListUpstreamUnread:
       'That sender is on this test network’s own test list. Whether the sanctions list it extends also flags it could not be checked just now. If you did not expect this, contact the operator of this test network.',
     recourseSenderOtherList:
-      'That sender is on the sanctions list this deployment screens against. If you believe this is an error, contact that list’s provider.',
+      'That sender is on a sanctions list this network screens against. If you believe this is an error, email support@vaipakam.com.',
     recourseBannedSourceUnread:
       'This wallet also declared a sender when recovering tokens, and whether that sender is flagged too could not be checked just now. If it is, the wallet stays flagged until that sender is also removed from the list.',
     // The lookup itself failed: not even whether a sender was declared is

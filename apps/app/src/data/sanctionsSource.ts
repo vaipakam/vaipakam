@@ -43,7 +43,11 @@ const ORACLE_ABI = parseAbi(['function isSanctioned(address) view returns (bool)
  *   extends also does could not be read.
  * - `otherList`: the sanctions list the deployment screens against flags it
  *   — the configured oracle itself when it is not a test list, or the list a
- *   test list extends — and the test list does not.
+ *   test list extends — and the test list does not. On a mainnet the
+ *   configured oracle is the platform's own list, which on some networks
+ *   also ORs a secondary screen (#4319); a flag from either reads as this
+ *   one, so its line points to the platform's support address rather than
+ *   to a provider it cannot name.
  * - `bannedSource`: no list flags the wallet itself; the sender it declared
  *   during token recovery is flagged.
  * - `alsoBannedSource`: follows the wallet's own line — its declared sender
