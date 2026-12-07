@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {SetupTest} from "./SetupTest.t.sol";
+import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibOwnSpend} from "../src/libraries/LibOwnSpend.sol";
+import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {RepayFacet} from "../src/facets/RepayFacet.sol";
+import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
+import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+
+/// @title VaultRepayTest
+/// @notice #4211 — repaying a loan (in full or in part) and adding
+///         collateral from the payer's OWN vault balance. The repayment is
+///         the ordinary one with the vault as the source: the same loan state
+///         as a wallet repayment, no wallet outflow, and nothing but the
+///         payer's own withdrawable balance can pay.
+contract VaultRepayTest is SetupTest {
+    uint256 internal loanId;
+
+    function setUp() public {
+        setupHelper();
+        mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
+        mockOraclePrice(mockCollateralERC20, 1_000 * 1e8, 8);
+        loanId = _createLoan();
+    }
+
+    // ─── Helpers ──────────────────────────────────────────────────────
+
+    function _createLoan() internal returns (uint256 id) {
+        vm.prank(lender);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+            LibVaipakam.CreateOfferParams({
+                integrator: address(0),
+                lifecycleFlex: 0,
+                offerType: LibVaipakam.OfferType.Lender,
+                lendingAsset: mockERC20,
+                amount: 1000 ether,
+                interestRateBps: 1200,
+                collateralAsset: mockCollateralERC20,
+                collateralAmount: 5000 ether,
+                durationDays: 90,
+                assetType: LibVaipakam.AssetType.ERC20,
+                tokenId: 0,
+                quantity: 0,
+                creatorRiskAndTermsConsent: true,
+                prepayAsset: mockERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                collateralTokenId: 0,
+                collateralQuantity: 0,
+                allowsPartialRepay: true,
+                allowsPrepayListing: false,
+                allowsParallelSale: false,
+                amountMax: 1000 ether,
+                interestRateBpsMax: 1200,
+                collateralAmountMax: 5000 ether,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                expiresAt: 0,
+                fillMode: LibVaipakam.FillMode.Partial,
+                refinanceTargetLoanId: 0,
+                useFullTermInterest: false,
+                linkKind: 0,
+                linkMarginBps: 0,
+                rateFarFromAverageAcknowledged: false
+            }),
+            type(uint64).max
+        );
+        _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        id = 1;
+    }
+
+    function _loan() internal view returns (LibVaipakam.Loan memory) {
+        return LoanFacet(address(diamond)).getLoanDetails(loanId);
+    }
+
+    function _vault(address who) internal view returns (address) {
+        return VaultFactoryFacet(address(diamond)).getUserVaultAddress(who);
+    }
+
+    /// @dev Puts `amount` of `asset` into `who`'s vault as their own money.
+    function _addToVault(address who, address asset, uint256 amount) internal {
+        ERC20Mock(asset).mint(who, amount);
+        vm.startPrank(who);
+        IERC20(asset).approve(address(diamond), amount);
+        VaultDepositoryFacet(address(diamond)).depositToVault(
+            uint8(LibVaipakam.AssetType.ERC20), asset, 0, amount
+        );
+        vm.stopPrank();
+    }
+
+    /// @dev The borrower's own recorded vault balance of `asset`. The loan's
+    ///      principal is paid into the borrower's vault at acceptance, so the
+    ///      borrower starts with it there.
+    function _own(address who, address asset) internal view returns (uint256) {
+        return VaultDepositoryFacet(address(diamond)).getDepositoryHolding(who, asset, 0);
+    }
+
+    function _due() internal view returns (uint256) {
+        return RepayFacet(address(diamond)).calculateRepaymentAmount(loanId);
+    }
+
+    // ─── Full repayment ───────────────────────────────────────────────
+
+    /// @dev The vault-paid repayment leaves the loan and the lender exactly
+    ///      as the wallet repayment does, and moves nothing from the wallet.
+    function test_fullFromVault_sameOutcomeAsWallet() public {
+        vm.warp(block.timestamp + 30 days);
+        uint256 due = _due();
+        address lenderVault = _vault(lender);
+        address treasury = treasury_();
+
+        uint256 snap = vm.snapshotState();
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+        LibVaipakam.LoanStatus walletStatus = _loan().status;
+        uint256 walletLender = IERC20(mockERC20).balanceOf(lenderVault);
+        uint256 walletTreasury = IERC20(mockERC20).balanceOf(treasury);
+        vm.revertToState(snap);
+
+        uint256 own0 = _own(borrower, mockERC20);
+        _addToVault(borrower, mockERC20, due);
+        uint256 walletBefore = IERC20(mockERC20).balanceOf(borrower);
+        vm.expectEmit(true, true, false, false, address(diamond));
+        emit VaultRepayFacet.RepaymentPaidFromVault(loanId, borrower, mockERC20, due, 0, true, false, false);
+        vm.prank(borrower);
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+
+        assertEq(uint8(_loan().status), uint8(walletStatus), "same loan status");
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid");
+        assertEq(IERC20(mockERC20).balanceOf(lenderVault), walletLender, "lender paid the same");
+        assertEq(IERC20(mockERC20).balanceOf(treasury), walletTreasury, "treasury paid the same");
+        assertEq(IERC20(mockERC20).balanceOf(borrower), walletBefore, "no wallet outflow");
+        assertEq(_own(borrower, mockERC20), own0, "the vault paid exactly the amount due");
+    }
+
+    /// @dev Tokens sent straight to the vault are not the payer's own
+    ///      recorded balance, so they cannot pay.
+    function test_fullFromVault_untrackedBalanceCannotPay() public {
+        vm.warp(block.timestamp + 30 days);
+        uint256 due = _due();
+        uint256 own0 = _own(borrower, mockERC20);
+        assertLt(own0, due, "the principal alone does not cover the due");
+        ERC20Mock(mockERC20).mint(_vault(borrower), due);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibOwnSpend.VaultOwnBalanceShort.selector, borrower, mockERC20, own0, due)
+        );
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+    }
+
+    /// @dev A short own balance is refused whole; nothing is half paid.
+    function test_fullFromVault_shortBalanceRefused() public {
+        vm.warp(block.timestamp + 30 days);
+        uint256 due = _due();
+        _addToVault(borrower, mockERC20, due - 1 - _own(borrower, mockERC20));
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibOwnSpend.VaultOwnBalanceShort.selector, borrower, mockERC20, due - 1, due)
+        );
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Active), "still active");
+    }
+
+    /// @dev The lender side may not repay its own loan from its vault.
+    function test_fullFromVault_lenderSideRefused() public {
+        _addToVault(lender, mockERC20, _due());
+        vm.prank(lender);
+        vm.expectRevert(IVaipakamErrors.LenderCannotRepayOwnLoan.selector);
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+    }
+
+    /// @dev Anyone not on the lender's side may pay from their own vault,
+    ///      as from their wallet; the loan is repaid for its borrower.
+    function test_fullFromVault_thirdPartyMayPay() public {
+        address friend = makeAddr("friend");
+        _addToVault(friend, mockERC20, _due());
+        vm.prank(friend);
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Repaid), "repaid");
+    }
+
+    /// @dev The binding is consumed: a later ordinary call by the Diamond's
+    ///      callers is not read as vault-paid.
+    function test_bindingDoesNotOutliveTheCall() public {
+        _addToVault(borrower, mockERC20, _due());
+        vm.prank(borrower);
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+        uint256 id2 = _createSecondLoan();
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        uint256 walletBefore = IERC20(mockERC20).balanceOf(borrower);
+        RepayFacet(address(diamond)).repayLoan(id2);
+        vm.stopPrank();
+        assertLt(IERC20(mockERC20).balanceOf(borrower), walletBefore, "the wallet paid the second loan");
+    }
+
+    function _createSecondLoan() internal returns (uint256) {
+        _createLoan();
+        return 2;
+    }
+
+    // ─── Part repayment ───────────────────────────────────────────────
+
+    function test_partialFromVault_reducesPrincipalLikeWallet() public {
+        vm.warp(block.timestamp + 20 days);
+        uint256 part = 200 ether;
+
+        uint256 snap = vm.snapshotState();
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        uint256 w0 = IERC20(mockERC20).balanceOf(borrower);
+        RepayFacet(address(diamond)).repayPartial(loanId, part);
+        uint256 paid = w0 - IERC20(mockERC20).balanceOf(borrower);
+        vm.stopPrank();
+        uint256 walletPrincipal = _loan().principal;
+        vm.revertToState(snap);
+
+        uint256 own0 = _own(borrower, mockERC20);
+        uint256 walletBefore = IERC20(mockERC20).balanceOf(borrower);
+        vm.prank(borrower);
+        VaultRepayFacet(address(diamond)).repayPartialFromVault(loanId, part);
+
+        assertEq(_loan().principal, walletPrincipal, "same principal left");
+        assertEq(_loan().principal, 800 ether, "part applied");
+        assertEq(IERC20(mockERC20).balanceOf(borrower), walletBefore, "no wallet outflow");
+        assertEq(own0 - _own(borrower, mockERC20), paid, "the vault paid exactly the wallet figure");
+    }
+
+    function test_partialFromVault_shortBalanceRefused() public {
+        assertLt(_own(borrower, mockERC20), 999 ether, "own balance below the part");
+        vm.prank(borrower);
+        vm.expectPartialRevert(LibOwnSpend.VaultOwnBalanceShort.selector);
+        VaultRepayFacet(address(diamond)).repayPartialFromVault(loanId, 999 ether);
+        assertEq(_loan().principal, 1000 ether, "nothing applied");
+    }
+
+    // ─── Add collateral from the vault ────────────────────────────────
+
+    function test_addCollateralFromVault_movesOwnBalanceUnderTheLien() public {
+        uint256 before = _loan().collateralAmount;
+        _addToVault(borrower, mockCollateralERC20, 500 ether);
+        uint256 walletBefore = IERC20(mockCollateralERC20).balanceOf(borrower);
+        uint256 vaultBefore = IERC20(mockCollateralERC20).balanceOf(_vault(borrower));
+
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit AddCollateralFacet.CollateralAddedFromVault(loanId, borrower, 500 ether);
+        vm.prank(borrower);
+        AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 500 ether);
+
+        assertEq(_loan().collateralAmount, before + 500 ether, "collateral grew");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(borrower), walletBefore, "no wallet outflow");
+        assertEq(IERC20(mockCollateralERC20).balanceOf(_vault(borrower)), vaultBefore, "stayed in the vault");
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, mockCollateralERC20, 0),
+            0,
+            "no longer the owner's own balance"
+        );
+    }
+
+    /// @dev The loan's existing collateral is not the borrower's own balance,
+    ///      so it cannot be pledged a second time.
+    function test_addCollateralFromVault_existingCollateralCannotPay() public {
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibOwnSpend.VaultOwnBalanceShort.selector, borrower, mockCollateralERC20, 0, 100 ether
+            )
+        );
+        AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 100 ether);
+    }
+
+    /// @dev Only the borrower position's holder may top up, as from a
+    ///      wallet; another party's vault balance never joins the loan.
+    function test_addCollateralFromVault_nonHolderRefused() public {
+        address friend = makeAddr("friend");
+        _addToVault(friend, mockCollateralERC20, 100 ether);
+        vm.prank(friend);
+        vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
+        AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 100 ether);
+    }
+
+    function treasury_() internal view returns (address t) {
+        (bool ok, bytes memory r) = address(diamond).staticcall(abi.encodeWithSignature("getTreasury()"));
+        require(ok, "treasury");
+        t = abi.decode(r, (address));
+    }
+}

@@ -93,6 +93,10 @@
       "actor": "user",
       "message": "Collateral cannot be modified on this offer shape (borrower NFT-rental offers vault prepay, not collateral). Use modifyOffer for amount or rate only."
     },
+    "CollateralNotInCallersVault": {
+      "actor": "user",
+      "message": "This loan's collateral is held in another vault, so it cannot be topped up from yours. Add collateral from your wallet instead."
+    },
     "CountriesNotCompatible": {
       "actor": "user",
       "message": "Counterparty countries are not compatible (sanctions/compliance)."
@@ -803,6 +807,14 @@
     "UpdateNotAllowed": {
       "actor": "user",
       "message": "This configuration update is not currently allowed."
+    },
+    "VaultRepayNeedsErc20Loan": {
+      "actor": "user",
+      "message": "Only a loan of an ERC-20 lending asset can be repaid from your vault. Repay this loan from your wallet."
+    },
+    "VaultOwnBalanceShort": {
+      "actor": "user",
+      "message": "Your own vault balance of this asset is too small for this payment. Money held for a loan, an offer, a reserve or another party cannot pay. Add to your vault or pay from your wallet."
     },
     "VaultResolutionFailed": {
       "actor": "user",

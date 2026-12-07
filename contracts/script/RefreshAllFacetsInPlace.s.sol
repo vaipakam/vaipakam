@@ -83,6 +83,7 @@ import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFact
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
+import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
@@ -433,7 +434,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 153 -> 154: FlashLoanFacet (#3748). Its selectors are new (Adds), so
     // this script refuses a Diamond that does not already route them
     // (`PredatesFlashEntryLock`): the facet needs the new Diamond fallback.
-    uint256 public constant EXPECTED_FACETS = 154;
+    // 154 -> 155: VaultRepayFacet (#4211, repayment from the payer's own
+    // vault balance). Its selectors are new (Adds); RepayFacet self-calls
+    // its leg hosts, so the two are refreshed together.
+    uint256 public constant EXPECTED_FACETS = 155;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1665,6 +1669,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             _getFallbackMatchLegSelectors()
         );
         items[153] = Item("flashLoanFacet", ArtifactDeploy.deploy(type(FlashLoanFacet).name), _getFlashLoanFacetSelectors());
+        items[154] = Item("vaultRepayFacet", ArtifactDeploy.deploy(type(VaultRepayFacet).name), _getVaultRepaySelectors());
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` moved here from ConfigFacet (EIP-170).

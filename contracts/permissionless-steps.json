@@ -895,6 +895,14 @@
       "flag": "PROTOCOL_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/protocolUpkeep.ts"
     },
+    "VaultRepayFacet.repayLoanFromVault(uint256)": {
+      "class": "user",
+      "why": "#4211 — the caller repays a loan in full from its own vault balance (the ordinary repayment with another source); the borrower is the party it serves"
+    },
+    "VaultRepayFacet.repayPartialFromVault(uint256,uint256)": {
+      "class": "user",
+      "why": "#4211 — the caller pays part of a loan from its own vault balance (the ordinary part repayment with another source); the borrower is the party it serves"
+    },
     "VaultRecovery.cancelPositionMove(struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"

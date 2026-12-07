@@ -156,6 +156,7 @@ import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
+import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
@@ -1778,6 +1779,15 @@ contract HelperTest {
     }
 
     /// @dev Flash lending from Auto-lend slots (#3748).
+    /// @dev #4211 — mirrors `DeployDiamond._getVaultRepaySelectors`.
+    function getVaultRepayFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](4);
+        selectors[0] = VaultRepayFacet.repayLoanFromVault.selector;
+        selectors[1] = VaultRepayFacet.repayPartialFromVault.selector;
+        selectors[2] = VaultRepayFacet.payRepaymentFromVault.selector;
+        selectors[3] = VaultRepayFacet.payPartialFromVault.selector;
+    }
+
     function getFlashLoanFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](14);
         selectors[0] = FlashLoanFacet.setFlashLendingEnabled.selector;
@@ -1995,8 +2005,9 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](1);
+        selectors = new bytes4[](2);
         selectors[0] = AddCollateralFacet.addCollateral.selector;
+        selectors[1] = AddCollateralFacet.addCollateralFromVault.selector; // #4211
         return selectors;
     }
 

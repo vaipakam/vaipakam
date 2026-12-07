@@ -367,6 +367,8 @@ FACETS=(
   "RewardStagingViewFacet"
   # #3748 — flash lending on a lender's lending balance.
   "FlashLoanFacet"
+  # #4211 — repayment from the payer's own vault balance.
+  "VaultRepayFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"
