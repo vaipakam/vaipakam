@@ -7582,6 +7582,59 @@ const copySource = {
       'Why this wallet is flagged could not be read just now, so the right contact cannot be named yet. Reload to try again.',
   },
 
+  // #4321 — the estimated network fee beside the loan amount, on every
+  // step that opens or changes a loan. Facts only: never a suggestion of
+  // another network, size or choice.
+  networkFee: {
+    label: 'Network fee (estimate)',
+    coinValueShare: tmpl('{{coin}} {{symbol}} · {{value}} {{unit}} · {{share}}% of the loan amount', [
+      'coin',
+      'symbol',
+      'value',
+      'unit',
+      'share',
+    ]),
+    coinValue: tmpl('{{coin}} {{symbol}} · {{value}} {{unit}}; its share of the loan amount could not be read', [
+      'coin',
+      'symbol',
+      'value',
+      'unit',
+    ]),
+    coinOnly: tmpl('{{coin}} {{symbol}}; its value in the unit of account could not be read', [
+      'coin',
+      'symbol',
+    ]),
+    estimateNote:
+      'An estimate at the current network fee level. It can change before the transaction is confirmed.',
+    l1DataNote:
+      'This network also charges a data fee for posting the transaction to Ethereum, which this estimate does not include.',
+    unknown: 'The network fee could not be estimated just now, so no figure is shown.',
+    checking: 'Estimating the network fee…',
+    title: 'Before you send',
+    notSent:
+      'Nothing has been sent yet. Your wallet asks you to confirm next. The estimate is checked again every 30 seconds while this stays open.',
+    signedNote: tmpl(
+      'You have signed the terms. That signature works only from your own wallet, and only until {{time}}; if you cancel now, nothing needs undoing.',
+      ['time'],
+    ),
+    loanAmount: 'Loan amount',
+    loanAmountSeveral: tmpl('Loan amount ({{n}} loans together)', ['n']),
+    noLoanAmount: 'This loan has no amount in a token, so no share is shown.',
+    loanAmountUnread: 'The loan amount could not be read.',
+    reading: 'Reading…',
+    refused: tmpl('No fee is shown: the network refuses this step as it stands now. {{reason}}', [
+      'reason',
+    ]),
+    cancel: 'Cancel',
+    continue: 'Continue to wallet',
+    cancelled: 'You cancelled before sending. Nothing was sent.',
+    helpTitle: 'Network fee before you send',
+    helpLede:
+      'On the networks marked below, a step that opens or changes a loan first shows its estimated network fee beside the loan amount, before your wallet asks you to confirm. On the others your wallet shows the fee as usual.',
+    helpOn: 'Shown before you send',
+    helpOff: 'Shown by your wallet only',
+  },
+
   risk: {
     // Health badge tooltip (extracted from LoanRow.tsx).
     healthTitle: tmpl('Health {{ratio}} — 1.00 is the liquidation line', ['ratio']),

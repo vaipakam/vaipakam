@@ -32,6 +32,7 @@ import { captureTxError } from '../lib/errors';
 import { flowDisabled } from '../lib/killSwitch';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import { loanFeeStep } from '../data/networkFeeConfirm';
 import { ensureAllowance, restoreAllowance } from '../contracts/erc20';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import {
@@ -550,7 +551,7 @@ export function ObligationTransferFlow({
         BigInt(row.loanId),
         BigInt(picked.offerId),
         validUntil,
-      ]);
+      ], { loanStep: loanFeeStep(row) });
       onDone();
       onCloseConfirm();
       setPickedId(null);

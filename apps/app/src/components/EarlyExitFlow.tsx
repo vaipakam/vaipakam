@@ -43,6 +43,7 @@ import { copy } from '../content/copy';
 import { captureTxError } from '../lib/errors';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import { loanFeeStep } from '../data/networkFeeConfirm';
 import { PREVIEW_VALID_UNTIL, readTxValidUntil } from '../contracts/txDeadline';
 import {
   readSellerBoundsQuote,
@@ -365,7 +366,7 @@ export function EarlyExitFlow({
         reviewed.minSellerNet,
         reviewed.maxHeld,
         validUntil,
-      ]);
+      ], { loanStep: loanFeeStep(row) });
       onSold();
       setSelectedId(null);
       onCloseConfirm();

@@ -20,6 +20,10 @@ import { publishReceiptInvalidation } from '../chain/receiptSync';
 import { isExitWrite } from './tosWriteGate';
 import { tosQueryKey, isVerdictStale, type TosVerdictData } from './tosGate';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
+import {
+  NetworkFeeCancelledError,
+  requestNetworkFeeConfirm,
+} from '../data/networkFeeConfirm';
 import { bestEffortGasLimit, type EncodedMulticallCall, type MulticallResult } from '../data/multicall';
 
 export { DIAMOND_ABI_VIEM };
@@ -229,6 +233,19 @@ export function useDiamondWrite() {
          *  PositionNFT (its holder lock). Resolved by
          *  `contracts/positionNft`; the Terms gate applies the same way. */
         target?: { address: `0x${string}`; abi: Abi };
+        /** #4321 — this step opens or changes a loan. On a network whose
+         *  chain setting `networkFeeConfirm` is on, the write pauses before
+         *  the wallet prompt on a card stating the step's estimated network
+         *  fee beside the loan amount (`loan`: its asset and raw amount, null
+         *  when the loan has no token amount, e.g. a rental), and sends only
+         *  on Continue. A cancel there throws `NetworkFeeCancelledError`. */
+        loanStep?: {
+          loan: { asset: `0x${string}`; amount: bigint } | null;
+          /** An accept: when the acceptor's signature lapses. */
+          signedUntil?: bigint;
+          /** A batch: how many loans the send changes. */
+          loanCount?: number;
+        };
       },
     ): Promise<DiamondWriteResult> => {
       if (!onSupportedChain || !walletChain || !walletClient || !address) {
@@ -272,6 +289,20 @@ export function useDiamondWrite() {
               : copy.errors.termsNotAccepted,
           );
         }
+      }
+      // #4321 — after approvals and signatures (the caller's steps before
+      // this call) and the Terms gate, so the card estimates the exact
+      // transaction the wallet is about to be asked for.
+      if (opts?.loanStep && walletChain.networkFeeConfirm) {
+        const proceed = await requestNetworkFeeConfirm({
+          functionName,
+          args,
+          target: opts.target,
+          loan: opts.loanStep.loan,
+          signedUntil: opts.loanStep.signedUntil,
+          loanCount: opts.loanStep.loanCount,
+        });
+        if (!proceed) throw new NetworkFeeCancelledError();
       }
       // A single write: the read node's estimate plus the shared margin.
       // When the estimate itself fails (the call would revert now), no
