@@ -58,7 +58,7 @@ library LibTestSettlementLeg {
 
     /// @dev Mirrors `DeployDiamond._getSettlementLegSelectors`.
     function selectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](24);
+        s = new bytes4[](25);
         s[0] = SettlementLegFacet.payMatchedLeg.selector;
         s[1] = SettlementLegFacet.moveInKindCollateralOrPark.selector;
         s[2] = SettlementLegFacet.inKindMove.selector;
@@ -86,5 +86,7 @@ library LibTestSettlementLeg {
         s[21] = SettlementLegFacet.vaultLegToStoredLenderOut.selector;
         s[22] = SettlementLegFacet.releaseParkedHeldLeg.selector;
         s[23] = SettlementLegFacet.getParkedHeldLeg.selector;
+        // #3268 — an in-place extension's interest for the lender side.
+        s[24] = SettlementLegFacet.payExtensionInterest.selector;
     }
 }

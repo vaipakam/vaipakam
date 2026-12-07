@@ -458,4 +458,28 @@ contract ParkEveryLenderLegTest is SetupTest {
         vm.expectRevert();
         SettlementLegFacet(address(diamond)).payMatchedLeg(_t(1, 1), borrower, 2);
     }
+    /// @notice An in-place extension's interest goes through the seam to the
+    ///         lender-position holder's vault with no principal; a token that
+    ///         refuses it reverts the (optional) extension, nothing parks.
+    function test_ExtensionInterest_DeliversOrReverts() public {
+        _scaffold(false);
+        ERC20Mock(mockERC20).mint(address(diamond), 12 ether);
+        vm.prank(address(diamond));
+        vm.expectRevert();
+        SettlementLegFacet(address(diamond)).payExtensionInterest(_t(12 ether, 0), borrower, lender, 12 ether);
+        assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN).amount, 0, "nothing parked");
+
+        w.setFrozen(lVault, false);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit SettlementLegFacet.LenderLegPaid(
+            LOAN, LENDER_TOKEN_ID, borrower, LibVaipakam.LegPurpose.Repayment, mockERC20, 12 ether, 0, false
+        );
+        vm.prank(address(diamond));
+        SettlementLegFacet(address(diamond)).payExtensionInterest(_t(12 ether, 0), borrower, lender, 12 ether);
+        assertEq(_bal(lVault), 12 ether, "in the holder's vault");
+        assertEq(_bal(address(diamond)), 0, "nothing left on the Diamond");
+
+        vm.expectRevert();
+        SettlementLegFacet(address(diamond)).payExtensionInterest(_t(1, 0), borrower, lender, 1);
+    }
 }

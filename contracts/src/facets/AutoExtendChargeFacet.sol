@@ -18,6 +18,7 @@ import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
 import {StandingInstructionPlanFacet} from "./StandingInstructionPlanFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
@@ -250,35 +251,60 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         //    #3396 — a refused share goes back into the holder's vault, where
         //    it was drawn from, under a lien for the treasury (source 2).
         LibFacet.treasuryShareOrPark(2, borrowerHolder, principalAsset, treasuryShare, LibFeeFloor.interest(interestGross, LibVaipakam.effectiveTreasuryFeeBps(loan)));
-        // 3. Seller claims first, then the lender's vault.
-        (uint256 sellersGross, uint256 sellersNet) = LibInterestLedger.paySellersFirst(
-            s, loan, address(0), principalAsset, interestGross, lenderShare
-        );
-        uint256 holderShare = lenderShare - sellersNet;
-        // The lender share is paid straight into the lender-token holder's
-        // vault, created here if it has none, rather than held in the stored
-        // lender's vault for the holder's claim as every other open-loan
-        // lender payment is (#3629). That is sound ONLY while the entry
-        // (`AutoLifecycleFacet.extendLoanInPlace`) keeps all three of its checks on that holder:
-        // (1) the holder is not sanctions-flagged, (2) the wallet that manages
-        // it is on the Terms in force, and (3) the lender caps were set by the
-        // wallet that manages it now. Together they mean the holder consented
-        // and may receive, so the vault this creates is a clean holder's own
-        // (design ruling 2026-11-19). If any of the three is ever relaxed,
-        // move this share to the held path
-        // ({SettlementLegFacet.holdLenderResidentOrPark}, #3396) in the same change.
-        address lenderVault = LibFacet.getOrCreateVault(lenderHolder);
-        if (holderShare > 0) {
-            // #2440 — the extension re-terms the loan as if the lender received
-            // all of `lenderShare`, and it is consented, not forced, so a short
-            // arrival is refused like step 1's withdrawal.
-            LibDelivery.pushExact(principalAsset, lenderVault, holderShare);
-            LibVaipakam.recordVaultDeposit(lenderHolder, principalAsset, holderShare);
-            // Paid outright to the holder (no claim row follows), so it is
-            // theirs to withdraw.
-            LibDepositoryLedger.credit(lenderHolder, principalAsset, 0, holderShare);
+        // 3. Seller claims first, then the lender-token holder's vault, through
+        //    the settlement seam (#3268) as a repayment leg with no principal.
+        //    No park: the extension is consented and optional, so a refusal
+        //    reverts it and the loan keeps its old terms.
+        //    The lender share is paid straight into the lender-token holder's
+        //    vault, created there if it has none, rather than held in the
+        //    stored lender's vault for the holder's claim as every other
+        //    open-loan lender payment is (#3629). That is sound ONLY while the
+        //    entry (`AutoLifecycleFacet.extendLoanInPlace`) keeps all three of
+        //    its checks on that holder: (1) the holder is not sanctions-flagged,
+        //    (2) the wallet that manages it is on the Terms in force, and (3)
+        //    the lender caps were set by the wallet that manages it now.
+        //    Together they mean the holder consented and may receive (design
+        //    ruling 2026-11-19). If any of the three is ever relaxed, move this
+        //    share to the held path
+        //    ({SettlementLegFacet.holdLenderResidentOrPark}, #3396) in the same change.
+        if (lenderShare > 0) {
+            (uint256 holderShare, uint256 sellersGross) = abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(
+                        SettlementLegFacet.payExtensionInterest,
+                        (
+                            LibVaipakam.LegTerms(
+                                loan.id,
+                                loan.lenderTokenId,
+                                LibVaipakam.LegPurpose.Repayment,
+                                principalAsset,
+                                lenderShare,
+                                0
+                            ),
+                            borrowerHolder,
+                            lenderHolder,
+                            interestGross
+                        )
+                    ),
+                    bytes4(0)
+                ),
+                (uint256, uint256)
+            );
+            if (holderShare > 0) {
+                LibVaipakam.recordVaultDeposit(lenderHolder, principalAsset, holderShare);
+                // Paid outright to the holder (no claim row follows), so it is
+                // theirs to withdraw.
+                LibDepositoryLedger.credit(lenderHolder, principalAsset, 0, holderShare);
+            }
+            LibInterestLedger.holderPaid(s, loan, interestGross - sellersGross);
+        } else {
+            // Nothing for the lender side: the ledger still records the
+            // interest seam and the holder's paid figure, as before.
+            (uint256 sellersGross,) = LibInterestLedger.paySellersFirst(
+                s, loan, address(0), principalAsset, interestGross, 0
+            );
+            LibInterestLedger.holderPaid(s, loan, interestGross - sellersGross);
         }
-        LibInterestLedger.holderPaid(s, loan, interestGross - sellersGross);
     }
 
 

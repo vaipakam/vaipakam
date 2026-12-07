@@ -9643,6 +9643,12 @@ library LibVaipakam {
         uint256 interestNet;
         LegPurpose purpose;
         uint256 principalPart;
+        /// @dev #3268 — the leg is collateral handed over in kind (the in-kind
+        ///      default's collateral, a fallback's lender slice), never a
+        ///      payment: part 3 maps it to the in-kind hand-over, never to a
+        ///      held payment, and it repays no principal (`purpose` None,
+        ///      `principalPart` zero).
+        bool inKind;
     }
 
     /// @notice #3268 — what a lender leg pays for. Part 3 of the vault work

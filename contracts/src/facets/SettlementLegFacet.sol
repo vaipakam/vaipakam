@@ -594,6 +594,47 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         _paid(t, payingBorrower, t.amount, false);
     }
 
+    // ─── An in-place extension's interest ──────────────────────────────
+
+    /**
+     * @notice #3268 — an in-place extension's interest for the lender side,
+     *         which the Diamond holds (drawn from the borrower-position
+     *         holder): open seller claims first, the way every open-loan
+     *         lender payment pays them ({LenderSideFacet.paySellersFirstOpen}),
+     *         then the rest straight into the lender-position holder's own
+     *         vault, refused unless all of it arrives.
+     * @dev    No park. An extension is consented and optional: a token that
+     *         refuses the delivery, or delivers short, reverts the extension,
+     *         and the loan keeps its old terms. This entry moves the leg and
+     *         states it; the caller books it (the holder's vault deposit and
+     *         depository credit, the interest ledger's paid figure), as this
+     *         facet books nothing on the lender side itself. Paying the holder
+     *         rather than the held store is sound only while the extension's
+     *         entry checks the holder, as `AutoExtendChargeFacet` states.
+     *         Emits {LenderLegPaid} for the whole lender share.
+     * @param t             The leg: `amount` is the lender side's share of
+     *                      the interest; `principalPart` is zero.
+     * @param payer         The borrower-position holder it was drawn from.
+     * @param lenderHolder  The lender-position holder paid.
+     * @param interestGross The gross interest the share comes from.
+     * @return holderShare  What reached the holder's vault.
+     * @return sellersGross The gross interest the seller claims took.
+     */
+    function payExtensionInterest(
+        LibVaipakam.LegTerms calldata t,
+        address payer,
+        address lenderHolder,
+        uint256 interestGross
+    ) external returns (uint256 holderShare, uint256 sellersGross) {
+        _onlySelf();
+        _checked(LibVaipakam.storageSlot(), t);
+        uint256 sellersNet;
+        (sellersGross, sellersNet) = _paySellersFirst(t.loanId, address(0), t.asset, interestGross, t.amount);
+        holderShare = t.amount - sellersNet;
+        if (holderShare > 0) LibDelivery.pushExact(t.asset, LibFacet.getOrCreateVault(lenderHolder), holderShare);
+        _paid(t, payer, t.amount, false);
+    }
+
     // ─── A forced sale's lender share ──────────────────────────────────
 
     /**
@@ -660,7 +701,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         }
         // The attempt reverted whole, so the collateral lien is still in place:
         // it is the lien the lender side's release lifts.
-        _park(s, loanId, loan.borrower, loan.collateralAsset, loan.collateralAssetType, loan.collateralTokenId, amount, true, false);
+        _park(s, loanId, loan.borrower, loan.collateralAsset, loan.collateralAssetType, loan.collateralTokenId, amount, true, false, true);
         return (true, loan.collateralAmount);
     }
 
@@ -719,7 +760,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
         }
         LibEncumbrance.encumberParkedLeg(borrower, c, amount);
-        _park(s, loanId, borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, false, false);
+        _park(s, loanId, borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, false, false, true);
         return (amount, true);
     }
 
@@ -887,7 +928,8 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         uint256 tokenId,
         uint256 amount,
         bool collateralLien,
-        bool reserveAll
+        bool reserveAll,
+        bool inKind
     ) private {
         if (s.parkedLenderLeg[loanId].payer != address(0)) revert SettlementLegAlreadyParked(loanId);
         s.parkedLenderLeg[loanId] = LibVaipakam.ParkedLeg({
@@ -901,7 +943,8 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             interestGross: 0,
             interestNet: 0,
             purpose: LibVaipakam.LegPurpose.None,
-            principalPart: 0
+            principalPart: 0,
+            inKind: inKind
         });
         emit SettlementLegParked(loanId, payer, asset, assetType, tokenId, amount);
     }
@@ -949,7 +992,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         uint256 amount,
         bool reserveAll
     ) private {
-        _park(s, t.loanId, payer, t.asset, LibVaipakam.AssetType.ERC20, 0, amount, false, reserveAll);
+        _park(s, t.loanId, payer, t.asset, LibVaipakam.AssetType.ERC20, 0, amount, false, reserveAll, false);
         LibVaipakam.ParkedLeg storage p = s.parkedLenderLeg[t.loanId];
         p.purpose = t.purpose;
         p.principalPart = _principalIn(t, amount);

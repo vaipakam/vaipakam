@@ -28,3 +28,9 @@ moved before the payout instead of being looked for in the lender's vault.
 The in-kind default's collateral move and the fallback's collateral slices are
 unchanged: they hand the lender collateral, not a payment, and are the in-kind
 ending the receipt work will name.
+
+An in-place extension's interest to the lender side now goes through the same
+host. Open seller claims are paid first, then the holder's share reaches the
+holder's vault; a token that refuses it undoes the extension, which is
+optional, so the loan keeps its date. A refused collateral hand-over in kind
+now waits with a mark that says it is collateral handed over, not a payment.

@@ -328,6 +328,9 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         assertEq(IERC20(weth).balanceOf(lVault), lVault0, "nothing reached the lender's vault");
         LibVaipakam.ParkedLeg memory p = _parked(id);
         assertEq(p.payer, deBorrower, "the slice is parked in the borrower's vault");
+        assertTrue(p.inKind, "the slice is marked in kind");
+        assertEq(uint8(p.purpose), uint8(LibVaipakam.LegPurpose.None), "no payment purpose");
+        assertEq(p.principalPart, 0, "repays no principal");
         assertEq(p.asset, weth, "in the collateral");
         assertEq(p.amount, l, "for exactly the lender slice");
         assertEq(bVault0 - IERC20(weth).balanceOf(bVault), t, "only the treasury slice left the borrower's vault");

@@ -299,11 +299,22 @@ record; the release carries the terms with it.
   its own park.
 - `deliverLenderDueOrPark`, which no route called, is gone.
 
+- The auto-extension's interest to the lender side: `payExtensionInterest`,
+  with no park, like the match legs. The extension is optional; a token that
+  refuses the holder's share reverts the extension and the loan keeps its
+  date. Open seller claims are paid first, the way the repayment seam pays
+  them, and the seam returns the holder's share and the sellers' gross so the
+  extension's charge books the held store and the interest record itself (the
+  seam moves, the caller books). The treasury share stays on
+  `treasuryShareOrPark`.
+
 **What stays outside, and why.** The in-kind default's collateral move
 (`moveInKindCollateralOrPark`), the fallback's collateral slices
 (`moveFallbackSliceOrPark`) and the fallback match's dust row hand the lender
 collateral, not a payment: they are the `IN_KIND` and `TAKEN` ends of the
-collateral lien that part 3 names, not lender legs. The auto-extension's
-charge pays the holder's interest on a loan that stays open through the fee
-host and the held store's own booking, not a close-out leg; it moves to the
-seam with the receipt work if part 3 needs it there.
+collateral lien that part 3 names, not lender legs. A refused collateral move
+or fallback slice parks with `inKind` set on its record, purpose `None` and
+no principal part, so part 3 maps it to the in-kind hand-over and never to a
+held payment or to principal repaid. The dust row records its amount on the
+lender's claim row and in `FallbackCustodyMoved`, which is the figure the
+`TAKEN` measure reads.

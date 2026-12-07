@@ -202,6 +202,9 @@ contract WeirdErc20MatrixTest is SetupTest {
         LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN);
         assertEq(leg.payer, borrower, "parked for the borrower as payer");
         assertEq(leg.amount, PRINCIPAL, "the whole leg parked");
+        assertFalse(leg.inKind, "a payment, not collateral in kind");
+        assertEq(uint8(leg.purpose), uint8(LibVaipakam.LegPurpose.Repayment), "a repayment");
+        assertEq(leg.principalPart, PRINCIPAL, "all of it principal");
         assertEq(_bal(mockERC20, bVault), PRINCIPAL, "it waits in the borrower's vault");
         assertEq(_bal(mockERC20, lVault), 0, "nothing reached the frozen vault");
 
@@ -253,6 +256,9 @@ contract WeirdErc20MatrixTest is SetupTest {
         assertEq(leg.payer, borrower, "parked in the borrower's vault");
         assertEq(leg.amount, COLLATERAL, "the whole collateral parked");
         assertTrue(leg.collateralLien, "under the loan's collateral lien");
+        assertTrue(leg.inKind, "collateral handed over in kind, not a payment");
+        assertEq(uint8(leg.purpose), uint8(LibVaipakam.LegPurpose.None), "no payment purpose");
+        assertEq(leg.principalPart, 0, "repays no principal");
         assertEq(_bal(col, bVault), COLLATERAL, "the collateral never moved");
 
         vm.prank(lender);
