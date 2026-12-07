@@ -90,7 +90,7 @@ describe('switchState', () => {
   const sw = (id: string) => SWITCHES.find((s) => s.id === id)!;
   it('reads a feature switch and a pause switch from the settings', () => {
     expect(switchState(sw('partialFill'), { partialFillEnabled: true })).toBe('on');
-    expect(switchState(sw('autoLend'), { autoLendEnabled: false })).toBe('off');
+    expect(switchState(sw('autoExtend'), { autoExtendEnabled: false })).toBe('off');
     expect(switchState(sw('keepersPaused'), { keepersPaused: true })).toBe('paused');
     expect(switchState(sw('keepersPaused'), { keepersPaused: false })).toBe('running');
   });

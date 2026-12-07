@@ -59,8 +59,7 @@ import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
  *         Coverage:
  *           - Kill switches default false; admin enables in setUp.
  *           - Kill-switch flips block the relevant entry points
- *             (AutoLendDisabled / AutoRefinanceDisabled /
- *             AutoExtendDisabled).
+ *             (AutoRefinanceDisabled / AutoExtendDisabled).
  *           - Refinance-tagged offer creation enforces
  *             `LibAutoRefinanceCheck.validate` at create-time.
  *           - A refinance completes only inside the accept or match
@@ -80,7 +79,6 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         // surface is reachable in tests. Per-test overrides flip
         // individual switches back to false to exercise the kill
         // paths.
-        AdminFacet(address(diamond)).setAutoLendEnabled(true);
         AdminFacet(address(diamond)).setAutoRefinanceEnabled(true);
         AdminFacet(address(diamond)).setAutoExtendEnabled(true);
     }
@@ -108,27 +106,6 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
     }
 
     // ─── Kill-switch coverage ────────────────────────────────────────
-
-    function test_KillSwitch_AutoLend_BlocksOptIn() public {
-        _admin().setAutoLendEnabled(false);
-        address user = makeAddr("intUser1");
-        vm.expectRevert(AutoLifecycleSettingsFacet.AutoLendDisabled.selector);
-        vm.prank(user);
-        _s().setAutoLendConsent(true);
-    }
-
-    function test_KillSwitch_AutoLend_AllowsRevoke() public {
-        address user = makeAddr("intUser2");
-        vm.prank(user);
-        _s().setAutoLendConsent(true);
-        _admin().setAutoLendEnabled(false);
-        // Revocation still permitted even when the feature is
-        // disabled — protects users from being trapped in consent
-        // when admin disables.
-        vm.prank(user);
-        _s().setAutoLendConsent(false);
-        assertFalse(_s().getAutoLendConsent(user));
-    }
 
     /// @notice #3175 (owner decision 2026-11-05, "Free borrower") — the
     ///         auto-extend switch stops the keeper-driven extension only. A
@@ -224,11 +201,10 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
     function test_KillSwitch_GettersExposeState() public {
         // Set + assert via getter; flip + re-assert.
-        assertTrue(_admin().getAutoLendEnabled());
         assertTrue(_admin().getAutoRefinanceEnabled());
         assertTrue(_admin().getAutoExtendEnabled());
-        _admin().setAutoLendEnabled(false);
-        assertFalse(_admin().getAutoLendEnabled());
+        _admin().setAutoRefinanceEnabled(false);
+        assertFalse(_admin().getAutoRefinanceEnabled());
     }
 
     function test_KillSwitch_OnlyAdminCanFlip() public {
@@ -238,7 +214,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         // library; just assert the call reverts. Admin-only is the
         // semantic; the modifier-driven revert message varies.
         vm.expectRevert();
-        _admin().setAutoLendEnabled(false);
+        _admin().setAutoRefinanceEnabled(false);
     }
 
     // ─── Cap-setter integration ──────────────────────────────────────

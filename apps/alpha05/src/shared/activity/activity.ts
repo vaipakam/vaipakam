@@ -132,7 +132,6 @@ export const STATED_ARGS: Readonly<Record<string, string>> = {
   BuyingSlotSet: 'consent',
   SwapInSlotSet: 'consent',
   AdvancesEnabledSet: 'enabled',
-  AutoLendConsentChanged: 'enabled',
   AutoOptInOnNewLoanChanged: 'enabled',
   ClaimRetryExecuted: 'succeeded',
   CosignRequirementSet: 'on',

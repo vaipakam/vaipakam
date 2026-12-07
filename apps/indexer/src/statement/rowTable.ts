@@ -2297,6 +2297,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   LendingBalanceWithdrawn: 'Money released from the lender’s own lending balance; a move to another wallet is stated by its VaultOutflow.',
   LendingBalanceSet: 'A ledger figure after a step; moves nothing.',
   SlotLedgerSet: 'A ledger figure after a step; moves nothing.',
+  LendingBalanceWaitingSince: 'A waiting time after money arrived; moves nothing.',
+  SlotFillWaitingSince: 'The waiting time a fill counted; the fill moves value in its own events.',
   InstantBorrowed: 'Opens the loans whose LoanInitiated states the amounts; its collateral comes from the borrower’s own holdings.',
   PerkCreditConsumed: 'A perk unit used; the VPFI was stated when the perk was bought.',
   // Position tokens: holders are read from the acquisition history.
@@ -2344,7 +2346,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SellNowSourceSkipped: 'A buyer that did not fill; nothing moved.',
   SellNowFilled: 'Names which buyer filled a sale; the sale’s own event in the same transaction (LoanSold, LoanSoldToSlot or InstantTakenOver) states the amounts.',
   // Consents and settings.
-  AutoLendConsentChanged: 'A consent; moves nothing.',
   AutoOptInOnNewLoanChanged: 'A setting; moves nothing.',
   CosignRequirementSet: 'A setting; moves nothing.',
   DefaultAutoRefinanceCapsChanged: 'A setting; moves nothing.',

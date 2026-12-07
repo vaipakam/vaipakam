@@ -227,6 +227,11 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // A slot's own live principal on the common ledger, stated at each fill,
   // repayment and release of one of its loans.
   ['SlotLedgerSet', ['owner']],
+  // #4163 — how long the owner's lending balance has waited, moved by money
+  // that arrived; and the time a fill from one of the lender's slots counts
+  // as having waited.
+  ['LendingBalanceWaitingSince', ['owner']],
+  ['SlotFillWaitingSince', ['lender']],
   ['LenderIntentPrioritySet', ['owner']],
   ['LenderIntentCancelled', ['owner']],
   ['IntentCalmCheckSet', ['owner']],
@@ -254,7 +259,6 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // the step pays the caller nothing, it is the actor.
   ['FallbackFinishedInKind', ['caller']],
   // ── A wallet's own settings and consents.
-  ['AutoLendConsentChanged', ['user']],
   ['AutoOptInOnNewLoanChanged', ['user']],
   ['DefaultAutoRefinanceCapsChanged', ['user']],
   ['KeeperAccessUpdated', ['user']],

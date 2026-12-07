@@ -1616,7 +1616,6 @@
     "0xf3747cc5": {"signature":"PerkNoCreditsHeld(address,uint256)","name":"PerkNoCreditsHeld","inputs":[{"name":"user","type":"address"},{"name":"perkId","type":"uint256"}],"source":"platform"},
     "0xf3ba7bf6": {"signature":"NotAccountManager(address,address)","name":"NotAccountManager","inputs":[{"name":"account","type":"address"},{"name":"caller","type":"address"}],"source":"platform"},
     "0xf3c8ac6c": {"signature":"ExitInstructionNotSet(uint256,uint8)","name":"ExitInstructionNotSet","inputs":[{"name":"loanId","type":"uint256"},{"name":"form","type":"uint8"}],"source":"platform","actor":"user","message":"This loan has no exit instruction of this form set, so there is nothing to run. Nothing was sold."},
-    "0xf3e09535": {"signature":"AutoLendDisabled()","name":"AutoLendDisabled","inputs":[],"source":"platform"},
     "0xf3e9b780": {"signature":"SaleVehicleNotMatchable()","name":"SaleVehicleNotMatchable","inputs":[],"source":"platform","shownByName":true},
     "0xf3ea9ad4": {"signature":"OfferRefundOnlyDiamond()","name":"OfferRefundOnlyDiamond","inputs":[],"source":"platform","actor":"nobody","message":"Something went wrong inside the platform: an offer refund step was called from outside the platform itself. Nothing was changed.","internal":true},
     "0xf440536e": {"signature":"FlashLendingDisabled()","name":"FlashLendingDisabled","inputs":[],"source":"platform","actor":"user","message":"Flash lending is switched off on this network. Nothing was lent and nothing changed."},

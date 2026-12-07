@@ -1202,7 +1202,6 @@ export interface ProtocolKnobValues {
   numeraireSymbol?: string;
   minPrincipalForFinerCadence?: string;
   preNotifyDays?: string;
-  autoLendEnabled?: boolean;
   autoRefinanceEnabled?: boolean;
   autoExtendEnabled?: boolean;
   keepersPaused?: boolean;

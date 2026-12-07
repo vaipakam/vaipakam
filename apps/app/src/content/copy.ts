@@ -7427,7 +7427,6 @@ const copySource = {
       RecoveryClaimSettingCancelled: 'Recovery claim setting change cancelled',
       RecoveryClaimSettingChanged: 'Recovery claim setting changed',
       SignerChangeCancelled: 'Signer change cancelled',
-      AutoLendConsentChanged: 'Auto-lend setting updated',
       AutoOptInOnNewLoanChanged: 'Automatic refinance setting for new loans updated',
       DefaultAutoRefinanceCapsChanged: 'Default automatic refinance limits updated',
       KeeperAccessUpdated: 'Keeper access setting updated',
@@ -7442,6 +7441,8 @@ const copySource = {
       LendingBalanceSet: 'Auto-lend balance updated',
       LendingBalanceWithdrawn: 'Withdrawn from Auto-lend balance',
       SlotLedgerSet: 'Amount an Auto-lend slot has lent updated',
+      LendingBalanceWaitingSince: 'Auto-lend balance waiting time updated',
+      SlotFillWaitingSince: 'Auto-lend slot lent, with how long its money waited',
       PerkPurchased: 'Perk bought with VPFI',
       PerkCreditConsumed: 'Perk credit used',
       RewardEntryHorizonStamped: 'Reward claim window started',
@@ -8824,9 +8825,6 @@ const copySource = {
     padRateFeedHint:
       'Converts prices in the anchor currency to the reference currency. Not set means the rate is worked out from the two ETH price feeds instead. Neither is used while the anchor and the reference currency are the same.',
     automationHeading: 'Automation',
-    autoLend: 'Auto-lend',
-    autoLendHint:
-      'Whether lenders may newly opt in to auto-lend. Off refuses new opt-ins only: existing consent stays, and standing offers already posted stay on the book until cancelled or matched.',
     lenderIntentFills: 'Standing-intent fills',
     lenderIntentFillsHint:
       'Whether registered lending intents can be filled. Off stops intent fills; lenders can still register intents.',

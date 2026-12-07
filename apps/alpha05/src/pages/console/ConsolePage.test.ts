@@ -97,7 +97,7 @@ describe('ConsoleView', () => {
     const out = html(ready(s));
     expect(out).toContain('data-switch="partialFill" data-state="on"');
     expect(out).toContain('data-switch="keepersPaused" data-state="running"');
-    expect(out).toContain('data-switch="autoLend" data-state="unanswered"');
+    expect(out).toContain('data-switch="autoExtend" data-state="unanswered"');
     for (const dark of ['fullTariff', 'serviceCapacity', 'keeperReward', 'discountPriceSource', 'cutoverArming', 'horizon']) {
       expect(out).toContain(`data-switch="${dark}" data-state="notRead"`);
     }

@@ -760,14 +760,18 @@ library LibEncumbrance {
     ///         the shared `encumbered` aggregate (tokenId 0), so it is not free
     ///         balance and only a fill or {unlienLendingBalance} releases it.
     ///         Also moves the asset's Set aside total and keeps the keeper
-    ///         feed of funded balances. One of the two writers of the
+    ///         feed of funded balances, and moves the balance's
+    ///         waiting-since time (#4163). One of the two writers of the
     ///         balance; nothing else writes it. The caller MUST already
     ///         hold `amount` free in `owner`'s vault, and then reconciles the
     ///         ledger (`MarketLedgerFacet.syncBalance`).
     function lienLendingBalance(address owner, address lendingAsset, uint256 amount) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.lendingBalance[owner][lendingAsset] += amount;
+        uint256 before = s.lendingBalance[owner][lendingAsset];
+        s.lendingBalance[owner][lendingAsset] = before + amount;
+        // #4163 — the balance's waiting-since time moves with the arrival.
+        LibLendingBalance.noteArrival(owner, lendingAsset, before, amount);
         s.setAsideByAsset[lendingAsset] += amount;
         _lien(owner, lendingAsset, 0, amount);
         LibLendingBalance.syncFeed(owner, lendingAsset);

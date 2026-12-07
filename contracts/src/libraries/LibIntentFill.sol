@@ -6,6 +6,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibTiming} from "./LibTiming.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibRiskMath} from "./LibRiskMath.sol";
+import {LibLendingBalance} from "./LibLendingBalance.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
@@ -219,6 +220,12 @@ library LibIntentFill {
             slot: slot
         });
         LibVaipakam.addIntentLoan(loanId);
+        // #4163 — every slot fill (instant fill, intent match, takeover)
+        // states how long the lent money had waited.
+        emit LibLendingBalance.SlotFillWaitingSince(
+            loanId, lender, lendingAsset, collateralAsset, slot,
+            LibLendingBalance.fillWaitingSince(lender, lendingAsset, collateralAsset, slot)
+        );
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(MarketLedgerFacet.onSlotFilled.selector, loanId),
             IVaipakamErrors.CrossFacetCallFailed.selector

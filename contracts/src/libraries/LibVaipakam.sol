@@ -1578,7 +1578,10 @@ library LibVaipakam {
         // again if a bug surfaces. Setters live on `ConfigFacet`
         // (admin-only; migrates to `TimelockController` on the
         // governance handover path).
-        bool cfgAutoLendEnabled;
+        /// @dev #3691 — retired: the old auto-lend opt-in switch, superseded
+        ///      by the funded standing intent (Auto-lend). Never written or read;
+        ///      it keeps its place in the struct.
+        bool retiredAutoLendEnabled;
         bool cfgAutoRefinanceEnabled;
         bool cfgAutoExtendEnabled;
         // ── #393 v1 — LenderIntentVault master kill-switch ────────────
@@ -5449,11 +5452,10 @@ library LibVaipakam {
         // else can route the borrower into a worse rate or longer
         // obligation than they agreed to.
 
-        /// @notice Per-user auto-lend opt-in marker. No contract
-        ///         enforcement — the dapp reads it to decide whether
-        ///         to auto-post standing offers when vault deposits
-        ///         land. Default false.
-        mapping(address => bool) autoLendConsent;
+        /// @dev #3691 — retired: the old per-user auto-lend opt-in marker,
+        ///      superseded by the funded standing intent (Auto-lend). Never
+        ///      written or read; it keeps its place.
+        mapping(address => bool) retiredAutoLendConsent;
 
         /// @notice Per-user convenience: when true, every new loan
         ///         the user originates as borrower has its
@@ -9510,6 +9512,16 @@ library LibVaipakam {
         ///      cleared by `LenderIntentFacet.setLenderIntent` /
         ///      `cancelLenderIntent`. Appended — append-only.
         mapping(address => mapping(address => mapping(address => mapping(uint8 => SwapInSlot)))) swapInSlot;
+        /// @dev #4163 step 1 — per owner and lending asset, the time the
+        ///      owner's lending balance ({lendingBalance}) has been waiting
+        ///      to lend, in unix seconds (0 = never funded). Written only by
+        ///      `LibEncumbrance.lienLendingBalance`: money that arrives moves
+        ///      it forward in proportion to the share it adds (the weighted
+        ///      average of the waiting money's times, rounded up so a wait
+        ///      is never overstated); a draw or a withdrawal leaves it as it
+        ///      is, so a part fill keeps the remaining money's place.
+        ///      Appended — append-only.
+        mapping(address => mapping(address => uint64)) lendingWaitingSince;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

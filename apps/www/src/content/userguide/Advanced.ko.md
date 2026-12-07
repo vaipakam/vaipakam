@@ -2525,7 +2525,7 @@ NFT는 대여 기간 내내 내 볼트에 머물며, 대여가 열려 있는 동
 
 ### 프로토콜 콘솔: 읽는 스위치
 
-설정에서 읽는 것: `partialFillEnabled`, `lenderIntentEnabled`, `autoLendEnabled`, `periodicInterestEnabled`(1a 등급), `autoExtendEnabled`, `autoRefinanceEnabled`(1b 등급), `keepersPaused`(4 등급). 이번 버전에서 이름만 표시하고 읽지 않는 것: 전체 수수료 요율, 솔버 용량 제한, 내부 매칭 청산과 할인 청산, 담보 매각 리스팅, 백스톱 참여, 키퍼 보상, 위험 접근 게이트, 수수료 할인 가격 출처, 보상 보관 전환, 보상 청구 기한. 값은 실효 게터에서 오므로 거버넌스가 정하지 않은 곳에는 기본값이 적용됩니다. 0인 금리 모델, 주소, 심볼, ID는 미설정으로, 0인 더스트 하한은 꺼짐으로, 빈 유예 일정은 내장 기본값으로, 0인 `autoPauseAvailableAt`은 없음으로 표시합니다. 인덱스가 변경을 들을 수 없는 설정은 스냅샷에서 보여 줄 때 표시가 붙습니다.
+설정에서 읽는 것: `partialFillEnabled`, `lenderIntentEnabled`, `periodicInterestEnabled`(1a 등급), `autoExtendEnabled`, `autoRefinanceEnabled`(1b 등급), `keepersPaused`(4 등급). 이번 버전에서 이름만 표시하고 읽지 않는 것: 전체 수수료 요율, 솔버 용량 제한, 내부 매칭 청산과 할인 청산, 담보 매각 리스팅, 백스톱 참여, 키퍼 보상, 위험 접근 게이트, 수수료 할인 가격 출처, 보상 보관 전환, 보상 청구 기한. 값은 실효 게터에서 오므로 거버넌스가 정하지 않은 곳에는 기본값이 적용됩니다. 0인 금리 모델, 주소, 심볼, ID는 미설정으로, 0인 더스트 하한은 꺼짐으로, 빈 유예 일정은 내장 기본값으로, 0인 `autoPauseAvailableAt`은 없음으로 표시합니다. 인덱스가 변경을 들을 수 없는 설정은 스냅샷에서 보여 줄 때 표시가 붙습니다.
 
 <a id="recover-adopt"></a>
 

@@ -116,7 +116,6 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   minPrincipalForFinerCadence: s('periodic', 'numeraire'),
   preNotifyDays: s('periodic', 'days'),
   // Automation and pauses.
-  autoLendEnabled: s('offers', 'switch'),
   autoRefinanceEnabled: s('offers', 'switch'),
   autoExtendEnabled: s('offers', 'switch'),
   keepersPaused: s('pause', 'switch'),
