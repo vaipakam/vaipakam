@@ -18,6 +18,7 @@ import { refusalFromError } from '../eligibility/refusal';
 import { useScreenChain } from '../reads/chainRead';
 import { Notice } from '../ui/Notice';
 import { deployAccount, deployDraft, findAccount, funded, passkeyControls, type Choice } from './setup';
+import { usePasskeySignupGate } from './signupGate';
 
 /** The weak points, in reading order (before creation and in Settings). */
 export const WEAK_POINTS: readonly CopyKey[] = [
@@ -75,6 +76,9 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
   const [second, setSecond] = useState<`0x${string}` | null>(null);
   const [ticked, setTicked] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The service's sign-up switch: it decides only whether a NEW account is
+  // offered. Continue, find and resume never read it.
+  const signup = usePasskeySignupGate();
   const routes = bundlerRoutes(chain.chainId, import.meta.env.VITE_PASSKEY_BUNDLERS, rpcProxyOrigin(import.meta.env), isMainnetChain(chain.chainId));
 
   useEffect(() => {
@@ -168,6 +172,12 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
     run(async () => {
       if (!client || choice === null) return;
       if (choice === 'second' && second === null) return;
+      // The switch may have closed while the choices were open: no new
+      // passkey is made then (nothing has been created or funded yet).
+      if (signup !== 'open') {
+        setStep({ kind: 'menu' });
+        return;
+      }
       const salt = randomSalt();
       const made = await createPasskey({ salt, second: choice === 'second' ? second : null, label: `Vaipakam ${chain.name}` });
       const plan: AccountPlan = { key: made.key, salt, second: choice === 'second' ? second : null };
@@ -300,10 +310,15 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
             <button type="button" className="btn" disabled={busy} onClick={() => void find()} data-testid="passkey-find">
               {text('passkey.find')}
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => setStep({ kind: 'choose' })} data-testid="passkey-create">
-              {text('passkey.create')}
-            </button>
+            {signup === 'open' && (
+              <button type="button" className="btn" disabled={busy} onClick={() => setStep({ kind: 'choose' })} data-testid="passkey-create">
+                {text('passkey.create')}
+              </button>
+            )}
           </p>
+          {signup === 'checking' && <p className="tier-b" data-testid="passkey-signup-checking">{text('passkey.signupChecking')}</p>}
+          {signup === 'closed' && <p className="tier-a" data-testid="passkey-signup-closed">{text('passkey.signupClosed')}</p>}
+          {signup === 'unknown' && <p className="tier-a" data-testid="passkey-signup-unknown">{text('passkey.signupUnknown')}</p>}
         </>
       )}
       {step.kind === 'choose' && (

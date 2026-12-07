@@ -47,6 +47,7 @@
  *   POST /frames/active-loans               — Frame button click
  *   GET  /frames/active-loans/image         — Frame SVG image
  *   POST /quote/1inch                       — 1inch v6 aggregator proxy
+ *   GET  /passkey/signup                    — whether the app offers new passkey accounts
  *   GET  /quote/readiness                   — which aggregator keys this Worker holds
  *   GET  /push/status                       — whether this Worker can send Push,
  *                                             and as which channel (#2251), and
@@ -130,6 +131,7 @@ import {
 import { createSchemaGate, schemaDeclineNotice } from '@vaipakam/lib/d1SchemaGate';
 import { runPeriodicPreNotify } from './periodicPreNotify';
 import { decidePushOptIn, handlePushStatus, servicePushStatus } from './pushRail';
+import { handlePasskeySignupStatus } from './passkeySignup';
 import { handle1inchQuote, handleQuoteReadiness } from './quoteProxy';
 import { slotRefusal, takeCallerSlot } from './rateLimit';
 import { parseOriginList } from '@vaipakam/lib/originAllowList';
@@ -488,6 +490,12 @@ const worker = {
     // shape and CORS handling as the readiness probe above.
     if (url.pathname === '/push/status' && req.method === 'GET') {
       return await handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
+    }
+    // Whether alpha05 offers NEW passkey accounts: a dashboard var the app
+    // reads at run time, so a flip needs no rebuild. Existing passkey
+    // accounts never read it. Same CORS handling as the reads above.
+    if (url.pathname === '/passkey/signup' && req.method === 'GET') {
+      return handlePasskeySignupStatus(resolved, resolveAllowedOrigin(req, resolved));
     }
 
     // Diagnostics record. CORS-locked + per-IP rate-limited inside

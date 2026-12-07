@@ -229,9 +229,9 @@ class FakeDiamond {
   getBlockNumber = async () => 120n;
   getBlock = async () => ({ number: 120n, timestamp: this.now });
   getTransactionCount = async () => 7;
-  waitForTransactionReceipt = async () => {
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => {
     const logs = this.dropLogs ? [] : this.lastLogs;
-    return { status: 'success', logs, blockNumber: 121n };
+    return { transactionHash: hash, status: 'success', logs, blockNumber: 121n };
   };
 
   client(): PublicClient {
@@ -509,9 +509,9 @@ describe('a run', () => {
     const deadline = start + 600_000;
     const wait = d.waitForTransactionReceipt;
     // The first send's receipt arrives after the deadline.
-    d.waitForTransactionReceipt = async () => {
+    d.waitForTransactionReceipt = async (args: { hash: string }) => {
       vi.spyOn(Date, 'now').mockReturnValue(deadline + 1);
-      return wait();
+      return wait(args);
     };
     const r = await run({ sendDeadline: deadline });
     expect(d.sent).toHaveLength(1);

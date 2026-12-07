@@ -247,7 +247,7 @@ describe('runIntentFillPass — the honest borrower is filled with the last prev
             throw new Error(`unexpected read ${req.functionName}`);
         }
       }),
-      waitForTransactionReceipt: vi.fn(async () => ({ status: 'success', logs: [] })),
+      waitForTransactionReceipt: vi.fn(async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: [] })),
     };
     Object.assign(client, { multicall: multicallFromReads(client.readContract) });
     const wallet = {

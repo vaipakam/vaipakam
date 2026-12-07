@@ -85,6 +85,7 @@
 // REWARD_ENTRY_SETTLE_ENABLED.
 
 import { BaseError, ContractFunctionRevertedError, createPublicClient, formatUnits, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
+import { ownReceipt } from './ownReceipt';
 import { AdminFacetABI, ConfigFacetABI, InteractionRewardsFacetABI, InteractionRewardsLensFacetABI, RewardHorizonSweepFacetABI } from '@vaipakam/contracts/abis';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import type { ChainConfig, Env } from './env';
@@ -626,7 +627,7 @@ async function sendCall(ctx: KeeperContext, subject: string, functionName: strin
   console.log(`${label} tx=${hash}`);
   try {
     // Wait for inclusion before the next send: every pass signs from one key.
-    const receipt = await ctx.client.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+    const receipt = await ownReceipt(ctx.client, { hash, timeout: RECEIPT_TIMEOUT_MS });
     if (receipt.status !== 'success') {
       console.error(`${label} reverted on chain: tx=${hash}`);
       return { kind: 'reverted', reason: `reverted on chain (tx ${hash})` };

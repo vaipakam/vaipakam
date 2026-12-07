@@ -352,6 +352,24 @@ other caller may.
   its own vault with what it is owed held, a default sent by a flagged party and by a flagged
   wallet that is no party, and a lot that leaves a listing-locker.
 
+### PLT-067 · rule
+
+**Who:** a wallet that a network's second screen flags and the platform's own list does not.
+**When:** the network's sanctions screen has a second screen beside the platform's own list.
+
+The wallet counts as flagged only for a step that opens a position, takes a new commitment,
+brings new money into a vault that is not a cure of an open loan, or buys from the platform
+(the steps PLT-065 refuses), and each such step is refused as PLT-060 states.
+On every other step it is not flagged: what a step owes it is paid as to any wallet, its own
+withdrawal stays open, and its position tokens move.
+Those steps never ask the second screen, so one that fails, stalls or answers wrongly cannot
+hold back a close-out, a claim or a withdrawal.
+PLT-065's "stays flagged" applies only to a flag from the platform's own list.
+
+- **Tests owed:** the defaults for a rule, with a wallet only the second screen flags on each
+  opening step and on a repayment, a liquidation, a claim, a withdrawal and a token move; and a
+  second screen that reverts, burns gas or answers malformed, on the same steps.
+
 ### PLT-070 · refusal
 
 **Who:** a wallet that is not current on the Terms.

@@ -46,6 +46,7 @@
  */
 
 import { createPublicClient, decodeEventLog, http, zeroAddress, type Abi, type Address, type Hex } from 'viem';
+import { ownReceipt } from './ownReceipt';
 import {
   MetricsFacetABI,
   OfferCreateFacetABI,
@@ -910,7 +911,7 @@ async function submitMatch(
   // which is acceptable given the cron cadence (the next cron either
   // overlaps via the Workers concurrency lock or starts fresh state).
   try {
-    const receipt = await ctx.client.waitForTransactionReceipt({
+    const receipt = await ownReceipt(ctx.client, {
       hash,
       timeout: matchReceiptTimeoutMs(deadlineMs, Date.now()),
     });
@@ -1187,7 +1188,7 @@ async function submitIntentFill(
   }
   let creditSpent = false;
   try {
-    const receipt = await ctx.client.waitForTransactionReceipt({
+    const receipt = await ownReceipt(ctx.client, {
       hash,
       timeout: 30_000,
     });
@@ -1853,7 +1854,7 @@ async function submitRoll(
     return { ok: false, unauthorized };
   }
   try {
-    const receipt = await ctx.client.waitForTransactionReceipt({
+    const receipt = await ownReceipt(ctx.client, {
       hash,
       timeout: 30_000,
     });

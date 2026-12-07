@@ -63,10 +63,10 @@ function fakeCtx(balance: bigint, mined = true) {
           throw new Error(`unexpected read ${req.functionName}`);
       }
     }),
-    waitForTransactionReceipt: vi.fn(async () => {
+    waitForTransactionReceipt: vi.fn(async ({ hash }: { hash: string }) => {
       if (!mined) throw new Error('timed out');
       left -= fills[fills.length - 1];
-      return { status: 'success', logs: [] };
+      return { transactionHash: hash, status: 'success', logs: [] };
     }),
   };
   Object.assign(client, { multicall: multicallFromReads(client.readContract) });
