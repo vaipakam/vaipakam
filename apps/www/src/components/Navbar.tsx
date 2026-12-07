@@ -148,7 +148,7 @@ export default function Navbar() {
       <div className="container navbar-inner">
         <Link to="/" className="navbar-brand" aria-label={t('nav.brandHome')}>
           <img
-            src={theme === 'dark' ? '/logo-dark.png' : '/logo-light.png'}
+            src={theme === 'dark' ? '/logo-dark.svg' : '/logo-light.svg'}
             alt="Vaipakam"
             className="navbar-logo navbar-logo--full"
             onError={(e) => {

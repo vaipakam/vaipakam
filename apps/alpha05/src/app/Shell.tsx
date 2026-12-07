@@ -177,7 +177,7 @@ export function Shell() {
               from 720px up, each in the resolved theme's colourway. The text
               is the accessible name and shows beside the mark only. */}
           <img src={resolved === 'dark' ? '/icon-dark.svg' : '/icon-light.svg'} alt="" className="brand-mark" width={28} height={28} />
-          <img src={resolved === 'dark' ? '/logo-dark.png' : '/logo-light.png'} alt="" className="brand-wordmark" width={120} height={36} />
+          <img src={resolved === 'dark' ? '/logo-dark.svg' : '/logo-light.svg'} alt="" className="brand-wordmark" width={120} height={36} />
           <span className="brand-text">{text('shell.brand')}</span>
         </NavLink>
         <div

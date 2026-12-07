@@ -20,7 +20,7 @@ export default function Footer() {
         <div className="footer-grid">
           <div className="footer-brand">
             <img
-              src={theme === 'dark' ? '/logo-dark.png' : '/logo-light.png'}
+              src={theme === 'dark' ? '/logo-dark.svg' : '/logo-light.svg'}
               alt="Vaipakam"
               className="footer-logo"
               onError={(e) => {
