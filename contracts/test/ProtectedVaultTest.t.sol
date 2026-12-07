@@ -931,6 +931,22 @@ contract ProtectedVaultTest is Test {
         assertTrue(AdminFacet(address(diamond)).isKeeperStopped(keeper));
     }
 
+    /// @notice #4325: a stop and its lift each emit KeeperStopSet, naming
+    ///         the keeper, the new state and who changed it.
+    function testStopAndUnstopEmitKeeperStopSet() public {
+        address pauser = makeAddr("pauser");
+        AccessControlFacet(address(diamond)).grantRole(keccak256("PAUSER_ROLE"), pauser);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit AdminFacet.KeeperStopSet(keeper, true, pauser);
+        vm.prank(pauser);
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit AdminFacet.KeeperStopSet(keeper, false, address(this));
+        AdminFacet(address(diamond)).unstopKeeper(keeper);
+        assertFalse(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+    }
+
     function testOthersCannotStopAKeeper() public {
         vm.prank(thief);
         vm.expectRevert();
