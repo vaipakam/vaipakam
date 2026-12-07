@@ -36,6 +36,7 @@ import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 
 /**
  * @title  AggregatorAdapterTest
@@ -476,7 +477,7 @@ contract AggregatorAdapterTest is SetupTest {
     function test_initialize_onlyDiamond_reverts() public {
         AggregatorAdapterImplementation impl =
             new AggregatorAdapterImplementation();
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), "");
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), ""))));
         AggregatorAdapterImplementation rogue =
             AggregatorAdapterImplementation(address(proxy));
         // msg.sender == this test contract != the real Diamond → NotDiamond.
@@ -873,7 +874,7 @@ contract AggregatorAdapterTest is SetupTest {
         assertFalse(AggregatorAdapterFactoryFacet(address(diamond)).isAggregatorAdapter(predicted), "no registration");
         assertEq(predicted.code.length, 0, "no proxy");
 
-        ERC1967Proxy proxy = new ERC1967Proxy(AggregatorAdapterFactoryFacet(address(diamond)).aggregatorAdapterTemplate(), "");
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(AggregatorAdapterFactoryFacet(address(diamond)).aggregatorAdapterTemplate(), ""))));
         vm.expectRevert(AggregatorAdapterImplementation.NotDiamond.selector);
         AggregatorAdapterImplementation(address(proxy)).initialize(
             address(diamond), p, mockERC20, mockCollateralERC20, HAIRCUT_BPS, keeper, "x", "x",

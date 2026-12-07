@@ -869,7 +869,12 @@ every test contract that constructs or inherits it, where viaIR optimizes it
 again per contract; one suite and its probe cost 470 s of solc on a warm
 cache. The deliberate exception is `RefreshChangedFacetsTest`, which compares
 refreshed code against a fresh `new` as an independent check that the
-artifact is this tree's build. Pass `type(X).name`,
+artifact is this tree's build. Proxies too: a test deploys an
+`ERC1967Proxy` or `TransparentUpgradeableProxy` through
+`ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(impl, data))`, and
+`check-test-proxy-deploy.mjs` (predeploy step 1g3) refuses a `new` of one,
+outside the few files it exempts with a reason,
+under `test/` (#4314). Pass `type(X).name`,
 never a string literal: it forces the import, and the import is what makes
 Foundry rebuild X's artifact before the run. The deployed code, sender and
 address are the ones `new` would have produced.

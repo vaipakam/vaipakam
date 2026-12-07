@@ -844,19 +844,14 @@ contract HandoverGateTest is Test {
 
         messenger = CrossChainGuardianHarness(
             address(
-                new ERC1967Proxy(
-                    address(new CrossChainGuardianHarness()),
-                    abi.encodeCall(CrossChainGuardianHarness.initialize, (admin))
-                )
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(new CrossChainGuardianHarness()), abi.encodeCall(CrossChainGuardianHarness.initialize, (admin))))))
             )
         );
         rateGovernor = new PlainOwnable2StepHarness(admin);
         tokenPool = new ChainlinkStyleOwnable2StepHarness(admin);
         vpfiToken = VPFIToken(
             address(
-                new ERC1967Proxy(
-                    address(new VPFIToken()), abi.encodeCall(VPFIToken.initialize, (admin, admin, admin))
-                )
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(new VPFIToken()), abi.encodeCall(VPFIToken.initialize, (admin, admin, admin))))))
             )
         );
         address[] memory settlers = new address[](1);
@@ -884,9 +879,7 @@ contract HandoverGateTest is Test {
         if (!t.noListingExecutor) {
             listingExecutor = CollateralListingExecutor(
                 address(
-                    new ERC1967Proxy(
-                        ArtifactDeploy.deploy(type(CollateralListingExecutor).name),
-                        abi.encodeCall(
+                    ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(ArtifactDeploy.deploy(type(CollateralListingExecutor).name), abi.encodeCall(
                             CollateralListingExecutor.initialize,
                             (
                                 t.executorOtherSeaport ? makeAddr("otherSeaport") : makeAddr("seaport"),
@@ -894,8 +887,7 @@ contract HandoverGateTest is Test {
                                 admin,
                                 makeAddr("conduit")
                             )
-                        )
-                    )
+                        )))))
                 )
             );
             // The minimal Diamond carries no PrepayListingFacet; answer its

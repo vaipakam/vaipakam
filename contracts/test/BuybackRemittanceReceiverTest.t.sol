@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {BuybackRemittanceReceiver} from "../src/crosschain/BuybackRemittanceReceiver.sol";
@@ -53,13 +54,10 @@ contract BuybackRemittanceReceiverTest is Test {
         messenger = address(new MockMessengerStub());
 
         BuybackRemittanceReceiver impl = new BuybackRemittanceReceiver();
-        ERC1967Proxy proxy = new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                 BuybackRemittanceReceiver.initialize,
                 (owner, messenger, address(absorber))
-            )
-        );
+            )))));
         receiver = BuybackRemittanceReceiver(payable(address(proxy)));
     }
 
@@ -95,25 +93,19 @@ contract BuybackRemittanceReceiverTest is Test {
     function test_Initialize_RevertWhen_ZeroOwner() public {
         BuybackRemittanceReceiver impl = new BuybackRemittanceReceiver();
         vm.expectRevert();
-        new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(
+        ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                 BuybackRemittanceReceiver.initialize,
                 (address(0), messenger, address(absorber))
-            )
-        );
+            )))));
     }
 
     function test_Initialize_RevertWhen_ZeroMessenger() public {
         BuybackRemittanceReceiver impl = new BuybackRemittanceReceiver();
         vm.expectRevert();
-        new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(
+        ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                 BuybackRemittanceReceiver.initialize,
                 (owner, address(0), address(absorber))
-            )
-        );
+            )))));
     }
 
     // ─── Inbound happy path ─────────────────────────────────────────
@@ -262,13 +254,10 @@ contract BuybackRemittanceReceiverTest is Test {
                 BuybackRemittanceReceiver.NotAContract.selector, eoaDiamond
             )
         );
-        new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(
+        ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                 BuybackRemittanceReceiver.initialize,
                 (owner, messenger, eoaDiamond)
-            )
-        );
+            )))));
     }
 
     function test_Initialize_RevertWhen_MessengerIsEOA() public {
@@ -279,13 +268,10 @@ contract BuybackRemittanceReceiverTest is Test {
                 BuybackRemittanceReceiver.NotAContract.selector, eoaMessenger
             )
         );
-        new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(
+        ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                 BuybackRemittanceReceiver.initialize,
                 (owner, eoaMessenger, address(absorber))
-            )
-        );
+            )))));
     }
 
     function test_SetDiamond_RevertWhen_EOA() public {

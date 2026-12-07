@@ -31,6 +31,7 @@ import {ERC20Mock} from "../mocks/ERC20Mock.sol";
 import {IERC20} from "../../lib/openzeppelin-contracts-upgradeable/lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "../../lib/openzeppelin-contracts-upgradeable/lib/openzeppelin-contracts/contracts/token/ERC721/IERC721.sol";
 import {ERC1967Proxy} from "../../lib/openzeppelin-contracts-upgradeable/lib/openzeppelin-contracts/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 
 /// @dev Minimal interface for Seaport's `information()` accessor.
 interface ISeaportInformation {
@@ -258,7 +259,7 @@ contract SeaportSettlementForkTest is SetupTest {
             forkConduit
         );
         forkExecutor = CollateralListingExecutor(
-            address(new ERC1967Proxy(address(impl), initCall))
+            address(ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initCall)))))
         );
 
         // Wire admin config — executor address + buffer + master

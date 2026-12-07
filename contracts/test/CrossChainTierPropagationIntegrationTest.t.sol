@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {VPFIToken} from "../src/token/VPFIToken.sol";
@@ -46,7 +47,7 @@ contract CrossChainTierPropagationIntegrationTest is SetupTest {
             VPFIToken.initialize,
             (address(this), address(this), address(this))
         );
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), initData);
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initData))));
         vpfiToken = VPFIToken(address(proxy));
 
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
@@ -63,10 +64,7 @@ contract CrossChainTierPropagationIntegrationTest is SetupTest {
         CcipMessenger msgrImpl = new CcipMessenger(address(router));
         messenger = CcipMessenger(
             address(
-                new ERC1967Proxy(
-                    address(msgrImpl),
-                    abi.encodeCall(CcipMessenger.initialize, (address(this)))
-                )
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(msgrImpl), abi.encodeCall(CcipMessenger.initialize, (address(this)))))))
             )
         );
 
@@ -77,15 +75,12 @@ contract CrossChainTierPropagationIntegrationTest is SetupTest {
         rewardMsgr = VaipakamRewardMessenger(
             payable(
                 address(
-                    new ERC1967Proxy(
-                        address(rmImpl),
-                        abi.encodeCall(
+                    ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(rmImpl), abi.encodeCall(
                             VaipakamRewardMessenger.initialize,
                             (address(this), address(messenger),
                              address(diamond), true /* canonical */,
                              0 /* baseChainId */, 400_000)
-                        )
-                    )
+                        )))))
                 )
             )
         );

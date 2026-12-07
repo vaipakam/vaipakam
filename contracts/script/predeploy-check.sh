@@ -507,6 +507,24 @@ else
   FAIL=1
 fi
 
+# ── 1g3. Test proxy deploy guard (#2789) ───────────────────────────────
+# No test deploys a proxy with `new`: that compiles the proxy's creation code
+# into every test contract that inherits the one saying it, and a large enough
+# test contract then stops compiling. Tests deploy proxies from the artifact
+# (ArtifactDeploy). Parser AST of test/ only, like 1g.
+echo
+echo "[predeploy 1g3/4] test proxy deploy guard (#2789)"
+if [ "$BUILD_OK" -ne 1 ]; then
+  echo "  ✗ skipped — step 1 failed, so the pinned solc may be missing" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-test-proxy-deploy.mjs"; then
+  : # the script prints its own line
+else
+  echo "  ✗ test proxy deploy guard failed — deploy the proxy with" >&2
+  echo "    ArtifactDeploy.deploy(type(X).name, abi.encode(...)) (see above)" >&2
+  FAIL=1
+fi
+
 # ── 2. Forge test suite ───────────────────────────────────────────────
 echo
 if [ "$MODE_FULL" -eq 1 ]; then

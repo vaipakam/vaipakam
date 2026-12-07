@@ -3,6 +3,7 @@ pragma solidity 0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 
 import {
     RewardRemittanceReceiver,
@@ -126,13 +127,10 @@ contract RewardRemittanceReceiverTest is Test {
         RewardRemittanceReceiver impl = new RewardRemittanceReceiver();
         receiver = RewardRemittanceReceiver(
             address(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                         RewardRemittanceReceiver.initialize,
                         (owner, address(messenger), address(diamond), address(vpfi))
-                    )
-                )
+                    )))))
             )
         );
         receiver.setGuardian(guardian);

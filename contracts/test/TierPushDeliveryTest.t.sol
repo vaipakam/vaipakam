@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {VPFIToken} from "../src/token/VPFIToken.sol";
@@ -114,10 +115,7 @@ contract TierPushDeliveryTest is SetupTest {
         VPFIToken impl = new VPFIToken();
         vpfiToken = VPFIToken(
             address(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(VPFIToken.initialize, (address(this), address(this), address(this)))
-                )
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(VPFIToken.initialize, (address(this), address(this), address(this)))))))
             )
         );
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
@@ -130,19 +128,16 @@ contract TierPushDeliveryTest is SetupTest {
         router.setSupported(SEL_B, true);
         CcipMessenger msgrImpl = new CcipMessenger(address(router));
         messenger = CcipMessenger(
-            address(new ERC1967Proxy(address(msgrImpl), abi.encodeCall(CcipMessenger.initialize, (address(this)))))
+            address(ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(msgrImpl), abi.encodeCall(CcipMessenger.initialize, (address(this))))))))
         );
         VaipakamRewardMessenger rmImpl = new VaipakamRewardMessenger();
         rewardMsgr = VaipakamRewardMessenger(
             payable(
                 address(
-                    new ERC1967Proxy(
-                        address(rmImpl),
-                        abi.encodeCall(
+                    ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(rmImpl), abi.encodeCall(
                             VaipakamRewardMessenger.initialize,
                             (address(this), address(messenger), address(diamond), true, 0, 400_000)
-                        )
-                    )
+                        )))))
                 )
             )
         );
