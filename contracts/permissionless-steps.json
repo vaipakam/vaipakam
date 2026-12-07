@@ -237,6 +237,14 @@
       "class": "user",
       "why": "the user's own consent"
     },
+    "OfferAcceptFacet.acceptOffer(uint256,struct:LibAcceptTerms.AcceptTerms,bytes)": {
+      "class": "user",
+      "why": "the acceptor takes an offer for itself, under its own signed acceptance (the terms must name the caller)"
+    },
+    "OfferAcceptFacet.acceptOfferWithPermit(uint256,struct:LibAcceptTerms.AcceptTerms,bytes,struct:ISignatureTransfer.PermitTransferFrom,bytes)": {
+      "class": "user",
+      "why": "the acceptor takes an offer for itself, funded by its own permit, under its own signed acceptance (the terms must name the caller)"
+    },
     "OfferCancelFacet.cancelOffer(uint256)": {
       "class": "keeper",
       "pass": "expiredTeardown",
