@@ -14,6 +14,10 @@
  * none selected, the weak points before the passkey, the funding step, the
  * deploy sent from an ordinary wallet (no relay is configured here), and the
  * account connected once the chain's check passes.
+ *
+ * The sign-up switch (the agent's `GET /passkey/signup`): when it is off, or
+ * cannot be read, the dialog offers no new account and says why, while every
+ * route an existing account uses (continue, resume, find) stays offered.
  */
 import { createPublicClient, createWalletClient, http, parseEther, type Hex, type PublicClient } from 'viem';
 import { foundry } from 'viem/chains';
@@ -30,6 +34,7 @@ import {
   setUp,
   type PasskeyChain,
 } from '../lib/passkeyChecks';
+import { controlAgent } from '../lib/stub';
 import { CHAIN_ID, expect, test } from '../lib/wallet';
 import { accountFor } from '../lib/wallets';
 
@@ -144,4 +149,46 @@ test('a passkey account is created from the key-safety page, funded, deployed an
 
   await expect(dialog).toContainText('Your passkey account is ready.', { timeout: 60_000 });
   expect((await c.client.getCode({ address }))?.length ?? 0).toBeGreaterThan(2);
+});
+
+test('the sign-up switch: off offers no new account but keeps continue, resume and find; unreadable reads as off', async ({ page }) => {
+  // A device that knows one account and is setting up another, so every
+  // existing-account route the dialog has is on screen.
+  const record = (account: string, salt: string) => ({ account, credentialId: 'e2e-credential', x: '1', y: '2', salt, second: null, chainId: CHAIN_ID });
+  await page.addInitScript(
+    ([known, pending]) => {
+      localStorage.setItem('vaipakam.passkey.v1', JSON.stringify(known));
+      localStorage.setItem('vaipakam.passkey.pending.v1', JSON.stringify(pending));
+    },
+    [record('0x00000000000000000000000000000000000e2e11', '1'), record('0x00000000000000000000000000000000000e2e12', '2')] as const,
+  );
+  try {
+    const open = async () => {
+      await page.goto('/wallet-keys');
+      await page.getByTestId('wallet-keys-passkey').click();
+      return page.getByTestId('passkey-dialog');
+    };
+
+    await controlAgent({ passkeySignup: 'switched-off' });
+    let dialog = await open();
+    await expect(dialog.getByTestId('passkey-signup-closed')).toContainText('New passkey accounts are not offered here for now.');
+    await expect(dialog.getByTestId('passkey-create')).toHaveCount(0);
+    await expect(dialog.getByTestId('passkey-continue')).toBeVisible();
+    await expect(dialog.getByTestId('passkey-resume')).toBeVisible();
+    await expect(dialog.getByTestId('passkey-find')).toBeVisible();
+
+    await controlAgent({ passkeySignup: 'down' });
+    dialog = await open();
+    await expect(dialog.getByTestId('passkey-signup-unknown')).toBeVisible();
+    await expect(dialog.getByTestId('passkey-create')).toHaveCount(0);
+    await expect(dialog.getByTestId('passkey-find')).toBeVisible();
+
+    // Flipped back on: the next opening offers it again, with no rebuild.
+    await controlAgent({ passkeySignup: 'open' });
+    dialog = await open();
+    await expect(dialog.getByTestId('passkey-create')).toBeVisible();
+    await expect(dialog.getByTestId('passkey-signup-closed')).toHaveCount(0);
+  } finally {
+    await controlAgent({ passkeySignup: 'open' });
+  }
 });
