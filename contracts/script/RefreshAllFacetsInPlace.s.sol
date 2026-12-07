@@ -122,6 +122,7 @@ import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
 import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
+import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -457,7 +458,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 153 -> 155: CollateralSwapFacet and CollateralSwapCheckFacet (#4191,
     // the whole collateral swap and its rules). Their selectors are new (Adds);
     // the two are refreshed together.
-    uint256 public constant EXPECTED_FACETS = 159;
+    // 159 -> 160: TreasuryParkFacet (#3268), the treasury park split off
+    // SettlementLegFacet. Its three selectors move off SettlementLegFacet (a
+    // Replace each); refreshed together with SettlementLegFacet.
+    uint256 public constant EXPECTED_FACETS = 160;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1762,6 +1766,9 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "collateralSwapCheckFacet",
             ArtifactDeploy.deploy(type(CollateralSwapCheckFacet).name),
             _getCollateralSwapCheckSelectors()
+        );
+        items[159] = Item(
+            "treasuryParkFacet", ArtifactDeploy.deploy(type(TreasuryParkFacet).name), _getTreasuryParkSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

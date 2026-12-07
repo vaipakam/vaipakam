@@ -3,7 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ISettlementLegHost} from "../interfaces/ISettlementLegHost.sol";
+import {ITreasuryParkHost} from "../interfaces/ITreasuryParkHost.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLenderSide} from "./LibLenderSide.sol";
@@ -401,7 +401,7 @@ library LibFacet {
     }
 
     /// @dev #3669 — a forced or terminal settlement's treasury share, through
-    ///      `SettlementLegFacet.treasuryShareOrPark`: moved to the treasury
+    ///      `TreasuryParkFacet.treasuryShareOrPark`: moved to the treasury
     ///      through `TreasuryFeeFacet`, or, when the token refuses the move,
     ///      left in `owner`'s own vault under a lien for the treasury, so a
     ///      frozen treasury never stops the close-out. `source` is 0 for
@@ -431,7 +431,7 @@ library LibFacet {
         if (amount == 0) return 0;
         (accrued, ) = abi.decode(
             crossFacetCallReturn(
-                abi.encodeCall(ISettlementLegHost.treasuryShareOrPark, (source, owner, asset, amount, basis)),
+                abi.encodeCall(ITreasuryParkHost.treasuryShareOrPark, (source, owner, asset, amount, basis)),
                 IVaipakamErrors.TreasuryTransferFailed.selector
             ),
             (uint256, bool)

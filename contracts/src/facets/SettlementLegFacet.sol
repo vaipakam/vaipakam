@@ -18,11 +18,9 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
-import {LibTierRecord} from "../libraries/LibTierRecord.sol";
-import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
-import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {LenderSideFacet} from "./LenderSideFacet.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibLegAttempt} from "../libraries/LibLegAttempt.sol";
 
 /**
  * @title  SettlementLegFacet
@@ -46,9 +44,9 @@ import {LibDelivery} from "../libraries/LibDelivery.sol";
  *         reverts with the attempt's own error, so a parked leg can always be
  *         paid in full later.
  *
- *         GAS. Each attempt is given exactly {ATTEMPT_GAS} and is made only
- *         when that much can reach it; with less, the step reverts
- *         {SettlementAttemptOutOfGas}. A caller therefore cannot starve the
+ *         GAS. Each attempt is given exactly `LibLegAttempt.ATTEMPT_GAS` and
+ *         is made only when that much can reach it; with less, the step
+ *         reverts `SettlementAttemptOutOfGas`. A caller therefore cannot starve the
  *         attempt to make a deliverable leg park (the rule
  *         `ProtocolBroadcastFacet` applies to its lanes).
  *
@@ -58,23 +56,6 @@ import {LibDelivery} from "../libraries/LibDelivery.sol";
  *         already holds the Diamond guard.
  */
 contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondPausable {
-    /// @notice The gas each attempt to move a leg is given: exactly this,
-    ///         well above a vault-to-vault move that also creates the payee's
-    ///         vault. A treasury leg values its fee for the fee log, a
-    ///         Diamond self-call that must be able to hand the price guard
-    ///         its whole read budget, so the figure is that self-call's
-    ///         headroom ({LibPriceGuard.SELF_READ_GAS}) plus the room the
-    ///         move itself needs; it moves with the guard's figure (#4003)
-    ///         and is headroom, not gas spent. The tier-record refresh a
-    ///         VPFI move triggers (#1820) is not part of it: the attempt
-    ///         defers it (LibTierRecord deferral) and {_attempt} runs it
-    ///         after a successful move, in the settling frame, so a stale
-    ///         record cannot make a deliverable leg park.
-    uint256 internal constant ATTEMPT_GAS =
-        (LibPriceGuard.SELF_READ_GAS * 64) / 63 + LibPriceGuard.CALL_OVERHEAD_GAS + 400_000;
-    /// @dev The CALL's own cost that the 63/64 rule applies after.
-    uint256 private constant CALL_OVERHEAD_GAS = 20_000;
-
     /// @notice A leg the token refused was left in `payer`'s vault under a
     ///         lien for `loanId`'s lender side.
     /// @custom:event-category state-change/loan-mutation
@@ -90,18 +71,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     ///         `arrived` is what reached it.
     /// @custom:event-category state-change/loan-mutation
     event SettlementLegReleased(uint256 indexed loanId, address indexed payer, uint256 arrived);
-
-    /// @notice A treasury share the token refused was left in `owner`'s
-    ///         vault under a lien for the treasury.
-    /// @custom:event-category state-change/treasury
-    event TreasuryShareParked(address indexed owner, address indexed asset, uint256 amount);
-    /// @notice `owner`'s parked treasury shares in `asset` left for the
-    ///         treasury; `accrued` is what reached it.
-    /// @custom:event-category state-change/treasury
-    event TreasuryShareReleased(address indexed owner, address indexed asset, uint256 amount, uint256 accrued);
-
-    /// @notice Nothing is parked for the treasury from `owner` in `asset`.
-    error NoParkedTreasuryShare(address owner, address asset);
 
     /// @notice #3396 — an open-loan lender payment the token refused was left
     ///         in `payer`'s vault under a lien for `loanId`'s lender side;
@@ -130,11 +99,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     ///         Diamond holds from a settlement.
     uint8 internal constant FROM_WALLET = 0;
     uint8 internal constant FROM_VAULT = 1;
-    uint8 internal constant FROM_DIAMOND = 2;
 
-    /// @notice Less gas was left than an attempt is given; the step reverts so
-    ///         a deliverable leg can never be parked by withholding gas.
-    error SettlementAttemptOutOfGas();
     /// @notice A leg is already parked for this loan's lender side.
     error SettlementLegAlreadyParked(uint256 loanId);
 
@@ -261,7 +226,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         uint256 gross = interestGross - sellersGross;
         uint256 net = interestNet - sellersNet;
         (bool ok, bytes memory ret) =
-            _attempt(abi.encodeCall(this.depositToStoredLender, (loanId, asset, holderAmount)));
+            LibLegAttempt.attempt(abi.encodeCall(this.depositToStoredLender, (loanId, asset, holderAmount)));
         uint256 held;
         if (ok) {
             held = abi.decode(ret, (uint256));
@@ -338,7 +303,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         address asset = loan.principalAsset;
         if (lenderDue != 0) {
             (bool ok, bytes memory ret) =
-                _attempt(abi.encodeCall(this.depositToStoredLender, (loanId, asset, lenderDue)));
+                LibLegAttempt.attempt(abi.encodeCall(this.depositToStoredLender, (loanId, asset, lenderDue)));
             if (ok) {
                 LibDelivery.requireFull(asset, lenderDue, abi.decode(ret, (uint256)));
             } else {
@@ -380,7 +345,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     ) external returns (bool parked) {
         _onlySelf();
         (bool ok, bytes memory ret) =
-            _attempt(abi.encodeCall(this.refinancePayoffMove, (oldLoanId, newLender, asset, net, fromDiamond)));
+            LibLegAttempt.attempt(abi.encodeCall(this.refinancePayoffMove, (oldLoanId, newLender, asset, net, fromDiamond)));
         if (ok) return false;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // The new lender's vault and the Diamond must hold the two legs:
@@ -500,7 +465,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     ) private returns (bool parked) {
         if (amount == 0) return false;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        (bool ok, bytes memory ret) = _attempt(
+        (bool ok, bytes memory ret) = LibLegAttempt.attempt(
             abi.encodeCall(VaultFactoryFacet.vaultDepositERC20From, (payer, s.loans[loanId].lender, asset, amount))
         );
         if (ok) return false;
@@ -537,7 +502,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         _onlySelf();
         if (amount == 0) return false;
         (bool ok, bytes memory ret) =
-            _attempt(abi.encodeCall(this.vaultLegToStoredLender, (loanId, owner, asset, amount)));
+            LibLegAttempt.attempt(abi.encodeCall(this.vaultLegToStoredLender, (loanId, owner, asset, amount)));
         if (ok) return false;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // The vault must hold the whole leg: otherwise the failure is not the
@@ -593,7 +558,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     {
         _onlySelf();
         if (amount == 0) return (0, false);
-        (bool ok, bytes memory ret) = _attempt(abi.encodeCall(this.depositToStoredLender, (loanId, asset, amount)));
+        (bool ok, bytes memory ret) = LibLegAttempt.attempt(abi.encodeCall(this.depositToStoredLender, (loanId, asset, amount)));
         if (ok) return (abi.decode(ret, (uint256)), false);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         credited = _parkFromDiamond(s, s.loans[loanId].borrower, loanId, asset, amount, ret);
@@ -608,120 +573,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         return LibSanctionedLock.depositLocked(s, s.loans[loanId].lender, loanId, asset, amount);
-    }
-
-    // ─── The treasury share ────────────────────────────────────────────
-
-    /**
-     * @notice Move a forced or terminal settlement's treasury share through
-     *         `TreasuryFeeFacet`, or, when the token refuses the move to the
-     *         treasury, leave it in `owner`'s own vault under a lien for the
-     *         treasury. `source` names where the share is ({FROM_WALLET}:
-     *         `owner`'s wallet; {FROM_VAULT}: `owner`'s vault;
-     *         {FROM_DIAMOND}: the Diamond, from proceeds of `owner`'s).
-     *         `basis` names the share for the treasury floor split (#3649
-     *         stage 3): applied as it arrives, or, when parked, fixed now as
-     *         the share's floor so its release splits the same way.
-     * @return accrued What reached the treasury now (0 when parked).
-     * @return parked  Whether the share was parked.
-     */
-    function treasuryShareOrPark(
-        uint8 source,
-        address owner,
-        address asset,
-        uint256 amount,
-        ITreasuryFeeHost.FeeBasis calldata basis
-    ) external returns (uint256 accrued, bool parked) {
-        _onlySelf();
-        if (amount == 0) return (0, false);
-        bytes memory call_ = source == FROM_WALLET
-            ? abi.encodeCall(ITreasuryFeeHost.collectFeeFromPayer, (owner, asset, amount, basis))
-            : source == FROM_VAULT
-                ? abi.encodeCall(ITreasuryFeeHost.collectFeeFromVault, (owner, asset, amount, basis))
-                : abi.encodeCall(ITreasuryFeeHost.collectFeeFromDiamond, (asset, amount, basis));
-        (bool ok, bytes memory ret) = _attempt(call_);
-        if (ok) return (source == FROM_WALLET ? amount : abi.decode(ret, (uint256)), false);
-
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 held;
-        if (source == FROM_WALLET) {
-            if (
-                IERC20(asset).balanceOf(owner) < amount
-                    || IERC20(asset).allowance(owner, address(this)) < amount
-            ) LibRevert.bubbleOnFailureTyped(false, ret, TreasuryTransferFailed.selector);
-            LibFacet.crossFacetCall(
-                abi.encodeCall(VaultFactoryFacet.vaultDeliverERC20From, (owner, owner, asset, amount, 0)),
-                TreasuryTransferFailed.selector
-            );
-            held = amount;
-        } else if (source == FROM_VAULT) {
-            // The share is already in `owner`'s vault; it stays there.
-            if (IERC20(asset).balanceOf(s.userVaipakamVaults[owner]) < amount) {
-                LibRevert.bubbleOnFailureTyped(false, ret, TreasuryTransferFailed.selector);
-            }
-            held = amount;
-        } else {
-            if (IERC20(asset).balanceOf(address(this)) < amount) {
-                LibRevert.bubbleOnFailureTyped(false, ret, TreasuryTransferFailed.selector);
-            }
-            held = LibSanctionedLock.depositLocked(s, owner, 0, asset, amount);
-        }
-        LibEncumbrance.encumberParkedLeg(owner, asset, held);
-        s.parkedTreasury[owner][asset] += held;
-        {
-            uint256 floor = LibFeeFloor.floorOf(basis);
-            s.parkedTreasuryFloor[owner][asset] += floor < held ? floor : held;
-        }
-        emit TreasuryShareParked(owner, asset, held);
-        return (0, true);
-    }
-
-    /**
-     * @notice Move every treasury share parked in `owner`'s vault in `asset`
-     *         to the treasury the vault code names, and accrue what arrived.
-     *         Permissionless: the destination is fixed, and the call only
-     *         completes a payment the protocol already owes. Reverts with the
-     *         token's own error while it still refuses, leaving the row.
-     */
-    function releaseParkedTreasury(address owner, address asset)
-        external
-        nonReentrant
-        whenNotPaused
-        returns (uint256 accrued)
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 amount = s.parkedTreasury[owner][asset];
-        if (amount == 0) revert NoParkedTreasuryShare(owner, asset);
-        uint256 floor = s.parkedTreasuryFloor[owner][asset];
-        delete s.parkedTreasury[owner][asset];
-        delete s.parkedTreasuryFloor[owner][asset];
-        LibEncumbrance.releaseParkedLeg(owner, asset, amount);
-        LibSanctionedLock.beginMoveOut(s, owner);
-        // A share the treasury keeps whole parked a floor equal to itself;
-        // only a reserve-feeding share leaves a part above its floor.
-        ITreasuryFeeHost.FeeBasis memory basis = floor >= amount ? LibFeeFloor.other() : LibFeeFloor.released(floor);
-        accrued = abi.decode(
-            LibFacet.crossFacetCallReturn(
-                abi.encodeCall(ITreasuryFeeHost.collectFeeFromVault, (owner, asset, amount, basis)),
-                TreasuryTransferFailed.selector
-            ),
-            (uint256)
-        );
-        LibSanctionedLock.endMoveOut(s);
-        emit TreasuryShareReleased(owner, asset, amount, accrued);
-    }
-
-    /// @notice The treasury shares parked in `owner`'s vault in `asset`,
-    ///         and the treasury's part of them (the floors fixed when they
-    ///         were parked). The rest is the reserve's part (#3649 stage 3),
-    ///         split when the shares are released.
-    function getParkedTreasury(address owner, address asset)
-        external
-        view
-        returns (uint256 amount, uint256 treasuryFloor)
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        return (s.parkedTreasury[owner][asset], s.parkedTreasuryFloor[owner][asset]);
     }
 
     // ─── In-kind default ───────────────────────────────────────────────
@@ -739,7 +590,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        (bool ok, bytes memory ret) = _attempt(abi.encodeCall(this.inKindMove, (loanId)));
+        (bool ok, bytes memory ret) = LibLegAttempt.attempt(abi.encodeCall(this.inKindMove, (loanId)));
         if (ok) return (false, abi.decode(ret, (uint256)));
 
         uint256 amount = loan.collateralAssetType == LibVaipakam.AssetType.ERC1155
@@ -797,7 +648,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     {
         _onlySelf();
         if (amount == 0) return (0, false);
-        (bool ok, bytes memory ret) = _attempt(abi.encodeCall(this.fallbackSliceMove, (loanId, amount)));
+        (bool ok, bytes memory ret) = LibLegAttempt.attempt(abi.encodeCall(this.fallbackSliceMove, (loanId, amount)));
         if (ok) return (abi.decode(ret, (uint256)), false);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
@@ -959,27 +810,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
     }
 
-    /// @dev One attempt with exactly {ATTEMPT_GAS}, made only when that much
-    ///      can reach it. The tier records of the owners whose VPFI the move
-    ///      changed are refreshed after it, here, outside the allowance; a
-    ///      move that reverted noted no one.
-    ///      #3396 — a move that arrived short (`TokenDeliveryShort`) is not a
-    ///      token refusing the payee: the payee would be paid in full later
-    ///      from a park the token already shrank. It surfaces as the refusal
-    ///      it is, never parked.
-    function _attempt(bytes memory data) private returns (bool ok, bytes memory ret) {
-        if (gasleft() < ATTEMPT_GAS + ATTEMPT_GAS / 63 + CALL_OVERHEAD_GAS) revert SettlementAttemptOutOfGas();
-        LibTierRecord.beginDeferral();
-        (ok, ret) = address(this).call{gas: ATTEMPT_GAS}(data);
-        if (!ok && ret.length >= 4 && bytes4(ret) == TokenDeliveryShort.selector) {
-            LibRevert.bubbleOnFailureTyped(false, ret, TokenDeliveryShort.selector);
-        }
-        address[] memory owners = LibTierRecord.endDeferral();
-        for (uint256 i; i < owners.length; ++i) {
-            LibTierRecord.refresh(owners[i]);
-        }
-    }
-
     /// @dev Writes the loan's ONE parked lender-leg row. Invariant: a lender
     ///      leg is parked only by a step that ends the loan (a repayment, the
     ///      forced sale's terminal booking, the in-kind default) or by the
@@ -1080,7 +910,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         bool held
     ) private returns (bool parked) {
         (bool ok, bytes memory ret) =
-            _attempt(abi.encodeCall(this.vaultLegToStoredLenderOut, (loanId, fromUser, asset, amount)));
+            LibLegAttempt.attempt(abi.encodeCall(this.vaultLegToStoredLenderOut, (loanId, fromUser, asset, amount)));
         if (ok) return false;
         if (IERC20(asset).balanceOf(s.userVaipakamVaults[fromUser]) < amount) {
             LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);

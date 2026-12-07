@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Vm} from "forge-std/Vm.sol";
 import {ITreasuryFeeHost} from "../../src/interfaces/ITreasuryFeeHost.sol";
 import {SettlementLegFacet} from "../../src/facets/SettlementLegFacet.sol";
+import {TreasuryParkFacet} from "../../src/facets/TreasuryParkFacet.sol";
 
 /// @title  RefuseTreasury
 /// @notice #3396 treasury-legs ruling — makes every move to the treasury
@@ -28,6 +29,6 @@ library RefuseTreasury {
 
     /// @notice What is parked for the treasury in `owner`'s vault in `asset`.
     function parked(address diamond, address owner, address asset) internal view returns (uint256 amount) {
-        (amount,) = SettlementLegFacet(diamond).getParkedTreasury(owner, asset);
+        (amount,) = TreasuryParkFacet(diamond).getParkedTreasury(owner, asset);
     }
 }

@@ -299,7 +299,7 @@
       "flag": "FALLBACK_FINISH_ENABLED",
       "evidence": "apps/keeper/src/fallbackEnd.ts"
     },
-    "SettlementLegFacet.releaseParkedTreasury(address,address)": {
+    "TreasuryParkFacet.releaseParkedTreasury(address,address)": {
       "class": "gap",
       "issue": "#3669",
       "why": "moves treasury shares a token refused at a close-out from the payer's vault to the treasury the vault code names, once the token allows it; the destination is fixed. The keeper pass (read TreasuryShareParked rows, retry while getParkedTreasury is non-zero, shipped disarmed) lands with the contract batch"

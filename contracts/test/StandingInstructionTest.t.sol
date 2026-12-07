@@ -26,6 +26,7 @@ import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
+import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
@@ -576,7 +577,7 @@ contract StandingInstructionTest is SetupTest {
         LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN);
         e.parkedLender = leg.amount;
         e.parkedPayer = leg.payer;
-        (e.parkedTreasury,) = SettlementLegFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        (e.parkedTreasury,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
         e.treasuryBal = IERC20(mockERC20).balanceOf(address(diamond));
         (, , , , , , e.lenderClaim, ) = ClaimViewFacet(address(diamond)).getClaimable(LOAN, true);
         (, , , , , , e.borrowerClaim, ) = ClaimViewFacet(address(diamond)).getClaimable(LOAN, false);
@@ -714,7 +715,7 @@ contract StandingInstructionTest is SetupTest {
         _pay();
         vm.clearMockedCalls();
         assertEq(_loan().interestSettled, shortfall, "paid with the treasury share parked");
-        (uint256 parked,) = SettlementLegFacet(address(diamond)).getParkedTreasury(_loan().borrower, _loan().principalAsset);
+        (uint256 parked,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(_loan().borrower, _loan().principalAsset);
         assertGt(parked, 0, "the treasury share parked");
         assertEq(_plan().paymentSetAside(B), 0, "nothing left to set aside");
     }

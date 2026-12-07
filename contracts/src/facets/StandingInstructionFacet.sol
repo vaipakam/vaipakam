@@ -28,6 +28,7 @@ import {RiskFacet} from "./RiskFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
+import {TreasuryParkFacet} from "./TreasuryParkFacet.sol";
 import {StandingInstructionPlanFacet as Plan} from "./StandingInstructionPlanFacet.sol";
 import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
 
@@ -630,7 +631,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             (, treasuryParked) = abi.decode(
                 LibFacet.crossFacetCallReturn(
                     abi.encodeCall(
-                        SettlementLegFacet.treasuryShareOrPark, (FROM_VAULT, holder, asset, treasuryShare, basis)
+                        TreasuryParkFacet.treasuryShareOrPark, (FROM_VAULT, holder, asset, treasuryShare, basis)
                     ),
                     IVaipakamErrors.TreasuryTransferFailed.selector
                 ),

@@ -98,6 +98,7 @@ import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
 import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
+import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -709,6 +710,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
             CollateralSwapFacet(ArtifactDeploy.deploy(type(CollateralSwapFacet).name));
         CollateralSwapCheckFacet collateralSwapCheckFacet =
             CollateralSwapCheckFacet(ArtifactDeploy.deploy(type(CollateralSwapCheckFacet).name));
+        TreasuryParkFacet treasuryParkFacet = TreasuryParkFacet(ArtifactDeploy.deploy(type(TreasuryParkFacet).name));
         // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
         SaleAdmissionFacet saleAdmissionFacet =
             SaleAdmissionFacet(ArtifactDeploy.deploy(type(SaleAdmissionFacet).name));
@@ -785,7 +787,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](159);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](160);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -966,6 +968,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[156] = _buildCut(address(swapToRepaySettleFacet), _getSwapToRepaySettleSelectors());
         cuts[157] = _buildCut(address(collateralSwapFacet), _getCollateralSwapSelectors());
         cuts[158] = _buildCut(address(collateralSwapCheckFacet), _getCollateralSwapCheckSelectors());
+        // #3268 — the treasury park, split off SettlementLegFacet (EIP-170).
+        cuts[159] = _buildCut(address(treasuryParkFacet), _getTreasuryParkSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1785,6 +1789,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("swapToRepaySettleFacet", address(swapToRepaySettleFacet));
         Deployments.writeFacet("collateralSwapFacet", address(collateralSwapFacet));
         Deployments.writeFacet("collateralSwapCheckFacet", address(collateralSwapCheckFacet));
+        Deployments.writeFacet("treasuryParkFacet", address(treasuryParkFacet));
         Deployments.writeFacet("saleAdmissionFacet", address(saleAdmissionFacet));
         Deployments.writeFacet("backstopAbsorbFacet", address(backstopAbsorbFacet));
         Deployments.writeFacet("intentPreviewFacet", address(intentPreviewFacet));
@@ -2977,7 +2982,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      settlement leg the token refuses: deliver or park it in the
     ///      payer's vault under a lien, and release it at the claim.
     function _getSettlementLegSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](27);
+        s = new bytes4[](24);
         s[0] = SettlementLegFacet.deliverLenderDueOrPark.selector;
         s[1] = SettlementLegFacet.moveInKindCollateralOrPark.selector;
         s[2] = SettlementLegFacet.inKindMove.selector;
@@ -2985,29 +2990,26 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = SettlementLegFacet.getParkedLenderLeg.selector;
         s[5] = SettlementLegFacet.depositLenderShareOrPark.selector;
         s[6] = SettlementLegFacet.depositToStoredLender.selector;
-        s[7] = SettlementLegFacet.treasuryShareOrPark.selector;
-        s[8] = SettlementLegFacet.releaseParkedTreasury.selector;
-        s[9] = SettlementLegFacet.getParkedTreasury.selector;
         // #3681 — a reserve-paid repayment's lender due, from the holder's vault.
-        s[10] = SettlementLegFacet.deliverLenderDueFromVaultOrPark.selector;
-        s[11] = SettlementLegFacet.vaultLegToStoredLender.selector;
-        s[12] = SettlementLegFacet.payRepaymentLegs.selector;
-        s[13] = SettlementLegFacet.payRentalLegs.selector;
+        s[7] = SettlementLegFacet.deliverLenderDueFromVaultOrPark.selector;
+        s[8] = SettlementLegFacet.vaultLegToStoredLender.selector;
+        s[9] = SettlementLegFacet.payRepaymentLegs.selector;
+        s[10] = SettlementLegFacet.payRentalLegs.selector;
         // #3865 — a fallback's lender slice at its dated in-kind finish.
-        s[14] = SettlementLegFacet.moveFallbackSliceOrPark.selector;
-        s[15] = SettlementLegFacet.fallbackSliceMove.selector;
+        s[11] = SettlementLegFacet.moveFallbackSliceOrPark.selector;
+        s[12] = SettlementLegFacet.fallbackSliceMove.selector;
         // #3396 — every other lender leg: deliver it, or park it.
-        s[16] = SettlementLegFacet.payLenderPayoffOrPark.selector;
-        s[17] = SettlementLegFacet.holdLenderFromPayerOrPark.selector;
-        s[18] = SettlementLegFacet.holdLenderResidentOrPark.selector;
-        s[19] = SettlementLegFacet.holdLenderFromVaultOrPark.selector;
-        s[20] = SettlementLegFacet.settleRentalPrecloseSharesOrPark.selector;
-        s[21] = SettlementLegFacet.freezeLenderProceedsOrPark.selector;
-        s[22] = SettlementLegFacet.refinancePayoffOrPark.selector;
-        s[23] = SettlementLegFacet.refinancePayoffMove.selector;
-        s[24] = SettlementLegFacet.vaultLegToStoredLenderOut.selector;
-        s[25] = SettlementLegFacet.releaseParkedHeldLeg.selector;
-        s[26] = SettlementLegFacet.getParkedHeldLeg.selector;
+        s[13] = SettlementLegFacet.payLenderPayoffOrPark.selector;
+        s[14] = SettlementLegFacet.holdLenderFromPayerOrPark.selector;
+        s[15] = SettlementLegFacet.holdLenderResidentOrPark.selector;
+        s[16] = SettlementLegFacet.holdLenderFromVaultOrPark.selector;
+        s[17] = SettlementLegFacet.settleRentalPrecloseSharesOrPark.selector;
+        s[18] = SettlementLegFacet.freezeLenderProceedsOrPark.selector;
+        s[19] = SettlementLegFacet.refinancePayoffOrPark.selector;
+        s[20] = SettlementLegFacet.refinancePayoffMove.selector;
+        s[21] = SettlementLegFacet.vaultLegToStoredLenderOut.selector;
+        s[22] = SettlementLegFacet.releaseParkedHeldLeg.selector;
+        s[23] = SettlementLegFacet.getParkedHeldLeg.selector;
     }
 
     function _getRepaySelectors() internal pure returns (bytes4[] memory s) {
@@ -3058,6 +3060,16 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s = new bytes4[](2);
         s[0] = SwapToRepaySettleFacet.settlePartialSwapProceeds.selector;
         s[1] = SwapToRepaySettleFacet.previewSwapToRepayPartial.selector;
+    }
+
+    /// @dev Selectors for `TreasuryParkFacet` (#3268) — a treasury share the
+    ///      treasury refuses parks in the payer's vault; anyone releases it.
+    ///      Split off SettlementLegFacet so that host keeps only lender legs.
+    function _getTreasuryParkSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](3);
+        s[0] = TreasuryParkFacet.treasuryShareOrPark.selector;
+        s[1] = TreasuryParkFacet.releaseParkedTreasury.selector;
+        s[2] = TreasuryParkFacet.getParkedTreasury.selector;
     }
 
     /// #2416 — the partial swap-to-repay route (split off SwapToRepayFacet).

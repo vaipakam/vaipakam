@@ -6,6 +6,7 @@ import {IDiamondLoupe} from "@diamond-3/interfaces/IDiamondLoupe.sol";
 import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {SettlementLegFacet} from "../../src/facets/SettlementLegFacet.sol";
 import {LenderSideFacet} from "../../src/facets/LenderSideFacet.sol";
+import {TreasuryParkFacet} from "../../src/facets/TreasuryParkFacet.sol";
 
 /// @title  LibTestSettlementLeg
 /// @notice #3669 — full repay, the in-kind default and the lender claim
@@ -20,6 +21,16 @@ library LibTestSettlementLeg {
         // self-calls, live on LenderSideFacet (the held store's host). A suite
         // that cut no LenderSideFacet, or cut it from an older list, gets them.
         _add(diamond, type(LenderSideFacet).name, bookingSelectors());
+        // #3268 — the treasury park left SettlementLegFacet for its own host.
+        _add(diamond, type(TreasuryParkFacet).name, treasuryParkSelectors());
+    }
+
+    /// @dev Mirrors `DeployDiamond._getTreasuryParkSelectors`.
+    function treasuryParkSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](3);
+        s[0] = TreasuryParkFacet.treasuryShareOrPark.selector;
+        s[1] = TreasuryParkFacet.releaseParkedTreasury.selector;
+        s[2] = TreasuryParkFacet.getParkedTreasury.selector;
     }
 
     /// @dev Adds `sel` on a fresh `name` deployment unless `sel[0]` is routed.
@@ -47,7 +58,7 @@ library LibTestSettlementLeg {
 
     /// @dev Mirrors `DeployDiamond._getSettlementLegSelectors`.
     function selectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](27);
+        s = new bytes4[](24);
         s[0] = SettlementLegFacet.deliverLenderDueOrPark.selector;
         s[1] = SettlementLegFacet.moveInKindCollateralOrPark.selector;
         s[2] = SettlementLegFacet.inKindMove.selector;
@@ -55,28 +66,25 @@ library LibTestSettlementLeg {
         s[4] = SettlementLegFacet.getParkedLenderLeg.selector;
         s[5] = SettlementLegFacet.depositLenderShareOrPark.selector;
         s[6] = SettlementLegFacet.depositToStoredLender.selector;
-        s[7] = SettlementLegFacet.treasuryShareOrPark.selector;
-        s[8] = SettlementLegFacet.releaseParkedTreasury.selector;
-        s[9] = SettlementLegFacet.getParkedTreasury.selector;
         // #3681 — a reserve-paid repayment's lender due, from the holder's vault.
-        s[10] = SettlementLegFacet.deliverLenderDueFromVaultOrPark.selector;
-        s[11] = SettlementLegFacet.vaultLegToStoredLender.selector;
-        s[12] = SettlementLegFacet.payRepaymentLegs.selector;
-        s[13] = SettlementLegFacet.payRentalLegs.selector;
+        s[7] = SettlementLegFacet.deliverLenderDueFromVaultOrPark.selector;
+        s[8] = SettlementLegFacet.vaultLegToStoredLender.selector;
+        s[9] = SettlementLegFacet.payRepaymentLegs.selector;
+        s[10] = SettlementLegFacet.payRentalLegs.selector;
         // #3865 — a fallback's lender slice at its dated in-kind finish.
-        s[14] = SettlementLegFacet.moveFallbackSliceOrPark.selector;
-        s[15] = SettlementLegFacet.fallbackSliceMove.selector;
+        s[11] = SettlementLegFacet.moveFallbackSliceOrPark.selector;
+        s[12] = SettlementLegFacet.fallbackSliceMove.selector;
         // #3396 — every other lender leg: deliver it, or park it.
-        s[16] = SettlementLegFacet.payLenderPayoffOrPark.selector;
-        s[17] = SettlementLegFacet.holdLenderFromPayerOrPark.selector;
-        s[18] = SettlementLegFacet.holdLenderResidentOrPark.selector;
-        s[19] = SettlementLegFacet.holdLenderFromVaultOrPark.selector;
-        s[20] = SettlementLegFacet.settleRentalPrecloseSharesOrPark.selector;
-        s[21] = SettlementLegFacet.freezeLenderProceedsOrPark.selector;
-        s[22] = SettlementLegFacet.refinancePayoffOrPark.selector;
-        s[23] = SettlementLegFacet.refinancePayoffMove.selector;
-        s[24] = SettlementLegFacet.vaultLegToStoredLenderOut.selector;
-        s[25] = SettlementLegFacet.releaseParkedHeldLeg.selector;
-        s[26] = SettlementLegFacet.getParkedHeldLeg.selector;
+        s[13] = SettlementLegFacet.payLenderPayoffOrPark.selector;
+        s[14] = SettlementLegFacet.holdLenderFromPayerOrPark.selector;
+        s[15] = SettlementLegFacet.holdLenderResidentOrPark.selector;
+        s[16] = SettlementLegFacet.holdLenderFromVaultOrPark.selector;
+        s[17] = SettlementLegFacet.settleRentalPrecloseSharesOrPark.selector;
+        s[18] = SettlementLegFacet.freezeLenderProceedsOrPark.selector;
+        s[19] = SettlementLegFacet.refinancePayoffOrPark.selector;
+        s[20] = SettlementLegFacet.refinancePayoffMove.selector;
+        s[21] = SettlementLegFacet.vaultLegToStoredLenderOut.selector;
+        s[22] = SettlementLegFacet.releaseParkedHeldLeg.selector;
+        s[23] = SettlementLegFacet.getParkedHeldLeg.selector;
     }
 }

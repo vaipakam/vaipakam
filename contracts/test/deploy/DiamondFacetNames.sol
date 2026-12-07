@@ -186,7 +186,9 @@ abstract contract DiamondFacetNames {
     ///      for EIP-170).
     ///      153 → 155 with `CollateralSwapFacet` and
     ///      `CollateralSwapCheckFacet` (#4191).
-    function cutFacetNames() internal pure returns (string[159] memory) {
+    ///      159 → 160 with `TreasuryParkFacet` (the treasury park, split
+    ///      off SettlementLegFacet, #3268).
+    function cutFacetNames() internal pure returns (string[160] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -419,6 +421,8 @@ abstract contract DiamondFacetNames {
             // The partial swap-to-repay's settlement (EIP-170 split off
             // SwapToRepayPartialFacet).
             "SwapToRepaySettleFacet",
+            // #3268 — the treasury park, split off SettlementLegFacet.
+            "TreasuryParkFacet",
             "SwapToRepayIntentFacet",
             "TreasuryFacet",
             "VaipakamNFTFacet",

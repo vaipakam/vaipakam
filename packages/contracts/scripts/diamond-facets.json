@@ -76,6 +76,7 @@
     "SwapToRepaySettleFacet",
     "CollateralSwapFacet",
     "CollateralSwapCheckFacet",
+    "TreasuryParkFacet",
     "LenderAdvanceFacet",
     "LenderSideFacet",
     "ExitInstructionFacet",

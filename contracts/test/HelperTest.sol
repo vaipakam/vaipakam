@@ -1461,6 +1461,11 @@ contract HelperTest {
         selectors[2] = SwapToRepayFacet.swapToRepayFullByInstruction.selector;
     }
 
+    /// @dev Mirrors `DeployDiamond._getTreasuryParkSelectors` (#3268).
+    function getTreasuryParkFacetSelectors() public pure returns (bytes4[] memory) {
+        return LibTestSettlementLeg.treasuryParkSelectors();
+    }
+
     /// @dev Mirrors `DeployDiamond._getSwapToRepaySettleSelectors`.
     function getSwapToRepaySettleFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](2);
