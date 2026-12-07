@@ -46,7 +46,17 @@ import { INDEXER_DEPLOYMENT_SQL, indexerAdopted } from '../scripts/lib/indexer-a
 import type { ChainConfig, Env } from './env';
 import { sendOpsNoticeDigest } from './opsAlert';
 
-/** Private tables keyed by chain and not namespaced by Diamond. */
+/** Private tables keyed by chain that a new Diamond does NOT reset, each with
+ *  its reason. A row here is about a contract the Diamond does not own, so it
+ *  stays true across a Diamond change.
+ *  - keeper_sanctions_freshness (#4319): when the keeper first saw an OFAC
+ *    publication part applied to the network's own sanctions list. The list is
+ *    its own contract and outlives a Diamond; clearing the row would restart
+ *    the 24-hour wait the part-applied alert counts. */
+export const KEPT_ACROSS_DIAMOND_CHANGE: readonly string[] = ['keeper_sanctions_freshness'];
+
+/** Private tables keyed by chain and not namespaced by Diamond, less those
+ *  {@link KEPT_ACROSS_DIAMOND_CHANGE} names. */
 export async function listResetOnDiamondChange(db: Env['KEEPER_DB']): Promise<string[]> {
   const r = await db
     .prepare(
@@ -60,7 +70,7 @@ export async function listResetOnDiamondChange(db: Env['KEEPER_DB']): Promise<st
         ORDER BY name`,
     )
     .all<{ name: string }>();
-  return (r.results ?? []).map((t) => t.name);
+  return (r.results ?? []).map((t) => t.name).filter((n) => !KEPT_ACROSS_DIAMOND_CHANGE.includes(n));
 }
 
 /** The Diamond the indexer has adopted for `chainId`, or null when it has

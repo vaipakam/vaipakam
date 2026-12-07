@@ -19,6 +19,7 @@ import {
   PARTIAL_AFTER_MS,
   partialText,
   publicationDayMs,
+  readList,
   recoveredKey,
   staleKey,
   staleText,
@@ -212,5 +213,30 @@ describe('pacing', () => {
     expect(nextLookMs({ kind: 'unread' }, NOW)).toBe(NOW + RETRY_AFTER_MS);
     expect(LOOK_INTERVAL_MS).toBe(3600 * 1000);
     expect(RETRY_AFTER_MS).toBeLessThan(LOOK_INTERVAL_MS);
+  });
+});
+
+describe('readList', () => {
+  it('takes the publication and its outstanding counts from one freshness() call', async () => {
+    const calls: string[] = [];
+    const client = {
+      readContract: async ({ functionName }: { functionName: string }) => {
+        calls.push(functionName);
+        if (functionName === 'freshness') return [3n, 1_765_000_000n, `0x${'ab'.repeat(32)}`, 20261201, 4, 1, false, false, 0n];
+        if (functionName === 'getSanctionsOracle') return LIST;
+        throw new Error(`unexpected ${functionName}`);
+      },
+    };
+    const r = await readList(client as never, CHAIN.diamond as Address, LIST);
+    expect(calls.filter((c) => c !== 'getSanctionsOracle')).toEqual(['freshness']);
+    expect(r).toEqual({
+      listVersion: 3n,
+      lastUpdatedAt: 1_765_000_000n,
+      sourceHash: `0x${'ab'.repeat(32)}`,
+      publicationDate: 20261201,
+      pendingAdditions: 4,
+      pendingDelistings: 1,
+      screened: true,
+    });
   });
 });

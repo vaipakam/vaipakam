@@ -6,7 +6,7 @@
  * later change resets them. Real SQL on the real migrations.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { adoptKeeperDeployments, listResetOnDiamondChange } from '../src/keeperEpoch';
+import { adoptKeeperDeployments, KEPT_ACROSS_DIAMOND_CHANGE, listResetOnDiamondChange } from '../src/keeperEpoch';
 import type { ChainConfig, Env, KeeperD1 } from '../src/env';
 import { createKeeperD1, createSharedD1 } from './helpers/schemas';
 
@@ -46,8 +46,13 @@ describe('listResetOnDiamondChange — schema-aware, pinned to the real schema',
         const cols = (keeper.db.prepare(`SELECT name FROM pragma_table_info('${t}')`).all() as { name: string }[]).map((c) => c.name);
         return cols.includes('chain_id') && !cols.includes('diamond');
       });
-    expect(await listResetOnDiamondChange(keeper.d1 as KeeperD1)).toEqual(oracle);
-    expect(oracle).toEqual(['hf_band_state', 'keeper_commitment_day', 'keeper_commitment_scan', 'keeper_ops_alert', 'keeper_sanctions_freshness', 'keeper_tier_evidence']);
+    // Every kept table is a real chain-keyed table: a kept name that no
+    // longer exists, or never carried chain_id, is a stale exemption.
+    for (const kept of KEPT_ACROSS_DIAMOND_CHANGE) expect(oracle, `${kept} is chain-keyed`).toContain(kept);
+    const reset = oracle.filter((t) => !KEPT_ACROSS_DIAMOND_CHANGE.includes(t));
+    expect(await listResetOnDiamondChange(keeper.d1 as KeeperD1)).toEqual(reset);
+    expect(reset).toEqual(['hf_band_state', 'keeper_commitment_day', 'keeper_commitment_scan', 'keeper_ops_alert', 'keeper_tier_evidence']);
+    expect(KEPT_ACROSS_DIAMOND_CHANGE).toEqual(['keeper_sanctions_freshness']);
   });
 });
 

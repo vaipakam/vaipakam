@@ -297,17 +297,22 @@ export function describeOutcome(chain: Pick<ChainConfig, 'id'>, o: ChainOutcome)
 const LIST_ABI = SanctionsListABI as Abi;
 const PROFILE_ABI = ProfileFacetABI as Abi;
 
-/** Reads the list's record through one client. */
+/** Reads the list's record through one client. The publication and what is
+ *  outstanding of it come from ONE call, `freshness()`, so they describe the
+ *  same state: separate reads could straddle an update and pair one
+ *  publication with another's outstanding counts. */
 export async function readList(client: PublicClient, diamond: Address, list: Address): Promise<ListReading> {
-  const call = (functionName: string) => client.readContract({ address: list, abi: LIST_ABI, functionName });
-  const [listVersion, publicationDate, sourceHash, lastUpdatedAt, pendingAdditions, pendingDelistings] = await Promise.all([
-    call('listVersion'),
-    call('sourcePublicationDate'),
-    call('sourceHash'),
-    call('lastUpdatedAt'),
-    call('pendingAdditions'),
-    call('pendingDelistings'),
-  ]);
+  const f = (await client.readContract({ address: list, abi: LIST_ABI, functionName: 'freshness' })) as readonly [
+    bigint,
+    bigint,
+    Hex,
+    number,
+    number,
+    number,
+    boolean,
+    boolean,
+    bigint,
+  ];
   let screened: boolean | null = null;
   try {
     const oracle = (await client.readContract({ address: diamond, abi: PROFILE_ABI, functionName: 'getSanctionsOracle' })) as Address;
@@ -316,12 +321,12 @@ export async function readList(client: PublicClient, diamond: Address, list: Add
     screened = null;
   }
   return {
-    listVersion: BigInt(listVersion as bigint),
-    publicationDate: Number(publicationDate),
-    sourceHash: sourceHash as Hex,
-    lastUpdatedAt: BigInt(lastUpdatedAt as bigint),
-    pendingAdditions: Number(pendingAdditions),
-    pendingDelistings: Number(pendingDelistings),
+    listVersion: BigInt(f[0]),
+    lastUpdatedAt: BigInt(f[1]),
+    sourceHash: f[2],
+    publicationDate: Number(f[3]),
+    pendingAdditions: Number(f[4]),
+    pendingDelistings: Number(f[5]),
     screened,
   };
 }
