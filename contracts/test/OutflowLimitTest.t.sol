@@ -194,6 +194,8 @@ contract OutflowLimitTest is Test {
 
     /// @custom:spec VLT-054 functional
     /// @custom:spec VLT-054 extra
+    /// @custom:spec VLT-700 unit
+    /// @custom:spec VLT-700 process withdrawal-held-by-the-limit.ask-a-withdrawal-the-limit-holds
     function testCrossingTheThresholdQueuesTheWholeWithdrawal() public {
         _deposit(user, token, 2_000 ether);
         _withdraw(user, token, 1_000 ether);
@@ -214,6 +216,7 @@ contract OutflowLimitTest is Test {
     }
 
     /// @custom:spec VLT-054 extra
+    /// @custom:spec VLT-705 process withdrawal-held-by-the-limit.cancel
     function testAQueuedRowHoldsBackASmallWithdrawalAndACancelFreesIt() public {
         _deposit(user, token, 10_000 ether);
         uint256 big = _withdraw(user, token, 5_000 ether);
@@ -230,6 +233,7 @@ contract OutflowLimitTest is Test {
     }
 
     /// @custom:spec VLT-054 process
+    /// @custom:spec VLT-703 unit
     function testAReleaseCountsWhenPaidSoTheNextRequestWaits() public {
         _deposit(user, token, 20_000 ether);
         uint256 id = _withdraw(user, token, 10_000 ether);
@@ -243,6 +247,7 @@ contract OutflowLimitTest is Test {
         assertGt(_withdraw(user, token, 1_000 ether), 0, "a request right after waits");
     }
 
+    /// @custom:spec VLT-703 extra
     function testAnHourIsCountedForTwentyFourToTwentyFiveHours() public {
         vm.warp(1_000 * 1 hours + 59 minutes); // 00:59 of some hour
         _deposit(user, token, 3_000 ether);
@@ -267,6 +272,7 @@ contract OutflowLimitTest is Test {
     }
 
     /// @custom:spec VLT-057 extra
+    /// @custom:spec VLT-702 extra
     function testADistrustedPriceDelaysAndTheReleaseWaitsForIt() public {
         _deposit(user, token, 100 ether);
         _price(address(token), IPriceGuard.PriceStatus.Divergent);
@@ -309,6 +315,9 @@ contract OutflowLimitTest is Test {
 
     /// @custom:spec VLT-055 unit
     /// @custom:spec VLT-055 extra
+    /// @custom:spec VLT-702 unit
+    /// @custom:spec VLT-702 process withdrawal-held-by-the-limit.release-in-part-a-room-being-short
+    /// @custom:spec VLT-702 process withdrawal-held-by-the-limit.release-the-rest
     function testAReleasePaysWhatTheVaultRoomAllowsAndKeepsTheRest() public {
         cfg.propose(OutflowLimitConfig.Param.VaultRoom, 100_000e18, 24 hours); // a tightening: now
         _deposit(user, token, 250_000 ether);
@@ -336,6 +345,8 @@ contract OutflowLimitTest is Test {
 
     /// @custom:spec VLT-055 extra
     /// @custom:spec VLT-058 extra
+    /// @custom:spec VLT-720 unit
+    /// @custom:spec VLT-721 extra
     function testThePlatformRoomMakesAWithdrawalWaitAndPausesNothing() public {
         mockCfg.set(
             IOutflowLimitConfig.Limits({
@@ -381,6 +392,7 @@ contract OutflowLimitTest is Test {
 
     // ─── The queue ───────────────────────────────────────────────────────
 
+    /// @custom:spec VLT-701 functional withdrawal-held-by-the-limit.not-asked.ask-a-withdrawal-the-limit-holds.owner
     function testAFullQueueRefusesByNameForAnUnprotectedAccount() public {
         _deposit(user, token, 20_000 ether);
         for (uint256 i; i < 16; ++i) {
@@ -391,6 +403,7 @@ contract OutflowLimitTest is Test {
         _depo().withdrawFromVault(user, K20, address(token), 0, 1_001 ether, user);
     }
 
+    /// @custom:spec VLT-704 extra
     function testAnEarlyReleaseIsRefused() public {
         _deposit(user, token, 5_000 ether);
         uint256 id = _withdraw(user, token, 5_000 ether);
@@ -403,6 +416,7 @@ contract OutflowLimitTest is Test {
     // ─── The escape ──────────────────────────────────────────────────────
 
     /// @custom:spec VLT-093 unit
+    /// @custom:spec VLT-093 extra
     function testTheEscapePaysAtOnceAndIsCounted() public {
         _deposit(user, token, 50_000 ether);
         AdminFacet(address(diamond)).pause();
@@ -413,6 +427,106 @@ contract OutflowLimitTest is Test {
         assertEq(token.balanceOf(user) - w0, 50_000 ether, "never waits");
         (uint256 total,,,) = _lim().withdrawWindow(user);
         assertEq(total, 50_000, "and is counted");
+    }
+
+    // ─── Section 8: a held withdrawal ────────────────────────────────────
+
+    function _priceAt(address asset, int256 answer) internal {
+        vm.mockCall(
+            guard,
+            abi.encodeWithSelector(IPriceGuard.getAssetPriceStatus.selector, asset),
+            abi.encode(IPriceGuard.PriceStatus.Priced, answer, uint8(8))
+        );
+    }
+
+    /// @custom:spec VLT-703 functional
+    function testAReleaseCountsAtTheHigherOfItsHeldAndReleasedValue() public {
+        _deposit(user, token, 20_000 ether);
+        uint256 rose = _withdraw(user, token, 5_000 ether);
+        vm.warp(_row(rose).releaseAt);
+        _priceAt(address(token), 2e8); // the price doubled while it waited
+        _pay().releasePayout(rose);
+        (uint256 total,,,) = _lim().withdrawWindow(user);
+        assertEq(total, 10_000, "counted at the higher value when released");
+
+        vm.warp(block.timestamp + 26 hours); // the window cleared
+        _priceAt(address(token), 1e8);
+        uint256 fell = _withdraw(user, token, 5_000 ether);
+        vm.warp(_row(fell).releaseAt);
+        _priceAt(address(token), 5e7); // the price halved while it waited
+        _pay().releasePayout(fell);
+        (total,,,) = _lim().withdrawWindow(user);
+        assertEq(total, 5_000, "counted at its value when held");
+    }
+
+    /// @custom:spec VLT-702 functional
+    /// @custom:spec VLT-702 extra
+    function testAFlaggedRecipientIsRefusedAndTheRowStays() public {
+        _deposit(user, token, 5_000 ether);
+        uint256 id = _withdraw(user, token, 5_000 ether);
+        vm.warp(block.timestamp + 24 hours);
+        MockSanctionsList(ProfileFacet(address(diamond)).getSanctionsOracle()).setFlagged(user, true);
+        vm.prank(other);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, user));
+        _pay().releasePayout(id);
+        assertEq(_row(id).state, LibProtectedAccount.ROW_QUEUED, "the row stays");
+        assertEq(_row(id).amount, 5_000 ether, "whole");
+        MockSanctionsList(ProfileFacet(address(diamond)).getSanctionsOracle()).setFlagged(user, false);
+        uint256 w0 = token.balanceOf(user);
+        vm.prank(other); // anyone releases
+        _pay().releasePayout(id);
+        assertEq(token.balanceOf(user) - w0, 5_000 ether, "paid to its recipient once cleared");
+    }
+
+    /// @custom:spec VLT-705 unit
+    /// @custom:spec VLT-705 functional
+    function testOnlyTheOwnerCancelsAndWhatItHeldIsFreeAgain() public {
+        _deposit(user, token, 5_000 ether);
+        uint256 id = _withdraw(user, token, 5_000 ether);
+        vm.prank(other);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.NotManagerOrSigner.selector, user, other));
+        _pay().cancelPayout(id);
+        vm.prank(user);
+        _pay().cancelPayout(id);
+        assertEq(_row(id).state, LibProtectedAccount.ROW_CANCELLED, "cancelled");
+        (uint256 total, uint256 reserved,,) = _lim().withdrawWindow(user);
+        assertEq(total, 0, "counts for nothing");
+        assertEq(reserved, 0, "nothing reserved");
+        assertEq(_withdraw(user, token, 1_000 ether), 0, "free balance again, paid within the threshold");
+        vm.expectRevert();
+        _pay().releasePayout(id);
+    }
+
+    /// @custom:spec VLT-705 extra
+    function testACancelWorksInAPause() public {
+        _deposit(user, token, 5_000 ether);
+        uint256 id = _withdraw(user, token, 5_000 ether);
+        AdminFacet(address(diamond)).pause();
+        vm.prank(user);
+        _pay().cancelPayout(id);
+        assertEq(_row(id).state, LibProtectedAccount.ROW_CANCELLED);
+    }
+
+    /// @custom:spec VLT-093 unit
+    /// @custom:spec VLT-093 functional
+    function testAnEscapeWithNoPriceVouchedForFillsTheThresholdAndEmptiesBothRooms() public {
+        _deposit(user, token, 50_000 ether);
+        _deposit(other, token, 1_000 ether);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT);
+        _price(address(token), IPriceGuard.PriceStatus.Divergent);
+        vm.prank(user);
+        _pay().escapeWithdraw(K20, address(token), 0, 10 ether);
+        (uint256 total,,,) = _lim().withdrawWindow(user);
+        assertGe(total * 1e18, 1_000e18, "at least the whole threshold");
+        (, uint256 platformLeft,) = _lim().withdrawRoom(address(token));
+        assertEq(platformLeft, 0, "the platform room is empty");
+        AdminFacet(address(diamond)).unpause();
+        _price(address(token), IPriceGuard.PriceStatus.Priced);
+        uint256 id = _withdraw(user, token, 1 ether);
+        assertEq(_row(id).limitReason, LibOutflowLimiter.REASON_THRESHOLD, "a withdrawal in the window waits");
+        uint256 id2 = _withdraw(other, token, 1 ether);
+        assertEq(_row(id2).limitReason, LibOutflowLimiter.REASON_PLATFORM_ROOM, "another vault waits for the room");
     }
 
     // ─── The settings contract ───────────────────────────────────────────
@@ -549,6 +663,7 @@ contract OutflowLimitTest is Test {
 
     /// A part release says what it paid and what is left.
     /// @custom:spec VLT-055 functional
+    /// @custom:spec VLT-703 process
     function testAPartReleaseIsStatedByEvent() public {
         cfg.propose(OutflowLimitConfig.Param.VaultRoom, 100_000e18, 24 hours);
         _deposit(user, token, 250_000 ether);

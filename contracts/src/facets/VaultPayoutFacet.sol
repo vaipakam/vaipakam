@@ -108,7 +108,7 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
      *         longer allowed is CANCELLED instead of paid (the asset stays in
      *         the vault). The recipient is screened fail-closed, as a claim
      *         is: a flagged recipient's row stays queued, never lost. Runs
-     *         during a long pause once the escape route is open.
+     *         during a long pause once the escape route is open (VLT-702).
      * @param id The pending payout.
      * @return delivered What the recipient measurably received (the amount
      *         for an NFT); zero when the row was cancelled.
@@ -166,7 +166,8 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
     }
 
     /// @notice Cancel queued payout `id`; the asset stays in the vault. Works
-    ///         during a pause. Caller: the account's manager or a signer.
+    ///         during a pause. Caller: the account's manager or a signer
+    ///         (VLT-705).
     function cancelPayout(uint256 id) external nonReentrant {
         address account = LibVaipakam.storageSlot().pendingPayouts[id].user;
         if (msg.sender != LibProtectedAccount.manager(account) && !LibProtectedAccount.isSigner(account, msg.sender)) {

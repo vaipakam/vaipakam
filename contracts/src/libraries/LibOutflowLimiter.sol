@@ -298,7 +298,9 @@ library LibOutflowLimiter {
 
     /**
      * @notice The host's body for the release of a queued row of `amount`
-     *         with recorded value `recorded` (see {hookRelease}).
+     *         with recorded value `recorded` (see {hookRelease}): counted at
+     *         the larger of its value when held and now, a part at its share
+     *         of both (VLT-702, VLT-703).
      * @return payNow   What may be paid now: the whole row, or the part the
      *                  rooms allow.
      * @return released The share of `recorded` that leaves the reservation.
@@ -372,9 +374,10 @@ library LibOutflowLimiter {
 
     /// @dev The escape never waits, and is counted: valued at a vouched
     ///      price, or, when the price is not vouched for, by filling the
-    ///      current hour, so every later valued withdrawal of the account
-    ///      waits until that hour leaves the window. An asset with no price
-    ///      counts 0.
+    ///      current hour (at least the whole threshold), so every later
+    ///      valued withdrawal of the account waits until that hour leaves
+    ///      the window, and by emptying the vault's and the platform's room
+    ///      for the asset (VLT-093). An asset with no price counts 0.
     function _countEscape(address account, uint8 kind, address asset, uint256 amount) private {
         if (kind != uint8(LibVaipakam.AssetType.ERC20)) {
             _drawNft(account);
@@ -389,6 +392,8 @@ library LibOutflowLimiter {
             return;
         }
         _count(s.outflowMeter[account], FIELD_MAX, l.numeraire);
+        _draw(s.outflowVaultRoom[account][asset], l.vaultCap, l.vaultCap, l.vaultRefill);
+        _draw(s.outflowPlatformRoom[asset], l.platformCap, l.platformCap, l.platformRefill);
         emit OutflowMetered(account, asset, amount, 0, windowTotal(s.outflowMeter[account]));
     }
 
