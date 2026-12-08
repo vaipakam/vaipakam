@@ -1,7 +1,7 @@
 /** The data-driven wording check (#3886). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyExceptions, checkFile, classify, jsxText, loadData, NOT_YET_REWORDED_CEILING } from './check-wording.mjs';
+import { applyExceptions, checkFile, classify, jsxPieces, loadData, NOT_YET_REWORDED_CEILING } from './check-wording.mjs';
 
 const { rules, exceptions } = loadData();
 const ids = (hits) => hits.map((h) => h.rule);
@@ -53,7 +53,25 @@ test('the site rules read the text of a component, not its code', () => {
   const tsx = 'const kyc = 1;\nreturn <p>No KYC here</p>;\n';
   const hits = checkFile(rules, 'apps/www/src/pages/X.tsx', tsx);
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-identity-checks 2']);
-  assert.equal(jsxText('<a>x</a>').trim(), 'x');
+  assert.deepEqual(jsxPieces('const a = <a>x</a>;'), [{ text: 'x', line: 1 }]);
+});
+
+test('component text after an expression is still read', () => {
+  const tsx = 'export const A = ({ name, amount }) => (\n  <div>\n    <p>{name} offers risk-free loans</p>\n    <p>Funds {amount} are held in escrow</p>\n  </div>\n);\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 4', 'site-trust-guarantee 3']);
+});
+
+test('a string child and a reader-visible attribute are copy; code and class names are not', () => {
+  const tsx = "const x = 'escrow';\nconst A = () => <img className=\"escrow\" alt=\"Held in escrow\" />;\nconst B = () => <p>{'trustless'}</p>;\n";
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 2', 'site-trust-guarantee 3']);
+});
+
+test('a phrase wrapped across lines is still found, on the line it starts', () => {
+  const md = 'Intro.\nEarn passive\nincome with staking\nrewards.\n\nBorrow from the instant\npool.\n';
+  const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-instant-pool 6', 'site-rewards-yield 2', 'site-rewards-yield 3']);
 });
 
 test('a negated pool phrase passes; the instant market as a pool does not', () => {

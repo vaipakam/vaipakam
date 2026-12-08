@@ -34,13 +34,18 @@
  *               `content/` or `pages/` folder (English); code spans, fenced
  *               blocks and anchor ids are blanked first
  *   copyModule  an app's `copy.ts` (English), every line
- *   jsx         the text between tags in a `.tsx` file (English)
+ *   jsx         a `.tsx` file's copy (English), read with the TypeScript
+ *               parser: text between tags, string children, and the title,
+ *               alt, aria-label and placeholder attributes
  *
  * Usage: node check-wording.mjs <file-or-dir>...
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 /**
  * The number of `not-yet-reworded` exceptions. It may only come DOWN: a new
@@ -69,20 +74,35 @@ export function maskCode(text) {
 }
 
 /**
- * The text between tags in a .tsx file, with everything else blanked, so a
- * hit keeps its line number. Expressions in braces are not text.
+ * The copy in a .tsx file, read with the TypeScript parser (never a pattern
+ * over the source): each run of text between tags, each string written
+ * directly as a child expression, and the string values of the attributes a
+ * reader sees (title, alt, aria-label, placeholder). Each piece keeps the
+ * line it starts on.
  */
-export function jsxText(source) {
-  let out = '';
-  let i = 0;
-  const re = />([^<>{}]*)(?=<|\{)/g;
-  let m;
-  while ((m = re.exec(source))) {
-    const start = m.index + 1;
-    out += blank(source.slice(i, start)) + m[1];
-    i = start + m[1].length;
-  }
-  return out + blank(source.slice(i));
+export function jsxPieces(source, fileName = 'x.tsx') {
+  const ts = require('typescript');
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const out = [];
+  const add = (node, text) => {
+    const start = node.getStart(sf);
+    out.push({ text, line: sf.getLineAndCharacterOfPosition(start).line + 1 });
+  };
+  const READ_ATTRS = new Set(['title', 'alt', 'aria-label', 'placeholder']);
+  const visit = (node) => {
+    if (ts.isJsxText(node)) {
+      if (node.text.trim()) add(node, node.text);
+    } else if (ts.isJsxExpression(node) && node.expression && ts.isStringLiteralLike(node.expression) && ts.isJsxElement(node.parent)) {
+      add(node.expression, node.expression.text);
+    } else if (ts.isJsxAttribute(node) && READ_ATTRS.has(node.name.getText(sf)) && node.initializer) {
+      const init = node.initializer;
+      if (ts.isStringLiteral(init)) add(init, init.text);
+      else if (ts.isJsxExpression(init) && init.expression && ts.isStringLiteralLike(init.expression)) add(init.expression, init.expression.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
 }
 
 /** What a file is, for the rules: its kind of copy and its language. */
@@ -117,7 +137,7 @@ export function classify(rel) {
 function compile(rule) {
   return {
     ...rule,
-    termRe: new RegExp(rule.terms.join('|'), 'i'),
+    termReG: new RegExp(rule.terms.join('|'), 'gi'),
     allowedRe: (rule.allowed ?? []).map((a) => new RegExp(a, 'gi')),
     allowedKeyRe: (rule.allowedKeys ?? []).map((k) => new RegExp(k)),
     keyRe: (rule.keys ?? []).map((k) => new RegExp(k)),
@@ -131,21 +151,29 @@ function stringsOf(value, path, out) {
   return out;
 }
 
-/** The lines of `text` (allowed uses blanked) that carry one of the rule's terms. */
-function lineHits(rule, text, headingLine) {
+/**
+ * The places in `text` (allowed uses blanked) where the rule's terms match.
+ * The whole text is matched at once, so a phrase wrapped across lines is
+ * still found; each hit is reported on the line where it starts.
+ * `headingLine` (for headingsOnly rules) decides whether that line counts.
+ */
+function textHits(rule, text, headingLine) {
   let masked = text;
   for (const a of rule.allowedRe) masked = masked.replace(a, blank);
   const lines = text.split('\n');
+  const seen = new Set();
   const out = [];
-  masked.split('\n').forEach((line, i) => {
-    if (rule.headingsOnly && !headingLine(line)) return;
-    if (rule.termRe.test(line)) out.push({ at: `${i + 1}`, text: lines[i].trim() });
-  });
+  for (const m of masked.matchAll(rule.termReG)) {
+    const line = text.slice(0, m.index).split('\n').length;
+    if (seen.has(line)) continue;
+    if (rule.headingsOnly && !(headingLine && headingLine(lines[line - 1]))) continue;
+    seen.add(line);
+    out.push({ line, text: lines[line - 1].trim() });
+  }
   return out;
 }
 
 const mdHeading = (line) => /^\s*#{1,6}\s/.test(line);
-const never = () => false;
 
 /** Whether a rule reads this file at all. */
 function applies(rule, rel, info) {
@@ -160,13 +188,15 @@ function applies(rule, rel, info) {
 export function checkFile(rules, rel, text) {
   const info = classify(rel);
   const hits = [];
-  const push = (rule, at, line) => hits.push({ file: rel, rule: rule.id, at, text: line.slice(0, 160) });
+  const push = (rule, at, line) => hits.push({ file: rel, rule: rule.id, at: String(at), text: line.slice(0, 160) });
   let localeStrings = null;
+  let pieces = null;
   for (const rule of rules) {
     if (!applies(rule, rel, info)) continue;
     const reads = new Set(rule.reads.filter((r) => info.kinds.has(r)));
-    if (reads.has('text')) {
-      for (const h of lineHits(rule, text, rule.headingsOnly ? never : () => true)) push(rule, h.at, h.text);
+    if (reads.has('text') || reads.has('copyModule')) {
+      // Every line counts; no line of a code file is a heading.
+      for (const h of textHits(rule, text, null)) push(rule, h.line, h.text);
       continue;
     }
     if (reads.has('locale')) {
@@ -174,20 +204,19 @@ export function checkFile(rules, rel, text) {
       for (const s of localeStrings) {
         if (rule.allowedKeyRe.some((k) => k.test(s.path))) continue;
         if (rule.keyRe.length && !rule.keyRe.some((k) => k.test(s.path))) continue;
-        if (rule.headingsOnly && !HEADLINE_KEY.test(s.path.split('.').pop() ?? '')) continue;
-        if (lineHits({ ...rule, headingsOnly: false }, s.value, null).length) push(rule, s.path, s.value);
+        const heading = HEADLINE_KEY.test(s.path.split('.').pop() ?? '');
+        if (textHits(rule, s.value, () => heading).length) push(rule, s.path, s.value);
       }
     }
     if (reads.has('page')) {
       const lines = text.split('\n');
-      for (const h of lineHits(rule, maskCode(text), mdHeading)) push(rule, h.at, lines[Number(h.at) - 1].trim());
+      for (const h of textHits(rule, maskCode(text), mdHeading)) push(rule, h.line, lines[h.line - 1].trim());
     }
-    if (reads.has('copyModule')) {
-      for (const h of lineHits(rule, text, rule.headingsOnly ? never : () => true)) push(rule, h.at, h.text);
-    }
-    if (reads.has('jsx')) {
+    if (reads.has('jsx') && !rule.headingsOnly) {
+      pieces ??= jsxPieces(text, rel);
       const lines = text.split('\n');
-      for (const h of lineHits(rule, jsxText(text), never)) push(rule, h.at, lines[Number(h.at) - 1].trim());
+      for (const p of pieces)
+        for (const h of textHits(rule, p.text, null)) push(rule, p.line + h.line - 1, lines[p.line + h.line - 2].trim());
     }
   }
   return hits;
