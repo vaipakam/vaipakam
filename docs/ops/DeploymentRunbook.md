@@ -1617,6 +1617,31 @@ push picks them up.
 
 If any check fails → **do not broadcast**.
 
+### 0a. Position NFT pictures (before `configure`, every fresh deploy)
+
+The `configure` phase runs `ConfigureNFTImageURIs.s.sol`, which sets the position NFT pictures from env vars. Without them every token shows no picture. The approved set (Raaj, 2026-12-08) is the 11 PNGs in the project files under `brand/final-2026-12-08/nft/`; its README maps each file to its variable.
+
+1. Pin the 11 PNGs to IPFS (owner step: it needs the pinning account) and note the folder CID.
+2. Set these to `ipfs://<cid>/<file>` before `--phase configure`:
+
+| Env var | File |
+| --- | --- |
+| `NFT_CONTRACT_IMAGE` | `vaipakam-nft-collection-1000.png` |
+| `NFT_DEFAULT_IMAGE_LENDER` | `vaipakam-nft-lender-1000.png` |
+| `NFT_DEFAULT_IMAGE_BORROWER` | `vaipakam-nft-borrower-1000.png` |
+| `NFT_IMAGE_LENDER_OFFER_CREATED` | `vaipakam-nft-lender-offer-1000.png` |
+| `NFT_IMAGE_BORROWER_OFFER_CREATED` | `vaipakam-nft-borrower-offer-1000.png` |
+| `NFT_IMAGE_LENDER_ACTIVE` | `vaipakam-nft-lender-active-1000.png` |
+| `NFT_IMAGE_BORROWER_ACTIVE` | `vaipakam-nft-borrower-active-1000.png` |
+| `NFT_IMAGE_LENDER_REPAID` | `vaipakam-nft-lender-repaid-1000.png` |
+| `NFT_IMAGE_BORROWER_REPAID` | `vaipakam-nft-borrower-repaid-1000.png` |
+| `NFT_IMAGE_LENDER_DEFAULTED` | `vaipakam-nft-lender-defaulted-1000.png` |
+| `NFT_IMAGE_BORROWER_DEFAULTED` | `vaipakam-nft-borrower-defaulted-1000.png` |
+
+Leave `NFT_IMAGE_*_LIQUIDATED`, `NFT_IMAGE_*_CLOSED` and `NFT_IMAGE_*_FALLBACK_PENDING` unset: those positions show the side picture, which names the side and claims no status.
+
+Every side and status picture reads "Verify at app.vaipakam.com/nft". The app on that domain must serve the `/nft` verifier before mainnet (#4358). If the mainnet app domain differs, the brand thread regenerates the set with the new line before pinning.
+
 ---
 
 ## 1. Diamond deployment
