@@ -119,7 +119,7 @@ test('#3721: a position token approval is said with the token and the whole addr
   const list = page.getByTestId('alerts-rows');
   const one = list.locator('[data-alert="position_approved"]');
   await expect(one).toContainText('One of your position tokens was approved for transfer to another address.', { timeout: 30_000 });
-  await expect(one).toContainText(`Position token #41 · opened to ${to}`);
+  await expect(one).toContainText(`Position token 41, opened to ${to}`);
   const all = list.locator('[data-alert="position_approved_all"]');
   await expect(all).toContainText('All of your position tokens were opened to another address.');
   await expect(all).toContainText(`Every position token · opened to ${to}`);

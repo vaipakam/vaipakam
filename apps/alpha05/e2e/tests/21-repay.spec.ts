@@ -63,7 +63,7 @@ test('the borrower repays in full: the payoff now and at most, an exact approval
   await expect(receipt).toContainText('Principal still owed');
   await expect(receipt).toContainText('0.3 WETH');
   await expect(receipt).toContainText('Pro rata: for the time the loan has run');
-  await expect(receipt).toContainText(/1,500 tLIQ, collected on Claims by the holder of borrower position #\d+/);
+  await expect(receipt).toContainText(/1,500 tLIQ, collected on Claims by the holder of borrower position \d+/);
   await expect(receipt).toContainText(/Approve exactly 0\.3\d* WETH, the most it can take by then/);
   await expect(receipt).toContainText('The amount grows by the second until it confirms');
   await expect(receipt).toContainText(/The approval caps the amount, not the time: confirming after .* UTC, it goes through only while/);
@@ -167,8 +167,8 @@ test('another wallet may repay but is told it gains no right to the collateral; 
   // gets no collateral.
   await expect(receipt).toContainText(
     new RegExp(
-      `Paying gives you no right to the collateral: only the holder of borrower position #${borrowerTokenId} can collect it\\.` +
-        `|Repaying returns the collateral to 0x[0-9a-fA-F]{40}, the holder of borrower position #${borrowerTokenId} when this was read, not to you\\.`,
+      `Paying gives you no right to the collateral: only the holder of borrower position ${borrowerTokenId} can collect it\\.` +
+        `|Repaying returns the collateral to 0x[0-9a-fA-F]{40}, the holder of borrower position ${borrowerTokenId} when this was read, not to you\\.`,
     ),
     { timeout: 60_000 },
   );
