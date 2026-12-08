@@ -203,4 +203,18 @@ describe('isExitRoute', () => {
       expect(isExitRoute(path), path).toBe(false);
     }
   });
+
+  it('exempts the retired host\'s /app-prefixed paths only where the stripped path is exempt', () => {
+    // defi.vaipakam.com mounted its pages under `/app`; once it redirects
+    // here path for path, the prefix-stripping redirect renders inside the
+    // gate, so an exit reached through it must not meet the Terms prompt.
+    for (const path of ['/app', '/app/', '/app/positions/7', '/APP/claims', '/app/recover', '/app/es/claims']) {
+      expect(isExitRoute(path), path).toBe(true);
+    }
+    // ...and the prefix widens nothing: an opening route stays gated, and a
+    // segment that merely starts with "app" keeps its first segment.
+    for (const path of ['/app/borrow', '/app/lend', '/application', '/apps/positions']) {
+      expect(isExitRoute(path), path).toBe(false);
+    }
+  });
 });

@@ -301,6 +301,13 @@ export function App() {
             pre-flattening /app/loans/N shape — accept that too so a
             stale alert link still lands on the loan, not NotFound. */}
         <Route path="/app/loans/:loanId" element={<AliasLoanRedirect />} />
+        {/* The retired app at defi.vaipakam.com mounted its pages under
+            `/app`, and the agent's Telegram frames linked `/app` itself.
+            Once that host redirects here path for path, those links land
+            on `/app/...`: strip the prefix and re-enter the router, so
+            the alias table above stays the one place renames live. */}
+        <Route path="/app" element={<LegacyAppPrefixRedirect />} />
+        <Route path="/app/*" element={<LegacyAppPrefixRedirect />} />
         <Route path="/dashboard" element={<Navigate to="/positions" replace />} />
         <Route path="/manage" element={<Navigate to="/positions" replace />} />
         <Route path="/claim" element={<Navigate to="/claims" replace />} />
@@ -355,6 +362,17 @@ export function App() {
       </Route>
     </Routes>
   );
+}
+
+/** `/app` and `/app/<rest>` from the retired host → `/<rest>`, keeping the
+ *  query and the hash. Re-entering the router (rather than mapping each
+ *  old page here) reuses the aliases above, so `/app/nft-verifier` reaches
+ *  `/lookup` through the same line `/nft-verifier` does. */
+function LegacyAppPrefixRedirect() {
+  const params = useParams();
+  const { search, hash } = useLocation();
+  const rest = params['*'] ?? '';
+  return <Navigate to={`/${rest}${search}${hash}`} replace />;
 }
 
 function AliasLoanRedirect() {

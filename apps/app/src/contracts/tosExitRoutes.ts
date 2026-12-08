@@ -167,7 +167,23 @@ export function isExitRoute(pathname: string): boolean {
   // module exists to prevent, reintroduced by a string comparison
   // (review round 3 P2).
   const path = pathname.toLowerCase().replace(/\/+$/, '') || '/';
-  return matches(path) || matches(stripLocale(path));
+  // The bare `/app` the retired host's Telegram frames linked is only a
+  // redirect to `/`, which the gate classifies again once it renders.
+  if (path === '/app') return true;
+  return matches(path) || matches(stripLocale(path)) || matches(stripAppPrefix(path)) || matches(stripLocale(stripAppPrefix(path)));
+}
+
+/** Drop a leading `/app` segment: the retired app at defi.vaipakam.com
+ *  mounted its pages under it, and once that host redirects here path for
+ *  path, `/app/positions/7` is a real bookmark. The prefix-stripping
+ *  redirect renders INSIDE the gate, so a held user would otherwise meet
+ *  the Terms prompt on the way to repayment. As with the locale, what
+ *  survives is matched against the same list, so `/app/borrow` stays
+ *  gated exactly as `/borrow` does. `/application` keeps its first
+ *  segment: the match stops at a segment boundary. */
+function stripAppPrefix(path: string): string {
+  if (!path.startsWith('/app/')) return path;
+  return path.slice('/app'.length) || '/';
 }
 
 /** Drop a leading `/xx` when `xx` is a locale this app actually ships.
