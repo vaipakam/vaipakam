@@ -344,7 +344,8 @@ export async function recordReferenceReading(
           SET ref_state = CASE WHEN asset IN (SELECT value FROM json_each(?)) THEN ? ELSE ? END,
               ref_value_bps = NULL, ref_a24_bps = NULL, ref_a90_bps = NULL,
               ref_weight_bps = NULL, ref_long_bps = NULL, ref_long_window_days = NULL,
-              ref_unusual = NULL, ref_read_at = ?, ref_block = ?
+              ref_unusual = NULL, ref_read_at = ?, ref_block = ?,
+              computed_at = MAX(computed_at, ?)
         WHERE chain_id = ? AND day = ? AND asset NOT IN (SELECT value FROM json_each(?))`,
     )
     .bind(
@@ -355,6 +356,7 @@ export async function recordReferenceReading(
       reading.seriesComplete ? RATE_REFERENCE_STATES.noSeries : RATE_REFERENCE_STATES.unread,
       reading.readAt,
       reading.block,
+      now,
       chainId,
       reading.day,
       JSON.stringify(readAssets),
@@ -401,7 +403,10 @@ export async function recordReferenceReading(
          ref_a24_bps = excluded.ref_a24_bps, ref_a90_bps = excluded.ref_a90_bps,
          ref_weight_bps = excluded.ref_weight_bps, ref_long_bps = excluded.ref_long_bps,
          ref_long_window_days = excluded.ref_long_window_days, ref_unusual = excluded.ref_unusual,
-         ref_read_at = excluded.ref_read_at, ref_block = excluded.ref_block`,
+         ref_read_at = excluded.ref_read_at, ref_block = excluded.ref_block,
+         -- The row's last write, by either half: the answer's asOf. The
+         -- reference half states its own read time beside it (readAt).
+         computed_at = MAX(rate_curve_daily.computed_at, excluded.computed_at)`,
     )
     .bind(JSON.stringify(rows))
     .run();

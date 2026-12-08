@@ -367,6 +367,16 @@ describe('reference reading: stored on the day', () => {
     expect(row).toEqual({ ref_state: 'unread', ref_value_bps: null });
   });
 
+  it('advances the answer time when a later reading lands on a reference-only row', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const h = seeded();
+    await recordReferenceReading(h.d1 as D1Database, CHAIN, readingAt(now - 3600), now - 3600);
+    await recordReferenceReading(h.d1 as D1Database, CHAIN, readingAt(now), now);
+    const env0 = { DB: h.d1, RATE_CURVE_RATELIMIT: OPEN, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
+    const res = await handleRateCurve(new Request(`https://x/rates/curve?chainId=${CHAIN}&asset=${USDC}`), env0);
+    expect(parseRateCurveAnswer(await res.json(), { chainId: CHAIN, asset: USDC }).asOf).toBe(now);
+  });
+
   it("keeps the own-loans half when the reading lands, and the reading when the own half is rewritten", async () => {
     const now = Math.floor(Date.now() / 1000);
     const h = seeded();
