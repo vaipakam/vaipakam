@@ -100,7 +100,10 @@ library AddressPlan {
     ///         refuses it equal to the deployer.
     function caller(Signer memory deployer) internal view returns (Signer memory s) {
         s = Signers.roleOr("PLAN_CALLER");
-        bool production = Deployments.requiresProductionGovernance();
+        // A test may stand in for a production chain with the deploy key alone
+        // (it sends nothing); a real run never does.
+        bool production =
+            Deployments.requiresProductionGovernance() && !VM.isContext(VmSafe.ForgeContext.TestGroup);
         if (s.addr == address(0)) {
             require(!production, "AddressPlan: a production chain needs PLAN_CALLER (the cold plan key) for the same-address deploys");
             s = deployer;

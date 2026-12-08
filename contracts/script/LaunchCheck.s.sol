@@ -383,7 +383,10 @@ contract LaunchCheck is HandoverGate {
     ///      network's chain id times 10^10. A Diamond that does not route the
     ///      read is unknown, never a pass.
     function _tokenIds(address diamond) internal view returns (string memory summary, string memory status) {
-        uint256 expected = block.chainid * LibPositionTokenId.RANGE;
+        // A chain id too large for a base keeps ids from 1 (the deploy sets
+        // none there, and refuses such a production chain).
+        uint256 expected =
+            block.chainid <= LibPositionTokenId.MAX_CHAIN_ID ? block.chainid * LibPositionTokenId.RANGE : 0;
         (bool ok, bytes memory ret) = diamond.staticcall(abi.encodeWithSignature("positionTokenIdBase()"));
         if (!ok || ret.length != 32) return ("base not read", "unknown");
         uint256 base = abi.decode(ret, (uint256));

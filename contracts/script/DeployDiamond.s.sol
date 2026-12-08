@@ -1354,8 +1354,18 @@ contract DeployDiamond is Script, ArtifactRootBase {
         VaipakamNFTFacet(diamond).initializeNFT(positionNFT);
         // #4365 — the token contract has one address on every network, so
         // this network's ids start at its chain id * 10^10, fixed before the
-        // first id is taken. The launch check reads it back.
-        VaipakamNFTFacet(diamond).setPositionTokenIdBase(block.chainid * LibPositionTokenId.RANGE);
+        // first id is taken. The launch check reads it back. A chain id too
+        // large for that (Sepolia, OP Sepolia: outside the launch set) keeps
+        // ids from 1; a production chain never does.
+        if (block.chainid <= LibPositionTokenId.MAX_CHAIN_ID) {
+            VaipakamNFTFacet(diamond).setPositionTokenIdBase(block.chainid * LibPositionTokenId.RANGE);
+        } else {
+            require(
+                !Deployments.requiresProductionGovernance(),
+                "DeployDiamond: a production chain's id must fit the position token id range (#4365)"
+            );
+            console.log("Position token ids: chain id too large for a network base; ids start at 1 here");
+        }
         console.log("PositionNFT:", positionNFT);
 
         // 5c-ii. #3272 — the ProtocolRegistry: the endpoints the Diamond and
