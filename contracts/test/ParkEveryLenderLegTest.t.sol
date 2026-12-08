@@ -263,7 +263,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         _scaffold(true);
         _fundVault(borrower, 20 ether);
         vm.prank(address(diamond));
-        bool parked = SettlementLegFacet(address(diamond)).holdLenderFromVaultOrPark(_t(20 ether, 0), borrower);
+        bool parked = SettlementLegFacet(address(diamond)).holdLenderFromVaultOrPark(_t(20 ether, 0), borrower, uint8(22));
         assertTrue(parked, "parked");
         (LibVaipakam.ParkedLeg memory leg,) = _heldLeg(borrower);
         assertEq(leg.amount, 20 ether, "held record");
@@ -282,7 +282,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         );
         vm.prank(address(diamond));
         vm.expectRevert();
-        SettlementLegFacet(address(diamond)).holdLenderFromVaultOrPark(_t(20 ether, 0), borrower);
+        SettlementLegFacet(address(diamond)).holdLenderFromVaultOrPark(_t(20 ether, 0), borrower, uint8(22));
         (, uint256 open) = _heldLeg(borrower);
         assertEq(open, 0, "nothing parked");
     }

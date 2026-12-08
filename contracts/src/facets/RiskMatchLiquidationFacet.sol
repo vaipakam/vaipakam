@@ -819,7 +819,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
             LibVaultOutflow.toDiamondExact(payingBorrower, asset, booked, payingLoanId, OutflowReason.LIQUIDATION);
         }
         if (leg.fee > 0) {
-            LibVaultOutflow.toIncentive(payingBorrower, asset, leg.fee, matcher, payingLoanId, OutflowReason.INCENTIVE);
+            LibVaultOutflow.toIncentive(payingBorrower, asset, leg.fee, matcher, payingLoanId, OutflowReason.LIQUIDATION);
         }
         LibSanctionedLock.endMoveOut(s);
         // #3268 — the principal leg goes through the settlement seam, vault to

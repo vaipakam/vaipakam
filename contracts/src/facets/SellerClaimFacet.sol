@@ -439,7 +439,7 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 amount
     ) private returns (uint256 credited) {
         LibSellerPayAuth.authorize(loanId, seller, amount);
-        credited = LibSanctionedLock.depositLockedFromVault(s, fromUser, seller, loanId, asset, amount);
+        credited = LibSanctionedLock.depositLockedFromVault(fromUser, seller, loanId, asset, amount, OutflowReason.SELLER_CLAIM);
         LibSellerPayAuth.clear(loanId, seller);
     }
 

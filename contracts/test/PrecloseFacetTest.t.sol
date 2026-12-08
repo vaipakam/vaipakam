@@ -13,7 +13,7 @@ import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestSettlementLeg} from "./helpers/LibTestSettlementLeg.sol";
-import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
+import {VaultOutflowTypes, OutflowReason} from "../src/vault/VaultOutflowTypes.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {Test} from "forge-std/Test.sol";
@@ -3201,7 +3201,8 @@ contract PrecloseFacetTest is Test {
                         expLender,
                         0
                     ),
-                    borrower
+                    borrower,
+                    OutflowReason.REPAYMENT
                 )
             )
         );
@@ -3255,7 +3256,8 @@ contract PrecloseFacetTest is Test {
                         expLender,
                         0
                     ),
-                    borrower
+                    borrower,
+                    OutflowReason.REPAYMENT
                 )
             )
         );
@@ -3349,7 +3351,8 @@ contract PrecloseFacetTest is Test {
                         uint256(500 ether),
                         0
                     ),
-                    borrower
+                    borrower,
+                    OutflowReason.REPAYMENT
                 )
             )
         );
@@ -3402,7 +3405,8 @@ contract PrecloseFacetTest is Test {
                         uint256(693 ether),
                         0
                     ),
-                    borrower
+                    borrower,
+                    OutflowReason.REPAYMENT
                 )
             )
         );
@@ -3455,7 +3459,8 @@ contract PrecloseFacetTest is Test {
                         uint256(693 ether),
                         0
                     ),
-                    borrower
+                    borrower,
+                    OutflowReason.REPAYMENT
                 )
             )
         );

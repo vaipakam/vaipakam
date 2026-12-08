@@ -23,6 +23,8 @@ import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
 import {LibReferral} from "../libraries/LibReferral.sol";
 import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
+import {LibWithdrawalDelay} from "../libraries/LibWithdrawalDelay.sol";
+import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 
 /// @dev The protected-mode payout gate's host (`VaultPayoutFacet`).
 interface IVaultOutflowPayoutGate {
@@ -69,7 +71,7 @@ interface IVaultRecoveryRead {
  *         on the AMOUNT, the class budgets, the payee-receipt release and the
  *         seller-claim check arrive with Stage B (#3379), before any deploy.
  */
-contract VaultOutflowFacet is IVaipakamErrors {
+contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
     /**
      * @notice One movement out of a vault: whose vault, what, to whom, why.
      * @param owner     The vault's owner.
@@ -255,12 +257,12 @@ contract VaultOutflowFacet is IVaipakamErrors {
     function _outflow(address user, VaultOutflowTypes.Outflow memory o) private returns (uint256 delivered) {
         // Nothing to move is a no-op, as a zero withdrawal always was.
         if (o.amount == 0) return 0;
-        // #4211 — a step at the borrower side holder's own choice that pays
-        // the lender's side from this vault (its free balance, or a sale of
-        // the loan's collateral) waits out the newly-held period and is
-        // refused while the account is locked: the one guard, asked here for
-        // the reasons it names, so no route can pay around it.
-        if (LibHolderStepGuard.isHolderStep(o.reason)) LibHolderStepGuard.enforce(o.ref, user);
+        // #4211 — the one holder-step guard, judged on the movement's shape:
+        // a movement naming a loan out of its borrower side's vault waits the
+        // withdrawal delay from the start of the holding and is refused while
+        // the account is locked, unless it returns to the owner's own side, is
+        // a step the platform forces, or draws a lien committed to the lender.
+        LibHolderStepGuard.checkOutflow(user, o);
         address proxy = LibFacet.getOrCreateVault(user);
         // Payout rule (2026-11-19) — an amount already in the account's own
         // vault, just released from its lien or reservation, becomes free
@@ -397,12 +399,42 @@ contract VaultOutflowFacet is IVaipakamErrors {
      *         `payer`'s vault now, by the one guard the policy enforces
      *         ({LibHolderStepGuard}): `code` 0 open, 1 the account is locked,
      *         2 the borrower side is newly held; `opensAt` is when the wait
-     *         ends (0 when no receipt is recorded, or for a lock). A
+     *         ends (0 for a lock, or when `payer` holds no borrower side of
+     *         the loan, which leaves the step open). A
      *         standing instruction's run reads it to skip with its reason,
      *         and the app to show when a step from the vault opens.
      */
     function holderStepBlocker(uint256 loanId, address payer) external view returns (uint8 code, uint256 opensAt) {
         return LibHolderStepGuard.blocker(loanId, payer);
+    }
+
+    /// @notice #4211 — the every-account withdrawal delay changed.
+    event WithdrawalDelaySet(uint256 delay);
+
+    /**
+     * @notice #4211 — set the every-account withdrawal delay, in seconds: the
+     *         delay in force for an account that set none of its own, which a
+     *         step its borrower side chooses from the vault waits.
+     * @dev    ADMIN_ROLE, which the handover gives to the governance timelock.
+     *         Bounded 12 to 72 hours. Until the outflow limiter's settings
+     *         record (#4230) owns the figure, this is its one writer.
+     */
+    function setWithdrawalDelay(uint256 delay) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        if (delay < LibWithdrawalDelay.MIN_DELAY || delay > LibWithdrawalDelay.MAX_DELAY) {
+            revert WithdrawalDelayOutOfRange(delay);
+        }
+        LibVaipakam.storageSlot().withdrawalDelaySec = uint32(delay);
+        emit WithdrawalDelaySet(delay);
+    }
+
+    /**
+     * @notice #4211 — the withdrawal delay in force for `account` now, in
+     *         seconds: its own where protected mode is on and a delay is in
+     *         force, else the every-account delay (24 hours while governance
+     *         set none). `account` 0 reads the every-account delay.
+     */
+    function withdrawalDelayOf(address account) external view returns (uint256) {
+        return LibWithdrawalDelay.inForce(account);
     }
 
     /**
@@ -412,6 +444,10 @@ contract VaultOutflowFacet is IVaipakamErrors {
     function vaultGrant(address user, VaultOutflowTypes.Grant calldata g) external onlyDiamondInternal {
         address proxy = _existingVault(user);
         if (g.amount == 0 && g.kind == VaultOutflowTypes.AssetKind.ERC20) revert GrantInvalid();
+        // #4211 — a grant exposes the vault's tokens to a spender for this
+        // transaction (an NFT listing's conduit, the limit-order lot): one
+        // that names a loan from its borrower side's vault is a holder step.
+        LibHolderStepGuard.checkGrant(user, g);
         // An order-taker grant (the swap-to-repay lot) runs the lien guard,
         // as a withdrawal does: the fill lowers the lien by the lot first, so
         // the grant can expose only what is then free. A conduit grant
@@ -419,10 +455,6 @@ contract VaultOutflowFacet is IVaipakamErrors {
         // the sale settles; Stage B (#3379) bounds it by that lien at the
         // vault.
         if (g.class_ == VaultOutflowTypes.GrantClass.OrderTaker) {
-            // #4211 — the order-taker grant is the limit-order swap-to-repay
-            // lot: a sale of the collateral at the holder's choice, under the
-            // same holder-step guard as the direct sale.
-            LibHolderStepGuard.enforce(g.ref, user);
             VaultOutflowTypes.Outflow memory probe;
             probe.kind = g.kind;
             probe.asset = g.asset;

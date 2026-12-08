@@ -2043,7 +2043,8 @@ contract TestMutatorFacet {
                         amount,
                         0
                     ),
-                    fromUser
+                    fromUser,
+                    uint8(22) // OutflowReason.RENTAL: the platform's daily rental fee
                 )
             )
         );

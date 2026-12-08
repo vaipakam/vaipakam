@@ -19,6 +19,7 @@ interface IPositionMarkHost {
 interface IPositionNFTCore {
     function holderOf(uint256 tokenId) external view returns (address);
     function transferCount(uint256 tokenId) external view returns (uint256);
+    function heldSince(uint256 tokenId) external view returns (uint64);
     function isLocked(address holder) external view returns (bool);
     function lockEpochOf(address holder) external view returns (uint256);
     function balanceOf(address holder) external view returns (uint256);
@@ -139,12 +140,6 @@ library LibPositionNFT {
         /// @dev The wait in seconds after the holder's own move; 0 = the
         ///      default ({DEFAULT_OWN_MOVE_WAIT_SEC}).
         uint32 ownMoveWaitSec;
-        // ─── #4211 ───────────────────────────────────────────────────────
-        /// @dev When each token's current holder took it: its mint, an
-        ///      offer's token becoming a loan's (the loan's opening), and every
-        ///      transfer. A repayment from the vault waits the withdrawal delay
-        ///      from it ({heldSince}).
-        mapping(uint256 => uint64) heldSince;
     }
 
     /// @notice #3413 / #3710 — the transfer cooldown when none is set. A
@@ -410,15 +405,12 @@ library LibPositionNFT {
         return _storage().retired[tokenId];
     }
 
-    /// @notice #4211 — record that `tokenId`'s current holder took it now.
-    function stampHeld(uint256 tokenId) internal {
-        _storage().heldSince[tokenId] = uint64(block.timestamp);
-    }
-
-    /// @notice #4211 — when `tokenId`'s current holder took it (0 = never
-    ///         recorded).
+    /// @notice #4211 — when `tokenId`'s current holder took it, as the core
+    ///         records it in its one transfer hook (every mint, transfer and
+    ///         recovery). 0 with no core installed.
     function heldSince(uint256 tokenId) internal view returns (uint64) {
-        return _storage().heldSince[tokenId];
+        address a = _storage().core;
+        return a == address(0) ? 0 : IPositionNFTCore(a).heldSince(tokenId);
     }
 
     /// @notice How many times `tokenId` has been transferred (the core's
@@ -446,9 +438,6 @@ library LibPositionNFT {
     /// @notice Mint a new position token at the core.
     function mint(address to, uint256 tokenId) internal {
         core().mint(to, tokenId);
-        // #4211 — the holding starts at the mint, on every mint path (a loan's
-        // opening, a sale's or hand-over's re-mint).
-        stampHeld(tokenId);
     }
 
     /// @notice Mark `tokenId` retired. Idempotent. Clears any open route.

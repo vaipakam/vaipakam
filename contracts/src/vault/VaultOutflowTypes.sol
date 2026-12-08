@@ -328,12 +328,12 @@ library OutflowReason {
     uint8 internal constant RESERVE_RELEASE = 29; // a loan reserve released into its depositor's free balance
     uint8 internal constant ADVANCE = 30; // #3760: an advance to a lender position's holder
     uint8 internal constant ADVANCE_REPAYMENT = 31; // #3760: an advance repaid to its slot owner
-    /// @dev #4211 — the two holder-step reasons. An outflow carrying either
-    ///      is a step at the borrower side holder's own choice that pays the
-    ///      lender's side from a vault, and the policy host asks the one guard
-    ///      ({LibHolderStepGuard}) before it moves anything. A reserve draw,
-    ///      a liquidation, a default, the fallback retry, the periodic
-    ///      settlement and every claim keep their own reasons and never wait.
+    /// @dev #4211 — labels for two steps at the borrower side holder's own
+    ///      choice. They carry no rule: the holder-step guard
+    ///      ({LibHolderStepGuard}) judges every movement by its shape, and a
+    ///      step that names a loan from its borrower side's vault waits
+    ///      whatever reason it carries, unless that reason is on the guard's
+    ///      one closed list of steps the platform forces.
     uint8 internal constant HOLDER_PAYMENT = 32; // #4211: a holder's payment to the lender side from the vault's free balance
     uint8 internal constant HOLDER_SALE = 33; // #4211: a sale of a loan's collateral at the holder's choice
 

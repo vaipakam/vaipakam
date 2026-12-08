@@ -8,7 +8,6 @@ import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibRepaymentPayer} from "../libraries/LibRepaymentPayer.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
-import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";

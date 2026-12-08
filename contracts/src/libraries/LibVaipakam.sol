@@ -9559,6 +9559,12 @@ library LibVaipakam {
         ///      added by `LenderAdvanceFacet` when a new advance replaces a
         ///      closed one in `advances`. Appended — append-only.
         mapping(uint256 => AdvancePast) advancePast;
+        /// @dev #4211 — the every-account withdrawal delay, in seconds, that
+        ///      governance set (0 = never set: the default, 24 hours). Read
+        ///      only through `LibWithdrawalDelay`, written only by
+        ///      `VaultOutflowFacet.setWithdrawalDelay` within 12 to 72 hours.
+        ///      Appended.
+        uint32 withdrawalDelaySec;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

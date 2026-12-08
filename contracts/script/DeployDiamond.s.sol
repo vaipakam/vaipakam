@@ -3774,7 +3774,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `VaultOutflowFacet` (#3205 part 2) — the one vault
     ///      outflow policy host, reached only by self-call.
     function _getVaultOutflowSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](9);
         s[0] = VaultOutflowFacet.vaultOutflow.selector;
         s[1] = VaultOutflowFacet.vaultGrant.selector;
         s[2] = VaultOutflowFacet.vaultCloseGrant.selector;
@@ -3787,6 +3787,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[5] = VaultOutflowFacet.vaultOutflowToDiamondERC20.selector;
         // #4211 — the holder-step guard's read.
         s[6] = VaultOutflowFacet.holderStepBlocker.selector;
+        // #4211 — the governed withdrawal delay the guard waits, and its read.
+        s[7] = VaultOutflowFacet.setWithdrawalDelay.selector;
+        s[8] = VaultOutflowFacet.withdrawalDelayOf.selector;
     }
 
     function _getClaimSelectors() internal pure returns (bytes4[] memory s) {

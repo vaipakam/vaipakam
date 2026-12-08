@@ -1068,7 +1068,7 @@ contract FallbackCustodyFacet is
         if (move == LibFallbackCustody.Move.RetryPulled) {
             arrived = LibSanctionedLock.pullToDiamond(s, borrower, asset, amount, loanId, OutflowReason.SWAP);
         } else {
-            arrived = LibSanctionedLock.depositLockedFromVault(s, borrower, to, loanId, asset, amount);
+            arrived = LibSanctionedLock.depositLockedFromVault(borrower, to, loanId, asset, amount, OutflowReason.DEFAULT_TRANSFER);
         }
     }
 

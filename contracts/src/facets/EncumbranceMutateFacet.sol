@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";

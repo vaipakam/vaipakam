@@ -88,7 +88,7 @@
     },
     "BorrowerSideNewlyHeld": {
       "actor": "user",
-      "message": "You took this loan's borrower side recently, so paying the lender from your vault, or selling the collateral to repay, opens later, at the time shown. You can repay from your wallet now."
+      "message": "You took this loan's borrower side recently, so a step that moves money or collateral out of your vault for this loan (repaying from the vault, renewing beyond its reserve, selling or listing the collateral) opens later, at the time shown. You can repay from your wallet now."
     },
     "CancelCooldownActive": {
       "actor": "user",
@@ -1523,6 +1523,20 @@
       "actor": "nobody",
       "internal": true,
       "message": "This step would hold more of a vault's balance than it has. Nothing moved; this is a platform fault."
+    },
+    "GrantLoanUnnamed": {
+      "actor": "nobody",
+      "message": "A one-transaction approval on a vault named no loan or offer. The platform's own routes always name one, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "OutflowLoanUnnamed": {
+      "actor": "nobody",
+      "message": "A movement out of a vault into the platform named no loan, though its reason needs one. The platform's own routes always name their loan, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "WithdrawalDelayOutOfRange": {
+      "actor": "operator",
+      "message": "The withdrawal delay for every account must be between 12 and 72 hours."
     }
   }
 }

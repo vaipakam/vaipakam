@@ -11,6 +11,7 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibLienDraw} from "../libraries/LibLienDraw.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -630,6 +631,10 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         LibEncumbrance.unlienBorrowingReserve(
             s.borrowingOf[loanId], holder, RESERVE_PAYMENT, asset, treasuryShare + lenderDue
         );
+        // #4211 (S5) — the proof that the lender's due draws the reserve's
+        // lien, consumed by the outflow policy's guard on the delivery. The
+        // treasury share names no loan and needs none.
+        LibLienDraw.credit(holder, asset, lenderDue);
         bool treasuryParked;
         if (treasuryShare != 0) {
             (, treasuryParked) = abi.decode(
@@ -815,6 +820,8 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///      unless all of it arrives.
     function _drawPayment(uint256 b, uint256 loanId, address holder, address asset, uint256 amount) private {
         LibEncumbrance.unlienBorrowingReserve(b, holder, RESERVE_PAYMENT, asset, amount);
+        // #4211 (S5) — the proof that this draw is the reserve's.
+        LibLienDraw.credit(holder, asset, amount);
         // Paying interest stays open to a flagged owner, as repaying does.
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibSanctionedLock.beginMoveOut(s, holder);

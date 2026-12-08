@@ -178,8 +178,6 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
         LibVaipakam.assertPositionMoveNotSanctioned(from, to);
         _syncTierExclusion(LibPositionNFT._storage().loanIds[tokenId]);
         _stampLenderEntry(tokenId, to, true);
-        // #4211 — the new holder's holding starts now.
-        LibPositionNFT.stampHeld(tokenId);
     }
 
     // ─── #3413 transfer cooldown ─────────────────────────────────────────
@@ -409,8 +407,6 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
         // #3562 — the offer's holder takes the loan's lender position here.
         if (becomesLoanToken) {
             _stampLenderEntry(tokenId, LibPositionNFT.core().holderOf(tokenId), false);
-            // #4211 — the loan's side is held from the loan's opening.
-            LibPositionNFT.stampHeld(tokenId);
         }
 
         emit NFTStatusUpdated(tokenId, newStatus);

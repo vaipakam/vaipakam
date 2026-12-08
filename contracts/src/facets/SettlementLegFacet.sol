@@ -9,6 +9,7 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibRevert} from "../libraries/LibRevert.sol";
+import {LibLienDraw} from "../libraries/LibLienDraw.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
@@ -247,9 +248,12 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
      *         delivery, left in `fromUser`'s vault under a lien for the lender
      *         side. The move-out exemption is armed for `fromUser`. Refused
      *         unless it arrived in full.
+     * @param reason The caller's outflow reason (#4211): RENTAL for the daily
+     *        fee the platform takes, REPAYMENT for a payment of the holder's
+     *        choice, which the holder-step guard judges.
      * @return parked Whether the share was parked.
      */
-    function holdLenderFromVaultOrPark(LibVaipakam.LegTerms calldata t, address fromUser)
+    function holdLenderFromVaultOrPark(LibVaipakam.LegTerms calldata t, address fromUser, uint8 reason)
         external
         returns (bool parked)
     {
@@ -257,7 +261,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         if (t.amount == 0) return false;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _checked(s, t);
-        parked = _fromVaultOrPark(s, t, fromUser, true);
+        parked = _fromVaultOrPark(s, t, fromUser, true, reason);
         if (!parked) _bookHeld(t.loanId, t.asset, t.amount, 0, 0);
     }
 
@@ -282,7 +286,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibSanctionedLock.beginMoveOut(s, renter);
         LibFacet.treasuryShareOrPark(FROM_VAULT, renter, t.asset, treasuryFee);
         LibSanctionedLock.endMoveOut(s);
-        if (t.amount != 0) parked = _fromVaultOrPark(s, t, renter, false);
+        if (t.amount != 0) parked = _fromVaultOrPark(s, t, renter, false, OutflowReason.REPAYMENT);
     }
 
     /**
@@ -449,7 +453,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibSanctionedLock.beginMoveOut(s, payer);
         LibFacet.treasuryShareOrPark(FROM_VAULT, payer, t.asset, treasuryShare);
         LibSanctionedLock.endMoveOut(s);
-        if (t.amount != 0) parked = _fromVaultOrPark(s, t, payer, false);
+        if (t.amount != 0) parked = _fromVaultOrPark(s, t, payer, false, OutflowReason.REPAYMENT);
     }
 
     /// @dev A lender leg from `payer`'s wallet into the stored lender's vault,
@@ -537,14 +541,17 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     ///         run as an attempt. Self-only. Out of `owner`'s vault under its
     ///         move-out exemption (a close-out or servicing step a flag on the
     ///         payer must not stop), vault to vault, refused unless all of it
-    ///         arrives.
-    function vaultLegToStoredLenderOut(uint256 loanId, address owner, address asset, uint256 amount) external {
+    ///         arrives. `reason` is the caller's (#4211): the holder-step guard
+    ///         judges the move by it.
+    function vaultLegToStoredLenderOut(uint256 loanId, address owner, address asset, uint256 amount, uint8 reason)
+        external
+    {
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibDelivery.requireFull(
             asset,
             amount,
-            LibSanctionedLock.depositLockedFromVault(s, owner, s.loans[loanId].lender, loanId, asset, amount)
+            LibSanctionedLock.depositLockedFromVault(owner, s.loans[loanId].lender, loanId, asset, amount, reason)
         );
     }
 
@@ -797,7 +804,12 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
         if (p.collateralLien) LibEncumbrance.releaseCollateralLien(loanId);
-        else LibEncumbrance.releaseParkedLeg(p.payer, p.asset, p.amount);
+        else {
+            LibEncumbrance.releaseParkedLeg(p.payer, p.asset, p.amount);
+            // #4211 (S5) — the proof that the release draws the parked leg's
+            // lien (a repayment made earlier), so the guard lets it through.
+            LibLienDraw.credit(p.payer, p.asset, p.amount);
+        }
 
         uint256 arrived = _moveToStoredLender(
             s, loan, loanId, p.payer, p.asset, p.assetType, p.tokenId, p.amount,
@@ -1048,12 +1060,13 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.Storage storage s,
         LibVaipakam.LegTerms calldata t,
         address fromUser,
-        bool held
+        bool held,
+        uint8 reason
     ) private returns (bool parked) {
         address asset = t.asset;
         uint256 amount = t.amount;
         (bool ok, bytes memory ret) =
-            LibLegAttempt.attempt(abi.encodeCall(this.vaultLegToStoredLenderOut, (t.loanId, fromUser, asset, amount)));
+            LibLegAttempt.attempt(abi.encodeCall(this.vaultLegToStoredLenderOut, (t.loanId, fromUser, asset, amount, reason)));
         _paid(t, fromUser, amount, !ok);
         if (ok) return false;
         LibLegAttempt.requireTokenRefusedInVault(fromUser, asset, amount, ret, VaultDepositFailed.selector);

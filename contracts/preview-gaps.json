@@ -845,6 +845,7 @@
     "VpfiReturnSender.upgradeToAndCall(address,bytes)": "no preview named",
     "AddCollateralFacet.addCollateralFromVault(uint256,uint256)": "no preview named",
     "VaultRepayFacet.repayLoanFromVault(uint256)": "no preview named",
-    "VaultRepayFacet.repayPartialFromVault(uint256,uint256)": "no preview named"
+    "VaultRepayFacet.repayPartialFromVault(uint256,uint256)": "no preview named",
+    "VaultOutflowFacet.setWithdrawalDelay(uint256)": "no preview named"
   }
 }

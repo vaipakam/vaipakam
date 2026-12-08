@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {OracleFacet} from "./OracleFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -295,7 +296,8 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
                 LibVaipakam.LegTerms(
                     loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderShare, 0
                 ),
-                loan.borrower
+                loan.borrower,
+                OutflowReason.RENTAL
             ),
             bytes4(0)
         );

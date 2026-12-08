@@ -89,6 +89,7 @@ export const ALLOWED = [
   { site: 'src/BackstopVaultImplementation.sol:BackstopVaultImplementation.executeClaim', count: 2, reason: 'The backstop vault returning recovered value to the Diamond.' },
   { site: 'src/BackstopVaultImplementation.sol:BackstopVaultImplementation.withdrawIdleToDiamond', count: 1, reason: 'The backstop vault returning value to the Diamond.' },
   { site: 'src/BackstopVaultImplementation.sol:BackstopVaultImplementation.sweepToken', count: 1, reason: 'The backstop vault sweeping a token to its governed destination (protocol funds, no user payout).' },
+  { site: 'src/libraries/LibHolderStepGuard.sol:LibHolderStepGuard._returnsToOwnerSide', count: 2, reason: 'A check, not a payout: the holder-step guard (#4211) names the owner classes only to tell a movement back to the account\'s own side from one that pays a lender; it pays nothing.' },
   { site: 'src/VaipakamVaultImplementation.sol:VaipakamVaultImplementation._destinationAllowed', count: 2, reason: 'The vault\'s own second check of where an outflow of each class may go; it pays nothing.' },
 ];
 

@@ -948,7 +948,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                     LibVaipakam.LegTerms(
                         loan.id, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderShare, 0
                     ),
-                    loan.borrower
+                    loan.borrower,
+                    OutflowReason.REPAYMENT
                 ),
                 bytes4(0)
             );

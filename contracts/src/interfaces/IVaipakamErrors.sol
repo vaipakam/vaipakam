@@ -126,14 +126,25 @@ interface IVaipakamErrors {
     ///         `collateralVaultOwner`'s vault, not the caller's (the position
     ///         was not consolidated). The wallet steps stay open.
     error CollateralNotInCallersVault(uint256 loanId, address collateralVaultOwner);
-    /// @notice #4211 — a step at the borrower side holder's own choice that
-    ///         pays the lender's side from a vault (a repayment from the
-    ///         vault, a renewal's charge beyond its reserve, a sale of the
-    ///         collateral to repay) was asked before the holder had held the
-    ///         side for the withdrawal delay in force. It opens at `opensAt`
-    ///         (0: no receipt recorded). A repayment from a wallet and a
-    ///         reserve draw stay open.
+    /// @notice #4211 — a movement out of the vault of loan `loanId`'s
+    ///         borrower side (a repayment or renewal paid from the vault, a
+    ///         sale or listing of the collateral, any step the platform does
+    ///         not force) was asked before the holder had held the side for
+    ///         the withdrawal delay in force, counted from the later of the
+    ///         loan's opening and the holder's receipt of the side. It opens
+    ///         at `opensAt`. A repayment from a wallet, a reserve draw and
+    ///         every step the platform forces stay open.
     error BorrowerSideNewlyHeld(uint256 loanId, uint256 opensAt);
+    /// @notice #4211 — a movement into the Diamond named no loan (`ref` 0)
+    ///         though its reason is not one that concerns no loan. Every loan
+    ///         route names its loan; should be impossible.
+    error OutflowLoanUnnamed(uint8 class_, uint8 reason);
+    /// @notice #4211 — a vault grant named no loan or offer (`ref` 0).
+    ///         Should be impossible.
+    error GrantLoanUnnamed(uint8 class_);
+    /// @notice #4211 — the every-account withdrawal delay asked is outside
+    ///         12 to 72 hours.
+    error WithdrawalDelayOutOfRange(uint256 delay);
     /// @notice #594 — a standalone consolidation was attempted on a position in
     ///         an excluded live state (e.g. FallbackPending, a live prepay
     ///         listing, or a live swap-to-repay intent). Eager hooks skip these

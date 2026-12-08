@@ -23,6 +23,11 @@ import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibHolderStepGuard} from "../src/libraries/LibHolderStepGuard.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {VaultOutflowTypes, OutflowReason} from "../src/vault/VaultOutflowTypes.sol";
+import {LibListingEscrow} from "../src/libraries/LibListingEscrow.sol";
+import {LibWithdrawalDelay} from "../src/libraries/LibWithdrawalDelay.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 
 /// @title VaultRepayTest
 /// @notice #4211 — repaying a loan (in full or in part) and adding
@@ -474,9 +479,7 @@ contract VaultRepayTest is SetupTest {
 
     // ─── Rentals ──────────────────────────────────────────────────────
 
-    /// @dev A rental is settled from the renter's prepayment, so neither
-    ///      vault-paid repayment accepts one.
-    function test_rental_refusedByBothEntries() public {
+    function _createRental() internal returns (uint256) {
         vm.prank(lender);
         uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
             LibVaipakam.CreateOfferParams({
@@ -515,7 +518,35 @@ contract VaultRepayTest is SetupTest {
             type(uint64).max
         );
         _signAndAcceptOffer(borrower, borrowerPk, offerId);
-        uint256 rental = 2;
+        return 2;
+    }
+
+    /// @dev A route of the holder's choosing with no exemption, end to end:
+    ///      repaying a rental from its prepayment pays the lender's side
+    ///      from the borrower's vault, so it waits while the side is newly
+    ///      held (#4211 Amendment 3, deny by default).
+    function test_rentalRepayment_waitsWhileNewlyHeld() public {
+        uint256 rental = _createRental();
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        vm.expectRevert(_newlyHeld(rental));
+        RepayFacet(address(diamond)).repayLoan(rental);
+        vm.stopPrank();
+
+        vm.warp(_opensAt(rental));
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan(rental);
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(rental).status),
+            uint8(LibVaipakam.LoanStatus.Repaid),
+            "repaid after the wait"
+        );
+    }
+
+    /// @dev A rental is settled from the renter's prepayment, so neither
+    ///      vault-paid repayment accepts one.
+    function test_rental_refusedByBothEntries() public {
+        uint256 rental = _createRental();
         assertEq(uint8(LoanFacet(address(diamond)).getLoanDetails(rental).assetType), uint8(LibVaipakam.AssetType.ERC721));
 
         vm.prank(borrower);
@@ -525,6 +556,213 @@ contract VaultRepayTest is SetupTest {
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(VaultRepayFacet.VaultRepayNeedsErc20Loan.selector, rental));
         VaultRepayFacet(address(diamond)).repayPartialFromVault(rental, 1);
+    }
+
+    // ─── The movement's shape (#4211 Amendment 3) ─────────────────────
+    // The guard judges what a movement IS, not which route sent it. These
+    // drive the policy host directly, as the Diamond's own routes do.
+
+    /// @dev Calls the policy's scalar entry as the Diamond would; returns the
+    ///      revert data (empty on success).
+    function _hostOutflow(
+        address user,
+        VaultOutflowTypes.OutflowClass class_,
+        uint256 ref,
+        uint256 positionToken,
+        uint8 reason
+    ) internal returns (bytes memory err) {
+        LibTestGuard.hold(address(diamond));
+        vm.prank(address(diamond));
+        (bool ok, bytes memory ret) = address(diamond).call(
+            abi.encodeCall(
+                VaultOutflowFacet.vaultOutflowArgs,
+                (user, 0, mockERC20, 0, 1 ether, address(0), uint8(class_), ref, positionToken, reason)
+            )
+        );
+        LibTestGuard.release(address(diamond));
+        if (!ok) err = ret;
+    }
+
+    function _hostGrant(address user, address asset, uint256 tokenId, VaultOutflowTypes.GrantClass class_, uint256 ref)
+        internal
+        returns (bytes memory err)
+    {
+        VaultOutflowTypes.Grant memory g = VaultOutflowTypes.Grant({
+            kind: VaultOutflowTypes.AssetKind.ERC721,
+            asset: asset,
+            tokenId: tokenId,
+            amount: 1,
+            spender: makeAddr("conduit"),
+            class_: class_,
+            ref: ref
+        });
+        LibTestGuard.hold(address(diamond));
+        vm.prank(address(diamond));
+        (bool ok, bytes memory ret) = address(diamond).call(abi.encodeCall(VaultOutflowFacet.vaultGrant, (borrower, g)));
+        LibTestGuard.release(address(diamond));
+        if (!ok) err = ret;
+    }
+
+    function _newlyHeld(uint256 id) internal view returns (bytes memory) {
+        return abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, id, _opensAt(id));
+    }
+
+    function _isNewlyHeld(bytes memory err) internal pure returns (bool) {
+        return err.length >= 4 && bytes4(err) == IVaipakamErrors.BorrowerSideNewlyHeld.selector;
+    }
+
+    /// @dev A route with no exemption (a repayment leg with no lien released
+    ///      for it) waits while the side is newly held, and is refused under a
+    ///      lock after the wait: deny by default.
+    function test_shape_nonExemptMovement_waitsAndRefusedUnderLock() public {
+        uint256 id2 = _createSecondLoan();
+        _addToVault(borrower, mockERC20, 10 ether);
+        bytes memory err =
+            _hostOutflow(borrower, VaultOutflowTypes.OutflowClass.DiamondTransient, id2, 0, OutflowReason.REPAYMENT);
+        assertEq(err, _newlyHeld(id2), "waits while newly held");
+
+        vm.warp(_opensAt(id2));
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        err = _hostOutflow(borrower, VaultOutflowTypes.OutflowClass.DiamondTransient, id2, 0, OutflowReason.REPAYMENT);
+        assertEq(err, abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower), "lock refuses");
+    }
+
+    /// @dev A reserve draw's reason passes only with a lien released for it
+    ///      in the same step (S5): without one it is judged like any other.
+    function test_shape_reserveReasonWithoutLien_waits() public {
+        uint256 id2 = _createSecondLoan();
+        _addToVault(borrower, mockERC20, 10 ether);
+        bytes memory err = _hostOutflow(
+            borrower, VaultOutflowTypes.OutflowClass.DiamondTransient, id2, 0, OutflowReason.STANDING_INSTRUCTION
+        );
+        assertEq(err, _newlyHeld(id2), "no lien released: waits");
+    }
+
+    /// @dev A movement to the position holder is the owner's own side only
+    ///      when the token it names IS the borrower token (S2): naming the
+    ///      lender's token from the borrower's vault waits.
+    function test_shape_positionHolderNamingTheLenderToken_waits() public {
+        uint256 id2 = _createSecondLoan();
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(id2);
+        _addToVault(borrower, mockERC20, 10 ether);
+        bytes memory err = _hostOutflow(
+            borrower, VaultOutflowTypes.OutflowClass.PositionHolder, id2, l.lenderTokenId, OutflowReason.REPAYMENT
+        );
+        assertEq(err, _newlyHeld(id2), "the lender's token: waits");
+        err = _hostOutflow(
+            borrower, VaultOutflowTypes.OutflowClass.PositionHolder, id2, l.borrowerTokenId, OutflowReason.REPAYMENT
+        );
+        assertFalse(_isNewlyHeld(err), "the borrower's own token: the owner's side");
+    }
+
+    /// @dev A loan route may not dodge the rule by naming no loan (S3): into
+    ///      the Diamond with ref 0 only for the no-loan reasons, and never a
+    ///      grant with ref 0.
+    function test_shape_refZero_refusedOutsideTheNoLoanList() public {
+        _addToVault(borrower, mockERC20, 10 ether);
+        bytes memory err =
+            _hostOutflow(borrower, VaultOutflowTypes.OutflowClass.DiamondTransient, 0, 0, OutflowReason.REPAYMENT);
+        assertEq(
+            err,
+            abi.encodeWithSelector(
+                IVaipakamErrors.OutflowLoanUnnamed.selector,
+                uint8(VaultOutflowTypes.OutflowClass.DiamondTransient),
+                OutflowReason.REPAYMENT
+            ),
+            "a repayment leg must name its loan"
+        );
+        err = _hostOutflow(borrower, VaultOutflowTypes.OutflowClass.DiamondTransient, 0, 0, OutflowReason.RECYCLE);
+        assertEq(err.length, 0, "the recycle bucket concerns no loan");
+        err = _hostGrant(borrower, mockNft721, 1, VaultOutflowTypes.GrantClass.Conduit, 0);
+        assertEq(
+            err,
+            abi.encodeWithSelector(IVaipakamErrors.GrantLoanUnnamed.selector, uint8(VaultOutflowTypes.GrantClass.Conduit)),
+            "a grant must name what it is for"
+        );
+    }
+
+    /// @dev The listing of an NFT collateral by its prepay route opens a
+    ///      conduit grant over the loan's collateral: a holder step by shape,
+    ///      so it waits while newly held. A grant over another NFT (an
+    ///      offer's pre-loan listing) names no loan.
+    function test_shape_listingGrantOverTheCollateral_waits() public {
+        uint256 id2 = _createSecondLoan();
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(id2);
+        l.collateralAssetType = LibVaipakam.AssetType.ERC721;
+        l.collateralAsset = mockNft721;
+        l.collateralTokenId = 7;
+        TestMutatorFacet(address(diamond)).setLoan(id2, l);
+
+        bytes memory err = _hostGrant(borrower, mockNft721, 7, VaultOutflowTypes.GrantClass.Conduit, id2);
+        assertEq(err, _newlyHeld(id2), "the loan's collateral: waits");
+        err = _hostGrant(borrower, mockNft721, 8, VaultOutflowTypes.GrantClass.Conduit, id2);
+        assertFalse(_isNewlyHeld(err), "another NFT: not this loan's");
+
+        vm.warp(_opensAt(id2));
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        err = _hostGrant(borrower, mockNft721, 7, VaultOutflowTypes.GrantClass.Conduit, id2);
+        assertEq(err, abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower), "lock refuses");
+    }
+
+    /// @dev An ERC-1155 collateral lot into its listing locker under the
+    ///      loan's key is a holder step; under an offer's key it names no
+    ///      loan.
+    function test_shape_1155ListingLot_waitsUnderTheLoansKey() public {
+        uint256 id2 = _createSecondLoan();
+        _addToVault(borrower, mockERC20, 10 ether);
+        bytes memory err = _hostOutflow(
+            borrower,
+            VaultOutflowTypes.OutflowClass.ListingEscrow,
+            id2,
+            uint256(LibListingEscrow.key(false, id2)),
+            OutflowReason.LISTING_ESCROW
+        );
+        assertEq(err, _newlyHeld(id2), "the loan's lot: waits");
+        err = _hostOutflow(
+            borrower,
+            VaultOutflowTypes.OutflowClass.ListingEscrow,
+            id2,
+            uint256(LibListingEscrow.key(true, id2)),
+            OutflowReason.LISTING_ESCROW
+        );
+        assertFalse(_isNewlyHeld(err), "an offer's lot: no loan");
+    }
+
+    /// @dev A forced step never waits: a liquidation leg from the newly
+    ///      held side's vault passes the guard.
+    function test_shape_forcedStep_neverWaits() public {
+        uint256 id2 = _createSecondLoan();
+        _addToVault(borrower, mockERC20, 10 ether);
+        bytes memory err =
+            _hostOutflow(borrower, VaultOutflowTypes.OutflowClass.DiamondTransient, id2, 0, OutflowReason.LIQUIDATION);
+        assertEq(err.length, 0, "forced: no wait");
+    }
+
+    // ─── The governed delay (S1) ──────────────────────────────────────
+
+    /// @dev Without protected mode, the wait is the governed delay: 24 hours
+    ///      by default, settable by the admin between 12 and 72 hours, read
+    ///      through one getter the guard shares.
+    function test_delay_governedWithinBounds_andRead() public {
+        VaultOutflowFacet host = VaultOutflowFacet(address(diamond));
+        assertEq(host.withdrawalDelayOf(borrower), 24 hours, "the default");
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.WithdrawalDelayOutOfRange.selector, 12 hours - 1));
+        host.setWithdrawalDelay(12 hours - 1);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.WithdrawalDelayOutOfRange.selector, 72 hours + 1));
+        host.setWithdrawalDelay(72 hours + 1);
+        vm.prank(borrower);
+        vm.expectRevert();
+        host.setWithdrawalDelay(48 hours);
+
+        host.setWithdrawalDelay(48 hours);
+        assertEq(host.withdrawalDelayOf(borrower), 48 hours, "the governed value");
+        uint256 id2 = _createSecondLoan();
+        assertEq(_opensAt(id2), block.timestamp + 48 hours, "the guard waits the same value");
+        LibTestProtection.enable(address(diamond), borrower, 3 days);
+        assertEq(host.withdrawalDelayOf(borrower), 3 days, "the account's own delay when in force");
+        assertEq(LibWithdrawalDelay.MIN_DELAY, 12 hours);
     }
 
     function treasury_() internal view returns (address t) {

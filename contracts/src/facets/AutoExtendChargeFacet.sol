@@ -6,6 +6,7 @@ import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
+import {LibLienDraw} from "../libraries/LibLienDraw.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
@@ -245,7 +246,7 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         //    split. #2440 — a consented extension, not a forced close-out:
         //    refused unless all of it arrived, so the lender and the treasury
         //    are never paid out of the Diamond's other balance.
-        _drawFromHolder(loan, borrowerHolder, lenderShare + treasuryShare, OutflowReason.INTEREST);
+        _drawFromHolder(loan, borrowerHolder, lenderShare + treasuryShare);
         // 2. Forward treasury share + record accrual. #2440 — measured,
         //    accrued as it arrived (TreasuryFeeFacet).
         //    #3396 — a refused share goes back into the holder's vault, where
@@ -333,15 +334,19 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
     function _drawFromHolder(
         LibVaipakam.Loan storage loan,
         address holder,
-        uint256 amount,
-        uint8 reason
+        uint256 amount
     ) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address asset = loan.principalAsset;
         uint256 b = LibBorrowing.current(s, loan.id);
         uint256 room = _reserveRoom(loan, holder);
         uint256 fromReserve = room < amount ? room : amount;
-        if (fromReserve != 0) LibEncumbrance.unlienBorrowingReserve(b, holder, 0, asset, fromReserve);
+        if (fromReserve != 0) {
+            LibEncumbrance.unlienBorrowingReserve(b, holder, 0, asset, fromReserve);
+            // #4211 (S5) — the proof that the reserve part draws a lien
+            // committed to this payment, consumed by the guard below.
+            LibLienDraw.credit(holder, asset, fromReserve);
+        }
         uint256 reserved = b == 0 ? 0 : s.borrowingPaymentReserve[b][holder];
         // The rest is the holder's other free vault balance: the depository
         // ledger (what of it they may withdraw) pays first, and a protected
@@ -350,11 +355,11 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         LibReadyBalance.spendViaHost(holder, asset, amount - fromReserve);
         emit ExtendChargeDrawn(loan.id, holder, asset, fromReserve, amount - fromReserve, reserved);
         // #4211 — two moves, named by where the money came from: the reserve
-        // part under the charge's own reason (a reserve draw never waits),
-        // the part beyond it as a holder payment, which the outflow policy's
+        // part as a reserve draw (exempt by the lien proof above), the part
+        // beyond it as a holder payment, which the outflow policy's
         // holder-step guard refuses while the borrower side is newly held or
         // the account is locked. Paid wholly from the reserve, it runs.
-        LibVaultOutflow.toDiamondExact(holder, asset, fromReserve, loan.id, reason);
+        LibVaultOutflow.toDiamondExact(holder, asset, fromReserve, loan.id, OutflowReason.STANDING_INSTRUCTION);
         LibVaultOutflow.toDiamondExact(holder, asset, amount - fromReserve, loan.id, OutflowReason.HOLDER_PAYMENT);
     }
 
@@ -379,7 +384,7 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         if (fee > cap) revert ExtensionFeeAboveCap(fee, cap);
         loan.lifPaidDays = uint32(newPaidDays);
         if (fee > 0) {
-            _drawFromHolder(loan, holder, fee, OutflowReason.FEE);
+            _drawFromHolder(loan, holder, fee);
             // #3649 stage 3 — no floor: the reserve's whole.
             // #3396 — a refused fee goes back into the holder's vault under a
             // lien for the treasury (source 2).

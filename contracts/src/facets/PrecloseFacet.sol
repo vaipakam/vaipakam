@@ -1084,7 +1084,8 @@ contract PrecloseFacet is
                         LibVaipakam.LegTerms(
                             loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderTotal, 0
                         ),
-                        loan.borrower
+                        loan.borrower,
+                        OutflowReason.REPAYMENT
                     ),
                     bytes4(0)
                 );

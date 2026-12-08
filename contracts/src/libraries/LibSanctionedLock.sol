@@ -270,15 +270,21 @@ library LibSanctionedLock {
     ///      names tokens `owner`'s vault lacks. A forced caller books the
     ///      returned figure; a voluntary one refuses a short return
     ///      ({LibDelivery.requireFull}).
+    ///      #4211 — `reason` is the caller's: the holder-step guard judges the
+    ///      move by it (a rental's daily fee or a default's transfer is a
+    ///      forced step; a repayment of the holder's choosing waits).
     function depositLockedFromVault(
-        LibVaipakam.Storage storage s,
         address fromUser,
         address owner,
         uint256 loanId,
         address asset,
-        uint256 amount
+        uint256 amount,
+        uint8 reason
     ) internal returns (uint256 credited) {
         if (amount == 0) return 0;
+        // #4211 — storage read here, not passed in: one stack slot fewer in
+        // the callers' inlined frames.
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // Receive side: resolve `owner`'s EXISTING vault behind the pin.
         s.sanctionedDepositExemptUser = owner;
         LibFacet.getOrCreateVault(owner);
@@ -290,18 +296,7 @@ library LibSanctionedLock {
         // custody, the backstop in its own vault, a recorded seller as its
         // seller claim. Anyone else is refused by the policy.
         s.consolidationMoveFromUser = fromUser;
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        VaultOutflowTypes.OutflowClass c = VaultOutflowTypes.OutflowClass.SellerClaim;
-        uint256 sideToken;
-        if (owner == loan.lender) {
-            c = VaultOutflowTypes.OutflowClass.ClaimCustody;
-            sideToken = loan.lenderTokenId;
-        } else if (owner == loan.borrower) {
-            c = VaultOutflowTypes.OutflowClass.ClaimCustody;
-            sideToken = loan.borrowerTokenId;
-        } else if (owner == s.backstopVault) {
-            c = VaultOutflowTypes.OutflowClass.Backstop;
-        }
+        (VaultOutflowTypes.OutflowClass c, uint256 sideToken) = _custodyClassFor(owner, loanId);
         credited = LibVaultOutflow.toCustodyClass(
             fromUser,
             asset,
@@ -310,13 +305,36 @@ library LibSanctionedLock {
             owner,
             loanId,
             sideToken,
-            c == VaultOutflowTypes.OutflowClass.SellerClaim ? OutflowReason.SELLER_CLAIM : OutflowReason.SANCTIONED_LOCK
+            reason
         );
         s.consolidationMoveFromUser = address(0);
         // `owner`'s tracked balance was ticked by the policy, the one place
         // both sides of a vault move are booked (#3205 part 2).
         if (LibVaipakam.isSanctionedAddress(owner)) {
             emit SanctionedProceedsLocked(loanId, owner, asset, credited);
+        }
+    }
+
+    /// @dev The class `owner` receives under on `loanId`, and the side token
+    ///      it names: the stored lender or borrower as claim custody, the
+    ///      backstop in its own vault, anyone else as a recorded seller.
+    ///      Its own frame so {depositLockedFromVault} stays within the stack.
+    function _custodyClassFor(address owner, uint256 loanId)
+        private
+        view
+        returns (VaultOutflowTypes.OutflowClass c, uint256 sideToken)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        c = VaultOutflowTypes.OutflowClass.SellerClaim;
+        if (owner == loan.lender) {
+            c = VaultOutflowTypes.OutflowClass.ClaimCustody;
+            sideToken = loan.lenderTokenId;
+        } else if (owner == loan.borrower) {
+            c = VaultOutflowTypes.OutflowClass.ClaimCustody;
+            sideToken = loan.borrowerTokenId;
+        } else if (owner == s.backstopVault) {
+            c = VaultOutflowTypes.OutflowClass.Backstop;
         }
     }
 

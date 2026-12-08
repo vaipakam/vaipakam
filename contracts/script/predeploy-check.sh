@@ -312,12 +312,13 @@ else
 fi
 
 # ── 1d7. Holder-step reason guard ─────────────────────────────────────
-# A step the borrower side holder chooses that pays the lender's side from a
-# vault (repayment from the vault, a renewal's charge beyond its reserve,
-# swap-to-repay, the exit runs, the limit-order lot) waits out the
-# newly-held period and is refused while the account is locked. The vault
-# outflow policy asks that one guard for the reasons it names, so each such
-# route must carry a guarded reason (#4211). Same AST artifacts as 1d.
+# A movement out of a vault that names a loan whose borrower side the vault's
+# owner holds waits out the newly-held period and is refused while the
+# account is locked, unless it returns the value to the owner's own side or
+# carries a reason on the guard's one closed list of forced steps. The check
+# holds those exempt reasons to the forced-step files, the guard's lists to
+# its own, the lien-release credit to its hosts, and the policy to asking the
+# guard (#4211). Same AST artifacts as 1d.
 echo
 echo "[predeploy 1d7/4] holder-step reason guard (#4211)"
 if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
@@ -326,8 +327,8 @@ if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; the
 elif node "$SCRIPT_DIR/check-holder-step-reasons.mjs"; then
   : # the script prints its own lines
 else
-  echo "  ✗ holder-step reason guard failed — move the route's outflow under" >&2
-  echo "    OutflowReason.HOLDER_PAYMENT / HOLDER_SALE (see above)" >&2
+  echo "  ✗ holder-step reason guard failed — a route the holder chooses must" >&2
+  echo "    move under a reason the guard judges, not an exempt one (see above)" >&2
   FAIL=1
 fi
 

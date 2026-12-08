@@ -1345,9 +1345,18 @@ contract RepayFacetTest is Test {
         assertEq(loan.principal, 800, "principal didn't decrement");
     }
 
+    /// @dev #4211 — a rental's return or day-payment from its prepayment
+    ///      pays the lender's side from the vault at the holder's choice, so
+    ///      it waits the withdrawal delay from the opening. Past it.
+    function _pastRentalHolderWait() internal {
+        (, uint256 opensAt) = VaultOutflowFacet(address(diamond)).holderStepBlocker(2, borrower);
+        if (block.timestamp < opensAt) vm.warp(opensAt);
+    }
+
     /// @dev Tests repayPartial with NFT loan (covers NFT else branch in repayPartial).
     function testRepayPartialNFTLoan() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         // loanId 2 is NFT rental, repay for 1 day (partialAmount = days)
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(2, 1);
@@ -1402,6 +1411,7 @@ contract RepayFacetTest is Test {
     ///      overdue time is the rental late fee, never an extra rental day.
     function test_3132_autoDeductDaily_refusesPastTheAgreedDays() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(2);
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(2, before.durationDays);
@@ -1426,6 +1436,7 @@ contract RepayFacetTest is Test {
     ///      fee, based on the days still owed (none), read 0.
     function test_3170_fullyPrepaidRental_settlesInGraceWithLateFee() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(2);
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(2, before.durationDays);
@@ -1450,6 +1461,7 @@ contract RepayFacetTest is Test {
     ///      the base, not the days still owed (which would give 10 × 15 × 2% = 3).
     function test_3170_partlyDeductedRental_lateFeeOnWholeTerm() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(2, 15);
         LibVaipakam.Loan memory paid = LoanFacet(address(diamond)).getLoanDetails(2);
@@ -1497,6 +1509,7 @@ contract RepayFacetTest is Test {
     ///      only a day beyond the term).
     function test_3132_autoDeductDaily_chargesTheLastAgreedDay() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(2);
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(2, loan.durationDays - 1);
@@ -2061,7 +2074,11 @@ contract RepayFacetTest is Test {
         address borrowerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
         uint256 vaultBefore = ERC20Mock(mockERC20).balanceOf(borrowerVault);
 
-        vm.warp(block.timestamp + 1 hours);
+        // #4211 — a return pays the lender's side from the vault, so it
+        // waits the withdrawal delay from the opening: at the governed
+        // floor of 12 hours, the return still lands inside the first day.
+        VaultOutflowFacet(address(diamond)).setWithdrawalDelay(12 hours);
+        vm.warp(block.timestamp + 13 hours);
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayLoan(2);
 
@@ -2072,21 +2089,17 @@ contract RepayFacetTest is Test {
         );
     }
 
-    /// @dev #2741 — even a return in the acceptance block owes one day,
-    ///      so the user right cannot be used for free inside one transaction.
+    /// @dev #2741 — the user right cannot be used for free inside one
+    ///      transaction. Since #4211 a return in the acceptance block is
+    ///      refused outright: it pays the lender's side from the vault, which
+    ///      waits the withdrawal delay from the opening (the one-day minimum
+    ///      itself is held by the same-day test above).
     function test_2741_rentalReturnedInTheAcceptanceBlockOwesOneDay() public {
         helperOfferLoan();
-        address borrowerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
-        uint256 vaultBefore = ERC20Mock(mockERC20).balanceOf(borrowerVault);
-
+        (, uint256 opensAt) = VaultOutflowFacet(address(diamond)).holderStepBlocker(2, borrower);
         vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, 2, opensAt));
         RepayFacet(address(diamond)).repayLoan(2);
-
-        assertEq(
-            vaultBefore - ERC20Mock(mockERC20).balanceOf(borrowerVault),
-            10,
-            "no elapsed time still owes the one-day minimum"
-        );
     }
 
     /// @dev #2741 — rounding up never bills a day nobody used: a close at
@@ -2244,6 +2257,7 @@ contract RepayFacetTest is Test {
     ///      succeeds (durationDays 30 → 29).
     function testRepayPartialNFTSkipsMinPartialFloor() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         // Codex #978 — LoanFacet copies the offer's lending asset (the NFT
         // collection `mockNft721`) into `loan.principalAsset` for a rental, and
         // the floor is read as `assetRiskParams[loan.principalAsset]`. Set the
@@ -2339,6 +2353,7 @@ contract RepayFacetTest is Test {
     ///      Lender and treasury share succeed; vaultSetRentalUser fails.
     function testRepayPartialNFTUpdateExpiresFails2() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         // Mock vaultSetRentalUser to fail
         vm.mockCallRevert(
             address(diamond),
