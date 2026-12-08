@@ -74,9 +74,9 @@ test('a wallet with no positions says so on every network', async ({ launchWalle
   await paste(page, nobody.toLowerCase());
   const none = page.getByTestId('nft-wallet-none');
   await expect(none).toBeVisible({ timeout: 30_000 });
-  await expect(none).toContainText('This wallet holds no Vaipakam positions on any of our networks.');
+  await expect(none).toContainText('Our record shows no Vaipakam positions held by this wallet on any of our networks.');
   await expect(none).toContainText(
-    'A token you were offered from this wallet is not a Vaipakam position, unless it moved here in the last few minutes. Paste its link to check it directly.',
+    'To check a token you were offered from this wallet, paste its link: that reads the token itself on the blockchain.',
   );
   await expect(page.getByTestId('nft-network-lines')).not.toContainText(/couldn’t check/i);
   await expect(page.getByTestId('nft-position-card')).toHaveCount(0);

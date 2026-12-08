@@ -2809,11 +2809,13 @@ const copySource = {
     }),
     networkTruncated: 'more than one check covers, so only the first are shown',
     tooManyChecks: 'Too many checks, try again in a minute.',
-    noneAnywhere: 'This wallet holds no Vaipakam positions on any of our networks.',
+    // Every negative here is what the indexer's record shows, never a
+    // verdict on a token: the record can trail the chain (Codex r4, r6).
+    noneAnywhere: 'Our record shows no Vaipakam positions held by this wallet on any of our networks.',
     noneAnywhereOffer:
-      'A token you were offered from this wallet is not a Vaipakam position, unless it moved here in the last few minutes. Paste its link to check it directly.',
+      'Our record can trail the blockchain, as shown below. To check a token you were offered from this wallet, paste its link: that reads the token itself on the blockchain.',
     nonePartial:
-      'No Vaipakam positions on the networks we could check. Some networks couldn’t be checked, as listed above, so check again before relying on this.',
+      'Our record shows no Vaipakam positions on the networks we could check. Some networks couldn’t be checked, as listed above, so check again before relying on this.',
     onlyOursNote:
       'Only Vaipakam positions appear here. A position received in the last few minutes may not be listed yet. To check one token, paste its link.',
     lagNote:
