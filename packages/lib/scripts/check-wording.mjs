@@ -99,6 +99,9 @@ export function maskCode(text) {
  * parts starts and on which source line, so a hit is reported on the line of
  * the part it starts in.
  */
+/** How many rendered forms of one JSX tree the check reads before it refuses the tree as unreadable. */
+export const MAX_RENDERED_FORMS = 64;
+
 export function jsxPieces(source, fileName = 'x.tsx') {
   const ts = require('typescript');
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -134,7 +137,7 @@ export function jsxPieces(source, fileName = 'x.tsx') {
   // renders its elements in order, so it is joined the same way. A comparison, a
   // call or a name renders no string of its own, so a word used there as a
   // code value is not copy. Nested JSX is left to the main walk.
-  const MAX_ALTERNATIVES = 64;
+  const MAX_ALTERNATIVES = MAX_RENDERED_FORMS;
   // Set when a join drops alternatives past the cap, so a tree whose runs
   // are not all read falls back to reading its parts one by one.
   let capped = false;
@@ -305,6 +308,10 @@ export function jsxPieces(source, fileName = 'x.tsx') {
       reading = new Set();
       for (const r of runsOf(node)) if (r.text.trim()) out.push({ text: r.text, line: r.cuts[0].line, exact: false, cuts: r.cuts });
       if (!capped) for (const n of reading) inRun.add(n);
+      // A tree with more rendered forms than the cap is not fully read: a
+      // phrase spanning parts may be in a form that was dropped, and reading
+      // its parts alone cannot find it. Say so, so the check fails closed.
+      else out.push({ text: '', line: lineOf(node.getStart(sf)), exact: false, incomplete: true });
     }
     if (ts.isJsxText(node)) {
       if (node.text.trim() && !inRun.has(node)) add(node, rendered(node.text));
@@ -431,6 +438,7 @@ export function checkFile(rules, rel, text) {
   let pieces = null;
   let prose = null;
   let proseOffsets = null;
+  let unreadReported = false;
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
   const lineAt = (offset) => {
@@ -497,6 +505,12 @@ export function checkFile(rules, rel, text) {
     if (reads.has('jsx') && !rule.headingsOnly) {
       pieces ??= jsxPieces(text, rel);
       const lines = text.split('\n');
+      // A tree the check could not read in full is refused once, under its
+      // own name, whatever the rule: its copy is unchecked until it is split.
+      if (!unreadReported) {
+        unreadReported = true;
+        for (const p of pieces) if (p.incomplete) hits.push({ file: rel, rule: 'unreadable-copy', at: String(p.line), text: `more than ${MAX_RENDERED_FORMS} rendered forms; split this element so each can be read` });
+      }
       // A phrase is often both in a part and in the run around it: report
       // each rule once per line.
       const reported = new Set();

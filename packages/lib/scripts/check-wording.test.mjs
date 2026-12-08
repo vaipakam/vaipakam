@@ -139,10 +139,14 @@ test('an allowed phrase split by an inline element stays allowed', () => {
   assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-instant-pool 2']);
 });
 
-test('a tree whose runs pass the cap still has every part read', () => {
+test('a tree whose runs pass the cap is refused as unread, and its parts are still read', () => {
   const many = Array.from({ length: 7 }, (_, i) => `{c${i} ? " a" : " b"}`).join('');
   const tsx = `const A = () => <p>{z ? "ok" : "held in escrow"}${many}</p>;\n`;
-  assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-escrow 1']);
+  assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`).sort(), ['site-escrow 1', 'unreadable-copy 1']);
+  // A phrase spanning the parts, in a form past the cap, is not lost silently.
+  const flags = Array.from({ length: 7 }, (_, i) => `{f${i} ? "bonus " : ""}`).join('');
+  const span = `const B = () => <p>Earn passive ${flags}income</p>;\n`;
+  assert.deepEqual(ids(checkFile(rules, 'apps/www/src/pages/B.tsx', span)), ['unreadable-copy']);
 });
 
 test('text in adjacent blocks never runs into one word', () => {
