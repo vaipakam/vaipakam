@@ -516,6 +516,11 @@ MockSwapAdapter, recorded under `.testnetMocks`. Never re-run without intent
 
 ### 3.6 configure (every chain, after testnet-mocks and after all Diamonds exist)
 
+Before this phase, pin the approved position NFT pictures and set their env
+vars (`NFT_CONTRACT_IMAGE`, the two `NFT_DEFAULT_IMAGE_*` and all fourteen
+`NFT_IMAGE_<SIDE>_<STATUS>`: seventeen in all, none left unset). The files and the mapping are in DeploymentRunbook "0a. Position NFT
+pictures"; testnet uses the same set and the same pinned CID as mainnet.
+
 ```bash
 bash contracts/script/deploy-testnet.sh <slug> --phase configure
 ```
