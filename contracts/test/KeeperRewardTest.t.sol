@@ -172,6 +172,15 @@ contract KeeperRewardTest is SetupTest {
         assertEq(_t().getKeeperRewardMaxPerCallVpfi(), 50e18, "0 resets to the default");
     }
 
+    function test_KeeperRewardCeilings_SettersEmit() public {
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit TreasuryFacet.KeeperRewardMaxTipWeiSet(1 gwei);
+        _t().setKeeperRewardMaxTipWei(1 gwei);
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit TreasuryFacet.KeeperRewardMaxPerCallVpfiSet(5e18);
+        _t().setKeeperRewardMaxPerCallVpfi(5e18);
+    }
+
     function test_KeeperRewardCeilings_RevertWhen_OutOfBounds() public {
         vm.expectRevert(
             abi.encodeWithSelector(TreasuryFacet.KeeperRewardMaxTipWeiOutOfBounds.selector, 101 gwei, 0.001 gwei, 100 gwei)
