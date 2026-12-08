@@ -19,6 +19,7 @@ import { SafetyCard } from '../../shared/protection/SafetyCard';
 import { ProtectionReminder } from '../../shared/protection/ProtectionOffer';
 import { readReminderFacts } from '../../shared/protection/protectPrompt';
 import { EscapeNotice } from '../../shared/vault/EscapeNotice';
+import { VaultCodeSection } from '../../shared/vaultCode/VaultCodeSection';
 import { UnrecognisedItems } from '../../shared/vault/UnrecognisedItems';
 import type { UnrecognisedItem } from '../../shared/vault/unrecognised';
 import { balanceLines, readSlotCapital } from '../../shared/vault/balances';
@@ -255,6 +256,7 @@ export function VaultPage() {
             <ProtectionReminderSlot key={`${own.chainId}:${own.account.toLowerCase()}`} chain={chain} own={own} rows={data.rows} complete={data.listComplete && data.positionsComplete} block={data.block} />
           )}
           <SafetyCard own={own} chain={chain} />
+          <VaultCodeSection own={own} chain={chain} />
           {currentVault !== null && (
             <p className="tier-b" data-testid="vault-next">
               {text('vault.nextSlices')}{' '}

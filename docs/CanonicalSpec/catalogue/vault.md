@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-270 statements and 16 models owe 7821 obligations:
-50 abuse, 3 deploy, 5301 dimension-pair, 233 extra, 416 functional, 43 invariant, 551 pair, 23 path, 284 process, 434 refused, 112 route, 166 step, 203 unit, 2 walk.
+273 statements and 16 models owe 7832 obligations:
+50 abuse, 3 deploy, 5301 dimension-pair, 236 extra, 420 functional, 43 invariant, 551 pair, 23 path, 286 process, 434 refused, 112 route, 166 step, 205 unit, 2 walk.
 
 ## Statements
 
@@ -288,7 +288,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-091 extra` | a path that changes the period during a pause |
 | `VLT-092 invariant` | held through random walks |
 | `VLT-092 abuse VLT-T14` |  |
-| `VLT-092 extra` | with each protection setting on each side |
+| `VLT-092 extra` | with each protection setting on each side, and a repayment from a wallet while the payer's account is locked |
 | `VLT-093 unit` |  |
 | `VLT-093 functional` |  |
 | `VLT-093 process` | on at least one path |
@@ -456,6 +456,17 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-155 functional lien.bound.pay-the-other-side` | refused, and nothing changed |
 | `VLT-155 functional lien.split.pay-the-other-side` | refused, and nothing changed |
 | `VLT-155 extra` | with each kind of part payment, the same in a pause, under an asset's pause and with a flagged lender's side, a standing instruction's run, a repayment to nil while split, and a part repayment accepted again after a cure |
+| `VLT-156 unit` |  |
+| `VLT-156 functional` |  |
+| `VLT-156 process` | on at least one path |
+| `VLT-156 extra` | with a full and a part repayment, a payer who is not the holder, a loan whose collateral is in another vault, a free balance short of the amount while a reserve or the collateral would cover it, and a token refused on delivery |
+| `VLT-157 functional borrower` | refused, and nothing changed |
+| `VLT-157 functional stranger` | refused, and nothing changed |
+| `VLT-157 extra` | with each step tried in the block the loan opens, a side received by sale and by hand-over, each step an instant before and after the time, the vault's own delay set longer and a looser one still waiting, a renewal paid wholly from its reserve, a listing of NFT collateral, rent paid ahead and a rental's return, and a default, a liquidation and a periodic settlement inside the period |
+| `VLT-158 unit` |  |
+| `VLT-158 functional` |  |
+| `VLT-158 process` | on at least one path |
+| `VLT-158 extra` | with a top-up from the Ready balance, one asked while the collateral is in another vault, and one larger than the free balance |
 | `VLT-150 unit` |  |
 | `VLT-150 functional` |  |
 | `VLT-150 process` | on at least one path |
@@ -733,12 +744,12 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-320 process joint.move-into-the-ready-balance+ready-balance` | one path through both lives |
 | `VLT-321 invariant` | held through random walks |
 | `VLT-321 abuse VLT-T31` |  |
-| `VLT-321 extra` | with each of the three steps drawing on a Ready balance that covers it, covers part of it and is nil, and each step tried the instant before a move comes to count |
+| `VLT-321 extra` | with each of the five steps drawing on a Ready balance that covers it, covers part of it and is nil, and each step tried the instant before a move comes to count |
 | `VLT-333 unit` |  |
 | `VLT-333 functional` |  |
 | `VLT-333 process ready-balance.draw-part-of-it` |  |
 | `VLT-333 process ready-balance.draw-all-of-it` |  |
-| `VLT-333 extra` | with each of the three steps and where its draw is recorded afterwards, a borrow whose rest the wallet pays, and a renewal run by a third party |
+| `VLT-333 extra` | with each of the five steps and where its draw is recorded afterwards, a borrow whose rest the wallet pays, and a renewal run by a third party |
 | `VLT-322 functional ready-balance.counting.draw-part-of-it.owner` | refused, and nothing changed |
 | `VLT-322 functional ready-balance.counting.draw-part-of-it.filler` | refused, and nothing changed |
 | `VLT-322 functional ready-balance.counting.draw-all-of-it.owner` | refused, and nothing changed |
@@ -883,7 +894,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-422 functional queued-payout.not-asked.ask-a-payout.filler` | refused, and nothing changed |
 | `VLT-422 functional queued-payout.not-asked.ask-a-payout.matcher` | refused, and nothing changed |
 | `VLT-422 functional queued-payout.not-asked.ask-a-payout.stranger` | refused, and nothing changed |
-| `VLT-422 extra` | with each step refused, a fill of the account's open offer by another party, and each of the four steps that are not refused |
+| `VLT-422 extra` | with each step refused, each step of VLT-157 asked and run under a standing instruction, collateral added from the vault, a fill of the account's open offer by another party, and each of the four steps that are not refused |
 | `VLT-423 invariant` | held through random walks |
 | `VLT-423 abuse VLT-T34` |  |
 | `VLT-423 extra` | with each servicing step on a loan of a locked account on each side, and a settlement that owes the locked owner an amount |

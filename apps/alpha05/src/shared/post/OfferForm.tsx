@@ -3,6 +3,7 @@ import { formatUnits } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
 import { RateCheck } from './RateCheck';
+import { TermAverageLine } from './TermAverageLine';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { refusalFromError } from '../eligibility/refusal';
@@ -935,6 +936,7 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
           durationDays={durationDays === null ? null : BigInt(durationDays)}
           rateBps={rate.ok ? rate.value : null}
         />
+        <TermAverageLine diamond={diamond} lending={pair.lending} durationDays={durationDays === null ? null : BigInt(durationDays)} />
       </div>
 
       <fieldset className="choice-group">

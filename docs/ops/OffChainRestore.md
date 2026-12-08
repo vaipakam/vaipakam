@@ -1646,6 +1646,11 @@ DELETE FROM view_links; \
 DELETE FROM protected_lock_requests; \
 DELETE FROM protected_lock_readiness; \
 DELETE FROM alert_channel_changes; \
+DELETE FROM vault_outflow_alert_cursor; \
+DELETE FROM wallet_delegation_watch; \
+DELETE FROM vault_code_alert_cursor; \
+DELETE FROM vault_code_proposal; \
+DELETE FROM vault_code_alert_sent; \
 DELETE FROM asset_ranking; \
 DELETE FROM asset_ranking_run; \
 DELETE FROM indexer_deployment; \
@@ -1733,6 +1738,20 @@ which keeps the chat linked now: the safe direction, since the change it
 cancels is the one that could silence a protected account's alerts. Its
 stated cost: an owner whose unlink or chat move was pending must ask again,
 and is not told that the earlier request was dropped.
+
+`vault_outflow_alert_cursor` and `wallet_delegation_watch` (#3434) are the
+agent's owner-alert state. Clearing the cursor makes the vault-outflow alert
+pass start again at the newest stored movement, so nothing restored is
+announced twice and nothing older than the restore is announced at all.
+Clearing the delegation record makes the watch read every wallet's code
+again: a wallet still delegated is told once more, never missed.
+
+`vault_code_alert_cursor`, `vault_code_proposal` and `vault_code_alert_sent`
+(#3422) are the vault code change alerts' state. Cleared, the pass reads the
+registry's stored events again from the first and rebuilds the changes from
+them; it announces only what is still ahead (a proposal before it can take
+effect, a withdrawal or guardian step under 7 days old). Its stated cost: an
+owner already told of a change still ahead is told once more.
 
 **Telegram links are no longer in this database (#1722).** Since migration
 `0091` the agent keeps every Telegram link, pending alert-chat change and

@@ -68,7 +68,20 @@ export type SettingFormat =
   /** The loan-default grace schedule. */
   | 'graceBuckets'
   /** An on / off switch, listed with the switches rather than as a setting. */
-  | 'switch';
+  | 'switch'
+  /** #3606 — an on / off setting that is not an RB-SWITCH row, listed with
+   *  the settings. */
+  | 'flag'
+  /** #3606 — a yes / no fact. */
+  | 'yesNo'
+  /** #3606 — a ratio scaled by 1e18. */
+  | 'wad'
+  /** #3606 — a trade size in the pricing anchor, scaled by 1e6. */
+  | 'pad'
+  /** #3606 — a VPFI price in ETH wei per whole VPFI. */
+  | 'ethPerVpfi'
+  /** #3606 — a network id, written as the bare number. */
+  | 'chainId';
 
 export interface SettingSpec {
   group: SettingGroup;
@@ -128,6 +141,42 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingSpec>> = {
   treasury: s('contracts', 'address', 'unset'),
   pancakeswapV3Factory: s('contracts', 'address', 'unset'),
   sushiswapV3Factory: s('contracts', 'address', 'unset'),
+  // #3606 — the remaining switches.
+  riskAccessGateEnabled: s('risk', 'switch'),
+  serviceCapacityEnabled: s('offers', 'switch'),
+  keeperRewardEnabled: s('pause', 'switch'),
+  prepayListingEnabled: s('offers', 'switch'),
+  // Zero refuses every new listing until it is set.
+  prepayListingBufferBps: s('offers', 'bps', 'unset'),
+  // #3606 — rewards and recycling.
+  recycleMarginBps: s('rewards', 'bps'),
+  rewardClaimHorizonDays: s('rewards', 'days', 'off'),
+  lapseScheduleVersion: s('rewards', 'count', 'unset'),
+  feeEntitlementActive: s('fees', 'switch'),
+  tariffKPerLifYear: s('fees', 'wad'),
+  rewardHaircutBps: s('rewards', 'bps'),
+  vpfiDiscountWeiPerVpfi: s('fees', 'ethPerVpfi', 'unset'),
+  vpfiDiscountEthPriceAsset: s('fees', 'address', 'unset'),
+  rewardMessenger: s('rewards', 'address', 'unset'),
+  rewardBaseChainId: s('rewards', 'chainId'),
+  isCanonicalRewardChain: s('rewards', 'yesNo'),
+  // #3606 — internal-match liquidation.
+  internalMatchEnabled: s('liquidation', 'switch'),
+  externalLiquidationPriorityWindowBps: s('liquidation', 'bps'),
+  internalMatchIncentivePerLegBps: s('liquidation', 'bps'),
+  internalMatchIncentiveSet: s('liquidation', 'yesNo'),
+  // #3606 — loan-to-value by market depth.
+  depthTieredLtvEnabled: s('risk', 'flag'),
+  liquiditySlippageBps: s('risk', 'bps'),
+  twapWindowSeconds: s('pricing', 'seconds'),
+  twapConsistencyBps: s('pricing', 'bps'),
+  liquidityFloorSizePad: s('risk', 'pad'),
+  liquidityTier1SizePad: s('risk', 'pad'),
+  liquidityTier2SizePad: s('risk', 'pad'),
+  liquidityTier3SizePad: s('risk', 'pad'),
+  tier1MaxInitLtvBps: s('risk', 'bps'),
+  tier2MaxInitLtvBps: s('risk', 'bps'),
+  tier3MaxInitLtvBps: s('risk', 'bps'),
   // Liquidation sizing and discounts.
   partialLiqTargetHfCeilingBps: s('liquidation', 'hfBps'),
   partialLiqDeepUnderwaterHfBps: s('liquidation', 'hfBps'),
@@ -207,7 +256,10 @@ function symbolOf(hex: string): string | null {
 export function writeValue(key: SettingKey, value: SettingValue, w: ValueWords): string {
   const spec = SETTINGS[key];
   const raw = () => w.format('console.value.raw', { value: JSON.stringify(value) });
-  if (spec.format === 'switch') return typeof value === 'boolean' ? w.text(value ? 'console.value.on' : 'console.value.off') : raw();
+  if (spec.format === 'switch' || spec.format === 'flag') {
+    return typeof value === 'boolean' ? w.text(value ? 'console.value.on' : 'console.value.off') : raw();
+  }
+  if (spec.format === 'yesNo') return typeof value === 'boolean' ? w.text(value ? 'console.value.yes' : 'console.value.no') : raw();
   if (spec.format === 'graceBuckets') {
     if (!Array.isArray(value)) return raw();
     if (value.length === 0) return w.text('console.value.graceDefault');
@@ -258,7 +310,12 @@ export function writeValue(key: SettingKey, value: SettingValue, w: ValueWords):
     case 'bps':
       return `${formatBps(n)}%`;
     case 'hf':
+    case 'wad':
       return formatUnits(n, 18);
+    case 'pad':
+      return w.format('console.value.pad', { amount: formatExact(n, 6) });
+    case 'ethPerVpfi':
+      return w.format('console.value.ethPerVpfi', { amount: formatExact(n, 18) });
     case 'hfBps':
       return formatUnits(n, 4);
     case 'seconds':
@@ -267,6 +324,8 @@ export function writeValue(key: SettingKey, value: SettingValue, w: ValueWords):
       return w.format('console.value.days', { days: formatExact(n, 0) });
     case 'count':
       return formatExact(n, 0);
+    case 'chainId':
+      return n.toString();
     case 'numeraire':
       return w.format('console.value.numeraire', { amount: formatExact(n, 18) });
     case 'vpfi':

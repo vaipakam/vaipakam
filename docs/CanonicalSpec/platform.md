@@ -179,7 +179,10 @@ A borrower can repay from their own funds, and can add collateral.
 - **By:** repay, add collateral.
 - **Except under:** an asset whose own code refuses or shortens the transfer (VLT-071),
   a flagged payer adding collateral (PLT-060),
-  and, while the loan's lien is split, a repayment of less than all the loan owes (VLT-155).
+  while the loan's lien is split, a repayment of less than all the loan owes (VLT-155),
+  a repayment from the borrower's own vault, which may wait (VLT-157),
+  and a repayment or collateral added from that vault while the account is locked (VLT-422);
+  from a wallet both stay open.
 - **Holds through:** paused; asset-paused; outage-window; price-not-vouched; no-price; protected;
   locked; cool-down; recovered; lien-split (a repayment of all the loan owes); flagged-party;
   flagged-caller (a repayment); screen-unreadable; terms-not-current.

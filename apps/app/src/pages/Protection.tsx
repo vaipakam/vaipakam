@@ -1264,6 +1264,7 @@ function EnableForm({ snap }: { snap: ProtectedAccountSnapshot }) {
     <section className="card">
       <h2 className="card-title">{p.statusOff}</h2>
       <p>{p.offExplainer}</p>
+      <p data-testid="protection-positions-note">{p.positionsNote}</p>
       <p className="muted">{p.watchNote}</p>
       <div className="cluster">
         <label htmlFor="enable-delay">{p.delayLabel}</label>

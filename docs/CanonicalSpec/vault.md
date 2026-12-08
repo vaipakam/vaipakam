@@ -876,8 +876,10 @@ A vault's protection never delays, redirects or blocks a payment a lien owes to 
 A payment owed to a locked owner stays in the vault and does not stop the step that pays it.
 
 - **Against:** VLT-T14.
-- **Watch:** no repayment, default or liquidation is refused for the state of a party's protection.
-- **Tests owed:** the defaults for a never, with each protection setting on each side.
+- **Watch:** no default or liquidation, and no repayment but one that VLT-422 refuses from a locked
+  account's own vault, is refused for the state of a party's protection.
+- **Tests owed:** the defaults for a never, with each protection setting on each side, and a
+  repayment from a wallet while the payer's account is locked.
 
 ### VLT-093 · rule
 
@@ -1508,14 +1510,14 @@ The rest is released in the same call (VLT-143).
 **Who:** the vault that holds a loan's collateral.
 **When:** the loan is renewed in place with the same lender.
 
-A renewal in place pays no principal and opens no loan.
-It is a draw on the due-date plan of the borrower's side's holder (VLT-140), and only when,
-in the same call, the lender's side's vault confirms its own consent to renew.
-The interest owed and the renewal's fee leave that holder's vault as a repayment and a fee
-(VLT-151): from the loan's payment reserve first, then from the free balance
-(beyond the reserve, a protected account draws only from its Ready balance, VLT-333).
-The lien stays and takes the renewal's terms in one step (date, highest rate, budgets), with
-no highest rate above the plan's. What the loan could owe is carried over (VLT-016).
+A renewal in place pays no principal and opens no loan. It is a draw on the due-date plan of the
+borrower's side's holder (VLT-140), and only when, in the same call, the lender's side's vault
+confirms its own consent to renew. The interest owed and the renewal's fee leave that holder's
+vault as a repayment and a fee (VLT-151): from the loan's payment reserve first, then from the free
+balance (beyond the reserve, a protected account draws only from its Ready balance, VLT-333, and
+nothing is drawn while the side is newly held, VLT-157, or the account is locked, VLT-422). The
+lien stays and takes the renewal's terms in one step (date, highest rate, budgets), with no highest
+rate above the plan's. What the loan could owe is carried over (VLT-016).
 
 - **Tests owed:** the defaults for a rule, with a renewal at a higher rate followed by a
   close-out, a renewal above the plan's highest rate, one with no consent to renew, one whose
@@ -1613,6 +1615,63 @@ A cure opens part repayments again (VLT-149).
 - **Tests owed:** the defaults for a refusal, with each kind of part payment, the same in a
   pause, under an asset's pause and with a flagged lender's side, a standing instruction's
   run, a repayment to nil while split, and a part repayment accepted again after a cure.
+
+### VLT-156 · rule
+
+**Who:** the holder of a loan's borrower side.
+**When:** the holder repays the loan, in full or in part, from their own vault.
+
+The holder may pay a repayment from the free balance of their own vault in place of their wallet.
+It is the same repayment as one paid from a wallet: the same checks, amounts, splits and records,
+with the holder named as the payer.
+Only the free balance pays (VLT-011). A protected account pays only from its Ready balance
+(VLT-333). The vault pays only for a loan whose collateral lien it holds as the borrower's side,
+to the lender's side that lien names, and never more than the most the loan can owe (VLT-016).
+Anyone else pays from a wallet. It waits as VLT-157 states.
+
+- **Tests owed:** the defaults for a rule, with a full and a part repayment, a payer who is not
+  the holder, a loan whose collateral is in another vault, a free balance short of the amount while
+  a reserve or the collateral would cover it, and a token refused on delivery.
+
+### VLT-157 · refusal
+
+**Who:** the holder of a loan's borrower side, or whoever runs that holder's standing instruction.
+**When:** a step at the holder's own choice would pay the lender's side from the holder's vault,
+by its free balance, by a sale of the loan's collateral or by rent from a rental's prepayment
+before its day, before the holder has held that side for the withdrawal delay in force at that
+moment [PRM-108], counted from the later of the loan's opening and the holder's receipt of that
+side's token.
+
+Where the owner set the vault's own delay and it is in force, that one is used (VLT-094).
+Every such step waits, by whatever route it is taken. Among them are a repayment from the vault
+(VLT-156), a renewal's charge beyond the loan's reserve (VLT-145), and a sale of the collateral to
+repay, a listing of NFT collateral included (LON owed: the borrower's sale of collateral to repay).
+The step is refused, and nothing moves. A standing instruction's run is skipped with its reason
+(LON owed: a standing instruction's skip). A repayment from a wallet, a draw on a reserve, a
+rental's return, which pays only the rent then owed (VLT-148), and every step the platform takes to
+settle the loan (a default, a liquidation, a periodic settlement, a day's rent, a claim) never wait.
+
+- **Refused as:** the borrower's side is newly held, with the time the step opens.
+- **Refused for:** borrower; stranger.
+- **Tests owed:** the defaults for a refusal, with each step tried in the block the loan opens, a
+  side received by sale and by hand-over, each step an instant before and after the time, the
+  vault's own delay set longer and a looser one still waiting, a renewal paid wholly from its
+  reserve, a listing of NFT collateral, rent paid ahead and a rental's return, and a default, a
+  liquidation and a periodic settlement inside the period.
+
+### VLT-158 · rule
+
+**Who:** the holder of a loan's borrower side.
+**When:** the holder adds collateral from their own vault.
+
+The holder may add collateral from the free balance of their own vault when that vault holds the
+loan's collateral. The amount joins the loan's collateral lien and does not leave the vault.
+Only the free balance adds (VLT-011). A protected account adds only from its Ready balance
+(VLT-333). Where the collateral is held in another vault the step is refused, and nothing moves
+between vaults. Collateral may still be added from a wallet.
+
+- **Tests owed:** the defaults for a rule, with a top-up from the Ready balance, one asked while the
+  collateral is in another vault, and one larger than the free balance.
 
 ### Model: a lien
 
@@ -2931,14 +2990,14 @@ on it.
 **When:** at any time.
 
 The protected balance is never committed at once. A step that commits, at once, a balance
-already in the vault draws only on the Ready balance. There are three such steps (VLT-333).
+already in the vault draws only on the Ready balance. There are five such steps (VLT-333).
 What comes from the wallet in the same step is new, and is never delayed.
 The protected balance reaches such a step only by a move into the Ready balance (VLT-325).
 
 - **Against:** VLT-T31.
-- **Watch:** every draw by one of the three steps against the Ready balance recorded before it
+- **Watch:** every draw by one of the five steps against the Ready balance recorded before it
   (VLT-332). No draw is larger, and none follows a move that had not yet waited.
-- **Tests owed:** the defaults for a never, with each of the three steps drawing on a Ready
+- **Tests owed:** the defaults for a never, with each of the five steps drawing on a Ready
   balance that covers it, covers part of it and is nil, and each step tried the instant before
   a move comes to count.
 
@@ -2946,24 +3005,25 @@ The protected balance reaches such a step only by a move into the Ready balance 
 
 **Who:** the owner of a protected account, whoever fills that owner's signed offer, and
 whoever runs the renewal of that owner's loan.
-**When:** one of the three steps of VLT-321 runs.
+**When:** one of the five steps of VLT-321 runs.
 
-The three steps are: a fill of an offer the owner signed off the book and backed with the
-vault's balance; a borrow on the instant market, for the collateral already in the vault, the
-wallet paying what the Ready balance does not cover (VLT-081); and a renewal's charge beyond
-the loan's own reserve (VLT-145). A due-date plan sets nothing aside beyond that reserve, so
-that charge is no draw on a commitment already made.
-A draw does not pass through the free balance. It goes under a lien, for a filled offer or a
-borrow's collateral, or out of the vault as a repayment and its fee, for a renewal (VLT-151).
-Each is still within VLT-121.
+The five steps are: a fill of an offer the owner signed off the book and backed with the vault's
+balance; a borrow on the instant market, for the collateral already in the vault, the wallet paying
+what the Ready balance does not cover (VLT-081); a renewal's charge beyond the loan's own reserve
+(VLT-145); a repayment from the vault (VLT-156); and collateral added from the vault (VLT-158). A
+due-date plan sets nothing aside beyond that reserve, so that charge is no draw on a commitment
+already made. A draw does not pass through the free balance. It goes under a lien, for a filled
+offer, a borrow's collateral or collateral added, or out of the vault as a repayment and its fee,
+for a renewal or a repayment from the vault (VLT-151). Each is still within VLT-121.
 
-- **Tests owed:** the defaults for a rule, with each of the three steps and where its draw is
+- **Tests owed:** the defaults for a rule, with each of the five steps and where its draw is
   recorded afterwards, a borrow whose rest the wallet pays, and a renewal run by a third party.
 
 ### VLT-322 · refusal
 
 **Who:** the owner of a protected account, or whoever fills that owner's signed offer.
-**When:** a signed offer's fill or a renewal's charge needs more than the Ready balance holds.
+**When:** a signed offer's fill, a renewal's charge, or a repayment or collateral added from the
+vault, needs more than the Ready balance holds.
 
 The step is refused, and nothing moves. The protected balance never makes up the difference.
 The refusal states what was needed and what the Ready balance holds.
@@ -3619,14 +3679,16 @@ owner's standing permissions end (VLT-425).
 
 Refused: the owner's withdrawal and every new payout; every new position or commitment for
 the account, by any route, the fill of its own open offers included; a release in part of
-its own collateral (VLT-128); a deposit into the Ready balance (VLT-324); and every loosening
-change but an unlock.
+its own collateral (VLT-128); a deposit into the Ready balance (VLT-324); each step of VLT-157,
+asked or run under a standing instruction; collateral added from the account's own vault
+(VLT-158); and every loosening change but an unlock.
 Not refused, for none lets value leave: a deposit, funding the reserve of the account's own
 loan, lowering or cancelling a commitment (VLT-140), and cancelling an offer.
 
 - **Refused as:** the account is locked.
 - **Refused for:** owner; filler; matcher; stranger.
-- **Tests owed:** the defaults for a refusal, with each step refused, a fill of the account's
+- **Tests owed:** the defaults for a refusal, with each step refused, each step of VLT-157 asked
+  and run under a standing instruction, collateral added from the vault, a fill of the account's
   open offer by another party, and each of the four steps that are not refused.
 
 ### VLT-423 · never
@@ -3634,16 +3696,18 @@ loan, lowering or cancelling a commitment (VLT-140), and cancelling an offer.
 **Who:** the other party of a locked account's loan, and the locked account itself.
 **When:** the account is locked, and one of its loans is serviced or settled.
 
-A lock never stops a loan being serviced. A repayment, collateral added, a reserve funded, a
-collection by the other side and every close-out stay open (VLT-092).
+A lock never stops a loan being serviced. A repayment, collateral added and a reserve funded
+from a wallet, a collection by the other side, and every default, liquidation and claim stay
+open (VLT-092). Only the steps of VLT-422 that draw on the locked account's own vault (a payment,
+or collateral added from it) or sell its collateral at its own choice are refused.
 The locked owner's own collection of what is held for its position stays open: it arrives.
 What a step pays the locked owner stays in the vault, and the step is not stopped by it.
-A setting that only applies the owner's own funds to the owner's own loan keeps running
-(VLT-425).
+A setting that only applies the owner's own funds to the owner's own loan keeps running,
+drawing on its reserve (VLT-425).
 
 - **Against:** VLT-T34.
 - **Watch:** every refusal of a repayment, a top-up of collateral, a collection or a close-out on
-  a loan with a locked party. None gives the lock as its reason.
+  a loan with a locked party. None gives the lock as its reason, but one of those steps.
 - **Tests owed:** the defaults for a never, with each servicing step on a loan of a locked
   account on each side, and a settlement that owes the locked owner an amount.
 

@@ -12,7 +12,6 @@ import {
   DEFAULT_BORROW_NOW,
   INSTANT_MARKET,
   instantRequest,
-  MAX_SOURCES,
   offerCandidate,
   orderSources,
   replayFills,
@@ -81,6 +80,9 @@ const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
 
 const WANT = { termDays: 30, allowsPartialRepay: true };
 
+/** No network limit, for the ordering and replay cases. */
+const ALL = Number.POSITIVE_INFINITY;
+const NO_LIMIT = { maxFills: ALL, maxSources: ALL };
 const terms: BorrowNowTerms = { lending: USDC, collateral: WETH, amount: 1000n, collateralOffered: 5n, termDays: 30, maxRateBps: 800n, allowsPartialRepay: true, order: BEST_RATE };
 
 // Every slot here consents, so the two steps run back to back.
@@ -89,7 +91,7 @@ const slotCandidates = (xs: IntentSummary[], l: Hex, c: Hex, at: bigint, b: Hex,
 // The fills the protocol would make from the list it is handed, replayed in
 // the chosen order up to `amount`. Only the slot and amount matter here.
 const handed = (cs: Candidate[], order: SourceOrder = BEST_RATE, amount = 1000n) =>
-  replayFills(orderSources(cs, order), amount).map((f) => ({ slot: f.candidate.source.slot, room: f.amount }));
+  replayFills(orderSources(cs, order, ALL), amount).map((f) => ({ slot: f.candidate.source.slot, room: f.amount }));
 
 describe('eligibleSlots + allocateSlots', () => {
   it('keeps a slot that fits, with its room the lower of exposure room and capital', () => {
@@ -164,20 +166,20 @@ describe('the shared balance follows the chosen order (#4096 r24)', () => {
   });
   it('for fewest lenders, B draws the balance first and funds it alone', () => {
     expect(handed(cands, fewest)).toEqual([{ slot: 1, room: 1000n }]);
-    expect(estimateFills(orderSources(cands, fewest), 1000n)).toMatchObject({ lenders: 1, covered: 1000n, acrossBps: 525n });
+    expect(estimateFills(orderSources(cands, fewest, ALL), 1000n)).toMatchObject({ lenders: 1, covered: 1000n, acrossBps: 525n });
   });
   it('for best rate, A draws first and B lends the rest', () => {
     expect(handed(cands)).toEqual([
       { slot: 0, room: 600n },
       { slot: 1, room: 400n },
     ]);
-    expect(estimateFills(orderSources(cands), 1000n)).toMatchObject({ lenders: 2, covered: 1000n, acrossBps: 510n });
+    expect(estimateFills(orderSources(cands, BEST_RATE, ALL), 1000n)).toMatchObject({ lenders: 2, covered: 1000n, acrossBps: 510n });
   });
   it('estimates each order from its own split', () => {
-    const fromBest = sourceChoice(cands, 1000n, BEST_RATE, 50n);
+    const fromBest = sourceChoice(cands, 1000n, BEST_RATE, 50n, NO_LIMIT);
     expect(fromBest.chosen).toMatchObject({ lenders: 2 });
     expect(fromBest.other.estimate).toMatchObject({ lenders: 1, acrossBps: 525n });
-    const fromFewest = sourceChoice(cands, 1000n, fewest, 50n);
+    const fromFewest = sourceChoice(cands, 1000n, fewest, 50n, NO_LIMIT);
     expect(fromFewest.chosen).toMatchObject({ lenders: 1 });
     expect(fromFewest.other.estimate).toMatchObject({ lenders: 2, acrossBps: 510n });
   });
@@ -201,15 +203,15 @@ describe('replayFills walks the list as the protocol does (#4096 r25)', () => {
   ]);
   const cands = allocateSlots([x, y1, y2], balances, 100n);
   it('keeps every slot in the list, so a sibling is there when one is refused', () => {
-    expect(orderSources(cands).map((c) => c.source.slot)).toEqual([0, 1, 2]);
+    expect(orderSources(cands, BEST_RATE, ALL).map((c) => c.source.slot)).toEqual([0, 1, 2]);
   });
   it('skips the slot whose smallest fill no longer fits what is left, and fills the rest from its sibling', () => {
-    const fills = replayFills(orderSources(cands), 100n);
+    const fills = replayFills(orderSources(cands, BEST_RATE, ALL), 100n);
     expect(fills.map((f) => [f.candidate.source.owner, f.candidate.source.slot, f.amount])).toEqual([
       [X, 0, 50n],
       [L1, 2, 50n],
     ]);
-    expect(estimateFills(orderSources(cands), 100n)).toMatchObject({ lenders: 2, covered: 100n, acrossBps: 510n });
+    expect(estimateFills(orderSources(cands, BEST_RATE, ALL), 100n)).toMatchObject({ lenders: 2, covered: 100n, acrossBps: 510n });
   });
   it('draws an owner’s balance only by a fill that is made', () => {
     // With 100 wanted and X absent, slot 1 takes the whole balance and slot 2 is not reached.
@@ -217,7 +219,7 @@ describe('replayFills walks the list as the protocol does (#4096 r25)', () => {
     expect(handed(yOnly, BEST_RATE, 100n)).toEqual([{ slot: 1, room: 100n }]);
   });
   it('counts only fills that are made against the fill bound', () => {
-    expect(replayFills(orderSources(cands), 100n, 1)).toHaveLength(1);
+    expect(replayFills(orderSources(cands, BEST_RATE, ALL), 100n, 1)).toHaveLength(1);
   });
   it('takes an all-or-nothing offer only while its whole amount is still wanted, as the protocol does', () => {
     const aon = offerCandidate(7n, offer({ fillMode: FILL_AON, amount: 80n, amountMax: 80n }), USDC, WETH, ME, 800n, WANT);
@@ -225,7 +227,7 @@ describe('replayFills walks the list as the protocol does (#4096 r25)', () => {
     const partial = offerCandidate(8n, offer({ interestRateBps: 700n, amount: 100n, amountMax: 100n }), USDC, WETH, ME, 800n, WANT);
     // X lends 50 first, so 50 is still wanted: the 80 all-or-nothing offer
     // is refused and skipped, and the dearer partial offer lends the rest.
-    const list = orderSources([...allocateSlots([x], balances, 100n), aon!, partial!]);
+    const list = orderSources([...allocateSlots([x], balances, 100n), aon!, partial!], BEST_RATE, ALL);
     expect(list.map((c) => c.source.offerId)).toEqual([0n, 7n, 8n]);
     expect(replayFills(list, 100n).map((f) => [f.candidate.source.offerId, f.amount])).toEqual([
       [0n, 50n],
@@ -271,15 +273,18 @@ describe('offerCandidate', () => {
 describe('orderSources', () => {
   it('orders by rate, then by room, and caps at the protocol’s limit', () => {
     const mk = (rate: bigint, room: bigint, slot: number): Candidate => ({ source: { kind: 0, owner: L1, slot, offerId: 0n }, rateBps: rate, room });
-    const out = orderSources([mk(600n, 10n, 1), mk(500n, 5n, 2), mk(500n, 50n, 3)]);
+    const out = orderSources([mk(600n, 10n, 1), mk(500n, 5n, 2), mk(500n, 50n, 3)], BEST_RATE, ALL);
     expect(out.map((c) => c.source.slot)).toEqual([3, 2, 1]);
-    expect(orderSources(Array.from({ length: 20 }, (_, i) => mk(500n, 1n, i)))).toHaveLength(MAX_SOURCES);
+    const many = Array.from({ length: 20 }, (_, i) => mk(500n, 1n, i));
+    // At most the network's source limit (#3985): a longer list is refused.
+    expect(orderSources(many, BEST_RATE, 4)).toHaveLength(4);
+    expect(orderSources(many, { kind: 'fewest-lenders', spreadBps: 50n }, 2)).toHaveLength(2);
   });
   it('for fewest lenders, takes the largest within the accepted difference first, then the rest cheapest first', () => {
     const mk = (rate: bigint, room: bigint, slot: number): Candidate => ({ source: { kind: 0, owner: L1, slot, offerId: 0n }, rateBps: rate, room });
     const cands = [mk(500n, 100n, 1), mk(520n, 100n, 2), mk(540n, 1000n, 3), mk(600n, 5000n, 4)];
-    expect(orderSources(cands, { kind: 'fewest-lenders', spreadBps: 50n }).map((c) => c.source.slot)).toEqual([3, 1, 2, 4]);
-    expect(orderSources(cands).map((c) => c.source.slot)).toEqual([1, 2, 3, 4]);
+    expect(orderSources(cands, { kind: 'fewest-lenders', spreadBps: 50n }, ALL).map((c) => c.source.slot)).toEqual([3, 1, 2, 4]);
+    expect(orderSources(cands, BEST_RATE, ALL).map((c) => c.source.slot)).toEqual([1, 2, 3, 4]);
   });
 });
 
@@ -287,15 +292,15 @@ describe('estimateFills and sourceChoice', () => {
   const mk = (rate: bigint, room: bigint, slot: number): Candidate => ({ source: { kind: 0, owner: L1, slot, offerId: 0n }, rateBps: rate, room });
   const cands = [mk(500n, 100n, 1), mk(520n, 100n, 2), mk(540n, 1000n, 3)];
   it('counts lenders and the rate across them, weighted by amount', () => {
-    expect(estimateFills(orderSources(cands), 300n)).toEqual({ lenders: 3, covered: 300n, lowBps: 500n, highBps: 540n, acrossBps: 520n });
-    expect(estimateFills(orderSources(cands, { kind: 'fewest-lenders', spreadBps: 50n }), 300n)).toEqual({ lenders: 1, covered: 300n, lowBps: 540n, highBps: 540n, acrossBps: 540n });
+    expect(estimateFills(orderSources(cands, BEST_RATE, ALL), 300n)).toEqual({ lenders: 3, covered: 300n, lowBps: 500n, highBps: 540n, acrossBps: 520n });
+    expect(estimateFills(orderSources(cands, { kind: 'fewest-lenders', spreadBps: 50n }, ALL), 300n)).toEqual({ lenders: 1, covered: 300n, lowBps: 540n, highBps: 540n, acrossBps: 540n });
     expect(estimateFills([], 300n)).toBeNull();
     // #4067: the estimate stops at the network's fill bound.
-    expect(estimateFills(orderSources(cands), 300n, 2)).toMatchObject({ lenders: 2 });
-    expect(estimateFills(orderSources(cands), 300n, 2)!.covered).toBeLessThan(300n);
+    expect(estimateFills(orderSources(cands, BEST_RATE, ALL), 300n, 2)).toMatchObject({ lenders: 2 });
+    expect(estimateFills(orderSources(cands, BEST_RATE, ALL), 300n, 2)!.covered).toBeLessThan(300n);
   });
   it('states the chosen order beside the other', () => {
-    const c = sourceChoice(cands, 300n, BEST_RATE, 50n);
+    const c = sourceChoice(cands, 300n, BEST_RATE, 50n, NO_LIMIT);
     expect(c.chosen?.lenders).toBe(3);
     expect(c.other.order).toEqual({ kind: 'fewest-lenders', spreadBps: 50n });
     expect(c.other.estimate?.lenders).toBe(1);

@@ -43,10 +43,12 @@ import {
   changedBetween,
   CREATE_ABI,
   lockedName,
+  needsFarConfirmation,
   promptCount,
   readPostReview,
   postBlockers,
   postRiskNeed,
+  sentParams,
   stakeOfDraft,
   type PostDraft,
   type PostReview,
@@ -54,6 +56,7 @@ import {
 import { postReceipt } from './postReceipt';
 import { POST_KEYS, RISK_GUIDE } from './postCopy';
 import { OFFER_TYPE } from './postModel';
+import { FarRateConfirm } from './FarRateConfirm';
 
 type Hex = `0x${string}`;
 
@@ -106,6 +109,9 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
   const settleKeeper = caps?.keeper.find((k) => k.pass === 'periodicSettle')?.armed ?? 'unknown';
   const [review, setReview] = useStoredValue<PostReview>(`${flowKey}:review`);
   const [consentFor, setConsentFor] = useStoredValue<number>(`${flowKey}:consent`);
+  /** #3715: the second confirmation of a rate outside the band, bound to the
+   *  review it was given on, like the consent. */
+  const [farFor, setFarFor] = useStoredValue<number>(`${flowKey}:rateFar`);
   const [offerId, setOfferId] = useStoredValue<bigint>(`${flowKey}:offer`);
   const [, setArmContext] = useStoredValue<ArmContext>(tariffStoreKeys(flowKey).ctx);
   /** The risk-access step open in the review's place, if any (ACC-RISK). */
@@ -236,7 +242,9 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       //    With a guard, the post is the batch that arms it (guardPost).
       //    The deadline (#3412) is read from the chain's clock now, so the
       //    dry run and the write carry the same one.
-      const call = postCall(CREATE_ABI, r.params, r.draft.parsed.guardBps, await readValidUntil(own, 'postOffer', approvalWindow.choice));
+      // #3715: the acknowledgement is sent only when the rate is outside
+      // the band and the creator confirmed it on this review.
+      const call = postCall(CREATE_ABI, sentParams(r, farFor === r.readAt), r.draft.parsed.guardBps, await readValidUntil(own, 'postOffer', approvalWindow.choice));
       const dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
       if (dry.kind === 'reverted') return stop(format(k.dryRunRefused, { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
@@ -355,7 +363,10 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
     sameSubject: (a, b) => a.draft === b.draft,
     changed: (before, next) => changedBetween(before, next, copy) !== null,
     setReview,
-    onChanged: () => setConsentFor(null),
+    onChanged: () => {
+      setConsentFor(null);
+      setFarFor(null);
+    },
   });
 
   // Open the review for this draft when the panel opens on it: a review kept
@@ -371,6 +382,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
     if (review === null || review.draft !== draft) {
       setReview(null);
       setConsentFor(null);
+      setFarFor(null);
       setOfferId(null);
       setRiskOpen(null);
       let live = true;
@@ -407,6 +419,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
       if (current()) {
         setReview(next);
         setConsentFor(null);
+        setFarFor(null);
       }
       return { kind: 'changed', what };
     }
@@ -418,6 +431,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
   const clear = () => {
     setReview(null);
     setConsentFor(null);
+    setFarFor(null);
     setOfferId(null);
     setStep(null);
     setRiskOpen(null);
@@ -440,6 +454,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
   const offersPage = pageHandoff('/offers');
   const blockers = review ? postBlockers(review, meta, copy, unit) : [];
   const consented = review !== null && consentFor === review.readAt;
+  const farOk = review !== null && (!needsFarConfirmation(review) || farFor === review.readAt);
   const termsLink = terms && terms.kind !== 'none' ? termsUrl(terms.version) : `${GUIDE_ORIGIN}/terms`;
   const riskLink = guideUrl(mode, RISK_GUIDE[draft.side]);
   const riskNeed = review ? postRiskNeed(review) : null;
@@ -459,7 +474,7 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
 
   const gate = review
     ? {
-        ready: consented && blockers.length === 0,
+        ready: consented && farOk && blockers.length === 0,
         node: (
           <div className="accept-gate">
             {blockers.map((b) => (
@@ -468,6 +483,14 @@ export function PostOffer({ flowKey, draft, chain, own, meta, terms, onEdit, onC
               </Notice>
             ))}
             <TransferLine review={review} />
+            <FarRateConfirm
+              band={review.rateBand}
+              side={review.draft.side}
+              asset={symbol(review.draft.pair.lending)}
+              durationDays={review.draft.parsed.durationDays}
+              confirmed={farFor === review.readAt}
+              onConfirm={(yes) => setFarFor(yes ? review.readAt : null)}
+            />
             {riskNeed !== null && riskPair !== null && (
               <RiskGate chain={chain} own={own} need={riskNeed} source={{ kind: 'pair', pair: riskPair }} pairLabel={pairLabel} onOpen={() => setRiskOpen(riskNeed)} />
             )}

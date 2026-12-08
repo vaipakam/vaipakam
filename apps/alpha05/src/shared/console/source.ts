@@ -14,6 +14,21 @@
  */
 import type { ConfigSnapshot, SettingValues } from './snapshot';
 import type { DirectRead } from './direct';
+import { BUNDLE_SETTING_KEYS, SETTINGS, type SettingKey } from './catalogue';
+
+/** Every setting the page shows. */
+const SHOWN_KEYS = Object.keys(SETTINGS) as SettingKey[];
+/** The settings bundle's own outputs: a labelled snapshot answers each of
+ *  these, or the bundle as a whole is marked unread ({@link judgeSnapshot}'s
+ *  'unlabelled'). Only a single-getter setting may be listed unanswered. */
+const BUNDLE_KEYS: ReadonlySet<string> = new Set(BUNDLE_SETTING_KEYS);
+
+/** Whether the snapshot accounts for every setting the page shows: each one
+ *  answered, or a single-getter setting listed by name as unanswered. */
+function coversEverySetting(values: SettingValues, unreported: readonly string[]): boolean {
+  const listed = new Set(unreported);
+  return SHOWN_KEYS.every((key) => Object.hasOwn(values, key) || (!BUNDLE_KEYS.has(key) && listed.has(key)));
+}
 
 /** The longest a snapshot may have stood (seconds) and still be shown. */
 export const SNAPSHOT_MAX_AGE_SEC = 86_400;
@@ -39,8 +54,10 @@ export type SnapshotReason =
   | 'future'
   /** The snapshot is older than {@link SNAPSHOT_MAX_AGE_SEC}. */
   | 'old'
-  /** The snapshot does not list which settings went unanswered, so the
-   *  settings it leaves out could not be named as unknown. */
+  /** The snapshot does not list which settings went unanswered, or it
+   *  leaves out a setting this page shows (an older index that predates a
+   *  newly published setting), so that setting could not be named as
+   *  unknown. */
   | 'partial';
 
 export type SnapshotVerdict = { use: true } | { use: false; reason: SnapshotReason };
@@ -55,6 +72,7 @@ export function judgeSnapshot(snap: ConfigSnapshot | null, nowSec: number): Snap
   if (snap.updatedAt > nowSec + CLOCK_SKEW_SEC) return { use: false, reason: 'future' };
   if (nowSec - snap.updatedAt > SNAPSHOT_MAX_AGE_SEC) return { use: false, reason: 'old' };
   if (snap.unreported === null) return { use: false, reason: 'partial' };
+  if (!coversEverySetting(snap.values, snap.unreported)) return { use: false, reason: 'partial' };
   return { use: true };
 }
 

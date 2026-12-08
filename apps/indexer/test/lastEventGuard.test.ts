@@ -144,6 +144,12 @@ const CLASSIFICATION: Record<string, Classification> = {
   safety_step_queue: BORN_OFF_CHAIN,
   // #4201: the relayer's display copy of its own address, balance, spend and limits.
   safety_relayer_status: not('the relayer\'s own display copy of its address, balance, spend and limits, read at a block or written by the relayer, never derived from an event'),
+  // #3434: the agent's owner-alert state.
+  vault_outflow_alert_cursor: not('the owner vault-outflow alert pass\'s own position over stored events, not a figure derived from them'),
+  wallet_delegation_watch: READ,
+  vault_code_alert_cursor: not('the vault code alert pass\'s own position over stored events, not a figure derived from them'),
+  vault_code_proposal: not('the vault code alert pass\'s own record of registry changes, read only by that pass'),
+  vault_code_alert_sent: not('the vault code alert pass\'s own delivery record, not a figure derived from events'),
 };
 
 function migratedSchema(): DatabaseSync {

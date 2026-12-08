@@ -1216,6 +1216,18 @@ export interface ProtocolKnobValues {
    *  open-offer cap, each the effective value. */
   minOfferValueNumeraire?: string;
   maxOpenOffersPerWallet?: string;
+  // #3606 — the remaining switches the console reports.
+  riskAccessGateEnabled?: boolean;
+  serviceCapacityEnabled?: boolean;
+  keeperRewardEnabled?: boolean;
+  prepayListingEnabled?: boolean;
+  prepayListingBufferBps?: string;
+  /** Rewards and recycling: the platform margin in bps, the claim horizon
+   *  in days (`'0'`: off, the deploy default) and the current lapse
+   *  schedule version (`'0'`: none set). */
+  recycleMarginBps?: string;
+  rewardClaimHorizonDays?: string;
+  lapseScheduleVersion?: string;
   treasury?: string;
   pancakeswapV3Factory?: string;
   sushiswapV3Factory?: string;
@@ -1237,6 +1249,39 @@ export interface ProtocolKnobValues {
   lifBaseTermDays?: string;
   lifYearlyBps?: string;
   lifYearDays?: string;
+  /** #3606 — the full fee tariff. `feeEntitlementActive` is the switch as
+   *  it acts: on only while the stored switch is on and this is the
+   *  canonical VPFI chain. `tariffKPerLifYear` is 1e18-scaled. */
+  feeEntitlementActive?: boolean;
+  tariffKPerLifYear?: string;
+  rewardHaircutBps?: string;
+  /** #3606 — internal-match liquidation; `internalMatchIncentiveSet` is
+   *  false while the per-leg incentive is the default. */
+  internalMatchEnabled?: boolean;
+  externalLiquidationPriorityWindowBps?: string;
+  internalMatchIncentivePerLegBps?: string;
+  internalMatchIncentiveSet?: boolean;
+  /** #3606 — the depth-tiered loan-to-value rule. Trade sizes in PAD
+   *  units times 1e6; the TWAP window in seconds. */
+  depthTieredLtvEnabled?: boolean;
+  liquiditySlippageBps?: string;
+  twapWindowSeconds?: string;
+  twapConsistencyBps?: string;
+  liquidityFloorSizePad?: string;
+  liquidityTier1SizePad?: string;
+  liquidityTier2SizePad?: string;
+  liquidityTier3SizePad?: string;
+  tier1MaxInitLtvBps?: string;
+  tier2MaxInitLtvBps?: string;
+  tier3MaxInitLtvBps?: string;
+  /** #3606 — the fee discount's VPFI price (wei per VPFI) and the asset
+   *  its ETH price is read from. */
+  vpfiDiscountWeiPerVpfi?: string;
+  vpfiDiscountEthPriceAsset?: string;
+  /** #3606 — the cross-chain reward reporter. */
+  rewardMessenger?: string;
+  rewardBaseChainId?: string;
+  isCanonicalRewardChain?: boolean;
   // #3272 part 2 — the pricing settings, read from the price guard
   // (`PRICE_GUARD_KNOB_GETTERS`): its governance, its fixed numeraire
   // identity, its chain wiring and its cross-checks.

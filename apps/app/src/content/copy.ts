@@ -3291,6 +3291,9 @@ const copySource = {
     lead: 'This is the first time you add to your vault. Protection is your choice: you can switch it on now, later, or never.',
     off: 'As things are, what you add can be withdrawn to your wallet or used at once.',
     on: 'With protection on, what you add would be your Protected balance: a withdrawal to a wallet waits your protection delay. Your Ready balance would be none.',
+    // VLT-460 / VLT-470: what the wait does not cover (positions).
+    positions:
+      'The withdrawal wait covers withdrawals from your vault. It does not hold your positions: without the position NFT lock, anyone with your wallet’s key, or an approval it signed, can move a position at once, with the collateral or the repayments it carries. Switching protection on also locks your position NFTs unless you untick it; it is a separate approval in your wallet. Unlocking waits your delay. If neither protection nor the position NFT lock is on, anyone with your wallet’s key can also open a position with the money in your vault and then move it, so the withdrawal wait does not keep that money from them either.',
     ready: 'Your Ready balance is what your own steps on the platform may spend at once. You add to it straight from your wallet at once, or from the Protected balance after the delay. It never pays a wallet.',
     recovery: 'Protection needs a recovery address, which you set with that address’s own signature.',
     setUp: 'Set up now',
@@ -3304,7 +3307,7 @@ const copySource = {
 
   protection: {
     title: 'Vault protection',
-    lede: 'Make every payout from your vault to your wallet wait, so a stolen wallet key does not mean stolen funds.',
+    lede: 'Make every payout from your vault to your wallet wait the delay you choose, so there is time to cancel one you did not ask for.',
     unsupported: 'Vault protection isn’t available on this network’s deployment yet.',
     unavailable: 'We couldn’t read your protection settings right now, so no controls are shown. Try again in a moment.',
     loading: 'Reading your protection settings…',
@@ -3329,6 +3332,8 @@ const copySource = {
     statusLocked: 'Your vault is locked',
     offExplainer:
       'With protection on, every payout from your vault to your wallet waits the delay you choose, and only you or your recovery signers can cancel it in that time. Payments to the other side of a loan are never delayed, and a lock never stops loan servicing.',
+    positionsNote:
+      'The withdrawal wait covers withdrawals from your vault. It does not hold your positions: without the position NFT lock, anyone with your wallet’s key, or an approval it signed, can move a position at once, with the collateral or the repayments it carries. Switching protection on also locks your position NFTs unless you untick it; it is a separate approval in your wallet. Unlocking waits your delay. If neither protection nor the position NFT lock is on, anyone with your wallet’s key can also open a position with the money in your vault and then move it, so the withdrawal wait does not keep that money from them either.',
     watchNote:
       'A delay only helps if someone sees the request in time. Link Telegram alerts and add recovery signers who will act on them.',
     delayLabel: 'Payout delay',
@@ -3359,7 +3364,7 @@ const copySource = {
     disable: 'Turn off protection',
     tightenNote: 'Tightening takes effect at once. Loosening waits the delay and can be cancelled meanwhile.',
     lockTitle: 'Emergency lock',
-    lockBody: 'Lock at once if you think your wallet key is compromised. Every queued payout is cancelled and nothing new can be queued. Unlocking waits the delay.',
+    lockBody: 'Lock at once if you think your wallet key is compromised. Every queued payout is cancelled and nothing new can be queued. Locking your vault also locks your position NFTs. Unlocking waits the delay.',
     payoutRawUnits: tmpl('{{amount}} raw base units of {{token}} (its symbol or decimals could not be read)', ['amount', 'token']),
     lockOverBody: 'The account is locked by the owner’s wallet. Lock it again as a signer: only a signer’s lock stops the owner’s wallet from cancelling or redirecting a replacement.',
     lockNow: 'Lock my vault now',
@@ -3392,7 +3397,7 @@ const copySource = {
     summaryNftLockOff: 'Your position NFTs are not locked.',
     nftLockTitle: 'Position NFT lock',
     nftLockOn: 'Your position NFTs are locked: none of them can be transferred, and no transfer approval can be given, until they are unlocked.',
-    nftLockOff: 'Your position NFTs are not locked: they can be transferred like any other NFT.',
+    nftLockOff: 'Your position NFTs are not locked: anyone with your wallet’s key, or an approval it signed, can move a position at once, with the collateral or the repayments it carries.',
     nftLockDelay: tmpl('Unlocking waits {{delay}} after you ask.', ['delay']),
     nftLockNoDelay: 'Unlocking takes effect as soon as you ask.',
     nftUnlockPending: tmpl('An unlock was asked for. It can be applied from {{when}}; cancel it if you did not ask for it.', ['when']),
@@ -4873,6 +4878,20 @@ const copySource = {
         loseNormal: 'The added amount joins the existing collateral — it’s at stake the same way if the loan defaults.',
         endsImmediately: 'The top-up applies immediately.',
         fallbackWarn: 'This loan is in a failed-liquidation state. Adding collateral only brings it back to Active if the top-up restores the required health level — otherwise the lender can still claim, and the added collateral is at stake too. Repaying in full always cures. If unsure, repay instead.',
+      },
+      // #3721 — a position token you hold that carries a transfer approval.
+      approval: {
+        title: 'Approved for transfer',
+        lenderApproved: 'Your lender position token is approved for transfer to this address:',
+        borrowerApproved: 'Your borrower position token is approved for transfer to this address:',
+        whatItCanDo:
+          'That address can move the position at once, with the collateral or the repayments it carries.',
+        whenItEnds:
+          'The approval ends when you remove it, when the token moves, or when you lock your position NFTs.',
+        remove: 'Remove approval',
+        removing: 'Removing the approval…',
+        lenderUnread: 'Whether your lender position token carries a transfer approval could not be read just now.',
+        borrowerUnread: 'Whether your borrower position token carries a transfer approval could not be read just now.',
       },
       // UX3-009 — take back collateral the loan no longer needs.
       withdrawCollateral: {
@@ -7594,6 +7613,27 @@ const copySource = {
       'Why this wallet is flagged could not be read just now, so the right contact cannot be named yet. Reload to try again.',
   },
 
+  // #4339 — the connected wallet runs another contract's code (an EIP-7702
+  // delegation). Shown on every page before anything is signed. Vaipakam
+  // keeps no register of delegates an owner chose, so every delegate is one
+  // Vaipakam does not know; a failed read is said to be unknown.
+  walletDelegation: {
+    title: 'This wallet runs another contract’s code.',
+    delegatedTo: tmpl(
+      'On this network your wallet is delegated (EIP-7702) to the contract {{delegate}}.',
+      ['delegate'],
+    ),
+    reach:
+      'That contract can take any step your wallet can, including every step on your vault, such as withdrawing from it or moving your positions.',
+    neverAsks:
+      'Vaipakam never asks you to set a delegation. Vaipakam does not know this contract. If you did not set it, do not sign anything here, and remove the delegation in your wallet.',
+    unknownTitle: 'Whether this wallet runs another contract’s code could not be read.',
+    unknownBody:
+      'A wallet can be delegated (EIP-7702) to a contract that can take any step the wallet can, including every step on your vault. Check in your wallet that it has no delegation you did not set before you sign anything here.',
+    checking:
+      'Checking whether this wallet runs another contract’s code (EIP-7702). Until that is read, do not sign anything here unless you know your wallet has no delegation you did not set.',
+  },
+
   // #4321 — the estimated network fee beside the loan amount, on every
   // step that opens or changes a loan. Facts only: never a suggestion of
   // another network, size or choice.
@@ -8723,6 +8763,9 @@ const copySource = {
       'How far a registered rate model may move a quote from the market rate. Each side of the band is the smaller of this cap and the share of the market rate below, but never less than the floor. With the defaults, a 4% market allows 2% to 6%.',
     rateBandMarketShare: 'Rate band: share of the market rate',
     rateBandPointsFloor: 'Rate band: floor (percentage points)',
+    riskAccessGate: 'Risk-access tiers',
+    riskAccessGateHint:
+      'While on, a wallet must have chosen a risk tier that covers the less liquid asset of a pair before it posts, accepts, matches, refinances or takes over a loan in it. Off skips this check everywhere.',
     /* #2680 — graduated partial-liquidation sizing (#395) and the
        liquidator discount. The discount tiers are LIQUIDITY tiers of the
        collateral's market, not VPFI tiers, so the labels say which. */
@@ -8808,6 +8851,33 @@ const copySource = {
     maxOpenOffers: 'Open offers per wallet',
     maxOpenOffersHint:
       'The most offers one wallet may have open at once, every offer type counted. An expired offer counts until it is cancelled. Lowering it closes no open offer. Offers that come from an existing loan are exempt.',
+    depthHeading: 'Loan-to-value by market depth',
+    depthTieredLtv: 'Depth-tiered loan-to-value',
+    depthTieredLtvHint:
+      'While on, the most a new loan may borrow against its collateral follows how deep the collateral’s market is.',
+    liquiditySlippage: 'Depth probe slippage',
+    liquiditySlippageHint: 'The price move a trade of each size below may cause and still count as that tier.',
+    twapWindow: 'Average price window',
+    twapWindowHint: 'The window the market’s average price is taken over, to check the spot price against it.',
+    twapConsistency: 'Allowed gap from average price',
+    liquidityFloorSize: 'Trade size, lowest tier',
+    liquiditySizeHint: 'The trade size a market must absorb for each tier.',
+    liquidityTier1Size: 'Trade size, tier 1',
+    liquidityTier2Size: 'Trade size, tier 2',
+    liquidityTier3Size: 'Trade size, tier 3',
+    tier1MaxInitLtv: 'Default starting loan-to-value cap, tier 1',
+    tierMaxInitLtvHint:
+      'Each depth tier’s cap on a new loan while no usable reading from other platforms exists. The tier’s own ceiling still bounds it.',
+    tier2MaxInitLtv: 'Default starting loan-to-value cap, tier 2',
+    tier3MaxInitLtv: 'Default starting loan-to-value cap, tier 3',
+    internalMatch: 'Internal-match liquidation',
+    internalMatchHint: 'Whether a loan due for liquidation may be closed against another loan inside the platform.',
+    internalMatchWindow: 'Internal-match-only band',
+    internalMatchWindowHint:
+      'How far past its liquidation line a loan’s loan-to-value may go while only an internal match may close it. Past this band, anyone may liquidate it.',
+    internalMatchFee: 'Internal-match fee per leg',
+    internalMatchFeeHint: 'What each leg of an internal match pays the matcher. Zero is a fee of zero.',
+    internalMatchFeeSet: 'Fee set by governance',
     flagsHeading: 'Feature flags',
     partialFill: 'Order matching (partial fill)',
     partialFillHint:
@@ -8851,10 +8921,50 @@ const copySource = {
       'Paused stops keepers from acting on other people’s positions. Owners can still act on their own, and liquidation stays open to anyone. It does not stop a keeper key from submitting reward commitments, so a compromised key must also lose its keeper role.',
     paused: 'paused',
     running: 'running',
+    keeperReward: 'Keeper reward payouts',
+    keeperRewardHint: 'Off stops every keeper reward payout. Nothing else changes.',
+    serviceCapacity: 'Service capacity posts',
+    serviceCapacityHint:
+      'Whether operators may post a service capacity amount. Off refuses new posts; an amount already posted can still be withdrawn.',
+    prepayListing: 'Collateral sale listings',
+    prepayListingHint:
+      'Whether a borrower may list an NFT held as collateral for sale to repay the loan. Off refuses new listings and changes to one.',
+    prepayListingBuffer: 'Listing price margin',
+    prepayListingBufferHint:
+      'How far above the amount owed a listing’s price must be, so interest added before a buyer fills it is still covered.',
+    prepayListingBufferUnset: 'not set, so every new listing is refused',
+    rewardsHeading: 'VPFI fee tariff and rewards',
+    fullTariff: 'Full VPFI fee tariff',
+    fullTariffHint:
+      'Shown as it acts: on only while its switch is on and this network is the main VPFI network. Off refuses every opt-in to the full tariff.',
+    tariffK: 'Tariff factor per year',
+    tariffKHint: 'The factor K in the full tariff: base initiation fee × years of term × K.',
+    rewardHaircut: 'Loan-side reward ceiling reduction',
+    recycleMargin: 'Platform recycling margin',
+    claimHorizon: 'Reward claim horizon',
+    claimHorizonHint: 'How long a reward stays claimable once it can be claimed, before notice to remove it may begin.',
+    claimHorizonOff: 'off, so no claim clock runs and no reward is removed for age; a zeroed compensation day can still lapse',
+    lapseScheduleVersion: 'Lapse schedule version',
+    lapseScheduleVersionHint:
+      'The schedule set on this network: the version a day closed here now would keep. Each change makes a new version; a closed day keeps its own. A reward mirror network does not set one: it keeps the schedule the canonical network sends with each day, so its lapse deadlines come from there.',
+    lapseScheduleNone: 'none set on this network; on a reward mirror the deadlines come from the canonical network, so a zeroed day can still lapse',
+    discountVpfiPrice: 'VPFI price for fee discounts',
+    discountVpfiPriceHint: 'The price used to value a fee discount taken in VPFI.',
+    discountVpfiPriceUnset: 'not set, so no discount is paid in VPFI; an eligible lender’s discount comes off the fee in the lending asset instead',
+    discountEthPriceAsset: 'ETH price asset for fee discounts',
+    ethPerVpfi: tmpl('{{amount}} ETH per VPFI', ['amount']),
+    padSize: tmpl('{{amount}} in the pricing anchor', ['amount']),
+    yes: 'yes',
+    no: 'no',
     crossChainHeading: 'Cross-chain reporting',
     rewardGrace: 'Day-close grace window',
     rewardGraceHint:
       'How long a day’s cross-chain accounting may wait for a chain’s report before it is closed without it.',
+    // #3606 — the remaining switches and bundles.
+    rewardMessenger: 'Reward messenger',
+    rewardMessengerHint: 'The only address allowed to deliver cross-chain reward reports and broadcasts to this network.',
+    rewardBaseChain: 'Reward base network id',
+    canonicalRewardChain: 'This network keeps the reward record',
     venuesHeading: 'Swap venues',
     pancakeswapV3Factory: 'PancakeSwap V3 factory',
     sushiswapV3Factory: 'SushiSwap V3 factory',

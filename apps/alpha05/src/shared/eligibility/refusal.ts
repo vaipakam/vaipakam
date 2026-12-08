@@ -78,12 +78,28 @@ export function refusalFromError(err: unknown, remedy: Refusal['remedy'] = null)
  */
 export function revertArgs(err: unknown): readonly unknown[] | null {
   let node: unknown = err;
+  let raw: Hex | null = null;
   for (let depth = 0; node && typeof node === 'object' && depth < 6; depth++) {
-    const n = node as { data?: { args?: unknown }; cause?: unknown };
-    if (n.data && Array.isArray(n.data.args)) return n.data.args as readonly unknown[];
+    const n = node as { data?: unknown; raw?: unknown; cause?: unknown };
+    const data = n.data as { args?: unknown } | undefined;
+    if (data && typeof data === 'object' && Array.isArray(data.args)) return data.args as readonly unknown[];
+    if (raw === null) raw = rawRevert(n.raw) ?? rawRevert(n.data);
     node = n.cause;
   }
-  return null;
+  // A revert the calling ABI does not declare (an error another facet raises
+  // through a self-call) reaches viem undecoded: read its raw bytes with the
+  // combined Diamond ABI, which names every error a facet declares.
+  if (raw === null) return null;
+  try {
+    const args = decodeErrorResult({ abi: DIAMOND_ABI_VIEM, data: raw }).args;
+    return Array.isArray(args) ? (args as readonly unknown[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function rawRevert(v: unknown): Hex | null {
+  return typeof v === 'string' && /^0x[0-9a-fA-F]{8,}$/.test(v) ? (v as Hex) : null;
 }
 
 /**

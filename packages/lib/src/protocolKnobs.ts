@@ -139,6 +139,22 @@ export const PROTOCOL_KNOB_GETTERS = [
   // when governance has set none).
   { key: 'minOfferValueNumeraire', getter: 'getMinOfferValueNumeraire', setterEvents: ['MinOfferValueNumeraireSet'] },
   { key: 'maxOpenOffersPerWallet', getter: 'getMaxOpenOffersPerWallet', setterEvents: ['MaxOpenOffersPerWalletSet'] },
+  // #3606 — the remaining switches the Console reports (RB-SWITCH), each
+  // a single value with its own setter event.
+  { key: 'riskAccessGateEnabled', getter: 'getRiskAccessGateEnabled', setterEvents: ['RiskAccessGateEnabledSet'] },
+  { key: 'serviceCapacityEnabled', getter: 'isServiceCapacityEnabled', setterEvents: ['ServiceCapacityEnabledSet'] },
+  { key: 'keeperRewardEnabled', getter: 'getKeeperRewardEnabled', setterEvents: ['KeeperRewardEnabledSet'] },
+  { key: 'prepayListingEnabled', getter: 'getPrepayListingEnabled', setterEvents: ['PrepayListingEnabledSet'] },
+  { key: 'prepayListingBufferBps', getter: 'getPrepayListingBufferBps', setterEvents: ['PrepayListingBufferBpsSet'] },
+  // #3606 — rewards and recycling. `getRecycleConfig` answers the margin
+  // alone (#1956 removed the older ETH-day schedule).
+  { key: 'recycleMarginBps', getter: 'getRecycleConfig', setterEvents: ['RecycleMarginBpsSet'] },
+  // Zero is the deploy default: no claim clock runs and nothing expires.
+  { key: 'rewardClaimHorizonDays', getter: 'getRewardClaimHorizonDays', setterEvents: ['RewardClaimHorizonDaysSet'] },
+  // The version of the zeroed-day lapse schedule a day finalized now would
+  // keep (zero: none set). The window and gap of a version need the version
+  // as an argument, so they are not published here.
+  { key: 'lapseScheduleVersion', getter: 'getCurrentLapseScheduleVersion', setterEvents: ['LapseScheduleVersionSet'] },
   // Treasury. #3569 — the vault code's immutable TREASURY, read through the
   // vault beacon: it moves when the beacon's current version moves, which
   // the beacon (not the Diamond) announces, so it is eventless here.
@@ -283,6 +299,87 @@ export const LABELLED_KNOB_GETTERS = [
       baseBps: 'the base rate, already published as the config bundle\'s loanInitiationFeeBps',
     },
     setterEvents: ['LoanInitiationFeeTermsSet'],
+  },
+  // #3606 — the full fee tariff. `enabled` is the switch AS IT ACTS: on
+  // only while the stored switch is on AND this is the canonical VPFI chain,
+  // so it moves with either setter.
+  {
+    kind: 'tuple',
+    getter: 'getFeeEntitlementConfig',
+    host: 'configFacet',
+    fields: {
+      enabled: 'feeEntitlementActive',
+      kPerLifYear: 'tariffKPerLifYear',
+      rewardHaircutBps: 'rewardHaircutBps',
+    },
+    setterEvents: ['FeeEntitlementEnabledSet', 'CanonicalVPFIChainSet', 'TariffKPerLifYearSet', 'RewardHaircutBpsSet'],
+  },
+  // #3606 — internal-match liquidation. `internalMatchIncentiveSet` says
+  // whether governance set the per-leg incentive or the default applies.
+  {
+    kind: 'tuple',
+    getter: 'getInternalMatchConfigBundle',
+    host: 'configFacet',
+    fields: {
+      enabled: 'internalMatchEnabled',
+      externalLiquidationPriorityWindowBps: 'externalLiquidationPriorityWindowBps',
+      internalMatchIncentivePerLegBps: 'internalMatchIncentivePerLegBps',
+      internalMatchIncentiveSet: 'internalMatchIncentiveSet',
+    },
+    setterEvents: ['InternalMatchEnabledSet', 'InternalMatchConfigSet'],
+  },
+  // #3606 — the depth-tiered loan-to-value rule: its switch, the liquidity
+  // probe's slippage, the TWAP guard, the trade sizes each tier is measured
+  // at (in the PAD) and each tier's initial loan-to-value ceiling.
+  {
+    kind: 'tuple',
+    getter: 'getDepthTierConfigBundle',
+    host: 'configFacet',
+    fields: {
+      depthTieredLtvEnabled: 'depthTieredLtvEnabled',
+      liquiditySlippageBps: 'liquiditySlippageBps',
+      twapWindowSec: 'twapWindowSeconds',
+      twapConsistencyBps: 'twapConsistencyBps',
+      floorSizePad: 'liquidityFloorSizePad',
+      tier1SizePad: 'liquidityTier1SizePad',
+      tier2SizePad: 'liquidityTier2SizePad',
+      tier3SizePad: 'liquidityTier3SizePad',
+      tier1MaxInitLtvBps: 'tier1MaxInitLtvBps',
+      tier2MaxInitLtvBps: 'tier2MaxInitLtvBps',
+      tier3MaxInitLtvBps: 'tier3MaxInitLtvBps',
+    },
+    setterEvents: [
+      'DepthTieredLtvEnabledSet',
+      'LiquiditySlippageBpsSet',
+      'TwapGuardSet',
+      'LiquidityTierSizesSet',
+      'TierMaxInitLtvBpsSet',
+    ],
+  },
+  // #3606 — the fee discount's VPFI price and the asset its ETH price is
+  // read from.
+  {
+    kind: 'tuple',
+    getter: 'getVPFIDiscountConfig',
+    host: 'vpfiDiscountFacet',
+    fields: { weiPerVpfi: 'vpfiDiscountWeiPerVpfi', ethPriceAsset: 'vpfiDiscountEthPriceAsset' },
+    setterEvents: ['VPFIDiscountConfigUpdated'],
+  },
+  // #3606 — the cross-chain reward reporter.
+  {
+    kind: 'tuple',
+    getter: 'getRewardReporterConfig',
+    host: 'rewardReporterFacet',
+    fields: {
+      rewardMessenger: 'rewardMessenger',
+      baseChainId: 'rewardBaseChainId',
+      isCanonicalRewardChain: 'isCanonicalRewardChain',
+    },
+    notPublished: {
+      localChainId: "this chain's own id (block.chainid), not a setting",
+      rewardGraceSeconds: 'already published on its own as rewardGraceSeconds',
+    },
+    setterEvents: ['RewardReporterConfigUpdated'],
   },
   // The loan-default grace schedule. An empty list means none is set and
   // the compile-time default schedule applies.

@@ -5,7 +5,18 @@
  * carry a link) and the rendering from the shared catalogues.
  */
 import { describe, expect, it } from 'vitest';
-import { CHANGE_KINDS, LOCK_OUTCOMES, parseAddressedAlert, plainField, renderTelegramAlert, type AddressedAlert, type ChangeKind } from './message';
+import {
+  CHANGE_KINDS,
+  LOCK_OUTCOMES,
+  OUTFLOW_CLASS_NAMES,
+  OUTFLOW_ITEMS_MAX,
+  outflowClassOf,
+  parseAddressedAlert,
+  plainField,
+  renderTelegramAlert,
+  type AddressedAlert,
+  type ChangeKind,
+} from './message';
 import { SUPPORTED_LOCALES } from './hfCopy';
 import { durationParts } from './protectedCopy';
 
@@ -298,5 +309,151 @@ describe('the delayed change (#3797, #4028)', () => {
       expect(unknown.length, locale).toBeGreaterThan(known.length - OTHER.length);
       expect(unknown, locale).not.toContain(OTHER.toLowerCase());
     }
+  });
+});
+
+// ─── #3434 — vault outflow and wallet delegation alerts ─────────────────────
+
+describe('owner alerts (#3434)', () => {
+  const TX = `0x${'ab'.repeat(32)}`;
+  const outflow = (over: Record<string, unknown> = {}, item: Record<string, unknown> = {}) => ({
+    chainId: 84532,
+    wallet: WALLET,
+    alert: {
+      kind: 'outflow',
+      txHash: TX,
+      items: [{ what: '1.5 USDC', to: OTHER, route: 'wallet', className: 'Owner', ref: 0, ...item }],
+      more: 0,
+      ...over,
+    },
+  });
+
+  it('renders each movement with where it went, its class, its loan and the transaction', () => {
+    const m = parseAddressedAlert(outflow({ more: 2 }, { route: 'fee', className: 'Treasury', ref: 7 }))!;
+    const { text, title } = renderTelegramAlert(m, ctx);
+    expect(title).toBe('Money left your vault');
+    expect(text).toContain('1.5 USDC as a fee or share, 0x00000000000000000000000000000000000000ff (Treasury, for #7)');
+    expect(text).toContain('and 2 more in the same transaction');
+    expect(text).toContain(`Transaction ${TX}`);
+    expect(text).toContain('https://app.example/vault/protection');
+    expect(text.toLowerCase()).not.toMatch(/\bsafe\b|secure/);
+  });
+
+  it('refuses an outflow out of shape', () => {
+    expect(parseAddressedAlert(outflow({ txHash: '0x12' }))).toBeNull();
+    expect(parseAddressedAlert(outflow({ items: [] }))).toBeNull();
+    expect(parseAddressedAlert(outflow({}, { route: 'gift' }))).toBeNull();
+    expect(parseAddressedAlert(outflow({}, { what: 'see https://x.example' }))).toBeNull();
+    expect(parseAddressedAlert(outflow({}, { className: 'a b' }))).toBeNull();
+    const many = Array.from({ length: OUTFLOW_ITEMS_MAX + 1 }, () => ({ what: '1 USDC', to: OTHER, route: 'wallet', className: 'Owner', ref: 0 }));
+    expect(parseAddressedAlert(outflow({ items: many }))).toBeNull();
+  });
+
+  it('groups every movement class, and alerts on none for a release that moves nothing', () => {
+    expect(outflowClassOf(0)).toEqual({ className: 'Owner', route: 'wallet' });
+    expect(outflowClassOf(5)).toEqual({ className: 'Treasury', route: 'fee' });
+    expect(outflowClassOf(OUTFLOW_CLASS_NAMES.indexOf('OwnRelease'))).toBeNull();
+    // A class added on chain later is still reported, never dropped.
+    expect(outflowClassOf(99)).toEqual({ className: 'Class99', route: 'platform' });
+    for (let i = 0; i < OUTFLOW_CLASS_NAMES.length; i++) {
+      if (OUTFLOW_CLASS_NAMES[i] !== 'OwnRelease') expect(outflowClassOf(i), OUTFLOW_CLASS_NAMES[i]).not.toBeNull();
+    }
+  });
+
+  it('says what a new, changed or removed delegation means', () => {
+    const d = (delegate: string | null, previous: string | null) =>
+      parseAddressedAlert({ chainId: 84532, wallet: WALLET, alert: { kind: 'delegation', delegate, previous } });
+    const added = renderTelegramAlert(d(OTHER, null)!, ctx).text;
+    expect(added).toContain('is now delegated to the contract 0x00000000000000000000000000000000000000ff');
+    expect(added).toContain('it can take any step your wallet can');
+    const removed = renderTelegramAlert(d(null, OTHER)!, ctx).text;
+    expect(removed).toContain('no longer has an EIP-7702 delegation');
+    expect(removed).not.toContain('any step your wallet can');
+    expect(d(OTHER, OTHER.toLowerCase())).toBeNull();
+    expect(d('0x12', null)).toBeNull();
+  });
+});
+
+// ─── #3422 — vault code change alerts ───────────────────────────────────────
+
+describe('vault code alerts (#3422)', () => {
+  const AT = 1_800_000_000;
+  const code = (over: Record<string, unknown> = {}) =>
+    parseAddressedAlert({
+      chainId: 84532,
+      wallet: WALLET,
+      alert: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, pinPending: false, pinDelay: 0, effectiveAt: AT, ...over },
+    });
+  const text = (m: AddressedAlert | null) => renderTelegramAlert(m as AddressedAlert, ctx).text;
+
+  it('tells an unpinned vault what it runs now, when the new version can apply, and how to keep its version', () => {
+    const t = text(code());
+    expect(t).toContain('version 3');
+    expect(t).toContain('runs version 2 now');
+    expect(t).toContain('2027-01-15 08:00 UTC');
+    expect(t).toContain('can still be withdrawn');
+    expect(t).toContain('https://app.example/vault#vault-code');
+    expect(t).toContain('pin delay');
+  });
+
+  it('tells a pinned vault the change does not reach it, and says an unread version is unknown', () => {
+    expect(text(code({ runs: 2, pinned: 2 }))).toContain('set to stay on version 2');
+    expect(text(code({ runs: 2, pinned: 2 }))).not.toContain('choose to keep it');
+    expect(text(code({ runs: 0 }))).toContain('could not be read');
+    expect(text(code({ runs: 3 }))).toContain('nothing changes for your vault');
+  });
+
+  it('never asserts the outcome when the pin or the running version could not be read (r1)', () => {
+    const unreadPin = text(code({ runs: 0, pinned: null }));
+    expect(unreadPin).toContain('could not be read, so whether this change reaches it is unknown');
+    expect(unreadPin).not.toMatch(/^If you do nothing/m);
+    expect(unreadPin).toContain('choose to keep it');
+    const pinnedUnreadRuns = text(code({ runs: 0, pinned: 2 }));
+    expect(pinnedUnreadRuns).toContain('set to stay on version 2');
+    expect(pinnedUnreadRuns).toContain('while that version is not withdrawn');
+    expect(pinnedUnreadRuns).not.toContain('If you do nothing');
+    expect(code({ pinned: 'x' })).toBeNull();
+    const waiting = text(code({ pinPending: true }));
+    expect(waiting).toContain('depends on that change');
+    expect(waiting).not.toContain('If you do nothing');
+    expect(text(code({ pinPending: null }))).toContain('whether this change reaches it is unknown');
+    expect(code({ pinPending: 'yes' })).toBeNull();
+  });
+
+  it('states by when keeping the version still lands before the change, from the pin delay (r5)', () => {
+    const twoDays = text(code({ pinDelay: 2 * 86_400 }));
+    expect(twoDays).toContain("pin delay is 2 days");
+    expect(twoDays).toContain(`made by ${new Date((AT - 2 * 86_400) * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`);
+    expect(twoDays).toContain('may run version 3 until the request applies');
+    expect(text(code({ pinDelay: 0 }))).toContain('applies at once');
+    const unread = text(code({ pinDelay: null }));
+    expect(unread).toContain('could not be read, so whether it applies before');
+    expect(text(code({ notice: 'reminder', pinDelay: 3 * 3_600 }))).toContain('pin delay is 3 hours');
+    expect(code({ pinDelay: -1 })).toBeNull();
+  });
+
+  it('states a withdrawal, the guardian step, the reminder and a cancellation as facts', () => {
+    const revoke = text(code({ change: 'revoke', next: 4, runs: 3, version: 3 }));
+    expect(revoke).toContain('proposed to be withdrawn');
+    expect(revoke).toContain('runs version 4');
+    expect(text(code({ change: 'revoke', next: 0, runs: 3, version: 3 }))).toContain('which one could not be read');
+    const guardian = text(code({ notice: 'revoked', change: 'guardian', next: 4, runs: 4, pinned: 3, version: 3 }));
+    expect(guardian).toContain('withdrew version 3');
+    expect(guardian).toContain('It now runs version 4');
+    expect(text(code({ notice: 'revoked', change: 'guardian', next: 0, runs: 0, pinned: 0, version: 3 }))).toContain('Which version it runs now could not be read');
+    const reminder = text(code({ notice: 'reminder' }));
+    expect(reminder).toContain('about 48 hours');
+    expect(reminder).toContain('protected');
+    expect(text(code({ notice: 'withdrawn' }))).toContain('no longer stands: it was cancelled');
+  });
+
+  it('refuses a pairing it cannot state honestly', () => {
+    expect(code({ notice: 'reminder', change: 'revoke', next: 4 })).toBeNull();
+    expect(code({ notice: 'revoked' })).toBeNull();
+    expect(code({ change: 'guardian', next: 4 })).toBeNull();
+    expect(code({ next: 4 })).toBeNull();
+    expect(code({ version: 0, next: 0 })).toBeNull();
+    expect(code({ effectiveAt: 0 })).toBeNull();
+    expect(code({ notice: 'later' })).toBeNull();
   });
 });

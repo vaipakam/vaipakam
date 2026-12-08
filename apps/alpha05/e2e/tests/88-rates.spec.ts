@@ -37,8 +37,11 @@ test('the page shows both halves apart, labels points by range and states the ru
   await expect(page.getByTestId('rates-notice')).toContainText('They are not advice, a forecast or an offer');
 
   const reference = page.getByTestId('rates-reference');
-  await expect(reference).toHaveAttribute('data-state', 'not-published');
-  await expect(reference).toContainText('Not available yet. The protocol’s contract view for this average does not exist yet');
+  // Read from the anvil chain itself, not from the stubbed index: whether
+  // this network names a reference is the deploy's own setting, so either
+  // settled state is accepted, never a figure taken from the index.
+  await expect(reference).toHaveAttribute('data-state', /^(points|no-reference)$/, { timeout: 30_000 });
+  await expect(reference).toContainText('not from the index.');
 
   const own = page.getByTestId('rates-own');
   const shown = own.locator('[data-testid="rates-own-term"][data-days="30"]');
