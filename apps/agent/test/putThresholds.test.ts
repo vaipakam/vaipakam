@@ -119,3 +119,27 @@ describe('what a settings save is signed over (#2754)', () => {
     expect(parsePutThresholds({ ...FULL, chain_id: 0 })).toBeNull();
   });
 });
+
+describe('the vault outflow choice (#3434)', () => {
+  const base = { wallet: WALLET, chain_id: 84532 };
+  it('parses on, off and the default, and signs each as what it means', () => {
+    for (const [value, signed] of [
+      [true, 'on'],
+      [false, 'off'],
+      [null, 'default'],
+    ] as const) {
+      const p = parsePutThresholds({ ...base, notify_vault_outflow: value });
+      expect(p).not.toBeNull();
+      expect(p!.notify_vault_outflow).toBe(value);
+      expect(settingsChangeOf(p!)).toEqual({ vaultOutflowAlerts: signed });
+    }
+  });
+
+  it('leaves the choice out when the body leaves it out, and refuses any other value', () => {
+    const p = parsePutThresholds({ ...base, notify_maturity_approaching: true });
+    expect(p).not.toBeNull();
+    expect('notify_vault_outflow' in p!).toBe(false);
+    expect(parsePutThresholds({ ...base, notify_vault_outflow: 'yes' })).toBeNull();
+    expect(parsePutThresholds({ ...base, notify_vault_outflow: 1 })).toBeNull();
+  });
+});

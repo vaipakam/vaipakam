@@ -5,7 +5,18 @@
  * carry a link) and the rendering from the shared catalogues.
  */
 import { describe, expect, it } from 'vitest';
-import { CHANGE_KINDS, LOCK_OUTCOMES, parseAddressedAlert, plainField, renderTelegramAlert, type AddressedAlert, type ChangeKind } from './message';
+import {
+  CHANGE_KINDS,
+  LOCK_OUTCOMES,
+  OUTFLOW_CLASS_NAMES,
+  OUTFLOW_ITEMS_MAX,
+  outflowClassOf,
+  parseAddressedAlert,
+  plainField,
+  renderTelegramAlert,
+  type AddressedAlert,
+  type ChangeKind,
+} from './message';
 import { SUPPORTED_LOCALES } from './hfCopy';
 import { durationParts } from './protectedCopy';
 
@@ -298,5 +309,67 @@ describe('the delayed change (#3797, #4028)', () => {
       expect(unknown.length, locale).toBeGreaterThan(known.length - OTHER.length);
       expect(unknown, locale).not.toContain(OTHER.toLowerCase());
     }
+  });
+});
+
+// ─── #3434 — vault outflow and wallet delegation alerts ─────────────────────
+
+describe('owner alerts (#3434)', () => {
+  const TX = `0x${'ab'.repeat(32)}`;
+  const outflow = (over: Record<string, unknown> = {}, item: Record<string, unknown> = {}) => ({
+    chainId: 84532,
+    wallet: WALLET,
+    alert: {
+      kind: 'outflow',
+      txHash: TX,
+      items: [{ what: '1.5 USDC', to: OTHER, route: 'wallet', className: 'Owner', ref: 0, ...item }],
+      more: 0,
+      ...over,
+    },
+  });
+
+  it('renders each movement with where it went, its class, its loan and the transaction', () => {
+    const m = parseAddressedAlert(outflow({ more: 2 }, { route: 'fee', className: 'Treasury', ref: 7 }))!;
+    const { text, title } = renderTelegramAlert(m, ctx);
+    expect(title).toBe('Money left your vault');
+    expect(text).toContain('1.5 USDC as a fee or share, 0x00000000000000000000000000000000000000ff (Treasury, for #7)');
+    expect(text).toContain('and 2 more in the same transaction');
+    expect(text).toContain(`Transaction ${TX}`);
+    expect(text).toContain('https://app.example/vault/protection');
+    expect(text.toLowerCase()).not.toMatch(/\bsafe\b|secure/);
+  });
+
+  it('refuses an outflow out of shape', () => {
+    expect(parseAddressedAlert(outflow({ txHash: '0x12' }))).toBeNull();
+    expect(parseAddressedAlert(outflow({ items: [] }))).toBeNull();
+    expect(parseAddressedAlert(outflow({}, { route: 'gift' }))).toBeNull();
+    expect(parseAddressedAlert(outflow({}, { what: 'see https://x.example' }))).toBeNull();
+    expect(parseAddressedAlert(outflow({}, { className: 'a b' }))).toBeNull();
+    const many = Array.from({ length: OUTFLOW_ITEMS_MAX + 1 }, () => ({ what: '1 USDC', to: OTHER, route: 'wallet', className: 'Owner', ref: 0 }));
+    expect(parseAddressedAlert(outflow({ items: many }))).toBeNull();
+  });
+
+  it('groups every movement class, and alerts on none for a release that moves nothing', () => {
+    expect(outflowClassOf(0)).toEqual({ className: 'Owner', route: 'wallet' });
+    expect(outflowClassOf(5)).toEqual({ className: 'Treasury', route: 'fee' });
+    expect(outflowClassOf(OUTFLOW_CLASS_NAMES.indexOf('OwnRelease'))).toBeNull();
+    // A class added on chain later is still reported, never dropped.
+    expect(outflowClassOf(99)).toEqual({ className: 'Class99', route: 'platform' });
+    for (let i = 0; i < OUTFLOW_CLASS_NAMES.length; i++) {
+      if (OUTFLOW_CLASS_NAMES[i] !== 'OwnRelease') expect(outflowClassOf(i), OUTFLOW_CLASS_NAMES[i]).not.toBeNull();
+    }
+  });
+
+  it('says what a new, changed or removed delegation means', () => {
+    const d = (delegate: string | null, previous: string | null) =>
+      parseAddressedAlert({ chainId: 84532, wallet: WALLET, alert: { kind: 'delegation', delegate, previous } });
+    const added = renderTelegramAlert(d(OTHER, null)!, ctx).text;
+    expect(added).toContain('is now delegated to the contract 0x00000000000000000000000000000000000000ff');
+    expect(added).toContain('it can take any step your wallet can');
+    const removed = renderTelegramAlert(d(null, OTHER)!, ctx).text;
+    expect(removed).toContain('no longer has an EIP-7702 delegation');
+    expect(removed).not.toContain('any step your wallet can');
+    expect(d(OTHER, OTHER.toLowerCase())).toBeNull();
+    expect(d('0x12', null)).toBeNull();
   });
 });

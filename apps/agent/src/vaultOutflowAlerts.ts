@@ -1,0 +1,397 @@
+/**
+ * #3434 — owner alerts for money leaving a vault.
+ *
+ * Every movement out of a user's vault is one `VaultOutflow` event, emitted by
+ * the Diamond's one outflow policy host (`VaultOutflowFacet`), which the
+ * indexer stores in `activity_events` (kind `VaultOutflow`, the decoded
+ * arguments in `args_json`). This pass reads the rows after its own cursor,
+ * groups them by owner and transaction, and tells each owner who wants it:
+ * what left, where to, of what kind, for which loan or offer, and the
+ * transaction. Facts only; it says nothing about whether a movement was
+ * expected.
+ *
+ * WHO IS TOLD. The owner's alert settings row (`user_thresholds`, the row the
+ * app's alert settings write) carries `notify_vault_outflow`:
+ *   1     send;
+ *   0     never send;
+ *   NULL  send when the account is protected on that network (on by default
+ *         for protected accounts, opt-in otherwise). When protection cannot
+ *         be read, send: a duplicate-looking message costs less than a
+ *         missed one for an account that may be protected.
+ * An owner with no settings row has asked for no alerts on that network and
+ * is not told.
+ *
+ * WHERE. The Telegram chat linked to the owner's wallet on that network
+ * (rendered and sent through the keeper routes' own `deliver`, so the
+ * owner's alert phrase leads the message), and Push when the owner opted in
+ * to it. A Telegram send that is refused for now stops the pass at that
+ * transaction, so the next tick tries it again; Push is best effort.
+ *
+ * WHAT IT DOES NOT DO. It reads only rows the Diamond emitted
+ * (`vault_emitter IS NULL`). It never alerts a movement older than
+ * {@link OUTFLOW_MAX_AGE_SECONDS}: a cursor first set, or reset with a new
+ * Diamond, starts at the newest row, and a row the indexer stores late (a
+ * rebuild, a catch-up after an outage) is stale news, not an alert. And
+ * `OwnRelease` moves nothing out of the vault, so it is never listed.
+ *
+ * Ships dark: the scheduled tick runs it only while
+ * `VAULT_OUTFLOW_ALERTS_ENABLED` is `"true"`.
+ */
+import { createPublicClient, erc20Abi, formatUnits, http, type Address } from 'viem';
+import {
+  OUTFLOW_ITEMS_MAX,
+  outflowClassOf,
+  plainField,
+  type AddressedAlert,
+  type OutflowItem,
+} from '@vaipakam/lib/telegramAlerts/message';
+import type { ProtectionReader } from './alertChannelChange';
+import type { KeeperChannelResult } from './keeperRoutes';
+
+/** Most rows one chain's pass reads per tick. Kept small: the agent runs on
+ *  the free plan's CPU and subrequest allowance (see `scheduled()`). */
+export const OUTFLOW_ROWS_PER_TICK = 40;
+/** Most owner alerts one chain's pass sends per tick; the rest wait for the
+ *  next tick (five minutes). */
+export const OUTFLOW_ALERTS_PER_TICK = 5;
+/** A movement older than this is never alerted (six hours). */
+export const OUTFLOW_MAX_AGE_SECONDS = 6 * 60 * 60;
+
+/** One stored `VaultOutflow` row, as this pass reads it. */
+export interface OutflowRow {
+  block_number: number;
+  log_index: number;
+  tx_hash: string;
+  block_at: number;
+  args_json: string;
+}
+
+/** The decoded movement of one row; null when the row is out of shape. */
+export interface Movement {
+  owner: string;
+  asset: string;
+  tokenId: bigint;
+  amount: bigint;
+  to: string;
+  classOrdinal: number;
+  ref: bigint;
+}
+
+/** Where the pass has read to on one chain. */
+interface Cursor {
+  block: number;
+  log: number;
+}
+
+/** What the pass needs from the outside, so it runs in a test without a
+ *  network. */
+export interface OutflowPassDeps {
+  db: D1Database;
+  chainId: number;
+  /** Unix seconds now. */
+  now: number;
+  /** The owners' linked Telegram chats, in order; null where none. */
+  chatsOf(pairs: { wallet: string; chainId: number }[]): Promise<(string | null)[]>;
+  /** Render and send one alert to a chat (`keeperRoutes.deliver`). */
+  deliver(m: AddressedAlert, chatId: string): Promise<KeeperChannelResult>;
+  protection: ProtectionReader;
+  /** The words for an amount of an asset (`assetLabeler`). */
+  label(asset: string, tokenId: bigint, amount: bigint): Promise<string>;
+  /** Send the Push notice for one alert; undefined when this agent has no
+   *  Push signer. Best effort: the caller logs a failure and goes on. */
+  push?: (wallet: string, m: AddressedAlert) => Promise<void>;
+}
+
+/** What one chain's pass did, for the log line and the tests. */
+export interface OutflowPassResult {
+  sent: number;
+  skipped: number;
+  cursor: Cursor | null;
+  /** Stopped at a transaction whose Telegram send must be retried. */
+  heldForRetry: boolean;
+}
+
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/** A row's arguments as a movement, or null when any field is out of shape
+ *  (a row this build cannot read is skipped, never guessed at). */
+export function movementOf(argsJson: string): Movement | null {
+  let a: Record<string, unknown>;
+  try {
+    const v = JSON.parse(argsJson) as unknown;
+    if (typeof v !== 'object' || v === null) return null;
+    a = v as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const addr = (x: unknown) => (typeof x === 'string' && ADDRESS.test(x) ? x.toLowerCase() : null);
+  const int = (x: unknown) => {
+    if (typeof x === 'number' && Number.isSafeInteger(x) && x >= 0) return BigInt(x);
+    if (typeof x === 'string' && /^\d{1,78}$/.test(x)) return BigInt(x);
+    return null;
+  };
+  const owner = addr(a.owner);
+  const asset = addr(a.asset);
+  const to = addr(a.to);
+  const tokenId = int(a.tokenId);
+  const amount = int(a.amount);
+  const cls = int(a.class_);
+  const ref = int(a.ref);
+  if (!owner || !asset || !to || tokenId === null || amount === null || cls === null || ref === null) return null;
+  if (cls > 255n) return null;
+  return { owner, asset, tokenId, amount, to, classOrdinal: Number(cls), ref };
+}
+
+/** Whether an owner wants this alert, from the settings row's flag and, for
+ *  the default, the account's protection. */
+export async function wantsOutflowAlert(
+  flag: number | null,
+  read: ProtectionReader,
+  owner: string,
+  chainId: number,
+): Promise<boolean> {
+  if (flag === 1) return true;
+  if (flag === 0) return false;
+  const p = await read(owner, chainId);
+  return p === null ? true : p.enabled;
+}
+
+/** Run the pass for one chain. */
+export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPassResult> {
+  const result: OutflowPassResult = { sent: 0, skipped: 0, cursor: null, heldForRetry: false };
+  const cursor = await readCursor(d.db, d.chainId);
+  if (!cursor) {
+    // First run (or the first after a new Diamond cleared the cursor): start
+    // at the newest row, so nothing already stored is announced.
+    const newest = await d.db
+      .prepare(
+        `SELECT block_number, log_index FROM activity_events
+          WHERE chain_id = ? AND kind = 'VaultOutflow'
+          ORDER BY block_number DESC, log_index DESC LIMIT 1`,
+      )
+      .bind(d.chainId)
+      .first<{ block_number: number; log_index: number }>();
+    const start = newest ? { block: newest.block_number, log: newest.log_index } : { block: 0, log: -1 };
+    await writeCursor(d.db, d.chainId, start, d.now);
+    result.cursor = start;
+    return result;
+  }
+
+  const { results: fetched } = await d.db
+    .prepare(
+      `SELECT block_number, log_index, tx_hash, block_at, args_json FROM activity_events
+        WHERE chain_id = ? AND kind = 'VaultOutflow' AND vault_emitter IS NULL
+          AND (block_number > ? OR (block_number = ? AND log_index > ?))
+        ORDER BY block_number ASC, log_index ASC LIMIT ?`,
+    )
+    .bind(d.chainId, cursor.block, cursor.block, cursor.log, OUTFLOW_ROWS_PER_TICK + 1)
+    .all<OutflowRow>();
+  if (fetched.length === 0) return result;
+
+  // Whole transactions only: when the read was cut by its limit, the last
+  // transaction may continue past it, so it waits for the next tick, unless
+  // it is the only one (then the rest of it is counted, never lost).
+  const txs = groupByTx(fetched);
+  const cut = fetched.length > OUTFLOW_ROWS_PER_TICK;
+  const whole = cut && txs.length > 1 ? txs.slice(0, -1) : txs;
+
+  let at: Cursor = cursor;
+  let alerts = 0;
+  for (const tx of whole) {
+    const tail = cut && txs.length === 1 ? await txTail(d.db, d.chainId, tx) : null;
+    const byOwner = new Map<string, Movement[]>();
+    for (const row of tx.rows) {
+      const m = movementOf(row.args_json);
+      if (!m || !outflowClassOf(m.classOrdinal)) continue;
+      const list = byOwner.get(m.owner) ?? [];
+      list.push(m);
+      byOwner.set(m.owner, list);
+    }
+    const stale = d.now - tx.rows[0]!.block_at > OUTFLOW_MAX_AGE_SECONDS;
+    if (!stale && byOwner.size > 0) {
+      if (alerts + byOwner.size > OUTFLOW_ALERTS_PER_TICK && alerts > 0) break;
+      const outcome = await alertOwners(d, tx.hash, byOwner, tail);
+      result.sent += outcome.sent;
+      result.skipped += outcome.skipped;
+      alerts += byOwner.size;
+      if (outcome.retry) {
+        result.heldForRetry = true;
+        break;
+      }
+    }
+    at = tail ? tail.end : { block: tx.rows[tx.rows.length - 1]!.block_number, log: tx.rows[tx.rows.length - 1]!.log_index };
+  }
+  if (at !== cursor) {
+    await writeCursor(d.db, d.chainId, at, d.now);
+    result.cursor = at;
+  }
+  return result;
+}
+
+interface TxGroup {
+  hash: string;
+  rows: OutflowRow[];
+}
+
+function groupByTx(rows: readonly OutflowRow[]): TxGroup[] {
+  const out: TxGroup[] = [];
+  for (const r of rows) {
+    const last = out[out.length - 1];
+    const key = r.tx_hash.toLowerCase();
+    if (last && last.hash === key && last.rows[0]!.block_number === r.block_number) last.rows.push(r);
+    else out.push({ hash: key, rows: [r] });
+  }
+  return out;
+}
+
+/** For a transaction longer than one read: its last row and how many of its
+ *  movements each owner has in all (`more` counts the ones not read). */
+async function txTail(
+  db: D1Database,
+  chainId: number,
+  tx: TxGroup,
+): Promise<{ end: Cursor; counts: Map<string, number> }> {
+  const block = tx.rows[0]!.block_number;
+  const { results } = await db
+    .prepare(
+      `SELECT LOWER(json_extract(args_json, '$.owner')) AS owner, COUNT(*) AS n, MAX(log_index) AS last
+         FROM activity_events
+        WHERE chain_id = ? AND kind = 'VaultOutflow' AND vault_emitter IS NULL
+          AND block_number = ? AND LOWER(tx_hash) = ?
+        GROUP BY owner`,
+    )
+    .bind(chainId, block, tx.hash)
+    .all<{ owner: string | null; n: number; last: number }>();
+  const counts = new Map<string, number>();
+  let last = tx.rows[tx.rows.length - 1]!.log_index;
+  for (const r of results) {
+    if (r.owner) counts.set(r.owner, r.n);
+    if (r.last > last) last = r.last;
+  }
+  return { end: { block, log: last }, counts };
+}
+
+/** Tell each owner in one transaction, where they want it. */
+async function alertOwners(
+  d: OutflowPassDeps,
+  txHash: string,
+  byOwner: Map<string, Movement[]>,
+  tail: { counts: Map<string, number> } | null,
+): Promise<{ sent: number; skipped: number; retry: boolean }> {
+  const owners = [...byOwner.keys()];
+  const flags = await settingsOf(d.db, d.chainId, owners);
+  const out = { sent: 0, skipped: 0, retry: false };
+  const wanted: string[] = [];
+  for (const owner of owners) {
+    if (!flags.has(owner)) {
+      out.skipped++;
+      continue;
+    }
+    if (await wantsOutflowAlert(flags.get(owner) ?? null, d.protection, owner, d.chainId)) wanted.push(owner);
+    else out.skipped++;
+  }
+  if (wanted.length === 0) return out;
+  const chats = await d.chatsOf(wanted.map((wallet) => ({ wallet, chainId: d.chainId })));
+  for (let i = 0; i < wanted.length; i++) {
+    const owner = wanted[i]!;
+    const moves = byOwner.get(owner)!;
+    const listed = moves.slice(0, OUTFLOW_ITEMS_MAX);
+    const items: OutflowItem[] = [];
+    for (const m of listed) {
+      const cls = outflowClassOf(m.classOrdinal)!;
+      items.push({
+        what: plainField(await d.label(m.asset, m.tokenId, m.amount)) ?? 'an asset',
+        to: m.to,
+        route: cls.route,
+        className: cls.className,
+        ref: m.ref > BigInt(Number.MAX_SAFE_INTEGER) ? 0 : Number(m.ref),
+      });
+    }
+    const total = tail?.counts.get(owner) ?? moves.length;
+    const alert: AddressedAlert = {
+      chainId: d.chainId,
+      wallet: owner,
+      alert: { kind: 'outflow', txHash, items, more: Math.max(0, total - items.length) },
+    };
+    const chatId = chats[i] ?? null;
+    if (chatId !== null) {
+      const r = await d.deliver(alert, chatId);
+      if (r === 'retry') {
+        out.retry = true;
+        return out;
+      }
+      if (r === 'sent') out.sent++;
+    }
+    if (d.push) {
+      try {
+        await d.push(owner, alert);
+      } catch (err) {
+        console.error('[agent] vault outflow Push not sent:', err instanceof Error ? err.name : 'error');
+      }
+    }
+  }
+  return out;
+}
+
+/** The owners' `notify_vault_outflow` flags, keyed by owner; an owner with no
+ *  settings row on the chain is absent. */
+async function settingsOf(db: D1Database, chainId: number, owners: readonly string[]): Promise<Map<string, number | null>> {
+  const marks = owners.map(() => '?').join(', ');
+  const { results } = await db
+    .prepare(`SELECT wallet, notify_vault_outflow AS flag FROM user_thresholds WHERE chain_id = ? AND wallet IN (${marks})`)
+    .bind(chainId, ...owners)
+    .all<{ wallet: string; flag: number | null }>();
+  return new Map(results.map((r) => [r.wallet.toLowerCase(), r.flag]));
+}
+
+async function readCursor(db: D1Database, chainId: number): Promise<Cursor | null> {
+  const row = await db
+    .prepare(`SELECT block_number, log_index FROM vault_outflow_alert_cursor WHERE chain_id = ?`)
+    .bind(chainId)
+    .first<{ block_number: number; log_index: number }>();
+  return row ? { block: row.block_number, log: row.log_index } : null;
+}
+
+async function writeCursor(db: D1Database, chainId: number, c: Cursor, now: number): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO vault_outflow_alert_cursor (chain_id, block_number, log_index, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (chain_id) DO UPDATE SET block_number = excluded.block_number, log_index = excluded.log_index, updated_at = excluded.updated_at`,
+    )
+    .bind(chainId, c.block, c.log, now)
+    .run();
+}
+
+/**
+ * The words for an amount of an asset, read from the token over `rpc`:
+ *   an ERC-20 whose `decimals` and `symbol` answer: "1.5 USDC";
+ *   a token id other than 0: "token #7 of 0xabc…" (with the count when not 1);
+ *   otherwise: "1500000 units of 0xabc…".
+ * Each asset is read once per labeler. The symbol is the deployer's choice,
+ * so the caller passes the words through `plainField`.
+ */
+export function assetLabeler(rpc: string): (asset: string, tokenId: bigint, amount: bigint) => Promise<string> {
+  const client = createPublicClient({ transport: http(rpc, { batch: true, retryCount: 0, timeout: 5_000 }) });
+  const meta = new Map<string, Promise<{ decimals: number; symbol: string } | null>>();
+  const read = (asset: string) => {
+    let p = meta.get(asset);
+    if (!p) {
+      p = Promise.all([
+        client.readContract({ address: asset as Address, abi: erc20Abi, functionName: 'decimals' }),
+        client.readContract({ address: asset as Address, abi: erc20Abi, functionName: 'symbol' }),
+      ]).then(
+        ([decimals, symbol]) => (Number(decimals) <= 36 ? { decimals: Number(decimals), symbol: String(symbol) } : null),
+        () => null,
+      );
+      meta.set(asset, p);
+    }
+    return p;
+  };
+  return async (asset, tokenId, amount) => {
+    if (tokenId !== 0n) return amount === 1n ? `token #${tokenId} of ${asset}` : `${amount} of token #${tokenId} of ${asset}`;
+    const m = await read(asset);
+    if (!m) return `${amount} units of ${asset}`;
+    const symbol = plainField(m.symbol);
+    return symbol ? `${formatUnits(amount, m.decimals)} ${symbol}` : `${formatUnits(amount, m.decimals)} of ${asset}`;
+  };
+}

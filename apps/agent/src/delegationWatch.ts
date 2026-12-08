@@ -1,0 +1,165 @@
+/**
+ * #3434 — the EIP-7702 delegation watch.
+ *
+ * Since EIP-7702 a wallet (an externally owned account) can sign an
+ * authorization that makes its address run a contract's code: its code then
+ * reads `0xef0100 ‖ <delegate address>`. While it is delegated, that contract
+ * can take any step the wallet can, including every step on the wallet's
+ * vault. A delegation is one signature, and phishing kits ask for it. The
+ * vault's own protections hold against a stranger with the key only where
+ * they wait or lock; the owner should know the moment the wallet changes
+ * hands this way.
+ *
+ * Each tick, per network, this pass reads the code of the wallets that keep
+ * alert settings there (`user_thresholds`), least recently checked first,
+ * {@link DELEGATION_CHECKS_PER_TICK} at a time in one batched request, and
+ * records the delegate in `wallet_delegation_watch`. When it changes, the
+ * owner is told: the contract it is delegated to now, the one before, and
+ * what that means. A wallet seen for the first time with no delegation is
+ * recorded silently; one seen for the first time already delegated is told,
+ * since nobody has told it yet.
+ *
+ * Code that is not a delegation (a contract account, a smart wallet) is
+ * recorded as no delegate: this watch is about EIP-7702 only. A read that
+ * fails changes nothing and is tried again on a later tick. An owner who set
+ * `notify_vault_outflow` to 0 (vault alerts off) is not told; everyone else
+ * with a linked chat or Push is, protected or not, because a delegation
+ * reaches every step the wallet can take.
+ *
+ * Ships dark: the scheduled tick runs it only while `DELEGATION_WATCH_ENABLED`
+ * is `"true"`.
+ */
+import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import type { KeeperChannelResult } from './keeperRoutes';
+
+/** Most wallets one network's pass checks per tick. */
+export const DELEGATION_CHECKS_PER_TICK = 20;
+
+/** The EIP-7702 delegation designator's prefix (EIP-7702, "delegation
+ *  indicator"): the code of a delegated account is this followed by the
+ *  20-byte delegate address, 23 bytes in all. */
+const DESIGNATOR = '0xef0100';
+
+/** The delegate a wallet's code names, or null when the code is not an
+ *  EIP-7702 delegation (no code, or any other code). */
+export function delegateOf(code: string | undefined | null): string | null {
+  if (!code) return null;
+  const c = code.toLowerCase();
+  if (c.length !== DESIGNATOR.length + 40 || !c.startsWith(DESIGNATOR)) return null;
+  const delegate = `0x${c.slice(DESIGNATOR.length)}`;
+  return /^0x[0-9a-f]{40}$/.test(delegate) ? delegate : null;
+}
+
+export interface DelegationPassDeps {
+  db: D1Database;
+  chainId: number;
+  /** Unix seconds now. */
+  now: number;
+  /** The wallets' code, in order; null where the read failed. Implemented as
+   *  one batched request. */
+  codesOf(wallets: readonly string[]): Promise<(string | null | undefined)[] | null>;
+  chatsOf(pairs: { wallet: string; chainId: number }[]): Promise<(string | null)[]>;
+  deliver(m: AddressedAlert, chatId: string): Promise<KeeperChannelResult>;
+  push?: (wallet: string, m: AddressedAlert) => Promise<void>;
+}
+
+export interface DelegationPassResult {
+  checked: number;
+  changed: number;
+  told: number;
+}
+
+interface Candidate {
+  wallet: string;
+  flag: number | null;
+  known: number;
+  delegate: string | null;
+}
+
+/** Run the watch for one network. */
+export async function runDelegationPass(d: DelegationPassDeps): Promise<DelegationPassResult> {
+  const out: DelegationPassResult = { checked: 0, changed: 0, told: 0 };
+  const { results: candidates } = await d.db
+    .prepare(
+      `SELECT t.wallet AS wallet, t.notify_vault_outflow AS flag,
+              CASE WHEN w.wallet IS NULL THEN 0 ELSE 1 END AS known, w.delegate AS delegate
+         FROM user_thresholds t
+         LEFT JOIN wallet_delegation_watch w ON w.chain_id = t.chain_id AND w.wallet = LOWER(t.wallet)
+        WHERE t.chain_id = ?
+        ORDER BY COALESCE(w.checked_at, 0) ASC, t.wallet ASC
+        LIMIT ?`,
+    )
+    .bind(d.chainId, DELEGATION_CHECKS_PER_TICK)
+    .all<Candidate>();
+  if (candidates.length === 0) return out;
+
+  const wallets = candidates.map((c) => c.wallet.toLowerCase());
+  const codes = await d.codesOf(wallets);
+  if (!codes) return out;
+
+  // Decide first, tell second, record last: a wallet whose Telegram send must
+  // be retried keeps its old record (and its old check time, so it is read
+  // first again next tick), and the change is found and told again.
+  const seen: { wallet: string; delegate: string | null; changed: boolean }[] = [];
+  const tell: { wallet: string; delegate: string | null; previous: string | null }[] = [];
+  candidates.forEach((c, i) => {
+    const code = codes[i];
+    if (code === null) return; // read failed: nothing changes
+    const wallet = wallets[i]!;
+    const delegate = delegateOf(code);
+    const previous = c.known ? (c.delegate?.toLowerCase() ?? null) : null;
+    const changed = c.known ? delegate !== previous : delegate !== null;
+    out.checked++;
+    seen.push({ wallet, delegate, changed });
+    if (changed) {
+      out.changed++;
+      if (c.flag !== 0) tell.push({ wallet, delegate, previous });
+    }
+  });
+
+  const retry = new Set<string>();
+  if (tell.length > 0) {
+    const chats = await d.chatsOf(tell.map((c) => ({ wallet: c.wallet, chainId: d.chainId })));
+    for (let i = 0; i < tell.length; i++) {
+      const c = tell[i]!;
+      const alert: AddressedAlert = {
+        chainId: d.chainId,
+        wallet: c.wallet,
+        alert: { kind: 'delegation', delegate: c.delegate, previous: c.previous },
+      };
+      const chatId = chats[i] ?? null;
+      if (chatId !== null) {
+        const r = await d.deliver(alert, chatId);
+        if (r === 'retry') {
+          retry.add(c.wallet);
+          continue;
+        }
+        if (r === 'sent') out.told++;
+      }
+      if (d.push) {
+        try {
+          await d.push(c.wallet, alert);
+        } catch (err) {
+          console.error('[agent] delegation Push not sent:', err instanceof Error ? err.name : 'error');
+        }
+      }
+    }
+  }
+
+  const writes = seen
+    .filter((s) => !retry.has(s.wallet))
+    .map((s) =>
+      d.db
+        .prepare(
+          `INSERT INTO wallet_delegation_watch (chain_id, wallet, delegate, checked_at, changed_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (chain_id, wallet) DO UPDATE SET
+             delegate = excluded.delegate,
+             checked_at = excluded.checked_at,
+             changed_at = CASE WHEN wallet_delegation_watch.delegate IS excluded.delegate
+                               THEN wallet_delegation_watch.changed_at ELSE excluded.changed_at END`,
+        )
+        .bind(d.chainId, s.wallet, s.delegate, d.now, d.now),
+    );
+  if (writes.length > 0) await d.db.batch(writes);
+  return out;
+}

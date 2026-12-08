@@ -122,7 +122,7 @@
  */
 
 import { handleSafetyRelayerStatus, handleSafetyStepPost, handleSafetyStepRead } from './safetyStepIntake';
-import { getChainConfigs, getRpcChains, resolveEnv, WORKER_NAME, type Env, type WorkerEnv } from './env';
+import { getChainConfigs, getRpcChains, isArmed, resolveEnv, WORKER_NAME, type Env, type WorkerEnv } from './env';
 import {
   hasD1Binding,
   maintenanceRefusal,
@@ -156,7 +156,9 @@ import {
 } from './frames';
 import {
   ensureThresholdsRow,
+  keepsVaultOutflowChoice,
   OptOutStorageUnavailableError,
+  OutflowStorageUnavailableError,
   SettingsOrderUnavailableError,
   reserveTestAlert,
   hasStoredPushOptIn,
@@ -170,7 +172,12 @@ import {
   warnUnansweredLocks,
 } from './telegramLinks';
 import { stateStub } from './telegramState/object';
-import { handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
+import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
+import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
+import { runDelegationPass } from './delegationWatch';
+import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import { createPublicClient, http as viemHttp, type Address } from 'viem';
+import { verifyRpcChainIdentity } from '@vaipakam/lib/rpcIdentity';
 import { DEPLOYMENTS, getDeployment } from '@vaipakam/contracts/deployments';
 
 /** #1722 — the agent's own deployments, chain id to Diamond (lower-case).
@@ -397,6 +404,25 @@ const worker = {
         console.error('[agent] warnUnansweredLocks pass failed:', redactedError(err));
       }),
     );
+    // #3434 — owner alerts for money leaving a vault, and the EIP-7702
+    // delegation watch. Both ship dark: each runs only while its dashboard
+    // var is "true" (`env.ts`).
+    if (isArmed(resolved.VAULT_OUTFLOW_ALERTS_ENABLED)) {
+      ctx.waitUntil(
+        runVaultOutflowAlerts(resolved).catch((err) => {
+          // eslint-disable-next-line no-console
+          console.error('[agent] vault outflow alerts pass failed:', redactedError(err));
+        }),
+      );
+    }
+    if (isArmed(resolved.DELEGATION_WATCH_ENABLED)) {
+      ctx.waitUntil(
+        runDelegationWatch(resolved).catch((err) => {
+          // eslint-disable-next-line no-console
+          console.error('[agent] delegation watch pass failed:', redactedError(err));
+        }),
+      );
+    }
     ctx.waitUntil(
       (async () => stateStub(resolved).sweepExpiredCodes(Math.floor(Date.now() / 1000)))()
         .catch((err) => {
@@ -550,6 +576,12 @@ const worker = {
     }
     if (url.pathname === '/thresholds' && req.method === 'PUT') {
       return handlePutThresholds(req, resolved);
+    }
+    // #3434 — which optional settings this service keeps, read by the app
+    // before it offers a control for one (the wallet signs the setting, so a
+    // service that does not keep it would refuse the save).
+    if (url.pathname === '/thresholds/fields' && req.method === 'GET') {
+      return handleSettingsFields(req, resolved);
     }
     if (url.pathname === '/link/telegram' && req.method === 'POST') {
       return handleIssueTelegramLink(req, resolved);
@@ -843,7 +875,36 @@ export function settingsChangeOf(parsed: PutThresholdsBody): AlertSettingsChange
       ? { dueDateReminders: parsed.notify_maturity_approaching }
       : {}),
     ...(parsed.push_channel ? { pushAlerts: true as const } : {}),
+    // #3434 — null is the default ("on while protected mode is on").
+    ...(parsed.notify_vault_outflow !== undefined
+      ? {
+          vaultOutflowAlerts:
+            parsed.notify_vault_outflow === null ? ('default' as const) : parsed.notify_vault_outflow ? ('on' as const) : ('off' as const),
+        }
+      : {}),
   };
+}
+
+/**
+ * #3434 — `GET /thresholds/fields`: `{ fields }`, the optional settings this
+ * service keeps, and `sending`, whether the alerts each one chooses are sent
+ * by this deployment now (an operator switch; a kept choice applies as soon
+ * as it is on). `vault-outflow` is named only while the database has its
+ * column, so no app offers a choice a save would be refused for. A failed
+ * read of the schema answers 503, never an empty list.
+ */
+async function handleSettingsFields(req: Request, env: Env): Promise<Response> {
+  const corsOrigin = resolveAllowedOrigin(req, env);
+  const kept = await keepsVaultOutflowChoice(env.DB);
+  if (kept === null) return json({ error: 'fields-unavailable' }, 503, corsOrigin);
+  return json(
+    {
+      fields: kept ? ['vault-outflow'] : [],
+      sending: { 'vault-outflow': kept && isArmed(env.VAULT_OUTFLOW_ALERTS_ENABLED) },
+    },
+    200,
+    corsOrigin,
+  );
 }
 
 async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
@@ -925,6 +986,16 @@ async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
     // 0027 lands. A distinct 503 lets the client say "try again
     // shortly" instead of a generic failure; every other error
     // propagates as before.
+    if (err instanceof OutflowStorageUnavailableError) {
+      return json(
+        {
+          error: 'outflow-unavailable',
+          reason: 'vault outflow alert storage migration pending; nothing was saved — try again shortly',
+        },
+        503,
+        corsOrigin,
+      );
+    }
     if (err instanceof OptOutStorageUnavailableError) {
       return json(
         {
@@ -1072,6 +1143,91 @@ async function markedText(
     console.error('[agent] phrase marks unreadable:', redactedError(err));
     return text;
   }
+}
+
+/** #3434 — the owner vault-outflow alert pass, chain by chain. One chain's
+ *  failure is logged and the next chain still runs. */
+async function runVaultOutflowAlerts(env: Env): Promise<void> {
+  const routes = keeperRouteDeps(env);
+  const state = stateStub(env);
+  const protection = chainProtectionReader(env);
+  const push = ownerAlertPush(env);
+  for (const chain of getChainConfigs(env)) {
+    try {
+      const r = await runVaultOutflowPass({
+        db: env.DB,
+        chainId: chain.id,
+        now: Math.floor(Date.now() / 1000),
+        chatsOf: (pairs) => state.chatsOf(pairs),
+        deliver: (m, chatId) => deliver(m, chatId, routes),
+        protection,
+        label: assetLabeler(chain.rpc),
+        push,
+      });
+      if (r.sent > 0 || r.heldForRetry) console.log(`[agent] vault outflow chain ${chain.id}: sent ${r.sent}, held ${r.heldForRetry}`);
+    } catch (err) {
+      console.error(`[agent] vault outflow chain ${chain.id} failed:`, redactedError(err));
+    }
+  }
+}
+
+/** #3434 — the EIP-7702 delegation watch, chain by chain. The wallets' code
+ *  is read in one batched request per chain, after the endpoint has shown it
+ *  serves that chain (`verifyRpcChainIdentity`): a mis-pointed endpoint must
+ *  not record, or announce, a delegation from another network. */
+async function runDelegationWatch(env: Env): Promise<void> {
+  const routes = keeperRouteDeps(env);
+  const state = stateStub(env);
+  const push = ownerAlertPush(env);
+  for (const chain of getChainConfigs(env)) {
+    try {
+      const client = createPublicClient({ transport: viemHttp(chain.rpc, { batch: true, retryCount: 0, timeout: 5_000 }) });
+      const identity = await verifyRpcChainIdentity(client, chain.id, chain.rpc, 'delegationWatch');
+      if (!identity.ok) continue;
+      const r = await runDelegationPass({
+        db: env.DB,
+        chainId: chain.id,
+        now: Math.floor(Date.now() / 1000),
+        codesOf: async (wallets) => {
+          const read = await Promise.allSettled(wallets.map((w) => client.getCode({ address: w as Address })));
+          return read.map((x) => (x.status === 'fulfilled' ? (x.value ?? '0x') : null));
+        },
+        chatsOf: (pairs) => state.chatsOf(pairs),
+        deliver: (m, chatId) => deliver(m, chatId, routes),
+        push,
+      });
+      if (r.changed > 0) console.log(`[agent] delegation watch chain ${chain.id}: ${r.changed} changed, ${r.told} told`);
+    } catch (err) {
+      console.error(`[agent] delegation watch chain ${chain.id} failed:`, redactedError(err));
+    }
+  }
+}
+
+/** #3434 — the Push notice for an owner alert, to a wallet that opted in to
+ *  Push on that chain; undefined when this agent has no Push signer. The
+ *  notice carries the alert's title, the network and one link, the app's
+ *  vault page; the full detail is in the app and in Telegram. */
+function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<void>) | undefined {
+  const signer = env.PUSH_CHANNEL_PK;
+  if (!signer) return undefined;
+  const origin = env.FRONTEND_ORIGIN.split(',')[0]!.trim();
+  const names = new Map(getRpcChains(env).map((c) => [c.id, c.name]));
+  return async (wallet, m) => {
+    const row = await env.DB.prepare(`SELECT push_channel FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
+      .bind(wallet.toLowerCase(), m.chainId)
+      .first<{ push_channel: string | null }>();
+    if (!row?.push_channel) return;
+    const network = names.get(m.chainId) ?? String(m.chainId);
+    const { title } = renderTelegramAlert(m, { locale: null, chainName: network, appOrigin: origin });
+    const body =
+      m.alert.kind === 'outflow'
+        ? `Movements out of your vault on ${network}, in one transaction. Open your vault to see them.`
+        : `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`;
+    await sendPush(
+      { ...pushRailConfigOf(env), channelPk: signer },
+      { subscriber: wallet, title, body, deepLinkUrl: `${origin}/vault${m.alert.kind === 'delegation' ? '/protection' : ''}` },
+    );
+  };
 }
 
 /** #1722 — what the keeper routes need: the token, the state object, the
@@ -1575,6 +1731,10 @@ interface PutThresholdsBody {
    *  boolean in the body; absent means opted in (the historical
    *  behaviour, and what rows created before the column carry). */
   notify_maturity_approaching?: boolean;
+  /** #3434 — the vault outflow alert choice: true always, false never, null
+   *  back to the default (on while the account's protected mode is on).
+   *  Absent: unchanged. */
+  notify_vault_outflow?: boolean | null;
 }
 
 export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
@@ -1621,6 +1781,11 @@ export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
     if (b[k] !== undefined && !Number.isFinite(b[k])) return null;
   }
   if (!Number.isSafeInteger(b.chain_id) || (b.chain_id as number) <= 0) return null;
+  // #3434 — present means a choice: a boolean, or null for the default.
+  // Anything else is a bad request, never read as "unchanged".
+  if ('notify_vault_outflow' in b && b.notify_vault_outflow !== null && typeof b.notify_vault_outflow !== 'boolean') {
+    return null;
+  }
   const push = b.push_channel === 'subscribed' ? 'subscribed' : null;
   return {
     wallet: b.wallet,
@@ -1640,6 +1805,7 @@ export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
       typeof b.notify_maturity_approaching === 'boolean'
         ? b.notify_maturity_approaching
         : undefined,
+    ...('notify_vault_outflow' in b ? { notify_vault_outflow: b.notify_vault_outflow as boolean | null } : {}),
   };
 }
 

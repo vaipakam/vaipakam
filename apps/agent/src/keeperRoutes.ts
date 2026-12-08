@@ -187,7 +187,7 @@ async function alerts(chainId: number, body: Record<string, unknown>, d: KeeperR
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
 /** Render `m` in its recipient's language and send it to `chatId`. */
-async function deliver(m: AddressedAlert, chatId: string, d: KeeperRouteDeps): Promise<KeeperChannelResult> {
+export async function deliver(m: AddressedAlert, chatId: string, d: KeeperRouteDeps): Promise<KeeperChannelResult> {
   if (!d.send) return 'off';
   const recipient = m.to ?? m.wallet;
   const [locale] = await d.locales([{ wallet: recipient, chainId: m.chainId }]);
