@@ -53,10 +53,10 @@ test('the site rules read the text of a component, not its code', () => {
   const tsx = 'const kyc = 1;\nreturn <p>No KYC here</p>;\n';
   const hits = checkFile(rules, 'apps/www/src/pages/X.tsx', tsx);
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-identity-checks 2']);
-  // The element's text alone, and the run its children render.
+  // The run an element's children render; its text is not read again alone.
   assert.deepEqual(
     jsxPieces('const a = <a>x</a>;').map(({ text, line, exact }) => ({ text, line, exact })),
-    [{ text: 'x', line: 1, exact: false }, { text: 'x', line: 1, exact: true }],
+    [{ text: 'x', line: 1, exact: false }],
   );
 });
 
@@ -129,6 +129,19 @@ test('text in separate block children is not read as one sentence', () => {
 
 test('a phrase in one part and in the run around it is reported once', () => {
   const tsx = 'const A = () => <p>Held in escrow <b>today</b></p>;\n';
+  assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-escrow 1']);
+});
+
+test('an allowed phrase split by an inline element stays allowed', () => {
+  const tsx = 'const A = () => <p>There is no <strong>pooled liquidity</strong>.</p>;\nconst B = () => <ul>{xs.map((x) => <li key={x}>pooled liquidity</li>)}</ul>;\n';
+  // The run "There is no pooled liquidity." is allowed; the list item no run
+  // reaches is read on its own.
+  assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-instant-pool 2']);
+});
+
+test('a tree whose runs pass the cap still has every part read', () => {
+  const many = Array.from({ length: 7 }, (_, i) => `{c${i} ? " a" : " b"}`).join('');
+  const tsx = `const A = () => <p>{z ? "ok" : "held in escrow"}${many}</p>;\n`;
   assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-escrow 1']);
 });
 

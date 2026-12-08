@@ -135,6 +135,14 @@ export function jsxPieces(source, fileName = 'x.tsx') {
   // call or a name renders no string of its own, so a word used there as a
   // code value is not copy. Nested JSX is left to the main walk.
   const MAX_ALTERNATIVES = 64;
+  // Set when a join drops alternatives past the cap, so a tree whose runs
+  // are not all read falls back to reading its parts one by one.
+  let capped = false;
+  // The nodes a tree's runs read (its children, and every element an
+  // expression in it renders), and, once a tree's runs were all read, the
+  // nodes whose text is already in a run.
+  let reading = new Set();
+  const inRun = new Set();
   // Every way two renderable parts read one after the other (capped). A part
   // with nothing literal to render stands as a space, since it may render
   // empty: a phrase split around it is still read.
@@ -143,6 +151,7 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     const r = right.length ? right : [' '];
     const out = [];
     for (const a of l) for (const b of r) if (out.length < MAX_ALTERNATIVES) out.push(a + b);
+    if (l.length * r.length > MAX_ALTERNATIVES) capped = true;
     return out;
   };
   const alternatives = (n) => {
@@ -169,7 +178,10 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     }
     // An element in an expression ({ok && <b>x</b>}, an array element)
     // renders its own run of text; one that renders no text stands as a space.
-    if (ts.isJsxElement(n) || ts.isJsxFragment(n)) return runsOf(n).map((r) => r.text).filter((t) => t.trim());
+    if (ts.isJsxElement(n) || ts.isJsxFragment(n)) {
+      reading.add(n);
+      return runsOf(n).map((r) => r.text).filter((t) => t.trim());
+    }
     if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression?.(n)) return alternatives(n.expression);
     if (ts.isConditionalExpression(n)) return [...alternatives(n.whenTrue), ...alternatives(n.whenFalse)];
     if (ts.isBinaryExpression(n)) {
@@ -194,6 +206,7 @@ export function jsxPieces(source, fileName = 'x.tsx') {
       for (const b of right)
         if (out.length < MAX_ALTERNATIVES)
           out.push({ text: a.text + b.text, cuts: [...a.cuts, ...b.cuts.map((c) => ({ at: c.at + a.text.length, line: c.line }))] });
+    if (left.length * right.length > MAX_ALTERNATIVES) capped = true;
     return out;
   };
   // React's rule for text between tags: a line break and the whitespace
@@ -220,6 +233,7 @@ export function jsxPieces(source, fileName = 'x.tsx') {
   const runsOf = (el) => {
     let acc = [part('', lineOf(el.getStart(sf)))];
     for (const child of el.children) {
+      reading.add(child);
       let alts;
       if (ts.isJsxText(child)) alts = textRun(child);
       else if (ts.isJsxExpression(child)) {
@@ -236,19 +250,28 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     for (const text of alternatives(n)) if (text.trim()) add(n, text);
   };
   const isChild = (node) => ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent);
+  // A node in `inRun` has its text in a complete run read from the element
+  // around it, so it is not read again on its own: a part alone loses the
+  // words around it (an allowed "no pooled liquidity" split by <strong>
+  // would read as "pooled liquidity"). An element the run does not reach
+  // (one returned by a call, or in an attribute) is the outermost of its own
+  // tree. An attribute is never in a run, so it is always read.
   const visit = (node) => {
-    if ((ts.isJsxElement(node) || ts.isJsxFragment(node)) && !isChild(node)) {
-      // The outermost element of a tree: its whole rendered run (nested
-      // elements are inside it). An element inside an expression is the
-      // outermost of its own tree, and also reads inside the run around it.
+    if ((ts.isJsxElement(node) || ts.isJsxFragment(node)) && !isChild(node) && !inRun.has(node)) {
+      // The outermost element of a tree: its whole rendered run. When every
+      // run it can render was read, its parts are in the run; when the cap
+      // dropped some, its parts are also read alone so nothing goes unread.
+      capped = false;
+      reading = new Set();
       for (const r of runsOf(node)) if (r.text.trim()) out.push({ text: r.text, line: r.cuts[0].line, exact: false, cuts: r.cuts });
+      if (!capped) for (const n of reading) inRun.add(n);
     }
     if (ts.isJsxText(node)) {
-      if (node.text.trim()) add(node, rendered(node.text));
-    } else if (ts.isJsxExpression(node) && node.expression && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
+      if (node.text.trim() && !inRun.has(node)) add(node, rendered(node.text));
+    } else if (ts.isJsxExpression(node) && node.expression && isChild(node)) {
       // A child expression: every string it can render ({"x"},
       // {ok ? "x" : "y"}, {a ?? "x"}) is copy.
-      strings(node.expression);
+      if (!inRun.has(node)) strings(node.expression);
     } else if (ts.isJsxAttribute(node) && READ_ATTRS.has(node.name.getText(sf)) && node.initializer) {
       const init = node.initializer;
       if (ts.isStringLiteral(init)) add(init, rendered(init.text));
