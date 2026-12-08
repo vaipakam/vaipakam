@@ -98,7 +98,7 @@ The ids are permanent.
 | PRM-105 | The silent time of an outside source | 7 | days | To be stated | Governance | The delay of the setting | PRC-548 |
 | PRM-106 | The longest one episode of unreadable sequencer state counts as an outage | 7 | days | To be stated | Governance | The delay of the setting | PLT-090 |
 | PRM-107 | The withdrawal threshold: what a vault may withdraw to a wallet within the limit's window before a withdrawal waits | 1,000 | units of account | 100 to 50,000 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059 |
-| PRM-108 | The withdrawal delay | 24 | hours | 12 to 72 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059 |
+| PRM-108 | The withdrawal delay | 24 | hours | 12 to 72 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059, VLT-157 |
 | PRM-109 | The limit's window | 24 | hours | Fixed | Nobody | None | VLT-054, VLT-059 |
 | PRM-110 | A vault's room for one asset, refilling evenly over the limit's window | 250,000 | units of account | Above the withdrawal threshold. A full refill takes no less than 1 hour | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-055, VLT-059 |
 | PRM-111 | The NFT count: the NFTs a vault may withdraw within the limit's window | 20 | NFTs | 5 to 500 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-057, VLT-059 |
