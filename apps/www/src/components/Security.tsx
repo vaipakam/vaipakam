@@ -5,8 +5,10 @@ import {
   FileCheck,
   Users,
   AlertTriangle,
+  ShieldAlert,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { appUrl } from "../lib/appUrl";
 import type { TFunction } from "i18next";
 import "./Security.css";
 
@@ -85,6 +87,20 @@ export default function Security() {
             </div>
           ))}
         </div>
+
+        {/* The verifier warning (NFT anti-fake work). A fake "verify your
+            position" page asks for a wallet connection or a signature;
+            the real verifier reads public chain data only, so it never
+            does. The line names that test and links the one real page. */}
+        <aside className="security-verifier-note" aria-label={t('security.verifierNoteLabel')}>
+          <ShieldAlert size={20} aria-hidden="true" className="security-verifier-note-icon" />
+          <p>
+            {t('security.verifierNote')}{' '}
+            <a href={appUrl('nftVerifier')} target="_blank" rel="noopener noreferrer">
+              {t('security.verifierLink')}
+            </a>
+          </p>
+        </aside>
       </div>
     </section>
   );

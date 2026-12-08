@@ -223,7 +223,10 @@
     "auditTitle": "Mainnet 前审计待完成",
     "auditDesc": "基于 OpenZeppelin 合约构建，并带有紧急暂停控制。Mainnet 部署前必须完成第三方审计；报告将在可用时发布。",
     "kycTitle": "非托管 vault",
-    "kycDesc": "您的资产存放在您自己的 vault 中，它是属于您钱包的智能合约，只有您可以从中提取。用户需自行负责其合规事宜。"
+    "kycDesc": "您的资产存放在您自己的 vault 中，它是属于您钱包的智能合约，只有您可以从中提取。用户需自行负责其合规事宜。",
+    "verifierNote": "Vaipakam 的验证工具从不要求你连接钱包或签署任何内容。如果某个验证页面这样要求，它就是假的。",
+    "verifierLink": "打开真正的 NFT 验证工具",
+    "verifierNoteLabel": "关于 NFT 验证工具"
   },
   "cta": {
     "sectionLabel": "立即开始",

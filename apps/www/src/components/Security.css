@@ -64,3 +64,29 @@
   color: var(--text-secondary);
 }
 
+
+/* The verifier warning under the cards: one plain line with the link to
+ * the real verifier. Bordered, not filled, so it reads as a note rather
+ * than as another card. */
+.security-verifier-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 32px;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+.security-verifier-note-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--brand);
+}
+.security-verifier-note a {
+  color: var(--brand);
+  font-weight: 500;
+  white-space: nowrap;
+}

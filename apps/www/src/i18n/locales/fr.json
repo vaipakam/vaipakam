@@ -223,7 +223,10 @@
     "auditTitle": "Audit en attente avant le mainnet",
     "auditDesc": "Construit sur les contrats OpenZeppelin avec des contrôles de pause d’urgence. Des audits tiers sont requis avant tout déploiement en mainnet ; les rapports seront publiés lorsqu’ils seront disponibles.",
     "kycTitle": "Vaults non dépositaires",
-    "kycDesc": "Vos actifs attendent dans votre propre vault, un smart contract qui appartient à votre wallet, et vous seul pouvez en retirer. Les utilisateurs sont responsables de leur propre conformité réglementaire."
+    "kycDesc": "Vos actifs attendent dans votre propre vault, un smart contract qui appartient à votre wallet, et vous seul pouvez en retirer. Les utilisateurs sont responsables de leur propre conformité réglementaire.",
+    "verifierNote": "Le vérificateur de Vaipakam ne vous demande jamais de connecter un portefeuille ni de signer quoi que ce soit. Si une page de vérification le fait, elle est fausse.",
+    "verifierLink": "Ouvrir le vrai vérificateur de NFT",
+    "verifierNoteLabel": "À propos du vérificateur de NFT"
   },
   "cta": {
     "sectionLabel": "Commencer",
