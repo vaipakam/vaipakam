@@ -167,13 +167,19 @@ contract FeeCeilingProof is ProofBase {
         assert(LibVaipakam.cfgLiquidationHandlingFeeBps() <= MAX_FEE_BPS);
     }
 
-    /// @notice The liquidator's incentive rate is at most the configured
-    ///         maximum (itself at most `MAX_INCENTIVE_BPS`), and at most the
-    ///         asset's own cap when one is set, whatever the sale raised
-    ///         against what was expected and whatever the slippage setting.
+    /// @notice The liquidator's incentive rate is at most the loan's own
+    ///         cap (#3534: the maximum stamped at origination, or the
+    ///         platform cap for a loan with no stamp), at most
+    ///         `MAX_INCENTIVE_BPS`, and at most the collateral asset's own cap
+    ///         when one is set, whatever the sale raised against what was
+    ///         expected and whatever the slippage setting. The stamp is what
+    ///         origination writes (`LoanFacet`: the configured maximum, itself
+    ///         at most `MAX_INCENTIVE_BPS`); a later change of the setting
+    ///         does not reach the loan.
     function check_incentiveWithinCeiling(
         uint16 maxSlippage,
         uint16 maxIncentive,
+        bool stamped,
         address asset,
         uint256 assetCap,
         uint256 proceeds,
@@ -182,10 +188,14 @@ contract FeeCeilingProof is ProofBase {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.protocolCfg.maxLiquidationSlippageBps = maxSlippage;
         s.protocolCfg.maxLiquidatorIncentiveBps = maxIncentive;
-        vm.assume(LibVaipakam.cfgMaxLiquidatorIncentiveBps() <= MAX_INCENTIVE_BPS);
+        uint256 live = LibVaipakam.cfgMaxLiquidatorIncentiveBps();
+        vm.assume(live <= MAX_INCENTIVE_BPS);
+        LibVaipakam.Loan storage loan = s.loans[1];
+        loan.collateralAsset = asset;
+        loan.maxLiquidatorIncentiveBpsAtInit = stamped ? uint16(live) : 0;
         s.assetRiskParams[asset].liqBonusBps = assetCap;
-        uint256 bps = LibEntitlement.liquidatorIncentiveBps(asset, proceeds, expected);
-        assert(bps <= LibVaipakam.cfgMaxLiquidatorIncentiveBps());
+        uint256 bps = LibEntitlement.liquidatorIncentiveBps(loan, proceeds, expected);
+        assert(bps <= LibVaipakam.effectiveMaxLiquidatorIncentiveBps(loan));
         assert(bps <= MAX_INCENTIVE_BPS);
         if (assetCap != 0) assert(bps <= assetCap);
     }
