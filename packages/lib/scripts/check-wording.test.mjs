@@ -100,6 +100,12 @@ test('a concatenation of literals is matched as the one string it renders', () =
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-instant-pool 2', 'site-instant-pool 3', 'site-instant-pool 4', 'site-rewards-yield 1']);
 });
 
+test('a template substitution is read for what it can render, joined with the fixed parts', () => {
+  const tsx = 'const A = ({ ok }) => <p>{`Funds are ${ok ? "held in escrow" : "in your vault"}`}</p>;\nconst B = ({ ok }) => <img alt={`Funds are ${ok ? "held in escrow" : "in your vault"}`} />;\nconst C = ({ ok }) => <p>{`Borrow from the instant ${ok ? "pool" : "market"}`}</p>;\nconst D = ({ n }) => <p>{`Funds in ${n.toString()}`}</p>;\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-escrow 2', 'site-instant-pool 3']);
+});
+
 test('a phrase wrapped across lines is still found, on the line it starts', () => {
   const md = 'Intro.\nEarn passive\nincome with staking\nrewards.\n\nBorrow from the instant\npool.\n';
   const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);

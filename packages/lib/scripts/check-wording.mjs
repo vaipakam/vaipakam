@@ -102,18 +102,32 @@ export function jsxPieces(source, fileName = 'x.tsx') {
   const READ_ATTRS = new Set(['title', 'alt', 'aria-label', 'placeholder']);
   // The strings an expression can render, following only the operands that
   // become its value: both branches of a conditional (never its test), the
-  // right of `&&`, both sides of `||` and `??`, and the fixed parts of a
-  // template literal. A `+` chain renders ONE string, so its operands are
-  // joined before matching (every combination of their alternatives, capped),
-  // and a multiword phrase split across literals is still one phrase. A
-  // comparison, a call or a name renders no string of its own, so a word used
-  // there as a code value is not copy; inside a join it stands as a space,
-  // since it may render empty, so a phrase split around it is still read.
-  // Nested JSX is left to the main walk.
+  // right of `&&`, and both sides of `||` and `??`. A `+` chain or a template
+  // literal renders ONE string, so its parts (a template's fixed parts and
+  // what each substitution can render) are joined before matching, and a
+  // multiword phrase split across them is still one phrase. A comparison, a
+  // call or a name renders no string of its own, so a word used there as a
+  // code value is not copy. Nested JSX is left to the main walk.
   const MAX_ALTERNATIVES = 64;
+  // Every way two renderable parts read one after the other (capped). A part
+  // with nothing literal to render stands as a space, since it may render
+  // empty: a phrase split around it is still read.
+  const join = (left, right) => {
+    const l = left.length ? left : [' '];
+    const r = right.length ? right : [' '];
+    const out = [];
+    for (const a of l) for (const b of r) if (out.length < MAX_ALTERNATIVES) out.push(a + b);
+    return out;
+  };
   const alternatives = (n) => {
     if (ts.isStringLiteralLike(n)) return [n.text];
-    if (ts.isTemplateExpression(n)) return [[n.head.text, ...n.templateSpans.map((t) => t.literal.text)].join(' ')];
+    if (ts.isTemplateExpression(n)) {
+      // A template is a concatenation: its fixed parts joined with what each
+      // substitution can render.
+      let acc = [n.head.text];
+      for (const span of n.templateSpans) acc = join(join(acc, alternatives(span.expression)), [span.literal.text]);
+      return acc;
+    }
     if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression?.(n)) return alternatives(n.expression);
     if (ts.isConditionalExpression(n)) return [...alternatives(n.whenTrue), ...alternatives(n.whenFalse)];
     if (ts.isBinaryExpression(n)) {
@@ -122,12 +136,7 @@ export function jsxPieces(source, fileName = 'x.tsx') {
       if (op === K.AmpersandAmpersandToken) return alternatives(n.right);
       if (op === K.BarBarToken || op === K.QuestionQuestionToken) return [...alternatives(n.left), ...alternatives(n.right)];
       if (op === K.PlusToken) {
-        const left = alternatives(n.left);
-        const right = alternatives(n.right);
-        const l = left.length ? left : [' '];
-        const r = right.length ? right : [' '];
-        const out = [];
-        for (const a of l) for (const b of r) if (out.length < MAX_ALTERNATIVES) out.push(a + b);
+        const out = join(alternatives(n.left), alternatives(n.right));
         return out.every((x) => !x.trim()) ? [] : out;
       }
     }
