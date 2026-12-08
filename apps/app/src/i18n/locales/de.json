@@ -1307,6 +1307,7 @@
       "statusFallback": "Verkauf der Sicherheit ausstehend",
       "statusUnknown": "Status nicht gelesen",
       "cardLoan": "Kredit #{{id}}",
+      "loanOnNetwork": "#{{id}} auf {{chain}}",
       "cardOffer": "Angebot #{{id}}",
       "cardRouteOpen": "Ein Protokollvorgang ist offen",
       "cardRouteUnknown": "Vorgang nicht gelesen",

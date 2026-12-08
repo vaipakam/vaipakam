@@ -2837,6 +2837,7 @@ const copySource = {
     statusFallback: 'Collateral sale pending',
     statusUnknown: 'Status not read',
     cardLoan: tmpl(`Loan #{{id}}`, ['id']),
+    loanOnNetwork: tmpl(`#{{id}} on {{chain}}`, ['id', 'chain']),
     cardOffer: tmpl(`Offer #{{id}}`, ['id']),
     cardRouteOpen: 'A protocol route is open',
     cardRouteUnknown: 'Route not read',

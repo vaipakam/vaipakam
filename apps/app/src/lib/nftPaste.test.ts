@@ -64,6 +64,7 @@ describe('readPaste (#4358)', () => {
     expect(readPaste('https://example.com/some/page')).toEqual({ kind: 'unknownLink', site: 'example.com' });
     expect(readPaste(`https://basescan.org/nft/${NFT}/0`)).toEqual({ kind: 'unknownLink', site: 'basescan.org' });
     expect(readPaste('not a thing')).toEqual({ kind: 'unreadable' });
+    expect(readPaste('https://sepolia.basescan.org/nft/%/1')).toEqual({ kind: 'unreadable' });
     expect(readPaste('')).toEqual({ kind: 'empty' });
   });
 });

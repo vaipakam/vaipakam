@@ -1307,6 +1307,7 @@
       "statusFallback": "பிணையின் விற்பனை நிலுவையில்",
       "statusUnknown": "நிலைமை படிக்கப்படவில்லை",
       "cardLoan": "கடன் #{{id}}",
+      "loanOnNetwork": "{{chain}} இல் #{{id}}",
       "cardOffer": "சலுகை #{{id}}",
       "cardRouteOpen": "ஒரு நெறிமுறைச் செயல்முறை திறந்துள்ளது",
       "cardRouteUnknown": "செயல்முறை படிக்கப்படவில்லை",

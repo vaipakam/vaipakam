@@ -1307,6 +1307,7 @@
       "statusFallback": "कोलैटरल की बिक्री बाकी",
       "statusUnknown": "स्थिति नहीं पढ़ी गई",
       "cardLoan": "लोन #{{id}}",
+      "loanOnNetwork": "{{chain}} पर #{{id}}",
       "cardOffer": "ऑफ़र #{{id}}",
       "cardRouteOpen": "प्रोटोकॉल की एक प्रक्रिया खुली है",
       "cardRouteUnknown": "प्रक्रिया नहीं पढ़ी गई",

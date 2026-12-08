@@ -1446,6 +1446,7 @@
       "statusFallback": "Collateral sale pending",
       "statusUnknown": "Status not read",
       "cardLoan": "Loan #{{id}}",
+      "loanOnNetwork": "#{{id}} on {{chain}}",
       "cardOffer": "Offer #{{id}}",
       "cardRouteOpen": "A protocol route is open",
       "cardRouteUnknown": "Route not read",

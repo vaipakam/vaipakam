@@ -143,7 +143,15 @@ export function readPaste(raw: string): PasteReading {
     return { kind: 'unreadable' };
   }
   if (!url.hostname.includes('.')) return { kind: 'unreadable' };
-  return readTokenUrl(url) ?? { kind: 'unknownLink', site: url.hostname.toLowerCase().replace(/^www\./, '') };
+  let token: PasteReading | null;
+  try {
+    token = readTokenUrl(url);
+  } catch {
+    // A malformed percent escape in the path (`decodeURIComponent` throws):
+    // nothing a token can be read from.
+    return { kind: 'unreadable' };
+  }
+  return token ?? { kind: 'unknownLink', site: url.hostname.toLowerCase().replace(/^www\./, '') };
 }
 
 /** The deployed position-NFT contract on one network, as the page knows it. */

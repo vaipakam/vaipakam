@@ -1307,6 +1307,7 @@
       "statusFallback": "抵押品出售待处理",
       "statusUnknown": "未读取到状态",
       "cardLoan": "借款 #{{id}}",
+      "loanOnNetwork": "{{chain}} 上的 #{{id}}",
       "cardOffer": "报价 #{{id}}",
       "cardRouteOpen": "有一个协议流程处于开启状态",
       "cardRouteUnknown": "未读取到流程",

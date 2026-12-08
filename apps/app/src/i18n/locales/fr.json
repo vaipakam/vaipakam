@@ -1307,6 +1307,7 @@
       "statusFallback": "Vente de la garantie en attente",
       "statusUnknown": "Statut non lu",
       "cardLoan": "Prêt n° {{id}}",
+      "loanOnNetwork": "#{{id}} sur {{chain}}",
       "cardOffer": "Offre n° {{id}}",
       "cardRouteOpen": "Une procédure du protocole est ouverte",
       "cardRouteUnknown": "Procédure non lue",

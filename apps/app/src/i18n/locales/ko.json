@@ -1307,6 +1307,7 @@
       "statusFallback": "담보 매각 대기 중",
       "statusUnknown": "상태를 읽지 못함",
       "cardLoan": "대출 #{{id}}",
+      "loanOnNetwork": "{{chain}}의 #{{id}}",
       "cardOffer": "제안 #{{id}}",
       "cardRouteOpen": "프로토콜 절차가 진행 중",
       "cardRouteUnknown": "절차를 읽지 못함",

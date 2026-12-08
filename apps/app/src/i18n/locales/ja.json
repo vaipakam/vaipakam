@@ -1307,6 +1307,7 @@
       "statusFallback": "担保の売却待ち",
       "statusUnknown": "状態を読み取れず",
       "cardLoan": "ローン #{{id}}",
+      "loanOnNetwork": "{{chain}} 上の #{{id}}",
       "cardOffer": "オファー #{{id}}",
       "cardRouteOpen": "プロトコルの手続きが進行中",
       "cardRouteUnknown": "手続きを読み取れず",

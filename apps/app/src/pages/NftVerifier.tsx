@@ -363,7 +363,11 @@ function WalletResults({ address }: { address: `0x${string}` }) {
   const results = checks.map((q) => q.data);
   const done = results.every((r) => r !== undefined);
   const found = results.flatMap((r) => (r?.state === 'checked' ? r.positions.map((p) => ({ p, holderLocked: r.holderLocked })) : []));
-  const unreadable = results.some((r) => r?.state === 'unavailable' || (r?.state === 'checked' && r.unverified > 0));
+  // Any network not read in full (unavailable, a candidate unconfirmed, or a
+  // list cut short) keeps the page off the definitive "none anywhere".
+  const unreadable = results.some(
+    (r) => r?.state === 'unavailable' || (r?.state === 'checked' && (r.unverified > 0 || r.truncated)),
+  );
   const limited = results.some((r) => r?.state === 'unavailable' && r.reason === 'limited');
 
   const ageParts = networks.flatMap((chain) => {
@@ -424,6 +428,7 @@ function WalletResults({ address }: { address: `0x${string}` }) {
 function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string }) {
   // The app's own read transport for this network, never a wallet's.
   const readClient = usePublicClient({ chainId: chain.chainId });
+  const { readChain } = useActiveChain();
   const explorerHost = new URL(chain.blockExplorer).host;
   // #3205: tokens live at the PositionNFT.
   const tokenContract = chain.positionNft.nft;
@@ -617,9 +622,13 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
               <div className="receipt-row">
                 <dt>{copy.nftVerifier.loanLabel}</dt>
                 <dd>
-                  <Link to={`/positions/${result.data.loanId}`}>
-                    #{result.data.loanId}
-                  </Link>
+                  {/* The loan page reads the network reads target, so it is
+                      linked only when that is this token's network. */}
+                  {chain.chainId === readChain.chainId ? (
+                    <Link to={`/positions/${result.data.loanId}`}>#{result.data.loanId}</Link>
+                  ) : (
+                    copy.nftVerifier.loanOnNetwork(result.data.loanId, chain.name)
+                  )}
                 </dd>
               </div>
             ) : result.data.offerId ? (

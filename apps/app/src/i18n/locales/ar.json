@@ -1307,6 +1307,7 @@
       "statusFallback": "بيع الضمان قيد الانتظار",
       "statusUnknown": "لم تتم قراءة الحالة",
       "cardLoan": "القرض #{{id}}",
+      "loanOnNetwork": "#{{id}} على {{chain}}",
       "cardOffer": "العرض #{{id}}",
       "cardRouteOpen": "هناك إجراء مفتوح في البروتوكول",
       "cardRouteUnknown": "لم تتم قراءة الإجراء",
