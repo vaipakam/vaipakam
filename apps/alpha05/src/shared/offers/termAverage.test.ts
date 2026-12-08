@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { encodeErrorResult } from 'viem';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { revertArgs } from '../eligibility/refusal';
 import { bandFromRefusal, bandVerdict, bpsOf1e18, offerCheckedRate, termAverageView, WARN_FAR_ABOVE, WARN_FAR_BELOW } from './termAverage';
 import { bandLine, farLines } from '../post/FarRateConfirm';
 import { termAverageLines } from '../post/TermAverageLine';
@@ -43,6 +46,12 @@ describe('bandFromRefusal', () => {
     expect(bandFromRefusal(null)).toBeNull();
     expect(bandFromRefusal(['0xa', 30n, 100n])).toBeNull();
     expect(bandFromRefusal(['0xa', 30n, 100, 500n, false])).toBeNull();
+  });
+  it('reads the refusal from raw bytes the calling ABI did not decode', () => {
+    const asset = '0x00000000000000000000000000000000000000a1';
+    const data = encodeErrorResult({ abi: DIAMOND_ABI_VIEM, errorName: 'RateFarFromTermAverage', args: [asset, 30n, 900n, 500n, true] });
+    const err = { shortMessage: 'reverted', cause: { name: 'ContractFunctionRevertedError', raw: data, data: undefined } };
+    expect(bandFromRefusal(revertArgs(err))).toEqual({ kind: 'outside', above: true, averageBps: 500n, distanceBps: 400n });
   });
 });
 

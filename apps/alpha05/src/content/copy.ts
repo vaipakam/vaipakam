@@ -5039,10 +5039,10 @@ export const copy = {
     bandNone: B('No average for this term is available, so your rate is not compared with one.'),
     bandUnread: B('The rate band could not be read ({{reason}}); the protocol checks the rate when you post.'),
     farAbove: A(
-      'Outside variable rates for {{asset}}, averaged: {{day}} over 24 hours, {{month}} over 30 days, {{quarter}} over 90 days. Your fixed rate of {{rate}}% for {{days}} days is well above these: {{gap}} points above the average for this term ({{average}}%).',
+      'Outside variable rates for {{asset}}, averaged: {{day}} over 24 hours, {{month}} over 30 days, {{quarter}} over 90 days. Your fixed rate of {{rate}}% for {{days}} days is {{gap}} points above the average for this term ({{average}}%), which blends the 24-hour and longer averages by term.',
     ),
     farBelow: A(
-      'Outside variable rates for {{asset}}, averaged: {{day}} over 24 hours, {{month}} over 30 days, {{quarter}} over 90 days. Your fixed rate of {{rate}}% for {{days}} days is well below these: {{gap}} points below the average for this term ({{average}}%).',
+      'Outside variable rates for {{asset}}, averaged: {{day}} over 24 hours, {{month}} over 30 days, {{quarter}} over 90 days. Your fixed rate of {{rate}}% for {{days}} days is {{gap}} points below the average for this term ({{average}}%), which blends the 24-hour and longer averages by term.',
     ),
     farNoWindows: A(
       'Your fixed rate of {{rate}}% for {{days}} days is {{gap}} points {{direction}} the average for this term ({{average}}%). The 24-hour, 30-day and 90-day averages could not be read.',

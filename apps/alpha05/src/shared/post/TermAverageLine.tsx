@@ -22,7 +22,9 @@ export function TermAverageLine({ diamond, lending, durationDays }: { diamond: H
   });
   if (durationDays === null || durationDays <= 0n) return null;
   const why = <WhyLink summaryKey="termAverage.whySummary" detailKey="termAverage.why" />;
-  if (read.state === 'failed') {
+  // A refresh that failed behind a figure already read leaves that figure
+  // unconfirmed (the reference may be held or stale now): none is shown.
+  if (read.state === 'failed' || read.error !== null) {
     return (
       <div data-testid="term-average" data-state="failed">
         <p className="tier-b">{format('termAverage.failed', { reason: read.error ?? '' })}</p>
