@@ -246,6 +246,9 @@ export interface VaultCodeAlert {
   /** A change to its pin is waiting (null: unread). Its outcome is not
    *  predicted: the change may apply before or after this one. */
   pinPending: boolean | null;
+  /** The vault's own pin delay in seconds (null: unread): a request to keep
+   *  its version applies only that long after it is made. */
+  pinDelay: number | null;
   effectiveAt: number;
 }
 
@@ -371,9 +374,10 @@ function parseVaultCode(a: Record<string, unknown>): TelegramAlert | null {
   if (!isInt(a.version, 1, MAX) || !isInt(a.next, 0, MAX) || !isInt(a.runs, 0, MAX) || !(a.pinned === null || isInt(a.pinned, 0, MAX))) return null;
   if (!isInt(a.effectiveAt, 1, 2 ** 40)) return null;
   if (a.pinPending !== null && typeof a.pinPending !== 'boolean') return null;
+  if (a.pinDelay !== null && !isInt(a.pinDelay, 0, 2 ** 40)) return null;
   // A new current version is what the vault runs next.
   if (change === 'current' && a.next !== a.version) return null;
-  return { kind: 'vaultCode', notice, change, version: a.version, next: a.next, runs: a.runs, pinned: a.pinned as number | null, pinPending: a.pinPending as boolean | null, effectiveAt: a.effectiveAt };
+  return { kind: 'vaultCode', notice, change, version: a.version, next: a.next, runs: a.runs, pinned: a.pinned as number | null, pinPending: a.pinPending as boolean | null, pinDelay: a.pinDelay as number | null, effectiveAt: a.effectiveAt };
 }
 
 /** A vault outflow alert: one to {@link OUTFLOW_ITEMS_MAX} movements. */
@@ -528,6 +532,34 @@ export function vaultCodeTitle(a: VaultCodeAlert): string {
   }
 }
 
+/** How long, in words, for a pin delay. */
+function span(seconds: number): string {
+  if (seconds % 86_400 === 0) return seconds === 86_400 ? '1 day' : `${seconds / 86_400} days`;
+  if (seconds % 3_600 === 0) return seconds === 3_600 ? '1 hour' : `${seconds / 3_600} hours`;
+  const minutes = Math.ceil(seconds / 60);
+  return minutes === 1 ? '1 minute' : `${minutes} minutes`;
+}
+
+/** The step that keeps the version a vault runs, and whether it can still
+ *  land before the change: a request applies only after the vault's own pin
+ *  delay, so it keeps the version only if made that long before the change
+ *  can take effect. The message states the latest time, never that the step
+ *  is enough. */
+function keepStep(a: VaultCodeAlert, page: string): string {
+  const how = `To stay on the version your vault runs now, open the vault code section of your vault page and choose to keep it (one signature). ${page}`;
+  if (a.pinDelay === null) {
+    return (
+      `${how}\nThe request applies after your vault's own pin delay, which could not be read, so whether it applies before ${utc(a.effectiveAt)} is unknown. ` +
+      `If it applies later, your vault may run ${ver(a.version)} until it does.`
+    );
+  }
+  if (a.pinDelay === 0) return `${how}\nYour vault has no pin delay, so the request applies at once.`;
+  return (
+    `${how}\nYour vault's pin delay is ${span(a.pinDelay)}, so the request applies ${span(a.pinDelay)} after you make it. ` +
+    `It keeps the version only if made by ${utc(a.effectiveAt - a.pinDelay)}; made later, your vault may run ${ver(a.version)} until the request applies.`
+  );
+}
+
 const utc = (at: number) => `${new Date(at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 const ver = (id: number) => `version ${id}`;
 
@@ -545,9 +577,7 @@ const ver = (id: number) => `version ${id}`;
 export function formatVaultCode(chainName: string, wallet: string, a: VaultCodeAlert, frontendOrigin: string): string {
   const page = `${frontendOrigin}/vault#vault-code`;
   const runsNow = a.runs > 0 ? `Your vault runs ${ver(a.runs)} now.` : `The version your vault runs now could not be read.`;
-  const keep =
-    `To stay on the version your vault runs now, open the vault code section of your vault page and choose to keep it: ` +
-    `one signature, and the request applies after your vault's own pin delay (none unless protected mode set one). ${page}`;
+  const keep = keepStep(a, page);
   const lines: string[] = [];
   switch (a.notice) {
     case 'proposed':

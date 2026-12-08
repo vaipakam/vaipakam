@@ -105,6 +105,9 @@ export interface VaultCodeState {
   pinned: number | null;
   /** A pin change waits (`pendingPinOf`'s `executableAt` > 0). */
   pinPending: boolean | null;
+  /** The vault's own pin delay in seconds (`pinDelay`): how long a request
+   *  to keep its version waits before it applies. */
+  pinDelay: number | null;
   /** The platform's current version (`currentVersionId`). */
   current: number | null;
 }
@@ -262,19 +265,19 @@ export function decide(
       if (p.kind === 'current') {
         // Every owner is told: what the vault runs now is part of the
         // message, and an unread figure is said to be unknown.
-        return { send: { ...base, change: 'current', next: p.version_id, runs, pinned, pinPending: s.pinPending } };
+        return { send: { ...base, change: 'current', next: p.version_id, runs, pinned, pinPending: s.pinPending, pinDelay: s.pinDelay } };
       }
       // A withdrawal reaches a vault only when it runs the version now.
       if (s.runs === null) return { unknown: true };
       if (s.runs !== p.version_id) return { skip: true };
-      return { send: { ...base, change: 'revoke', next: nextAfterWithdrawal(p, s), runs, pinned, pinPending: s.pinPending } };
+      return { send: { ...base, change: 'revoke', next: nextAfterWithdrawal(p, s), runs, pinned, pinPending: s.pinPending, pinDelay: s.pinDelay } };
     case 'reminder':
       if (s.runs === null || s.pinned === null || s.pinPending === null || protectedNow === null) return { unknown: true };
       if (!protectedNow || s.pinPending || (s.pinned > 0 && s.runs === s.pinned) || s.runs === p.version_id) return { skip: true };
-      return { send: { ...base, change: 'current', next: p.version_id, runs, pinned, pinPending: false } };
+      return { send: { ...base, change: 'current', next: p.version_id, runs, pinned, pinPending: false, pinDelay: s.pinDelay } };
     case 'withdrawn':
       // Only owners a message about the proposal reached are candidates.
-      return { send: { ...base, change: p.kind === 'current' ? 'current' : 'revoke', next: p.kind === 'current' ? p.version_id : 0, runs, pinned, pinPending: null } };
+      return { send: { ...base, change: p.kind === 'current' ? 'current' : 'revoke', next: p.kind === 'current' ? p.version_id : 0, runs, pinned, pinPending: null, pinDelay: s.pinDelay } };
     case 'revoked':
       // Whether it ran the withdrawn version is history, read at the
       // withdrawal (`ranAtWithdrawal`), never from today's pin: the owner may
@@ -283,7 +286,7 @@ export function decide(
       if (!ranIt) return { skip: true };
       // What it runs NOW, as read: a later change may already have replaced
       // the successor the withdrawal named (0 when unread: said unknown).
-      return { send: { ...base, change: 'guardian', next: runs, runs, pinned, pinPending: s.pinPending } };
+      return { send: { ...base, change: 'guardian', next: runs, runs, pinned, pinPending: s.pinPending, pinDelay: s.pinDelay } };
   }
 }
 
@@ -370,7 +373,7 @@ async function workNotice(
     const c = candidates[i]!;
     // A withdrawal notice states nothing about the vault, so it reads nothing.
     const state: VaultCodeState =
-      notice === 'withdrawn' ? { runs: null, pinned: null, pinPending: null, current: null } : await d.stateOf(c.vault);
+      notice === 'withdrawn' ? { runs: null, pinned: null, pinPending: null, pinDelay: null, current: null } : await d.stateOf(c.vault);
     const protectedNow = notice === 'reminder' ? ((await d.protection(c.wallet, d.chainId))?.enabled ?? null) : null;
     const ranIt = notice === 'revoked' ? await ranAtWithdrawal(d, c, p) : null;
     const decision = decide(p, notice, state, protectedNow, ranIt);

@@ -126,7 +126,7 @@ function deps(
     chainId: CHAIN,
     beacon: opts.beacon === undefined ? BEACON : opts.beacon,
     now: opts.now ?? NOW,
-    stateOf: async (vault) => opts.states?.get(vault) ?? { runs: 2, pinned: 0, pinPending: false, current: 2 },
+    stateOf: async (vault) => opts.states?.get(vault) ?? { runs: 2, pinned: 0, pinPending: false, pinDelay: 0, current: 2 },
     protection: async (w) => ({ enabled: opts.protectedOwners?.has(w) ?? false, delaySeconds: 0 }),
     chatsOf: async (pairs) => pairs.map((p) => (opts.noChat?.has(p.wallet) ? null : `chat-${p.wallet}`)),
     deliver: async (m, chat) => {
@@ -176,11 +176,11 @@ describe('decide', () => {
     closed_at: null,
     ...over,
   });
-  const s = (over: Partial<VaultCodeState> = {}): VaultCodeState => ({ runs: 2, pinned: 0, pinPending: false, current: 2, ...over });
+  const s = (over: Partial<VaultCodeState> = {}): VaultCodeState => ({ runs: 2, pinned: 0, pinPending: false, pinDelay: 0, current: 2, ...over });
 
   it('tells every owner of a new current version, with what the vault runs', () => {
     expect(decide(p(), 'proposed', s(), null)).toEqual({
-      send: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, pinPending: false, effectiveAt: NOW + 7 * DAY },
+      send: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, pinPending: false, pinDelay: 0, effectiveAt: NOW + 7 * DAY },
     });
     // An unread state is said to be unknown in the message, not guessed.
     expect(decide(p(), 'proposed', s({ runs: null, pinned: null }), null)).toMatchObject({ send: { runs: 0, pinned: null } });
@@ -350,7 +350,7 @@ describe('runVaultCodePass', () => {
     owner(db, 2);
     owner(db, 3);
     registry(db, 10, 'CurrentVaultVersionProposed', { id: '3', executableAt: String(NOW + CODE_REMINDER_LEAD_SECONDS - 60) });
-    const states = new Map<string, VaultCodeState>([[vaultOf(3), { runs: 2, pinned: 2, pinPending: false, current: 2 }]]);
+    const states = new Map<string, VaultCodeState>([[vaultOf(3), { runs: 2, pinned: 2, pinPending: false, pinDelay: 0, current: 2 }]]);
     const protectedOwners = new Set([wallet(1), wallet(3)]);
     // First the proposal reaches all three; then the reminder goes to owner 1
     // only (owner 2 is not protected, owner 3's vault stays on version 2).
@@ -371,7 +371,7 @@ describe('runVaultCodePass', () => {
     // Owner 2's vault was set to stay on version 2 when the guardian withdrew it.
     registry(db, 5, 'VaultVersionPinned', { vault: vaultOf(2).toUpperCase().replace('0X', '0x'), id: '2' });
     registry(db, 10, 'VaultVersionRevoked', { id: '2', successorId: '0', byGuardian: true });
-    const states = new Map<string, VaultCodeState>([[vaultOf(2), { runs: 3, pinned: 2, pinPending: false, current: 3 }]]);
+    const states = new Map<string, VaultCodeState>([[vaultOf(2), { runs: 3, pinned: 2, pinPending: false, pinDelay: 0, current: 3 }]]);
     const x = deps(d1, { states });
     await runVaultCodePass(x.d);
     expect(x.sent.map((s) => s.wallet)).toEqual([wallet(2)]);
@@ -489,7 +489,7 @@ describe('runVaultCodePass', () => {
     const key = `SELECT telegram_done, push_done, told, outcome FROM vault_code_alert_sent WHERE notice = 'proposed' AND proposal_key = (SELECT proposal_key FROM vault_code_proposal WHERE kind = 'revoke')`;
     expect(db.prepare(key).get()).toEqual({ telegram_done: 0, push_done: 1, told: 1, outcome: 'retry' });
     // The next attempt cannot read the vault: the delivered state is kept.
-    const unread = new Map<string, VaultCodeState>([[vaultOf(1), { runs: null, pinned: null, pinPending: null, current: null }]]);
+    const unread = new Map<string, VaultCodeState>([[vaultOf(1), { runs: null, pinned: null, pinPending: null, pinDelay: null, current: null }]]);
     await runVaultCodePass(deps(d1, { states: unread }).d);
     expect(db.prepare(key).get()).toEqual({ telegram_done: 0, push_done: 1, told: 1, outcome: 'retry' });
   });

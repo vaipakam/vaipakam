@@ -1262,17 +1262,18 @@ async function runVaultCodeAlerts(env: Env, budget: AlertBudget): Promise<void> 
  *  field whose read failed is null. */
 async function readVaultCodeState(client: PublicClient, beacon: Address, vault: Address): Promise<VaultCodeState> {
   const abi = VaultBeaconABI as Abi;
-  const [runs, pinned, pending, current] = await Promise.allSettled([
+  const [runs, pinned, pending, current, delay] = await Promise.allSettled([
     client.readContract({ address: beacon, abi, functionName: 'resolvedVersionOf', args: [vault] }),
     client.readContract({ address: beacon, abi, functionName: 'pinnedVersion', args: [vault] }),
     client.readContract({ address: beacon, abi, functionName: 'pendingPinOf', args: [vault] }),
     client.readContract({ address: beacon, abi, functionName: 'currentVersionId', args: [] }),
+    client.readContract({ address: beacon, abi, functionName: 'pinDelay', args: [vault] }),
   ]);
   const num = (r: PromiseSettledResult<unknown>): number | null =>
     r.status === 'fulfilled' && typeof r.value === 'bigint' && r.value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(r.value) : null;
   const pinPending =
     pending.status === 'fulfilled' && Array.isArray(pending.value) && typeof pending.value[1] === 'bigint' ? pending.value[1] > 0n : null;
-  return { runs: num(runs), pinned: num(pinned), pinPending, current: num(current) };
+  return { runs: num(runs), pinned: num(pinned), pinPending, pinDelay: num(delay), current: num(current) };
 }
 
 /** #3434 / #3422 — each owner alert pass's arming switch and runner. */

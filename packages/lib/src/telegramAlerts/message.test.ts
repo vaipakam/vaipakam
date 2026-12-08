@@ -382,7 +382,7 @@ describe('vault code alerts (#3422)', () => {
     parseAddressedAlert({
       chainId: 84532,
       wallet: WALLET,
-      alert: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, pinPending: false, effectiveAt: AT, ...over },
+      alert: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, pinPending: false, pinDelay: 0, effectiveAt: AT, ...over },
     });
   const text = (m: AddressedAlert | null) => renderTelegramAlert(m as AddressedAlert, ctx).text;
 
@@ -418,6 +418,18 @@ describe('vault code alerts (#3422)', () => {
     expect(waiting).not.toContain('If you do nothing');
     expect(text(code({ pinPending: null }))).toContain('whether this change reaches it is unknown');
     expect(code({ pinPending: 'yes' })).toBeNull();
+  });
+
+  it('states by when keeping the version still lands before the change, from the pin delay (r5)', () => {
+    const twoDays = text(code({ pinDelay: 2 * 86_400 }));
+    expect(twoDays).toContain("pin delay is 2 days");
+    expect(twoDays).toContain(`made by ${new Date((AT - 2 * 86_400) * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`);
+    expect(twoDays).toContain('may run version 3 until the request applies');
+    expect(text(code({ pinDelay: 0 }))).toContain('applies at once');
+    const unread = text(code({ pinDelay: null }));
+    expect(unread).toContain('could not be read, so whether it applies before');
+    expect(text(code({ notice: 'reminder', pinDelay: 3 * 3_600 }))).toContain('pin delay is 3 hours');
+    expect(code({ pinDelay: -1 })).toBeNull();
   });
 
   it('states a withdrawal, the guardian step, the reminder and a cancellation as facts', () => {
