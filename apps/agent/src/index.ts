@@ -200,7 +200,8 @@ import {
 } from './linkAuth';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
 import { isTickDue } from '@vaipakam/lib/cronCadence';
-import { AGENT_TICK_CADENCE_MINUTES } from './tickCadence';
+import { AGENT_TICK_CADENCE_MINUTES, ownerAlertPassAt } from './tickCadence';
+import { newAlertBudget, take as takeBudget, type AlertBudget } from './ownerAlertBudget';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { handleCreateViewLink, handleListViewLinks, handleOpenViewLink, handleWithdrawViewLinks } from './viewLinks';
 import { chainProtectionReader, d1LocaleReader } from './alertChannelChange';
@@ -271,7 +272,15 @@ const worker = {
     // the condition under which a lap's length would matter), and an expired
     // Telegram link code is deleted up to five minutes later — consuming one
     // already checks its expiry, so a late delete is never a late accept.
-    if (!isTickDue(controller.scheduledTime, AGENT_TICK_CADENCE_MINUTES)) {
+    // #3434 — the owner alert passes have minutes of their own
+    // (`tickCadence.ts`), so each has a whole invocation's allowance.
+    const ownerPass = ownerAlertPassAt(controller.scheduledTime);
+    if (!ownerPass && !isTickDue(controller.scheduledTime, AGENT_TICK_CADENCE_MINUTES)) {
+      return;
+    }
+    // A pass that is not armed costs its minute nothing: not even the
+    // database checks below.
+    if (ownerPass && !isArmed(ownerPass === 'outflow' ? env.VAULT_OUTFLOW_ALERTS_ENABLED : env.DELEGATION_WATCH_ENABLED)) {
       return;
     }
     // #2239 — decline the whole tick when this build has no D1 binding.
@@ -291,6 +300,17 @@ const worker = {
     if (schema.state !== 'current') {
       // eslint-disable-next-line no-console
       console.warn(schemaDeclineNotice(WORKER_NAME, 'this tick', schema));
+      return;
+    }
+    if (ownerPass) {
+      // Only the pass this minute is for (armed, checked above).
+      const run = ownerPass === 'outflow' ? runVaultOutflowAlerts : runDelegationWatch;
+      ctx.waitUntil(
+        run(resolved, newAlertBudget()).catch((err) => {
+          // eslint-disable-next-line no-console
+          console.error(`[agent] ${ownerPass} owner alert pass failed:`, redactedError(err));
+        }),
+      );
       return;
     }
     // #3921 — the build history: note this version once per isolate. One
@@ -404,25 +424,9 @@ const worker = {
         console.error('[agent] warnUnansweredLocks pass failed:', redactedError(err));
       }),
     );
-    // #3434 — owner alerts for money leaving a vault, and the EIP-7702
-    // delegation watch. Both ship dark: each runs only while its dashboard
-    // var is "true" (`env.ts`).
-    if (isArmed(resolved.VAULT_OUTFLOW_ALERTS_ENABLED)) {
-      ctx.waitUntil(
-        runVaultOutflowAlerts(resolved).catch((err) => {
-          // eslint-disable-next-line no-console
-          console.error('[agent] vault outflow alerts pass failed:', redactedError(err));
-        }),
-      );
-    }
-    if (isArmed(resolved.DELEGATION_WATCH_ENABLED)) {
-      ctx.waitUntil(
-        runDelegationWatch(resolved).catch((err) => {
-          // eslint-disable-next-line no-console
-          console.error('[agent] delegation watch pass failed:', redactedError(err));
-        }),
-      );
-    }
+    // #3434 — the owner alert passes (vault outflows, the EIP-7702
+    // delegation watch) do not run here: they have minutes of their own,
+    // above. Both ship dark (`env.ts`).
     ctx.waitUntil(
       (async () => stateStub(resolved).sweepExpiredCodes(Math.floor(Date.now() / 1000)))()
         .catch((err) => {
@@ -1153,12 +1157,12 @@ async function markedText(
 
 /** #3434 — the owner vault-outflow alert pass, chain by chain. One chain's
  *  failure is logged and the next chain still runs. */
-async function runVaultOutflowAlerts(env: Env): Promise<void> {
+async function runVaultOutflowAlerts(env: Env, budget: AlertBudget): Promise<void> {
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
   const protection = chainProtectionReader(env);
   const push = ownerAlertPush(env);
-  for (const chain of getChainConfigs(env)) {
+  for (const chain of rotated(getChainConfigs(env))) {
     try {
       const r = await runVaultOutflowPass({
         db: env.DB,
@@ -1167,8 +1171,9 @@ async function runVaultOutflowAlerts(env: Env): Promise<void> {
         chatsOf: (pairs) => state.chatsOf(pairs),
         deliver: (m, chatId) => deliver(m, chatId, routes),
         protection,
-        label: assetLabeler(chain.rpc),
+        label: assetLabeler(chain.rpc, budget),
         push,
+        budget,
       });
       if (r.sent > 0 || r.heldForRetry) console.log(`[agent] vault outflow chain ${chain.id}: sent ${r.sent}, held ${r.heldForRetry}`);
     } catch (err) {
@@ -1181,12 +1186,14 @@ async function runVaultOutflowAlerts(env: Env): Promise<void> {
  *  is read in one batched request per chain, after the endpoint has shown it
  *  serves that chain (`verifyRpcChainIdentity`): a mis-pointed endpoint must
  *  not record, or announce, a delegation from another network. */
-async function runDelegationWatch(env: Env): Promise<void> {
+async function runDelegationWatch(env: Env, budget: AlertBudget): Promise<void> {
   const routes = keeperRouteDeps(env);
   const state = stateStub(env);
   const push = ownerAlertPush(env);
-  for (const chain of getChainConfigs(env)) {
+  for (const chain of rotated(getChainConfigs(env))) {
     try {
+      // The identity probe: at most one request, charged before it is made.
+      if (!takeBudget(budget, 1)) break;
       const client = createPublicClient({ transport: viemHttp(chain.rpc, { batch: true, retryCount: 0, timeout: 5_000 }) });
       const identity = await verifyRpcChainIdentity(client, chain.id, chain.rpc, 'delegationWatch');
       if (!identity.ok) continue;
@@ -1201,12 +1208,22 @@ async function runDelegationWatch(env: Env): Promise<void> {
         chatsOf: (pairs) => state.chatsOf(pairs),
         deliver: (m, chatId) => deliver(m, chatId, routes),
         push,
+        budget,
       });
       if (r.changed > 0) console.log(`[agent] delegation watch chain ${chain.id}: ${r.changed} changed, ${r.told} told`);
     } catch (err) {
       console.error(`[agent] delegation watch chain ${chain.id} failed:`, redactedError(err));
     }
   }
+}
+
+/** #3434 — the networks in an order that turns each invocation (one five-
+ *  minute tick to the next), so one busy network does not take the shared
+ *  budget every time and leave the others waiting. */
+function rotated<T>(chains: readonly T[]): T[] {
+  if (chains.length <= 1) return [...chains];
+  const start = Math.floor(Date.now() / (AGENT_TICK_CADENCE_MINUTES * 60_000)) % chains.length;
+  return [...chains.slice(start), ...chains.slice(0, start)];
 }
 
 /** #3434 — the Push notice for an owner alert, to a wallet that opted in to

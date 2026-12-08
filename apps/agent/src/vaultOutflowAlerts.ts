@@ -48,8 +48,11 @@
  * `OwnRelease`, and a payout to the same vault, which only frees a balance
  * already there.
  *
- * Ships dark: the scheduled tick runs it only while
- * `VAULT_OUTFLOW_ALERTS_ENABLED` is `"true"`.
+ * WHEN. In an invocation of its own, two minutes after each main tick
+ * (`tickCadence.ts`), with one budget for every network
+ * (`ownerAlertBudget.ts`): a step it cannot afford is not started, and a
+ * transaction it could not finish is held with what is done. Ships dark: it
+ * runs only while `VAULT_OUTFLOW_ALERTS_ENABLED` is `"true"`.
  */
 import { createPublicClient, erc20Abi, formatUnits, http, type Address } from 'viem';
 import {
@@ -63,16 +66,29 @@ import {
 } from '@vaipakam/lib/telegramAlerts/message';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
 import type { ProtectionReader } from './alertChannelChange';
+import { take, type AlertBudget } from './ownerAlertBudget';
 import type { KeeperChannelResult } from './keeperRoutes';
 
 /** Most rows one chain's pass reads per tick. Kept small: the agent runs on
  *  the free plan's CPU and subrequest allowance (see `scheduled()`). */
 export const OUTFLOW_ROWS_PER_TICK = 40;
-/** Most owners one chain's pass works on per tick (each may cost a
- *  protection read, a chat lookup, a Telegram send and a Push); the rest wait
- *  for the next tick (five minutes), even inside one transaction, which is
- *  then held with what is already done. */
+/** Most owners one chain's pass works on per tick; the rest wait for the
+ *  next tick (five minutes), even inside one transaction, which is then held
+ *  with what is already done. The invocation's budget may stop it sooner. */
 export const OUTFLOW_ALERTS_PER_TICK = 5;
+/** What the pass charges the invocation's budget (`ownerAlertBudget.ts`):
+ *  its opening and closing queries (the indexer's progress, the cursor, the
+ *  rows, the cursor write), the long-transaction reads, one settings lookup
+ *  per transaction, and each owner worked on: the protection read (two chain
+ *  reads), the chat lookup, the locale, the Telegram send, the Push settings
+ *  and the Push send. A token's label is charged by the labeler itself. */
+export const OUTFLOW_OPEN_COST = 4;
+export const OUTFLOW_LONG_TX_COST = 3;
+export const OUTFLOW_SETTINGS_COST = 1;
+export const OUTFLOW_OWNER_COST = 7;
+/** Most owners of one transaction looked up at once: one statement's worth
+ *  under D1's bind cap. The rest are looked up on a later tick. */
+const OWNERS_PER_LOOKUP = 90;
 /** A movement older than this is never alerted (six hours). */
 export const OUTFLOW_MAX_AGE_SECONDS = 6 * 60 * 60;
 
@@ -120,14 +136,16 @@ interface Cursor {
 
 /** What is already done in the transaction the pass is holding (a Telegram
  *  send there must be retried, or the tick's owner bound cut it): the owners
- *  each channel went to, and the owners finished (told, or not wanted). The
- *  next tick does only what is not done, so it never repeats a message that
- *  went. */
+ *  each channel went to, the owners finished (told, or not wanted), and the
+ *  owners tried but not finished, who wait behind those not tried yet so a
+ *  send that keeps failing never holds the rest back. The next tick does only
+ *  what is not done, so it never repeats a message that went. */
 interface Held {
   tx: string;
   telegram: string[];
   push: string[];
   seen: string[];
+  tried: string[];
 }
 
 /** What the pass needs from the outside, so it runs in a test without a
@@ -147,6 +165,8 @@ export interface OutflowPassDeps {
   /** Send the Push notice for one alert; undefined when this agent has no
    *  Push signer. Best effort: the caller logs a failure and goes on. */
   push?: (wallet: string, m: AddressedAlert) => Promise<void>;
+  /** The invocation's budget, shared by every network's pass. */
+  budget: AlertBudget;
 }
 
 /** What one chain's pass did, for the log line and the tests. */
@@ -243,6 +263,7 @@ export async function wantsOutflowAlert(
 /** Run the pass for one chain. */
 export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPassResult> {
   const result: OutflowPassResult = { sent: 0, skipped: 0, cursor: null, heldForRetry: false };
+  if (!take(d.budget, OUTFLOW_OPEN_COST)) return result;
   const ingested = await ingestedThrough(d.db, d.chainId);
   if (ingested === null) return result; // the indexer has finished no block here yet
   const stored = await readCursor(d.db, d.chainId);
@@ -286,13 +307,21 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
   let held: Held | null = null;
   let alerts = 0;
   for (const tx of whole) {
-    const view = cut && txs.length === 1 ? await longTx(d.db, d.chainId, tx) : shortTx(tx);
+    const long = cut && txs.length === 1;
+    // A step the budget cannot afford is not started: the cursor stays
+    // before this transaction, and the next invocation reads it again.
+    if (long && !take(d.budget, OUTFLOW_LONG_TX_COST)) break;
+    const view = long ? await longTx(d.db, d.chainId, tx) : shortTx(tx);
     const stale = d.now - tx.rows[0]!.block_at > OUTFLOW_MAX_AGE_SECONDS;
     if (!stale && view.byOwner.size > 0) {
-      if (alerts >= OUTFLOW_ALERTS_PER_TICK) break;
+      const affordable = Math.min(
+        OUTFLOW_ALERTS_PER_TICK - alerts,
+        Math.floor((d.budget.remaining - OUTFLOW_SETTINGS_COST) / OUTFLOW_OWNER_COST),
+      );
+      if (affordable <= 0 || !take(d.budget, OUTFLOW_SETTINGS_COST)) break;
       const key = `${tx.rows[0]!.block_number}:${tx.hash}`;
-      const done = stored?.held?.tx === key ? stored.held : { tx: key, telegram: [], push: [], seen: [] };
-      const outcome = await alertOwners(d, tx.hash, view, done, OUTFLOW_ALERTS_PER_TICK - alerts);
+      const done = stored?.held?.tx === key ? stored.held : { tx: key, telegram: [], push: [], seen: [], tried: [] };
+      const outcome = await alertOwners(d, tx.hash, view, done, affordable);
       result.sent += outcome.sent;
       result.skipped += outcome.skipped;
       alerts += outcome.used;
@@ -408,9 +437,12 @@ async function alertOwners(
   budget: number,
 ): Promise<{ sent: number; skipped: number; retry: boolean; more: boolean; used: number }> {
   const byOwner = view.byOwner;
-  const owners = [...byOwner.keys()].filter((o) => !done.seen.includes(o));
+  const pending = [...byOwner.keys()].filter((o) => !done.seen.includes(o));
+  // Owners not tried yet first, then those whose send must be retried.
+  const ordered = [...pending.filter((o) => !done.tried.includes(o)), ...pending.filter((o) => done.tried.includes(o))];
+  const owners = ordered.slice(0, OWNERS_PER_LOOKUP);
   const flags = await settingsOf(d.db, d.chainId, owners);
-  const out = { sent: 0, skipped: 0, retry: false, more: false, used: 0 };
+  const out = { sent: 0, skipped: 0, retry: false, more: ordered.length > owners.length, used: 0 };
   const wanted: string[] = [];
   for (const owner of owners) {
     if (!flags.has(owner)) {
@@ -423,6 +455,7 @@ async function alertOwners(
       continue;
     }
     out.used++;
+    d.budget.remaining -= OUTFLOW_OWNER_COST; // `budget` owners were afforded before this call
     if (await wantsOutflowAlert(flags.get(owner) ?? null, d.protection, owner, d.chainId)) wanted.push(owner);
     else {
       out.skipped++;
@@ -483,6 +516,7 @@ async function alertOwners(
       done.push.push(owner);
     }
     if (!retryHere) done.seen.push(owner);
+    else if (!done.tried.includes(owner)) done.tried.push(owner);
   }
   return out;
 }
@@ -527,9 +561,9 @@ async function readCursor(db: D1Database, chainId: number): Promise<{ at: Cursor
 function heldOf(tx: string | null, json: string | null): Held | null {
   if (!tx || !json) return null;
   try {
-    const v = JSON.parse(json) as { telegram?: unknown; push?: unknown; seen?: unknown };
+    const v = JSON.parse(json) as { telegram?: unknown; push?: unknown; seen?: unknown; tried?: unknown };
     const list = (x: unknown) => (Array.isArray(x) ? x.filter((w): w is string => typeof w === 'string') : []);
-    return { tx, telegram: list(v.telegram), push: list(v.push), seen: list(v.seen) };
+    return { tx, telegram: list(v.telegram), push: list(v.push), seen: list(v.seen), tried: list(v.tried) };
   } catch {
     return null;
   }
@@ -537,7 +571,7 @@ function heldOf(tx: string | null, json: string | null): Held | null {
 
 async function writeCursor(db: D1Database, chainId: number, c: Cursor, held: Held | null, now: number): Promise<void> {
   const tx = held?.tx ?? null;
-  const json = held ? JSON.stringify({ telegram: held.telegram, push: held.push, seen: held.seen }) : null;
+  const json = held ? JSON.stringify({ telegram: held.telegram, push: held.push, seen: held.seen, tried: held.tried }) : null;
   await db
     .prepare(
       `INSERT INTO vault_outflow_alert_cursor (chain_id, block_number, log_index, held_tx, held_done, updated_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -556,12 +590,15 @@ async function writeCursor(db: D1Database, chainId: number, c: Cursor, held: Hel
  * Each asset is read once per labeler. The symbol is the deployer's choice,
  * so the caller passes the words through `plainField`.
  */
-export function assetLabeler(rpc: string): (asset: string, tokenId: bigint, amount: bigint) => Promise<string> {
+export function assetLabeler(rpc: string, budget?: AlertBudget): (asset: string, tokenId: bigint, amount: bigint) => Promise<string> {
   const client = createPublicClient({ transport: http(rpc, { batch: true, retryCount: 0, timeout: 5_000 }) });
   const meta = new Map<string, Promise<{ decimals: number; symbol: string } | null>>();
   const read = (asset: string) => {
     let p = meta.get(asset);
     if (!p) {
+      // One batched request per token, charged to the invocation; past the
+      // budget the amount is shown in units, which is still true.
+      if (budget && !take(budget, 1)) return Promise.resolve(null);
       p = Promise.all([
         client.readContract({ address: asset as Address, abi: erc20Abi, functionName: 'decimals' }),
         client.readContract({ address: asset as Address, abi: erc20Abi, functionName: 'symbol' }),

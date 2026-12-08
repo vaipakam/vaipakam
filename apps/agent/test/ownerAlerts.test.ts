@@ -8,6 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import {
   OUTFLOW_MAX_AGE_SECONDS,
+  OUTFLOW_OPEN_COST,
+  OUTFLOW_OWNER_COST,
+  OUTFLOW_SETTINGS_COST,
   OUTFLOW_ALERTS_PER_TICK,
   OUTFLOW_ROWS_PER_TICK,
   movementOf,
@@ -15,9 +18,18 @@ import {
   wantsOutflowAlert,
   type OutflowPassDeps,
 } from '../src/vaultOutflowAlerts';
-import { delegateOf, runDelegationPass, type DelegationPassDeps } from '../src/delegationWatch';
+import {
+  DELEGATION_CHATS_COST,
+  DELEGATION_OPEN_COST,
+  DELEGATION_TELL_COST,
+  delegateOf,
+  runDelegationPass,
+  type DelegationPassDeps,
+} from '../src/delegationWatch';
+import { ownerAlertPassAt } from '../src/tickCadence';
 import type { KeeperChannelResult } from '../src/keeperRoutes';
 import { keepsVaultOutflowChoice, upsertThresholds } from '../src/db';
+import { newAlertBudget } from '../src/ownerAlertBudget';
 
 const MIGRATIONS = [
   '0001_init.sql',
@@ -141,6 +153,7 @@ function outflowDeps(d1: D1Database, over: Partial<OutflowPassDeps> = {}) {
     },
     protection: async () => ({ enabled: true, delaySeconds: 3600 }),
     label: async (_a, _t, amount) => `${amount} USDC`,
+    budget: newAlertBudget(1_000_000),
     ...over,
   };
   return { deps, sent };
@@ -412,6 +425,7 @@ describe('runDelegationPass', () => {
         sent.push(m);
         return 'sent';
       },
+      budget: newAlertBudget(1_000_000),
       ...over,
     };
     return { dep, sent };
@@ -500,6 +514,7 @@ describe('delegation watch rotation', () => {
         },
         chatsOf: async (pairs) => pairs.map(() => null),
         deliver: async () => 'sent',
+        budget: newAlertBudget(1_000_000),
       });
     await run(NOW);
     await run(NOW + 1);
@@ -561,6 +576,7 @@ describe('each channel on its own', () => {
       push: async (w) => {
         pushed.push(w);
       },
+      budget: newAlertBudget(1_000_000),
     });
     await runDelegationPass(dep(NOW));
     await runDelegationPass(dep(NOW + 1));
@@ -571,5 +587,89 @@ describe('each channel on its own', () => {
     expect(pushed).toEqual([OWNER]);
     const row = db.prepare(`SELECT delegate, pushed_for FROM wallet_delegation_watch WHERE wallet = ?`).get(OWNER);
     expect(row).toEqual({ delegate: `0x${'aa'.repeat(20)}`, pushed_for: null });
+  });
+});
+
+describe('owner alert budget (#3434)', () => {
+  const owner = (i: number) => `0x${(0x2000 + i).toString(16).padStart(40, '0')}`;
+
+  it('outflow: starts nothing it cannot afford, and continues a held transaction where it stopped', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    for (let i = 0; i < 4; i++) {
+      settings(db, owner(i), 1);
+      addRow(db, 10, i, 1, move(owner(i)));
+    }
+    const { deps, sent } = outflowDeps(d1);
+    // Too little to open: nothing read, nothing written.
+    await runVaultOutflowPass({ ...deps, budget: newAlertBudget(OUTFLOW_OPEN_COST - 1) });
+    expect(sent).toEqual([]);
+    expect(cursorOf(db)).toEqual({ b: 1, l: 0 });
+    // Enough for two owners: two told, the transaction held.
+    await runVaultOutflowPass({ ...deps, budget: newAlertBudget(OUTFLOW_OPEN_COST + OUTFLOW_SETTINGS_COST + 2 * OUTFLOW_OWNER_COST) });
+    expect(sent.map((m) => m.wallet)).toEqual([owner(0), owner(1)]);
+    expect(cursorOf(db)).toEqual({ b: 1, l: 0 });
+    // The next invocation tells the other two, and nobody twice.
+    await runVaultOutflowPass({ ...deps, budget: newAlertBudget(1_000) });
+    expect(sent.map((m) => m.wallet)).toEqual([owner(0), owner(1), owner(2), owner(3)]);
+    expect(cursorOf(db)).toEqual({ b: 10, l: 3 });
+  });
+
+  it('outflow: owners whose send must be retried wait behind those not tried yet', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    for (let i = 0; i < 6; i++) {
+      settings(db, owner(i), 1);
+      addRow(db, 10, i, 1, move(owner(i)));
+    }
+    const tried: string[] = [];
+    const { deps } = outflowDeps(d1, {
+      deliver: async (m) => {
+        tried.push(m.wallet);
+        return m.wallet === owner(5) ? 'sent' : 'retry';
+      },
+    });
+    await runVaultOutflowPass(deps);
+    expect(tried).toEqual([0, 1, 2, 3, 4].map(owner));
+    await runVaultOutflowPass(deps);
+    expect(tried.slice(5, 6)).toEqual([owner(5)]);
+  });
+
+  it('delegation: a change it cannot afford to tell is left for the next invocation, first in line', async () => {
+    const { d1, db } = sqliteD1();
+    for (let i = 0; i < 3; i++) settings(db, owner(i), null);
+    const told: string[] = [];
+    const picked: string[][] = [];
+    const dep = (budget: number, now: number): DelegationPassDeps => ({
+      db: d1,
+      chainId: CHAIN,
+      now,
+      codesOf: async (ws) => {
+        picked.push([...ws]);
+        return ws.map(() => `0xef0100${'aa'.repeat(20)}`);
+      },
+      chatsOf: async (pairs) => pairs.map(() => 'chat-1'),
+      deliver: async (m) => {
+        told.push(m.wallet);
+        return 'sent';
+      },
+      budget: newAlertBudget(budget),
+    });
+    await runDelegationPass(dep(DELEGATION_OPEN_COST + DELEGATION_CHATS_COST + DELEGATION_TELL_COST, NOW));
+    expect(told).toEqual([owner(0)]);
+    const rows = db.prepare(`SELECT wallet FROM wallet_delegation_watch WHERE chain_id = ? ORDER BY wallet`).all(CHAIN) as { wallet: string }[];
+    expect(rows.map((r) => r.wallet)).toEqual([owner(0)]);
+    await runDelegationPass(dep(1_000, NOW + 1));
+    expect(picked[1]!.slice(0, 2)).toEqual([owner(1), owner(2)]);
+    expect(told).toEqual([owner(0), owner(1), owner(2)]);
+  });
+
+  it('gives each owner alert pass a minute of its own, and none when the time is unknown', () => {
+    const at = (minute: number) => Date.UTC(2026, 11, 8, 3, minute);
+    expect([0, 1, 2, 3, 4, 5, 7, 8].map((m) => ownerAlertPassAt(at(m)))).toEqual([
+      null, null, 'outflow', 'delegation', null, null, 'outflow', 'delegation',
+    ]);
+    expect(ownerAlertPassAt(undefined)).toBeNull();
+    expect(ownerAlertPassAt(Number.NaN)).toBeNull();
   });
 });

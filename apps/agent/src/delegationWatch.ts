@@ -28,14 +28,27 @@
  * with a linked chat or Push is, protected or not, because a delegation
  * reaches every step the wallet can take.
  *
- * Ships dark: the scheduled tick runs it only while `DELEGATION_WATCH_ENABLED`
- * is `"true"`.
+ * In an invocation of its own, three minutes after each main tick
+ * (`tickCadence.ts`), with one budget for every network
+ * (`ownerAlertBudget.ts`): a change it cannot afford to tell is left
+ * unrecorded and unattempted, so it leads the next batch. Ships dark: it runs
+ * only while `DELEGATION_WATCH_ENABLED` is `"true"`.
  */
 import { parseAddressedAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import type { KeeperChannelResult } from './keeperRoutes';
+import { take, type AlertBudget } from './ownerAlertBudget';
 
 /** Most wallets one network's pass checks per tick. */
 export const DELEGATION_CHECKS_PER_TICK = 20;
+/** What the pass charges the invocation's budget (`ownerAlertBudget.ts`):
+ *  its opening and closing steps (the candidate query, the batched code read,
+ *  the batched write), the chat lookup when anyone is to be told, and each
+ *  wallet told: its locale, the Telegram send, its Push settings and the Push
+ *  send. A change the budget cannot afford to tell is left unrecorded AND
+ *  unattempted, so the wallet leads the next invocation's batch. */
+export const DELEGATION_OPEN_COST = 3;
+export const DELEGATION_CHATS_COST = 1;
+export const DELEGATION_TELL_COST = 4;
 
 /** The EIP-7702 delegation designator's prefix (EIP-7702, "delegation
  *  indicator"): the code of a delegated account is this followed by the
@@ -63,6 +76,8 @@ export interface DelegationPassDeps {
   chatsOf(pairs: { wallet: string; chainId: number }[]): Promise<(string | null)[]>;
   deliver(m: AddressedAlert, chatId: string): Promise<KeeperChannelResult>;
   push?: (wallet: string, m: AddressedAlert) => Promise<void>;
+  /** The invocation's budget, shared by every network's pass. */
+  budget: AlertBudget;
 }
 
 export interface DelegationPassResult {
@@ -84,6 +99,7 @@ interface Candidate {
 /** Run the watch for one network. */
 export async function runDelegationPass(d: DelegationPassDeps): Promise<DelegationPassResult> {
   const out: DelegationPassResult = { checked: 0, changed: 0, told: 0 };
+  if (!take(d.budget, DELEGATION_OPEN_COST)) return out;
   const { results: candidates } = await d.db
     .prepare(
       `SELECT t.wallet AS wallet, t.notify_vault_outflow AS flag,
@@ -127,11 +143,16 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
   // change unrecorded (told again next turn), but Push is still tried, once
   // per change (`pushed_for`), as the keeper's own delivery does.
   const retry = new Set<string>();
+  const deferred = new Set<string>();
   const pushedFor = new Map<string, string>();
-  if (tell.length > 0) {
-    const chats = await d.chatsOf(tell.map((c) => ({ wallet: c.wallet, chainId: d.chainId })));
-    for (let i = 0; i < tell.length; i++) {
-      const c = tell[i]!;
+  const affordable = tell.length > 0 ? Math.floor((d.budget.remaining - DELEGATION_CHATS_COST) / DELEGATION_TELL_COST) : 0;
+  for (const c of tell.slice(Math.max(0, affordable))) deferred.add(c.wallet);
+  const telling = tell.slice(0, Math.max(0, affordable));
+  if (telling.length > 0 && take(d.budget, DELEGATION_CHATS_COST)) {
+    d.budget.remaining -= telling.length * DELEGATION_TELL_COST;
+    const chats = await d.chatsOf(telling.map((c) => ({ wallet: c.wallet, chainId: d.chainId })));
+    for (let i = 0; i < telling.length; i++) {
+      const c = telling[i]!;
       // Through the one alert parser, as every keeper alert is.
       const alert = parseAddressedAlert({
         chainId: d.chainId,
@@ -159,8 +180,8 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
     }
   }
 
-  const keep = new Map(recorded.filter((r) => !retry.has(r.wallet)).map((r) => [r.wallet, r.delegate]));
-  const writes = wallets.map((wallet) =>
+  const keep = new Map(recorded.filter((r) => !retry.has(r.wallet) && !deferred.has(r.wallet)).map((r) => [r.wallet, r.delegate]));
+  const writes = wallets.filter((wallet) => !deferred.has(wallet)).map((wallet) =>
     keep.has(wallet)
       ? d.db
           .prepare(
@@ -186,6 +207,6 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
           )
           .bind(d.chainId, wallet, d.now, pushedFor.get(wallet) ?? null),
   );
-  await d.db.batch(writes);
+  if (writes.length > 0) await d.db.batch(writes);
   return out;
 }
