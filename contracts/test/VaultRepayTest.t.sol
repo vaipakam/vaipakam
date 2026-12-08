@@ -797,6 +797,20 @@ contract VaultRepayTest is SetupTest {
         assertEq(LibWithdrawalDelay.MIN_DELAY, 12 hours);
     }
 
+    /// @dev Each change of the governed delay is announced with the new
+    ///      value, and both bounds are accepted.
+    function test_delay_setterAnnouncesTheValue_atBothBounds() public {
+        VaultOutflowFacet host = VaultOutflowFacet(address(diamond));
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit VaultOutflowFacet.WithdrawalDelaySet(12 hours);
+        host.setWithdrawalDelay(12 hours);
+        assertEq(host.withdrawalDelayOf(borrower), 12 hours, "the lower bound");
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit VaultOutflowFacet.WithdrawalDelaySet(72 hours);
+        host.setWithdrawalDelay(72 hours);
+        assertEq(host.withdrawalDelayOf(borrower), 72 hours, "the upper bound");
+    }
+
     function treasury_() internal view returns (address t) {
         (bool ok, bytes memory r) = address(diamond).staticcall(abi.encodeWithSignature("getTreasury()"));
         require(ok, "treasury");
