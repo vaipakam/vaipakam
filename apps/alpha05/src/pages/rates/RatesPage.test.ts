@@ -207,4 +207,15 @@ describe('RatesView', () => {
     expect(out).toContain('data-testid="rates-reference"');
     expect(out.match(/data-testid="rates-curve-point"/g)?.length).toBe(2);
   });
+
+  it('states when the averages were read, and a failed re-read as the last figures, not now', () => {
+    const at = (NOW - 90) * 1000;
+    const fresh = html(ready(curve()), null, { status: 'ready', data: points, reason: null, readAt: at });
+    expect(fresh).toContain('Read from the chain at');
+    expect(fresh).toContain('1 min ago');
+    expect(fresh).not.toContain('The latest re-read failed');
+    const stale = html(ready(curve()), null, { status: 'ready', data: points, reason: 'HTTP request failed', readAt: at });
+    expect(stale).toContain('The latest re-read failed (HTTP request failed)');
+    expect(stale).toContain('not now');
+  });
 });

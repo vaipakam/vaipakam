@@ -41,7 +41,7 @@ test('the page shows both halves apart, labels points by range and states the ru
   // this network names a reference is the deploy's own setting, so either
   // settled state is accepted, never a figure taken from the index.
   await expect(reference).toHaveAttribute('data-state', /^(points|no-reference)$/, { timeout: 30_000 });
-  await expect(reference).toContainText('Read from the chain now, not from the index.');
+  await expect(reference).toContainText('not from the index.');
 
   const own = page.getByTestId('rates-own');
   const shown = own.locator('[data-testid="rates-own-term"][data-days="30"]');

@@ -51,6 +51,10 @@ export interface ReadState<T> {
   reason: string | null;
   /** Whether the index refused for its request limit (429). */
   busy?: boolean;
+  /** A chain read only: when the data shown was read, in ms on this
+   *  device's clock. With `status: 'ready'` and a `reason`, a later re-read
+   *  failed and the data is the last one read, not now (#3751). */
+  readAt?: number | null;
 }
 
 export interface HistoryPick {
@@ -109,7 +113,7 @@ export function RatesPage() {
   );
   const reference: ReadState<TermCurve> =
     referenceRead.state === 'ready'
-      ? { status: 'ready', data: referenceRead.data, reason: null }
+      ? { status: 'ready', data: referenceRead.data, reason: referenceRead.error, readAt: referenceRead.readAt }
       : referenceRead.state === 'failed'
         ? { status: 'failed', data: null, reason: referenceRead.error }
         : { status: 'reading', data: null, reason: null };
@@ -223,7 +227,7 @@ export function RatesView({
           </Notice>
         </div>
         <div className="rates-halves">
-          <ReferenceHalf reference={reference} />
+          <ReferenceHalf reference={reference} nowSec={nowSec} />
           <div className="rates-half">{own}</div>
         </div>
         <details className="rates-how" data-testid="rates-how">
@@ -388,15 +392,28 @@ function viewBps(v: TermAverageView): number | null {
  * term with its state, the two averages it is built from and the weight.
  * A term without a figure is a gap in the curve and says why in its row.
  */
-export function ReferenceHalf({ reference }: { reference: ReadState<TermCurve> }) {
+export function ReferenceHalf({ reference, nowSec }: { reference: ReadState<TermCurve>; nowSec: number }) {
   const { text, format } = useCopy();
   const data = reference.status === 'ready' ? reference.data : null;
   const state = data === null ? reference.status : data.kind;
+  const readAtSec = data !== null && reference.readAt != null ? Math.floor(reference.readAt / 1000) : null;
+  // A re-read that failed after a good one leaves the last figures on
+  // screen; they are stated as of their read time, never as now.
+  const rereadFailed = data !== null && reference.reason !== null;
   return (
     <section className="rates-half" aria-labelledby="rates-reference" data-testid="rates-reference" data-state={state}>
       <h2 id="rates-reference">{text('rates.referenceTitle')}</h2>
       <p className="tier-b">{text('rates.referenceWhat')}</p>
-      <p className="tier-b">{text('rates.referenceLive')}</p>
+      <p className="tier-b" data-testid="rates-reference-read-at">
+        {readAtSec === null
+          ? text('rates.referenceLive')
+          : format('rates.referenceReadAt', { time: formatUtc(readAtSec), age: formatAge(Math.max(0, nowSec - readAtSec)) })}
+      </p>
+      {rereadFailed && (
+        <Notice tone="warn" tier="A">
+          {format('rates.referenceRereadFailed', { reason: reference.reason ?? '' })}
+        </Notice>
+      )}
       {reference.status === 'failed' ? (
         <Notice tone="warn" tier="A">
           {format('rates.referenceFailed', { reason: reference.reason ?? '' })}

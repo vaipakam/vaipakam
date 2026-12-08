@@ -8384,6 +8384,8 @@ export const copy = {
     referenceTitle: B('Outside rate source'),
     referenceWhat: B('The average for each term, from an outside source of floating rates the protocol reads.'),
     referenceLive: B('Read from the chain now, not from the index.'),
+    referenceReadAt: B('Read from the chain at {{time}}, {{age}} ago, not from the index.'),
+    referenceRereadFailed: A('The latest re-read failed ({{reason}}). These averages are as read at the time above, not now: whether the reference now holds, is stale or reads unusual is unknown.'),
     referenceReading: B('Reading the outside source’s averages from the chain.'),
     referenceFailed: A('The outside source’s averages could not be read from the chain, so none is shown ({{reason}}).'),
     refNoReference: B('This network names no rate reference, so no figure is shown.'),
