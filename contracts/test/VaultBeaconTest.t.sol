@@ -599,19 +599,19 @@ contract VaultBeaconTest is Test {
         assertEq(VaipakamVaultImplementation(vaultW).vaultOwner(), wallet, "the wallet owns the vault");
 
         // A key the wallet does not accept is refused.
-        bytes memory wrong = _sign(BOB_KEY, beacon.pinDelayDigest(vaultW, 1 days));
+        bytes memory wrong = _sign(BOB_KEY, beacon.pinDelayDigest(vaultW, 1 days, EXP));
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.InvalidSignature.selector, vaultW, wallet));
-        beacon.setPinDelay(vaultW, 1 days, wrong);
+        beacon.setPinDelay(vaultW, 1 days, EXP, wrong);
 
         // The pin delay, through the wallet's ERC-1271 answer.
-        beacon.setPinDelay(vaultW, 1 days, _sign(walletKey, beacon.pinDelayDigest(vaultW, 1 days)));
+        beacon.setPinDelay(vaultW, 1 days, EXP, _sign(walletKey, beacon.pinDelayDigest(vaultW, 1 days, EXP)));
         assertEq(beacon.pinDelay(vaultW), 1 days, "the delay is set");
 
         // A pin change waits the delay, then a cancel signed the same way ends it.
-        bytes memory pin = _sign(walletKey, beacon.pinChangeDigest(vaultW, 3));
+        bytes memory pin = _sign(walletKey, beacon.pinChangeDigest(vaultW, 3, EXP));
         vm.prank(address(diamond));
-        beacon.requestPin(vaultW, 3, pin);
-        beacon.cancelPin(vaultW, _sign(walletKey, beacon.cancelPinDigest(vaultW)));
+        beacon.requestPin(vaultW, 3, EXP, pin);
+        beacon.cancelPin(vaultW, EXP, _sign(walletKey, beacon.cancelPinDigest(vaultW, EXP)));
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NoPinChange.selector, vaultW));
         beacon.executePin(vaultW);
     }
