@@ -32,7 +32,13 @@
  *               or `en.json`), reported by key path
  *   page        a content page: `*.<lang>.md`, or a plain `.md` under a
  *               `content/` or `pages/` folder (English); code spans, fenced
- *               blocks and anchor ids are blanked first
+ *               blocks and anchor ids are blanked first. It is read twice:
+ *               as its source, and as the prose a reader sees (each block's
+ *               rendered text, from `markdownProse.mjs`), so a phrase split
+ *               by emphasis or a link (`Earn **passive** income`) is still
+ *               one phrase
+ *   (jsx text and literal attributes are read with their character
+ *   references decoded, as React renders them: `&nbsp;` is a space)
  *   copyModule  an app's `copy.ts` (English), every line
  *   jsx         a `.tsx` file's copy (English), read with the TypeScript
  *               parser: text between tags, string children, and the title,
@@ -44,6 +50,8 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join, relative, resolve, basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
+import { decodeHTML } from 'entities';
+import { readProse } from '../src/markdownProse.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -110,6 +118,12 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     const start = exact ? node.pos : node.getStart(sf);
     out.push({ text, line: sf.getLineAndCharacterOfPosition(start).line + 1, exact });
   };
+  // What React renders for text between tags and a literal attribute: the
+  // source with its character references decoded (`&nbsp;` is a no-break
+  // space, which a phrase's whitespace still matches). A reference that
+  // decodes to a line break reads as a space, so the text keeps its source
+  // line breaks and a hit's line within it is unchanged.
+  const rendered = (text) => text.replace(/&[^;\s&]{1,32};/g, (r) => decodeHTML(r).replace(/[\r\n]/g, ' '));
   const READ_ATTRS = new Set(['title', 'alt', 'aria-label', 'placeholder']);
   // The strings an expression can render, following only the operands that
   // become its value: both branches of a conditional (never its test), the
@@ -188,7 +202,7 @@ export function jsxPieces(source, fileName = 'x.tsx') {
   // keeps its source line.
   const textRun = (node) => {
     const first = lineOf(node.pos);
-    const raw = node.text.split('\n');
+    const raw = rendered(node.text).split('\n');
     const parts = [];
     raw.forEach((l, i) => {
       let t = l;
@@ -230,14 +244,14 @@ export function jsxPieces(source, fileName = 'x.tsx') {
       for (const r of runsOf(node)) if (r.text.trim()) out.push({ text: r.text, line: r.cuts[0].line, exact: false, cuts: r.cuts });
     }
     if (ts.isJsxText(node)) {
-      if (node.text.trim()) add(node, node.text);
+      if (node.text.trim()) add(node, rendered(node.text));
     } else if (ts.isJsxExpression(node) && node.expression && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
       // A child expression: every string it can render ({"x"},
       // {ok ? "x" : "y"}, {a ?? "x"}) is copy.
       strings(node.expression);
     } else if (ts.isJsxAttribute(node) && READ_ATTRS.has(node.name.getText(sf)) && node.initializer) {
       const init = node.initializer;
-      if (ts.isStringLiteral(init)) add(init, init.text);
+      if (ts.isStringLiteral(init)) add(init, rendered(init.text));
       else if (ts.isJsxExpression(init) && init.expression) strings(init.expression);
     }
     ts.forEachChild(node, visit);
@@ -316,6 +330,26 @@ function textHits(rule, text, headingLine) {
 
 const mdHeading = (line) => /^\s*#{1,6}\s/.test(line);
 
+/**
+ * A content page's rendered prose: one segment per block a reader sees, with
+ * each character's source offset (`map`). A character whose source maskCode
+ * blanks (code, an anchor id) is blanked, keeping offsets.
+ */
+function proseSegments(text, masked) {
+  return readProse(text, 'markdown')
+    .segments.filter((s) => s.kind === 'prose')
+    .map((s) => ({
+      text: s.text.replace(/[^]/g, (ch, i) => (masked[s.map[i]] !== text[s.map[i]] ? ' ' : ch)),
+      map: s.map,
+    }));
+}
+
+/** Whether an allowed use covers the match starting at `index`. */
+function allowedAt(re, text, index) {
+  for (const a of text.matchAll(re)) if (a.index <= index && index < a.index + a[0].length) return true;
+  return false;
+}
+
 /** Whether a rule reads this file at all. */
 function applies(rule, rel, info) {
   if (rule.where && !rule.where.some((w) => rel.startsWith(w))) return false;
@@ -332,6 +366,19 @@ export function checkFile(rules, rel, text) {
   const push = (rule, at, line) => hits.push({ file: rel, rule: rule.id, at: String(at), text: line.slice(0, 160) });
   let localeStrings = null;
   let pieces = null;
+  let prose = null;
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
+  const lineAt = (offset) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo + 1;
+  };
   for (const rule of rules) {
     if (!applies(rule, rel, info)) continue;
     const reads = new Set(rule.reads.filter((r) => info.kinds.has(r)));
@@ -351,7 +398,25 @@ export function checkFile(rules, rel, text) {
     }
     if (reads.has('page')) {
       const lines = text.split('\n');
-      for (const h of textHits(rule, maskCode(text), mdHeading)) push(rule, h.line, lines[h.line - 1].trim());
+      const masked = maskCode(text);
+      const reported = new Set();
+      const report = (line) => {
+        if (reported.has(line)) return;
+        reported.add(line);
+        push(rule, line, lines[line - 1].trim());
+      };
+      for (const h of textHits(rule, masked, mdHeading)) report(h.line);
+      // The prose a reader sees, block by block. A character that came from
+      // a code span, a fenced block or an anchor id (one maskCode blanks) is
+      // blanked here too, so the two reads agree on what is code.
+      prose ??= proseSegments(text, masked);
+      for (const seg of prose)
+        for (const m of seg.text.matchAll(rule.termReG)) {
+          if (rule.allowedRe.some((a) => allowedAt(a, seg.text, m.index))) continue;
+          const line = lineAt(seg.map[m.index]);
+          if (rule.headingsOnly && !mdHeading(lines[line - 1])) continue;
+          report(line);
+        }
     }
     if (reads.has('jsx') && !rule.headingsOnly) {
       pieces ??= jsxPieces(text, rel);

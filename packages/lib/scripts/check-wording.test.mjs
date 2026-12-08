@@ -132,6 +132,18 @@ test('a phrase in one part and in the run around it is reported once', () => {
   assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-escrow 1']);
 });
 
+test('a content page is read as the prose a reader sees', () => {
+  const md = 'Earn **passive** income.\n\nBorrow from the instant [pool](/borrow).\n\nCall `escrow` here.\n\n```\nheld in escrow\n```\n';
+  const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`).sort(), ['site-instant-pool 3', 'site-rewards-yield 1']);
+});
+
+test('jsx text and literal attributes are read with character references decoded', () => {
+  const tsx = 'const A = () => <p>Earn passive&nbsp;income</p>;\nconst B = () => <img alt="Held in&#32;escrow" />;\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`).sort(), ['site-escrow 2', 'site-rewards-yield 1']);
+});
+
 test('a phrase wrapped across lines is still found, on the line it starts', () => {
   const md = 'Intro.\nEarn passive\nincome with staking\nrewards.\n\nBorrow from the instant\npool.\n';
   const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);
