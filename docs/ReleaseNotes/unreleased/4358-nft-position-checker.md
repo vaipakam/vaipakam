@@ -1,4 +1,4 @@
-## Indexer, agent and app fixes — the NFT checker takes a link or a wallet (PR #<n>)
+## Indexer, agent and app fixes — the NFT checker takes a link or a wallet (PR #4363)
 
 The NFT verifier no longer has a token-number box. Token numbers repeat on every network and on every NFT contract, so a number alone could not say which token someone was offered. The page now has one paste box that takes either a token link from a marketplace or block explorer (OpenSea, Magic Eden, Rarible, the Etherscan family and Blockscout), read into network, contract and token number, or a wallet address, checked against its EIP-55 checksum when it carries one. A link to any contract that is not the Vaipakam position contract gets a red "Not a Vaipakam position" verdict that names the contract it points to beside ours.
 
