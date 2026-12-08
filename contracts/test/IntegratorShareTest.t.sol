@@ -24,6 +24,8 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {ISanctionsList} from "../src/interfaces/ISanctionsList.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 
 /// @title IntegratorShareTest — #3682 / #3719 / #3720
 /// @notice The integrator registry and the integrator's share of the loan
@@ -375,6 +377,52 @@ contract IntegratorShareTest is SetupTest {
         assertEq(_vaultBal(payout), 0);
         assertEq(_treasuryBal() - t0, FEE - MATCHER);
         assertEq(reg.getIntegrator(integ).loansBrought, 1, "a suspended entry's loans still count");
+    }
+
+    /// @dev A screen that flags exactly `who`.
+    function _flagOnly(address who) internal {
+        address oracle = makeAddr("integSanctionsOracle");
+        vm.etch(oracle, hex"00"); // #3929: the setter needs code at the screen
+        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector), abi.encode(false));
+        vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, who), abi.encode(true));
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(oracle);
+    }
+
+    /// A flagged integrator refuses no loan and is paid nothing: its share
+    /// stays with the platform's part of the fee, the fee the borrower pays is
+    /// the same, and the event names the refusal (design ruling 2026-12-08:
+    /// the code is right, PLT-060's "flagged integrator" changes).
+    /// @custom:spec PLT-003 functional
+    function test_flaggedIntegrator_loanOpens_shareKeptByThePlatform_feeUnchanged() public {
+        _register(integ, payout, 0, "Acme");
+        _flagOnly(integ);
+        uint256 offerId = _lenderOffer();
+        uint256 t0 = _treasuryBal();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 0, false, LibIntegrator.Refusal.Flagged);
+        uint256 loanId = _acceptVia(offerId, integ);
+        assertGt(loanId, 0, "the loan opens");
+        assertEq(_vaultBal(payout), 0, "the flagged integrator is paid nothing");
+        assertEq(_vaultBal(integ), 0, "nor its own wallet's vault");
+        assertEq(_treasuryBal() - t0, FEE - MATCHER, "the share stays in the platform's part");
+        assertEq(_vaultBal(borrower), PRINCIPAL - FEE, "the fee charged is the same");
+    }
+
+    /// The same when only the integrator's payout account is flagged.
+    /// @custom:spec PLT-003 functional
+    function test_flaggedIntegratorPayout_loanOpens_shareKeptByThePlatform_feeUnchanged() public {
+        _register(integ, payout, 0, "Acme");
+        _flagOnly(payout);
+        uint256 offerId = _lenderOffer();
+        uint256 t0 = _treasuryBal();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 0, false, LibIntegrator.Refusal.Flagged);
+        uint256 loanId = _acceptVia(offerId, integ);
+        assertGt(loanId, 0, "the loan opens");
+        assertEq(_vaultBal(payout), 0, "the flagged payout account is paid nothing");
+        assertEq(_treasuryBal() - t0, FEE - MATCHER, "the share stays in the platform's part");
+        assertEq(_vaultBal(borrower), PRINCIPAL - FEE, "the fee charged is the same");
     }
 
     function test_borrowerIsDeclaredContract_paysNothing() public {

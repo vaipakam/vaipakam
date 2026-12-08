@@ -1824,6 +1824,59 @@ contract EarlyWithdrawalFacetTest is Test {
         EarlyWithdrawalFacet(address(diamond)).createLoanSaleOffer(activeLoanId, 500, true, 7 days, 0, type(uint256).max, type(uint64).max);
     }
 
+    /// @notice PLT-060: a flagged seller's listing is refused naming the
+    ///         seller, and nothing changed: the position stays theirs, the
+    ///         loan's lender is the same, no listing joined the book and no
+    ///         money moved.
+    /// @custom:spec PLT-060 functional flagged-seller
+    function test_PLT060_flaggedSeller_listingRefused_nothingChanged() public {
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(lender, true);
+
+        LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        uint256 activeBefore = MetricsFacet(address(diamond)).getActiveOffersCount();
+        uint256 ownedBefore = _owned(lender, mockERC20);
+
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
+        EarlyWithdrawalFacet(address(diamond)).createLoanSaleOffer(activeLoanId, 500, true, 7 days, 0, type(uint256).max, type(uint64).max);
+
+        LibVaipakam.Loan memory afterL = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        assertEq(afterL.lender, before.lender, "the loan's lender is the same");
+        assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(before.lenderTokenId), lender, "the seller still holds the position");
+        assertEq(MetricsFacet(address(diamond)).getActiveOffersCount(), activeBefore, "no listing joined the book");
+        assertEq(_owned(lender, mockERC20), ownedBefore, "no money moved");
+    }
+
+    /// @notice PLT-060: a direct sale into a flagged buyer's standing offer is
+    ///         refused naming the incoming lender; the position, the loan and
+    ///         the buyer's offer and money are as before.
+    /// @custom:spec PLT-060 functional flagged-incoming-lender
+    function test_PLT060_flaggedIncomingLender_directSaleRefused_nothingChanged() public {
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(newLender, true);
+        LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
+
+        LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        uint256 sellerBefore = _owned(lender, mockERC20);
+        uint256 buyerBefore = _owned(newLender, mockERC20);
+
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, newLender));
+        EarlyWithdrawalDirectFacet(address(diamond)).sellLoanViaBuyOffer(
+            activeLoanId, buyOfferId, 0, type(uint256).max, type(uint64).max
+        );
+
+        LibVaipakam.Loan memory afterL = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        assertEq(afterL.lender, before.lender, "the loan's lender is the same");
+        assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(before.lenderTokenId), lender, "the seller still holds the position");
+        assertFalse(OfferCancelFacet(address(diamond)).getOffer(buyOfferId).accepted, "the buyer's offer stands");
+        assertEq(_owned(lender, mockERC20), sellerBefore, "nothing paid to the seller");
+        assertEq(_owned(newLender, mockERC20), buyerBefore, "nothing taken from the buyer");
+    }
+
     // ─── createLoanSaleOffer success ─────────────────────────────────────────
 
     function testCreateLoanSaleOfferSuccess() public {
