@@ -77,6 +77,8 @@ interface Candidate {
   /** 1 once a read of this wallet has been recorded. */
   known: number;
   delegate: string | null;
+  /** The delegate (or 'none') of an unrecorded change whose Push went. */
+  pushed_for: string | null;
 }
 
 /** Run the watch for one network. */
@@ -85,7 +87,8 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
   const { results: candidates } = await d.db
     .prepare(
       `SELECT t.wallet AS wallet, t.notify_vault_outflow AS flag,
-              CASE WHEN w.checked_at IS NULL THEN 0 ELSE 1 END AS known, w.delegate AS delegate
+              CASE WHEN w.checked_at IS NULL THEN 0 ELSE 1 END AS known, w.delegate AS delegate,
+              w.pushed_for AS pushed_for
          FROM user_thresholds t
          LEFT JOIN wallet_delegation_watch w ON w.chain_id = t.chain_id AND w.wallet = LOWER(t.wallet)
         WHERE t.chain_id = ?
@@ -104,7 +107,7 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
   // retried) rotates to the back instead of holding the batch; its record is
   // left as it was, so the change is found, and told, again on its next turn.
   const recorded: { wallet: string; delegate: string | null }[] = [];
-  const tell: { wallet: string; delegate: string | null; previous: string | null }[] = [];
+  const tell: { wallet: string; delegate: string | null; previous: string | null; pushedFor: string | null }[] = [];
   candidates.forEach((c, i) => {
     const code = codes ? codes[i] : null;
     if (code === null) return; // read failed: nothing changes
@@ -116,11 +119,15 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
     recorded.push({ wallet, delegate });
     if (changed) {
       out.changed++;
-      if (c.flag !== 0) tell.push({ wallet, delegate, previous });
+      if (c.flag !== 0) tell.push({ wallet, delegate, previous, pushedFor: c.pushed_for });
     }
   });
 
+  // Each channel on its own: a Telegram send that must be retried leaves the
+  // change unrecorded (told again next turn), but Push is still tried, once
+  // per change (`pushed_for`), as the keeper's own delivery does.
   const retry = new Set<string>();
+  const pushedFor = new Map<string, string>();
   if (tell.length > 0) {
     const chats = await d.chatsOf(tell.map((c) => ({ wallet: c.wallet, chainId: d.chainId })));
     for (let i = 0; i < tell.length; i++) {
@@ -135,18 +142,19 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
       const chatId = chats[i] ?? null;
       if (chatId !== null) {
         const r = await d.deliver(alert, chatId);
-        if (r === 'retry') {
-          retry.add(c.wallet);
-          continue;
-        }
-        if (r === 'sent') out.told++;
+        if (r === 'retry') retry.add(c.wallet);
+        else if (r === 'sent') out.told++;
       }
-      if (d.push) {
+      const key = c.delegate ?? 'none';
+      if (d.push && c.pushedFor !== key) {
         try {
           await d.push(c.wallet, alert);
         } catch (err) {
           console.error('[agent] delegation Push not sent:', err instanceof Error ? err.name : 'error');
         }
+        pushedFor.set(c.wallet, key);
+      } else if (c.pushedFor === key) {
+        pushedFor.set(c.wallet, key);
       }
     }
   }
@@ -156,12 +164,13 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
     keep.has(wallet)
       ? d.db
           .prepare(
-            `INSERT INTO wallet_delegation_watch (chain_id, wallet, delegate, checked_at, attempted_at, changed_at)
-             VALUES (?, ?, ?, ?, ?, ?)
+            `INSERT INTO wallet_delegation_watch (chain_id, wallet, delegate, checked_at, attempted_at, changed_at, pushed_for)
+             VALUES (?, ?, ?, ?, ?, ?, NULL)
              ON CONFLICT (chain_id, wallet) DO UPDATE SET
                delegate = excluded.delegate,
                checked_at = excluded.checked_at,
                attempted_at = excluded.attempted_at,
+               pushed_for = NULL,
                changed_at = CASE
                  WHEN wallet_delegation_watch.checked_at IS NOT NULL
                   AND wallet_delegation_watch.delegate IS excluded.delegate
@@ -170,10 +179,12 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
           .bind(d.chainId, wallet, keep.get(wallet) ?? null, d.now, d.now, d.now)
       : d.db
           .prepare(
-            `INSERT INTO wallet_delegation_watch (chain_id, wallet, attempted_at) VALUES (?, ?, ?)
-             ON CONFLICT (chain_id, wallet) DO UPDATE SET attempted_at = excluded.attempted_at`,
+            `INSERT INTO wallet_delegation_watch (chain_id, wallet, attempted_at, pushed_for) VALUES (?, ?, ?, ?)
+             ON CONFLICT (chain_id, wallet) DO UPDATE SET
+               attempted_at = excluded.attempted_at,
+               pushed_for = COALESCE(excluded.pushed_for, wallet_delegation_watch.pushed_for)`,
           )
-          .bind(d.chainId, wallet, d.now),
+          .bind(d.chainId, wallet, d.now, pushedFor.get(wallet) ?? null),
   );
   await d.db.batch(writes);
   return out;

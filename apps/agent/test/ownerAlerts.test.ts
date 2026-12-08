@@ -390,3 +390,69 @@ describe('delegation watch rotation', () => {
     expect(picked[1]!.slice(0, 5)).toEqual(wallets.slice(20));
   });
 });
+
+describe('each channel on its own', () => {
+  it('outflow: Push goes while Telegram must be retried, once; the retry sends only what did not go', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    settings(db, OWNER, 1);
+    settings(db, OTHER, 1);
+    addRow(db, 10, 0, 1, move(OWNER));
+    addRow(db, 10, 1, 1, move(OTHER));
+    const telegram: string[] = [];
+    const pushed: string[] = [];
+    let otherFails = true;
+    const { deps } = outflowDeps(d1, {
+      deliver: async (m): Promise<KeeperChannelResult> => {
+        if (m.wallet === OTHER && otherFails) return 'retry';
+        telegram.push(m.wallet);
+        return 'sent';
+      },
+      push: async (w) => {
+        pushed.push(w);
+      },
+    });
+    const first = await runVaultOutflowPass(deps);
+    expect(first.heldForRetry).toBe(true);
+    expect(telegram).toEqual([OWNER]);
+    expect(pushed.sort()).toEqual([OWNER, OTHER].sort());
+    expect(cursorOf(db)).toEqual({ b: 1, l: 0 });
+    // Telegram still down: nothing is repeated.
+    await runVaultOutflowPass(deps);
+    expect(telegram).toEqual([OWNER]);
+    expect(pushed).toHaveLength(2);
+    // Telegram back: only the missing message goes, and the cursor moves on.
+    otherFails = false;
+    await runVaultOutflowPass(deps);
+    expect(telegram).toEqual([OWNER, OTHER]);
+    expect(pushed).toHaveLength(2);
+    expect(cursorOf(db)).toEqual({ b: 10, l: 1 });
+  });
+
+  it('delegation: Push goes while Telegram must be retried, once per change', async () => {
+    const { d1, db } = sqliteD1();
+    settings(db, OWNER, null);
+    const pushed: string[] = [];
+    let fails = true;
+    const dep = (now: number): DelegationPassDeps => ({
+      db: d1,
+      chainId: CHAIN,
+      now,
+      codesOf: async () => [`0xef0100${'aa'.repeat(20)}`],
+      chatsOf: async (pairs) => pairs.map(() => 'chat-1'),
+      deliver: async () => (fails ? 'retry' : 'sent'),
+      push: async (w) => {
+        pushed.push(w);
+      },
+    });
+    await runDelegationPass(dep(NOW));
+    await runDelegationPass(dep(NOW + 1));
+    expect(pushed).toEqual([OWNER]);
+    fails = false;
+    const r = await runDelegationPass(dep(NOW + 2));
+    expect(r.told).toBe(1);
+    expect(pushed).toEqual([OWNER]);
+    const row = db.prepare(`SELECT delegate, pushed_for FROM wallet_delegation_watch WHERE wallet = ?`).get(OWNER);
+    expect(row).toEqual({ delegate: `0x${'aa'.repeat(20)}`, pushed_for: null });
+  });
+});

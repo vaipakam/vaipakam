@@ -24,8 +24,10 @@
  * WHERE. The Telegram chat linked to the owner's wallet on that network
  * (rendered and sent through the keeper routes' own `deliver`, so the
  * owner's alert phrase leads the message), and Push when the owner opted in
- * to it. A Telegram send that is refused for now stops the pass at that
- * transaction, so the next tick tries it again; Push is best effort.
+ * to it, each channel on its own. A Telegram send that is refused for now
+ * holds the pass at that transaction, so the next tick tries it again,
+ * sending only what did not go (the cursor row records what did); Push is
+ * best effort, tried once per owner and transaction.
  *
  * WHAT IT DOES NOT DO. It reads only rows the Diamond emitted
  * (`vault_emitter IS NULL`). It never alerts a movement older than
@@ -86,6 +88,15 @@ export interface Movement {
 interface Cursor {
   block: number;
   log: number;
+}
+
+/** The channels already done for each owner of the transaction the pass is
+ *  holding (a Telegram send there must be retried). The next tick sends only
+ *  what is not done, so a retry never repeats a message that went. */
+interface Held {
+  tx: string;
+  telegram: string[];
+  push: string[];
 }
 
 /** What the pass needs from the outside, so it runs in a test without a
@@ -180,7 +191,8 @@ export async function wantsOutflowAlert(
 /** Run the pass for one chain. */
 export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPassResult> {
   const result: OutflowPassResult = { sent: 0, skipped: 0, cursor: null, heldForRetry: false };
-  const cursor = await readCursor(d.db, d.chainId);
+  const stored = await readCursor(d.db, d.chainId);
+  const cursor = stored?.at ?? null;
   if (!cursor) {
     // First run (or the first after a new Diamond cleared the cursor): start
     // at the newest row, so nothing already stored is announced.
@@ -193,7 +205,7 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
       .bind(d.chainId)
       .first<{ block_number: number; log_index: number }>();
     const start = newest ? { block: newest.block_number, log: newest.log_index } : { block: 0, log: -1 };
-    await writeCursor(d.db, d.chainId, start, d.now);
+    await writeCursor(d.db, d.chainId, start, null, d.now);
     result.cursor = start;
     return result;
   }
@@ -217,25 +229,29 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
   const whole = cut && txs.length > 1 ? txs.slice(0, -1) : txs;
 
   let at: Cursor = cursor;
+  let held: Held | null = null;
   let alerts = 0;
   for (const tx of whole) {
     const view = cut && txs.length === 1 ? await longTx(d.db, d.chainId, tx) : shortTx(tx);
     const stale = d.now - tx.rows[0]!.block_at > OUTFLOW_MAX_AGE_SECONDS;
     if (!stale && view.byOwner.size > 0) {
       if (alerts + view.byOwner.size > OUTFLOW_ALERTS_PER_TICK && alerts > 0) break;
-      const outcome = await alertOwners(d, tx.hash, view);
+      const key = `${tx.rows[0]!.block_number}:${tx.hash}`;
+      const done = stored?.held?.tx === key ? stored.held : { tx: key, telegram: [], push: [] };
+      const outcome = await alertOwners(d, tx.hash, view, done);
       result.sent += outcome.sent;
       result.skipped += outcome.skipped;
       alerts += view.byOwner.size;
       if (outcome.retry) {
         result.heldForRetry = true;
+        held = done;
         break;
       }
     }
     at = view.end;
   }
-  if (at !== cursor) {
-    await writeCursor(d.db, d.chainId, at, d.now);
+  if (at !== cursor || held) {
+    await writeCursor(d.db, d.chainId, at, held, d.now);
     result.cursor = at;
   }
   return result;
@@ -323,11 +339,15 @@ async function longTx(db: D1Database, chainId: number, tx: TxGroup): Promise<TxV
   return { byOwner, totals, end: { block, log: Math.max(fallback, last?.last ?? fallback) } };
 }
 
-/** Tell each owner in one transaction, where they want it. */
+/** Tell each owner in one transaction, where they want it, on each channel
+ *  on its own: a Telegram send that must be retried leaves the transaction
+ *  held, but Push is still tried, and every other owner is still told. What
+ *  went is added to `done`, so the retry sends only what did not. */
 async function alertOwners(
   d: OutflowPassDeps,
   txHash: string,
   view: TxView,
+  done: Held,
 ): Promise<{ sent: number; skipped: number; retry: boolean }> {
   const byOwner = view.byOwner;
   const owners = [...byOwner.keys()];
@@ -373,20 +393,22 @@ async function alertOwners(
       continue;
     }
     const chatId = chats[i] ?? null;
-    if (chatId !== null) {
+    if (chatId !== null && !done.telegram.includes(owner)) {
       const r = await d.deliver(alert, chatId);
-      if (r === 'retry') {
-        out.retry = true;
-        return out;
+      if (r === 'retry') out.retry = true;
+      else {
+        done.telegram.push(owner);
+        if (r === 'sent') out.sent++;
       }
-      if (r === 'sent') out.sent++;
     }
-    if (d.push) {
+    if (d.push && !done.push.includes(owner)) {
       try {
         await d.push(owner, alert);
       } catch (err) {
         console.error('[agent] vault outflow Push not sent:', err instanceof Error ? err.name : 'error');
       }
+      // Push is best effort: tried once per transaction, never repeated.
+      done.push.push(owner);
     }
   }
   return out;
@@ -403,21 +425,38 @@ async function settingsOf(db: D1Database, chainId: number, owners: readonly stri
   return new Map(results.map((r) => [r.wallet.toLowerCase(), r.flag]));
 }
 
-async function readCursor(db: D1Database, chainId: number): Promise<Cursor | null> {
+async function readCursor(db: D1Database, chainId: number): Promise<{ at: Cursor; held: Held | null } | null> {
   const row = await db
-    .prepare(`SELECT block_number, log_index FROM vault_outflow_alert_cursor WHERE chain_id = ?`)
+    .prepare(`SELECT block_number, log_index, held_tx, held_done FROM vault_outflow_alert_cursor WHERE chain_id = ?`)
     .bind(chainId)
-    .first<{ block_number: number; log_index: number }>();
-  return row ? { block: row.block_number, log: row.log_index } : null;
+    .first<{ block_number: number; log_index: number; held_tx: string | null; held_done: string | null }>();
+  if (!row) return null;
+  return { at: { block: row.block_number, log: row.log_index }, held: heldOf(row.held_tx, row.held_done) };
 }
 
-async function writeCursor(db: D1Database, chainId: number, c: Cursor, now: number): Promise<void> {
+/** The stored held state, or null when there is none or it is out of shape
+ *  (then the retry may repeat a message: a duplicate, never a lost alert). */
+function heldOf(tx: string | null, json: string | null): Held | null {
+  if (!tx || !json) return null;
+  try {
+    const v = JSON.parse(json) as { telegram?: unknown; push?: unknown };
+    const list = (x: unknown) => (Array.isArray(x) ? x.filter((w): w is string => typeof w === 'string') : []);
+    return { tx, telegram: list(v.telegram), push: list(v.push) };
+  } catch {
+    return null;
+  }
+}
+
+async function writeCursor(db: D1Database, chainId: number, c: Cursor, held: Held | null, now: number): Promise<void> {
+  const tx = held?.tx ?? null;
+  const json = held ? JSON.stringify({ telegram: held.telegram, push: held.push }) : null;
   await db
     .prepare(
-      `INSERT INTO vault_outflow_alert_cursor (chain_id, block_number, log_index, updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (chain_id) DO UPDATE SET block_number = excluded.block_number, log_index = excluded.log_index, updated_at = excluded.updated_at`,
+      `INSERT INTO vault_outflow_alert_cursor (chain_id, block_number, log_index, held_tx, held_done, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (chain_id) DO UPDATE SET block_number = excluded.block_number, log_index = excluded.log_index,
+         held_tx = excluded.held_tx, held_done = excluded.held_done, updated_at = excluded.updated_at`,
     )
-    .bind(chainId, c.block, c.log, now)
+    .bind(chainId, c.block, c.log, tx, json, now)
     .run();
 }
 
