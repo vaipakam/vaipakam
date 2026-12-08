@@ -198,6 +198,10 @@
       "types": "./src/positionNft.d.mts",
       "default": "./src/positionNft.mjs"
     },
+    "./positionTokenId": {
+      "types": "./src/positionTokenId.ts",
+      "default": "./src/positionTokenId.ts"
+    },
     "./positionNftReads": {
       "types": "./src/positionNftReads.ts",
       "default": "./src/positionNftReads.ts"

@@ -10,8 +10,9 @@ import { figured, textValue, type Receipt, type ReceiptText } from '../receipt/t
 import { tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps } from '../ui/format';
 import type { GiveReview } from './giveReview';
+import { positionTokenText, type ReadNetwork } from '../positions/positionTokenText';
 
-export function giveReceipt(r: GiveReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): Receipt {
+export function giveReceipt(r: GiveReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>, on: ReadNetwork): Receipt {
   const { text, format } = copy;
   const asset = r.loan.principalAsset;
   const amt = (v: bigint) => figured((x) => tokenAmount(v, asset, meta, format, x));
@@ -36,7 +37,7 @@ export function giveReceipt(r: GiveReview, meta: TokenMetaMap | null, copy: Pick
           });
 
   const rows: Receipt['rows'][number][] = [
-    row(text('give.rowGive'), format('give.give', { id: r.loanId.toString(), token: r.tokenId.toString() }), true),
+    row(text('give.rowGive'), format('give.give', { id: r.loanId.toString(), token: positionTokenText(r.tokenId, on) }), true),
     row(text('give.rowTo'), r.receiver, true),
     row(text('give.rowGets'), gets, true),
     row(text('give.rowHeld'), r.heldForLender === null ? text('give.heldUnread') : r.heldForLender === 0n ? text('give.heldNone') : figured((x) => format('give.held', { amount: tokenAmount(r.heldForLender!, asset, meta, format, x) })), true),
