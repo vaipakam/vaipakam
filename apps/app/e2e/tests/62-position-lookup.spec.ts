@@ -31,7 +31,7 @@ test('a wallet shows its Vaipakam position as a card that opens the full check',
       const { positionTokenId } = (await getOffer(offerId)) as { positionTokenId: bigint };
       const tokenId = String(positionTokenId);
 
-      await page.goto('/positions/lookup', { waitUntil: 'domcontentloaded' });
+      await page.goto('/lookup', { waitUntil: 'domcontentloaded' });
       await paste(page, account.address);
       await expect(page).toHaveURL(new RegExp(`/positions/wallet/${account.address}$`, 'i'));
 
@@ -69,7 +69,7 @@ test('a wallet with no positions says so on every network', async ({ launchWalle
       }),
   );
   const nobody = privateKeyToAccount(generatePrivateKey()).address;
-  await page.goto('/positions/lookup', { waitUntil: 'domcontentloaded' });
+  await page.goto('/lookup', { waitUntil: 'domcontentloaded' });
   // All lowercase carries no checksum and is taken as it is.
   await paste(page, nobody.toLowerCase());
   const none = page.getByTestId('nft-wallet-none');
@@ -96,7 +96,7 @@ test('a link to another contract gets a red verdict naming it; a bare number is 
   const { page } = await launchWallet('lender');
   // The old `/nft` path still lands on the lookup.
   await page.goto('/nft', { waitUntil: 'domcontentloaded' });
-  await expect(page).toHaveURL(/\/positions\/lookup$/);
+  await expect(page).toHaveURL(/\/lookup$/);
   const other = '0x' + '7e'.repeat(20);
   await paste(page, `https://sepolia.basescan.org/nft/${other}/7`);
   const verdict = page.getByTestId('nft-verdict-not-ours');

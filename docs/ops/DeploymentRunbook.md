@@ -2415,7 +2415,7 @@ public tools. #1959 ported both, and `APP_TARGET` was flipped with
 them, so the marketing site's links resolve to `app.vaipakam.com` and
 every destination they name exists there. (The old NFT verifier was
 already fine: it was ported as `/nft`, and is now the public position
-lookup at `/positions/lookup`, which `/nft` and `/nft-verifier` redirect
+lookup at `/lookup`, which `/nft` and `/nft-verifier` redirect
 to, #4358.)
 
 What remains is the `/recover` guide links, and they are held for a

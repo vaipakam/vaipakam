@@ -19,7 +19,7 @@
  * A bare token id is refused on purpose: ids repeat on every network and
  * every NFT contract, so an id alone cannot say which token was offered.
  *
- * Routes: `/positions/lookup` (the box), `/positions/wallet/<address>`,
+ * Routes: `/lookup` (the box), `/positions/wallet/<address>`,
  * `/positions/token/<chainId>/<id>` (the full check of one token, which the
  * app's position pages link to). The old `/nft` paths redirect here; the
  * old `/nft/<id>` reads as the token on the network reads target.
@@ -41,7 +41,7 @@
  */
 import { useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useConfig, useEnsName, usePublicClient } from 'wagmi';
 import { getPublicClient } from 'wagmi/actions';
 import type { PublicClient } from 'viem';
@@ -212,12 +212,21 @@ function LinkVerdictCard({ verdict }: { verdict: Exclude<LinkVerdict, { kind: 'o
 
 function PasteBox({ initial }: { initial: string }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [input, setInput] = useState(initial);
   const [shown, setShown] = useState<{ problem: string } | { verdict: Exclude<LinkVerdict, { kind: 'ours' }> } | null>(null);
   const reading = readPaste(input);
   const submit = () => {
     if (reading.kind === 'wallet') {
       setShown(null);
+      // Pasting the same wallet again is how a visitor retries after
+      // "couldn't check" or "too many checks": the route does not change,
+      // so the checks would otherwise stay as they were. Ask again.
+      void queryClient.invalidateQueries({
+        predicate: (q) =>
+          q.queryKey[0] === 'nftWalletCheck' &&
+          String(q.queryKey[2]).toLowerCase() === reading.address.toLowerCase(),
+      });
       navigate(`/positions/wallet/${reading.address}`);
       return;
     }
@@ -228,6 +237,8 @@ function PasteBox({ initial }: { initial: string }) {
       );
       if (verdict.kind === 'ours') {
         setShown(null);
+        // Same reason as the wallet: a repeated paste re-reads the token.
+        void queryClient.invalidateQueries({ queryKey: ['nftVerify', verdict.chainId, verdict.tokenId] });
         navigate(`/positions/token/${verdict.chainId}/${verdict.tokenId}`);
       } else {
         setShown({ verdict });
@@ -757,7 +768,7 @@ export function LegacyNftPathRedirect() {
     ? `/positions/wallet/${address}`
     : chainId && tokenId
       ? `/positions/token/${chainId}/${tokenId}`
-      : '/positions/lookup';
+      : '/lookup';
   return <Navigate to={to} replace />;
 }
 
@@ -767,7 +778,7 @@ export function LegacyNftRedirect() {
   const { tokenId } = useParams();
   const { readChain } = useActiveChain();
   const id = routeTokenId(tokenId);
-  return <Navigate to={id ? `/positions/token/${readChain.chainId}/${id}` : '/positions/lookup'} replace />;
+  return <Navigate to={id ? `/positions/token/${readChain.chainId}/${id}` : '/lookup'} replace />;
 }
 
 export function PositionLookup() {

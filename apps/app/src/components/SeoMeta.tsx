@@ -108,18 +108,17 @@ function metaForPath(rawPathname: string): RouteMeta {
   if (pathname === '/offers') return { ...seo.offers, index: true };
   if (pathname === '/desk') return { ...seo.desk, index: true };
   if (pathname === '/vpfi') return { ...seo.vpfi, index: true };
-  // #4358 — the public position lookup. It carries its own title and
-  // description but is NOT indexable: it sits under `/positions`, which
-  // `_headers.base` noindexes for a crawler that does not run the app, and
-  // this row must say the same (round 35 P3 on the old `/nft` rows). Its
-  // results are an unbounded space of thin lookups anyway. Anything deeper
-  // is NotFound in the router and falls to the `/positions` row below. The
+  // #4358 — the public position lookup. Its paste box (`/lookup`) is
+  // indexable and in the sitemap; its results are not. A wallet's list
+  // (`/positions/wallet/<address>`) and a token check
+  // (`/positions/token/<chainId>/<id>`) are an unbounded space of thin
+  // lookups the sitemap never lists, and `_headers.base` noindexes them
+  // under `/positions/*`, so a crawler that does not run the app sees the
+  // same decision (round 35 P3 on the old `/nft` rows). Anything deeper is
+  // NotFound in the router and falls to the `/positions` row below. The
   // old `/nft` paths are redirects and fall to the NotFound row.
-  if (
-    pathname === '/positions/lookup' ||
-    inSection(pathname, '/positions/wallet') ||
-    inTwoSegmentSection(pathname, '/positions/token')
-  ) {
+  if (pathname === '/lookup') return { ...seo.positionLookup, index: true };
+  if (inSection(pathname, '/positions/wallet') || inTwoSegmentSection(pathname, '/positions/token')) {
     return { ...seo.positionLookup, index: false };
   }
   if (pathname === '/help') return { ...seo.help, index: true };

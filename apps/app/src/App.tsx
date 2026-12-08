@@ -173,7 +173,7 @@ function LegacyVpfiVaultRedirect() {
  *
  *  It strips the locale and RE-ENTERS the router at the unprefixed
  *  path, deliberately rather than mapping the renames itself. The
- *  alias routes above already know that `/nft-verifier` is `/positions/lookup` and
+ *  alias routes above already know that `/nft-verifier` is `/lookup` and
  *  that `#step-2` is `#deposit`; duplicating that table here would
  *  give the two copies somewhere to drift apart, and the localized
  *  half would be the copy nobody notices is wrong. Two client-side
@@ -252,15 +252,16 @@ export function App() {
         <Route path="/statement" element={<Statement />} />
         <Route path="/vpfi" element={<Vpfi />} />
         {/* #4358 — the public, read-only position lookup: no wallet needed.
-            The paste box, a wallet's positions on every network, and one
-            token's full check on a named network. The static segments rank
-            above `/positions/:loanId`. */}
-        <Route path="/positions/lookup" element={<PositionLookup />} />
+            `/lookup` is the paste box (indexable, so it sits outside the
+            noindexed `/positions` section); a wallet's positions on every
+            network and one token's full check sit under `/positions`,
+            where their static segments rank above `/positions/:loanId`. */}
+        <Route path="/lookup" element={<PositionLookup />} />
         <Route path="/positions/wallet/:address" element={<PositionLookup />} />
         <Route path="/positions/token/:chainId/:tokenId" element={<PositionLookup />} />
         {/* The lookup's old `/nft` paths. `/nft/<id>` from before networks
             were named goes to the network reads target. */}
-        <Route path="/nft" element={<Navigate to="/positions/lookup" replace />} />
+        <Route path="/nft" element={<Navigate to="/lookup" replace />} />
         <Route path="/nft/wallet/:address" element={<LegacyNftPathRedirect />} />
         <Route path="/nft/:chainId/:tokenId" element={<LegacyNftPathRedirect />} />
         <Route path="/nft/:tokenId" element={<LegacyNftRedirect />} />
@@ -314,7 +315,7 @@ export function App() {
             old host started redirecting here — which is the one thing
             the deployment runbook promises retiring the host will not
             do. */}
-        <Route path="/nft-verifier" element={<Navigate to="/positions/lookup" replace />} />
+        <Route path="/nft-verifier" element={<Navigate to="/lookup" replace />} />
         {/* The pre-rename console paths. The retired router kept both
             for stale bookmarks; dropping them here would have 404'd
             every one the moment the old host started redirecting. The

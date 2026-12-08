@@ -192,13 +192,13 @@
   X-Robots-Tag: noindex
 
 # `/nft` and `/nft/*` — the position lookup's OLD paths (#4358). The
-# lookup now lives under `/positions` (`/positions/lookup`,
-# `/positions/wallet/<address>`, `/positions/token/<chainId>/<id>`), which
-# the wallet-gated block above already noindexes, so these are SPA aliases
-# now: a crawler that never runs `Navigate` would otherwise index the 200
-# shell. The lookup is a read-only page anyone can open without a wallet,
-# but it is not indexed: its results are an unbounded space of thin
-# lookups, and its paste box sits under the `/positions/*` rule.
+# lookup's paste box is `/lookup` (indexable, in the sitemap; its deeper
+# paths are noindexed in the childless block below), and its results live
+# under `/positions` (`/positions/wallet/<address>`,
+# `/positions/token/<chainId>/<id>`), which the wallet-gated block above
+# already noindexes: an unbounded space of thin lookups. So these are SPA
+# aliases now, and a crawler that never runs `Navigate` would otherwise
+# index the 200 shell.
 /nft
   X-Robots-Tag: noindex
 /nft/*
@@ -220,6 +220,8 @@
 /offers/*
   X-Robots-Tag: noindex
 /desk/*
+  X-Robots-Tag: noindex
+/lookup/*
   X-Robots-Tag: noindex
 /vpfi/*
   X-Robots-Tag: noindex
@@ -397,10 +399,10 @@
 # cannot touch anything this app wants indexed: EVERY url in the
 # generated sitemap is single-segment, which `src/lib/localeHeaders.test.ts`
 # asserts precisely so this rule stays safe. What it does catch beyond
-# the locale aliases is `/nft/:tokenId` — a per-token lookup with an
-# unbounded url space that the sitemap already omits, so withholding it
-# from the index is right on its own merits; the verifier's own entry
-# point `/nft` stays indexable.
+# the locale aliases is any two-segment path such as the old
+# `/nft/:tokenId` alias — never in the sitemap, so withholding it from
+# the index is right on its own merits; the position lookup's own entry
+# point `/lookup` is single-segment and stays indexable.
 #
 # RESIDUAL, stated rather than hidden: a BARE `/es` is not covered.
 # `/:locale` as a pattern would match every single-segment path —

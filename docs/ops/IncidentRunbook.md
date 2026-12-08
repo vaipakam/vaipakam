@@ -1893,7 +1893,7 @@ Write every notice from these. Do not improvise around them.
   the app's Help for that network. A name or a picture proves nothing.
 - **May say:** open Vaipakam by typing its address or from your own bookmark.
   The addresses are `app.vaipakam.com` for the app (the read-only position
-  lookup, which needs no wallet, is at `/positions/lookup`; the old `/nft`
+  lookup, which needs no wallet, is at `/lookup`; the old `/nft`
   redirects there) and `vaipakam.com` for the site.
 - **Must NOT say "Vaipakam never sends links".** It does. The keeper's and the
   agent's Telegram and Push alerts carry a link to the loan in the app. Tell

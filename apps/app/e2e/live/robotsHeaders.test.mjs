@@ -44,15 +44,18 @@ describe('robotsHeaders', () => {
 
   // The coverage row this drive replaces: a public route's child carries
   // noindex and the route itself does not (`/borrow/1` against `/borrow`).
-  // `/nft` was the pair until #4358 moved the position lookup under
-  // `/positions`; its old paths are aliases now and carry noindex both ways.
+  // `/nft` was the pair until #4358 moved the position lookup to `/lookup`
+  // (results under `/positions`); its old paths are aliases now and carry
+  // noindex both ways.
   it('asks the committed policy for noindex on /borrow/1 and nothing on /borrow', () => {
     const rules = parseHeadersFile(HEADERS);
     expect(expectedRobots(rules, '/borrow/1')).toEqual(['noindex']);
     expect(expectedRobots(rules, '/borrow')).toEqual([]);
     expect(expectedRobots(rules, '/nft')).toEqual(['noindex']);
     expect(expectedRobots(rules, '/nft/1')).toEqual(['noindex']);
-    expect(expectedRobots(rules, '/positions/lookup')).toEqual(['noindex']);
+    expect(expectedRobots(rules, '/lookup')).toEqual([]);
+    expect(expectedRobots(rules, '/lookup/x')).toEqual(['noindex']);
+    expect(expectedRobots(rules, '/positions/wallet/0xabc')).toEqual(['noindex']);
     const probes = robotsProbes(rules);
     expect(probes.find((p) => p.path === '/borrow/1')?.expected).toEqual(['noindex']);
     expect(probes.find((p) => p.path === '/borrow')?.expected).toEqual([]);

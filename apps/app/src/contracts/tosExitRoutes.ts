@@ -58,9 +58,9 @@ const EXIT_PREFIXES = [
   // READ-ONLY surfaces (review round 11 P2). Not exits — nothing here
   // gets a user out of anything — but nothing here takes on exposure
   // either: `/help` is the explainer, `/activity` is the user's own
-  // history, and `/nft` is the position lookup's old path (the lookup
-  // now lives under `/positions`, listed above), kept so its redirect
-  // runs. None makes a single
+  // history, `/lookup` is the public position lookup (its results live
+  // under `/positions`, listed above), and `/nft` is its old path, kept
+  // so its redirect runs. None makes a single
   // write, Diamond or otherwise, which the module docstring's own rule
   // makes the test: the gate applies to routes that let a user take on
   // NEW exposure.
@@ -73,6 +73,7 @@ const EXIT_PREFIXES = [
   // gate still covers anything these pages might grow later.
   '/help',
   '/activity',
+  '/lookup',
   '/nft',
   // The verifier's legacy alias needs its OWN entry: `isExitRoute`
   // matches `path === prefix || path.startsWith(prefix + '/')`, which
