@@ -111,7 +111,7 @@ test('a template substitution is read for what it can render, joined with the fi
 });
 
 test('an array child is read element by element, joined in order', () => {
-  const tsx = 'const A = () => <p>{["Held in escrow", "ok"]}</p>;\nconst B = ({ ok }) => <p>{["Borrow from the instant ", ...[ok ? "pool" : "market"]]}</p>;\nconst C = () => <p>{[<b key="a">x</b>, "fine"]}</p>;\n';
+  const tsx = 'const A = () => <p>{["Held in escrow", " ok"]}</p>;\nconst B = ({ ok }) => <p>{["Borrow from the instant ", ...[ok ? "pool" : "market"]]}</p>;\nconst C = () => <p>{[<b key="a">x</b>, "fine"]}</p>;\n';
   const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-instant-pool 2']);
 });
@@ -161,6 +161,11 @@ test('a conditional child is also read as rendering nothing', () => {
     checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`).sort(),
     ['site-instant-pool 1', 'site-instant-pool 3', 'site-rewards-yield 2'],
   );
+});
+
+test('an allowed phrase split across array elements stays allowed', () => {
+  const tsx = 'const A = () => <p>{["There is no ", "pooled liquidity"]}</p>;\nconst B = () => <p>{["A ", "pooled liquidity"]}</p>;\n';
+  assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-instant-pool 2']);
 });
 
 test('a content page is read as the prose a reader sees', () => {

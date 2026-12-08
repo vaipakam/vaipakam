@@ -183,10 +183,10 @@ export function jsxPieces(source, fileName = 'x.tsx') {
       // still one phrase.
       const parts = n.elements.map((e) => (ts.isSpreadElement(e) ? alternatives(e.expression) : alternatives(e)));
       if (parts.every((p) => p.length === 0)) return [];
-      // Each element is also read alone: elements render with no space
-      // between them, so a word at an element's edge would otherwise run
-      // into its neighbour and slip past a whole-word match.
-      return [...new Set([...parts.reduce((acc, p) => join(acc, p), ['']), ...parts.flat()])];
+      // Read only as React renders it: the elements one after another, with
+      // no space between them. An element is not read alone, or it would lose
+      // the words around it that an allowed use needs.
+      return parts.reduce((acc, p) => join(acc, p), ['']);
     }
     // An element in an expression ({ok && <b>x</b>}, an array element)
     // renders its own run of text; one that renders no text stands as a space.
