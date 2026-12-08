@@ -1646,7 +1646,7 @@ The `configure` phase runs `ConfigureNFTImageURIs.s.sol`, which sets the positio
 
 Set all seventeen; none is left unset.
 
-Every side and status picture reads "Verify at app.vaipakam.com/nft". The app on that domain must serve the `/nft` verifier before mainnet (#4358). If the mainnet app domain differs, the brand thread regenerates the set with the new line before pinning.
+The pictures show side and status only: no web address, amount or id (Raaj, 2026-12-08). The set is the same on every network and needs no change if the app domain changes. A holder checks a position on the app's public read-only position page, which reads the token on-chain.
 
 ---
 
