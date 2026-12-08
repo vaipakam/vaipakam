@@ -3775,7 +3775,7 @@
       "lapseScheduleNone": "لا شيء محدد على هذه الشبكة؛ على مرآة المكافآت تأتي المواعيد من الشبكة الأساسية، لذا قد ينقضي يوم صُفّر",
       "discountVpfiPrice": "سعر VPFI لخصومات الرسوم",
       "discountVpfiPriceHint": "السعر المستخدم لتقييم خصم رسوم يؤخذ بعملة VPFI.",
-      "discountVpfiPriceUnset": "غير محدد، لذا يعود الخصم إلى الرسم العادي",
+      "discountVpfiPriceUnset": "غير محدد، لذا لا يُدفع أي خصم بعملة VPFI؛ ويُخصم خصم المُقرض المؤهل بدلاً من ذلك من الرسم بالأصل المُقرَض",
       "discountEthPriceAsset": "أصل سعر ETH لخصومات الرسوم",
       "ethPerVpfi": "{{amount}} ETH لكل VPFI",
       "padSize": "{{amount}} في مرساة التسعير",

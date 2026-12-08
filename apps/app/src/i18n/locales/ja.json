@@ -3775,7 +3775,7 @@
       "lapseScheduleNone": "このネットワークでは未設定。報酬ミラーでは期限が正規のネットワークから来るため、ゼロにされた日は引き続き失効し得ます",
       "discountVpfiPrice": "手数料割引用の VPFI 価格",
       "discountVpfiPriceHint": "VPFI で受ける手数料割引の評価に使う価格。",
-      "discountVpfiPriceUnset": "未設定のため、割引は通常の手数料に戻ります",
+      "discountVpfiPriceUnset": "未設定のため、割引は VPFI では支払われません。対象となる貸し手の割引は、代わりに貸付資産建ての手数料から差し引かれます",
       "discountEthPriceAsset": "手数料割引用の ETH 価格資産",
       "ethPerVpfi": "1 VPFI あたり {{amount}} ETH",
       "padSize": "価格アンカー内の {{amount}}",

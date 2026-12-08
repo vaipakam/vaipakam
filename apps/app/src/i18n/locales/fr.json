@@ -3775,7 +3775,7 @@
       "lapseScheduleNone": "aucun défini sur ce réseau ; sur un miroir des récompenses, les échéances viennent du réseau canonique, donc un jour mis à zéro peut encore expirer",
       "discountVpfiPrice": "Prix du VPFI pour les remises sur frais",
       "discountVpfiPriceHint": "Le prix utilisé pour évaluer une remise sur frais prise en VPFI.",
-      "discountVpfiPriceUnset": "non défini, donc la remise revient aux frais normaux",
+      "discountVpfiPriceUnset": "non défini, donc aucune remise n’est réglée en VPFI ; la remise d’un prêteur éligible est déduite des frais dans l’actif prêté",
       "discountEthPriceAsset": "Actif de prix de l’ETH pour les remises sur frais",
       "ethPerVpfi": "{{amount}} ETH par VPFI",
       "padSize": "{{amount}} dans l’ancre de prix",

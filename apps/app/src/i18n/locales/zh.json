@@ -3775,7 +3775,7 @@
       "lapseScheduleNone": "本网络未设置；在奖励镜像网络上，期限来自主网络，因此被清零的一天仍可能失效",
       "discountVpfiPrice": "用于费用折扣的 VPFI 价格",
       "discountVpfiPriceHint": "用于计算以 VPFI 抵扣的费用折扣价值的价格。",
-      "discountVpfiPriceUnset": "未设置，因此折扣回落为正常费用",
+      "discountVpfiPriceUnset": "未设置，因此折扣不以 VPFI 支付；符合条件的出借人的折扣改为从出借资产计价的费用中扣除",
       "discountEthPriceAsset": "用于费用折扣的 ETH 价格资产",
       "ethPerVpfi": "每 VPFI {{amount}} ETH",
       "padSize": "定价锚中的 {{amount}}",

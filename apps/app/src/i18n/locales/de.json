@@ -3775,7 +3775,7 @@
       "lapseScheduleNone": "auf diesem Netzwerk keiner festgelegt; auf einem Belohnungs-Spiegel kommen die Fristen vom kanonischen Netzwerk, daher kann ein auf null gesetzter Tag trotzdem verfallen",
       "discountVpfiPrice": "VPFI-Preis für Gebührenrabatte",
       "discountVpfiPriceHint": "Der Preis, mit dem ein in VPFI genommener Gebührenrabatt bewertet wird.",
-      "discountVpfiPriceUnset": "nicht festgelegt, daher fällt der Rabatt auf die normale Gebühr zurück",
+      "discountVpfiPriceUnset": "nicht festgelegt, daher wird kein Rabatt in VPFI bezahlt; der Rabatt eines berechtigten Kreditgebers wird stattdessen von der Gebühr im verliehenen Asset abgezogen",
       "discountEthPriceAsset": "ETH-Preis-Asset für Gebührenrabatte",
       "ethPerVpfi": "{{amount}} ETH pro VPFI",
       "padSize": "{{amount}} im Preisanker",

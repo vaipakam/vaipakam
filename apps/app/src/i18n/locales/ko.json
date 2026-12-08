@@ -3775,7 +3775,7 @@
       "lapseScheduleNone": "이 네트워크에는 설정되지 않음. 보상 미러에서는 기한이 정식 네트워크에서 오므로 0으로 처리된 날도 여전히 소멸할 수 있습니다",
       "discountVpfiPrice": "수수료 할인용 VPFI 가격",
       "discountVpfiPriceHint": "VPFI로 받는 수수료 할인의 가치를 평가하는 데 쓰는 가격.",
-      "discountVpfiPriceUnset": "설정되지 않아 할인이 일반 수수료로 돌아갑니다",
+      "discountVpfiPriceUnset": "설정되지 않아 할인은 VPFI로 지급되지 않습니다. 대상 대출자의 할인은 대신 대출 자산으로 낸 수수료에서 차감됩니다",
       "discountEthPriceAsset": "수수료 할인용 ETH 가격 자산",
       "ethPerVpfi": "VPFI당 {{amount}} ETH",
       "padSize": "가격 기준점의 {{amount}}",

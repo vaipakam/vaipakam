@@ -8920,7 +8920,7 @@ const copySource = {
     lapseScheduleNone: 'none set on this network; on a reward mirror the deadlines come from the canonical network, so a zeroed day can still lapse',
     discountVpfiPrice: 'VPFI price for fee discounts',
     discountVpfiPriceHint: 'The price used to value a fee discount taken in VPFI.',
-    discountVpfiPriceUnset: 'not set, so the discount falls back to the normal fee',
+    discountVpfiPriceUnset: 'not set, so no discount is paid in VPFI; an eligible lender’s discount comes off the fee in the lending asset instead',
     discountEthPriceAsset: 'ETH price asset for fee discounts',
     ethPerVpfi: tmpl('{{amount}} ETH per VPFI', ['amount']),
     padSize: tmpl('{{amount}} in the pricing anchor', ['amount']),

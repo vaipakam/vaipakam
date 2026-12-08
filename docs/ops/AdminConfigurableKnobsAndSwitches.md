@@ -2075,7 +2075,9 @@ Read together through `getVPFIDiscountConfig`. `weiPerVpfi` is the ETH
 wei one VPFI is valued at when a fee discount is taken in VPFI
 (`setVPFIDiscountRate`); `ethPriceAsset` is the token the ETH price is read
 through (`setVPFIDiscountETHPriceAsset`, WETH on mainnet). Either at zero
-turns the discount off, and the normal fee applies.
+turns off paying a discount in VPFI only: an eligible lender's holding
+discount (and any Full-tariff discount) is then taken off the fee in the
+lending asset instead (`directReductionYieldFee`).
 
 ## Operational policy summary
 

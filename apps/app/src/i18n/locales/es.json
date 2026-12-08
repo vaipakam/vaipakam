@@ -3775,7 +3775,7 @@
       "lapseScheduleNone": "ninguno establecido en esta red; en un espejo de recompensas los plazos vienen de la red canónica, así que un día anulado aún puede caducar",
       "discountVpfiPrice": "Precio de VPFI para descuentos de comisión",
       "discountVpfiPriceHint": "El precio usado para valorar un descuento de comisión tomado en VPFI.",
-      "discountVpfiPriceUnset": "no establecido, así que el descuento vuelve a la comisión normal",
+      "discountVpfiPriceUnset": "no establecido, así que ningún descuento se paga en VPFI; el descuento de un prestamista que cumple los requisitos se resta de la comisión en el activo prestado",
       "discountEthPriceAsset": "Activo de precio de ETH para descuentos de comisión",
       "ethPerVpfi": "{{amount}} ETH por VPFI",
       "padSize": "{{amount}} en el ancla de precios",
