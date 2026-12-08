@@ -17,9 +17,12 @@
  *        - up: the routes AND the chain's own measurement both clear the next
  *          step, and keeperTier has not moved after the rule's own time at
  *          depth for that step plus {@link UP_SLACK_SEC}.
- *      Either one names what keeps the keeper from sending, when something
- *      does. It re-sends every {@link RESEND_SEC} while it holds, and one
- *      recovery message closes it. A tier capped by the chain's own
+ *      The time a condition has held is counted as the rule counts time at
+ *      depth: a gap between runs longer than the rule's interval does not
+ *      count. Either one names what keeps the keeper from sending, when
+ *      something does. It re-sends every {@link RESEND_SEC} while it holds,
+ *      each direction on its own record, and one recovery message closes it
+ *      (also when the gap turns the other way). A tier capped by the chain's own
  *      measurement is not out of step: the chain enforces that cap.
  *
  * A run in which no route answered, or the chain's measurement did not read
@@ -49,6 +52,11 @@ export interface TierAlertRow {
   out_dir: 'down' | 'up' | null;
   out_since: number | null;
   out_tier: number | null;
+  /** Unix s of the last run that saw the condition with evidence. */
+  out_last: number | null;
+  /** Seconds the condition has held, counting only gaps between runs no
+   *  longer than the rule's interval, as the rule counts time at depth. */
+  out_held: number | null;
 }
 
 /** What one run saw for an asset. */
@@ -67,7 +75,7 @@ export interface TierObservation {
 export type OutOfStep =
   | { kind: 'none' }
   | { kind: 'unknown' }
-  | { kind: 'waiting' | 'overdue'; dir: 'down' | 'up'; since: number; waitSec: number };
+  | { kind: 'waiting' | 'overdue'; dir: 'down' | 'up'; since: number; heldSec: number; waitSec: number };
 
 export interface TierAlertAssessment {
   /** A tier change to report, or null. */
@@ -102,19 +110,31 @@ export function assessTierAlert(
 
   const gap = gapOf(o);
   let outOfStep: OutOfStep;
-  let out: Pick<TierAlertRow, 'out_dir' | 'out_since' | 'out_tier'>;
+  let out: Pick<TierAlertRow, 'out_dir' | 'out_since' | 'out_tier' | 'out_last' | 'out_held'>;
   if (gap === 'unknown') {
     outOfStep = { kind: 'unknown' };
-    out = { out_dir: prev?.out_dir ?? null, out_since: prev?.out_since ?? null, out_tier: prev?.out_tier ?? null };
+    out = {
+      out_dir: prev?.out_dir ?? null,
+      out_since: prev?.out_since ?? null,
+      out_tier: prev?.out_tier ?? null,
+      out_last: prev?.out_last ?? null,
+      out_held: prev?.out_held ?? null,
+    };
   } else if (gap === 'none') {
     outOfStep = { kind: 'none' };
-    out = { out_dir: null, out_since: null, out_tier: null };
+    out = { out_dir: null, out_since: null, out_tier: null, out_last: null, out_held: null };
   } else {
     const carry = prev !== null && prev.out_dir === gap && prev.out_tier === o.keeperTier && prev.out_since !== null;
     const since = carry ? prev.out_since! : nowSec;
+    // Held time is counted as the rule counts time at depth (#4075 r3): a
+    // gap between runs with evidence longer than the rule's interval does
+    // not count, so sparse runs never make a healthy signer look stuck.
+    const last = carry ? (prev.out_last ?? prev.out_since!) : nowSec;
+    const step = nowSec - last;
+    const heldSec = (carry ? (prev.out_held ?? 0) : 0) + (step >= 0 && step <= rules.intervalSec ? step : 0);
     const waitSec = gap === 'down' ? DOWN_WAIT_SEC : requiredSeconds(o.keeperTier + 1, rules) + UP_SLACK_SEC;
-    outOfStep = { kind: nowSec - since > waitSec ? 'overdue' : 'waiting', dir: gap, since, waitSec };
-    out = { out_dir: gap, out_since: since, out_tier: o.keeperTier };
+    outOfStep = { kind: heldSec > waitSec ? 'overdue' : 'waiting', dir: gap, since, heldSec, waitSec };
+    out = { out_dir: gap, out_since: since, out_tier: o.keeperTier, out_last: nowSec, out_held: heldSec };
   }
 
   const base = { chain_id: chainId, asset: asset.toLowerCase(), ...out };
@@ -175,7 +195,7 @@ export function effectOnNewLoans(change: { from: number; to: number }, chainTier
 }
 
 export function outOfStepText(s: Extract<OutOfStep, { dir: 'down' | 'up' }>, o: TierObservation, ctx: AlertContext, nowSec: number): string {
-  const hours = Math.floor((nowSec - s.since) / 3600);
+  const hours = Math.floor(s.heldSec / 3600);
   const what =
     s.dir === 'down'
       ? `the evidence calls for a step down from keeperTier ${o.keeperTier}, and it has not landed`
@@ -192,7 +212,7 @@ export function outOfStepText(s: Extract<OutOfStep, { dir: 'down' | 'up' }>, o: 
 export async function getTierAlert(db: KeeperD1, chainId: number, asset: string): Promise<TierAlertRow | null> {
   const row = await db
     .prepare(
-      `SELECT chain_id, asset, seen_tier, out_dir, out_since, out_tier
+      `SELECT chain_id, asset, seen_tier, out_dir, out_since, out_tier, out_last, out_held
          FROM keeper_tier_alert WHERE chain_id = ?1 AND asset = ?2`,
     )
     .bind(chainId, asset.toLowerCase())
@@ -203,22 +223,29 @@ export async function getTierAlert(db: KeeperD1, chainId: number, asset: string)
 export async function putTierAlert(db: KeeperD1, row: TierAlertRow): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO keeper_tier_alert (chain_id, asset, seen_tier, out_dir, out_since, out_tier)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+      `INSERT INTO keeper_tier_alert (chain_id, asset, seen_tier, out_dir, out_since, out_tier, out_last, out_held)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
        ON CONFLICT(chain_id, asset) DO UPDATE SET
          seen_tier = excluded.seen_tier,
          out_dir = excluded.out_dir,
          out_since = excluded.out_since,
-         out_tier = excluded.out_tier`,
+         out_tier = excluded.out_tier,
+         out_last = excluded.out_last,
+         out_held = excluded.out_held`,
     )
-    .bind(row.chain_id, row.asset, row.seen_tier, row.out_dir, row.out_since, row.out_tier)
+    .bind(row.chain_id, row.asset, row.seen_tier, row.out_dir, row.out_since, row.out_tier, row.out_last, row.out_held)
     .run();
 }
 
 // ─── Step ──────────────────────────────────────────────────────────────────
 
-export const outOfStepKey = (chainId: number, asset: string): string => `tier-out-of-step:${chainId}:${asset.toLowerCase()}`;
-const recoveredKey = (chainId: number, asset: string): string => `tier-out-of-step-recovered:${chainId}:${asset.toLowerCase()}`;
+/** One alert record per direction (#4075 r3): a gap that turns from up to
+ *  down is a new condition, not a repeat, so it is not held back by the
+ *  other direction's resend interval. */
+export const outOfStepKey = (chainId: number, asset: string, dir: 'down' | 'up'): string =>
+  `tier-out-of-step:${chainId}:${asset.toLowerCase()}:${dir}`;
+const recoveredKey = (chainId: number, asset: string, dir: 'down' | 'up'): string =>
+  `tier-out-of-step-recovered:${chainId}:${asset.toLowerCase()}:${dir}`;
 const changeKey = (chainId: number, asset: string, to: number): string => `tier-change:${chainId}:${asset.toLowerCase()}:${to}`;
 
 /** How the step reaches its store and the ops bot. Tests pass their own. */
@@ -276,25 +303,37 @@ export async function runTierAlert(
     }
 
     const s = a.outOfStep;
-    const openKey = outOfStepKey(ctx.chainId, ctx.asset);
     if (s.kind === 'overdue') {
-      notes.push(`out of step ${s.dir} ${await deps.send(ctx.chainId, openKey, outOfStepText(s, o, ctx, nowSec), RESEND_SEC)}`);
+      const key = outOfStepKey(ctx.chainId, ctx.asset, s.dir);
+      notes.push(`out of step ${s.dir} ${await deps.send(ctx.chainId, key, outOfStepText(s, o, ctx, nowSec), RESEND_SEC)}`);
     } else if (s.kind === 'waiting') {
-      notes.push(`out of step ${s.dir} for ${nowSec - s.since}s of ${s.waitSec}s`);
-    } else if (s.kind === 'none' && (await deps.prior(openKey)) !== null) {
-      const outcome = await deps.send(
-        ctx.chainId,
-        recoveredKey(ctx.chainId, ctx.asset),
-        `Recovered: the confidence tier on ${ctx.chainName} (${ctx.chainId}) for asset ${ctx.asset} matches its evidence again: keeperTier ${o.keeperTier}. ${evidenceLine(o, ctx)}`,
-        0,
-      );
-      if (delivered(outcome)) {
-        await deps.clear(openKey);
-        await deps.clear(recoveredKey(ctx.chainId, ctx.asset));
-      }
-      notes.push(`recovered ${outcome}`);
+      notes.push(`out of step ${s.dir} for ${s.heldSec}s of ${s.waitSec}s`);
     } else if (s.kind === 'unknown') {
       notes.push('out-of-step state unchanged (evidence unknown)');
+    }
+    // An alert open for a direction that no longer holds is closed by one
+    // message: the gap is gone, or it now runs the other way.
+    if (s.kind !== 'unknown') {
+      for (const dir of ['down', 'up'] as const) {
+        if ((s.kind === 'overdue' || s.kind === 'waiting') && s.dir === dir) continue;
+        const openKey = outOfStepKey(ctx.chainId, ctx.asset, dir);
+        if ((await deps.prior(openKey)) === null) continue;
+        const now =
+          s.kind === 'none'
+            ? `matches its evidence again: keeperTier ${o.keeperTier}`
+            : `is no longer out of step ${dir === 'up' ? 'upward' : 'downward'}; it is now out of step the other way, at keeperTier ${o.keeperTier}`;
+        const outcome = await deps.send(
+          ctx.chainId,
+          recoveredKey(ctx.chainId, ctx.asset, dir),
+          `Recovered: the confidence tier on ${ctx.chainName} (${ctx.chainId}) for asset ${ctx.asset} ${now}. ${evidenceLine(o, ctx)}`,
+          0,
+        );
+        if (delivered(outcome)) {
+          await deps.clear(openKey);
+          await deps.clear(recoveredKey(ctx.chainId, ctx.asset, dir));
+        }
+        notes.push(`recovered ${dir} ${outcome}`);
+      }
     }
 
     await deps.put(row);

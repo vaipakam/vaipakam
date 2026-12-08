@@ -149,17 +149,24 @@ describe('runTierAlert: changes (#4075)', () => {
   });
 });
 
+/** Runs at `from`, then every rule interval, ending with a run at exactly
+ *  `to`: the cadence the held time is counted at. Returns the last note. */
+async function runEvery(f: ReturnType<typeof fakeDeps>, o: TierObservation, c: AlertContext, from: number, to: number): Promise<string> {
+  let note = '';
+  for (let t = from; t < to; t += RULES.intervalSec) note = await runTierAlert(f.deps, o, c, t, RULES);
+  return runTierAlert(f.deps, o, c, to, RULES);
+}
+
 describe('runTierAlert: out of step (#4075)', () => {
   it('waits, then alerts a step down that has not landed, naming the blocker', async () => {
     const f = fakeDeps();
     const c = ctx({ sendBlocker: 'LIQUIDITY_TIER_ENABLED is unset' });
-    await runTierAlert(f.deps, obs(3, 1, 3), c, T0, RULES);
-    const waiting = await runTierAlert(f.deps, obs(3, 1, 3), c, T0 + DOWN_WAIT_SEC, RULES);
+    const waiting = await runEvery(f, obs(3, 1, 3), c, T0, T0 + DOWN_WAIT_SEC);
     expect(waiting).toContain('out of step down');
     expect(f.sent).toEqual([]);
     await runTierAlert(f.deps, obs(3, 1, 3), c, T0 + DOWN_WAIT_SEC + 1, RULES);
     expect(f.sent).toHaveLength(1);
-    expect(f.sent[0].key).toBe(outOfStepKey(CHAIN, KEY));
+    expect(f.sent[0].key).toBe(outOfStepKey(CHAIN, KEY, 'down'));
     expect(f.sent[0].interval).toBe(24 * 3600);
     expect(f.sent[0].text).toContain('step down from keeperTier 3');
     expect(f.sent[0].text).toContain('Not sent because LIQUIDITY_TIER_ENABLED is unset');
@@ -167,12 +174,20 @@ describe('runTierAlert: out of step (#4075)', () => {
 
   it('alerts a supported step up only after the rule\'s own time plus the slack', async () => {
     const f = fakeDeps();
-    await runTierAlert(f.deps, obs(1, 2, 2), ctx(), T0, RULES);
-    await runTierAlert(f.deps, obs(1, 2, 2), ctx(), T0 + RULES.stepSec + UP_SLACK_SEC, RULES);
+    await runEvery(f, obs(1, 2, 2), ctx(), T0, T0 + RULES.stepSec + UP_SLACK_SEC);
     expect(f.sent).toEqual([]);
     await runTierAlert(f.deps, obs(1, 2, 2), ctx(), T0 + RULES.stepSec + UP_SLACK_SEC + 1, RULES);
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0].text).toContain('supports tier 2 and keeperTier is still 1');
+  });
+
+  it('counts held time as the rule does: a gap longer than the interval does not count', async () => {
+    const f = fakeDeps();
+    // Sparse runs, two days apart: the rule would have confirmed nothing, so
+    // a healthy signer is never reported as stuck.
+    for (let i = 0; i < 5; i++) await runTierAlert(f.deps, obs(1, 2, 2), ctx(), T0 + i * 2 * 24 * 3600, RULES);
+    expect(f.sent).toEqual([]);
+    expect(f.row()).toMatchObject({ out_dir: 'up', out_held: 0 });
   });
 
   it('is not out of step when the chain\'s own measurement caps the tier', async () => {
@@ -185,13 +200,24 @@ describe('runTierAlert: out of step (#4075)', () => {
 
   it('closes an open alert with one recovery message', async () => {
     const f = fakeDeps();
-    await runTierAlert(f.deps, obs(3, 1, 3), ctx(), T0, RULES);
-    await runTierAlert(f.deps, obs(3, 1, 3), ctx(), T0 + DOWN_WAIT_SEC + 1, RULES);
-    expect(f.open.has(outOfStepKey(CHAIN, KEY))).toBe(true);
+    await runEvery(f, obs(3, 1, 3), ctx(), T0, T0 + DOWN_WAIT_SEC + 1);
+    expect(f.open.has(outOfStepKey(CHAIN, KEY, 'down'))).toBe(true);
     await runTierAlert(f.deps, obs(1, 1, 3), ctx(), T0 + DOWN_WAIT_SEC + 60, RULES);
     const last = f.sent.at(-1)!;
     expect(last.text).toContain('Recovered');
     expect(f.open.size).toBe(0);
+  });
+
+  it('treats a gap that turns the other way as a new condition, closing the old one', async () => {
+    const f = fakeDeps();
+    await runEvery(f, obs(2, 1, 3), ctx(), T0, T0 + DOWN_WAIT_SEC + 1);
+    expect(f.sent.at(-1)!.key).toBe(outOfStepKey(CHAIN, KEY, 'down'));
+    const start = T0 + DOWN_WAIT_SEC + 1 + RULES.intervalSec;
+    await runTierAlert(f.deps, obs(2, 3, 3), ctx(), start, RULES);
+    expect(f.sent.at(-1)!.text).toContain('no longer out of step downward');
+    expect(f.open.has(outOfStepKey(CHAIN, KEY, 'down'))).toBe(false);
+    await runEvery(f, obs(2, 3, 3), ctx(), start, start + RULES.topStepSec + UP_SLACK_SEC + 1);
+    expect(f.sent.at(-1)!.key).toBe(outOfStepKey(CHAIN, KEY, 'up'));
   });
 
   it('keeps its wait across a run with no evidence, never reading it as agreement', async () => {
@@ -203,7 +229,7 @@ describe('runTierAlert: out of step (#4075)', () => {
   });
 
   it('starts the wait again when keeperTier moves', () => {
-    const prev: TierAlertRow = { chain_id: CHAIN, asset: KEY, seen_tier: 1, out_dir: 'up', out_since: T0, out_tier: 1 };
+    const prev: TierAlertRow = { chain_id: CHAIN, asset: KEY, seen_tier: 1, out_dir: 'up', out_since: T0, out_tier: 1, out_last: T0, out_held: 0 };
     const a = assessTierAlert(prev, obs(2, 3, 3), CHAIN, KEY, T0 + 1000, RULES);
     expect(a.outOfStep).toMatchObject({ kind: 'waiting', dir: 'up', since: T0 + 1000, waitSec: RULES.topStepSec + UP_SLACK_SEC });
   });
