@@ -105,7 +105,8 @@ export function jsxPieces(source, fileName = 'x.tsx') {
   // right of `&&`, and both sides of `||` and `??`. A `+` chain or a template
   // literal renders ONE string, so its parts (a template's fixed parts and
   // what each substitution can render) are joined before matching, and a
-  // multiword phrase split across them is still one phrase. A comparison, a
+  // multiword phrase split across them is still one phrase. An array literal
+  // renders its elements in order, so it is joined the same way. A comparison, a
   // call or a name renders no string of its own, so a word used there as a
   // code value is not copy. Nested JSX is left to the main walk.
   const MAX_ALTERNATIVES = 64;
@@ -127,6 +128,19 @@ export function jsxPieces(source, fileName = 'x.tsx') {
       let acc = [n.head.text];
       for (const span of n.templateSpans) acc = join(join(acc, alternatives(span.expression)), [span.literal.text]);
       return acc;
+    }
+    if (ts.isArrayLiteralExpression(n)) {
+      // React renders an array child's elements one after another, so an
+      // array reads like a concatenation of what each element can render
+      // (a spread array inlines its own elements; a JSX element is left to
+      // the main walk and stands as a space), and a phrase split across two
+      // elements is still one phrase.
+      const parts = n.elements.map((e) => (ts.isSpreadElement(e) ? alternatives(e.expression) : alternatives(e)));
+      if (parts.every((p) => p.length === 0)) return [];
+      // Each element is also read alone: elements render with no space
+      // between them, so a word at an element's edge would otherwise run
+      // into its neighbour and slip past a whole-word match.
+      return [...new Set([...parts.reduce((acc, p) => join(acc, p), ['']), ...parts.flat()])];
     }
     if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression?.(n)) return alternatives(n.expression);
     if (ts.isConditionalExpression(n)) return [...alternatives(n.whenTrue), ...alternatives(n.whenFalse)];

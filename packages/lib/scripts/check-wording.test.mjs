@@ -106,6 +106,12 @@ test('a template substitution is read for what it can render, joined with the fi
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-escrow 2', 'site-instant-pool 3']);
 });
 
+test('an array child is read element by element, joined in order', () => {
+  const tsx = 'const A = () => <p>{["Held in escrow", "ok"]}</p>;\nconst B = ({ ok }) => <p>{["Borrow from the instant ", ...[ok ? "pool" : "market"]]}</p>;\nconst C = () => <p>{[<b key="a">x</b>, "fine"]}</p>;\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-instant-pool 2']);
+});
+
 test('a phrase wrapped across lines is still found, on the line it starts', () => {
   const md = 'Intro.\nEarn passive\nincome with staking\nrewards.\n\nBorrow from the instant\npool.\n';
   const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);
