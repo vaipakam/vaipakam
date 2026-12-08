@@ -236,7 +236,7 @@ describe('noticesDue', () => {
     closed_at: null,
     ...over,
   });
-  it('puts new proposals first, then reminders, and drops what is past or stale', () => {
+  it('puts the guardian notice first, then proposals, then reminders, and drops what is past or stale', () => {
     const due = noticesDue(
       [
         p({ proposal_key: 'w', state: 'withdrawn', closed_at: NOW - DAY }),
@@ -244,10 +244,11 @@ describe('noticesDue', () => {
         p({ proposal_key: 'past', executable_at: NOW }),
         p({ proposal_key: 'soon' }),
         p({ proposal_key: 'far', executable_at: NOW + CODE_REMINDER_LEAD_SECONDS + 1 }),
+        p({ proposal_key: 'g', kind: 'guardian', state: 'applied', closed_at: NOW - DAY }),
       ],
       NOW,
     );
-    expect(due.map((x) => `${x.proposal.proposal_key}:${x.notice}`)).toEqual(['soon:proposed', 'far:proposed', 'soon:reminder', 'w:withdrawn']);
+    expect(due.map((x) => `${x.proposal.proposal_key}:${x.notice}`)).toEqual(['g:revoked', 'soon:proposed', 'far:proposed', 'soon:reminder', 'w:withdrawn']);
   });
 });
 
@@ -414,6 +415,22 @@ describe('runVaultCodePass', () => {
     expect(await ranAtWithdrawal(d, c, at(60, 0, { successor_id: 3 }))).toBe(false);
     registry(db, 55, 'VaultVersionRevoked', { id: '1', successorId: '0', byGuardian: false });
     expect(await ranAtWithdrawal(d, c, at(60, 0, { successor_id: 3 }))).toBe(true);
+  });
+
+  it('shares each tick across the notices due, so an emergency notice never waits behind a proposal (r4)', async () => {
+    const { d1, db } = sqliteD1();
+    for (let n = 1; n <= 6; n++) owner(db, n);
+    registry(db, 10, 'CurrentVaultVersionProposed', { id: '3', executableAt: String(NOW + 7 * DAY) });
+    registry(db, 11, 'VaultVersionRevoked', { id: '2', successorId: '1', byGuardian: true });
+    const x = deps(d1);
+    await runVaultCodePass(x.d);
+    const notices = x.sent.map((s) => (s.alert.alert.kind === 'vaultCode' ? s.alert.alert.notice : ''));
+    expect(notices.filter((n) => n === 'revoked')).toHaveLength(2);
+    expect(notices.filter((n) => n === 'proposed')).toHaveLength(2);
+    // Once one notice runs dry, the next tick gives its room to the other.
+    const y = deps(d1);
+    await runVaultCodePass(y.d);
+    expect(y.sent).toHaveLength(4);
   });
 
   it('announces nothing until the registry history is read through (r3)', async () => {

@@ -54,8 +54,9 @@
  * (`tickCadence.ts`), with one budget for every network
  * (`ownerAlertBudget.ts`). At {@link CODE_OWNERS_PER_TICK} owners per network
  * per tick, one network reaches about 1,100 owners a day, so a 7-day proposal
- * reaches about 8,000; more owners than that need a larger budget, stated
- * here rather than discovered. Ships dark: it runs only while
+ * alone reaches about 8,000; notices due together share each tick (an even
+ * share each, so none starves), which divides that figure between them. More
+ * owners than that need a larger budget, stated here rather than discovered. Ships dark: it runs only while
  * `VAULT_CODE_ALERTS_ENABLED` is `"true"`.
  */
 import { parseAddressedAlert, type AddressedAlert, type VaultCodeAlert, type VaultCodeNotice } from '@vaipakam/lib/telegramAlerts/message';
@@ -197,28 +198,38 @@ export async function runVaultCodePass(d: VaultCodePassDeps): Promise<VaultCodeP
     .bind(d.chainId, d.now, d.now - CODE_NOTICE_WINDOW_SECONDS)
     .all<ProposalRow>();
 
+  // The tick's owners are shared across every notice due, so no notice waits
+  // behind another's backlog (an emergency withdrawal behind a large
+  // proposal, a proposal behind its reminders): first an even share each, in
+  // priority order, then any room left in priority order.
+  const due = noticesDue(open, d.now);
+  const drained = new Set<number>();
   let owners = CODE_OWNERS_PER_TICK;
-  for (const notice of noticesDue(open, d.now)) {
-    if (owners <= 0) break;
-    const worked = await workNotice(d, notice.proposal, notice.notice, owners, out);
-    if (worked < 0) break; // the budget is spent
-    owners -= worked;
+  for (const even of [true, false]) {
+    for (let i = 0; i < due.length && owners > 0; i++) {
+      if (drained.has(i)) continue;
+      const limit = even ? Math.max(1, Math.floor(owners / (due.length - i))) : owners;
+      const worked = await workNotice(d, due[i]!.proposal, due[i]!.notice, limit, out);
+      if (worked < 0) return out; // the budget is spent
+      if (worked < limit) drained.add(i);
+      owners -= worked;
+    }
   }
   return out;
 }
 
-/** The notices due now: new proposals first, then reminders, then the
- *  guardian's withdrawals, then cancellations. */
+/** The notices due now, in priority order: the guardian's withdrawals (it
+ *  has already happened), new proposals, reminders (which go only to owners
+ *  a proposal reached), then cancellations. Each still gets a share of every
+ *  tick (`runVaultCodePass`). */
 export function noticesDue(open: readonly ProposalRow[], now: number): { proposal: ProposalRow; notice: VaultCodeNotice }[] {
   const due: { proposal: ProposalRow; notice: VaultCodeNotice; rank: number }[] = [];
   for (const p of open) {
     if (p.state === 'pending' && p.executable_at > now) {
-      // The proposal itself first: a reminder goes only to owners it reached,
-      // so owners not yet told must never wait behind reminders.
-      due.push({ proposal: p, notice: 'proposed', rank: 0 });
-      if (p.kind === 'current' && now >= p.executable_at - CODE_REMINDER_LEAD_SECONDS) due.push({ proposal: p, notice: 'reminder', rank: 1 });
+      due.push({ proposal: p, notice: 'proposed', rank: 1 });
+      if (p.kind === 'current' && now >= p.executable_at - CODE_REMINDER_LEAD_SECONDS) due.push({ proposal: p, notice: 'reminder', rank: 2 });
     } else if (p.kind === 'guardian' && p.closed_at !== null && p.closed_at >= now - CODE_NOTICE_WINDOW_SECONDS) {
-      due.push({ proposal: p, notice: 'revoked', rank: 2 });
+      due.push({ proposal: p, notice: 'revoked', rank: 0 });
     } else if (p.state === 'withdrawn' && p.closed_at !== null && p.closed_at >= now - CODE_NOTICE_WINDOW_SECONDS) {
       due.push({ proposal: p, notice: 'withdrawn', rank: 3 });
     }
