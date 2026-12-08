@@ -43,7 +43,7 @@ test('a wallet shows its Vaipakam position as a card that opens the full check',
       await expect(card).toContainText(/Lender side/);
       await expect(card).toContainText(/Offer open/);
       await expect(results.getByTestId('nft-network-lines')).toContainText(/: 1 position|: \d+ positions/);
-      await expect(results).toContainText(/only Vaipakam positions appear; a token not listed is not one/i);
+      await expect(results).toContainText(/only Vaipakam positions appear here\. A position received in the last few minutes may not be listed yet\. To check one token, paste its link\./i);
 
       await card.click();
       await expect(page).toHaveURL(new RegExp(`/positions/token/${CHAIN_ID}/${tokenId}$`));
