@@ -175,18 +175,18 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
             <p className="tier-b">{text('alertChannels.thenTest')}</p>
           </div>
         ) : (
-          <>
-            {/* #3573 — the link as the alert service holds it, from the
-                owner's signed read. Before a read, or when it failed, the
-                browser's own line follows, labelled as only that. */}
-            <LinkStatus status={action.status} chain={chain} nowS={nowS} copy={copy} />
-            {action.status?.kind !== 'read' && (
-              <p className="tier-b" data-testid="alert-telegram-state">
-                {telegramLine(tg, held.length > 0, chain, nowS, copy)}
-              </p>
-            )}
-          </>
+          action.status?.kind !== 'read' && (
+            <p className="tier-b" data-testid="alert-telegram-state">
+              {telegramLine(tg, held.length > 0, chain, nowS, copy)}
+            </p>
+          )
         )}
+        {/* #3573 — the link as the alert service holds it, from the owner's
+            signed read, shown whether or not a link code is live (a code
+            does not change what the service holds). Before a read, or when
+            it failed, the browser's own line above stands, labelled as only
+            that. */}
+        <LinkStatus status={action.status} chain={chain} nowS={nowS} copy={copy} />
         {held.map((p) => (
             <p key={p.chainId} className="tier-a" data-testid="alert-telegram-pending">
               {p.effectiveAt === null
