@@ -1,4 +1,4 @@
-## Site — the NFT verifier in the top menu, and how to tell a fake one (PR #<n>)
+## Site — the NFT verifier in the top menu, and how to tell a fake one (PR #4364)
 
 The public site now names the one test that separates the real position
 verifier from a fake one. A line under the Security section's cards reads:
