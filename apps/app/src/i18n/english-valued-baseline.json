@@ -847,36 +847,6 @@
       "hi"
     ]
   },
-  "copy.positionLookup.check": {
-    "source": "Check",
-    "locales": [
-      "hi"
-    ]
-  },
-  "copy.positionLookup.inKindLabel": {
-    "source": "Default payout",
-    "locales": [
-      "hi"
-    ]
-  },
-  "copy.positionLookup.loanLabel": {
-    "source": "Linked loan",
-    "locales": [
-      "hi"
-    ]
-  },
-  "copy.positionLookup.ownerLabel": {
-    "source": "Current holder",
-    "locales": [
-      "hi"
-    ]
-  },
-  "copy.positionLookup.sanctionsLabel": {
-    "source": "Compliance status",
-    "locales": [
-      "de"
-    ]
-  },
   "copy.notifications.bellLabel": {
     "source": "Notifications",
     "locales": [
