@@ -239,6 +239,8 @@ describe('readProtocolKnobGetters — multi-part settings (#2680)', () => {
     adminFacet: '0x00000000000000000000000000000000000000A1',
     configFacet: '0x00000000000000000000000000000000000000C1',
     feeLevelsFacet: '0x00000000000000000000000000000000000000F1',
+    vpfiDiscountFacet: '0x00000000000000000000000000000000000000D1',
+    rewardReporterFacet: '0x00000000000000000000000000000000000000E1',
   } as const;
   const SELECTOR_HOST = new Map<string, string>(
     LABELLED_KNOB_GETTERS.map((g) => [
@@ -252,6 +254,13 @@ describe('readProtocolKnobGetters — multi-part settings (#2680)', () => {
     getNotificationFeeConfig: [5n * 10n ** 17n, 123n],
     // #3649 — baseBps, baseTermDays, yearlyBps, yearDays.
     getLoanInitiationFeeTerms: [20n, 30n, 50n, 365n],
+    // #3606 — the remaining switches and bundles.
+    getFeeEntitlementConfig: [false, 5n * 10n ** 18n, 200n],
+    getInternalMatchConfigBundle: [true, 500n, 150n, false],
+    getDepthTierConfigBundle: [true, 200n, 1800n, 300n, 1000n, 5000n, 50000n, 500000n, 5000n, 6000n, 6500n],
+    getVPFIDiscountConfig: [10n ** 15n, '0x00000000000000000000000000000000000000Ee'],
+    // rewardMessenger, localChainId, baseChainId, isCanonicalRewardChain, rewardGraceSeconds
+    getRewardReporterConfig: ['0x00000000000000000000000000000000000000Bb', 84532, 84532, true, 14400n],
     getGraceBuckets: [
       { maxDurationDays: 7n, graceSeconds: 3600n },
       { maxDurationDays: 0n, graceSeconds: 2_592_000n },
@@ -295,6 +304,22 @@ describe('readProtocolKnobGetters — multi-part settings (#2680)', () => {
       lifBaseTermDays: '30',
       lifYearlyBps: '50',
       lifYearDays: '365',
+      feeEntitlementActive: false,
+      tariffKPerLifYear: '5000000000000000000',
+      rewardHaircutBps: '200',
+      internalMatchEnabled: true,
+      externalLiquidationPriorityWindowBps: '500',
+      internalMatchIncentivePerLegBps: '150',
+      internalMatchIncentiveSet: false,
+      depthTieredLtvEnabled: true,
+      twapWindowSeconds: '1800',
+      liquidityTier3SizePad: '500000',
+      tier3MaxInitLtvBps: '6500',
+      vpfiDiscountWeiPerVpfi: '1000000000000000',
+      vpfiDiscountEthPriceAsset: '0x00000000000000000000000000000000000000Ee',
+      rewardMessenger: '0x00000000000000000000000000000000000000Bb',
+      rewardBaseChainId: '84532',
+      isCanonicalRewardChain: true,
       graceBuckets: [
         { maxDurationDays: '7', graceSeconds: '3600' },
         { maxDurationDays: '0', graceSeconds: '2592000' },
@@ -302,6 +327,10 @@ describe('readProtocolKnobGetters — multi-part settings (#2680)', () => {
     });
     // The base rate is the bundle's; the term tuple does not republish it.
     expect(r.values).not.toHaveProperty('lifBaseBps');
+    // #3606 — the chain's own id and the separately published grace are
+    // not republished from the reporter tuple.
+    expect(r.values).not.toHaveProperty('localChainId');
+    expect(Object.values(r.values)).not.toContain('14400');
     // A running total is not a setting and is never published.
     expect(Object.values(r.values)).not.toContain('123');
     expect(r.unreported.filter((k) => LABELLED_KNOB_KEYS.includes(k))).toEqual([]);

@@ -35,8 +35,16 @@ describe('catalogue', () => {
     for (const sw of SWITCHES) {
       expect(copyEntry(switchName(sw)).text.length).toBeGreaterThan(0);
       expect(copyEntry(switchEffect(sw)).text.length).toBeGreaterThan(0);
-      if (sw.setting) expect(SETTINGS[sw.setting].format).toBe('switch');
+      // #3606 — a flag switch reads a 'switch' setting; the claim horizon
+      // reads its day count (zero is off); a value switch points at
+      // settings the list writes out.
+      if (sw.setting) expect(SETTINGS[sw.setting].format).toBe(sw.nonZeroOn ? 'days' : 'switch');
+      for (const k of sw.shownAs ?? []) expect(SETTINGS[k].format).not.toBe('switch');
     }
+  });
+  it('lists every switch setting as a switch, so none is hidden from both lists (#3606)', () => {
+    const wired = new Set(SWITCHES.map((sw) => sw.setting).filter((k) => k !== undefined));
+    for (const [key, spec] of Object.entries(SETTINGS)) if (spec.format === 'switch') expect(wired.has(key as never), key).toBe(true);
   });
   it('names no third-party provider in a label', () => {
     for (const key of Object.keys(SETTINGS))
@@ -55,6 +63,17 @@ describe('writeValue', () => {
     expect(writeValue('notificationFeeVpfi', '500000000000000000', w)).toBe('0.5 VPFI');
     expect(writeValue('tierThresholds', ['100000000000000000000', '1000000000000000000000'], w)).toBe('100 VPFI, 1,000 VPFI');
     expect(writeValue('tierDiscountBps', ['1000', '2400'], w)).toBe('10%, 24%');
+  });
+  it('writes the #3606 settings by their own units', () => {
+    expect(writeValue('tariffKPerLifYear', '5000000000000000000', w)).toBe('5');
+    expect(writeValue('liquidityTier1SizePad', '50000000000', w)).toBe('50,000 in the pricing denominator');
+    expect(writeValue('vpfiDiscountWeiPerVpfi', '1000000000000000', w)).toBe('0.001 ETH per VPFI');
+    expect(writeValue('vpfiDiscountWeiPerVpfi', '0', w)).toBe('Unset');
+    expect(writeValue('isCanonicalRewardChain', true, w)).toBe('Yes');
+    expect(writeValue('internalMatchIncentiveSet', false, w)).toBe('No');
+    expect(writeValue('depthTieredLtvEnabled', false, w)).toBe('Off');
+    expect(writeValue('rewardClaimHorizonDays', '0', w)).toBe('Off');
+    expect(writeValue('rewardBaseChainId', '84532', w)).toBe('84532');
   });
   it('never writes 0 for a value whose zero means none set', () => {
     expect(writeValue('partialLiqDustFloorNumeraire', '0', w)).toBe('Off');
@@ -94,9 +113,17 @@ describe('switchState', () => {
     expect(switchState(sw('keepersPaused'), { keepersPaused: true })).toBe('paused');
     expect(switchState(sw('keepersPaused'), { keepersPaused: false })).toBe('running');
   });
+  it('reads the claim horizon as off at zero and points a value switch at the settings (#3606)', () => {
+    expect(switchState(sw('horizon'), { rewardClaimHorizonDays: '0' })).toBe('off');
+    expect(switchState(sw('horizon'), { rewardClaimHorizonDays: '365' })).toBe('on');
+    expect(switchState(sw('horizon'), { rewardClaimHorizonDays: true })).toBe('unanswered');
+    expect(switchState(sw('discountPriceSource'), null)).toBe('inSettings');
+    expect(switchState(sw('fullTariff'), { feeEntitlementActive: false })).toBe('off');
+  });
   it('states an unanswered, unread or unknown switch as such', () => {
     expect(switchState(sw('partialFill'), {})).toBe('unanswered');
-    expect(switchState(sw('fullTariff'), { partialFillEnabled: true })).toBe('notRead');
+    expect(switchState(sw('cutoverArming'), { partialFillEnabled: true })).toBe('notRead');
+    expect(switchState(sw('fullTariff'), { partialFillEnabled: true })).toBe('unanswered');
     expect(switchState(sw('partialFill'), null)).toBe('unknown');
   });
 });

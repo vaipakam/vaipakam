@@ -94,7 +94,9 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
     alsoNotShown: { uniswapV3Factory: 'no-getter' },
   },
   'Reward grace seconds': { shown: ['rewardGraceSeconds'] },
-  'Reward messenger / base chain id / canonical reward chain flag': { notShown: 'rewards-and-recycling' },
+  'Reward messenger / base chain id / canonical reward chain flag': {
+    shown: ['rewardMessenger', 'rewardBaseChainId', 'isCanonicalRewardChain'],
+  },
   'Interaction-rewards launch timestamp': { notShown: 'rewards-and-recycling' },
   'Interaction-rewards cap (VPFI per ETH)': { notShown: 'rewards-and-recycling' },
   'Spend-gated perk configuration (`perkPriceVpfi`, `perkDurationSeconds`)': {
@@ -102,17 +104,23 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   },
   'Per-chain keeper allocation (`chainKeeperAllocateBps`)': { notShown: 'rewards-and-recycling' },
   'Per-chain daily attribution ceiling (`chainDailyAttributionCap`)': { notShown: 'rewards-and-recycling' },
-  'Platform recycling margin (`recycleMarginBps`)': { notShown: 'rewards-and-recycling' },
-  'Absorption tariff coefficient (`tariffKPerLifYear`)': { notShown: 'rewards-and-recycling' },
-  'Full VPFI tariff kill switch (`feeEntitlementEnabled`)': { notShown: 'rewards-and-recycling' },
-  'Loan-side reward-cap haircut (`rewardHaircutBps`)': { notShown: 'rewards-and-recycling' },
+  'Platform recycling margin (`recycleMarginBps`)': { shown: ['recycleMarginBps'] },
+  'Absorption tariff coefficient (`tariffKPerLifYear`)': { shown: ['tariffKPerLifYear'] },
+  // #3606 — shown as it acts (the switch AND the canonical VPFI chain).
+  'Full VPFI tariff kill switch (`feeEntitlementEnabled`)': { shown: ['feeEntitlementActive'] },
+  'Loan-side reward-cap haircut (`rewardHaircutBps`)': { shown: ['rewardHaircutBps'] },
   'Per-user daily share cap (`userSideShareCapBps`)': { notShown: 'rewards-and-recycling' },
   'Allocation-register keeper weight (`recycleRegisterKeeperBps`)': { notShown: 'rewards-and-recycling' },
-  'Reward claim horizon (`rewardClaimHorizonDays`)': { notShown: 'rewards-and-recycling' },
+  'Reward claim horizon (`rewardClaimHorizonDays`)': { shown: ['rewardClaimHorizonDays'] },
   'Per-chain surplus flag multiple (`recycleSurplusMultiple`)': { notShown: 'rewards-and-recycling' },
   'Governor commitment arming (`governorCommitArmedFromDay`)': { notShown: 'rewards-and-recycling' },
   'Expected source chain ids (`expectedSourceChainIds`)': { notShown: 'rewards-and-recycling' },
-  'Zeroed-day lapse schedule (`setLapseSchedule`)': { notShown: 'rewards-and-recycling' },
+  // #3606 — the current version; a version's window and gap need the
+  // version as an argument, so they are read on the rewards surfaces.
+  'Zeroed-day lapse schedule (`setLapseSchedule`)': {
+    shown: ['lapseScheduleVersion'],
+    alsoNotShown: { lapseWindowSeconds: 'rewards-and-recycling', dispatchCutoffGap: 'rewards-and-recycling' },
+  },
   'Repatriation endpoints (`repatriationEndpoints`, `repatriationTokenAdminRegistry`)': {
     notShown: 'rewards-and-recycling',
   },
@@ -125,6 +133,39 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Master kill-switch — `discountPathEnabled`': { notShown: 'no-getter' },
   'Per-tier liquidator discount (BPS)': {
     shown: ['tier1LiqDiscountBps', 'tier2LiqDiscountBps', 'tier3LiqDiscountBps'],
+  },
+  // #3606 — headings added with the settings the console now reads.
+  'Depth-tiered loan-to-value (`depthTieredLtvEnabled` and its bundle)': {
+    shown: [
+      'depthTieredLtvEnabled',
+      'liquiditySlippageBps',
+      'twapWindowSeconds',
+      'twapConsistencyBps',
+      'liquidityFloorSizePad',
+      'liquidityTier1SizePad',
+      'liquidityTier2SizePad',
+      'liquidityTier3SizePad',
+      'tier1MaxInitLtvBps',
+      'tier2MaxInitLtvBps',
+      'tier3MaxInitLtvBps',
+    ],
+  },
+  'Internal-match liquidation (`internalMatchEnabled` and its tunables)': {
+    shown: [
+      'internalMatchEnabled',
+      'externalLiquidationPriorityWindowBps',
+      'internalMatchIncentivePerLegBps',
+      'internalMatchIncentiveSet',
+    ],
+  },
+  'Progressive risk-access gate (`riskAccessGateEnabled`)': { shown: ['riskAccessGateEnabled'] },
+  'Service capacity switch (`serviceCapacityEnabled`)': { shown: ['serviceCapacityEnabled'] },
+  'Keeper reward switch (`keeperRewardEnabled`)': { shown: ['keeperRewardEnabled'] },
+  'Collateral sale listing (`prepayListingEnabled`, `prepayListingBufferBps`)': {
+    shown: ['prepayListingEnabled', 'prepayListingBufferBps'],
+  },
+  'VPFI fee-discount price (`weiPerVpfi`, `ethPriceAsset`)': {
+    shown: ['vpfiDiscountWeiPerVpfi', 'vpfiDiscountEthPriceAsset'],
   },
   'Periodic interest enabled flag (periodicInterestEnabled)': { shown: ['periodicInterestEnabled'] },
   // #3272 part 2 — fixed at deploy; its value-side knobs have their own

@@ -48,7 +48,13 @@ export type RowFormat =
    *  means the row's own `zeroMeans`. */
   | 'notBefore'
   /** A whole number of things, shown as the number (#3242). */
-  | 'count';
+  | 'count'
+  /** #3606 — a yes or no fact (not an on/off switch). */
+  | 'yesNo'
+  /** #3606 — a trade size in the pricing anchor, PAD units times 1e6. */
+  | 'padSize'
+  /** #3606 — a VPFI price in ETH wei per whole VPFI. */
+  | 'ethPerVpfi';
 
 /** The values with a row of their own; the tier table and the grace
  *  schedule are lists, rendered on their own after the sections. */
@@ -160,6 +166,26 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
       { key: 'rateModelMaxDeviationBps', label: 'rateBandPointsCap', hint: 'rateBandHint', format: 'bps' },
       { key: 'rateModelRelativeDeviationBps', label: 'rateBandMarketShare', format: 'bps' },
       { key: 'rateModelMinDeviationBps', label: 'rateBandPointsFloor', format: 'bps' },
+      // #3606
+      { key: 'riskAccessGateEnabled', label: 'riskAccessGate', hint: 'riskAccessGateHint', format: 'flag' },
+    ],
+  },
+  {
+    // #3606 — the depth-tiered loan-to-value rule, from one bundle read.
+    id: 'pc-depth',
+    heading: 'depthHeading',
+    rows: [
+      { key: 'depthTieredLtvEnabled', label: 'depthTieredLtv', hint: 'depthTieredLtvHint', format: 'flag' },
+      { key: 'liquiditySlippageBps', label: 'liquiditySlippage', hint: 'liquiditySlippageHint', format: 'bps' },
+      { key: 'twapWindowSeconds', label: 'twapWindow', hint: 'twapWindowHint', format: 'seconds' },
+      { key: 'twapConsistencyBps', label: 'twapConsistency', format: 'bps' },
+      { key: 'liquidityFloorSizePad', label: 'liquidityFloorSize', hint: 'liquiditySizeHint', format: 'padSize' },
+      { key: 'liquidityTier1SizePad', label: 'liquidityTier1Size', format: 'padSize' },
+      { key: 'liquidityTier2SizePad', label: 'liquidityTier2Size', format: 'padSize' },
+      { key: 'liquidityTier3SizePad', label: 'liquidityTier3Size', format: 'padSize' },
+      { key: 'tier1MaxInitLtvBps', label: 'tier1MaxInitLtv', hint: 'tierMaxInitLtvHint', format: 'bps' },
+      { key: 'tier2MaxInitLtvBps', label: 'tier2MaxInitLtv', format: 'bps' },
+      { key: 'tier3MaxInitLtvBps', label: 'tier3MaxInitLtv', format: 'bps' },
     ],
   },
   {
@@ -181,6 +207,16 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
       { key: 'tier1LiqDiscountBps', label: 'liqDiscountTier1', hint: 'liqDiscountHint', format: 'bps' },
       { key: 'tier2LiqDiscountBps', label: 'liqDiscountTier2', format: 'bps' },
       { key: 'tier3LiqDiscountBps', label: 'liqDiscountTier3', format: 'bps' },
+      // #3606 — internal-match liquidation.
+      { key: 'internalMatchEnabled', label: 'internalMatch', hint: 'internalMatchHint', format: 'flag' },
+      {
+        key: 'externalLiquidationPriorityWindowBps',
+        label: 'internalMatchWindow',
+        hint: 'internalMatchWindowHint',
+        format: 'bps',
+      },
+      { key: 'internalMatchIncentivePerLegBps', label: 'internalMatchFee', hint: 'internalMatchFeeHint', format: 'bps' },
+      { key: 'internalMatchIncentiveSet', label: 'internalMatchFeeSet', format: 'yesNo' },
     ],
   },
   {
@@ -273,6 +309,56 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
       { key: 'autoRefinanceEnabled', label: 'autoRefinance', hint: 'autoRefinanceHint', format: 'flag' },
       { key: 'autoExtendEnabled', label: 'autoExtend', hint: 'autoExtendHint', format: 'flag' },
       { key: 'keepersPaused', label: 'keepers', hint: 'keepersHint', format: 'pause' },
+      // #3606
+      { key: 'keeperRewardEnabled', label: 'keeperReward', hint: 'keeperRewardHint', format: 'flag' },
+      { key: 'serviceCapacityEnabled', label: 'serviceCapacity', hint: 'serviceCapacityHint', format: 'flag' },
+      { key: 'prepayListingEnabled', label: 'prepayListing', hint: 'prepayListingHint', format: 'flag' },
+      {
+        key: 'prepayListingBufferBps',
+        label: 'prepayListingBuffer',
+        hint: 'prepayListingBufferHint',
+        format: 'bps',
+        zeroMeans: 'prepayListingBufferUnset',
+      },
+    ],
+  },
+  {
+    // #3606 — the VPFI fee tariff, the fee discount's price and the
+    // rewards settings with a single protocol-wide value.
+    id: 'pc-rewards',
+    heading: 'rewardsHeading',
+    rows: [
+      { key: 'feeEntitlementActive', label: 'fullTariff', hint: 'fullTariffHint', format: 'flag' },
+      { key: 'tariffKPerLifYear', label: 'tariffK', hint: 'tariffKHint', format: 'wad' },
+      { key: 'rewardHaircutBps', label: 'rewardHaircut', format: 'bps' },
+      { key: 'recycleMarginBps', label: 'recycleMargin', format: 'bps' },
+      {
+        key: 'rewardClaimHorizonDays',
+        label: 'claimHorizon',
+        hint: 'claimHorizonHint',
+        format: 'days',
+        zeroMeans: 'claimHorizonOff',
+      },
+      {
+        key: 'lapseScheduleVersion',
+        label: 'lapseScheduleVersion',
+        hint: 'lapseScheduleVersionHint',
+        format: 'count',
+        zeroMeans: 'lapseScheduleNone',
+      },
+      {
+        key: 'vpfiDiscountWeiPerVpfi',
+        label: 'discountVpfiPrice',
+        hint: 'discountVpfiPriceHint',
+        format: 'ethPerVpfi',
+        zeroMeans: 'discountVpfiPriceUnset',
+      },
+      {
+        key: 'vpfiDiscountEthPriceAsset',
+        label: 'discountEthPriceAsset',
+        format: 'address',
+        zeroMeans: 'discountVpfiPriceUnset',
+      },
     ],
   },
   {
@@ -286,6 +372,10 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
         format: 'secondsOrDefault',
         documentedDefaultSeconds: REWARD_GRACE_DOCUMENTED_DEFAULT_SECONDS,
       },
+      // #3606 — the cross-chain reward reporter.
+      { key: 'rewardMessenger', label: 'rewardMessenger', hint: 'rewardMessengerHint', format: 'address' },
+      { key: 'rewardBaseChainId', label: 'rewardBaseChain', format: 'count' },
+      { key: 'isCanonicalRewardChain', label: 'canonicalRewardChain', format: 'yesNo' },
     ],
   },
   {
