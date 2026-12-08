@@ -19,6 +19,9 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {OracleAdminFacet} from "../src/facets/OracleAdminFacet.sol";
+import {VaultBeacon} from "../src/VaultBeacon.sol";
+import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
+import {IProtocolRegistryReader} from "../src/interfaces/IProtocolRegistryReader.sol";
 import {PriceGuardCrossing} from "./lib/PriceGuardCrossing.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
@@ -526,6 +529,56 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         }
     }
 
+    /// @notice #3206 - the target Diamond's protocol registry carries no
+    ///         withdrawal-limit settings; see {_requireOutflowLimitDiamond}.
+    error PredatesOutflowLimit(address diamond);
+
+    /// @dev #3206 - the refresh installs the withdrawal limit's host and the
+    ///      hooks on every withdrawal, payout release and escape, and each of
+    ///      them reads the settings through the registry's `OUTFLOW_LIMIT`
+    ///      pointer. Only `DeployDiamond` seeds that pointer, so a refreshed
+    ///      Diamond whose registry lacks it would refuse every one of those
+    ///      steps (`OutflowLimitUnset`). The chain crosses by fresh deploy
+    ///      (decision O1 = A: no shim seeds it here). Called before anything
+    ///      is deployed, so a refused run sends nothing.
+    function _requireOutflowLimitDiamond(address diamond) internal view {
+        address registry;
+        if (IDiamondLoupe(diamond).facetAddress(OracleAdminFacet.getProtocolRegistry.selector) != address(0)) {
+            registry = OracleAdminFacet(diamond).getProtocolRegistry();
+        }
+        if (registry == address(0) || registry.code.length == 0) revert PredatesOutflowLimit(diamond);
+        (bool ok, bytes memory ret) = registry.staticcall(
+            abi.encodeWithSelector(IProtocolRegistryReader.pointer.selector, RegistryKeys.OUTFLOW_LIMIT)
+        );
+        if (!ok || ret.length < 32 || abi.decode(ret, (address)) == address(0)) {
+            revert PredatesOutflowLimit(diamond);
+        }
+    }
+
+    /// @notice #3973 - the target Diamond's vault beacon predates the signed
+    ///         steps' expiry; see {_requireBeaconSignedExpiry}.
+    error PredatesBeaconSignedExpiry(address diamond, address beacon);
+
+    /// @dev #3973 - the beacon's signed steps (`requestPin`, `requestUnpin`,
+    ///      `cancelPin`, `setPinDelay`) now carry an expiry, and the refreshed
+    ///      facets call them in that shape. The beacon is not upgradeable and
+    ///      `initializeVaultBeacon` runs once, so a Diamond holding an older
+    ///      beacon would refuse every pin step. The marker is the beacon's
+    ///      `pinChangeDigest(address,uint256,uint64)`, which only the new
+    ///      beacon carries. Called before anything is deployed, so a refused
+    ///      run sends nothing.
+    function _requireBeaconSignedExpiry(address diamond) internal view {
+        address beacon = VaultFactoryFacet(diamond).getVaultBeacon();
+        bool ok;
+        bytes memory ret;
+        if (beacon.code.length != 0) {
+            (ok, ret) = beacon.staticcall(
+                abi.encodeWithSelector(VaultBeacon.pinChangeDigest.selector, address(1), uint256(0), uint64(0))
+            );
+        }
+        if (!ok || ret.length < 32) revert PredatesBeaconSignedExpiry(diamond, beacon);
+    }
+
     /// @notice #902 - the target Diamond predates the per-rental renter rows and
     ///         has an ERC-1155 rental open; see {_requireNoOpenErc1155RentalAcross902}.
     error OpenErc1155RentalAcrossPerRentalRows(address diamond, uint256 loanId);
@@ -726,6 +779,8 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         _requireSlice3Diamond(diamond);
         _requireFlashDiamond(diamond);
         _requireVaultBeaconDiamond(diamond);
+        _requireBeaconSignedExpiry(diamond);
+        _requireOutflowLimitDiamond(diamond);
         _requirePositionNFTDiamond(diamond);
         // #3272 part 2 - and one from before the price guard.
         PriceGuardCrossing.requireRecorded(diamond);
