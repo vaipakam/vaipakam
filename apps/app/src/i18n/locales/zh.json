@@ -527,6 +527,7 @@
         "warnConcentration": "已接受警告：抵押品达到或超过集中度警示水平。",
         "warnOther": "记录了一条此版本不认识的警告（标志 {{bit}}）。",
         "editNotStated": "此次修改未注明资产和期限，因此此处不显示其金额。",
+        "slotTerm": "最长期限：{{days}} 天",
         "nft": "NFT {{addr}}",
         "nftToken": "NFT {{addr}}，代币编号 {{tokenId}}",
         "nftQuantity": "{{nft}}，数量 {{count}}",

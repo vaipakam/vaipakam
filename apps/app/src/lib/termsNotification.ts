@@ -65,6 +65,8 @@ export interface TermsBag {
   rateBps?: number;
   rateBpsMax?: number;
   durationDays?: number;
+  /** A lending slot's longest term (`slot_terms`). */
+  maxDurationDays?: number;
   dueAt?: number;
   rateFromLink?: boolean;
   integrator?: string;
@@ -122,6 +124,7 @@ const INT_KEYS = [
   'rateBps',
   'rateBpsMax',
   'durationDays',
+  'maxDurationDays',
   'dueAt',
   'linkKind',
   'linkMarginBps',

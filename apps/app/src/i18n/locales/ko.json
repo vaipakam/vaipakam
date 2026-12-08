@@ -527,6 +527,7 @@
         "warnConcentration": "경고 수락됨: 담보가 집중 주의 수준 이상이었습니다.",
         "warnOther": "이 버전이 알지 못하는 경고가 기록되었습니다 (플래그 {{bit}}).",
         "editNotStated": "이 수정에는 자산과 기간이 명시되지 않아 금액을 여기에 표시하지 않습니다.",
+        "slotTerm": "최장 기간: {{days}}일",
         "nft": "NFT {{addr}}",
         "nftToken": "NFT {{addr}}, 토큰 번호 {{tokenId}}",
         "nftQuantity": "{{nft}}, 수량 {{count}}",
