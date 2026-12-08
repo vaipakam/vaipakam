@@ -168,6 +168,10 @@ export interface AlertContext {
   sendBlocker: string | null;
   /** A note when outside market data held the top step back. */
   outsideHold: string | null;
+  /** The chain's `depthTieredLtvEnabled`: while off, the loan-opening cap
+   *  does not consult the tier, so a tier change moves no loan terms
+   *  (#4075 r5). */
+  tieredTermsOn: boolean;
 }
 
 function evidenceLine(o: TierObservation, ctx: AlertContext): string {
@@ -187,14 +191,23 @@ export function changeText(change: { from: number; to: number }, o: TierObservat
   return (
     `Confidence tier ${word} on ${ctx.chainName} (${ctx.chainId}): asset ${ctx.asset} keeperTier ${change.from} -> ${change.to}. ` +
     `${evidenceLine(o, ctx)} ` +
-    effectOnNewLoans(change, o.chainTier)
+    effectOnNewLoans(change, o.chainTier, ctx.tieredTermsOn)
   );
 }
 
 /** What the change does to new loans' terms, stated only when it is known
  *  (#4075 r2): the effective tier is the lower of keeperTier and the chain's
- *  own measurement, so a change the measurement caps changes nothing. */
-export function effectOnNewLoans(change: { from: number; to: number }, chainTier: number | null): string {
+ *  own measurement, so a change the measurement caps changes nothing. While
+ *  the chain's tiered terms are switched off, no tier change moves any
+ *  loan's terms (#4075 r5). */
+export function effectOnNewLoans(
+  change: { from: number; to: number },
+  chainTier: number | null,
+  tieredTermsOn: boolean,
+): string {
+  if (!tieredTermsOn) {
+    return "Tier-based loan terms are switched off on this chain (depthTieredLtvEnabled is off), so new loans' terms do not change.";
+  }
   if (chainTier === null) {
     return "Whether new loans' terms change is unknown: the chain's own measurement could not be read.";
   }

@@ -29,6 +29,7 @@ const ctx = (over: Partial<AlertContext> = {}): AlertContext => ({
   asset: KEY,
   sendBlocker: null,
   outsideHold: null,
+  tieredTermsOn: true,
   ...over,
 });
 
@@ -113,10 +114,12 @@ describe('runTierAlert: changes (#4075)', () => {
   });
 
   it('claims no change to loan terms when the chain\'s measurement caps the tier, or is unread', () => {
-    expect(effectOnNewLoans({ from: 3, to: 2 }, 1)).toBe(
+    expect(effectOnNewLoans({ from: 3, to: 2 }, 1, true)).toBe(
       "The effective tier stays 1 (capped by the chain's own measurement), so new loans' terms do not change.",
     );
-    expect(effectOnNewLoans({ from: 3, to: 2 }, null)).toContain('unknown');
+    expect(effectOnNewLoans({ from: 3, to: 2 }, null, true)).toContain('unknown');
+    expect(effectOnNewLoans({ from: 3, to: 2 }, 3, false)).toContain('switched off');
+    expect(effectOnNewLoans({ from: 3, to: 2 }, 3, false)).not.toContain('get tier');
   });
 
   it('tells a change on a run no route answered, saying so', async () => {

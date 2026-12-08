@@ -614,6 +614,7 @@ async function runRelayForChain(
     asset: asset.toLowerCase(),
     sendBlocker,
     outsideHold,
+    tieredTermsOn: cfg.submitGloballyEnabled,
   });
   // Alerts run beside the asset loop, one at a time in a queue of their own
   // (#4075 r1-r2): a slow ops chat never delays a tier send or the next
