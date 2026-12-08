@@ -110,8 +110,21 @@ contract AddressPlanTest is Test {
         assertEq(
             AddressPlan.factoryAddress(),
             vm.parseJsonAddress(plan, ".factory"),
-            "deployments/address-plan.json .factory is not this build's AddressPlanFactory address"
+            "deployments/address-plan.json .factory is not the committed factory code's address"
         );
+        assertEq(
+            _withoutMetadata(AddressPlan.FACTORY_CREATION_CODE),
+            _withoutMetadata(vm.getCode(type(AddressPlanFactory).name)),
+            "AddressPlan.FACTORY_CREATION_CODE is not this build's AddressPlanFactory (metadata aside)"
+        );
+    }
+
+    /// `code` without the compiler's CBOR metadata tail (its length is the
+    /// last two bytes).
+    function _withoutMetadata(bytes memory code) internal pure returns (bytes memory out) {
+        uint256 tail = (uint256(uint8(code[code.length - 2])) << 8 | uint8(code[code.length - 1])) + 2;
+        out = new bytes(code.length - tail);
+        for (uint256 i; i < out.length; ++i) out[i] = code[i];
     }
 
     /// The plan names every must-match contract the deploy scripts create,
@@ -189,14 +202,74 @@ contract AddressPlanTest is Test {
     function test_LaunchCheckUnknownWithoutCaller() public {
         vm.chainId(421614);
         string memory json = string.concat('{"vpfiMirror":"', vm.toString(makeAddr("token")), '"}');
-        LaunchAddressPlan.Finding[] memory f = LaunchAddressPlan.checkAgainst(_plan(), json, "testnet", "");
+        LaunchAddressPlan.Finding[] memory f = LaunchAddressPlan.checkAgainst(_plan(), json, "", "testnet", "");
         assertEq(LaunchAddressPlan.status(f), "unknown");
+    }
+
+    /// A network that declares the token row not installed may lack the
+    /// token and the messenger; one that records them is still checked.
+    function test_LaunchCheckHonoursNotInstalled() public {
+        vm.chainId(10);
+        string memory caller = vm.toString(vm.addr(PLAN_KEY));
+        string memory json = '{"notInstalled":["platform-token-and-transport"]}';
+        LaunchAddressPlan.Finding[] memory f = LaunchAddressPlan.checkAgainst(_plan(), json, "", "mainnet", caller);
+        assertEq(_find(f, "VPFIToken"), "ok", "a declared absent token differs");
+        assertEq(_find(f, "CcipMessenger"), "ok", "a declared absent messenger differs");
+        assertEq(_find(f, "VaipakamDiamond"), "differs", "an absent Diamond passes");
+
+        json = string.concat('{"notInstalled":["platform-token-and-transport"],"vpfiMirror":"', vm.toString(makeAddr("x")), '"}');
+        f = LaunchAddressPlan.checkAgainst(_plan(), json, "", "mainnet", caller);
+        assertEq(_find(f, "VPFIToken"), "differs", "a recorded token off the plan passes under the declaration");
+
+        f = LaunchAddressPlan.checkAgainst(_plan(), "{}", "", "mainnet", caller);
+        assertEq(_find(f, "VPFIToken"), "differs", "an absent token passes without the declaration");
+    }
+
+    /// The governance Safe row reads the network's Safe from the handover
+    /// record, never the bootstrap admin in addresses.json.
+    function test_LaunchCheckGovernanceSafeFromHandover() public {
+        string memory safe = vm.toString(makeAddr("safe"));
+        string memory plan = _withSafe(safe);
+        string memory admin = string.concat('{"admin":"', vm.toString(makeAddr("admin")), '"}');
+        LaunchAddressPlan.Finding[] memory f = LaunchAddressPlan.checkAgainst(plan, admin, "", "mainnet", "");
+        assertEq(_find(f, "GovernanceSafe"), "unknown", "no handover record reads as known");
+        string memory record = string.concat('{"EMERGENCY_REVOKER_ADDRESS":"', safe, '"}');
+        f = LaunchAddressPlan.checkAgainst(plan, admin, record, "mainnet", "");
+        assertEq(_find(f, "GovernanceSafe"), "ok", "the recorded Safe does not pass");
+        record = string.concat('{"EMERGENCY_REVOKER_ADDRESS":"', vm.toString(makeAddr("other")), '"}');
+        f = LaunchAddressPlan.checkAgainst(plan, admin, record, "mainnet", "");
+        assertEq(_find(f, "GovernanceSafe"), "differs", "another Safe passes");
+    }
+
+    /// The committed plan with the governance Safe's address filled in.
+    function _withSafe(string memory safe) internal view returns (string memory) {
+        string memory p = _plan();
+        bytes memory from = bytes('"handoverKey": "EMERGENCY_REVOKER_ADDRESS", "address": ""');
+        bytes memory b = bytes(p);
+        for (uint256 i; i + from.length <= b.length; ++i) {
+            bool hit = true;
+            for (uint256 j; j < from.length && hit; ++j) if (b[i + j] != from[j]) hit = false;
+            if (!hit) continue;
+            bytes memory head = new bytes(i);
+            for (uint256 j; j < i; ++j) head[j] = b[j];
+            bytes memory tail = new bytes(b.length - i - from.length);
+            for (uint256 j; j < tail.length; ++j) tail[j] = b[i + from.length + j];
+            return string.concat(string(head), '"handoverKey": "EMERGENCY_REVOKER_ADDRESS", "address": "', safe, '"', string(tail));
+        }
+        revert("plan has no governance Safe row");
+    }
+
+    function _find(LaunchAddressPlan.Finding[] memory f, string memory label) internal pure returns (string memory) {
+        for (uint256 i; i < f.length; ++i) {
+            if (keccak256(bytes(f[i].label)) == keccak256(bytes(label))) return f[i].status;
+        }
+        revert(string.concat("no finding for ", label));
     }
 
     function _status(address recorded, address caller) internal view returns (string memory) {
         string memory json = string.concat('{"vpfiMirror":"', vm.toString(recorded), '"}');
         LaunchAddressPlan.Finding[] memory f =
-            LaunchAddressPlan.checkAgainst(_plan(), json, "testnet", vm.toString(caller));
+            LaunchAddressPlan.checkAgainst(_plan(), json, "", "testnet", vm.toString(caller));
         for (uint256 i; i < f.length; ++i) {
             if (keccak256(bytes(f[i].label)) == keccak256("VPFIToken")) return f[i].status;
         }

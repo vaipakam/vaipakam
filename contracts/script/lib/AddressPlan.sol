@@ -48,10 +48,21 @@ library AddressPlan {
     ///      ("vaipakam.address-plan.factory.v1").
     bytes32 internal constant FACTORY_SALT = 0x76616970616b616d2e616464726573732d706c616e2e666163746f72792e7631;
 
+    /// @dev The factory's creation code, committed rather than read from the
+    ///      build: the compiler's metadata tail differs from one build
+    ///      environment to another, and with it the keyless deployer's
+    ///      address for the factory, which would move every planned
+    ///      contract. AddressPlanTest holds this code's executable part
+    ///      equal to this build's AddressPlanFactory (metadata aside); a
+    ///      change to the factory source must replace this constant AND the
+    ///      plan's recorded factory address in one commit.
+    bytes internal constant FACTORY_CREATION_CODE =
+        hex"60808060405234601557610348908161001a8239f35b5f80fdfe60806040526004361015610011575f80fd5b5f3560e01c806364fb6f5e146101a45763cdcb760a1461002f575f80fd5b60403660031901126101a05760043560243567ffffffffffffffff81116101a057366023820112156101a05780600401359067ffffffffffffffff82116101a05736602483830101116101a057610086833361028e565b61008e610260565b6020815191015ff5906001600160a01b03821615610189578160245f93926100b685946102be565b95806040519384930183378101848152039134905af13d15610184573d67ffffffffffffffff811161017057604051906100fa601f8201601f19166020018361023e565b81525f60203d92013e5b158015610167575b610150576020916040519160018060a01b0316918281527fb93bb347be352b20196625ca09b7911d3a76ac17cce911abd7dc2c0db2f13c2b843392a3604051908152f35b50633f8cc35f60e11b5f523360045260245260445ffd5b50803b1561010c565b634e487b7160e01b5f52604160045260245ffd5b610104565b83630ad7c65b60e31b5f523360045260245260445ffd5b5f80fd5b346101a05760403660031901126101a0576004356001600160a01b03811681036101a05761022c6101da6020926024359061028e565b6101e2610260565b83815191012090604051918483019160ff60f81b83523060601b6021850152603584015260558301526055825261021a60758361023e565b905190206001600160a01b03166102be565b6040516001600160a01b039091168152f35b90601f8019910116810190811067ffffffffffffffff82111761017057604052565b6040519061026f60408361023e565b601082526f67363d3d37363d34f03d5260086018f360801b6020830152565b604080516001600160a01b03909216602083019081528282019390935281526102b860608261023e565b51902090565b6040516135a560f21b6020820190815260609290921b6bffffffffffffffffffffffff19166022820152600160f81b6036820152601781529061030260378361023e565b905190206001600160a01b03169056fea2646970667358221220e2d173d18aeb56d731f09629c92210f47bc98694b6757b9a28b4cc2c7450c45b64736f6c634300081d0033";
+
     /// @notice Where the factory sits on every network: the keyless
-    ///         deployer's CREATE2 address for this build's factory code.
-    function factoryAddress() internal view returns (address) {
-        bytes32 codeHash = keccak256(VM.getCode(type(AddressPlanFactory).name));
+    ///         deployer's CREATE2 address for the committed factory code.
+    function factoryAddress() internal pure returns (address) {
+        bytes32 codeHash = keccak256(FACTORY_CREATION_CODE);
         return address(
             uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), KEYLESS_DEPLOYER, FACTORY_SALT, codeHash))))
         );
@@ -165,7 +176,7 @@ library AddressPlan {
     /// @notice The factory, deployed through the keyless deployer when this
     ///         network has none yet (broadcast as `sender`). Refuses a factory
     ///         address other than the plan's record, so a changed factory
-    ///         build cannot move every planned address unnoticed.
+    ///         code cannot move every planned address unnoticed.
     function ensureFactory(Signer memory sender) internal returns (address factory) {
         factory = factoryAddress();
         if (!_eq(namespace(), "local")) {
@@ -182,7 +193,7 @@ library AddressPlan {
             );
             VM.etch(KEYLESS_DEPLOYER, KEYLESS_DEPLOYER_CODE);
         }
-        bytes memory input = abi.encodePacked(FACTORY_SALT, VM.getCode(type(AddressPlanFactory).name));
+        bytes memory input = abi.encodePacked(FACTORY_SALT, FACTORY_CREATION_CODE);
         Signers.broadcastNext(sender);
         (bool ok,) = KEYLESS_DEPLOYER.call(input);
         require(ok && factory.code.length != 0, "AddressPlan: the keyless deployer did not create the factory");

@@ -361,8 +361,14 @@ contract LaunchCheck is HandoverGate {
     ///      address is the plan's prediction (so equal on every network of
     ///      the namespace) and holds this build's code. Counts only on the
     ///      public line; the addresses with `LAUNCH_CHECK_DETAIL=true`.
-    function _addressPlan(string memory json) internal view returns (string memory summary, string memory status) {
-        LaunchAddressPlan.Finding[] memory f = LaunchAddressPlan.check(json);
+    ///      The governance Safe row reads the handover record beside the
+    ///      deployment record; the path is resolved here, not passed, to keep
+    ///      `run`'s frame within the stack.
+    function _addressPlan(string memory json) internal returns (string memory summary, string memory status) {
+        string memory recordPath = string.concat(_dirOf(_resolveAddressesPath()), "/handover.json");
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        string memory handover = vm.exists(recordPath) ? vm.readFile(recordPath) : "";
+        LaunchAddressPlan.Finding[] memory f = LaunchAddressPlan.check(json, handover);
         uint256 hold;
         uint256 differ;
         uint256 unknown;
