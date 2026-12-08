@@ -14,10 +14,10 @@ import { useTrackedTx } from '../tx/useTrackedTx';
 import { signTypedDataFor } from '../tx/walletGuard';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
-import { formatSpan, formatUtc } from '../ui/format';
+import { formatUtc } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { PIN_DELAY_TYPES, delayCall, delayOutcome, delayRefusals, delaySigned, type DelayAction, type DelayAfter, type DelayRefusal } from './pinDelay';
-import { delayReceipt, outcomeLabel, type DelayReview } from './pinDelayReceipt';
+import { delayReceipt, exactDelay, outcomeLabel, type DelayReview } from './pinDelayReceipt';
 import { BEACON, pendingDelayFrom, readBeaconDomain, readVaultCodeFacts, type VaultCodeFacts } from './vaultCode';
 
 type Hex = `0x${string}`;
@@ -34,7 +34,7 @@ export function usePinDelayHeld(): { action: DelayAction | null; inFlight: boole
 
 export function delayRefusalText(r: DelayRefusal, copy: Pick<Copy, 'text' | 'format'>): string {
   if (r.key === 'vaultCode.notDue') return copy.format(r.key, { at: formatUtc(r.at) });
-  if (r.key === 'vaultCode.delayTooLong') return copy.format(r.key, { max: formatSpan(r.max) });
+  if (r.key === 'vaultCode.delayTooLong') return copy.format(r.key, { max: exactDelay(r.max) });
   return copy.text(r.key);
 }
 
@@ -96,6 +96,11 @@ export function PinDelayActionFlow({ chain, own, action, onClose }: { chain: Sup
         if (nonce === null) return stop(text('vaultCode.nonceUnread'));
         setStep(format('accept.stepOf', { n: '1', total: String(steps), what: text('vaultCode.stepSign') }));
         signature = await signTypedDataFor(config, chain.chainId, { account, domain, types: PIN_DELAY_TYPES, primaryType: 'PinDelay', message: { vault: f.vault, delay: BigInt(delay), nonce } });
+        // The wallet prompt can sit open for a while. If the vault's delay
+        // facts moved meanwhile (the waiting lowering applied, or a new one
+        // asked), the signed figure no longer means what the review said.
+        const after = await read(review.identity);
+        if (factsKey(after.facts) !== factsKey(f)) return stop(text('vaultCode.delayChanged'));
       }
       const call = delayCall(action, f.beacon, f.vault, delay, signature);
       const dry = await askThrough(own, (c) => c.simulateContract({ ...call, account }));

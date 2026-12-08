@@ -2959,6 +2959,7 @@ export const copy = {
     delayUnread: A('Your current delay could not be read, so when this takes effect is unknown.'),
     delayReplaces: A('This replaces the shorter delay of {{delay}} still waiting.'),
     delayWithdrawKeeps: A('Your current delay stays. The shorter delay waiting is dropped; you may ask again later.'),
+    delayWithdrawRace: A('This signs the delay you have now. If the waiting shorter delay takes effect before this lands, this step sets your delay back at once.'),
     delayCoversPins: A('The delay applies to each later version change you ask for, not to one already waiting.'),
     delayChanged: A('Your vault’s delay facts changed since this review opened. Read the review again.'),
     legDelayChange: B('Your change delay'),

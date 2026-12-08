@@ -20,9 +20,20 @@ export interface DelayReview {
   readAt: number;
 }
 
-/** A delay in words: "none" for zero, else its span. */
+/** A delay stated exactly (Codex #4344): whole days as days, whole hours as
+ *  hours (71 hours stays 71 hours, never rounded down to 2 days), anything
+ *  else in seconds. A delay is a security setting the owner signs, so it is
+ *  never shown rounded. */
+export function exactDelay(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s >= 2 * 86_400 && s % 86_400 === 0) return formatSpan(s);
+  if (s % 3_600 === 0 && s > 0) return s === 3_600 ? '1 hour' : `${s / 3_600} hours`;
+  return s === 1 ? '1 second' : `${s} seconds`;
+}
+
+/** A delay in words: "none" for zero, else its exact span. */
 export function delayWords(seconds: number, copy: Copy): string {
-  return seconds === 0 ? copy.text('vaultCode.delayZero') : formatSpan(seconds);
+  return seconds === 0 ? copy.text('vaultCode.delayZero') : exactDelay(seconds);
 }
 
 export function delayTitle(a: DelayAction, copy: Copy): string {
@@ -45,15 +56,15 @@ export function delayReceipt(r: DelayReview, copy: Copy): Receipt {
     const change = f.pinDelay === null ? null : delayChange(f.pinDelay, a.delay);
     rows.push({
       label: text('vaultCode.rowTakesEffect'),
-      value: change === null || f.pinDelay === null ? unknown : { kind: 'text', text: change === 'lower' ? format('vaultCode.afterDelay', { delay: formatSpan(f.pinDelay) }) : text('vaultCode.atOnce') },
+      value: change === null || f.pinDelay === null ? unknown : { kind: 'text', text: change === 'lower' ? format('vaultCode.afterDelay', { delay: exactDelay(f.pinDelay) }) : text('vaultCode.atOnce') },
       binding: true,
     });
-    if (change === 'lower') consequences.push(format('vaultCode.delayLowerWaits', { delay: formatSpan(f.pinDelay!) }), text('vaultCode.delayLowerVoided'));
+    if (change === 'lower') consequences.push(format('vaultCode.delayLowerWaits', { delay: exactDelay(f.pinDelay!) }), text('vaultCode.delayLowerVoided'));
     else if (change === 'raise') consequences.push(text('vaultCode.delayRaiseNow'));
     else consequences.push(text('vaultCode.delayUnread'));
     if (f.pendingDelay) consequences.push(format('vaultCode.delayReplaces', { delay: delayWords(f.pendingDelay.delay, copy) }));
   } else if (a.kind === 'withdraw') {
-    consequences.push(text('vaultCode.delayWithdrawKeeps'));
+    consequences.push(text('vaultCode.delayWithdrawKeeps'), text('vaultCode.delayWithdrawRace'));
   } else {
     if (f.pendingDelay) rows.push({ label: text('vaultCode.rowDueFrom'), value: { kind: 'text', text: formatUtc(f.pendingDelay.executableAt) }, binding: false });
     consequences.push(text('vaultCode.applyNoSig'));

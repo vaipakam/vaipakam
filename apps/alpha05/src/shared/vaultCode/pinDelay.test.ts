@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeFunctionData, encodeFunctionData } from 'viem';
 import { delayCall, delayChoices, delayOutcome, delayRefusals, delaySigned, hoursToSeconds } from './pinDelay';
-import { delayReceipt, outcomeLabel } from './pinDelayReceipt';
+import { delayReceipt, exactDelay, outcomeLabel } from './pinDelayReceipt';
 import { BEACON, pendingDelayFrom, type VaultCodeFacts } from './vaultCode';
 
 type Hex = `0x${string}`;
@@ -131,6 +131,11 @@ describe('delayReceipt', () => {
     const r = delayReceipt({ action: { kind: 'set', delay: 3 * DAY }, facts: facts(), identity: 'x', readAt: 0 }, copy);
     expect(r.consequences).toContain('vaultCode.delayRaiseNow');
   });
+  it('a withdrawal states the race with the waiting lowering', () => {
+    const r = delayReceipt({ action: { kind: 'withdraw' }, facts: facts({ pendingDelay: { delay: 0, executableAt: 9 } }), identity: 'x', readAt: 0 }, copy);
+    expect(r.consequences).toContain('vaultCode.delayWithdrawKeeps');
+    expect(r.consequences).toContain('vaultCode.delayWithdrawRace');
+  });
   it('an apply asks no signature', () => {
     const r = delayReceipt({ action: { kind: 'apply' }, facts: facts({ pendingDelay: { delay: 0, executableAt: 9 } }), identity: 'x', readAt: 0 }, copy);
     expect(r.prompts).toBe(1);
@@ -144,5 +149,18 @@ describe('hoursToSeconds', () => {
     expect(hoursToSeconds('1.5')).toBeNull();
     expect(hoursToSeconds('')).toBeNull();
     expect(hoursToSeconds('-1')).toBeNull();
+  });
+});
+
+describe('exactDelay', () => {
+  it('never rounds an hour figure into days', () => {
+    expect(exactDelay(71 * 3600)).toBe('71 hours');
+    expect(exactDelay(25 * 3600)).toBe('25 hours');
+    expect(exactDelay(3600)).toBe('1 hour');
+    expect(exactDelay(90)).toBe('90 seconds');
+    expect(exactDelay(0)).toBe('0 seconds');
+  });
+  it('names whole days of two or more as days', () => {
+    expect(exactDelay(2 * 86_400)).toMatch(/2 days/);
   });
 });

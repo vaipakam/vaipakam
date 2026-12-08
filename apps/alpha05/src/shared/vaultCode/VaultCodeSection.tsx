@@ -15,7 +15,7 @@ import { VaultCodeActionFlow, useVaultCodeHeld } from './VaultCodeAction';
 import { pinWhat } from './vaultCodeReceipt';
 import { PinDelayActionFlow, usePinDelayHeld } from './PinDelayAction';
 import { delayChoices, hoursToSeconds } from './pinDelay';
-import { delayWords } from './pinDelayReceipt';
+import { delayWords, exactDelay } from './pinDelayReceipt';
 
 type Hex = `0x${string}`;
 type Copy = ReturnType<typeof useCopy>;
@@ -122,7 +122,7 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
       } else if (f.pinned !== null && f.pinned !== 0 && f.pinnedStatus === 'revoked') {
         lines.push({ key: 'mode', text: format('vaultCode.pinnedWithdrawn', { pinned: String(f.pinned), version: String(f.resolved) }) });
       }
-      if (f.pinDelay !== null) lines.push({ key: 'delay', text: f.pinDelay === 0 ? text('vaultCode.delayNone') : format('vaultCode.delay', { delay: formatSpan(f.pinDelay) }) });
+      if (f.pinDelay !== null) lines.push({ key: 'delay', text: f.pinDelay === 0 ? text('vaultCode.delayNone') : format('vaultCode.delay', { delay: exactDelay(f.pinDelay) }) });
       if (f.pendingDelay === undefined) lines.push({ key: 'delay-pending', tone: 'warn', text: text('vaultCode.delayPendingUnread') });
       else if (f.pendingDelay !== null) {
         const d = delayWords(f.pendingDelay.delay, copy);
@@ -220,7 +220,7 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
               </button>
             </p>
           )}
-          {f.maxPinDelay !== null && <p className="tier-b">{format('vaultCode.delayMax', { max: formatSpan(f.maxPinDelay) })}</p>}
+          {f.maxPinDelay !== null && <p className="tier-b">{format('vaultCode.delayMax', { max: exactDelay(f.maxPinDelay) })}</p>}
           {(delayOpts.includes('apply') || delayOpts.includes('withdraw')) && (
             <p className="actions">
               {delayOpts.includes('apply') && (
