@@ -9,10 +9,10 @@
  *
  *   reference  the outside-source term average the rate reference reports
  *              (`termAverage(asset, term)`, TermAverageAndLinkGuardsDesign.md
- *              §6.2). That view is not built on any deployment yet, so the
- *              half says `not-published` and carries no figure. When the view
- *              exists the pass reads it here; the response shape does not
- *              change.
+ *              §6.2), read by the same hourly pass at one settled block
+ *              (`rateReferenceRead.ts`). A day's row keeps that day's latest
+ *              reading; what the pass could not read is a state, never a
+ *              figure (`RATE_REFERENCE_STATES`).
  *   ownLoans   the platform's own repaid loans under the §8 rule
  *              (`rateCurve.ts`), with every setting it was built under.
  *
@@ -24,7 +24,10 @@
  * short cache. They read only the stored daily rows, so a request costs one
  * D1 query whatever the asset's history.
  */
-import { type Env } from './env';
+import { getChainConfigs, type Env } from './env';
+import type { Address } from 'viem';
+import { createChainClient, type Cost } from './subrequestBudget';
+import { REFERENCE_READ_COST, readReference, type ReferenceReading } from './rateReferenceRead';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
 import { chainNotServed, requestedChainId } from './servedChain';
@@ -34,6 +37,7 @@ import {
   RATE_CURVE_OWN_LOANS_SOURCE,
   RATE_CURVE_REFERENCE_SOURCE,
   RATE_REFERENCE_NOT_PUBLISHED,
+  RATE_REFERENCE_STATES,
   type RateCurveAnswerWire,
   type RateCurveHistoryAnswerWire,
   type RateCurveOwnFigure,
@@ -75,12 +79,12 @@ export const LOAN_SCAN_CAP = 20_000;
 export const EVENT_SCAN_CAP = 40_000;
 
 /** The pass's D1 statements per chain: existing days, loans, events, the
- *  one write. */
-export const RATE_CURVE_D1_PER_CHAIN = 4;
+ *  own-loans write, and at most two for the reference reading. */
+export const RATE_CURVE_D1_PER_CHAIN = 6;
 
-/** The reference half's state until the term-average view exists, and the
- *  notice key every response carries. Both live in the shared answer shape
- *  (`@vaipakam/lib/rateCurveAnswer`), which every reader parses with. */
+/** The reference half's state when the Diamond names no rate reference, and
+ *  the notice key every response carries. Both live in the shared answer
+ *  shape (`@vaipakam/lib/rateCurveAnswer`), which every reader parses with. */
 export const REFERENCE_NOT_PUBLISHED = RATE_REFERENCE_NOT_PUBLISHED;
 export const CURVE_NOTICE = RATE_CURVE_NOTICE;
 
@@ -103,6 +107,11 @@ interface CurveRow {
   ref_a24_bps: number | null;
   ref_a90_bps: number | null;
   ref_weight_bps: number | null;
+  ref_long_bps: number | null;
+  ref_long_window_days: number | null;
+  ref_unusual: string | null;
+  ref_read_at: number | null;
+  ref_block: number | null;
   computed_at: number;
 }
 
@@ -256,7 +265,9 @@ export async function refreshRateCurveForChain(
          own_lenders = excluded.own_lenders, own_borrowers = excluded.own_borrowers,
          own_one_address = excluded.own_one_address,
          own_parties_unknown = excluded.own_parties_unknown,
-         ref_state = excluded.ref_state, computed_at = excluded.computed_at`,
+         -- The reference half is the reading's (recordReferenceReading);
+         -- a new row starts as not-recorded until a reading lands on it.
+         computed_at = excluded.computed_at`,
     )
     .bind(JSON.stringify(rows))
     .run();
@@ -279,20 +290,155 @@ function curveRowJson(chainId: number, asset: string, day: number, f: OwnTermFig
     b: f.borrowers,
     o1: f.oneAddress,
     pu: f.openingPartiesUnknown,
-    rs: REFERENCE_NOT_PUBLISHED,
+    rs: RATE_REFERENCE_STATES.notRecorded,
     at: now,
   };
 }
 
+/**
+ * Store one reference reading on its day's rows. At most two statements.
+ *
+ *   read           every read asset's five points are upserted (a row the
+ *                  own-loans half has not written is created with its own
+ *                  half `not-computed`); every other row of the day says
+ *                  `no-series` (the reference follows no such asset) or
+ *                  `unread` (it does, past the reading's asset cap).
+ *   not-published  the day's rows say so and carry no figure.
+ *   unread         the day's rows that hold no reading yet say `unread`; a
+ *                  row holding an earlier reading of the same day keeps it,
+ *                  with its own read time.
+ */
+export async function recordReferenceReading(
+  db: D1Database,
+  chainId: number,
+  reading: ReferenceReading,
+  now: number,
+): Promise<number> {
+  const today = Math.floor(now / DAY);
+  if (reading.kind === 'not-published') {
+    await db
+      .prepare(
+        `UPDATE rate_curve_daily
+            SET ref_state = ?, ref_value_bps = NULL, ref_a24_bps = NULL, ref_a90_bps = NULL,
+                ref_weight_bps = NULL, ref_long_bps = NULL, ref_long_window_days = NULL,
+                ref_unusual = NULL, ref_read_at = NULL, ref_block = NULL
+          WHERE chain_id = ? AND day = ?`,
+      )
+      .bind(RATE_REFERENCE_STATES.notPublished, chainId, today)
+      .run();
+    return 0;
+  }
+  if (reading.kind === 'unread') {
+    await db
+      .prepare('UPDATE rate_curve_daily SET ref_state = ? WHERE chain_id = ? AND day = ? AND ref_state = ?')
+      .bind(RATE_REFERENCE_STATES.unread, chainId, today, RATE_REFERENCE_STATES.notRecorded)
+      .run();
+    return 0;
+  }
+  const readAssets = reading.assets.map((a) => a.asset);
+  await db
+    .prepare(
+      `UPDATE rate_curve_daily
+          SET ref_state = CASE WHEN asset IN (SELECT value FROM json_each(?)) THEN ? ELSE ? END,
+              ref_value_bps = NULL, ref_a24_bps = NULL, ref_a90_bps = NULL,
+              ref_weight_bps = NULL, ref_long_bps = NULL, ref_long_window_days = NULL,
+              ref_unusual = NULL, ref_read_at = ?, ref_block = ?
+        WHERE chain_id = ? AND day = ? AND asset NOT IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(
+      JSON.stringify(reading.seriesAssets),
+      RATE_REFERENCE_STATES.unread,
+      RATE_REFERENCE_STATES.noSeries,
+      reading.readAt,
+      reading.block,
+      chainId,
+      reading.day,
+      JSON.stringify(readAssets),
+    )
+    .run();
+  const rows = reading.assets.flatMap((a) =>
+    a.terms.map((t) => ({
+      c: chainId,
+      a: a.asset,
+      t: t.days,
+      d: reading.day,
+      s: t.available ? RATE_REFERENCE_STATES.available : RATE_REFERENCE_STATES.unavailable,
+      v: t.valueBps,
+      d24: t.a24Bps,
+      d90: t.a90Bps,
+      w: t.weightBps,
+      lb: t.longBps,
+      lw: t.longWindowDays,
+      u: a.unusual,
+      ra: reading.readAt,
+      bk: reading.block,
+      at: now,
+    })),
+  );
+  if (rows.length === 0) return 0;
+  await db
+    .prepare(
+      `INSERT INTO rate_curve_daily
+         (chain_id, asset, term_days, day, own_state,
+          ref_state, ref_value_bps, ref_a24_bps, ref_a90_bps, ref_weight_bps,
+          ref_long_bps, ref_long_window_days, ref_unusual, ref_read_at, ref_block, computed_at)
+       SELECT json_extract(value, '$.c'), json_extract(value, '$.a'),
+              json_extract(value, '$.t'), json_extract(value, '$.d'), 'not-computed',
+              json_extract(value, '$.s'), json_extract(value, '$.v'),
+              json_extract(value, '$.d24'), json_extract(value, '$.d90'),
+              json_extract(value, '$.w'), json_extract(value, '$.lb'),
+              json_extract(value, '$.lw'), json_extract(value, '$.u'),
+              json_extract(value, '$.ra'), json_extract(value, '$.bk'),
+              json_extract(value, '$.at')
+         FROM json_each(?)
+        WHERE true
+       ON CONFLICT (chain_id, asset, term_days, day) DO UPDATE SET
+         ref_state = excluded.ref_state, ref_value_bps = excluded.ref_value_bps,
+         ref_a24_bps = excluded.ref_a24_bps, ref_a90_bps = excluded.ref_a90_bps,
+         ref_weight_bps = excluded.ref_weight_bps, ref_long_bps = excluded.ref_long_bps,
+         ref_long_window_days = excluded.ref_long_window_days, ref_unusual = excluded.ref_unusual,
+         ref_read_at = excluded.ref_read_at, ref_block = excluded.ref_block`,
+    )
+    .bind(JSON.stringify(rows))
+    .run();
+  return rows.length;
+}
+
 /** The pass over every served chain; one chain's failure never stops the
- *  next. */
-export async function refreshRateCurve(db: D1Database, chainIds: number[], now: number): Promise<void> {
+ *  next. The own-loans half is written first, so the reading lands on the
+ *  day's rows; the reading's external reads are asked of the live budget
+ *  (`affordsRead`) before they are sent, and a skipped reading leaves the
+ *  day's earlier reading, or `not-recorded`, in place. */
+export async function refreshRateCurve(
+  env: Env,
+  chainIds: readonly number[],
+  now: number,
+  affordsRead: (cost: Cost) => boolean,
+): Promise<void> {
+  const chains = new Map(getChainConfigs(env).map((c) => [c.id, c]));
   for (const chainId of chainIds) {
     try {
-      const r = await refreshRateCurveForChain(db, chainId, now);
+      const r = await refreshRateCurveForChain(env.DB, chainId, now);
       console.log(`[rateCurve] chain ${chainId}: ${r.rows} rows over ${r.days} days`);
     } catch (err) {
       console.error(`[rateCurve] chain ${chainId} failed`, redactedError(err));
+    }
+    const chain = chains.get(chainId);
+    if (!chain?.rpc || !chain.diamond) continue;
+    if (!affordsRead(REFERENCE_READ_COST)) {
+      console.warn(`[rateCurve] chain ${chainId}: too little allowance left for the reference reading this hour`);
+      continue;
+    }
+    try {
+      const client = createChainClient(chain.rpc, env.fetchFn, { timeout: 10_000, retryCount: 0 });
+      const reading = await readReference(client, chainId, chain.diamond as Address);
+      const n = await recordReferenceReading(env.DB, chainId, reading, now);
+      console.log(
+        `[rateCurve] chain ${chainId}: reference ${reading.kind}` +
+          (reading.kind === 'read' ? ` (${n} rows, ${reading.assets.length} of ${reading.seriesAssets.length} assets)` : ` (${reading.why})`),
+      );
+    } catch (err) {
+      console.error(`[rateCurve] chain ${chainId} reference reading failed`, redactedError(err));
     }
   }
 }
@@ -360,6 +506,20 @@ export function ruleStatement() {
 }
 
 function ownOf(r: CurveRow): RateCurveOwnFigure {
+  if (r.own_state === 'not-computed') {
+    // A row only the reference reading has written: nothing was counted.
+    return {
+      state: 'not-computed',
+      reason: null,
+      p25Bps: null,
+      medianBps: null,
+      p75Bps: null,
+      loans: 0,
+      lenders: 0,
+      borrowers: 0,
+      leftOut: null,
+    };
+  }
   return {
     // The pass writes only the shared states (`curveRowJson`).
     state: r.own_state as RateCurveOwnState,
@@ -381,8 +541,28 @@ function referenceOf(r: CurveRow): RateCurveReferenceFigure {
     a24Bps: r.ref_a24_bps,
     a90Bps: r.ref_a90_bps,
     weightBps: r.ref_weight_bps,
+    longBps: r.ref_long_bps,
+    longWindowDays: r.ref_long_window_days,
+    // The pass writes only the shared names (rateReferenceRead.ts).
+    unusual: r.ref_unusual as RateCurveReferenceFigure['unusual'],
+    readAt: r.ref_read_at,
+    block: r.ref_block,
   };
 }
+
+/** A point the pass has no row for: no reading was recorded for it. */
+const NO_REFERENCE_READING: RateCurveReferenceFigure = {
+  state: RATE_REFERENCE_STATES.notRecorded,
+  valueBps: null,
+  a24Bps: null,
+  a90Bps: null,
+  weightBps: null,
+  longBps: null,
+  longWindowDays: null,
+  unusual: null,
+  readAt: null,
+  block: null,
+};
 
 const ASSET_RE = /^0x[0-9a-fA-F]{40}$/;
 
@@ -434,7 +614,7 @@ export async function handleRateCurve(req: Request, env: Env): Promise<Response>
           const r = byTerm.get(days);
           return r
             ? { days, ...referenceOf(r) }
-            : { days, state: REFERENCE_NOT_PUBLISHED, valueBps: null, a24Bps: null, a90Bps: null, weightBps: null };
+            : { days, ...NO_REFERENCE_READING };
         }),
       },
       ownLoans: {
