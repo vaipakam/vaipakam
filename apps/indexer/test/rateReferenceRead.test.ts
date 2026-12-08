@@ -181,7 +181,7 @@ describe('reference reading: the read', () => {
     const r = await readReference(stubClient(), CHAIN, DIAMOND);
     expect(r.kind).toBe('read');
     if (r.kind !== 'read') return;
-    expect(r).toMatchObject({ reference: REF, block: 1234, readAt: NOW, day: Math.floor(NOW / DAY), seriesNotListed: 0 });
+    expect(r).toMatchObject({ reference: REF, block: 1234, readAt: NOW, day: Math.floor(NOW / DAY), seriesNotListed: 0, seriesComplete: true });
     expect(r.seriesAssets).toEqual([USDC, WETH]);
     const usdc = r.assets.find((a) => a.asset === USDC)!;
     expect(usdc.unusual).toBe('calm');
@@ -211,6 +211,55 @@ describe('reference reading: the read', () => {
     expect(r.kind).toBe('unread');
     // The reason is built from bounded fields, never the message with its URL.
     if (r.kind === 'unread') expect(r.why).not.toContain('KEY');
+  });
+
+  it('reads nothing at a block the chain did not call settled', async () => {
+    const guessed = {
+      ...stubClient(),
+      getBlock: async (a: { blockTag?: string }) => {
+        if (a.blockTag === 'safe') throw new Error('unsupported tag');
+        return { number: 1234n, timestamp: BigInt(NOW), hash: '0xab' };
+      },
+    } as unknown as PublicClient;
+    const r = await readReference(guessed, CHAIN, DIAMOND);
+    expect(r.kind).toBe('unread');
+    if (r.kind === 'unread') expect(r.why).toContain('settled');
+  });
+
+  it('sends each group as one request, as its cost counts', async () => {
+    const sizes: unknown[] = [];
+    const base = stubClient();
+    const counting = {
+      ...base,
+      multicall: async (args: { batchSize?: number }) => {
+        sizes.push(args.batchSize);
+        return (base.multicall as (a: unknown) => Promise<unknown>)(args);
+      },
+    } as unknown as PublicClient;
+    await readReference(counting, CHAIN, DIAMOND);
+    expect(sizes.length).toBeGreaterThan(0);
+    expect(sizes.every((b) => b === 0)).toBe(true);
+  });
+
+  it('does not call the series listing whole when one listing was refused', async () => {
+    const base = stubClient();
+    const partial = {
+      ...base,
+      multicall: async (args: { contracts: { functionName: string; args?: unknown[] }[] }) => {
+        const res = (await (base.multicall as (a: unknown) => Promise<{ status: string }[]>)(args)) as unknown[];
+        return args.contracts.map((c, i) =>
+          c.functionName === 'seriesOf' && Number(c.args![0]) === 2
+            ? { status: 'failure', error: new ContractFunctionRevertedError({ abi: [], functionName: 'seriesOf' }) }
+            : res[i],
+        );
+      },
+    } as unknown as PublicClient;
+    const r = await readReference(partial, CHAIN, DIAMOND);
+    expect(r.kind).toBe('read');
+    if (r.kind === 'read') {
+      expect(r.seriesAssets).toEqual([USDC]);
+      expect(r.seriesComplete).toBe(false);
+    }
   });
 
   it('caps the assets one reading reads', () => {
@@ -254,6 +303,7 @@ function readingAt(now: number): Extract<ReferenceReading, { kind: 'read' }> {
       { asset: WETH, unusual: 'unusual', terms: terms(300) },
     ],
     seriesNotListed: 0,
+    seriesComplete: true,
   };
 }
 
@@ -299,6 +349,22 @@ describe('reference reading: stored on the day', () => {
     const ph = parseRateCurveHistoryAnswer(await hist.json(), { chainId: CHAIN, asset: WETH, days: 30 });
     expect(ph.rows).toHaveLength(1);
     expect(ph.rows[0].reference).toMatchObject({ state: 'available', valueBps: 300, unusual: 'unusual' });
+  });
+
+  it('says unread, not no-series, for an asset a partial listing did not reach', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const h = seeded();
+    h.db
+      .prepare(
+        `INSERT INTO rate_curve_daily (chain_id, asset, term_days, day, own_state, own_reason, ref_state, computed_at)
+         VALUES (?, ?, 30, ?, 'withheld', 'not-enough-loans', 'not-recorded', ?)`,
+      )
+      .run(CHAIN, DAI, Math.floor(now / DAY), now);
+    await recordReferenceReading(h.d1 as D1Database, CHAIN, { ...readingAt(now), seriesComplete: false, seriesNotListed: 3 }, now);
+    const row = h.db
+      .prepare('SELECT ref_state, ref_value_bps FROM rate_curve_daily WHERE asset = ? AND term_days = 30')
+      .get(DAI) as Record<string, unknown>;
+    expect(row).toEqual({ ref_state: 'unread', ref_value_bps: null });
   });
 
   it("keeps the own-loans half when the reading lands, and the reading when the own half is rewritten", async () => {

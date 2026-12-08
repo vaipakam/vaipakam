@@ -143,9 +143,9 @@ The states:
 | --- | --- |
 | `available` | The reference answered a term average; the figures are set. |
 | `unavailable` | The reference follows the asset but had no term average for the point. Only the weight setting is given. |
-| `no-series` | The reference follows no series for the asset. |
+| `no-series` | The reference follows no series for the asset, known from a listing of every series. |
 | `not-published` | The network has no rate reference. |
-| `unread` | The indexer could not read the reference that day. |
+| `unread` | The indexer could not read the reference that day: the node did not answer, named no settled block, or did not list every series. |
 | `not-recorded` | No reading was taken for that day (before the reading existed, or a day the indexer backfilled). |
 
 Every figure other than `available` comes with no rate. The same refusal

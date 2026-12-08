@@ -14,7 +14,8 @@
  * a state, never filled with a figure:
  *
  *   not-published  the Diamond names no rate reference (or predates the read)
- *   unread         the node did not answer; nothing is stored for the hour
+ *   unread         the node did not answer, or named no settled block;
+ *                  nothing is stored for the hour
  *   read           the reading, asset by asset
  *
  * Pure decoding lives in the exported helpers so the tests pin it without a
@@ -97,6 +98,9 @@ export type ReferenceReading =
       assets: ReferenceAssetReading[];
       /** Series that could not be listed (past {@link MAX_SERIES}). */
       seriesNotListed: number;
+      /** True when every series was listed and every listing answered, so
+       *  an asset outside {@link seriesAssets} is known to have no series. */
+      seriesComplete: boolean;
     };
 
 /** A 1e18 annual rate as whole basis points, rounded down; null when it is
@@ -161,6 +165,12 @@ export async function readReference(client: PublicClient, chainId: number, diamo
     const observed = await client.getChainId();
     if (observed !== chainId) return { kind: 'unread', why: `the node answers for chain ${observed}` };
     const head = await resolveSettledHead(client);
+    // A reading is history: one taken at a guessed block could describe a
+    // block a reorganisation later removes, and the stored row could never
+    // say so. So a head the chain did not call settled reads nothing.
+    if (!head.settled) {
+      return { kind: 'unread', why: `the chain named no settled block (${head.fallbackReason ?? 'no reason given'})` };
+    }
     const blockNumber = head.block;
     let reference: Address;
     try {
@@ -183,6 +193,9 @@ export async function readReference(client: PublicClient, chainId: number, diamo
         allowFailure: true,
         blockNumber,
         multicallAddress: MULTICALL3_ADDRESS,
+        // One request per group, as REFERENCE_READ_COST counts: viem's
+        // default byte-size split would turn a group into several.
+        batchSize: 0,
       }) as Promise<CallResult[]>;
 
     const top = await multicall([
@@ -207,6 +220,9 @@ export async function readReference(client: PublicClient, chainId: number, diamo
       seriesResults.push(...res);
     }
     const seriesAssets = seriesAssetsOf(seriesResults);
+    // Absence of a series is established only when every series was listed
+    // and every listing answered.
+    const seriesComplete = listed === count && seriesResults.every((r) => r.status === 'success');
     const toRead = seriesAssets.slice(0, MAX_ASSETS);
 
     const assets: ReferenceAssetReading[] = [];
@@ -248,6 +264,7 @@ export async function readReference(client: PublicClient, chainId: number, diamo
       seriesAssets,
       assets,
       seriesNotListed: count - listed,
+      seriesComplete,
     };
   } catch (err) {
     // Bounded fields only: an RPC URL carries a key (describeFailure).

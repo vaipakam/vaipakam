@@ -301,8 +301,10 @@ function curveRowJson(chainId: number, asset: string, day: number, f: OwnTermFig
  *   read           every read asset's five points are upserted (a row the
  *                  own-loans half has not written is created with its own
  *                  half `not-computed`); every other row of the day says
- *                  `no-series` (the reference follows no such asset) or
- *                  `unread` (it does, past the reading's asset cap).
+ *                  `no-series` (the reference follows no such asset, known
+ *                  only when every series was listed) or `unread` (it does,
+ *                  past the reading's asset cap, or the listing was not
+ *                  whole).
  *   not-published  the day's rows say so and carry no figure.
  *   unread         the day's rows that hold no reading yet say `unread`; a
  *                  row holding an earlier reading of the same day keeps it,
@@ -348,7 +350,9 @@ export async function recordReferenceReading(
     .bind(
       JSON.stringify(reading.seriesAssets),
       RATE_REFERENCE_STATES.unread,
-      RATE_REFERENCE_STATES.noSeries,
+      // `no-series` only when the listing was whole; otherwise the asset may
+      // have a series the reading did not reach.
+      reading.seriesComplete ? RATE_REFERENCE_STATES.noSeries : RATE_REFERENCE_STATES.unread,
       reading.readAt,
       reading.block,
       chainId,
