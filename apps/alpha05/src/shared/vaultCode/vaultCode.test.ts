@@ -8,6 +8,7 @@ const ACCOUNT: Hex = '0x00000000000000000000000000000000000000a1';
 const VAULT: Hex = '0x00000000000000000000000000000000000000b2';
 const BEACON_AT: Hex = '0x00000000000000000000000000000000000000c3';
 const DIAMOND: Hex = '0x00000000000000000000000000000000000000d4';
+const EXP = 1_900_000_000n;
 const OTHER_VAULT: Hex = '0x00000000000000000000000000000000000000e5';
 
 const facts = (over: Partial<VaultCodeFacts> = {}): VaultCodeFacts => ({
@@ -51,15 +52,35 @@ describe('proposalEffect', () => {
   });
   it('a new current version leaves a kept version where it is', () => {
     const f = facts({ pinned: 2, pinnedStatus: 'registered', resolved: 2, proposal: { kind: 'current', id: 4, executableAt: 9 } });
-    expect(proposalEffect(f)).toEqual({ kind: 'staysPinned', on: 2, to: 4, at: 9 });
+    expect(proposalEffect(f)).toEqual({ kind: 'staysPinned', on: 2, to: 4, at: 9, patch: false });
   });
   it('withdrawing the kept version sends the vault to the current version', () => {
     const f = facts({ pinned: 2, pinnedStatus: 'registered', resolved: 2, proposal: { kind: 'revoke', id: 2, successorId: 0, executableAt: 9 } });
-    expect(proposalEffect(f)).toEqual({ kind: 'pinWithdrawn', from: 2, to: 3, at: 9 });
+    expect(proposalEffect(f)).toEqual({ kind: 'pinWithdrawn', from: 2, to: 3, at: 9, patch: false });
   });
   it('withdrawing a kept version that is also current names its successor', () => {
     const f = facts({ pinned: 3, pinnedStatus: 'registered', proposal: { kind: 'revoke', id: 3, successorId: 4, executableAt: 9 } });
-    expect(proposalEffect(f)).toEqual({ kind: 'pinWithdrawn', from: 3, to: 4, at: 9 });
+    expect(proposalEffect(f)).toEqual({ kind: 'pinWithdrawn', from: 3, to: 4, at: 9, patch: false });
+  });
+  it('withdrawing a kept version onto its security patch sends the vault to the patch, not the current version (VLT-224)', () => {
+    const f = facts({ pinned: 2, pinnedStatus: 'registered', resolved: 2, proposal: { kind: 'revoke', id: 2, successorId: 5, executableAt: 9 } });
+    expect(proposalEffect(f)).toEqual({ kind: 'pinWithdrawn', from: 2, to: 5, at: 9, patch: false });
+  });
+  it('a vault on the patch of a withdrawn pin stays on it when a new current version comes', () => {
+    const f = facts({ pinned: 2, pinnedStatus: 'revoked', resolved: 5, proposal: { kind: 'current', id: 6, executableAt: 9 } });
+    expect(proposalEffect(f)).toEqual({ kind: 'staysPinned', on: 5, to: 6, at: 9, patch: true });
+  });
+  it('withdrawing the patch a vault runs names the next patch, or else the current version', () => {
+    const base = { pinned: 2, pinnedStatus: 'revoked' as const, resolved: 5 };
+    expect(proposalEffect(facts({ ...base, proposal: { kind: 'revoke', id: 5, successorId: 7, executableAt: 9 } }))).toEqual({ kind: 'pinWithdrawn', from: 5, to: 7, at: 9, patch: true });
+    expect(proposalEffect(facts({ ...base, proposal: { kind: 'revoke', id: 5, successorId: 0, executableAt: 9 } }))).toEqual({ kind: 'pinWithdrawn', from: 5, to: 3, at: 9, patch: true });
+    expect(proposalEffect(facts({ ...base, proposal: { kind: 'revoke', id: 3, successorId: 4, executableAt: 9 } }))).toEqual({ kind: 'other', at: 9 });
+  });
+  it('a withdrawn pin resolving to the current number cannot say what a new current version does', () => {
+    const base = { pinned: 2, pinnedStatus: 'revoked' as const, resolved: 3 };
+    expect(proposalEffect(facts({ ...base, proposal: { kind: 'current', id: 6, executableAt: 9 } }))).toEqual({ kind: 'uncertain', at: 9 });
+    expect(proposalEffect(facts({ ...base, proposal: { kind: 'revoke', id: 3, successorId: 4, executableAt: 9 } }))).toEqual({ kind: 'currentWithdrawn', from: 3, to: 4, at: 9 });
+    expect(proposalEffect(facts({ ...base, resolved: null, proposal: { kind: 'current', id: 6, executableAt: 9 } }))).toBeNull();
   });
   it('withdrawing the current version moves a following vault to the successor', () => {
     expect(proposalEffect(facts({ proposal: { kind: 'revoke', id: 3, successorId: 4, executableAt: 9 } }))).toEqual({ kind: 'currentWithdrawn', from: 3, to: 4, at: 9 });
@@ -131,19 +152,20 @@ describe('pinRefusals', () => {
 describe('pinCall', () => {
   const where = { account: ACCOUNT, vault: VAULT, beacon: BEACON_AT };
   it('sends a keep and an update through the Diamond, signed', () => {
-    expect(pinCall('pin', where, DIAMOND, 3, '0x01')).toMatchObject({ address: DIAMOND, functionName: 'pinVaultVersion', args: [3n, '0x01'] });
-    expect(pinCall('update', where, DIAMOND, 4, '0x01')).toMatchObject({ address: DIAMOND, functionName: 'pinVaultVersion', args: [4n, '0x01'] });
+    expect(pinCall('pin', where, DIAMOND, 3, '0x01', EXP)).toMatchObject({ address: DIAMOND, functionName: 'pinVaultVersion', args: [3n, EXP, '0x01'] });
+    expect(pinCall('update', where, DIAMOND, 4, '0x01', EXP)).toMatchObject({ address: DIAMOND, functionName: 'pinVaultVersion', args: [4n, EXP, '0x01'] });
   });
   it('sends a follow through the Diamond for the account', () => {
-    expect(pinCall('unpin', where, DIAMOND, 0, '0x01')).toMatchObject({ address: DIAMOND, functionName: 'unpinVaultVersion', args: [ACCOUNT, '0x01'] });
+    expect(pinCall('unpin', where, DIAMOND, 0, '0x01', EXP)).toMatchObject({ address: DIAMOND, functionName: 'unpinVaultVersion', args: [ACCOUNT, EXP, '0x01'] });
   });
   it('sends a cancel and an apply to the registry', () => {
-    expect(pinCall('cancel', where, DIAMOND, null, '0x01')).toMatchObject({ address: BEACON_AT, functionName: 'cancelPin', args: [VAULT, '0x01'] });
-    expect(pinCall('apply', where, DIAMOND, null, null)).toMatchObject({ address: BEACON_AT, functionName: 'executePin', args: [VAULT] });
+    expect(pinCall('cancel', where, DIAMOND, null, '0x01', EXP)).toMatchObject({ address: BEACON_AT, functionName: 'cancelPin', args: [VAULT, EXP, '0x01'] });
+    expect(pinCall('apply', where, DIAMOND, null, null, null)).toMatchObject({ address: BEACON_AT, functionName: 'executePin', args: [VAULT] });
   });
   it('refuses to build a signed call without its signature', () => {
-    expect(() => pinCall('pin', where, DIAMOND, 3, null)).toThrow();
-    expect(() => pinCall('cancel', where, DIAMOND, null, null)).toThrow();
+    expect(() => pinCall('pin', where, DIAMOND, 3, null, EXP)).toThrow();
+    expect(() => pinCall('pin', where, DIAMOND, 3, '0x01', null)).toThrow();
+    expect(() => pinCall('cancel', where, DIAMOND, null, null, EXP)).toThrow();
   });
 });
 
@@ -196,7 +218,7 @@ describe('section helpers', () => {
     expect(needsAttention(facts({ pendingPin: { target: 3, executableAt: 2000 } }), 2000)).toBe(true);
   });
   it('says a kept version stays, naming both versions', () => {
-    expect(effectSentence({ kind: 'staysPinned', on: 2, to: 4, at: 0 }, copy)).toContain('"to":"4","on":"2"');
+    expect(effectSentence({ kind: 'staysPinned', on: 2, to: 4, at: 0, patch: false }, copy)).toContain('"to":"4","on":"2"');
   });
 });
 
