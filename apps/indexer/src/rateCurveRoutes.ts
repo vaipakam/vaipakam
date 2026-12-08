@@ -79,8 +79,9 @@ export const LOAN_SCAN_CAP = 20_000;
 export const EVENT_SCAN_CAP = 40_000;
 
 /** The pass's D1 statements per chain: existing days, loans, events, the
- *  own-loans write, and at most two for the reference reading. */
-export const RATE_CURVE_D1_PER_CHAIN = 6;
+ *  own-loans write, and at most three for the reference reading (the
+ *  carry-forward and two writes). */
+export const RATE_CURVE_D1_PER_CHAIN = 7;
 
 /** The reference half's state when the Diamond names no rate reference, and
  *  the notice key every response carries. Both live in the shared answer
@@ -317,6 +318,33 @@ export async function recordReferenceReading(
   now: number,
 ): Promise<number> {
   const today = Math.floor(now / DAY);
+  // Carry forward: an asset whose reference half last stood as a reading
+  // (or as unread) gets this day's rows too, so the states below reach it.
+  // Without them an asset with no loans keeps its last day's figure as its
+  // latest answer after the reference stops following it, or is removed.
+  // A row that stood as no-series or not-published is not carried: its
+  // last day already says so.
+  await db
+    .prepare(
+      `INSERT INTO rate_curve_daily (chain_id, asset, term_days, day, own_state, ref_state, computed_at)
+       SELECT chain_id, asset, term_days, ?, 'not-computed', 'not-recorded', ?
+         FROM rate_curve_daily
+        WHERE chain_id = ?
+          AND day = (SELECT MAX(day) FROM rate_curve_daily WHERE chain_id = ? AND day < ?)
+          AND ref_state IN (?, ?, ?)
+       ON CONFLICT (chain_id, asset, term_days, day) DO NOTHING`,
+    )
+    .bind(
+      reading.kind === 'read' ? reading.day : today,
+      now,
+      chainId,
+      chainId,
+      reading.kind === 'read' ? reading.day : today,
+      RATE_REFERENCE_STATES.available,
+      RATE_REFERENCE_STATES.unavailable,
+      RATE_REFERENCE_STATES.unread,
+    )
+    .run();
   if (reading.kind === 'not-published') {
     await db
       .prepare(

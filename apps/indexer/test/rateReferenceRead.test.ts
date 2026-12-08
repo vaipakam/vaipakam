@@ -367,6 +367,34 @@ describe('reference reading: stored on the day', () => {
     expect(row).toEqual({ ref_state: 'unread', ref_value_bps: null });
   });
 
+  it('carries a reference-only asset to the next day, so its latest answer is the new state', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const h = seeded();
+    const env0 = { DB: h.d1, RATE_CURVE_RATELIMIT: OPEN, RPC_BASE_SEPOLIA: 'http://127.0.0.1:9' } as unknown as Env;
+    await recordReferenceReading(h.d1 as D1Database, CHAIN, readingAt(now - DAY), now - DAY);
+    // Next day: the reference follows only USDC now; WETH has no loans.
+    const next = readingAt(now);
+    await recordReferenceReading(
+      h.d1 as D1Database,
+      CHAIN,
+      { ...next, seriesAssets: [USDC], assets: next.assets.filter((a) => a.asset === USDC) },
+      now,
+    );
+    const weth = await handleRateCurve(new Request(`https://x/rates/curve?chainId=${CHAIN}&asset=${WETH}`), env0);
+    const pw = parseRateCurveAnswer(await weth.json(), { chainId: CHAIN, asset: WETH });
+    expect(pw.day).toBe(Math.floor(now / DAY));
+    expect(pw.reference.terms.every((t) => t.state === 'no-series' && t.valueBps === null)).toBe(true);
+    // The day after: no-series is not carried again, and the reference
+    // being removed reaches USDC.
+    await recordReferenceReading(h.d1 as D1Database, CHAIN, { kind: 'not-published', why: 'x' }, now + DAY);
+    const usdc = await handleRateCurve(new Request(`https://x/rates/curve?chainId=${CHAIN}&asset=${USDC}`), env0);
+    const pu = parseRateCurveAnswer(await usdc.json(), { chainId: CHAIN, asset: USDC });
+    expect(pu.day).toBe(Math.floor(now / DAY) + 1);
+    expect(pu.reference.terms.every((t) => t.state === 'not-published')).toBe(true);
+    const n = h.db.prepare('SELECT COUNT(*) AS n FROM rate_curve_daily WHERE asset = ? AND day = ?').get(WETH, Math.floor(now / DAY) + 1) as { n: number };
+    expect(n.n).toBe(0);
+  });
+
   it('advances the answer time when a later reading lands on a reference-only row', async () => {
     const now = Math.floor(Date.now() / 1000);
     const h = seeded();
