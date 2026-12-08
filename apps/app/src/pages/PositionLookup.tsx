@@ -210,15 +210,22 @@ function LinkVerdictCard({ verdict }: { verdict: Exclude<LinkVerdict, { kind: 'o
   );
 }
 
-function PasteBox({ initial }: { initial: string }) {
+/** The paste box and, below it, the results the current route shows.
+ *  `results` belong to the previous paste: once a new paste is refused
+ *  (a link to another contract, or a paste that is not a link or wallet),
+ *  they are hidden until the next paste that opens a check, so an earlier
+ *  "live" verdict is never shown beside the refusal of a different token. */
+function PasteBox({ initial, results }: { initial: string; results: ReactNode }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [input, setInput] = useState(initial);
   const [shown, setShown] = useState<{ problem: string } | { verdict: Exclude<LinkVerdict, { kind: 'ours' }> } | null>(null);
+  const [resultsReplaced, setResultsReplaced] = useState(false);
   const reading = readPaste(input);
   const submit = () => {
     if (reading.kind === 'wallet') {
       setShown(null);
+      setResultsReplaced(false);
       // Pasting the same wallet again is how a visitor retries after
       // "couldn't check" or "too many checks": the route does not change,
       // so the checks would otherwise stay as they were. Ask again.
@@ -237,16 +244,19 @@ function PasteBox({ initial }: { initial: string }) {
       );
       if (verdict.kind === 'ours') {
         setShown(null);
+        setResultsReplaced(false);
         // Same reason as the wallet: a repeated paste re-reads the token.
         void queryClient.invalidateQueries({ queryKey: ['nftVerify', verdict.chainId, verdict.tokenId] });
         navigate(`/positions/token/${verdict.chainId}/${verdict.tokenId}`);
       } else {
         setShown({ verdict });
+        setResultsReplaced(true);
       }
       return;
     }
     const problem = pasteProblem(reading);
     setShown(problem ? { problem } : null);
+    if (problem) setResultsReplaced(true);
   };
   return (
     <>
@@ -285,6 +295,7 @@ function PasteBox({ initial }: { initial: string }) {
         ) : null}
       </section>
       {shown && 'verdict' in shown ? <LinkVerdictCard verdict={shown.verdict} /> : null}
+      {resultsReplaced ? null : results}
     </>
   );
 }
@@ -829,9 +840,7 @@ export function PositionLookup() {
         </div>
       </div>
 
-      <PasteBox key={addressParam ?? `${chainParam}/${tokenParam}`} initial={initial} />
-
-      {body}
+      <PasteBox key={addressParam ?? `${chainParam}/${tokenParam}`} initial={initial} results={body} />
     </div>
   );
 }

@@ -75,7 +75,9 @@ test('a wallet with no positions says so on every network', async ({ launchWalle
   const none = page.getByTestId('nft-wallet-none');
   await expect(none).toBeVisible({ timeout: 30_000 });
   await expect(none).toContainText('This wallet holds no Vaipakam positions on any of our networks.');
-  await expect(none).toContainText('A token you were offered from this wallet is not a Vaipakam position.');
+  await expect(none).toContainText(
+    'A token you were offered from this wallet is not a Vaipakam position, unless it moved here in the last few minutes. Paste its link to check it directly.',
+  );
   await expect(page.getByTestId('nft-network-lines')).not.toContainText(/couldn’t check/i);
   await expect(page.getByTestId('nft-position-card')).toHaveCount(0);
 });
@@ -107,4 +109,22 @@ test('a link to another contract gets a red verdict naming it; a bare number is 
 
   await paste(page, '42');
   await expect(page.getByTestId('nft-paste-problem')).toContainText(/token number alone/i);
+});
+
+test('a refused paste hides the previous check, so its verdict cannot read as the new token\'s', async ({ launchWallet }) => {
+  const { page } = await launchWallet('lender');
+  // A token check is open: 999999 is never minted on the fixture chain.
+  await page.goto(`/positions/token/${CHAIN_ID}/999999`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('nft-verdict-never-minted')).toBeVisible({ timeout: 30_000 });
+  // The same id at another contract is refused, and the earlier verdict goes.
+  const other = '0x' + '7e'.repeat(20);
+  await paste(page, `https://sepolia.basescan.org/nft/${other}/999999`);
+  await expect(page.getByTestId('nft-verdict-not-ours')).toBeVisible();
+  await expect(page.getByTestId('nft-verdict-never-minted')).toHaveCount(0);
+  // A paste that is not a link or wallet hides it too.
+  await page.goto(`/positions/token/${CHAIN_ID}/999999`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('nft-verdict-never-minted')).toBeVisible({ timeout: 30_000 });
+  await paste(page, '42');
+  await expect(page.getByTestId('nft-paste-problem')).toBeVisible();
+  await expect(page.getByTestId('nft-verdict-never-minted')).toHaveCount(0);
 });
