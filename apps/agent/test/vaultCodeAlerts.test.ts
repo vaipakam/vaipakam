@@ -178,7 +178,7 @@ describe('decide', () => {
       send: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, effectiveAt: NOW + 7 * DAY },
     });
     // An unread state is said to be unknown in the message, not guessed.
-    expect(decide(p(), 'proposed', s({ runs: null, pinned: null }), null)).toMatchObject({ send: { runs: 0, pinned: 0 } });
+    expect(decide(p(), 'proposed', s({ runs: null, pinned: null }), null)).toMatchObject({ send: { runs: 0, pinned: null } });
   });
 
   it('tells of a withdrawal only the vaults that run the version, and what they run next', () => {
@@ -208,6 +208,15 @@ describe('decide', () => {
     const g2 = p({ kind: 'guardian', version_id: 1, successor_id: 0, state: 'applied', closed_at: NOW - 60 });
     expect(decide(g2, 'revoked', s({ pinned: 0 }), null)).toEqual({ skip: true });
     expect(decide(g2, 'revoked', s({ pinned: null }), null)).toEqual({ unknown: true });
+  });
+
+  it('counts a vault whose own pin was withdrawn earlier, which ran the current version (r1)', () => {
+    const g = p({ kind: 'guardian', version_id: 2, successor_id: 3, state: 'applied', closed_at: NOW - 60 });
+    // Pinned to version 1, withdrawn before: it fell back to 2, and now runs 3.
+    expect(decide(g, 'revoked', s({ pinned: 1, runs: 3 }), null)).toMatchObject({ send: { change: 'guardian', next: 3 } });
+    // Pinned to version 1, still registered: it ran 1 and still does.
+    expect(decide(g, 'revoked', s({ pinned: 1, runs: 1 }), null)).toEqual({ skip: true });
+    expect(decide(g, 'revoked', s({ pinned: 1, runs: null }), null)).toEqual({ unknown: true });
   });
 });
 
@@ -352,6 +361,51 @@ describe('runVaultCodePass', () => {
     const y = deps(d2, { states });
     await runVaultCodePass(y.d);
     expect(y.sent).toHaveLength(0);
+  });
+
+  it('ends every waiting change a guardian withdrawal leaves unable to apply (VLT-224, r1)', async () => {
+    const make = async (events: [number, string, Record<string, unknown>][]) => {
+      const { d1, db } = sqliteD1();
+      for (const [b, name, args] of events) registry(db, b, name, args);
+      await runVaultCodePass(deps(d1).d);
+      return db.prepare(`SELECT kind, version_id, state FROM vault_code_proposal WHERE kind <> 'guardian' ORDER BY proposal_key`).all();
+    };
+    const at = String(NOW + 7 * DAY);
+    // Making the withdrawn version current.
+    expect(await make([[10, 'CurrentVaultVersionProposed', { id: '3', executableAt: at }], [11, 'VaultVersionRevoked', { id: '3', successorId: '0', byGuardian: true }]])).toEqual([
+      { kind: 'current', version_id: 3, state: 'withdrawn' },
+    ]);
+    // Withdrawing the current version onto the one the guardian withdrew.
+    expect(
+      await make([[10, 'VaultRevokeProposed', { id: '2', successorId: '3', executableAt: at }], [11, 'VaultVersionRevoked', { id: '3', successorId: '0', byGuardian: true }]]),
+    ).toEqual([{ kind: 'revoke', version_id: 2, state: 'withdrawn' }]);
+    // Withdrawing the version the guardian made current.
+    expect(
+      await make([
+        [10, 'VaultRevokeProposed', { id: '4', successorId: '0', executableAt: at }],
+        [11, 'CurrentVaultVersionSet', { oldId: '2', newId: '4' }],
+        [12, 'VaultVersionRevoked', { id: '2', successorId: '4', byGuardian: true }],
+      ]),
+    ).toEqual([{ kind: 'revoke', version_id: 4, state: 'withdrawn' }]);
+    // A waiting withdrawal of the same version is overtaken: applied.
+    expect(await make([[10, 'VaultRevokeProposed', { id: '1', successorId: '0', executableAt: at }], [11, 'VaultVersionRevoked', { id: '1', successorId: '0', byGuardian: true }]])).toEqual([
+      { kind: 'revoke', version_id: 1, state: 'applied' },
+    ]);
+  });
+
+  it('keeps what an earlier attempt delivered when a retry cannot read the vault (r1)', async () => {
+    const { d1, db } = sqliteD1();
+    owner(db, 1);
+    registry(db, 10, 'CurrentVaultVersionProposed', { id: '3', executableAt: String(NOW + 7 * DAY) });
+    registry(db, 11, 'VaultRevokeProposed', { id: '2', successorId: '0', executableAt: String(NOW + 7 * DAY) });
+    // Push went, Telegram must be retried: told = 1, telegram_done = 0.
+    await runVaultCodePass(deps(d1, { telegram: () => 'retry' }).d);
+    const key = `SELECT telegram_done, push_done, told, outcome FROM vault_code_alert_sent WHERE notice = 'proposed' AND proposal_key = (SELECT proposal_key FROM vault_code_proposal WHERE kind = 'revoke')`;
+    expect(db.prepare(key).get()).toEqual({ telegram_done: 0, push_done: 1, told: 1, outcome: 'retry' });
+    // The next attempt cannot read the vault: the delivered state is kept.
+    const unread = new Map<string, VaultCodeState>([[vaultOf(1), { runs: null, pinned: null, pinPending: null, current: null }]]);
+    await runVaultCodePass(deps(d1, { states: unread }).d);
+    expect(db.prepare(key).get()).toEqual({ telegram_done: 0, push_done: 1, told: 1, outcome: 'retry' });
   });
 
   it('announces nothing about a proposal already past, read late', async () => {

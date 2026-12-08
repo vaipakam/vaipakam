@@ -213,7 +213,8 @@ export type TelegramAlert =
  *  - `reminder`  about 48 hours before a new current version can take effect,
  *                to a protected account whose vault is not set to stay on a
  *                version and has no pin change waiting;
- *  - `withdrawn` a proposal the owner was told of was cancelled;
+ *  - `withdrawn` a proposal the owner was told of no longer stands (cancelled,
+ *                or ended by the guardian's immediate withdrawal);
  *  - `revoked`   the guardian withdrew a version at once (a security fix). */
 export const VAULT_CODE_NOTICES = ['proposed', 'reminder', 'withdrawn', 'revoked'] as const;
 export type VaultCodeNotice = (typeof VAULT_CODE_NOTICES)[number];
@@ -229,7 +230,8 @@ export type VaultCodeChange = (typeof VAULT_CODE_CHANGES)[number];
  *  - `next`        for a withdrawal, the version the vault runs after it (0:
  *                  unknown); for a new current version, `version` itself;
  *  - `runs`        the version the vault runs now (0: unknown);
- *  - `pinned`      the version the vault is set to stay on (0: none);
+ *  - `pinned`      the version the vault is set to stay on (0: none; null:
+ *                  the read failed, so whether it stays on one is unknown);
  *  - `effectiveAt` when the change can take effect (a proposal) or took
  *                  effect (the guardian's withdrawal), unix seconds. */
 export interface VaultCodeAlert {
@@ -239,7 +241,7 @@ export interface VaultCodeAlert {
   version: number;
   next: number;
   runs: number;
-  pinned: number;
+  pinned: number | null;
   effectiveAt: number;
 }
 
@@ -362,11 +364,11 @@ function parseVaultCode(a: Record<string, unknown>): TelegramAlert | null {
   if ((change === 'guardian') !== (notice === 'revoked')) return null;
   if (notice === 'reminder' && change !== 'current') return null;
   const MAX = 2 ** 32 - 1;
-  if (!isInt(a.version, 1, MAX) || !isInt(a.next, 0, MAX) || !isInt(a.runs, 0, MAX) || !isInt(a.pinned, 0, MAX)) return null;
+  if (!isInt(a.version, 1, MAX) || !isInt(a.next, 0, MAX) || !isInt(a.runs, 0, MAX) || !(a.pinned === null || isInt(a.pinned, 0, MAX))) return null;
   if (!isInt(a.effectiveAt, 1, 2 ** 40)) return null;
   // A new current version is what the vault runs next.
   if (change === 'current' && a.next !== a.version) return null;
-  return { kind: 'vaultCode', notice, change, version: a.version, next: a.next, runs: a.runs, pinned: a.pinned, effectiveAt: a.effectiveAt };
+  return { kind: 'vaultCode', notice, change, version: a.version, next: a.next, runs: a.runs, pinned: a.pinned as number | null, effectiveAt: a.effectiveAt };
 }
 
 /** A vault outflow alert: one to {@link OUTFLOW_ITEMS_MAX} movements. */
@@ -551,10 +553,25 @@ export function formatVaultCode(chainName: string, wallet: string, a: VaultCodeA
             `It can take effect from ${utc(a.effectiveAt)} and can still be withdrawn before then.`,
         );
         lines.push(``, runsNow);
-        if (a.pinned > 0 && a.runs === a.pinned) {
-          lines.push(`It is set to stay on ${ver(a.pinned)}, so this change does not reach it unless you choose to update. ${page}`);
-        } else if (a.runs > 0 && a.runs === a.version) {
+        if (a.runs > 0 && a.runs === a.version) {
           lines.push(`That is the proposed version, so nothing changes for your vault.`);
+        } else if (a.pinned === null) {
+          // Unread pin: the outcome is not asserted either way.
+          lines.push(
+            `Whether your vault is set to stay on a version could not be read, so whether this change reaches it is unknown. ` +
+              `If it is not set to stay on one, it runs ${ver(a.version)} once the change takes effect.`,
+            ``,
+            keep,
+          );
+        } else if (a.pinned > 0 && a.runs === a.pinned) {
+          lines.push(`It is set to stay on ${ver(a.pinned)}, so this change does not reach it unless you choose to update. ${page}`);
+        } else if (a.pinned > 0 && a.runs === 0) {
+          // Pinned, but what it runs could not be read: a vault set to stay on
+          // a withdrawn version runs the current one, so this is not asserted.
+          lines.push(
+            `It is set to stay on ${ver(a.pinned)}, so this change does not reach it while that version is not withdrawn. ` +
+              `Your vault page shows which version it runs: ${page}`,
+          );
         } else {
           lines.push(`If you do nothing, it runs ${ver(a.version)} once the change takes effect.`, ``, keep);
         }
@@ -581,15 +598,17 @@ export function formatVaultCode(chainName: string, wallet: string, a: VaultCodeA
       );
       lines.push(``, runsNow, ``, keep);
       break;
-    case 'withdrawn':
+    case 'withdrawn': {
+      const ended = `no longer stands: it was cancelled, or ended by the guardian's emergency withdrawal of a version`;
       lines.push(`\u2705 Vault code proposal withdrawn on ${chainName}`, ``, `Vault of ${wallet}`, ``);
       lines.push(
         a.change === 'current'
-          ? `The proposal to make ${ver(a.version)} the current vault code was withdrawn. Nothing changes for your vault from it.`
-          : `The proposal to withdraw ${ver(a.version)} of the vault code was cancelled. Nothing changes for your vault from it.`,
+          ? `The proposal to make ${ver(a.version)} the current vault code ${ended}. Nothing changes for your vault from it.`
+          : `The proposal to withdraw ${ver(a.version)} of the vault code ${ended}. Nothing changes for your vault from it.`,
         `Your vault page: ${page}`,
       );
       break;
+    }
     case 'revoked':
       lines.push(`\u26A0\uFE0F Vault code version withdrawn on ${chainName}`, ``, `Vault of ${wallet}`, ``);
       lines.push(

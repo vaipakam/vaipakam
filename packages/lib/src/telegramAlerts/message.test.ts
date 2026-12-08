@@ -403,6 +403,18 @@ describe('vault code alerts (#3422)', () => {
     expect(text(code({ runs: 3 }))).toContain('nothing changes for your vault');
   });
 
+  it('never asserts the outcome when the pin or the running version could not be read (r1)', () => {
+    const unreadPin = text(code({ runs: 0, pinned: null }));
+    expect(unreadPin).toContain('could not be read, so whether this change reaches it is unknown');
+    expect(unreadPin).not.toMatch(/^If you do nothing/m);
+    expect(unreadPin).toContain('choose to keep it');
+    const pinnedUnreadRuns = text(code({ runs: 0, pinned: 2 }));
+    expect(pinnedUnreadRuns).toContain('set to stay on version 2');
+    expect(pinnedUnreadRuns).toContain('while that version is not withdrawn');
+    expect(pinnedUnreadRuns).not.toContain('If you do nothing');
+    expect(code({ pinned: 'x' })).toBeNull();
+  });
+
   it('states a withdrawal, the guardian step, the reminder and a cancellation as facts', () => {
     const revoke = text(code({ change: 'revoke', next: 4, runs: 3, version: 3 }));
     expect(revoke).toContain('proposed to be withdrawn');
@@ -414,7 +426,7 @@ describe('vault code alerts (#3422)', () => {
     const reminder = text(code({ notice: 'reminder' }));
     expect(reminder).toContain('about 48 hours');
     expect(reminder).toContain('protected');
-    expect(text(code({ notice: 'withdrawn' }))).toContain('was withdrawn. Nothing changes');
+    expect(text(code({ notice: 'withdrawn' }))).toContain('no longer stands: it was cancelled');
   });
 
   it('refuses a pairing it cannot state honestly', () => {

@@ -229,8 +229,11 @@ export function decide(
   protectedNow: boolean | null,
 ): OwnerDecision {
   const base = { kind: 'vaultCode' as const, notice, version: p.version_id, effectiveAt: p.kind === 'guardian' ? (p.closed_at ?? p.opened_at) : p.executable_at };
+  // An unread version is 0 in the message (said to be unknown); an unread
+  // pin stays null, so the message never asserts whether the vault stays on
+  // a version it could not read.
   const runs = s.runs ?? 0;
-  const pinned = s.pinned ?? 0;
+  const pinned = s.pinned;
   switch (notice) {
     case 'proposed':
       if (p.kind === 'current') {
@@ -254,8 +257,15 @@ export function decide(
       // whether this vault ran it is read from its pin: a vault set to stay on
       // it, or (when the current version was withdrawn) a vault set to stay
       // on none, ran it.
+      // A vault set to stay on another version ran it too when that version
+      // was itself withdrawn before (it fell back to the current one): that
+      // shows now as running something other than its pin.
       if (s.pinned === null) return { unknown: true };
-      const ranIt = s.pinned === p.version_id || (p.successor_id > 0 && s.pinned === 0);
+      let ranIt = s.pinned === p.version_id || (p.successor_id > 0 && s.pinned === 0);
+      if (!ranIt && p.successor_id > 0 && s.pinned > 0) {
+        if (s.runs === null) return { unknown: true };
+        ranIt = s.runs !== s.pinned;
+      }
       if (!ranIt) return { skip: true };
       return { send: { ...base, change: 'guardian', next: nextAfterWithdrawal(p, s), runs, pinned } };
     }
@@ -296,21 +306,25 @@ async function workNotice(
     const protectedNow = notice === 'reminder' ? ((await d.protection(c.wallet, d.chainId))?.enabled ?? null) : null;
     const decision = decide(p, notice, state, protectedNow);
     const attempts = (c.attempts ?? 0) + 1;
+    // What an earlier attempt already delivered is kept, whatever this one
+    // decides: a retry never forgets a channel that went, or that the owner
+    // was told (which a later withdrawal notice reads).
+    const prior = { telegram: c.telegram_done ?? 0, push: c.push_done ?? 0, told: c.told ?? 0 };
     if ('skip' in decision) {
       out.skipped++;
-      writes.push(record(d, p, notice, c.wallet, { outcome: 'skipped', telegram: 1, push: 1, told: 0, attempts }));
+      writes.push(record(d, p, notice, c.wallet, { outcome: 'skipped', telegram: 1, push: 1, told: prior.told, attempts }));
       continue;
     }
     if ('unknown' in decision) {
       // Tried again later; after the last attempt, left as attempted.
-      writes.push(record(d, p, notice, c.wallet, { outcome: attempts >= CODE_MAX_ATTEMPTS ? 'skipped' : 'retry', telegram: 0, push: 0, told: 0, attempts }));
+      writes.push(record(d, p, notice, c.wallet, { outcome: attempts >= CODE_MAX_ATTEMPTS ? 'skipped' : 'retry', ...prior, attempts }));
       continue;
     }
     // Through the one alert parser, as every keeper alert is.
     const alert = parseAddressedAlert({ chainId: d.chainId, wallet: c.wallet, alert: decision.send });
     if (!alert) {
       out.skipped++;
-      writes.push(record(d, p, notice, c.wallet, { outcome: 'skipped', telegram: 1, push: 1, told: 0, attempts }));
+      writes.push(record(d, p, notice, c.wallet, { outcome: 'skipped', telegram: 1, push: 1, told: prior.told, attempts }));
       continue;
     }
     let telegram = c.telegram_done ?? 0;
@@ -556,11 +570,26 @@ function statementsFor(d: VaultCodePassDeps, row: EventRow): D1PreparedStatement
     case 'CurrentVaultVersionSet':
       return [close('current', e.newId, 'applied')];
     case 'VaultVersionRevoked':
-      return e.byGuardian
-        ? // An immediate withdrawal: its own row, applied at once, and any
-          // proposal still waiting about the same version is overtaken.
-          [open('guardian', e.id, e.successorId, row.block_at, 'applied', row.block_at), close('revoke', e.id, 'applied')]
-        : [close('revoke', e.id, 'applied')];
+      if (!e.byGuardian) return [close('revoke', e.id, 'applied')];
+      // An immediate withdrawal (VLT-224): its own row, applied at once. A
+      // waiting withdrawal of the same version is overtaken by it (applied);
+      // every other waiting change it leaves unable to apply ends with it:
+      // making the withdrawn version current, withdrawing a version onto it
+      // as successor, or withdrawing the successor it made current. Making
+      // the successor current was closed as applied by the
+      // CurrentVaultVersionSet the same step emits just before.
+      return [
+        open('guardian', e.id, e.successorId, row.block_at, 'applied', row.block_at),
+        close('revoke', e.id, 'applied'),
+        close('current', e.id, 'withdrawn'),
+        d.db
+          .prepare(
+            `UPDATE vault_code_proposal SET state = 'withdrawn', closed_at = ?
+              WHERE chain_id = ? AND kind = 'revoke' AND successor_id = ? AND state = 'pending'`,
+          )
+          .bind(row.block_at, d.chainId, e.id),
+        ...(e.successorId > 0 ? [close('revoke', e.successorId, 'withdrawn')] : []),
+      ];
   }
 }
 
