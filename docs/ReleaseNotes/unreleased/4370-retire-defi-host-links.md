@@ -1,4 +1,4 @@
-## Indexer, agent and app — the old app host can now be retired (PR #<n>)
+## Indexer, agent and app — the old app host can now be retired (PR #4372)
 
 The old connected app at defi.vaipakam.com was still serving, only because two sets of links pointed at it: the user guide's ten recovery-page links and the agent's notification and Frame links. Both now point at app.vaipakam.com, so the old host can be redirected there path for path.
 
