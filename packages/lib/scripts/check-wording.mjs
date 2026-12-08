@@ -154,6 +154,18 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     if (l.length * r.length > MAX_ALTERNATIVES) capped = true;
     return out;
   };
+  // An expression React renders as nothing at all.
+  const rendersNothing = (n) => {
+    const K = ts.SyntaxKind;
+    while (ts.isParenthesizedExpression(n)) n = n.expression;
+    return (
+      n.kind === K.NullKeyword ||
+      n.kind === K.TrueKeyword ||
+      n.kind === K.FalseKeyword ||
+      (ts.isIdentifier(n) && n.text === 'undefined') ||
+      ts.isVoidExpression(n)
+    );
+  };
   const alternatives = (n) => {
     if (ts.isStringLiteralLike(n)) return [n.text];
     if (ts.isTemplateExpression(n)) {
@@ -183,11 +195,24 @@ export function jsxPieces(source, fileName = 'x.tsx') {
       return runsOf(n).map((r) => r.text).filter((t) => t.trim());
     }
     if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression?.(n)) return alternatives(n.expression);
-    if (ts.isConditionalExpression(n)) return [...alternatives(n.whenTrue), ...alternatives(n.whenFalse)];
+    if (ts.isConditionalExpression(n)) {
+      // Each branch renders, so each is read; a branch that renders nothing
+      // (null, undefined, a boolean) is the empty string, and the text around
+      // the conditional is read without it too.
+      const t = alternatives(n.whenTrue);
+      const f = alternatives(n.whenFalse);
+      if (!t.length && !f.length) return [];
+      const branch = (b, alts) => (alts.length ? alts : rendersNothing(b) ? [''] : [' ']);
+      return [...new Set([...branch(n.whenTrue, t), ...branch(n.whenFalse, f)])];
+    }
     if (ts.isBinaryExpression(n)) {
       const op = n.operatorToken.kind;
       const K = ts.SyntaxKind;
-      if (op === K.AmpersandAmpersandToken) return alternatives(n.right);
+      // `a && x` renders x, or nothing when a is falsy.
+      if (op === K.AmpersandAmpersandToken) {
+        const r = alternatives(n.right);
+        return r.length ? [...new Set([...r, ''])] : [];
+      }
       if (op === K.BarBarToken || op === K.QuestionQuestionToken) return [...alternatives(n.left), ...alternatives(n.right)];
       if (op === K.PlusToken) {
         const out = join(alternatives(n.left), alternatives(n.right));

@@ -155,6 +155,14 @@ test('emphasis or a link splitting an allowed phrase on a page stays allowed', (
   assert.deepEqual(checkFile(rules, 'apps/www/src/content/x.en.md', md).map((h) => `${h.rule} ${h.at}`), ['site-instant-pool 5']);
 });
 
+test('a conditional child is also read as rendering nothing', () => {
+  const tsx = 'const A = ({ ok }) => <p>{ok && "no "}pooled liquidity</p>;\nconst B = ({ ok }) => <p>Earn passive{ok && " bonus"} income</p>;\nconst C = ({ ok }) => <p>{ok ? "no " : null}pooled liquidity</p>;\nconst D = ({ ok }) => <p>There is {ok ? "no" : "none, no"} pooled liquidity</p>;\n';
+  assert.deepEqual(
+    checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`).sort(),
+    ['site-instant-pool 1', 'site-instant-pool 3', 'site-rewards-yield 2'],
+  );
+});
+
 test('a content page is read as the prose a reader sees', () => {
   const md = 'Earn **passive** income.\n\nBorrow from the instant [pool](/borrow).\n\nCall `escrow` here.\n\n```\nheld in escrow\n```\n';
   const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);
