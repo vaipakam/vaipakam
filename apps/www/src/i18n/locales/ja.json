@@ -224,9 +224,8 @@
     "auditDesc": "OpenZeppelin コントラクトを基盤とし、緊急停止コントロールを備えています。Mainnet デプロイ前には第三者監査が必要で、レポートは利用可能になり次第公開されます。",
     "kycTitle": "ノンカストディアルな Vault",
     "kycDesc": "資産はあなた自身の Vault、つまりあなたのウォレットに属するスマートコントラクトに置かれ、引き出せるのはあなただけです。規制の遵守はユーザー自身の責任です。",
-    "verifierNote": "Vaipakam のベリファイアが、ウォレットの接続や署名を求めることはありません。それを求める検証ページは偽物です。",
-    "verifierLink": "本物の NFT ベリファイアを開く",
-    "verifierNoteLabel": "NFT ベリファイアについて"
+    "positionCheckNote": "ポジションを確認するには、<app>{{domain}}</app> の Vaipakam アプリで開いてください。ポジションの閲覧にウォレットの接続や署名が必要になることはありません。",
+    "positionCheckLabel": "ポジションの確認方法"
   },
   "cta": {
     "sectionLabel": "はじめる",

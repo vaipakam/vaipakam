@@ -224,9 +224,8 @@
     "auditDesc": "Auf OpenZeppelin-Verträgen aufgebaut, mit Notfall-Pausekontrollen. Vor dem Mainnet-Deployment sind Drittparteien-Audits erforderlich; Berichte werden veröffentlicht, sobald sie verfügbar sind.",
     "kycTitle": "Nicht verwahrende Vaults",
     "kycDesc": "Ihre Vermögenswerte liegen in Ihrem eigenen Vault, einem Smart Contract, der Ihrer Wallet gehört, und nur Sie können daraus abheben. Nutzer sind selbst für die Einhaltung der für sie geltenden Vorschriften verantwortlich.",
-    "verifierNote": "Der Verifier von Vaipakam fordert Sie nie auf, eine Wallet zu verbinden oder etwas zu signieren. Wenn eine Prüfseite das tut, ist sie gefälscht.",
-    "verifierLink": "Den echten NFT-Verifier öffnen",
-    "verifierNoteLabel": "Über den NFT-Verifier"
+    "positionCheckNote": "Um eine Position zu prüfen, öffnen Sie sie in der Vaipakam-App unter <app>{{domain}}</app>. Das Ansehen einer Position erfordert nie eine Wallet-Verbindung oder Signatur.",
+    "positionCheckLabel": "So prüfen Sie eine Position"
   },
   "cta": {
     "sectionLabel": "Loslegen",

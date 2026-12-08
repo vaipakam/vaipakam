@@ -120,19 +120,6 @@
   letter-spacing: -0.005em;
 }
 
-/* A top-level link that stands beside the dropdown triggers (the NFT
- * verifier) takes their weight, so the row reads as one set of equal
- * slots on desktop and in the mobile flyout. */
-.navbar-link--top {
-  display: inline-flex;
-  align-items: center;
-  /* The triggers are <button>s, whose line height is the browser's
-   * "normal"; an <a> inherits the body's taller one and sat 3px low. */
-  line-height: normal;
-  font-weight: 700;
-  letter-spacing: -0.005em;
-}
-
 .navbar-group-trigger--open {
   color: var(--brand);
   background: var(--brand-soft);

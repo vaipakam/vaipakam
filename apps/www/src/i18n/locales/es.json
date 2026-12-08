@@ -224,9 +224,8 @@
     "auditDesc": "Construido sobre contratos OpenZeppelin con controles de pausa de emergencia. Las auditorías de terceros son obligatorias antes del despliegue en mainnet; los informes se publicarán cuando estén disponibles.",
     "kycTitle": "Vaults sin custodia",
     "kycDesc": "Tus activos esperan en tu propio vault, un contrato inteligente que pertenece a tu billetera, y solo tú puedes retirar de él. Los usuarios son responsables de su propio cumplimiento normativo.",
-    "verifierNote": "El verificador de Vaipakam nunca te pide conectar una billetera ni firmar nada. Si una página de verificación lo hace, es falsa.",
-    "verifierLink": "Abrir el verificador de NFT real",
-    "verifierNoteLabel": "Sobre el verificador de NFT"
+    "positionCheckNote": "Para comprobar una posición, ábrela en la app de Vaipakam en <app>{{domain}}</app>. Ver una posición nunca requiere conectar una billetera ni firmar.",
+    "positionCheckLabel": "Cómo comprobar una posición"
   },
   "cta": {
     "sectionLabel": "Comenzar",

@@ -276,9 +276,8 @@
     "auditDesc": "Built on OpenZeppelin contracts with emergency pause controls. Third-party audits are required before mainnet deployment; reports will be published when available.",
     "kycTitle": "Non-Custodial Vaults",
     "kycDesc": "Your assets wait in your own vault, a smart contract that belongs to your wallet, and only you can withdraw from it. Users are responsible for their own regulatory compliance.",
-    "verifierNote": "Vaipakam's verifier never asks you to connect a wallet or sign anything. If a verify page does, it is fake.",
-    "verifierLink": "Open the real NFT verifier",
-    "verifierNoteLabel": "About the NFT verifier"
+    "positionCheckNote": "To check a position, open it in the Vaipakam app at <app>{{domain}}</app>. Viewing a position never needs a wallet connection or signature.",
+    "positionCheckLabel": "How to check a position"
   },
   "cta": {
     "sectionLabel": "Get Started",

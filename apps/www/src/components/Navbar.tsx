@@ -40,10 +40,9 @@ interface NavGroup {
 /** Two grouped dropdowns replacing the previous 6-flat-link row.
  *
  *   - "Learn"  — explainer / about-us anchors on the landing page.
- *   - "Verify" — transparency tooling: the Analytics dashboard and,
- *                where the deployment makes it public, the Protocol
- *                Console. The NFT Verifier is a top-level link of its
- *                own (see NFT_VERIFIER_LINK).
+ *   - "Verify" — transparency tooling: Analytics dashboard, NFT
+ *                Verifier, and the Security section (whose cards
+ *                each link to on-chain verification artifacts).
  *
  * Hash-anchor entries rely on the app-level ScrollToHash helper to
  * jump to the matching section after the home page mounts on cross-
@@ -66,8 +65,7 @@ const NAV_GROUPS: NavGroup[] = [
     id: 'verify',
     labelKey: 'nav.verify',
     links: [
-      // Analytics and Protocol Console (and the NFT Verifier, now a
-      // top-level link below) are public-read
+      // Analytics, NFT Verifier and Protocol Console are public-read
       // tools that live on the connected-app domain by industry
       // convention (Uniswap / Morpho / dYdX all keep
       // their `/markets` / `/explore` / governance dashboards on the
@@ -78,6 +76,7 @@ const NAV_GROUPS: NavGroup[] = [
       // through `appUrl(...)` and move together at the cutover. The old
       // two-helper split existed only while one deployment served them.
       { labelKey: 'nav.analytics', href: appUrl('analytics'), newTab: true },
+      { labelKey: 'nav.nftVerifier', href: appUrl('nftVerifier'), newTab: true },
       // Conditional for the same reason the footer link is: with
       // `VITE_ADMIN_DASHBOARD_PUBLIC=false` both this link's destination
       // and the reference page behind it withhold themselves, so
@@ -89,18 +88,6 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
 ];
-
-/** The NFT verifier sits in the top menu by itself, not inside the "Verify"
- *  dropdown, so a reader who has been sent a "verify your NFT" link can find
- *  the real one in one look. The verifier never asks for a wallet connection
- *  or a signature; the Security section says so beside its own link to it.
- *  It is the same app destination as before (`appUrl('nftVerifier')`), so it
- *  still moves with the cutover switch. */
-const NFT_VERIFIER_LINK: NavLink = {
-  labelKey: 'nav.nftVerifier',
-  href: appUrl('nftVerifier'),
-  newTab: true,
-};
 
 export default function Navbar() {
   const { t } = useTranslation();
@@ -346,23 +333,6 @@ export default function Navbar() {
               </div>
             </div>
           ))}
-
-          {/* Top-level NFT verifier link (see NFT_VERIFIER_LINK). One
-              element serves both layouts: it sits in the desktop row
-              beside the two dropdown triggers and takes the full-width
-              row style inside the open mobile flyout. */}
-          <a
-            href={NFT_VERIFIER_LINK.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="navbar-link navbar-link--top"
-            onClick={() => {
-              setOpenGroup(null);
-              setMobileOpen(false);
-            }}
-          >
-            {t(NFT_VERIFIER_LINK.labelKey)}
-          </a>
 
           {/* Mobile Launch App button — routes to the authenticated app shell.
               Present only here (on Navbar) because AppLayout has its own
