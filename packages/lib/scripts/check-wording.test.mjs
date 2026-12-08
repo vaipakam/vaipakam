@@ -145,6 +145,16 @@ test('a tree whose runs pass the cap still has every part read', () => {
   assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-escrow 1']);
 });
 
+test('text in adjacent blocks never runs into one word', () => {
+  const tsx = 'const A = () => <div><p>Held in escrow</p><p>Today</p></div>;\nconst B = () => <section><h2>Rewards</h2><h3>escrow</h3></section>;\n';
+  assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-escrow 2']);
+});
+
+test('emphasis or a link splitting an allowed phrase on a page stays allowed', () => {
+  const md = 'There is **no** pooled liquidity.\n\nThere is [no](/about) pooled liquidity.\n\nA pooled liquidity here.\n';
+  assert.deepEqual(checkFile(rules, 'apps/www/src/content/x.en.md', md).map((h) => `${h.rule} ${h.at}`), ['site-instant-pool 5']);
+});
+
 test('a content page is read as the prose a reader sees', () => {
   const md = 'Earn **passive** income.\n\nBorrow from the instant [pool](/borrow).\n\nCall `escrow` here.\n\n```\nheld in escrow\n```\n';
   const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);

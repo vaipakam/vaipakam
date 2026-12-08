@@ -230,6 +230,16 @@ export function jsxPieces(source, fileName = 'x.tsx') {
   // A child expression renders what `alternatives` reads from it, or stands
   // as a space when it renders nothing literal; a self-closing element
   // renders no text and stands as a space.
+  // The elements whose text flows on in its line (HTML's inline elements,
+  // a fragment, and a link or translation component); every other element
+  // starts its own block.
+  const INLINE = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'i', 'ins', 'kbd', 'mark', 'q', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'u', 'var', 'Trans']);
+  const BLOCK = '\u0000';
+  const isInline = (el) => {
+    if (ts.isJsxFragment(el)) return true;
+    const name = el.openingElement.tagName.getText(sf);
+    return INLINE.has(name) || /(^|\.)\w*Link$/.test(name);
+  };
   const runsOf = (el) => {
     let acc = [part('', lineOf(el.getStart(sf)))];
     for (const child of el.children) {
@@ -240,8 +250,13 @@ export function jsxPieces(source, fileName = 'x.tsx') {
         const line = lineOf(child.getStart(sf));
         const a = child.expression ? alternatives(child.expression) : [''];
         alts = a.length ? a.map((t) => part(t, line)) : [part(' ', line)];
-      } else if (ts.isJsxElement(child) || ts.isJsxFragment(child)) alts = runsOf(child);
-      else alts = [part(' ', lineOf(child.getStart(sf)))];
+      } else if (ts.isJsxElement(child) || ts.isJsxFragment(child)) {
+        // An inline element's text flows on with the text around it; any
+        // other element is a block of its own, so its text is set apart by a
+        // break no phrase or word runs across.
+        alts = runsOf(child);
+        if (!isInline(child)) alts = joinRuns(joinRuns([part(BLOCK, lineOf(child.getStart(sf)))], alts), [part(BLOCK, lineOf(child.getEnd()))]);
+      } else alts = [part(' ', lineOf(child.getStart(sf)))];
       acc = joinRuns(acc, alts);
     }
     return acc;
@@ -390,6 +405,7 @@ export function checkFile(rules, rel, text) {
   let localeStrings = null;
   let pieces = null;
   let prose = null;
+  let proseOffsets = null;
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
   const lineAt = (offset) => {
@@ -428,11 +444,23 @@ export function checkFile(rules, rel, text) {
         reported.add(line);
         push(rule, line, lines[line - 1].trim());
       };
-      for (const h of textHits(rule, masked, mdHeading)) report(h.line);
       // The prose a reader sees, block by block. A character that came from
       // a code span, a fenced block or an anchor id (one maskCode blanks) is
       // blanked here too, so the two reads agree on what is code.
       prose ??= proseSegments(text, masked);
+      // The source read covers only what is not read as prose (front matter,
+      // raw HTML): a source character that reaches the prose is judged there,
+      // in the words the reader sees, so emphasis or a link splitting an
+      // allowed phrase ("**no** pooled liquidity") does not refuse it.
+      proseOffsets ??= new Set(prose.flatMap((seg) => seg.map));
+      let sourceText = masked;
+      for (const a of rule.allowedRe) sourceText = sourceText.replace(a, blank);
+      for (const m of sourceText.matchAll(rule.termReG)) {
+        if (proseOffsets.has(m.index)) continue;
+        const line = lineAt(m.index);
+        if (rule.headingsOnly && !mdHeading(lines[line - 1])) continue;
+        report(line);
+      }
       for (const seg of prose)
         for (const m of seg.text.matchAll(rule.termReG)) {
           if (rule.allowedRe.some((a) => allowedAt(a, seg.text, m.index))) continue;
