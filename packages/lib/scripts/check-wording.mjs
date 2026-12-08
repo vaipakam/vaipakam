@@ -75,10 +75,10 @@ export function maskCode(text) {
 
 /**
  * The copy in a .tsx file, read with the TypeScript parser (never a pattern
- * over the source): each run of text between tags, each string written
- * directly as a child expression, and the string values of the attributes a
- * reader sees (title, alt, aria-label, placeholder). Each piece keeps the
- * line it starts on.
+ * over the source): each run of text between tags, and each string a child
+ * expression of an element or a fragment, or an attribute a reader sees
+ * (title, alt, aria-label, placeholder), can render, however the expression
+ * chooses it. Each piece keeps the line it starts on.
  */
 export function jsxPieces(source, fileName = 'x.tsx') {
   const ts = require('typescript');
@@ -100,15 +100,23 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     out.push({ text, line: sf.getLineAndCharacterOfPosition(start).line + 1, exact });
   };
   const READ_ATTRS = new Set(['title', 'alt', 'aria-label', 'placeholder']);
+  // Every string an expression can render; nested JSX is left to the main
+  // walk, which reaches it on its own.
+  const strings = (n) => {
+    if (ts.isStringLiteralLike(n)) add(n, n.text);
+    else if (!ts.isJsxElement(n) && !ts.isJsxSelfClosingElement(n) && !ts.isJsxFragment(n)) ts.forEachChild(n, strings);
+  };
   const visit = (node) => {
     if (ts.isJsxText(node)) {
       if (node.text.trim()) add(node, node.text);
-    } else if (ts.isJsxExpression(node) && node.expression && ts.isStringLiteralLike(node.expression) && ts.isJsxElement(node.parent)) {
-      add(node.expression, node.expression.text);
+    } else if (ts.isJsxExpression(node) && node.expression && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
+      // A child expression: every string it can render ({"x"},
+      // {ok ? "x" : "y"}, {a ?? "x"}) is copy.
+      strings(node.expression);
     } else if (ts.isJsxAttribute(node) && READ_ATTRS.has(node.name.getText(sf)) && node.initializer) {
       const init = node.initializer;
       if (ts.isStringLiteral(init)) add(init, init.text);
-      else if (ts.isJsxExpression(init) && init.expression && ts.isStringLiteralLike(init.expression)) add(init.expression, init.expression.text);
+      else if (ts.isJsxExpression(init) && init.expression) strings(init.expression);
     }
     ts.forEachChild(node, visit);
   };

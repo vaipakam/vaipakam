@@ -82,6 +82,12 @@ test('an escaped line break in a string child or attribute is reported on the li
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-escrow 2']);
 });
 
+test('a string child of a fragment, or chosen by an expression, is copy', () => {
+  const tsx = 'const A = () => <>{"Held in escrow"}</>;\nconst B = ({ ok }) => <p>{ok ? "fine" : "trustless"}</p>;\nconst C = ({ ok }) => <img alt={ok ? "x" : "Held in escrow"} />;\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-escrow 3', 'site-trust-guarantee 2']);
+});
+
 test('a phrase wrapped across lines is still found, on the line it starts', () => {
   const md = 'Intro.\nEarn passive\nincome with staking\nrewards.\n\nBorrow from the instant\npool.\n';
   const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);
