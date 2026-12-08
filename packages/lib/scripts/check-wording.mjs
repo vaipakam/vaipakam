@@ -102,21 +102,39 @@ export function jsxPieces(source, fileName = 'x.tsx') {
   const READ_ATTRS = new Set(['title', 'alt', 'aria-label', 'placeholder']);
   // The strings an expression can render, following only the operands that
   // become its value: both branches of a conditional (never its test), the
-  // right of `&&`, both sides of `||`, `??` and `+`, and the fixed parts of a
-  // template literal. A comparison, a call or a name renders no string of its
-  // own, so a word used there as a code value is not copy. Nested JSX is left
-  // to the main walk, which reaches it on its own.
-  const strings = (n) => {
-    if (ts.isStringLiteralLike(n)) add(n, n.text);
-    else if (ts.isTemplateExpression(n)) add(n, [n.head.text, ...n.templateSpans.map((t) => t.literal.text)].join(' '));
-    else if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression?.(n)) strings(n.expression);
-    else if (ts.isConditionalExpression(n)) (strings(n.whenTrue), strings(n.whenFalse));
-    else if (ts.isBinaryExpression(n)) {
+  // right of `&&`, both sides of `||` and `??`, and the fixed parts of a
+  // template literal. A `+` chain renders ONE string, so its operands are
+  // joined before matching (every combination of their alternatives, capped),
+  // and a multiword phrase split across literals is still one phrase. A
+  // comparison, a call or a name renders no string of its own, so a word used
+  // there as a code value is not copy; inside a join it stands as a space,
+  // since it may render empty, so a phrase split around it is still read.
+  // Nested JSX is left to the main walk.
+  const MAX_ALTERNATIVES = 64;
+  const alternatives = (n) => {
+    if (ts.isStringLiteralLike(n)) return [n.text];
+    if (ts.isTemplateExpression(n)) return [[n.head.text, ...n.templateSpans.map((t) => t.literal.text)].join(' ')];
+    if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression?.(n)) return alternatives(n.expression);
+    if (ts.isConditionalExpression(n)) return [...alternatives(n.whenTrue), ...alternatives(n.whenFalse)];
+    if (ts.isBinaryExpression(n)) {
       const op = n.operatorToken.kind;
       const K = ts.SyntaxKind;
-      if (op === K.AmpersandAmpersandToken) strings(n.right);
-      else if (op === K.BarBarToken || op === K.QuestionQuestionToken || op === K.PlusToken) (strings(n.left), strings(n.right));
+      if (op === K.AmpersandAmpersandToken) return alternatives(n.right);
+      if (op === K.BarBarToken || op === K.QuestionQuestionToken) return [...alternatives(n.left), ...alternatives(n.right)];
+      if (op === K.PlusToken) {
+        const left = alternatives(n.left);
+        const right = alternatives(n.right);
+        const l = left.length ? left : [' '];
+        const r = right.length ? right : [' '];
+        const out = [];
+        for (const a of l) for (const b of r) if (out.length < MAX_ALTERNATIVES) out.push(a + b);
+        return out.every((x) => !x.trim()) ? [] : out;
+      }
     }
+    return [];
+  };
+  const strings = (n) => {
+    for (const text of alternatives(n)) if (text.trim()) add(n, text);
   };
   const visit = (node) => {
     if (ts.isJsxText(node)) {

@@ -94,6 +94,12 @@ test('only what an expression renders is copy: not a test, a comparison or a cal
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 2', 'site-escrow 3', 'site-escrow 4']);
 });
 
+test('a concatenation of literals is matched as the one string it renders', () => {
+  const tsx = 'const A = () => <p>{"Earn passive " + "income"}</p>;\nconst B = () => <img alt={"Borrow from the instant " + "pool"} />;\nconst C = ({ ok }) => <p>{"Borrow from the " + (ok ? "instant " : "slot ") + "pool"}</p>;\nconst D = ({ n }) => <p>{"Borrow from the instant " + n + "pool"}</p>;\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-instant-pool 2', 'site-instant-pool 3', 'site-instant-pool 4', 'site-rewards-yield 1']);
+});
+
 test('a phrase wrapped across lines is still found, on the line it starts', () => {
   const md = 'Intro.\nEarn passive\nincome with staking\nrewards.\n\nBorrow from the instant\npool.\n';
   const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);
