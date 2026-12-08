@@ -2103,6 +2103,11 @@
   },
   {
     "type": "error",
+    "name": "OpenedLoanRecordFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "PaaNeedsNonWethQuote",
     "inputs": []
   },

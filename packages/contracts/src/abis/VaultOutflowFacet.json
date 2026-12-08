@@ -2425,6 +2425,11 @@
   },
   {
     "type": "error",
+    "name": "OpenedLoanRecordFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "OutflowDestinationRefused",
     "inputs": [
       {

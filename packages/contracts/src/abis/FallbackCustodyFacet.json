@@ -2549,6 +2549,11 @@
   },
   {
     "type": "error",
+    "name": "OpenedLoanRecordFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "OraclePriceDivergence",
     "inputs": []
   },
