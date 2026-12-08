@@ -287,6 +287,7 @@ export interface DeploymentFacets {
   collateralSwapFacet?: HexAddress;
   collateralSwapCheckFacet?: HexAddress;
   treasuryParkFacet?: HexAddress;
+  confidenceTierFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */

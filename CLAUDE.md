@@ -1653,11 +1653,13 @@ artifacts and stay in their respective env / config:
   `finishFallbackInKind` sends also on `FALLBACK_FINISH_ENABLED`),
   `assetRankings` (#3446, off-chain only: the daily market-cap rankings
   the app's asset trust tiers read) on `ASSET_RANKINGS_ENABLED`,
-  `liquidityConfidence`'s `setKeeperTier` sends (the confidence-tier rule
-  approved 2026-11-29; it measures and keeps its evidence either way) on
-  `LIQUIDITY_TIER_ENABLED`, and its read-only ops alert (#4075: a
-  keeperTier change on chain, or a tier out of step with its evidence for
-  longer than the rule needs) on `LIQUIDITY_TIER_ALERT_ENABLED`,
+  `liquidityConfidence`'s `holdTier` sends (#4083: the tier is proven on
+  chain by `ConfidenceTierFacet`; the keeper's hold can only lower it) on
+  `LIQUIDITY_TIER_ENABLED`, and its permissionless `recordReading` /
+  `callStep` sends on `CONFIDENCE_READING_ENABLED`, and its read-only ops
+  alert (#4075: a confidence cap change on chain, or a hold or release that
+  has not landed for longer than the pass needs) on
+  `LIQUIDITY_TIER_ALERT_ENABLED`,
   `keeperFeeBalance` (#3365, read-only: an ops alert when the keeper
   wallet cannot pay for its liquidation reserve) on
   `KEEPER_FEE_BALANCE_ALERT_ENABLED`,

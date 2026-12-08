@@ -329,10 +329,6 @@ library LibVaipakam {
     // whichever comes first.
     uint256 constant TREASURY_CONVERT_USD_THRESHOLD_DEFAULT = 10_000e18; // $10k
     uint32 constant TREASURY_CONVERT_MAX_INTERVAL_DAYS_DEFAULT = 30;     // 30 days
-    // Default keeper-confidence tier for an asset the relay hasn't
-    // touched yet — Tier 1, i.e. `effectiveTier` collapses to today's
-    // `HF ≥ 1.5` until the off-chain 0x/1inch confidence accumulates.
-    uint8 constant KEEPER_TIER_DEFAULT = 1;
     uint8 constant MAX_LIQUIDITY_TIER = 3;
     uint256 constant LTV_SCALE = 10000; // Basis points (e.g., 7500 = 75%)
     uint256 constant RENTAL_BUFFER_BPS = 500; // 5% buffer for NFT rentals
@@ -3860,6 +3856,45 @@ library LibVaipakam {
         uint256 loans;
     }
 
+    /// @notice #4083 — an asset's on-chain confidence tier (PRC-521..529,
+    ///         PRC-542..547), written only by `ConfidenceTierFacet` through
+    ///         {LibConfidenceTier}. Hours are `block.timestamp / 1 hours`.
+    /// @dev    `lowered` and `holdTier` store the tier plus one, so zero
+    ///         means none. `heldAtHour[s]` is the hour step `s` became held
+    ///         (index 0 unused). The verdict of the hour `lastReadingHour`
+    ///         is final once that hour has ended, and is folded into the
+    ///         loss and restore counts (`finalizedHour`) by the next write.
+    struct ConfidenceTier {
+        uint8 held;
+        uint8 proven;
+        uint8 lowered;
+        uint8 failRun;
+        uint8 failMax;
+        uint8 restoreRun;
+        bool restoring;
+        uint8 holdTier;
+        uint8 holdReason;
+        uint40 lastReadingAt;
+        uint40 holdAt;
+        uint32 lastReadingHour;
+        uint32 finalizedHour;
+        uint32 countFromHour;
+        uint32 restoreLastHour;
+        uint32 topProofFrom;
+        uint32[4] heldAtHour;
+    }
+
+    /// @notice #4083 — the confidence tier's settings (PRM-064, PRM-065,
+    ///         PRM-101..104). Zero in a field reads as its default.
+    struct ConfidenceTierConfig {
+        uint16 firstStepHours;
+        uint16 topStepHours;
+        uint16 provingHours;
+        uint8 lossHours;
+        uint32 confidenceAgeSec;
+        uint32 readingWindowSec;
+    }
+
     struct Storage {
         uint256 nextOfferId;
         uint256 nextLoanId;
@@ -4597,15 +4632,11 @@ library LibVaipakam {
         // only per-asset *remove* lever stays `AdminFacet.pauseAsset` /
         // the blacklist.
         address[] paaAssets;
-        // Keeper liquidity-confidence tier per asset (§4.1.b item 2).
-        // Default `0` is read as `KEEPER_TIER_DEFAULT` (= Tier 1) via
-        // {effectiveKeeperTier} — so a brand-new asset opens at Tier 1
-        // (`HF ≥ 1.5`) until the off-chain 0x/1inch confidence relay
-        // (`KEEPER_ROLE`, §4.4 step 5) promotes it. `effectiveTier(asset)
-        // = min(getLiquidityTier(asset), effectiveKeeperTier(asset))` —
-        // a compromised keeper can only lower an asset's tier toward the
-        // no-keeper baseline, never raise it above the on-chain ceiling.
-        // Written only by `ConfigFacet.setKeeperTier` under `KEEPER_ROLE`.
+        // ── RETIRED (#4083) — the keeper's liquidity-confidence tier ────
+        // Once set by the keeper and read as a ceiling on every asset's
+        // tier. Replaced by the confidence tier earned on the chain
+        // (`confidenceTier`, `ConfidenceTierFacet`); nothing reads or
+        // writes this slot. Kept for the layout; never reuse it.
         mapping(address => uint8) keeperTier;
         // ── RETIRED (#3354) — Uni-V2-fork factory addresses ─────────────
         // Once an extra leg of the liquidity route search. A V2 pair keeps
@@ -9548,6 +9579,17 @@ library LibVaipakam {
         ///      `VaultOutflowFacet.setWithdrawalDelay` within 12 to 72 hours.
         ///      Appended.
         uint32 withdrawalDelaySec;
+        /// @dev #4083 — each asset's confidence tier ({ConfidenceTier}).
+        ///      Written only by `ConfidenceTierFacet`. Appended — append-only.
+        mapping(address => ConfidenceTier) confidenceTier;
+        /// @dev #4083 — each asset's hourly verdicts, 32 hours to a word
+        ///      (key `hour >> 5`, byte `hour & 31`): bit 7 = the hour has a
+        ///      verdict, bit 6 = it counts toward a step up and the proving
+        ///      time, bits 0-1 = the lowest reading in it. Written only by
+        ///      `ConfidenceTierFacet.recordReading`.
+        mapping(address => mapping(uint256 => uint256)) confidenceHours;
+        /// @dev #4083 — the confidence tier's settings.
+        ConfidenceTierConfig confidenceCfg;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -12471,16 +12513,6 @@ library LibVaipakam {
         return v == 0
             ? uint256(TREASURY_CONVERT_MAX_INTERVAL_DAYS_DEFAULT)
             : uint256(v);
-    }
-
-    /// @dev Keeper liquidity-confidence tier for `asset` — stored `0`
-    ///      reads as `KEEPER_TIER_DEFAULT` (= Tier 1) so an asset the
-    ///      relay hasn't touched opens at today's `HF ≥ 1.5` baseline.
-    ///      Pair with `OracleFacet.getLiquidityTier` for the effective
-    ///      tier: `min(onChainTier, effectiveKeeperTier)`.
-    function effectiveKeeperTier(address asset) internal view returns (uint8) {
-        uint8 v = storageSlot().keeperTier[asset];
-        return v == 0 ? KEEPER_TIER_DEFAULT : v;
     }
 
     /// @dev The "predominantly available assets" the liquidity check

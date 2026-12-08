@@ -572,6 +572,12 @@ contract TreasuryConvertAndPayrollTest is SetupTest {
             abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockERC20),
             abi.encode(uint8(3))
         );
+        // #4083 — the sale floor reads the tier under the confidence cap.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockERC20),
+            abi.encode(uint8(3))
+        );
         address[] memory assets = new address[](4);
         assets[0] = mockERC20;
         assets[1] = wethTok;

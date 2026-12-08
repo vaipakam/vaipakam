@@ -285,10 +285,21 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().protocolCfg.discountPathEnabled = enabled;
     }
 
-    /// @notice #910 — write an asset's keeper tier directly, for tests that
-    ///         don't cut `ConfigFacet`.
-    function setKeeperTierRaw(address asset, uint8 tier) external {
-        LibVaipakam.storageSlot().keeperTier[asset] = tier;
+    /// @notice #4083 — write an asset's confidence tier directly: `held`
+    ///         held, its last reading now, nothing failing, lapsed, held or
+    ///         lowered. It reads as `held` for the confidence age, then as
+    ///         none unless readings follow (PRC-527).
+    function setConfidenceTierRaw(address asset, uint8 held) external {
+        LibVaipakam.ConfidenceTier storage c = LibVaipakam.storageSlot().confidenceTier[asset];
+        c.held = held;
+        c.proven = held;
+        c.failRun = 0;
+        c.restoring = false;
+        c.holdTier = 0;
+        c.lowered = 0;
+        c.lastReadingAt = uint40(block.timestamp);
+        c.lastReadingHour = uint32(block.timestamp / 1 hours);
+        c.finalizedHour = c.lastReadingHour;
     }
 
     /// @notice #910 — write the per-tier discount overrides directly, for

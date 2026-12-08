@@ -190,7 +190,9 @@ abstract contract DiamondFacetNames {
     ///      off SettlementLegFacet, #3268).
     ///      160 → 161 with `VaultRepayFacet` (#4211, repayment from the
     ///      payer's own vault balance).
-    function cutFacetNames() internal pure returns (string[161] memory) {
+    ///      161 → 162 with `ConfidenceTierFacet` (#4083 — the on-chain
+    ///      confidence tier).
+    function cutFacetNames() internal pure returns (string[162] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -420,6 +422,8 @@ abstract contract DiamondFacetNames {
             "CollateralSwapCheckFacet",
             // Repayment from the payer's own vault balance (#4211).
             "VaultRepayFacet",
+            // The on-chain confidence tier (#4083).
+            "ConfidenceTierFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             // The partial swap-to-repay's settlement (EIP-170 split off

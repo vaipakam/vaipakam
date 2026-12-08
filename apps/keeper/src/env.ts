@@ -388,13 +388,19 @@ interface BaseEnv {
   /** 'true' switches DeFiLlama on: the confidence tier's collateral-listing
    *  read. Key: {@link Env.DEFILLAMA_API_KEY}. */
   MARKET_DATA_DEFILLAMA_ENABLED?: string;
-  /** 'true' arms the confidence-tier pass's `setKeeperTier` sends (in
-   *  addition to KEEPER_ENABLED). The pass measures and keeps its evidence
-   *  either way. */
+  /** 'true' arms the confidence-tier pass's `holdTier` sends (in addition
+   *  to KEEPER_ENABLED): the keeper's hold beside the on-chain proven tier,
+   *  which can only lower it (#4083). */
   LIQUIDITY_TIER_ENABLED?: string;
-  /** 'true' arms the confidence-tier pass's ops alert (#4075): a keeperTier
-   *  change on chain, or a tier out of step with its evidence for longer than
-   *  the rule needs. Read-only; ships off. */
+  /** 'true' arms the confidence-tier pass's permissionless `recordReading`
+   *  and `callStep` sends (in addition to KEEPER_ENABLED), #4083. */
+  CONFIDENCE_READING_ENABLED?: string;
+  /** Comma list of extra asset addresses the confidence pass reads, beside
+   *  the assets on offers and loans. Plain var. */
+  CONFIDENCE_EXTRA_ASSETS?: string;
+  /** 'true' arms the confidence-tier pass's ops alert (#4075): a confidence
+   *  cap change on chain, or a hold or release that has not landed for longer
+   *  than the pass needs. Read-only; ships off. */
   LIQUIDITY_TIER_ALERT_ENABLED?: string;
 
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
@@ -498,15 +504,6 @@ interface BaseEnv {
   // The confidence-tier rule's times (`liquidityConfidence.ts`, approved
   // 2026-11-29). Each is bounded so the approved figure is the weakest a
   // deployment can set; a value out of bounds reads as the default.
-  /** Hours of confirmed depth before a step below the top tier (24..720,
-   *  default 24). */
-  LIQ_CONFIDENCE_STEP_HOURS?: string;
-  /** Days of confirmed depth before the step to the top tier (7..90,
-   *  default 7). */
-  LIQ_CONFIDENCE_TOP_STEP_DAYS?: string;
-  /** The longest gap, in minutes, between runs with evidence whose time still
-   *  counts (1..60, default 15). */
-  LIQ_CONFIDENCE_INTERVAL_MINUTES?: string;
   /** How many seconds into its minute a run may start, at random (5..40,
    *  default 20). */
   LIQ_CONFIDENCE_JITTER_SECONDS?: string;
@@ -742,6 +739,8 @@ export const PLAIN_VAR_KEYS = [
   'MARKET_DATA_COINPAPRIKA_ENABLED',
   'MARKET_DATA_DEFILLAMA_ENABLED',
   'LIQUIDITY_TIER_ENABLED',
+  'CONFIDENCE_READING_ENABLED',
+  'CONFIDENCE_EXTRA_ASSETS',
   'LIQUIDITY_TIER_ALERT_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
@@ -755,9 +754,6 @@ export const PLAIN_VAR_KEYS = [
   'GAS_MAX_FEE_PER_GAS_WEI',
   'GAS_MAX_PRIORITY_FEE_PER_GAS_WEI',
   'GAS_MAX_TX_FEE_WEI',
-  'LIQ_CONFIDENCE_STEP_HOURS',
-  'LIQ_CONFIDENCE_TOP_STEP_DAYS',
-  'LIQ_CONFIDENCE_INTERVAL_MINUTES',
   'LIQ_CONFIDENCE_JITTER_SECONDS',
   'LIQ_TIER3_MIN_TVL_USD',
   'LIQ_TIER3_MIN_MCAP_USD',
@@ -978,6 +974,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     MARKET_DATA_COINPAPRIKA_ENABLED: raw.MARKET_DATA_COINPAPRIKA_ENABLED,
     MARKET_DATA_DEFILLAMA_ENABLED: raw.MARKET_DATA_DEFILLAMA_ENABLED,
     LIQUIDITY_TIER_ENABLED: raw.LIQUIDITY_TIER_ENABLED,
+    CONFIDENCE_READING_ENABLED: raw.CONFIDENCE_READING_ENABLED,
+    CONFIDENCE_EXTRA_ASSETS: raw.CONFIDENCE_EXTRA_ASSETS,
     LIQUIDITY_TIER_ALERT_ENABLED: raw.LIQUIDITY_TIER_ALERT_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
@@ -991,9 +989,6 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     GAS_MAX_FEE_PER_GAS_WEI: raw.GAS_MAX_FEE_PER_GAS_WEI,
     GAS_MAX_PRIORITY_FEE_PER_GAS_WEI: raw.GAS_MAX_PRIORITY_FEE_PER_GAS_WEI,
     GAS_MAX_TX_FEE_WEI: raw.GAS_MAX_TX_FEE_WEI,
-    LIQ_CONFIDENCE_STEP_HOURS: raw.LIQ_CONFIDENCE_STEP_HOURS,
-    LIQ_CONFIDENCE_TOP_STEP_DAYS: raw.LIQ_CONFIDENCE_TOP_STEP_DAYS,
-    LIQ_CONFIDENCE_INTERVAL_MINUTES: raw.LIQ_CONFIDENCE_INTERVAL_MINUTES,
     LIQ_CONFIDENCE_JITTER_SECONDS: raw.LIQ_CONFIDENCE_JITTER_SECONDS,
     LIQ_TIER3_MIN_TVL_USD: raw.LIQ_TIER3_MIN_TVL_USD,
     LIQ_TIER3_MIN_MCAP_USD: raw.LIQ_TIER3_MIN_MCAP_USD,

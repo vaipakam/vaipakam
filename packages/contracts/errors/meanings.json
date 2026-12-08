@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1346,
+  "maxErrorsWithoutEntry": 1345,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -15,6 +15,34 @@
     "SaleVehicleNotMatchable"
   ],
   "entries": {
+    "ConfidenceAtTop": {
+      "actor": "user",
+      "message": "This token already holds the top confidence tier and has proven it, so there is no further step to take."
+    },
+    "ConfidenceHoldInvalid": {
+      "actor": "operator",
+      "message": "The keeper's hold named a tier at or above the top, or no reason from the fixed list, so it was refused. Nothing changed."
+    },
+    "ConfidenceNotLowered": {
+      "actor": "operator",
+      "message": "No governance lowering stands on this token, so there is nothing to lift."
+    },
+    "ConfidenceStepCapped": {
+      "actor": "user",
+      "message": "Governance has lowered this token's confidence tier, so it cannot step above that level until the lowering is lifted."
+    },
+    "ConfidenceStepLapsed": {
+      "actor": "user",
+      "message": "This token's confidence step has lapsed or is still being restored, so no hour counts toward the next step. Readings must resume and clear for several hours in a row first."
+    },
+    "ConfidenceStepNotDue": {
+      "actor": "user",
+      "message": "This token's next confidence step is not due yet: the chain has not counted enough clearing hours for it. Try again once the counted hours reach the number needed; the token's confidence view shows both."
+    },
+    "ConfidenceStepPaused": {
+      "actor": "user",
+      "message": "Recent readings of this token are failing, so the count toward its next confidence step is paused until they clear again."
+    },
     "AccessControlUnauthorizedAccount": {
       "actor": "user",
       "message": "Your account does not have the required role for this action."

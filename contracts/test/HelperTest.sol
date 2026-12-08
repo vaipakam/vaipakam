@@ -153,6 +153,7 @@ import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
 import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
+import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -357,7 +358,7 @@ contract HelperTest {
         // FlashLoanLiquidationPath.md — flip the discount-path master
         // kill-switch in fixtures that don't cut ConfigFacet.
         selectors[n++] = TestMutatorFacet.setDiscountPathEnabledRaw.selector;
-        selectors[n++] = TestMutatorFacet.setKeeperTierRaw.selector;
+        selectors[n++] = TestMutatorFacet.setConfidenceTierRaw.selector; // #4083 (was setKeeperTierRaw)
         selectors[n++] = TestMutatorFacet.setTierLiqDiscountBpsRaw.selector;
         // MarketRateWidgetAndDepthTieredLTV.md — same pattern for the
         // depth-tiered-LTV master kill-switch. Refinance / Preclose /
@@ -974,7 +975,7 @@ contract HelperTest {
     {
         // Mirrors `_getOracleSelectors` in DeployDiamond. #3272 part 2: the
         // price selectors forward to the price guard.
-        selectors = new bytes4[](23);
+        selectors = new bytes4[](25);
         selectors[0] = OracleFacet.checkLiquidity.selector;
         selectors[1] = OracleFacet.getAssetPrice.selector;
         selectors[2] = OracleFacet.calculateLTV.selector;
@@ -1002,6 +1003,9 @@ contract HelperTest {
         selectors[21] = OracleFacet.warmPricePair.selector;
         // #4009: whether the asset's answer needs a cross-check reading now.
         selectors[22] = OracleFacet.crossCheckNeeded.selector;
+        // #4083 — the confidence tier's reading, and the close-out tier under it.
+        selectors[23] = OracleFacet.readConfidenceTier.selector;
+        selectors[24] = OracleFacet.getEffectiveCloseOutLiquidityTier.selector;
         return selectors;
     }
 
@@ -1285,6 +1289,20 @@ contract HelperTest {
     }
 
     /// @dev Mirrors `DeployDiamond._getFallbackMatchLegSelectors`.
+    function getConfidenceTierFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](10);
+        selectors[0] = ConfidenceTierFacet.recordReading.selector;
+        selectors[1] = ConfidenceTierFacet.callStep.selector;
+        selectors[2] = ConfidenceTierFacet.holdTier.selector;
+        selectors[3] = ConfidenceTierFacet.lowerTier.selector;
+        selectors[4] = ConfidenceTierFacet.liftLowering.selector;
+        selectors[5] = ConfidenceTierFacet.setConfidenceTierConfig.selector;
+        selectors[6] = ConfidenceTierFacet.getConfidenceTier.selector;
+        selectors[7] = ConfidenceTierFacet.getConfidenceHour.selector;
+        selectors[8] = ConfidenceTierFacet.getConfidenceTierConfig.selector;
+        selectors[9] = ConfidenceTierFacet.confidenceCap.selector;
+    }
+
     function getFallbackMatchLegFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](1);
         selectors[0] = FallbackMatchLegFacet.settleMatchLeg.selector;
@@ -2544,7 +2562,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](87);
+        selectors = new bytes4[](85); // #4083 -setKeeperTier -getKeeperTier (was 87)
         selectors[0] = ConfigFacet.setFeesConfig.selector;
         selectors[1] = ConfigFacet.setLiquidationConfig.selector;
         selectors[2] = ConfigFacet.setRiskConfig.selector;
@@ -2613,10 +2631,10 @@ contract HelperTest {
         selectors[39] = ConfigFacet.setLiquidityTierSizes.selector;
         selectors[40] = ConfigFacet.setTierMaxInitLtvBps.selector;
         selectors[41] = ConfigFacet.setPaaAssets.selector;
-        selectors[42] = ConfigFacet.setKeeperTier.selector;
+        selectors[42] = ConfigFacet.setMinTermsAgeSec.selector; // #4083: was setKeeperTier
         selectors[43] = ConfigFacet.getDepthTieredLtvEnabled.selector;
         selectors[44] = ConfigFacet.getPaaAssets.selector;
-        selectors[45] = ConfigFacet.getKeeperTier.selector;
+        selectors[45] = ConfigFacet.getLateFeeSchedule.selector; // #4083: was getKeeperTier
         selectors[46] = ConfigFacet.getDepthTierConfigBundle.selector;
         // Liquidator hardening (item 2) — close-factor ceiling setter
         // for `RiskFacet.triggerPartialLiquidation`. Default 10_000 = no
@@ -2694,8 +2712,8 @@ contract HelperTest {
         selectors[83] = ConfigFacet.setMaxOpenOffersPerWallet.selector;
         selectors[84] = ConfigFacet.getMaxOpenOffersPerWallet.selector;
         // #3443 — the minimum age of an offer's terms at fill.
-        selectors[85] = ConfigFacet.setMinTermsAgeSec.selector;
-        selectors[86] = ConfigFacet.getLateFeeSchedule.selector;
+        // #4083: index 85 moved to 42
+        // #4083: index 86 moved to 45
         // #1222 (M3 B1) — cross-chain recycled ledger transparency reads.
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` MOVED to RewardAggregatorFacet

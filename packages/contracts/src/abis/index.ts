@@ -110,6 +110,7 @@ import SwapToRepaySettleFacetABI from './SwapToRepaySettleFacet.json';
 import TreasuryParkFacetABI from './TreasuryParkFacet.json';
 import CollateralSwapFacetABI from './CollateralSwapFacet.json';
 import CollateralSwapCheckFacetABI from './CollateralSwapCheckFacet.json';
+import ConfidenceTierFacetABI from './ConfidenceTierFacet.json';
 import LenderAdvanceFacetABI from './LenderAdvanceFacet.json';
 import LenderSideFacetABI from './LenderSideFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
@@ -354,6 +355,7 @@ export {
   TreasuryParkFacetABI,
   CollateralSwapFacetABI,
   CollateralSwapCheckFacetABI,
+  ConfidenceTierFacetABI,
   LenderAdvanceFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,

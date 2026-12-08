@@ -14,7 +14,8 @@ describe('liquidityTrustFrom', () => {
   });
   it('uses the lower of the measured and confirmed tiers', () => {
     expect(liquidityTrustFrom(3, 1, bundle, 'liquid').effective).toBe(1);
-    expect(liquidityTrustFrom(3, 0, bundle, 'liquid').effective).toBe(1);
+    // No tier proven yet: a new loan uses tier 0 (#4083).
+    expect(liquidityTrustFrom(3, 0, bundle, 'liquid').effective).toBe(0);
   });
   it('reads tier 0 as not liquid whatever the confidence, bounded by the tier 1 size', () => {
     // Tier 0 is the floor probe OR the tier 1 probe failing; the protocol

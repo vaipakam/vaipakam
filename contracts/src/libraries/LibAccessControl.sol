@@ -76,13 +76,13 @@ library LibAccessControl {
     ///      §4.1.b item 2). Granted to the `apps/keeper` Worker EOA that
     ///      periodically queries 0x / 1inch for the realized swap slippage
     ///      at the configured tier sizes and calls
-    ///      `ConfigFacet.setKeeperTier(asset, tier)` — promoting an asset
-    ///      one step once aggregator-confirmed confidence has accumulated
-    ///      and demoting it immediately on observed degradation. Strictly
-    ///      bounded: `effectiveTier = min(getLiquidityTier(asset),
-    ///      keeperTier(asset))`, so a compromised keeper can only ever
-    ///      *lower* an asset's tier down to the no-keeper baseline (which
-    ///      defaults to Tier 1, i.e. today's `HF ≥ 1.5`) — never raise an
+    ///      `ConfidenceTierFacet.holdTier(asset, tier, reason)` (#4083) —
+    ///      holding an asset below the tier the chain has proven where the
+    ///      routes clear less. The tier itself is earned on chain from
+    ///      readings anyone may record. Strictly bounded: a hold only
+    ///      LOWERS the proven tier and lapses after the confidence age, so a
+    ///      compromised keeper can only ever *lower* an asset's tier (down
+    ///      to none, where an asset with no proven tier starts) — never raise an
     ///      asset above the on-chain slippage ceiling and never below the
     ///      `Liquid`/`Illiquid` gate. Same lifecycle as `WATCHER_ROLE` /
     ///      `NOTIF_BILLER_ROLE`: granted to the deployer at init, handed
@@ -288,9 +288,9 @@ library LibAccessControl {
         // Piece B (depth-tiered LTV) — same shape: granted at init,
         // handed to the operator's keeper EOA during the post-deploy
         // handover loop. The keeper *process* (the periodic 0x/1inch
-        // slippage check that drives `setKeeperTier`) is Phase 2.5
-        // (§4.4 step 5); this just lands the role so the handover
-        // wiring and the `setKeeperTier` access gate exist up front.
+        // slippage check that drives `ConfidenceTierFacet.holdTier`,
+        // #4083) runs beside the deploy; this just lands the role so the
+        // handover wiring and the `holdTier` access gate exist up front.
         grantRole(KEEPER_ROLE, owner);
         // #934 / D1 — EMERGENCY_REVOKER_ROLE is deliberately NOT granted
         // here. It is a post-handover role only: `Handover.s.sol` grants

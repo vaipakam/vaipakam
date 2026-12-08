@@ -5547,13 +5547,16 @@ contract RiskFacetTest is Test {
     // ─────────────────────────────────────────────────────────────────────
 
     /// @dev Open a loan while the collateral's close-out tier reads
-    ///      `closeOutTier` and its keeper tier is `keeperTier`.
+    ///      `closeOutTier` and its confidence tier is `keeperTier` (#4083:
+    ///      the stamp reads the close-out tier under the confidence tier,
+    ///      `OracleFacet.getEffectiveCloseOutLiquidityTier`, whose min is
+    ///      pinned in ConfidenceTierTest).
     function _openWithTiers(uint8 closeOutTier, uint8 keeperTier) private returns (uint256 loanId) {
-        TestMutatorFacet(address(diamond)).setKeeperTierRaw(mockCollateralERC20, keeperTier);
+        TestMutatorFacet(address(diamond)).setConfidenceTierRaw(mockCollateralERC20, keeperTier);
         vm.mockCall(
             address(diamond),
-            abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
-            abi.encode(closeOutTier)
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(closeOutTier < keeperTier ? closeOutTier : keeperTier)
         );
         // The fixture's own mocks (the collateral reads Liquid) stay in
         // place: clearing them here would open later cases illiquid.
@@ -5602,7 +5605,7 @@ contract RiskFacetTest is Test {
         uint16 stamped = LibVaipakam.tierLiqDiscountLibraryDefaultBps(3);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).liqDiscountBpsAtInit, stamped, "stamped");
 
-        TestMutatorFacet(address(diamond)).setKeeperTierRaw(mockCollateralERC20, 1);
+        TestMutatorFacet(address(diamond)).setConfidenceTierRaw(mockCollateralERC20, 1);
         TestMutatorFacet(address(diamond)).setTierLiqDiscountBpsRaw(1500, 1000, 800);
 
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);

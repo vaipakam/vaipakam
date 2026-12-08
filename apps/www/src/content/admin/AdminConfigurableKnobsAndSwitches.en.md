@@ -1887,8 +1887,8 @@ after handover — the same posture as the #399 backstop switches.
     (`AggregatorAdapterImplementation`, reverts `KeepersGloballyPaused`).
   - **Every `KEEPER_ROLE` entry**, through the one gate
     `LibAuth.requireActiveKeeper` (reverts `KeepersPaused`): the backstop
-    buyout (`ClaimFacet.claimAsLenderViaBackstop`), the liquidity-tier
-    relay (`ConfigFacet.setKeeperTier`) and the reward commitment report
+    buyout (`ClaimFacet.claimAsLenderViaBackstop`), the confidence-tier
+    hold (`ConfidenceTierFacet.holdTier`) and the reward commitment report
     (`RewardCommitmentFacet.submitCommitmentBatch`).
   - **The reward remittance keeper** (`rewardRemittanceKeeper`, the
     optional EOA beside ADMIN on `RewardRemittanceFacet`'s remit entry),

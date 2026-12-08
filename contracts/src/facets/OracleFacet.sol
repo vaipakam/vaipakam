@@ -4,6 +4,9 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibSlippage} from "../libraries/LibSlippage.sol";
+import {LibPoolRange} from "../libraries/LibPoolRange.sol";
+import {LibConfidenceTier} from "../libraries/LibConfidenceTier.sol";
+import {IConfidenceTierCap} from "../interfaces/IConfidenceTierCap.sol";
 import {LibPeerLTV} from "../libraries/LibPeerLTV.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
@@ -354,7 +357,8 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
             band: LibVaipakam.cfgTwapConsistencyBps(),
             twapWindow: uint32(LibVaipakam.cfgTwapWindowSec()),
             quoteUnvalued: false,
-            closeOut: closeOut
+            closeOut: closeOut,
+            pools: new address[](0)
         });
         // Probe only the floor size; the other slots are 0 so
         // `_accumulatePoolImpacts` skips them via its
@@ -797,25 +801,63 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     }
 
     /**
-     * @notice The *effective* liquidity tier — `min(getLiquidityTier(asset),
-     *         keeperTier(asset))`, where `keeperTier` defaults to `1`
-     *         (today's `HF ≥ 1.5` baseline) until the off-chain
-     *         liquidity-confidence relay (`KEEPER_ROLE`, §4.4 step 5)
-     *         promotes the asset. This is what the loan-init LTV cap
-     *         consults when `depthTieredLtvEnabled`.
-     * @dev    The `min` means: a new asset opens at Tier 1 until the
-     *         keeper confirms; a compromised keeper can only *lower* an
-     *         asset's tier toward the no-keeper baseline, never raise it
-     *         above the on-chain ceiling; and an illiquid asset
-     *         (`getLiquidityTier == 0`) stays Tier 0 regardless of the
-     *         keeper default.
+     * @notice #4083 — the *effective* liquidity tier (PRC-522): the lowest of
+     *         the measured tier ({getLiquidityTier}) and the asset's
+     *         confidence tier as it reads now, with any keeper hold and any
+     *         lowering by governance ({ConfidenceTierFacet}). Every step that
+     *         uses a tier reads this: the cap on a new loan, the liquidation
+     *         line, the graded response to concentration and the class of
+     *         assets an account admits.
+     * @dev    The confidence tier only ever takes away: an asset that has
+     *         earned no step, or whose last reading is older than the
+     *         confidence age, reads 0 here however deep it measures, and is
+     *         then given the most careful figures (PRC-526).
      */
     function getEffectiveLiquidityTier(address asset) external view returns (uint8 tier) {
         if (asset == address(0)) return 0;
-        uint8 onChain = _liquidityTier(asset, LibVaipakam.storageSlot(), false);
-        if (onChain == 0) return 0;
-        uint8 keeper = LibVaipakam.effectiveKeeperTier(asset);
-        return onChain < keeper ? onChain : keeper;
+        return _underConfidence(asset, _liquidityTier(asset, LibVaipakam.storageSlot(), false));
+    }
+
+    /**
+     * @notice #4083 — {getCloseOutLiquidityTier} under the same confidence
+     *         cap as {getEffectiveLiquidityTier}: what a forced sale's floor
+     *         and a loan's discounted-liquidation stamp read (PRC-522).
+     */
+    function getEffectiveCloseOutLiquidityTier(address asset) external view returns (uint8 tier) {
+        if (asset == address(0)) return 0;
+        return _underConfidence(asset, _liquidityTier(asset, LibVaipakam.storageSlot(), true));
+    }
+
+    /// @dev `tier` under `asset`'s confidence tier as it reads now, from the
+    ///      one host of the rule (`ConfidenceTierFacet.confidenceCap`). A
+    ///      plain call: a Diamond that does not route the host reverts every
+    ///      tier read rather than reading a tier no rule capped.
+    function _underConfidence(address asset, uint8 tier) private view returns (uint8) {
+        if (tier == 0) return 0;
+        uint8 cap = IConfidenceTierCap(address(this)).confidenceCap(asset);
+        return cap < tier ? cap : tier;
+    }
+
+    /**
+     * @notice #4083 — a READING of `asset`'s tier (PRC-544): the measured
+     *         tier taken as a close-out reads depth, on each pool's average
+     *         price and average liquidity over the reading window alone. The
+     *         moment's depth takes no part and the checks against the pool's
+     *         present price are not applied, so nothing done in one block
+     *         changes it; a size whose sale would leave the range the
+     *         measurement can follow is not passed ({LibPoolRange}). A pool
+     *         whose own record cannot answer for the window gives nothing
+     *         (PRC-549).
+     * @return tier  `0`..`3`.
+     * @return pools The pools that counted, from the first slot, then
+     *         empty (zero) slots.
+     */
+    function readConfidenceTier(address asset) external view returns (uint8 tier, address[] memory pools) {
+        if (asset == address(0)) return (0, new address[](0));
+        // 3 factories x 4 fee tiers per quote asset.
+        address[] memory slots = new address[](12 * LibVaipakam.effectivePaaAssets().length + 1);
+        tier = _liquidityTier(asset, LibVaipakam.storageSlot(), true, slots);
+        pools = slots;
     }
 
     // ─── Phase 4: autonomous tier-LTV cache ─────────────────────────────
@@ -1131,6 +1173,11 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     ///      and the TWAP check still run. Set only by
     ///      {_distrustedQuoteThatClears}, whose result never counts toward
     ///      a Liquid verdict or a tier.
+    ///      `pools` (#4083) is non-empty only for a READING of the
+    ///      confidence tier ({readConfidenceTier}): the read is then a
+    ///      close-out read taken at each pool's own average price, a size
+    ///      that would leave the pool's measured range is not passed, and
+    ///      every pool that counted is written into the first free slot.
     // forge-lint: disable-next-line(pascal-case-struct)
     struct _TierCtx {
         uint256 pA;
@@ -1139,6 +1186,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         uint32 twapWindow;
         bool quoteUnvalued;
         bool closeOut;
+        address[] pools;
     }
 
     /// @dev For one resolved Uni-V3-clone pool, fold its best-route
@@ -1185,7 +1233,27 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         if (credited > type(uint128).max) credited = type(uint128).max;
         uint256 reserveAsset;
         uint256 reserveQ;
-        if (ctx.closeOut && !ctx.quoteUnvalued) {
+        bool reading = ctx.pools.length != 0;
+        uint256 rangeCap;
+        if (reading) {
+            // #4083 — a reading (PRC-544) values the pool at its own
+            // average price over the reading window and its average depth,
+            // so nothing done in one block moves it; and a size whose sale
+            // would leave the range that depth was measured in is not
+            // passed ({LibPoolRange}).
+            // forge-lint: disable-next-line(unsafe-typecast)
+            (uint256 r0, uint256 r1) =
+                LibSlippage.v3VirtualReserves(uint128(credited), LibPoolRange.sqrtPriceX96AtTick(meanTick));
+            reserveAsset = assetIsToken0 ? r0 : r1;
+            if (reserveAsset == 0) return;
+            rangeCap = LibPoolRange.saleCapacity(pool, meanTick, credited, assetIsToken0);
+            for (uint256 i; i < ctx.pools.length; ++i) {
+                if (ctx.pools[i] == address(0)) {
+                    ctx.pools[i] = pool;
+                    break;
+                }
+            }
+        } else if (ctx.closeOut && !ctx.quoteUnvalued) {
             // #3359 — a close-out builds the asset's reserve at the FEED
             // price, not at the pool's current price. The virtual reserve
             // depends on the price as well as on the liquidity, so a swap in
@@ -1250,7 +1318,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         for (uint256 si; si < 4; ++si) {
             if (best[si] == 0 || sizes[si] == 0) continue;
             uint256 amountIn = Math.mulDiv(sizes[si], ctx.scaleA, ctx.pA * 1e6); // asset base units
-            if (amountIn == 0) continue;
+            if (amountIn == 0 || (reading && amountIn > rangeCap)) continue;
             uint256 imp = LibSlippage.priceImpactBps(amountIn, reserveAsset, uint256(fee));
             if (imp < best[si]) best[si] = imp;
         }
@@ -1381,7 +1449,19 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         view
         returns (uint8)
     {
-        (LibVaipakam.LiquidityStatus status, ) = _classifyLiquidity(asset, closeOut);
+        return _liquidityTier(asset, s, closeOut, new address[](0));
+    }
+
+    /// @dev {_liquidityTier}, collecting the pools read into `pools` when it
+    ///      is non-empty: a READING (#4083), which is a close-out read over
+    ///      the reading window at each pool's average price (see {_TierCtx}).
+    function _liquidityTier(address asset, LibVaipakam.Storage storage s, bool closeOut, address[] memory pools)
+        internal
+        view
+        returns (uint8)
+    {
+        bool reading = pools.length != 0;
+        (LibVaipakam.LiquidityStatus status, ) = _classifyLiquidity(asset, closeOut || reading);
         if (status != LibVaipakam.LiquidityStatus.Liquid) return 0;
         (bool okA, uint256 pA, uint8 dA) = tryGetAssetPrice(asset);
         if (!okA || pA == 0) return 0;
@@ -1391,9 +1471,10 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
             pA: pA,
             scaleA: 10 ** (uint256(dA) + uint256(tdA)),
             band: LibVaipakam.cfgTwapConsistencyBps(),
-            twapWindow: uint32(LibVaipakam.cfgTwapWindowSec()),
+            twapWindow: uint32(reading ? LibConfidenceTier.readingWindowSec() : LibVaipakam.cfgTwapWindowSec()),
             quoteUnvalued: false,
-            closeOut: closeOut
+            closeOut: closeOut || reading,
+            pools: pools
         });
         uint256[4] memory sizes = [
             LibVaipakam.cfgFloorSizePad(),

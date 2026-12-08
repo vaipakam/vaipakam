@@ -5,9 +5,10 @@
  * THE TIER. The line every pasted token gets is the platform's liquidity
  * tier, read live from the Diamond: the tier its pools measure on chain
  * (`getLiquidityTier`, 0..3, higher is deeper), the platform's confidence
- * cap for the token (`getKeeperTier`, 1..3: tier 1 until the platform's
- * off-chain liquidity check raises it, so it is a cap and never evidence that
- * a check ran), and the tier that applies, the lower of the two
+ * cap for the token (`confidenceCap`, 0..3: the tier the chain has proven
+ * from its own hourly readings, #4083, so a new token starts at 0 and steps
+ * up one tier at a time; a keeper hold or a governance lowering can only
+ * lower it), and the tier that applies, the lower of the two
  * (`getEffectiveLiquidityTier`). Tier 0 is a depth reading only: whether a
  * token counts as liquid, and how a default settles, are separate rules, so
  * the line promises neither. It depends on no outside party. A tier that
@@ -34,7 +35,7 @@ type Hex = `0x${string}`;
 export interface LiquidityTiers {
   /** What the token's pools measure on chain, 0..3 (0 = below tier 1). */
   onChain: number;
-  /** The platform's confidence cap, 1..3 (1 until a check raises it). */
+  /** The platform's confidence cap, 0..3 (0 until the chain proves a tier). */
   confidence: number;
   /** The tier that applies: the lower of the two (0 stays 0). */
   effective: number;
@@ -48,7 +49,7 @@ export async function readLiquidityTiers(
 ): Promise<LiquidityTiers> {
   const [onChain, confidence, effective] = await Promise.all([
     read('getLiquidityTier', [asset]),
-    read('getKeeperTier', [asset]),
+    read('confidenceCap', [asset]),
     read('getEffectiveLiquidityTier', [asset]),
   ]);
   return { onChain: Number(onChain), confidence: Number(confidence), effective: Number(effective) };
@@ -61,7 +62,9 @@ export type TierStatement =
   | { kind: 'tier'; tier: number; heldBy: { measured: number; confirmed: number } | null };
 
 export function tierStatement(t: LiquidityTiers): TierStatement {
-  if (t.onChain === 0 || t.effective === 0) return { kind: 'tierZero' };
+  // Tier 0 from the pools is a depth reading; tier 0 from the confidence cap
+  // (no tier proven yet) is not, so it is stated as the cap holding it.
+  if (t.onChain === 0) return { kind: 'tierZero' };
   const held = t.confidence < t.onChain ? { measured: t.onChain, confirmed: t.confidence } : null;
   return { kind: 'tier', tier: t.effective, heldBy: held };
 }

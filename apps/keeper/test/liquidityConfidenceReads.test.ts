@@ -1,5 +1,6 @@
 /**
- * liquidityConfidence's per-tick read budget (#1896).
+ * liquidityConfidence's per-tick read budget (#1896), on the on-chain
+ * confidence tier (#4083).
  *
  * The per-selector attribution in the bench harness put this pass at 428
  * requests per tick with 1% of them on a transaction path. Two structural
@@ -37,6 +38,7 @@ import {
 import {
   AdminFacetABI,
   ConfigFacetABI,
+  ConfidenceTierFacetABI,
   LoanFacetABI,
   MetricsFacetABI,
   OracleFacetABI,
@@ -83,7 +85,7 @@ function fn(abi: unknown, name: string): AbiFunction {
 const F = {
   bundle: fn(ConfigFacetABI, 'getDepthTierConfigBundle'),
   paa: fn(ConfigFacetABI, 'getPaaAssets'),
-  keeperTier: fn(ConfigFacetABI, 'getKeeperTier'),
+  confidence: fn(ConfidenceTierFacetABI, 'getConfidenceTier'),
   loanCount: fn(MetricsFacetABI, 'getActiveLoansCount'),
   loanPage: fn(MetricsFacetABI, 'getActiveLoansPaginated'),
   details: fn(LoanFacetABI, 'getLoanDetails'),
@@ -234,8 +236,13 @@ function install(
         return to === MOCK ? word(0n) : null;
       case MOCK_SEL.balanceOf:
         return word(10n ** 30n);
-      case SEL.keeperTier:
-        return enc(F.keeperTier, 1);
+      // Every asset reads as tier 1 on chain, read this hour, no hold.
+      case SEL.confidence:
+        return enc(F.confidence, {
+          held: 1, readsAs: 1, cap: 1, proven: 1, lapsed: false, failingHours: 0, restoringHours: 0,
+          lowered: false, loweredTo: 0, holdInForce: false, holdTier: 0, holdReason: 0, holdUntil: 0,
+          lastReadingAt: BigInt(Math.floor(Date.now() / 1000)), counted: 0, needed: 24,
+        });
       case SEL.loanCount:
         return enc(F.loanCount, BigInt(ASSETS.length));
       case SEL.loanPage:
@@ -368,8 +375,8 @@ describe('liquidityConfidence read budget (#1896)', () => {
     //    Chainlink `latestRoundData()` live, and a tick spans dozens of
     //    sequential aggregator round-trips, so reusing an early asset's
     //    quote-token price against a later asset's live quote would compute
-    //    slippage across two market instants — and a tier DEMOTION is immediate,
-    //    so one stale price can lower an asset's keeperTier. Each of the 2
+    //    slippage across two market instants — and a hold is sent at once, so
+    //    one stale price can hold an asset's tier down. Each of the 2
     //    assets re-reads every quote token's price.
     for (const q of QUOTES) {
       expect(count(tally.price, q), `price should NOT be cached for ${q}`).toBe(
@@ -408,7 +415,7 @@ describe('liquidityConfidence read budget (#1896)', () => {
     expect(count(tally.decimals, QUOTES[1])).toBeLessThanOrEqual(1);
   });
 
-  it('(S) a run in which no sale route answers moves nothing and writes no evidence', async () => {
+  it('(S) a run in which no sale route answers holds nothing and writes no evidence', async () => {
     // The default roster: one venue that quotes nothing.
     const { restore } = install();
     const sql: string[] = [];
@@ -424,7 +431,9 @@ describe('liquidityConfidence read budget (#1896)', () => {
       log.mockRestore();
     }
     expect(sql.some((q) => q.includes('keeper_tier_evidence'))).toBe(false);
-    expect(lines.filter((l) => l.includes('asset='))).toEqual([]);
+    const routeLines = lines.filter((l) => l.includes('asset=') && l.includes('routes='));
+    expect(routeLines.length).toBe(ASSETS.length);
+    for (const l of routeLines) expect(l).toMatch(/routes=unanswered \(hold unchanged\)/);
   });
 
   it('tiers an asset at 0 when the Diamond lists no swap adapter (#2480 r6)', async () => {
@@ -442,9 +451,9 @@ describe('liquidityConfidence read budget (#1896)', () => {
       spy.mockRestore();
       log.mockRestore();
     }
-    const tierLines = lines.filter((l) => l.includes('liq-confidence') && l.includes('asset='));
+    const tierLines = lines.filter((l) => l.includes('liq-confidence') && l.includes('routes='));
     expect(tierLines.length).toBe(ASSETS.length);
-    for (const l of tierLines) expect(l).toMatch(/agg=0|keeperTier 1→0/);
+    for (const l of tierLines) expect(l).toMatch(/routes=0.*would hold at 0/);
     // And it got there without pricing anything.
     expect(tally.price).toEqual([]);
   });
@@ -465,9 +474,9 @@ describe('liquidityConfidence read budget (#1896)', () => {
     }
     // A mock-only roster lists no real market, so every asset tiers at 0
     // rather than keeping its tier (#2480 r8).
-    const tierLines = lines.filter((x) => x.includes('liq-confidence') && x.includes('asset='));
+    const tierLines = lines.filter((x) => x.includes('liq-confidence') && x.includes('routes='));
     expect(tierLines.length).toBe(ASSETS.length);
-    for (const l of tierLines) expect(l).toMatch(/agg=0|keeperTier 1→0/);
+    for (const l of tierLines) expect(l).toMatch(/routes=0.*would hold at 0/);
   });
 
   it('starts no chain once the run deadline has passed (#2572 r4)', async () => {

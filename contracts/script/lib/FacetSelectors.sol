@@ -52,7 +52,7 @@ library FacetSelectors {
     /// @dev    #3272 part 2 retired `getSequencerUptimeFeed`: the feed is the
     ///         price guard's `SequencerFeed` entry.
     function oracle() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](23);
+        s = new bytes4[](25);
         s[0] = OracleFacet.checkLiquidity.selector;
         s[1] = OracleFacet.getAssetPrice.selector;
         s[2] = OracleFacet.calculateLTV.selector;
@@ -81,6 +81,9 @@ library FacetSelectors {
         s[21] = OracleFacet.warmPricePair.selector;
         // #4009: whether the asset's answer needs a cross-check reading now.
         s[22] = OracleFacet.crossCheckNeeded.selector;
+        // #4083 — the confidence tier's reading, and the close-out tier under it.
+        s[23] = OracleFacet.readConfidenceTier.selector;
+        s[24] = OracleFacet.getEffectiveCloseOutLiquidityTier.selector;
     }
 
     /// @notice Full external selector surface of {VaultFactoryFacet} (34).

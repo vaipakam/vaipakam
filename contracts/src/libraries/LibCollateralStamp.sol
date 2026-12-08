@@ -63,18 +63,15 @@ library LibCollateralStamp {
     }
 
     /// @dev #910 / #3351 — the discounted liquidation's tier and discount:
-    ///      the lower of the collateral's CLOSE-OUT depth tier and its keeper
-    ///      tier. The close-out read credits each pool's window-mean depth at
+    ///      the lower of the collateral's CLOSE-OUT depth tier and its
+    ///      confidence tier (#4083). The close-out read credits each pool's window-mean depth at
     ///      the feed price, so a price pushed or depth pulled in this block
     ///      cannot lower it. A tier of 0 stamps nothing, and the discounted
     ///      route refuses such a loan. The read is a plain call: a swallowed
     ///      out-of-gas would let the caller's gas limit choose the stamp.
     function _stampLiqDiscount(LibVaipakam.Loan storage loan, bool fresh) private {
-        uint8 tier = OracleFacet(address(this)).getCloseOutLiquidityTier(loan.collateralAsset);
-        if (tier != 0) {
-            uint8 keeperTier = LibVaipakam.effectiveKeeperTier(loan.collateralAsset);
-            if (keeperTier < tier) tier = keeperTier;
-        }
+        // #4083 — the close-out tier under the asset's confidence tier.
+        uint8 tier = OracleFacet(address(this)).getEffectiveCloseOutLiquidityTier(loan.collateralAsset);
         if (tier == 0) {
             if (!fresh) {
                 loan.liqDiscountTierAtInit = 0;
