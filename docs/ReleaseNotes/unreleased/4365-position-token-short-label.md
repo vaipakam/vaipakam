@@ -1,4 +1,4 @@
-## Indexer, agent and app — a position token's network and number beside its id (PR #<n>)
+## Indexer, agent and app — a position token's network and number beside its id (PR #4374)
 
 From the fresh deploy, each network's position token ids start at its chain id times ten billion, so Base token 57 is 84530000000057. Ids then never repeat across networks, though they are long. The app now shows the short form, "#57 · Base", beside the full id. It appears on the position lookup's cards, on a token's own check, and on the position row of a loan's page.
 
