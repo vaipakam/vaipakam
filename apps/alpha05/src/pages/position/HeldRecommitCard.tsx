@@ -53,7 +53,8 @@ interface HeldRecommitCardProps {
 
 /**
  * #3631 — the lender of a running loan from their own Auto-lend slot can put
- * what the loan already paid back behind the slot. Shown only when the
+ * what the loan already paid into their lending balance in that token,
+ * which all their Auto-lend slots lending it share. Shown only when the
  * protocol's dry run says it can be done, or refuses it for a reason worth
  * saying; for any other loan the card stays away.
  */
@@ -68,9 +69,12 @@ export function HeldRecommitCard({ loanId, chain, own, meta, asset }: HeldRecomm
   const held = useHeldRecommitHeld(loanId);
   const amount = (v: bigint) => tokenAmount(v, asset, meta, format);
   const state = read.data ? recommitState(read.data) : null;
-  if (!held && (state === null || state.kind === 'none')) return null;
+  // A failed check is stated, never taken as "this loan has no such step":
+  // the page shows this card only while the loan holds a payment for you.
+  const failed = read.state === 'failed' && state === null;
+  if (!held && !failed && (state === null || state.kind === 'none')) return null;
   return (
-    <section className="home-section" aria-labelledby="position-held-recommit" data-testid="position-held-recommit" data-state={state?.kind ?? 'held'}>
+    <section className="home-section" aria-labelledby="position-held-recommit" data-testid="position-held-recommit" data-state={state?.kind ?? (failed ? 'failed' : 'held')}>
       <h2 id="position-held-recommit">{text('heldRecommit.sectionTitle')}</h2>
       {state?.kind === 'open' && <p className="tier-a">{format('heldRecommit.open', { amount: amount(state.held) })}</p>}
       {state?.kind === 'refused' && (
@@ -79,6 +83,14 @@ export function HeldRecommitCard({ loanId, chain, own, meta, asset }: HeldRecomm
         </p>
       )}
       {state?.kind === 'unread' && <p className="tier-a">{text('heldRecommit.unread')}</p>}
+      {failed && (
+        <p className="tier-a" data-testid="held-recommit-failed">
+          {format('heldRecommit.readFailed', { reason: read.error ?? text('flow.reading') })}{' '}
+          <button type="button" className="btn" onClick={() => read.refetch()}>
+            {text('heldRecommit.retry')}
+          </button>
+        </p>
+      )}
       {state !== null && state.kind !== 'unread' && <p className="tier-a">{text('heldRecommit.keeper')}</p>}
       {state?.kind === 'open' && !held && (
         <button type="button" className="btn" data-testid="held-recommit-open" onClick={() => setOpen(true)}>

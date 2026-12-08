@@ -3,8 +3,9 @@
  * made. What such a loan pays its lender side while it runs (a partial
  * repayment, a rental day, a periodic sale's proceeds) is held in the lender's
  * vault for the position's claim. When the loan came from the owner's own
- * Auto-lend slot, `recommitHeldToIntent` puts that amount back behind the slot
- * so it can be lent again while the loan runs.
+ * Auto-lend slot, `recommitHeldToIntent` moves everything held at that moment
+ * into the owner's lending balance in that token, which all their Auto-lend
+ * slots lending it share, so it can be lent again while the loan runs.
  *
  * The app cannot read which slot a loan came from: the protocol keeps that
  * record private. So the step is offered only when the protocol's own dry run
@@ -104,10 +105,10 @@ export function recommitReceipt(r: RecommitReview, amount: (v: bigint) => string
   return {
     title: format('heldRecommit.title', { id: r.loanId.toString() }),
     rows: [
-      { label: text('heldRecommit.rowAmount'), value: { kind: 'text', text: r.held === null ? text('receipt.unknown') : amount(r.held) }, binding: true },
+      { label: text('heldRecommit.rowAmount'), value: { kind: 'text', text: r.held === null ? text('receipt.unknown') : amount(r.held) }, binding: false },
       { label: text('heldRecommit.rowWhere'), value: { kind: 'text', text: text('heldRecommit.whereValue') }, binding: false },
     ],
-    consequences: [text('heldRecommit.staysInVault'), text('heldRecommit.slotTerms'), text('heldRecommit.noClaim'), text('heldRecommit.loanUnchanged')],
+    consequences: [text('heldRecommit.amountAtRun'), text('heldRecommit.staysInVault'), text('heldRecommit.slotTerms'), text('heldRecommit.noClaim'), text('heldRecommit.loanUnchanged')],
     prompts: 1,
     readAt: r.readAt,
   };
@@ -132,7 +133,7 @@ export function recommitted(logs: readonly Log[], diamond: Hex, loanId: bigint):
 }
 
 /** RB-CONFIDENCE — the outcome: what the transaction's own record says went
- *  back behind the slot, never the reviewed figure. */
+ *  into the lending balance, never the reviewed figure. */
 export function measureRecommit(r: RecommitReview, logs: readonly Log[], diamond: Hex, amount: (v: bigint) => string, copy: Copy): LegOutcome[] {
   const { text, format } = copy;
   const done = recommitted(logs, diamond, r.loanId);

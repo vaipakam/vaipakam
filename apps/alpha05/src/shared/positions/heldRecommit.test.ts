@@ -51,10 +51,13 @@ describe('lend again: re-read and receipt', () => {
     expect(recommitChanged(review(), review({ held: 600n }), copy)).toBe('heldRecommit.changedAmount');
     expect(recommitChanged(review(), review({ dryRun: refusal('LenderIntentEnded') }), copy)).toBe('heldRecommit.changedAllowed');
   });
-  it('states the amount as binding and says nothing leaves the vault', () => {
+  it('states the amount as what is held now, not as binding, and says nothing leaves the vault', () => {
     const r = recommitReceipt(review(), amount, copy);
-    expect(r.rows[0]).toMatchObject({ binding: true, value: { kind: 'text', text: '500u' } });
+    // The step moves everything held when it runs, so the figure is a snapshot.
+    expect(r.rows[0]).toMatchObject({ binding: false, value: { kind: 'text', text: '500u' } });
+    expect(r.consequences[0]).toBe('heldRecommit.amountAtRun');
     expect(r.consequences).toContain('heldRecommit.staysInVault');
+    expect(r.consequences).toContain('heldRecommit.slotTerms');
     expect(r.prompts).toBe(1);
   });
   it('shows an unread amount as unknown, never as a figure', () => {

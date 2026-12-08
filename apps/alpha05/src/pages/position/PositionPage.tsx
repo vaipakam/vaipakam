@@ -258,7 +258,7 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
         </p>
       )}
       {/* #3631 — what a running Auto-lend loan already paid can go back
-          behind the slot it came from; the protocol's dry run decides. */}
+          into the lender's lending balance; the protocol's dry run decides. */}
       {((l.status === LOAN_STATUS_ACTIVE && role?.lender === true && held !== null) || recommitHeld) && (
         <HeldRecommitCard loanId={loanId} chain={chain} own={own} meta={meta} asset={erc20 ? l.principalAsset : l.prepayAsset} />
       )}
