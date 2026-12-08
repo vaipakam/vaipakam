@@ -159,6 +159,10 @@ test('a tree whose runs pass the cap is refused as unread, and its parts are sti
 test('text in adjacent blocks never runs into one word', () => {
   const tsx = 'const A = () => <div><p>Held in escrow</p><p>Today</p></div>;\nconst B = () => <section><h2>Rewards</h2><h3>escrow</h3></section>;\n';
   assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-escrow 2']);
+  // The same blocks rendered by expressions: directly, from a conditional
+  // and from an array.
+  const exprs = 'const A = () => <div>{<p>Held in escrow</p>}{<p>Today</p>}</div>;\nconst B = ({ ok }) => <div>{ok ? <p>Held in escrow</p> : null}<p>Today</p></div>;\nconst C = () => <div>{[<p key="a">Held in escrow</p>, <p key="b">Today</p>]}</div>;\n';
+  assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', exprs).map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-escrow 2', 'site-escrow 3']);
 });
 
 test('emphasis or a link splitting an allowed phrase on a page stays allowed', () => {

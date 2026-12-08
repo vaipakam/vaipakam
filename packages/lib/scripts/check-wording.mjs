@@ -195,7 +195,7 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     // renders its own run of text; one that renders no text stands as a space.
     if (ts.isJsxElement(n) || ts.isJsxFragment(n)) {
       reading.add(n);
-      return runsOf(n).map((r) => r.text).filter((t) => t.trim());
+      return elementRuns(n).map((r) => r.text).filter((t) => t.replaceAll(BLOCK, '').trim());
     }
     if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression?.(n)) return alternatives(n.expression);
     if (ts.isConditionalExpression(n)) {
@@ -268,6 +268,14 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     const name = el.openingElement.tagName.getText(sf);
     return INLINE.has(name) || /(^|\.)\w*Link$/.test(name);
   };
+  // The runs one element renders where it stands, wherever it is reached
+  // (a child, or an element an expression renders): an inline element's
+  // text flows on with the text around it; any other element is a block of
+  // its own, set apart by a break no phrase or word runs across.
+  const elementRuns = (el) => {
+    const runs = runsOf(el);
+    return isInline(el) ? runs : joinRuns(joinRuns([part(BLOCK, lineOf(el.getStart(sf)))], runs), [part(BLOCK, lineOf(el.getEnd()))]);
+  };
   const runsOf = (el) => {
     let acc = [part('', lineOf(el.getStart(sf)))];
     for (const child of el.children) {
@@ -279,11 +287,7 @@ export function jsxPieces(source, fileName = 'x.tsx') {
         const a = child.expression ? alternatives(child.expression) : [''];
         alts = a.length ? a.map((t) => part(t, line)) : [part(' ', line)];
       } else if (ts.isJsxElement(child) || ts.isJsxFragment(child)) {
-        // An inline element's text flows on with the text around it; any
-        // other element is a block of its own, so its text is set apart by a
-        // break no phrase or word runs across.
-        alts = runsOf(child);
-        if (!isInline(child)) alts = joinRuns(joinRuns([part(BLOCK, lineOf(child.getStart(sf)))], alts), [part(BLOCK, lineOf(child.getEnd()))]);
+        alts = elementRuns(child);
       } else alts = [part(' ', lineOf(child.getStart(sf)))];
       acc = joinRuns(acc, alts);
     }
