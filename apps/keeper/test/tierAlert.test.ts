@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest';
+import type { OpsAlertOutcome } from '../src/opsAlert';
+import {
+  assessTierAlert,
+  DOWN_WAIT_SEC,
+  outOfStepKey,
+  runTierAlert,
+  tierAlertArmed,
+  UP_SLACK_SEC,
+  type AlertContext,
+  type TierAlertDeps,
+  type TierAlertRow,
+  type TierObservation,
+} from '../src/tierAlert';
+
+const CHAIN = 84532;
+const ASSET = '0x00000000000000000000000000000000000000AA';
+const KEY = ASSET.toLowerCase();
+const RULES = { stepSec: 24 * 3600, topStepSec: 7 * 24 * 3600, intervalSec: 900 };
+const T0 = 1_800_000_000;
+
+const ctx = (over: Partial<AlertContext> = {}): AlertContext => ({
+  chainName: 'base-sepolia',
+  chainId: CHAIN,
+  asset: KEY,
+  sendBlocker: null,
+  outsideHold: null,
+  ...over,
+});
+
+const obs = (keeperTier: number, measured: number | null, chainTier: number | null): TierObservation => ({
+  keeperTier,
+  measured,
+  routeTier: measured,
+  chainTier,
+});
+
+function fakeDeps(outcome: OpsAlertOutcome = 'sent') {
+  const rows = new Map<string, TierAlertRow>();
+  const open = new Set<string>();
+  const sent: { key: string; text: string; interval: number }[] = [];
+  const deps: TierAlertDeps = {
+    get: async (c, a) => rows.get(`${c}:${a}`) ?? null,
+    put: async (r) => void rows.set(`${r.chain_id}:${r.asset}`, r),
+    send: async (key, text, interval) => {
+      sent.push({ key, text, interval });
+      if (outcome === 'sent') open.add(key);
+      return outcome;
+    },
+    prior: async (key) => (open.has(key) ? { lastSentAt: 0 } : null),
+    clear: async (key) => void open.delete(key),
+  };
+  return { deps, rows, open, sent, row: () => rows.get(`${CHAIN}:${KEY}`) ?? null };
+}
+
+describe('tierAlertArmed (#4075)', () => {
+  it('is off unless its own flag is true or 1', () => {
+    expect(tierAlertArmed({})).toBe(false);
+    expect(tierAlertArmed({ LIQUIDITY_TIER_ALERT_ENABLED: 'false' })).toBe(false);
+    expect(tierAlertArmed({ LIQUIDITY_TIER_ALERT_ENABLED: 'True' })).toBe(false);
+    expect(tierAlertArmed({ LIQUIDITY_TIER_ALERT_ENABLED: 'true' })).toBe(true);
+    expect(tierAlertArmed({ LIQUIDITY_TIER_ALERT_ENABLED: '1' })).toBe(true);
+  });
+});
+
+describe('runTierAlert: changes (#4075)', () => {
+  it('takes the first tier seen as a baseline, telling nothing', async () => {
+    const f = fakeDeps();
+    await runTierAlert(f.deps, obs(2, 2, 3), ctx(), T0, RULES);
+    expect(f.sent).toEqual([]);
+    expect(f.row()?.seen_tier).toBe(2);
+  });
+
+  it('tells nothing while the tier does not change', async () => {
+    const f = fakeDeps();
+    await runTierAlert(f.deps, obs(2, 2, 3), ctx(), T0, RULES);
+    const note = await runTierAlert(f.deps, obs(2, 2, 3), ctx(), T0 + 60, RULES);
+    expect(f.sent).toEqual([]);
+    expect(note).toBe('alert: nothing to tell');
+  });
+
+  it('tells a demotion once, with the evidence and what it means for new loans', async () => {
+    const f = fakeDeps();
+    await runTierAlert(f.deps, obs(3, 3, 3), ctx(), T0, RULES);
+    await runTierAlert(f.deps, obs(1, 1, 3), ctx(), T0 + 60, RULES);
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0].text).toContain('DEMOTED');
+    expect(f.sent[0].text).toContain(`asset ${KEY} keeperTier 3 -> 1`);
+    expect(f.sent[0].text).toContain('the sale routes cleared tier 1');
+    expect(f.sent[0].text).toContain("the chain's own measurement is tier 3");
+    expect(f.sent[0].text).toContain('Effective tier (the lower of the two on-chain): 1');
+    expect(f.sent[0].text).toContain('lower tier');
+    // Told once: its record is cleared, and the next run tells nothing.
+    expect(f.open.size).toBe(0);
+    await runTierAlert(f.deps, obs(1, 1, 3), ctx(), T0 + 120, RULES);
+    expect(f.sent).toHaveLength(1);
+  });
+
+  it('tells a promotion', async () => {
+    const f = fakeDeps();
+    await runTierAlert(f.deps, obs(1, 2, 2), ctx(), T0, RULES);
+    await runTierAlert(f.deps, obs(2, 2, 2), ctx(), T0 + 60, RULES);
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0].text).toContain('promoted');
+    expect(f.sent[0].text).toContain('keeperTier 1 -> 2');
+  });
+
+  it('tells a change on a run no route answered, saying so', async () => {
+    const f = fakeDeps();
+    await runTierAlert(f.deps, obs(2, 2, 2), ctx(), T0, RULES);
+    await runTierAlert(f.deps, obs(1, null, null), ctx(), T0 + 60, RULES);
+    expect(f.sent[0].text).toContain('no sale route answered this run');
+    expect(f.sent[0].text).toContain("could not be read");
+    expect(f.sent[0].text).toContain('Effective tier (the lower of the two on-chain): unknown');
+  });
+
+  it('retries a change whose post failed, on the next run', async () => {
+    const f = fakeDeps('failed');
+    await runTierAlert(f.deps, obs(3, 3, 3), ctx(), T0, RULES);
+    await runTierAlert(f.deps, obs(2, 2, 3), ctx(), T0 + 60, RULES);
+    expect(f.row()?.seen_tier).toBe(3);
+    await runTierAlert(f.deps, obs(2, 2, 3), ctx(), T0 + 120, RULES);
+    expect(f.sent.filter((s) => s.text.includes('3 -> 2'))).toHaveLength(2);
+  });
+});
+
+describe('runTierAlert: out of step (#4075)', () => {
+  it('waits, then alerts a step down that has not landed, naming the blocker', async () => {
+    const f = fakeDeps();
+    const c = ctx({ sendBlocker: 'LIQUIDITY_TIER_ENABLED is unset' });
+    await runTierAlert(f.deps, obs(3, 1, 3), c, T0, RULES);
+    const waiting = await runTierAlert(f.deps, obs(3, 1, 3), c, T0 + DOWN_WAIT_SEC, RULES);
+    expect(waiting).toContain('out of step down');
+    expect(f.sent).toEqual([]);
+    await runTierAlert(f.deps, obs(3, 1, 3), c, T0 + DOWN_WAIT_SEC + 1, RULES);
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0].key).toBe(outOfStepKey(CHAIN, KEY));
+    expect(f.sent[0].interval).toBe(24 * 3600);
+    expect(f.sent[0].text).toContain('step down from keeperTier 3');
+    expect(f.sent[0].text).toContain('Not sent because LIQUIDITY_TIER_ENABLED is unset');
+  });
+
+  it('alerts a supported step up only after the rule\'s own time plus the slack', async () => {
+    const f = fakeDeps();
+    await runTierAlert(f.deps, obs(1, 2, 2), ctx(), T0, RULES);
+    await runTierAlert(f.deps, obs(1, 2, 2), ctx(), T0 + RULES.stepSec + UP_SLACK_SEC, RULES);
+    expect(f.sent).toEqual([]);
+    await runTierAlert(f.deps, obs(1, 2, 2), ctx(), T0 + RULES.stepSec + UP_SLACK_SEC + 1, RULES);
+    expect(f.sent).toHaveLength(1);
+    expect(f.sent[0].text).toContain('supports tier 2 and keeperTier is still 1');
+  });
+
+  it('is not out of step when the chain\'s own measurement caps the tier', async () => {
+    const f = fakeDeps();
+    await runTierAlert(f.deps, obs(1, 3, 1), ctx(), T0, RULES);
+    await runTierAlert(f.deps, obs(1, 3, 1), ctx(), T0 + 30 * 24 * 3600, RULES);
+    expect(f.sent).toEqual([]);
+    expect(f.row()?.out_dir).toBeNull();
+  });
+
+  it('closes an open alert with one recovery message', async () => {
+    const f = fakeDeps();
+    await runTierAlert(f.deps, obs(3, 1, 3), ctx(), T0, RULES);
+    await runTierAlert(f.deps, obs(3, 1, 3), ctx(), T0 + DOWN_WAIT_SEC + 1, RULES);
+    expect(f.open.has(outOfStepKey(CHAIN, KEY))).toBe(true);
+    await runTierAlert(f.deps, obs(1, 1, 3), ctx(), T0 + DOWN_WAIT_SEC + 60, RULES);
+    const last = f.sent.at(-1)!;
+    expect(last.text).toContain('Recovered');
+    expect(f.open.size).toBe(0);
+  });
+
+  it('keeps its wait across a run with no evidence, never reading it as agreement', async () => {
+    const f = fakeDeps();
+    await runTierAlert(f.deps, obs(3, 1, 3), ctx(), T0, RULES);
+    const note = await runTierAlert(f.deps, obs(3, null, null), ctx(), T0 + 60, RULES);
+    expect(note).toContain('unchanged');
+    expect(f.row()).toMatchObject({ out_dir: 'down', out_since: T0 });
+  });
+
+  it('starts the wait again when keeperTier moves', () => {
+    const prev: TierAlertRow = { chain_id: CHAIN, asset: KEY, seen_tier: 1, out_dir: 'up', out_since: T0, out_tier: 1 };
+    const a = assessTierAlert(prev, obs(2, 3, 3), CHAIN, KEY, T0 + 1000, RULES);
+    expect(a.outOfStep).toMatchObject({ kind: 'waiting', dir: 'up', since: T0 + 1000, waitSec: RULES.topStepSec + UP_SLACK_SEC });
+  });
+
+  it('never throws: a store failure leaves the state unchanged', async () => {
+    const f = fakeDeps();
+    f.deps.get = async () => {
+      throw new Error('d1 down');
+    };
+    expect(await runTierAlert(f.deps, obs(1, 1, 1), ctx(), T0, RULES)).toContain('state unchanged');
+  });
+});

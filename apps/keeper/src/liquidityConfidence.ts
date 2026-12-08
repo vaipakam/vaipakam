@@ -33,6 +33,11 @@
  * (`KEEPER_ENABLED` and `KEEPER_PRIVATE_KEY`), and `depthTieredLtvEnabled` is
  * on for the chain. Each change it would make is stated with its evidence
  * either way.
+ *
+ * Alert (#4075, `tierAlert.ts`): behind its own `LIQUIDITY_TIER_ALERT_ENABLED`
+ * (shipped off), the pass tells the ops chat when an asset's keeperTier on
+ * chain changes, and when the tier stays out of step with its evidence for
+ * longer than the rule needs to close the gap. Read-only.
  */
 
 import {
@@ -74,6 +79,7 @@ import {
   type TierEvidenceRow,
   type TierRules,
 } from './tierEvidence';
+import { d1TierAlertDeps, runTierAlert, tierAlertArmed, type AlertContext, type TierObservation } from './tierAlert';
 import {
   holdingSources,
   newSourceTally,
@@ -580,6 +586,20 @@ async function runRelayForChain(
         ? 'the keeper cannot sign'
         : null;
   const txOrigin = ctx?.wallet.account?.address as Address | undefined;
+  // #4075: the ops alert for a tier change, or a tier out of step with its
+  // evidence. Read-only, behind its own flag; the step never throws.
+  const alertDeps = tierAlertArmed(env) ? d1TierAlertDeps(env) : null;
+  const alertCtx = (asset: string, outsideHold: string | null): AlertContext => ({
+    chainName: chain.name,
+    chainId: chain.id,
+    asset: asset.toLowerCase(),
+    sendBlocker,
+    outsideHold,
+  });
+  const alert = async (asset: string, o: TierObservation, outsideHold: string | null): Promise<string> =>
+    alertDeps === null
+      ? ''
+      : ` [${await runTierAlert(alertDeps, o, alertCtx(asset, outsideHold), Math.floor(Date.now() / 1000), cfg.rules)}]`;
   // Lazily, once per chain tick — see `aggregatorConfirmedTier`. The
   // testnet mock adapter is left out of the MEASUREMENT: it pays a fixed,
   // prefunded amount, which is not market depth and must never earn a tier
@@ -646,17 +666,26 @@ async function runRelayForChain(
       await standingOnce(),
     );
     // Rule 1: no route answered — no evidence, nothing moves, nothing written.
-    if (routeTier === null) continue;
+    // The alert still reports a tier change the chain shows.
+    if (routeTier === null) {
+      const note = await alert(asset, { keeperTier, measured: null, routeTier: null, chainTier: null }, null);
+      if (note) console.log(`[keeper] liq-confidence chain=${chain.name} asset=${key} no route answered${note}`);
+      continue;
+    }
 
     // Rule 6: outside sources are read only when the routes reach the top
     // tier, the one step they can hold back.
     let measured = routeTier;
     let outside = '';
+    let outsideHold: string | null = null;
     if (routeTier === MAX_TIER) {
       const readings = await readOutsideSources(env, chain.id, asset);
       tallyReadings(shared.tally, readings);
       const holding = holdingSources(readings);
-      if (holding.length > 0) measured = MAX_TIER - 1;
+      if (holding.length > 0) {
+        measured = MAX_TIER - 1;
+        outsideHold = `held by outside market data: ${holding.map((src) => MARKET_DATA_SETTINGS[src].name).join(', ')}`;
+      }
       outside =
         ' outside=' +
         readings
@@ -700,9 +729,10 @@ async function runRelayForChain(
       cfg.rules,
     );
     // Rule 8: each step and its evidence is stated.
+    const alertNote = await alert(asset, { keeperTier, measured, routeTier, chainTier }, outsideHold);
     const said =
       `[keeper] liq-confidence chain=${chain.name} asset=${key} agg=${routeTier} measured=${measured} ` +
-      `chain=${chainTier ?? 'unread'} keeperTier=${keeperTier}${outside}: ${note}`;
+      `chain=${chainTier ?? 'unread'} keeperTier=${keeperTier}${outside}: ${note}${alertNote}`;
 
     if (target === null) {
       await putTierEvidence(env.KEEPER_DB, row);

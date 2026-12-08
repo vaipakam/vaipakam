@@ -1,0 +1,285 @@
+/**
+ * apps/keeper: the confidence-tier alert (#4075), a read-only step of the
+ * confidence-tier pass (`liquidityConfidence.ts`).
+ *
+ * The pass moves `keeperTier(asset)` on-chain by the approved rule
+ * (`tierEvidence.ts`). A demotion changes the loan terms users can get, so an
+ * operator is told, through the ops bot, of two things:
+ *
+ *   1. A change. The chain's keeperTier differs from the tier operators were
+ *      last told of. It is read from the chain, so it reports what landed
+ *      (whoever sent it), never what this keeper only tried to send. The first
+ *      tier seen for an asset is a baseline, not a change.
+ *   2. A tier out of step with its evidence for longer than the rule needs to
+ *      close the gap:
+ *        - down: the routes measure less than keeperTier, and the rule's step
+ *          down (at once) has not landed after {@link DOWN_WAIT_SEC};
+ *        - up: the routes AND the chain's own measurement both clear the next
+ *          step, and keeperTier has not moved after the rule's own time at
+ *          depth for that step plus {@link UP_SLACK_SEC}.
+ *      Either one names what keeps the keeper from sending, when something
+ *      does. It re-sends every {@link RESEND_SEC} while it holds, and one
+ *      recovery message closes it. A tier capped by the chain's own
+ *      measurement is not out of step: the chain enforces that cap.
+ *
+ * A run in which no route answered, or the chain's measurement did not read
+ * for the "up" question, changes no alert state: an unknown is never read as
+ * agreement or as a gap. Ships disarmed behind `LIQUIDITY_TIER_ALERT_ENABLED`;
+ * sends no transaction.
+ */
+import type { Env, KeeperD1 } from './env';
+import { sendOpsAlert, type OpsAlertOutcome } from './opsAlert';
+import { clearOpsAlert, getOpsAlert } from './db';
+import { MAX_TIER, requiredSeconds, type TierRules } from './tierEvidence';
+
+/** A step down lands in the run that measures it; this covers a missed run
+ *  or two and a slow send. */
+export const DOWN_WAIT_SEC = 6 * 3600;
+/** Added to the rule's own time at depth for a step up: runs that miss the
+ *  interval restart the count, and the step lands a run after it qualifies. */
+export const UP_SLACK_SEC = 24 * 3600;
+/** How often an out-of-step alert repeats while it holds. */
+export const RESEND_SEC = 24 * 3600;
+
+/** One (chain, asset)'s alert state, as stored in `keeper_tier_alert`. */
+export interface TierAlertRow {
+  chain_id: number;
+  asset: string;
+  seen_tier: number;
+  out_dir: 'down' | 'up' | null;
+  out_since: number | null;
+  out_tier: number | null;
+}
+
+/** What one run saw for an asset. */
+export interface TierObservation {
+  /** The chain's keeperTier now (1..3). */
+  keeperTier: number;
+  /** The step the routes cleared, after any outside hold; null when no route
+   *  answered this run. */
+  measured: number | null;
+  /** The routes' own step before any outside hold; null with `measured`. */
+  routeTier: number | null;
+  /** The chain's own measurement (`getLiquidityTier`); null when unread. */
+  chainTier: number | null;
+}
+
+export type OutOfStep =
+  | { kind: 'none' }
+  | { kind: 'unknown' }
+  | { kind: 'waiting' | 'overdue'; dir: 'down' | 'up'; since: number; waitSec: number };
+
+export interface TierAlertAssessment {
+  /** A tier change to report, or null. */
+  change: { from: number; to: number } | null;
+  outOfStep: OutOfStep;
+  /** The row to store once the change (if any) is delivered. */
+  row: TierAlertRow;
+  /** The row to store while it is not: the change is reported again next run. */
+  rowUndelivered: TierAlertRow;
+}
+
+/** The gap the rule would close, for an observation with evidence. */
+function gapOf(o: TierObservation): 'down' | 'up' | 'none' | 'unknown' {
+  if (o.measured === null) return 'unknown';
+  if (Math.max(1, o.measured) < o.keeperTier) return 'down';
+  if (o.keeperTier >= MAX_TIER) return 'none';
+  if (o.measured <= o.keeperTier) return 'none';
+  if (o.chainTier === null) return 'unknown';
+  return o.chainTier > o.keeperTier ? 'up' : 'none';
+}
+
+/** Apply the alert rule to one asset for one run. Pure. */
+export function assessTierAlert(
+  prev: TierAlertRow | null,
+  o: TierObservation,
+  chainId: number,
+  asset: string,
+  nowSec: number,
+  rules: TierRules,
+): TierAlertAssessment {
+  const change = prev !== null && prev.seen_tier !== o.keeperTier ? { from: prev.seen_tier, to: o.keeperTier } : null;
+
+  const gap = gapOf(o);
+  let outOfStep: OutOfStep;
+  let out: Pick<TierAlertRow, 'out_dir' | 'out_since' | 'out_tier'>;
+  if (gap === 'unknown') {
+    outOfStep = { kind: 'unknown' };
+    out = { out_dir: prev?.out_dir ?? null, out_since: prev?.out_since ?? null, out_tier: prev?.out_tier ?? null };
+  } else if (gap === 'none') {
+    outOfStep = { kind: 'none' };
+    out = { out_dir: null, out_since: null, out_tier: null };
+  } else {
+    const carry = prev !== null && prev.out_dir === gap && prev.out_tier === o.keeperTier && prev.out_since !== null;
+    const since = carry ? prev.out_since! : nowSec;
+    const waitSec = gap === 'down' ? DOWN_WAIT_SEC : requiredSeconds(o.keeperTier + 1, rules) + UP_SLACK_SEC;
+    outOfStep = { kind: nowSec - since > waitSec ? 'overdue' : 'waiting', dir: gap, since, waitSec };
+    out = { out_dir: gap, out_since: since, out_tier: o.keeperTier };
+  }
+
+  const base = { chain_id: chainId, asset: asset.toLowerCase(), ...out };
+  return {
+    change,
+    outOfStep,
+    row: { ...base, seen_tier: o.keeperTier },
+    rowUndelivered: { ...base, seen_tier: prev?.seen_tier ?? o.keeperTier },
+  };
+}
+
+// ─── Text ──────────────────────────────────────────────────────────────────
+
+export interface AlertContext {
+  chainName: string;
+  chainId: number;
+  asset: string;
+  /** What keeps this keeper from sending a tier change, or null. */
+  sendBlocker: string | null;
+  /** A note when outside market data held the top step back. */
+  outsideHold: string | null;
+}
+
+function evidenceLine(o: TierObservation, ctx: AlertContext): string {
+  const routes =
+    o.routeTier === null
+      ? 'no sale route answered this run'
+      : `the sale routes cleared tier ${o.routeTier}` +
+        (o.measured !== null && o.measured !== o.routeTier ? `, held at ${o.measured} (${ctx.outsideHold ?? 'outside data'})` : '');
+  const chain = o.chainTier === null ? "the chain's own measurement could not be read" : `the chain's own measurement is tier ${o.chainTier}`;
+  const effective =
+    o.chainTier === null ? 'unknown' : String(Math.min(o.chainTier, o.keeperTier));
+  return `Evidence: ${routes}; ${chain}. Effective tier (the lower of the two on-chain): ${effective}.`;
+}
+
+export function changeText(change: { from: number; to: number }, o: TierObservation, ctx: AlertContext): string {
+  const word = change.to < change.from ? 'DEMOTED' : 'promoted';
+  return (
+    `Confidence tier ${word} on ${ctx.chainName} (${ctx.chainId}): asset ${ctx.asset} keeperTier ${change.from} -> ${change.to}. ` +
+    `${evidenceLine(o, ctx)} ` +
+    (change.to < change.from ? 'Loans opened against this collateral now get the lower tier\'s terms.' : 'The higher tier applies where the chain\'s own measurement allows it.')
+  );
+}
+
+export function outOfStepText(s: Extract<OutOfStep, { dir: 'down' | 'up' }>, o: TierObservation, ctx: AlertContext, nowSec: number): string {
+  const hours = Math.floor((nowSec - s.since) / 3600);
+  const what =
+    s.dir === 'down'
+      ? `the evidence calls for a step down from keeperTier ${o.keeperTier}, and it has not landed`
+      : `the evidence supports tier ${o.keeperTier + 1} and keeperTier is still ${o.keeperTier}`;
+  const why = ctx.sendBlocker ? ` Not sent because ${ctx.sendBlocker}.` : ' Sends are armed; check the keeper log for this asset.';
+  return (
+    `Confidence tier out of step on ${ctx.chainName} (${ctx.chainId}): asset ${ctx.asset}: ${what}, for at least ${hours}h ` +
+    `(longer than the ${Math.floor(s.waitSec / 3600)}h the rule needs). ${evidenceLine(o, ctx)}${why}`
+  );
+}
+
+// ─── Store (keeper-private, migrations/0021) ───────────────────────────────
+
+export async function getTierAlert(db: KeeperD1, chainId: number, asset: string): Promise<TierAlertRow | null> {
+  const row = await db
+    .prepare(
+      `SELECT chain_id, asset, seen_tier, out_dir, out_since, out_tier
+         FROM keeper_tier_alert WHERE chain_id = ?1 AND asset = ?2`,
+    )
+    .bind(chainId, asset.toLowerCase())
+    .first<TierAlertRow>();
+  return row ?? null;
+}
+
+export async function putTierAlert(db: KeeperD1, row: TierAlertRow): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO keeper_tier_alert (chain_id, asset, seen_tier, out_dir, out_since, out_tier)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+       ON CONFLICT(chain_id, asset) DO UPDATE SET
+         seen_tier = excluded.seen_tier,
+         out_dir = excluded.out_dir,
+         out_since = excluded.out_since,
+         out_tier = excluded.out_tier`,
+    )
+    .bind(row.chain_id, row.asset, row.seen_tier, row.out_dir, row.out_since, row.out_tier)
+    .run();
+}
+
+// ─── Step ──────────────────────────────────────────────────────────────────
+
+export const outOfStepKey = (chainId: number, asset: string): string => `tier-out-of-step:${chainId}:${asset.toLowerCase()}`;
+const recoveredKey = (chainId: number, asset: string): string => `tier-out-of-step-recovered:${chainId}:${asset.toLowerCase()}`;
+const changeKey = (chainId: number, asset: string, to: number): string => `tier-change:${chainId}:${asset.toLowerCase()}:${to}`;
+
+/** How the step reaches its store and the ops bot. Tests pass their own. */
+export interface TierAlertDeps {
+  get: (chainId: number, asset: string) => Promise<TierAlertRow | null>;
+  put: (row: TierAlertRow) => Promise<void>;
+  send: (key: string, text: string, intervalSec: number) => Promise<OpsAlertOutcome>;
+  prior: (key: string) => Promise<unknown>;
+  clear: (key: string) => Promise<void>;
+}
+
+export function d1TierAlertDeps(env: Env): TierAlertDeps {
+  return {
+    get: (c, a) => getTierAlert(env.KEEPER_DB, c, a),
+    put: (r) => putTierAlert(env.KEEPER_DB, r),
+    send: (k, t, i) => sendOpsAlert(env, k, t, i),
+    prior: (k) => getOpsAlert(env.KEEPER_DB, k),
+    clear: (k) => clearOpsAlert(env.KEEPER_DB, k),
+  };
+}
+
+/** Whether the alert is armed: its own flag, read like every arming flag. */
+export function tierAlertArmed(env: Pick<Env, 'LIQUIDITY_TIER_ALERT_ENABLED'>): boolean {
+  return env.LIQUIDITY_TIER_ALERT_ENABLED === 'true' || env.LIQUIDITY_TIER_ALERT_ENABLED === '1';
+}
+
+const delivered = (o: OpsAlertOutcome): boolean => o === 'sent' || o === 'unconfigured';
+
+/** Run the alert step for one asset. Returns a short note for the pass's log
+ *  line. Never throws: the pass still has its own work to do. */
+export async function runTierAlert(
+  deps: TierAlertDeps,
+  o: TierObservation,
+  ctx: AlertContext,
+  nowSec: number,
+  rules: TierRules,
+): Promise<string> {
+  try {
+    const prev = await deps.get(ctx.chainId, ctx.asset);
+    const a = assessTierAlert(prev, o, ctx.chainId, ctx.asset, nowSec, rules);
+    const notes: string[] = [];
+
+    let row = a.row;
+    if (a.change !== null) {
+      const key = changeKey(ctx.chainId, ctx.asset, a.change.to);
+      const outcome = await deps.send(key, changeText(a.change, o, ctx), 0);
+      // A change is told once: its de-duplication record is not kept.
+      if (outcome === 'sent') await deps.clear(key);
+      notes.push(`change ${a.change.from}->${a.change.to} ${outcome}`);
+      if (!delivered(outcome)) row = a.rowUndelivered;
+    }
+
+    const s = a.outOfStep;
+    const openKey = outOfStepKey(ctx.chainId, ctx.asset);
+    if (s.kind === 'overdue') {
+      notes.push(`out of step ${s.dir} ${await deps.send(openKey, outOfStepText(s, o, ctx, nowSec), RESEND_SEC)}`);
+    } else if (s.kind === 'waiting') {
+      notes.push(`out of step ${s.dir} for ${nowSec - s.since}s of ${s.waitSec}s`);
+    } else if (s.kind === 'none' && (await deps.prior(openKey)) !== null) {
+      const outcome = await deps.send(
+        recoveredKey(ctx.chainId, ctx.asset),
+        `Recovered: the confidence tier on ${ctx.chainName} (${ctx.chainId}) for asset ${ctx.asset} matches its evidence again: keeperTier ${o.keeperTier}. ${evidenceLine(o, ctx)}`,
+        0,
+      );
+      if (delivered(outcome)) {
+        await deps.clear(openKey);
+        await deps.clear(recoveredKey(ctx.chainId, ctx.asset));
+      }
+      notes.push(`recovered ${outcome}`);
+    } else if (s.kind === 'unknown') {
+      notes.push('out-of-step state unchanged (evidence unknown)');
+    }
+
+    await deps.put(row);
+    return notes.length > 0 ? `alert: ${notes.join(', ')}` : 'alert: nothing to tell';
+  } catch (err) {
+    return `alert step failed, state unchanged: ${err instanceof Error ? err.name : 'error'}`;
+  }
+}

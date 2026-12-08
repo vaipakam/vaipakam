@@ -51,7 +51,7 @@ describe('listResetOnDiamondChange — schema-aware, pinned to the real schema',
     for (const kept of KEPT_ACROSS_DIAMOND_CHANGE) expect(oracle, `${kept} is chain-keyed`).toContain(kept);
     const reset = oracle.filter((t) => !KEPT_ACROSS_DIAMOND_CHANGE.includes(t));
     expect(await listResetOnDiamondChange(keeper.d1 as KeeperD1)).toEqual(reset);
-    expect(reset).toEqual(['hf_band_state', 'keeper_commitment_day', 'keeper_commitment_scan', 'keeper_ops_alert', 'keeper_tier_evidence']);
+    expect(reset).toEqual(['hf_band_state', 'keeper_commitment_day', 'keeper_commitment_scan', 'keeper_ops_alert', 'keeper_tier_alert', 'keeper_tier_evidence']);
     expect(KEPT_ACROSS_DIAMOND_CHANGE).toEqual(['keeper_sanctions_freshness']);
   });
 });
