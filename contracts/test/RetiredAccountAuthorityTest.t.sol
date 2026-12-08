@@ -172,11 +172,12 @@ contract RetiredAccountAuthorityTest is SetupTest {
         return ERC20(mockERC20).balanceOf(VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower));
     }
 
-    /// After a replacement retires a rental's borrower, the prepay stays in
-    /// the STORED borrower's vault (a rental is never consolidated onto the
-    /// replacement), and that vault is locked. Paying the rent from it is a
-    /// holder-chosen payment from a locked account's own vault, so it is
-    /// refused (#4211, VLT-157 / VLT-423), and nothing leaves the prepay.
+    /// After a replacement retires a rental's borrower, its controller may
+    /// return the rental, and the rent leaves the STORED borrower's vault,
+    /// where the prepay lives (a rental is never consolidated onto the
+    /// replacement), never the controller's own vault. A return is servicing
+    /// (#4211): it pays only the rent owed, so the lock on the retired
+    /// account does not refuse it.
     function test_controllerRepaysARentalFromTheStoredBorrowersPrepay() public {
         uint256 loanId = _openRental();
         address nominee = makeAddr("borrowerReplacement");
@@ -184,14 +185,13 @@ contract RetiredAccountAuthorityTest is SetupTest {
         uint256 before = _prepayVaultBal();
         vm.warp(_loan(loanId).startTime + 5 days + 1);
         vm.prank(nominee);
-        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
         RepayFacet(address(diamond)).repayLoan(loanId);
-        assertEq(_prepayVaultBal(), before, "nothing left the locked prepay");
-        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Active));
+        assertEq(before - _prepayVaultBal(), 60, "6 used days from the prepay");
+        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid));
     }
 
-    /// The same for a partial rental repayment: the day's rent would leave
-    /// the stored borrower's locked vault, so it is refused (#4211).
+    /// Rent paid AHEAD is a holder step, not servicing: the day's rent would
+    /// leave the stored borrower's locked vault, so it is refused (#4211).
     function test_controllerPaysARentalDayFromTheStoredBorrowersPrepay() public {
         uint256 loanId = _openRental();
         address nominee = makeAddr("borrowerReplacement");

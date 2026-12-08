@@ -286,7 +286,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibSanctionedLock.beginMoveOut(s, renter);
         LibFacet.treasuryShareOrPark(FROM_VAULT, renter, t.asset, treasuryFee);
         LibSanctionedLock.endMoveOut(s);
-        if (t.amount != 0) parked = _fromVaultOrPark(s, t, renter, false, OutflowReason.REPAYMENT);
+        if (t.amount != 0) parked = _rentalReturnOrPark(s, t, renter);
     }
 
     /**
@@ -440,7 +440,9 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
      *         The lender's share is a voluntary repayment's: refused unless
      *         all of it arrived (#2440). #3396 — when the token refuses that
      *         delivery, the share stays in `payer`'s vault under a lien for
-     *         the lender side, and the caller's claim row names it.
+     *         the lender side, and the caller's claim row names it. It is
+     *         credited as servicing (#4211): a return pays only what is owed,
+     *         so it never waits.
      * @return parked Whether the lender's share was parked.
      */
     function payRentalLegs(LibVaipakam.LegTerms calldata t, address payer, uint256 treasuryShare)
@@ -453,7 +455,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibSanctionedLock.beginMoveOut(s, payer);
         LibFacet.treasuryShareOrPark(FROM_VAULT, payer, t.asset, treasuryShare);
         LibSanctionedLock.endMoveOut(s);
-        if (t.amount != 0) parked = _fromVaultOrPark(s, t, payer, false, OutflowReason.REPAYMENT);
+        if (t.amount != 0) parked = _rentalReturnOrPark(s, t, payer);
     }
 
     /// @dev A lender leg from `payer`'s wallet into the stored lender's vault,
@@ -1050,6 +1052,24 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         }
         credited = LibSanctionedLock.depositLocked(s, owner, loanId, asset, amount);
         LibEncumbrance.encumberParkedLeg(owner, asset, credited);
+    }
+
+    /// @dev #4211 — a rental's return (at term, or early) is servicing, not a
+    ///      holder step: it pays only the rent owed then and leaves the rest of
+    ///      the prepayment in the vault, so its lender leg never waits and a
+    ///      lock never refuses it. The lien-draw credit covers exactly this
+    ///      leg, and whatever of it the move did not use (a refused delivery
+    ///      that parks, or a payer the guard does not judge) is taken back
+    ///      before returning, so no credit outlives the leg it was for.
+    function _rentalReturnOrPark(LibVaipakam.Storage storage s, LibVaipakam.LegTerms calldata t, address payer)
+        private
+        returns (bool parked)
+    {
+        uint256 before = LibLienDraw.available(payer, t.asset);
+        LibLienDraw.credit(payer, t.asset, t.amount);
+        parked = _fromVaultOrPark(s, t, payer, false, OutflowReason.REPAYMENT);
+        uint256 left = LibLienDraw.available(payer, t.asset);
+        if (left > before) LibLienDraw.consume(payer, t.asset, left - before);
     }
 
     /// @dev #3396 — a lender leg from `fromUser`'s own vault into the stored

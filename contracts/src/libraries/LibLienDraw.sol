@@ -7,7 +7,10 @@ pragma solidity ^0.8.29;
  * @notice #4211 (S5) — the proof that a payment out of a vault draws money a
  *         lien had already committed to a loan's lender side: a payment
  *         reserve released for the payment it was set aside for, or a parked
- *         repayment leg released for its delivery. The step that releases the
+ *         repayment leg released for its delivery. A rental's return (at term
+ *         or early) is credited the same way for its lender share: it pays
+ *         only the rent owed then and refunds the rest, so it is servicing,
+ *         never a holder step. The step that releases the
  *         lien {credit}s the amount for (owner, asset) in transient storage;
  *         the holder-step guard {consume}s it for the outflow that follows in
  *         the same transaction. A draw with no such credit is no draw from a

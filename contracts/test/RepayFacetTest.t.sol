@@ -1345,9 +1345,10 @@ contract RepayFacetTest is Test {
         assertEq(loan.principal, 800, "principal didn't decrement");
     }
 
-    /// @dev #4211 — a rental's return or day-payment from its prepayment
+    /// @dev #4211 — rent paid ahead from the prepayment (`repayPartial`)
     ///      pays the lender's side from the vault at the holder's choice, so
-    ///      it waits the withdrawal delay from the opening. Past it.
+    ///      it waits the withdrawal delay from the opening. Past it. (A
+    ///      return is servicing and never waits.)
     function _pastRentalHolderWait() internal {
         (, uint256 opensAt) = VaultOutflowFacet(address(diamond)).holderStepBlocker(2, borrower);
         if (block.timestamp < opensAt) vm.warp(opensAt);
@@ -2074,11 +2075,7 @@ contract RepayFacetTest is Test {
         address borrowerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
         uint256 vaultBefore = ERC20Mock(mockERC20).balanceOf(borrowerVault);
 
-        // #4211 — a return pays the lender's side from the vault, so it
-        // waits the withdrawal delay from the opening: at the governed
-        // floor of 12 hours, the return still lands inside the first day.
-        VaultOutflowFacet(address(diamond)).setWithdrawalDelay(12 hours);
-        vm.warp(block.timestamp + 13 hours);
+        vm.warp(block.timestamp + 1 hours);
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayLoan(2);
 
@@ -2089,17 +2086,22 @@ contract RepayFacetTest is Test {
         );
     }
 
-    /// @dev #2741 — the user right cannot be used for free inside one
-    ///      transaction. Since #4211 a return in the acceptance block is
-    ///      refused outright: it pays the lender's side from the vault, which
-    ///      waits the withdrawal delay from the opening (the one-day minimum
-    ///      itself is held by the same-day test above).
+    /// @dev #2741 — even a return in the acceptance block owes one day,
+    ///      so the user right cannot be used for free inside one transaction.
+    ///      #4211 — a return is servicing, so it never waits the holder wait.
     function test_2741_rentalReturnedInTheAcceptanceBlockOwesOneDay() public {
         helperOfferLoan();
-        (, uint256 opensAt) = VaultOutflowFacet(address(diamond)).holderStepBlocker(2, borrower);
+        address borrowerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
+        uint256 vaultBefore = ERC20Mock(mockERC20).balanceOf(borrowerVault);
+
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, 2, opensAt));
         RepayFacet(address(diamond)).repayLoan(2);
+
+        assertEq(
+            vaultBefore - ERC20Mock(mockERC20).balanceOf(borrowerVault),
+            10,
+            "no elapsed time still owes the one-day minimum"
+        );
     }
 
     /// @dev #2741 — rounding up never bills a day nobody used: a close at

@@ -6,6 +6,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOwnSpend} from "../src/libraries/LibOwnSpend.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
@@ -521,25 +522,56 @@ contract VaultRepayTest is SetupTest {
         return 2;
     }
 
-    /// @dev A route of the holder's choosing with no exemption, end to end:
-    ///      repaying a rental from its prepayment pays the lender's side
-    ///      from the borrower's vault, so it waits while the side is newly
-    ///      held (#4211 Amendment 3, deny by default).
-    function test_rentalRepayment_waitsWhileNewlyHeld() public {
+    /// @dev Rent paid AHEAD from the prepayment (`repayPartial(days)`) is a
+    ///      route of the holder's choosing with no exemption, end to end: it
+    ///      pays the lender's side from the borrower's vault, so it waits
+    ///      while the side is newly held, and a lock refuses it after the
+    ///      wait (#4211 Amendment 3, deny by default).
+    function test_rentPaidAhead_waitsWhileNewlyHeld_refusedUnderLock() public {
         uint256 rental = _createRental();
-        vm.startPrank(borrower);
-        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
-        vm.expectRevert(_newlyHeld(rental));
-        RepayFacet(address(diamond)).repayLoan(rental);
-        vm.stopPrank();
+        bytes memory newlyHeld = _newlyHeld(rental);
+        vm.prank(borrower);
+        vm.expectRevert(newlyHeld);
+        RepayFacet(address(diamond)).repayPartial(rental, 1);
 
         vm.warp(_opensAt(rental));
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+        RepayFacet(address(diamond)).repayPartial(rental, 1);
+    }
+
+    /// @dev A rental's RETURN is servicing (#4211 design ruling): it pays only
+    ///      the rent owed then and leaves the rest of the prepayment in the
+    ///      vault, so it never waits, even in the acceptance block, and a lock
+    ///      never refuses it.
+    function test_rentalReturn_neverWaits_evenUnderLock() public {
+        uint256 rental = _createRental();
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayLoan(rental);
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(rental).status),
             uint8(LibVaipakam.LoanStatus.Repaid),
-            "repaid after the wait"
+            "returned at once, under the lock"
+        );
+    }
+
+    /// @dev The early return (`precloseDirect` on a rental) is servicing too:
+    ///      it charges the rest of the term and refunds the remainder, so it
+    ///      never waits and a lock never refuses it (#4211 design ruling).
+    function test_rentalEarlyReturn_neverWaits_evenUnderLock() public {
+        uint256 rental = _createRental();
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        vm.prank(borrower);
+        PrecloseFacet(address(diamond)).precloseDirect(rental);
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(rental).status),
+            uint8(LibVaipakam.LoanStatus.Repaid),
+            "returned early at once, under the lock"
         );
     }
 

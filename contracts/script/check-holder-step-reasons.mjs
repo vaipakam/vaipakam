@@ -19,8 +19,9 @@
  *      reason `_namesOffer` reads) are exactly this check's sets, so a reason
  *      added to the guard without a line here fails, and the reverse;
  *   3. a lien-release credit (`LibLienDraw.credit`), which lets a reserve
- *      draw or a parked leg's release pass, is written only by the three
- *      hosts that release such a lien in the same step;
+ *      draw, a parked leg's release or a rental's return pass, is written
+ *      only by the hosts that release such a lien or settle the return in
+ *      the same step;
  *   4. a movement into the Diamond with a literal zero `ref` appears only in
  *      the no-loan sites (the perk), and no grant passes a literal zero `ref`;
  *   5. the policy host still asks the guard: `checkOutflow` in its outflow
@@ -93,7 +94,7 @@ export const DEFINERS = new Set(['VaultOutflowTypes.sol', 'LibHolderStepGuard.so
 /** LibVaultOutflow helpers that bake an exempt reason in. */
 export const HELPERS = { toConsolidatedHolder: 'CONSOLIDATION', toSellerClaim: 'SELLER_CLAIM' };
 
-/** Who may write a lien-release credit. */
+/** Who may write a lien-release credit (a reserve or parked leg released, or a rental's return, #4211). */
 export const CREDITORS = ['StandingInstructionFacet.sol', 'AutoExtendChargeFacet.sol', 'SettlementLegFacet.sol'];
 
 /** The Diamond-bound helpers and the grant, and where their `ref` argument sits. */
@@ -185,7 +186,7 @@ export function verdict(found) {
   }
   for (const c of found.credits) {
     if (!CREDITORS.includes(c.file)) {
-      problems.push(`${c.at}: writes a lien-release credit — only ${CREDITORS.join(', ')} release a lien in the same step`);
+      problems.push(`${c.at}: writes a lien-release credit — only ${CREDITORS.join(', ')} release a lien or settle a rental return in the same step`);
     }
   }
   for (const z of found.zeroRefs) {
