@@ -1425,31 +1425,35 @@ channel publishing தற்போது channel creation வரை stub நி�
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## நிலையைத் தேடு
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### ஒரு NFT-ஐ Verify செய்யுங்கள்
+### ஒரு நிலையைச் சரிபார்க்கவும்
 
-NFT contract address மற்றும் token id கொடுக்கப்பட்டால், verifier fetch
-செய்துவது:
+Vaipakam நிலைகள் tokens ஆகும், அவை சந்தைகளில் தோன்றக்கூடும். ஒன்றை
+வாங்கும் முன்பு, அல்லது ஒரு wallet என்ன வைத்திருக்கிறது என்று பார்க்க,
+app-இல் **நிலையைத் தேடு** (`app.vaipakam.com/lookup`) திறக்கவும். Wallet
+தேவையில்லை, அங்கு எதுவும் உங்களைக் கையொப்பமிடக் கேட்காது.
 
-- Token ஏற்கனவே burn செய்யப்பட்டிருந்தால் தற்போதைய owner (அல்லது
-  ஒரு burn signal).
-- On-chain JSON metadata.
-- ஒரு protocol cross-check: metadata-இலிருந்து underlying loan id-இல்
-  derive செய்து state-இல் உறுதிப்படுத்த protocol-இலிருந்து loan
-  details-இல் படிக்கிறது.
+இவ்விரண்டில் ஒன்றை ஒட்டவும்:
 
-இது வெளிப்படுத்துவது: Vaipakam-ஆல் mint செய்யப்பட்டதா? எந்த chain?
-loan status? தற்போதைய holder? counterfeit NFT, ஏற்கனவே claim செய்யப்பட்ட
-(burned) position, அல்லது loan settle ஆகி claimable நிலையில் இருக்கும்
-position ஆகியவற்றைக் கண்டறிய உதவும்.
+- **Token-க்கான சந்தை அல்லது explorer இணைப்பு.** App அந்த token-ஐ
+  blockchain-இல் படித்து, அது Vaipakam நிலையா, எந்த network-இல் உள்ளது,
+  அதன் கடன் அல்லது சலுகையின் நிலை என்ன, இப்போது யார் வைத்திருக்கிறார்கள்
+  என்று சொல்லும். வேறு எந்த contract-க்கான இணைப்பும் எங்களுடையது அல்ல
+  என்று குறிப்பிடப்படும்.
+- **Wallet முகவரி.** அந்த wallet எங்கள் எல்லா network-களிலும் வைத்திருக்கும்
+  Vaipakam நிலைகளை app பட்டியலிடும், ஒவ்வொன்றையும் காட்டும் முன்
+  blockchain-இல் மீண்டும் படிக்கும். இந்தப் பட்டியல் எங்கள் பதிவிலிருந்து
+  வருகிறது, அது blockchain-ஐ விடச் சில நிமிடங்கள் பின்தங்கக்கூடும்;
+  ஒரு token-ஐ உறுதிசெய்ய, அதன் இணைப்பை ஒட்டவும்.
 
-Position NFT bearer instrument — secondary market-இல் வாங்குவதற்கு முன்
-verify செய்யுங்கள்.
+நிலை token என்பது அதன் கடனிலிருந்து பெறும் உரிமை. ஒரு நிலையைத் தேட Vaipakam
+ஒருபோதும் wallet-ஐ இணைக்கவோ எதற்கும் கையொப்பமிடவோ கேட்காது. அப்படிக்
+கேட்கும் தேடல் பக்கம் போலியானது.
 
 ---
 

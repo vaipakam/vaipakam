@@ -118,7 +118,7 @@ The platform's user-facing surface, as specified for the reference web applicati
 - **Your Vaipakam Vault** — the per-user vault surface showing Total / Locked / Free balances per asset, additions, withdrawals, and protocol-tracked balance display.
 - **Activity** — a wallet-scoped and market-scoped event feed built from indexed protocol events.
 - **Public Analytics** — a no-wallet transparency dashboard over protocol-wide metrics, treasury data, and deployed-contract artifacts, backed by public view functions on the Diamond.
-- **NFT Verifier** — a public tool for inspecting any Vaipakam position NFT, including its live status, linked loan or offer, and default-settlement mode.
+- **Position lookup** — a public, read-only page for checking any Vaipakam position NFT, including its live status, linked loan or offer, and default-settlement mode.
 - **Protocol Console** — the admin/governance surface (`/admin`): read-only parameter visibility for everyone, Safe-transaction composition for privileged wallets.
 
 ### 2.3 Roles
@@ -1523,7 +1523,7 @@ lookups; any "verify on chain" affordance hands off to the connected app's publi
 route. The **connected app** hosts wallet-connected actions — dashboard, offer
 book, offer creation, loan details, claim center, activity, VPFI vault, rewards, allowances, and
 alerts — plus public-read shells that work without connecting a wallet. Those read-only shells —
-the NFT verifier, the analytics dashboard and the protocol console — all now ship with the
+the position lookup, the analytics dashboard and the protocol console — all now ship with the
 connected app on its final hostname; the split across two deployments that this section previously
 described is finished, and every link the marketing site emits resolves there. The app ships in ten locales with a Basic / Advanced mode toggle that controls
 visibility and density, never policy. The technical whitepaper itself is maintained in English only;
@@ -1542,7 +1542,7 @@ principle, the interface is built to make risk legible before commitment:
   of the offer changes, requiring a fresh one. Auto-lifecycle features (auto-lend, auto-refinance)
   require a two-step acknowledgement and keep a persistent best-effort warning while enabled.
 - **Liquidity and settlement warnings.** Illiquid legs get an explicit warning above the consent
-  block; the NFT verifier and loan details disclose whether an active loan would settle in-kind on
+  block; the position lookup and loan details disclose whether an active loan would settle in-kind on
   default, resolved from the collateral's live on-chain liquidity rather than a stale init-time
   snapshot.
 - **Simulation previews (advisory).** Before signing, supported flows simulate the pending
@@ -1583,7 +1583,7 @@ log is user-downloadable and user-clearable.
   headline row (TVL with 24h/7d change, lifetime volume and interest, NFTs rented), a chain
   selector, and CSV / JSON exports stamped with snapshot timestamp, contract addresses and block
   number are **planned and not yet shipped**.
-- **NFT verifier.** A public page where anyone — including a prospective secondary-market buyer —
+- **Position lookup.** A public, read-only page where anyone — including a prospective secondary-market buyer —
   can check a position NFT: valid-live versus burned versus never-minted (with a chain-specific
   explanation when the token exists on a different chain), the position's side and terms, and the
   settlement-on-default caveat for in-kind positions.

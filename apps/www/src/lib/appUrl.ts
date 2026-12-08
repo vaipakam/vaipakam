@@ -2,8 +2,8 @@
  * Cross-domain URL builder for the connected-app surface.
  *
  * The marketing site links to a handful of public-read tools that live
- * on the connected-app domain — analytics, NFT verifier, protocol
- * console — plus the "Launch App" CTA. None are co-located here
+ * on the connected-app domain — analytics, the position lookup,
+ * protocol console — plus the "Launch App" CTA. None are co-located here
  * because the industry pattern (Uniswap, Morpho, dYdX, ...) keeps
  * read-only public dashboards on the app subdomain alongside the
  * wallet-bearing write flows.
@@ -34,8 +34,8 @@
  *
  * The half that was easy to miss, and still is: the two surfaces do not
  * agree on paths. The
- * verifier is `/nft-verifier` on the legacy app and `/nft` on the new
- * one; the VPFI vault is `/vpfi-vault` and `/vpfi`. Deferring the host
+ * position lookup is `/nft-verifier` on the legacy app and `/lookup` on
+ * the new one; the VPFI vault is `/vpfi-vault` and `/vpfi`. Deferring the host
  * while leaving new-app paths in the call sites produces exactly the
  * same breakage as flipping the host too early — an earlier revision
  * of this file did precisely that.
@@ -161,7 +161,7 @@ const APP_TARGET: AppTarget =
 const ROUTES: Record<AppTarget, Record<AppDestination, string>> = {
   legacy: {
     home: '/',
-    nftVerifier: '/nft-verifier',
+    positionLookup: '/nft-verifier',
     vpfiVault: '/vpfi-vault#step-2',
     analytics: '/analytics',
     analyticsTransparency: '/analytics#transparency',
@@ -169,7 +169,9 @@ const ROUTES: Record<AppTarget, Record<AppDestination, string>> = {
   },
   app: {
     home: '/',
-    nftVerifier: '/nft',
+    // #4358 / #4366: the public, read-only position lookup (no
+    // "verifier" naming). `/nft` still redirects here for old links.
+    positionLookup: '/lookup',
     // The app's deposit card carries `id="deposit"`; the legacy name
     // `step-2` was an artifact of a card that rendered as "Step 1".
     vpfiVault: '/vpfi#deposit',
@@ -182,7 +184,7 @@ const ROUTES: Record<AppTarget, Record<AppDestination, string>> = {
 /** Where a link can point. Add a member here, not a raw path at a call site. */
 export type AppDestination =
   | 'home'
-  | 'nftVerifier'
+  | 'positionLookup'
   | 'vpfiVault'
   | 'analytics'
   | 'analyticsTransparency'

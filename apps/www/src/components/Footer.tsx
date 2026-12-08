@@ -49,7 +49,7 @@ export default function Footer() {
             <h4>{t('footer.colResources')}</h4>
             <Link to="/help/overview">{t('footer.documentation')}</Link>
             <Link to="/for-projects">{t('footer.forProjects')}</Link>
-            {/* Analytics, Protocol Console, and NFT Verifier are
+            {/* Analytics, Protocol Console, and the position lookup are
                 public-read tools hosted on the connected-app domain
                 — see Navbar for the rationale. Plain `<a>` with
                 `target="_blank"` so the marketing tab stays open. */}
@@ -81,11 +81,11 @@ export default function Footer() {
               </a>
             )}
             <a
-              href={appUrl('nftVerifier')}
+              href={appUrl('positionLookup')}
               target="_blank"
               rel="noopener noreferrer"
             >
-              {t('nav.nftVerifier')}
+              {t('nav.positionLookup')}
             </a>
             <Link to="/vpfi">{t('appNav.buyVpfi')}</Link>
           </div>

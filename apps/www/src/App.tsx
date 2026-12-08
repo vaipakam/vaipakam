@@ -95,7 +95,7 @@ function PublicDataRights() {
  * without duplication.
  *
  * Routes that intentionally DO NOT exist on the marketing site —
- * `/analytics`, `/nft-verifier`, `/protocol-console`, the entire
+ * `/analytics`, `/lookup`, `/protocol-console`, the entire
  * connected-app surface — are public-read or wallet-bearing
  * surfaces hosted on the connected-app domain. The Navbar /
  * Footer link out to them via ONE helper: `appUrl(...)`, for every

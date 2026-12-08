@@ -90,14 +90,14 @@ export default function Security() {
         </div>
 
         {/* How to check a position (NFT anti-fake work; owner decision
-            2026-12-08 for #4310). There is no standalone verifier page: a
+            2026-12-08 for #4310). There is no standalone checking page: a
             position is checked by opening it in the app, and viewing one
             never needs a wallet connection or a signature. A "verify" page
             that asks for either is not ours. The host shown is read from
             the same app-address helper as the link, so the two cannot
             disagree after a host change. */}
-        <aside className="security-verifier-note" aria-label={t('security.positionCheckLabel')}>
-          <ShieldAlert size={20} aria-hidden="true" className="security-verifier-note-icon" />
+        <aside className="security-position-note" aria-label={t('security.positionCheckLabel')}>
+          <ShieldAlert size={20} aria-hidden="true" className="security-position-note-icon" />
           <p>
             <Trans
               i18nKey="security.positionCheckNote"
