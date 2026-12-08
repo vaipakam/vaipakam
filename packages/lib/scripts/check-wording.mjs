@@ -88,9 +88,16 @@ export function jsxPieces(source, fileName = 'x.tsx') {
   // counted from where that whitespace begins (node.pos), not from the first
   // visible character (getStart), or a hit's line offset counts the leading
   // line breaks twice.
+  //
+  // Only a JsxText node's text is the source itself, character for character,
+  // so only its hits may be placed by their line within the text (`exact`).
+  // A string literal's text is decoded (an escaped "\n" becomes a line break
+  // the source does not have), so its hits are all reported on the line the
+  // literal starts.
   const add = (node, text) => {
-    const start = ts.isJsxText(node) ? node.pos : node.getStart(sf);
-    out.push({ text, line: sf.getLineAndCharacterOfPosition(start).line + 1 });
+    const exact = ts.isJsxText(node);
+    const start = exact ? node.pos : node.getStart(sf);
+    out.push({ text, line: sf.getLineAndCharacterOfPosition(start).line + 1, exact });
   };
   const READ_ATTRS = new Set(['title', 'alt', 'aria-label', 'placeholder']);
   const visit = (node) => {
@@ -220,7 +227,10 @@ export function checkFile(rules, rel, text) {
       pieces ??= jsxPieces(text, rel);
       const lines = text.split('\n');
       for (const p of pieces)
-        for (const h of textHits(rule, p.text, null)) push(rule, p.line + h.line - 1, lines[p.line + h.line - 2].trim());
+        for (const h of textHits(rule, p.text, null)) {
+          const line = p.exact ? p.line + h.line - 1 : p.line;
+          push(rule, line, lines[line - 1].trim());
+        }
     }
   }
   return hits;

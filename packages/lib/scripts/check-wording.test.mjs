@@ -53,7 +53,7 @@ test('the site rules read the text of a component, not its code', () => {
   const tsx = 'const kyc = 1;\nreturn <p>No KYC here</p>;\n';
   const hits = checkFile(rules, 'apps/www/src/pages/X.tsx', tsx);
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-identity-checks 2']);
-  assert.deepEqual(jsxPieces('const a = <a>x</a>;'), [{ text: 'x', line: 1 }]);
+  assert.deepEqual(jsxPieces('const a = <a>x</a>;'), [{ text: 'x', line: 1, exact: true }]);
 });
 
 test('component text after an expression is still read', () => {
@@ -74,6 +74,12 @@ test('multiline component text is reported on its own line, even near the end of
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 3']);
   const tail = 'const B = () => <p>\n\n\n\nHeld in escrow</p>;';
   assert.deepEqual(checkFile(rules, 'apps/www/src/pages/B.tsx', tail).map((h) => `${h.rule} ${h.at}`), ['site-escrow 5']);
+});
+
+test('an escaped line break in a string child or attribute is reported on the literal\'s line', () => {
+  const tsx = 'const A = () => <p>{"Hello\\nHeld in escrow"}</p>;\nconst B = () => <img alt={"Hi\\n\\nHeld in escrow"} />;\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-escrow 2']);
 });
 
 test('a phrase wrapped across lines is still found, on the line it starts', () => {
