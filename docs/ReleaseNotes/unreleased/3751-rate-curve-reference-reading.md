@@ -1,4 +1,4 @@
-## Indexer — the rate curve's reference half is filled from the rate reference (PR #<n>)
+## Indexer — the rate curve's reference half is filled from the rate reference (PR #4353)
 
 The public rate curve has two halves, labelled apart: the outside-source term
 average and the platform's own repaid-loan rates. Until now the index wrote
