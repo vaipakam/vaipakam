@@ -43,6 +43,12 @@ contract CollateralSwapTestHooks {
         LibVaipakam.storageSlot().loans[loanId].collateralLiquidity = status;
     }
 
+    function setFullTerm(uint256 loanId) external {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        loan.useFullTermInterest = true;
+        loan.allowsPartialRepay = false;
+    }
+
     function openAdvance(uint256 loanId) external {
         LibVaipakam.storageSlot().advances[loanId].open = true;
     }
@@ -138,11 +144,12 @@ contract CollateralSwapTest is InstantMarketBase {
         h = CollateralSwapTestHooks(address(diamond));
         if (address(hooksImpl) != address(0)) return h;
         hooksImpl = new CollateralSwapTestHooks();
-        bytes4[] memory sels = new bytes4[](4);
+        bytes4[] memory sels = new bytes4[](5);
         sels[0] = CollateralSwapTestHooks.setCommitHash.selector;
         sels[1] = CollateralSwapTestHooks.openAdvance.selector;
         sels[2] = CollateralSwapTestHooks.pairListHas.selector;
         sels[3] = CollateralSwapTestHooks.setCollateralLiquidity.selector;
+        sels[4] = CollateralSwapTestHooks.setFullTerm.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(hooksImpl), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sels
@@ -378,12 +385,45 @@ contract CollateralSwapTest is InstantMarketBase {
 
     function test_refusedForAStranger() public {
         uint256 loanId = _open(true);
-        address stranger = makeAddr("stranger");
-        LibSwap.AdapterCall[] memory calls = _calls();
-        uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
-        vm.prank(stranger);
-        vm.expectRevert();
-        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        _expectSwapRevert(makeAddr("stranger"), loanId, abi.encodeWithSelector(IVaipakamErrors.NotNFTOwner.selector));
+    }
+
+    /// @dev The preview asks the same who-may-ask rule as the step, for the
+    ///      caller it is asked about: a caller who does not manage the
+    ///      borrower position gets the step's own refusal.
+    function test_previewReportsAStrangersRefusal() public {
+        uint256 loanId = _open(true);
+        CollateralSwapCheckFacet.SwapCollateralPreview memory p = CollateralSwapCheckFacet(address(diamond))
+            .previewSwapCollateral(loanId, makeAddr("stranger"), newColl, 0);
+        assertEq(p.refusal, abi.encodeWithSelector(IVaipakamErrors.NotNFTOwner.selector), "the step's own refusal");
+    }
+
+    /// @dev The slot reads the loan's own lifecycle terms: a full-term loan
+    ///      fits a slot that does not accept pro-rata loans, and a pro-rata
+    ///      loan does not.
+    function _newPairSlotFullTermOnly() internal {
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).setLenderIntent(
+            mockERC20, newColl, 0, PRINCIPAL, 500, MAX_INIT_LTV_BPS,
+            TERM, MIN_FILL, false, 0, false, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
+        );
+        vm.prank(lender);
+        CollateralSwapCheckFacet(address(diamond)).setSwapInSlot(mockERC20, newColl, 0, true);
+        _ageBoth();
+    }
+
+    function test_fullTermLoanSwapsIntoAFullTermOnlySlot() public {
+        uint256 loanId = _open(false);
+        _hooks().setFullTerm(loanId);
+        _newPairSlotFullTermOnly();
+        _swap(taker, loanId);
+        assertEq(_loan(loanId).collateralAsset, newColl, "swapped");
+    }
+
+    function test_proRataLoanRefusedByAFullTermOnlySlot() public {
+        uint256 loanId = _open(false);
+        _newPairSlotFullTermOnly();
+        _expectSwapRevert(taker, loanId, abi.encodeWithSelector(LibIntentFill.LenderIntentFullTermRequired.selector));
     }
 
     /// @dev One loan holds one collateral asset: a route that sells only

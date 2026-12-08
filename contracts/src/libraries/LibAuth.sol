@@ -142,7 +142,13 @@ library LibAuth {
     ///      itself, or its controller once a protected-account replacement
     ///      retired it. Reverts for a position that was never minted.
     function requirePositionManager(uint256 tokenId) internal view {
-        if (msg.sender != LibProtectedAccount.manager(LibPositionNFT.ownerOf(tokenId))) revert IVaipakamErrors.NotNFTOwner();
+        requirePositionManager(tokenId, msg.sender);
+    }
+
+    /// @dev The same rule for a named caller: a step's shared check, which
+    ///      its preview also runs on the caller it is asked about.
+    function requirePositionManager(uint256 tokenId, address caller) internal view {
+        if (caller != LibProtectedAccount.manager(LibPositionNFT.ownerOf(tokenId))) revert IVaipakamErrors.NotNFTOwner();
     }
 
     /// @dev #3526 — the self-dealing exclusion on a repayment: the caller may

@@ -170,6 +170,10 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
+        // Who may ask: the borrower position's manager. Here, not in the
+        // step, so the preview reports the same refusal for the caller it is
+        // asked about.
+        LibAuth.requirePositionManager(loan.borrowerTokenId, caller);
         // The caller and the side they act for. A voluntary step: screened.
         LibVaipakam._assertNotSanctioned(caller);
         if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoanStatus();

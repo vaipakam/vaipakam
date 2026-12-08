@@ -28,7 +28,7 @@ library LibSlotAsNew {
         view
     {
         LibIntentTerms.Lifecycle verdict =
-            LibIntentTerms.lifecycleVerdict(intent.acceptsProRata, false, loan.allowsPartialRepay);
+            LibIntentTerms.lifecycleVerdict(intent.acceptsProRata, loan.useFullTermInterest, loan.allowsPartialRepay);
         if (verdict == LibIntentTerms.Lifecycle.FullTermRequired) revert LibIntentFill.LenderIntentFullTermRequired();
         if (verdict == LibIntentTerms.Lifecycle.PartialRepayNotAllowed) {
             revert LibIntentFill.LenderIntentPartialRepayNotAllowed();
