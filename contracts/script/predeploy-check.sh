@@ -363,6 +363,24 @@ else
   FAIL=1
 fi
 
+# ── 1d7. Address plan guard (#4365) ───────────────────────────────────
+# The same-address contracts are deployed through a CREATE3 factory, so their
+# constructors and initializers see the factory's proxy as msg.sender. None may
+# read it, and the plan and the checker's list of what runs at construction
+# must name the same rows. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d7/4] address plan guard (#4365)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-address-plan.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ address plan guard failed — a planned contract reads msg.sender at" >&2
+  echo "    construction, or the plan and the checker disagree (see above)" >&2
+  FAIL=1
+fi
+
 # ── 1e. Permissionless-steps ledger ───────────────────────────────────
 # Every entry point anyone may call has a row in permissionless-steps.json
 # saying what backs it, and every keeper-backed row names a pass, flag and

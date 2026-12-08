@@ -20,6 +20,7 @@ import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultBeacon} from "../src/VaultBeacon.sol";
+import {AddressPlan} from "./lib/AddressPlan.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {ProtocolRegistry} from "../src/governance/ProtocolRegistry.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
@@ -433,6 +434,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
         console.log("Treasury:", treasury);
         console.log("Deployer:", deployerAddr);
 
+        // #4365 — who deploys the plan rows (the Diamond, PositionNFT and the
+        // VaultBeacon): the cold PLAN_CALLER key, required on a production
+        // chain, else the deployer.
+        Signer memory planCaller = AddressPlan.caller(deployer);
+        console.log("Plan caller:", planCaller.addr);
+
         Signers.start(deployer);
 
         // ── Step 1: Deploy all facets ───────────────────────────────────
@@ -757,10 +764,18 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // + every role to admin and renounces them from deployer, leaving
         // the post-script topology (owner=admin, all roles on admin) matching
         // the Phase-1 runbook.
+        //
+        // #4365 — the Diamond is a plan row: deployed through the address
+        // plan's factory, so it sits at one address on every network of the
+        // namespace whatever its constructor arguments are.
         VaipakamDiamond vaipakamDiamond = VaipakamDiamond(
             payable(
-                ArtifactDeploy.deploy(
-                    type(VaipakamDiamond).name, abi.encode(deployerAddr, address(cutFacet))
+                AddressPlan.deployPlanned(
+                    "VaipakamDiamond",
+                    type(VaipakamDiamond).name,
+                    abi.encode(deployerAddr, address(cutFacet)),
+                    planCaller,
+                    deployer
                 )
             )
         );
@@ -1329,9 +1344,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // Diamond is both its first renderer (tokenURI, contractURI, royalty)
         // and its first transfer check (the sanctions screen and the #2342
         // tier sync).
-        positionNFT = ArtifactDeploy.deploy(
+        positionNFT = AddressPlan.deployPlanned(
+            "PositionNFT",
             type(PositionNFT).name,
-            abi.encode(admin, diamond, admin, diamond, diamond)
+            abi.encode(admin, diamond, admin, diamond, diamond),
+            planCaller,
+            deployer
         );
         VaipakamNFTFacet(diamond).initializeNFT(positionNFT);
         // #4365 — the token contract has one address on every network, so
@@ -1407,9 +1425,12 @@ contract DeployDiamond is Script, ArtifactRootBase {
             uint256(vm.load(vaultImpl, _OZ_INITIALIZABLE_SLOT)) == type(uint64).max,
             "DeployDiamond: the vault implementation's initializer can still be called"
         );
-        vaultBeacon = ArtifactDeploy.deploy(
+        vaultBeacon = AddressPlan.deployPlanned(
+            "VaultBeacon",
             type(VaultBeacon).name,
-            abi.encode(admin, diamond, admin, vaultImpl)
+            abi.encode(admin, diamond, admin, vaultImpl),
+            planCaller,
+            deployer
         );
         VaultFactoryFacet(diamond).initializeVaultBeacon(vaultBeacon);
         // #3526 — the same call hands the beacon to the PositionNFT core,

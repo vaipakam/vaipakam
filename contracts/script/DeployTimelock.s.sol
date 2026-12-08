@@ -7,6 +7,7 @@ import {VaipakamTimelock} from "../src/governance/VaipakamTimelock.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {HandoverPlan} from "./lib/HandoverPlan.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
+import {AddressPlan} from "./lib/AddressPlan.sol";
 
 /**
  * @title DeployTimelock
@@ -219,19 +220,22 @@ contract DeployTimelock is Script {
         address[] memory urgentApprovers = c.noUrgentApprover ? new address[](0) : cancellers;
         console.log("Urgent approver:", c.noUrgentApprover ? "none (every fix waits the standard delay)" : "the Pauser Safe");
 
-        Signers.start(deployer);
-        VaipakamTimelock tl = new VaipakamTimelock(
-            minDelay,
-            c.standardDelay,
-            c.diamond,
-            proposers,
-            executors,
-            cancellers, // self-administered by construction — no admin argument
-            urgentApprovers
+        // #4365 — the Timelock is a plan row: one address on every network of
+        // the namespace, deployed by the plan caller through the plan factory.
+        timelock = AddressPlan.deployPlannedNow(
+            "VaipakamTimelock",
+            type(VaipakamTimelock).name,
+            abi.encode(
+                minDelay,
+                c.standardDelay,
+                c.diamond,
+                proposers,
+                executors,
+                cancellers, // self-administered by construction — no admin argument
+                urgentApprovers
+            ),
+            AddressPlan.caller(deployer)
         );
-        vm.stopBroadcast();
-
-        timelock = address(tl);
         // The simulation reaches this before `--broadcast` sends anything, so
         // a misfit refuses the whole run.
         string memory restartProblem = HandoverPlan.restartListProblem(timelock, c.diamond);

@@ -8,6 +8,7 @@ import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.s
 import {VPFIToken} from "../src/token/VPFIToken.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
+import {AddressPlan} from "./lib/AddressPlan.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
 
 /**
@@ -211,8 +212,15 @@ contract DeployVPFIToken is Script {
         VPFIToken impl = new VPFIToken();
         bytes memory initData =
             abi.encodeCall(VPFIToken.initialize, (admin, treasury, diamond));
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), initData);
-        token = address(proxy);
+        // #4365 — the token proxy is a plan row ("VPFIToken"): the canonical
+        // token here and the mirror elsewhere share one address.
+        token = AddressPlan.deployPlanned(
+            "VPFIToken",
+            type(ERC1967Proxy).name,
+            abi.encode(address(impl), initData),
+            AddressPlan.caller(deployerSigner),
+            deployerSigner
+        );
         vm.stopBroadcast();
 
         Deployments.writeVpfiTokenImpl(address(impl));
