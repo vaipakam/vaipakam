@@ -5,8 +5,10 @@ import {
   FileCheck,
   Users,
   AlertTriangle,
+  ShieldAlert,
 } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
+import { appUrl } from "../lib/appUrl";
 import type { TFunction } from "i18next";
 import "./Security.css";
 
@@ -66,6 +68,7 @@ function buildItems(t: TFunction): SecurityCard[] {
 export default function Security() {
   const { t } = useTranslation();
   const items = buildItems(t);
+  const appHost = new URL(appUrl('home')).host;
 
   return (
     <section className="section security" id="security">
@@ -85,6 +88,26 @@ export default function Security() {
             </div>
           ))}
         </div>
+
+        {/* How to check a position (NFT anti-fake work; owner decision
+            2026-12-08 for #4310). There is no standalone verifier page: a
+            position is checked by opening it in the app, and viewing one
+            never needs a wallet connection or a signature. A "verify" page
+            that asks for either is not ours. The host shown is read from
+            the same app-address helper as the link, so the two cannot
+            disagree after a host change. */}
+        <aside className="security-verifier-note" aria-label={t('security.positionCheckLabel')}>
+          <ShieldAlert size={20} aria-hidden="true" className="security-verifier-note-icon" />
+          <p>
+            <Trans
+              i18nKey="security.positionCheckNote"
+              values={{ domain: appHost }}
+              components={{
+                app: <a href={appUrl('home')} target="_blank" rel="noopener noreferrer" />,
+              }}
+            />
+          </p>
+        </aside>
       </div>
     </section>
   );

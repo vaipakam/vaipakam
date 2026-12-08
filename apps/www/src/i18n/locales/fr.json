@@ -223,7 +223,9 @@
     "auditTitle": "Audit en attente avant le mainnet",
     "auditDesc": "Construit sur les contrats OpenZeppelin avec des contrôles de pause d’urgence. Des audits tiers sont requis avant tout déploiement en mainnet ; les rapports seront publiés lorsqu’ils seront disponibles.",
     "kycTitle": "Vaults non dépositaires",
-    "kycDesc": "Vos actifs attendent dans votre propre vault, un smart contract qui appartient à votre wallet, et vous seul pouvez en retirer. Les utilisateurs sont responsables de leur propre conformité réglementaire."
+    "kycDesc": "Vos actifs attendent dans votre propre vault, un smart contract qui appartient à votre wallet, et vous seul pouvez en retirer. Les utilisateurs sont responsables de leur propre conformité réglementaire.",
+    "positionCheckNote": "Pour vérifier une position, ouvrez-la dans l'application Vaipakam sur <app>{{domain}}</app>. Consulter une position ne demande jamais de connecter un portefeuille ni de signer.",
+    "positionCheckLabel": "Comment vérifier une position"
   },
   "cta": {
     "sectionLabel": "Commencer",
