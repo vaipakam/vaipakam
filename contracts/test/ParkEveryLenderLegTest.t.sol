@@ -270,6 +270,40 @@ contract ParkEveryLenderLegTest is SetupTest {
         assertEq(_bal(bVault), 20 ether, "stays in the borrower's vault");
     }
 
+    /// @notice PK-1 — an in-vault leg is parked only when the vault's FREE
+    ///         balance covers it. Here the vault holds the leg but another
+    ///         loan's lien holds most of it, so the failure is not the token's
+    ///         refusal: it surfaces and nothing is parked or liened.
+    function test_FromVault_LienedBalance_NotParked() public {
+        _scaffold(true);
+        _fundVault(borrower, 20 ether);
+        TestMutatorFacet(address(diamond)).setLoanCollateralLienRaw(
+            LOAN + 1, borrower, mockERC20, 0, 15 ether, LibVaipakam.AssetType.ERC20
+        );
+        vm.prank(address(diamond));
+        vm.expectRevert();
+        SettlementLegFacet(address(diamond)).holdLenderFromVaultOrPark(_t(20 ether, 0), borrower);
+        (, uint256 open) = _heldLeg(borrower);
+        assertEq(open, 0, "nothing parked");
+    }
+
+    /// @notice PK-1 — the one writer of a parked leg's lien refuses a lien
+    ///         that would take the vault's liened figure above its holding.
+    function test_ParkedLien_NeverAboveHolding() public {
+        _scaffold(true);
+        _fundVault(borrower, 20 ether);
+        TestMutatorFacet(address(diamond)).setLoanCollateralLienRaw(
+            LOAN + 1, borrower, mockERC20, 0, 15 ether, LibVaipakam.AssetType.ERC20
+        );
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.ParkedLegOverLiened.selector, borrower, mockERC20, 6 ether, 15 ether, 20 ether
+            )
+        );
+        TestMutatorFacet(address(diamond)).encumberParkedLegRaw(borrower, mockERC20, 6 ether);
+        TestMutatorFacet(address(diamond)).encumberParkedLegRaw(borrower, mockERC20, 5 ether);
+    }
+
     /// @notice A direct preclose's payoff from the wallet parks as the
     ///         loan's terminal record.
     function test_PayoffFromWallet_ParksFinal() public {

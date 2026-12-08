@@ -1971,4 +1971,9 @@ interface IVaipakamErrors {
     ///         one final-claim step ({LibLenderSide.markFinalClaimed}), so
     ///         every terminal of the lender side waits alike.
     error HeldLenderLegsParked(uint256 loanId, uint256 count);
+    /// @notice #3396 — a parked leg's lien would take `owner`'s liened figure
+    ///         in `asset` (`liened` now, plus `amount`) above what the vault
+    ///         holds (`holding`). Every park checks the free balance first, so
+    ///         this marks a sizing fault; the step is refused and moves nothing.
+    error ParkedLegOverLiened(address owner, address asset, uint256 amount, uint256 liened, uint256 holding);
 }

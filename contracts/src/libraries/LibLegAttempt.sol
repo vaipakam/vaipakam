@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibPriceGuard} from "./LibPriceGuard.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
 import {LibRevert} from "./LibRevert.sol";
+import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /// @title  LibLegAttempt
@@ -51,6 +52,27 @@ library LibLegAttempt {
         address[] memory owners = LibTierRecord.endDeferral();
         for (uint256 i; i < owners.length; ++i) {
             LibTierRecord.refresh(owners[i]);
+        }
+    }
+
+    /// @dev #3396 PK-1 — the one classifier for a leg held in `owner`'s own
+    ///      vault whose attempt failed: it is the token refusing the move only
+    ///      when the vault's FREE balance (what no lien, reserve, hold-back or
+    ///      refinance park claims) covers the whole leg. Otherwise the failure
+    ///      is the payer's own shortfall or a policy refusal (a lien, the
+    ///      outflow wait, a lock), and it surfaces as it always did: `ret`
+    ///      bubbled, or `fallbackSelector` when the attempt returned nothing.
+    ///      Parking such a leg would book the obligation as paid against
+    ///      tokens another lien already holds.
+    function requireTokenRefusedInVault(
+        address owner,
+        address asset,
+        uint256 amount,
+        bytes memory ret,
+        bytes4 fallbackSelector
+    ) internal view {
+        if (LibEncumbrance.vaultFree(owner, true, asset, 0) < amount) {
+            LibRevert.bubbleOnFailureTyped(false, ret, fallbackSelector);
         }
     }
 }

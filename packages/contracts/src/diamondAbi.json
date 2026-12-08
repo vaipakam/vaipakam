@@ -218,6 +218,7 @@
 {"type":"error","name":"ParallelSaleRequiresBorrowerOffer","inputs":[]},
 {"type":"error","name":"ParallelSaleRequiresNFTCollateral","inputs":[]},
 {"type":"error","name":"ParameterOutOfRange","inputs":[{"name":"name","type":"bytes32","internalType":"bytes32"},{"name":"value","type":"uint256","internalType":"uint256"},{"name":"min","type":"uint256","internalType":"uint256"},{"name":"max","type":"uint256","internalType":"uint256"}]},
+{"type":"error","name":"ParkedLegOverLiened","inputs":[{"name":"owner","type":"address","internalType":"address"},{"name":"asset","type":"address","internalType":"address"},{"name":"amount","type":"uint256","internalType":"uint256"},{"name":"liened","type":"uint256","internalType":"uint256"},{"name":"holding","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"PauseEpochMoved","inputs":[{"name":"expected","type":"uint64","internalType":"uint64"},{"name":"live","type":"uint64","internalType":"uint64"}]},
 {"type":"error","name":"PeriodicInterestDisabled","inputs":[]},
 {"type":"error","name":"PeriodicSettleNotApplicable","inputs":[{"name":"loanId","type":"uint256","internalType":"uint256"}]},

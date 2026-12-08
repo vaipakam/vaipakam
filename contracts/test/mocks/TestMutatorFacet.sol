@@ -1856,6 +1856,13 @@ contract TestMutatorFacet {
         if (assetType == LibVaipakam.AssetType.ERC20) s.collateralPledged[asset] += amount;
     }
 
+    /// @notice #3396 PK-1 — the parked leg's lien through its one writer,
+    ///         so a test reaches the writer's own backstop directly (every
+    ///         real park site checks the free balance before it).
+    function encumberParkedLegRaw(address payer, address asset, uint256 amount) external {
+        LibEncumbrance.encumberParkedLeg(payer, asset, amount);
+    }
+
     /// @notice #2342 — seed a LEGACY (pre-#2342) swap-to-repay-FULL freeze
     ///         tier record exactly as the removed freeze code wrote it: the
     ///         per-loan amount plus the same bump on the owner aggregate. Lets

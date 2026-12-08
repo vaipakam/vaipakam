@@ -513,11 +513,10 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             LibLegAttempt.attempt(abi.encodeCall(this.vaultLegToStoredLender, (t.loanId, owner, asset, amount)));
         _paid(t, owner, amount, !ok);
         if (ok) return false;
-        // The vault must hold the whole leg: otherwise the failure is not the
-        // token's refusal of the delivery, and it surfaces as it always did.
-        if (IERC20(asset).balanceOf(s.userVaipakamVaults[owner]) < amount) {
-            LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
-        }
+        // The vault's free balance must cover the whole leg: otherwise the
+        // failure is not the token's refusal of the delivery, and it surfaces
+        // as it always did.
+        LibLegAttempt.requireTokenRefusedInVault(owner, asset, amount, ret, VaultDepositFailed.selector);
         LibEncumbrance.encumberParkedLeg(owner, asset, amount);
         _parkTerminal(s, t, owner, amount, false);
         return true;
@@ -747,11 +746,10 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address borrower = loan.borrower;
         address c = loan.collateralAsset;
-        // The vault must hold the whole slice: otherwise the failure is not
-        // the token's refusal of the move, and it surfaces as it always did.
-        if (IERC20(c).balanceOf(s.userVaipakamVaults[borrower]) < amount) {
-            LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
-        }
+        // The vault's free balance must cover the whole slice (the caller
+        // lowered the collateral lien by it first): otherwise the failure is
+        // not the token's refusal of the move, and it surfaces as it always did.
+        LibLegAttempt.requireTokenRefusedInVault(borrower, c, amount, ret, VaultDepositFailed.selector);
         LibEncumbrance.encumberParkedLeg(borrower, c, amount);
         _park(s, loanId, borrower, c, LibVaipakam.AssetType.ERC20, 0, amount, false, false, true);
         return (amount, true);
@@ -1058,9 +1056,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             LibLegAttempt.attempt(abi.encodeCall(this.vaultLegToStoredLenderOut, (t.loanId, fromUser, asset, amount)));
         _paid(t, fromUser, amount, !ok);
         if (ok) return false;
-        if (IERC20(asset).balanceOf(s.userVaipakamVaults[fromUser]) < amount) {
-            LibRevert.bubbleOnFailureTyped(false, ret, VaultDepositFailed.selector);
-        }
+        LibLegAttempt.requireTokenRefusedInVault(fromUser, asset, amount, ret, VaultDepositFailed.selector);
         LibEncumbrance.encumberParkedLeg(fromUser, asset, amount);
         if (held) _parkHeld(s, t, fromUser, amount, 0, 0);
         else _parkTerminal(s, t, fromUser, amount, false);

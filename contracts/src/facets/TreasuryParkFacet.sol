@@ -94,10 +94,9 @@ contract TreasuryParkFacet is ITreasuryParkHost, IVaipakamErrors, DiamondReentra
             );
             held = amount;
         } else if (source == FROM_VAULT) {
-            // The share is already in `owner`'s vault; it stays there.
-            if (IERC20(asset).balanceOf(s.userVaipakamVaults[owner]) < amount) {
-                LibRevert.bubbleOnFailureTyped(false, ret, TreasuryTransferFailed.selector);
-            }
+            // The share is already in `owner`'s vault; it stays there, when
+            // the vault's free balance covers it (the one classifier).
+            LibLegAttempt.requireTokenRefusedInVault(owner, asset, amount, ret, TreasuryTransferFailed.selector);
             held = amount;
         } else {
             if (IERC20(asset).balanceOf(address(this)) < amount) {

@@ -1405,6 +1405,7 @@
     "0xd53780c4": {"signature":"NotGuardianOrOwner(address)","name":"NotGuardianOrOwner","inputs":[{"name":"caller","type":"address"}],"source":"platform"},
     "0xd54ea82c": {"signature":"IntentOrderHashAlreadyInUse(bytes32)","name":"IntentOrderHashAlreadyInUse","inputs":[{"name":"orderHash","type":"bytes32"}],"source":"platform"},
     "0xd550efe8": {"signature":"RewardCustodyCallFailed()","name":"RewardCustodyCallFailed","inputs":[],"source":"platform"},
+    "0xd58bcd94": {"signature":"ParkedLegOverLiened(address,address,uint256,uint256,uint256)","name":"ParkedLegOverLiened","inputs":[{"name":"owner","type":"address"},{"name":"asset","type":"address"},{"name":"amount","type":"uint256"},{"name":"liened","type":"uint256"},{"name":"holding","type":"uint256"}],"source":"platform","actor":"nobody","message":"This step would hold more of a vault's balance than it has. Nothing moved; this is a platform fault.","internal":true},
     "0xd58f009d": {"signature":"FeeLegNotMonotonic(uint256)","name":"FeeLegNotMonotonic","inputs":[{"name":"idx","type":"uint256"}],"source":"platform"},
     "0xd5cbbb1c": {"signature":"RetiredAccount()","name":"RetiredAccount","inputs":[],"source":"platform"},
     "0xd5d8a601": {"signature":"MulticallSelfRecursion()","name":"MulticallSelfRecursion","inputs":[],"source":"platform"},
