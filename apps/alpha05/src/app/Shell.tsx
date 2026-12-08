@@ -44,6 +44,9 @@ const QUICK_DESTINATIONS = 4;
  * read or unreadable, never implied), the routed page, and the one help
  * panel every "Why?" opens.
  */
+/** The step actions that stick above a phone's bottom bar (global.css). */
+const STICKY_ACTIONS = ".thumb-action, .action-flow[data-phase='review'] > .actions";
+
 export function Shell() {
   const { mode, setMode, isAdvanced } = useMode();
   const { preference, resolved, setPreference } = useTheme();
@@ -123,6 +126,44 @@ export function Shell() {
     return () => {
       ro.disconnect();
       root.style.removeProperty('--topbar-h');
+    };
+  }, []);
+  // A step's actions that stick above the bottom bar on a phone (a review's
+  // Confirm and Cancel, a form's thumb action) cover what scrolls under them.
+  // Their measured height joins the page's scroll padding with the header's,
+  // so an element scrolled into view (focus, an anchor, a test's click)
+  // lands between the header and those actions instead of under either.
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const root = document.documentElement;
+    let observed: HTMLElement[] = [];
+    let frame = 0;
+    const publish = () => {
+      let h = 0;
+      for (const el of observed) if (getComputedStyle(el).position === 'sticky') h = Math.max(h, el.offsetHeight);
+      root.style.setProperty('--sticky-actions-h', `${h}px`);
+    };
+    const ro = new ResizeObserver(publish);
+    const rescan = () => {
+      frame = 0;
+      const now = [...document.querySelectorAll<HTMLElement>(STICKY_ACTIONS)];
+      if (now.length !== observed.length || now.some((el, i) => el !== observed[i])) {
+        ro.disconnect();
+        observed = now;
+        for (const el of observed) ro.observe(el);
+      }
+      publish();
+    };
+    rescan();
+    const mo = new MutationObserver(() => {
+      if (!frame) frame = requestAnimationFrame(rescan);
+    });
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-phase'] });
+    return () => {
+      mo.disconnect();
+      ro.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      root.style.removeProperty('--sticky-actions-h');
     };
   }, []);
   const closeMenu = () => setMenuOpen(false);
