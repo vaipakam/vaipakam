@@ -286,7 +286,7 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
         </p>
         {outflowKept && outflowSending === false && (
           <p className="tier-a" data-testid="alert-outflow-not-sending">
-            {text('alertChannels.outflowNotSending')}
+            {text(known.outflow ? 'alertChannels.outflowSavedNotSending' : 'alertChannels.outflowNotSending')}
           </p>
         )}
         {outflowKept && outflowSending === null && (
