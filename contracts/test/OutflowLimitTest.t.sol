@@ -232,7 +232,7 @@ contract OutflowLimitTest is Test {
         assertEq(_withdraw(user, token, 10 ether), 0, "then it pays");
     }
 
-    /// @custom:spec VLT-054 process
+    /// @custom:spec VLT-054 process withdrawal-held-by-the-limit.ask-a-withdrawal-the-limit-holds
     /// @custom:spec VLT-703 unit
     function testAReleaseCountsWhenPaidSoTheNextRequestWaits() public {
         _deposit(user, token, 20_000 ether);
@@ -371,6 +371,24 @@ contract OutflowLimitTest is Test {
         (uint256 capacity, uint256 roomNow,) = _lim().withdrawRoom(address(token));
         assertEq(capacity, 100e18);
         assertEq(roomNow, 0);
+    }
+
+    /// A room drawn often refills at its stated rate: the fraction of a unit
+    /// earned between draws is kept. Cap 5 a day, one NFT every 4 hours: by
+    /// hour 20 the count has refilled 4 and the sixth pays at once.
+    function testARoomDrawnOftenKeepsTheFractionItEarned() public {
+        cfg.propose(OutflowLimitConfig.Param.NftRoom, 5, 24 hours);
+        for (uint256 i = 1; i <= 6; ++i) {
+            nft.mint(user, i);
+            vm.prank(user);
+            _depo().depositToVault(K721, address(nft), i, 1);
+        }
+        uint256 t0 = block.timestamp;
+        for (uint256 i = 1; i <= 6; ++i) {
+            vm.warp(t0 + (i - 1) * 4 hours);
+            vm.prank(user);
+            assertEq(_depo().withdrawFromVault(user, K721, address(nft), i, 1, user), 0, "paid at once");
+        }
     }
 
     /// @custom:spec VLT-057 extra

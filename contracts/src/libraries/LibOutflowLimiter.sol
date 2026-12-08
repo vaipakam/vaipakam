@@ -223,11 +223,31 @@ library LibOutflowLimiter {
 
     /// @dev Draw `value` from `b`, never past empty (so an overdraw by the
     ///      escape refills in at most one refill time).
+    ///      The refill is whole units (`cap * elapsed / refill`, rounded
+    ///      down), so the clock advances only by the time the units refilled
+    ///      so far took (rounded up), and the fraction of a unit already
+    ///      earned is kept for the next read: a room drawn often refills at
+    ///      its stated rate (OutflowLimiterDesign section 5). Once the room
+    ///      is full the clock starts again from now.
     function _draw(LibVaipakam.OutflowBucket storage b, uint256 value, uint256 cap, uint256 refill) private {
-        uint256 d = _drawnNow(b, cap, refill) + value;
+        uint256 drawn = b.drawn;
+        uint256 last = b.last;
+        uint256 back = (drawn == 0 || refill == 0) ? drawn : (cap * (block.timestamp - last)) / refill;
+        uint256 d;
+        if (back >= drawn) {
+            last = block.timestamp;
+        } else {
+            d = drawn - back;
+            // The time `back` whole units took, rounded up so the kept
+            // fraction never exceeds what was earned; never past now.
+            uint256 spent = (back * refill + cap - 1) / cap;
+            last += spent;
+            if (last > block.timestamp) last = block.timestamp;
+        }
+        d += value;
         if (d > cap) d = cap;
         b.drawn = uint128(d);
-        b.last = uint64(block.timestamp);
+        b.last = uint64(last);
     }
 
     // ─── The rule ────────────────────────────────────────────────────────
