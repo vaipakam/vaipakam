@@ -64,6 +64,16 @@ export interface PendingChange {
   effectiveAt: number | null;
 }
 
+/** #3573 — what the owner's signed status read reports for one network. */
+export interface LinkStatus {
+  /** When the chat was linked, or null when none is. */
+  linkedAt: number | null;
+  /** The removal (`unlink`) or chat move (`replace`) waiting under protected
+   *  mode. `effectiveAt` is null until the chat being removed has received
+   *  the notice: the wait has not started. */
+  pending: { kind: 'unlink' | 'replace'; delaySeconds: number; requestedAt: number; effectiveAt: number | null } | null;
+}
+
 /** One write a channel decision makes. The whole list is applied, or none of
  *  it, by {@link TelegramStateStore.commit}. */
 export type ChannelOp =
@@ -413,6 +423,36 @@ export class TelegramStateStore {
             )
             .toArray();
     return rows.map((r) => ({ chainId: Number(r.chain_id), chatId: String(r.chat_id) }));
+  }
+
+  /** #3573 — the link status of `wallet` on `chainId`, as the owner's signed
+   *  read reports it: when its chat was linked (null: none), and the removal
+   *  or chat move waiting there, if any. Never a chat id. A pending change
+   *  whose wait has passed stays reported until the tick applies it. */
+  linkStatus(wallet: string, chainId: number): LinkStatus {
+    const w = lower(wallet);
+    const link = this.sql
+      .exec<{ linked_at: number }>(`SELECT linked_at FROM links WHERE wallet = ? AND chain_id = ?`, w, chainId)
+      .toArray()[0];
+    const change = this.sql
+      .exec<{ kind: 'unlink' | 'replace'; delay_seconds: number; requested_at: number; effective_at: number | null }>(
+        `SELECT kind, delay_seconds, requested_at, effective_at FROM channel_changes
+          WHERE wallet = ? AND chain_id = ? AND state = 'pending' ORDER BY id DESC LIMIT 1`,
+        w,
+        chainId,
+      )
+      .toArray()[0];
+    return {
+      linkedAt: link ? Number(link.linked_at) : null,
+      pending: change
+        ? {
+            kind: change.kind,
+            delaySeconds: Number(change.delay_seconds),
+            requestedAt: Number(change.requested_at),
+            effectiveAt: change.effective_at === null ? null : Number(change.effective_at),
+          }
+        : null,
+    };
   }
 
   /** The chat each (wallet, chain) is linked to, in input order (null: none). */

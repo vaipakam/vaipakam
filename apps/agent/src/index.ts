@@ -83,6 +83,11 @@
  *   GET  /telegram/phrase?wallet=&chainId=  — whether one is set on that
  *                                             network, since when, and its
  *                                             scope (never the phrase)
+ *   POST /telegram/status                   — frontend → whether a chat is
+ *                                             linked on the signed network,
+ *                                             and any removal or chat move
+ *                                             waiting (#3573; signed, never
+ *                                             a chat id)
  *   POST /keeper/lock/poll|pending|handled  — keeper → LOCK requests (#1722;
  *                                             KEEPER_AGENT_TOKEN, keeperRoutes.ts)
  *   POST /keeper/alerts                     — keeper → owner alerts as data
@@ -172,6 +177,8 @@ import {
   warnUnansweredLocks,
 } from './telegramLinks';
 import { stateStub } from './telegramState/object';
+import type { LinkStatus } from './telegramState/store';
+import { verifyOnChain, type ChainSigChecker } from './walletSigVerify';
 import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
@@ -612,6 +619,10 @@ const worker = {
     if (url.pathname === '/telegram/phrase' && req.method === 'GET') {
       return handleAlertPhraseStatus(url, resolved, resolveAllowedOrigin(req, resolved));
     }
+    // #3573 — the owner's signed read of the Telegram link on one network.
+    if (url.pathname === '/telegram/status' && req.method === 'POST') {
+      return handleTelegramLinkStatus(req, resolved);
+    }
     // #4207 — read-only access links: the owner's signed create, list and
     // withdraw, and the open a link holder makes (see `viewLinks.ts`).
     if (url.pathname === '/view-links' && req.method === 'POST') {
@@ -804,7 +815,10 @@ export function callerBudgetFor(method: string, path: string): CallerBudget | nu
       path === '/unlink/telegram' ||
       path === '/telegram/test' ||
       path === '/telegram/phrase' ||
-      path === '/telegram/phrase/clear')
+      path === '/telegram/phrase/clear' ||
+      // #3573 — a read, but signed and checked like the writes, so it
+      // takes the same caller budget.
+      path === '/telegram/status')
   ) {
     return 'ALERT_WRITE_RATELIMIT';
   }
@@ -1516,6 +1530,61 @@ async function handleAlertPhraseStatus(url: URL, env: Env, corsOrigin: string): 
   if (!/^[1-9][0-9]{0,15}$/.test(chainRaw)) return json({ error: 'invalid-chain' }, 400, corsOrigin);
   const status = await stateStub(env).phraseStatus(wallet.toLowerCase(), Number(chainRaw));
   return json({ set: status.set, setAt: status.setAt, scope: status.scope }, 200, corsOrigin);
+}
+
+/**
+ * #3573 — the owner's read of the Telegram link on one network: whether a
+ * chat is linked, since when, and the removal or chat move waiting there
+ * under protected mode, with when it takes effect (null while the chat
+ * being removed has not been told, so the wait has not started). It reads
+ * the Telegram state object, the one record the alerts are sent from, so
+ * the app can stop stating a link from what one browser remembers.
+ *
+ * Signed and accepted once, like every alert request: whether a wallet has
+ * Telegram alerts, and when a protected owner's chat is about to change, is
+ * the owner's to know. A contract wallet's approval speaks for the signed
+ * network, and this read covers only that network anyway. The answer never
+ * names a chat. A state object that cannot be reached is 503
+ * `status-unavailable`, never an answer of "not linked".
+ */
+export async function handleTelegramLinkStatus(
+  req: Request,
+  env: Env,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+  checker: ChainSigChecker = verifyOnChain,
+): Promise<Response> {
+  const corsOrigin = resolveAllowedOrigin(req, env);
+  const read = await readJsonBody(req, MAX_SIGNED_REQUEST_BODY_BYTES);
+  if (!read.ok) return json({ error: read.error }, read.status, corsOrigin);
+  const parsed = parseSignedLinkRequest(read.value);
+  if (!parsed.ok) return json({ error: 'invalid-payload', reason: parsed.reason }, 400, corsOrigin);
+  const verified = await authoriseAlertRequest(req, env, parsed.req, 'link-status', nowSeconds, checker);
+  if (!verified.ok) return refusal(verified, corsOrigin);
+  let status: LinkStatus;
+  try {
+    status = await stateStub(env).linkStatus(parsed.req.wallet.toLowerCase(), parsed.req.chain_id);
+  } catch (err) {
+    console.error('[agent] link status unreadable:', redactedError(err));
+    return json({ error: 'status-unavailable' }, 503, corsOrigin);
+  }
+  return json(
+    {
+      ok: true,
+      chain_id: parsed.req.chain_id,
+      linked: status.linkedAt !== null,
+      linked_at: status.linkedAt,
+      pending: status.pending
+        ? {
+            kind: status.pending.kind,
+            delay_seconds: status.pending.delaySeconds,
+            requested_at: status.pending.requestedAt,
+            effective_at: status.pending.effectiveAt,
+          }
+        : null,
+    },
+    200,
+    corsOrigin,
+  );
 }
 
 /** UX-012 — push a single test alert to the wallet's linked Telegram

@@ -3973,6 +3973,25 @@ export const copy = {
     unlinkPendingUntold: A(
       'Protected mode is on for {{chain}}: that chat keeps every alert. The protection delay starts only once the chat has been told of the unlink, which the alert service has not managed yet and keeps trying.',
     ),
+    // #3573 — the link as the alert service holds it, from the owner's
+    // signed read. The lines above it are only what this browser did.
+    statusCheck: B('Check the link with the alert service'),
+    statusNote: B('Checking signs a free message: the service tells only you whether this wallet has Telegram alerts.'),
+    statusUnread: B('Whether Telegram is linked is the alert service’s answer; the line below is only what this browser did.'),
+    statusLinked: B('The alert service has Telegram linked for this wallet on {{chain}}, as checked at {{time}}.'),
+    statusNotLinked: B('The alert service holds no Telegram chat for this wallet on {{chain}}, as checked at {{time}}.'),
+    statusRemovalPending: A('A removal is waiting: protected mode keeps every alert going to this chat until {{time}}, and then it stops.'),
+    statusRemovalPendingUntold: A(
+      'A removal is waiting: protected mode keeps every alert going to this chat. The protection delay starts only once the chat has been told of it.',
+    ),
+    statusMovePending: A('A chat change is waiting: protected mode keeps alerts going to the current chat until {{time}}, and then to the new one.'),
+    statusMovePendingUntold: A(
+      'A chat change is waiting: protected mode keeps alerts going to the current chat. The protection delay starts only once that chat has been told of it.',
+    ),
+    statusDue: B('Its delay has ended; the alert service applies it on its next run.'),
+    statusFailed: A(
+      'The link could not be read from the alert service at {{time}}, so whether Telegram is linked on {{chain}} is not known. The line below is only what this browser did, not the link’s status.',
+    ),
     codeLead: B('Send this code to the Vaipakam bot on Telegram before {{time}}; it works once.'),
     openBot: B('Open the bot in Telegram'),
     noBotLink: B('This service gave no bot link; send the code as a message to the Vaipakam alerts bot.'),
@@ -4056,6 +4075,7 @@ export const copy = {
     pendingLink: B('Link Telegram'),
     pendingUnlink: B('Unlink Telegram'),
     pendingTest: B('Send a test alert'),
+    pendingStatus: B('Check the Telegram link'),
     pendingSave: B('Save alert settings'),
     problem_refused: A('The alert service did not accept the signature as this wallet’s; nothing changed.'),
     'problem_verify-down': A('The alert service cannot check this wallet’s signature right now; nothing changed. Try again later.'),
@@ -4068,9 +4088,11 @@ export const copy = {
     'problem_storage-pending': A('The alert service is updating its storage; nothing was saved. Try again shortly.'),
     'problem_chain-not-watched': A('The alert service does not watch {{chain}}, so nothing was saved.'),
     'problem_protection-unknown': A('The alert service could not check whether protected mode is on, so nothing changed. Try again later.'),
+    'problem_status-unavailable': A('The alert service could not read its Telegram record just now, so the link status is not known. Try again shortly.'),
     problem_other: A('The alert service answered {{status}}; nothing is known to have changed.'),
     doneLink: B('Link code issued.'),
     doneTest: B('A test alert was sent to the linked chat; check Telegram.'),
+    doneStatus: B('The alert service answered; its answer is in the Telegram card.'),
     doneUnlinkWallet: B('Telegram alerts are disconnected for this wallet on every network.'),
     doneUnlinkChain: B('Telegram alerts are disconnected on {{chain}} only.'),
     doneUnlinkWalletHeld: A('Unlinked on every network except where protected mode keeps the chat receiving alerts, named below.'),
@@ -4079,7 +4101,7 @@ export const copy = {
     doneSaveKept: B('Saved. Push can’t send right now; your earlier switch-on is kept.'),
     whySummary: B('How Telegram, push and warnings work'),
     why: C(
-      'Telegram is linked with a one-time code that lasts ten minutes: you send it to the Vaipakam bot, and a test alert that reaches your chat proves the link. Push is offered only when the alert service says it can send now; it also needs a subscription to the Vaipakam channel in your push app, and stops when you unsubscribe there. Health warnings come from the protocol’s keeper and are always on once a channel is set up; payment reminders come from the alert service and can be switched off. Every change is a signature that names exactly what it changes, is accepted once, and is not a transaction. The service does not report back what it holds, so this page shows what this browser did; unlinking with an ordinary wallet disconnects every network, while a smart-account wallet unlinks one network at a time. With protected mode on, a chat is removed only after the protection delay, so a thief cannot silence your alerts at once.',
+      'Telegram is linked with a one-time code that lasts ten minutes: you send it to the Vaipakam bot, and a test alert that reaches your chat proves the link. Push is offered only when the alert service says it can send now; it also needs a subscription to the Vaipakam channel in your push app, and stops when you unsubscribe there. Health warnings come from the protocol’s keeper and are always on once a channel is set up; payment reminders come from the alert service and can be switched off. Every change is a signature that names exactly what it changes, is accepted once, and is not a transaction. The service tells you whether Telegram is linked, and whether a removal or chat change is waiting, only when you check with a signature; everything else this page shows is what this browser did. Unlinking with an ordinary wallet disconnects every network, while a smart-account wallet unlinks one network at a time. With protected mode on, a chat is removed only after the protection delay, so a thief cannot silence your alerts at once.',
       'alerts-channels',
     ),
   },

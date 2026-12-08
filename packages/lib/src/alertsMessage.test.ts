@@ -19,6 +19,7 @@ import {
   buildAlertSettingsMessage,
   buildTelegramLinkMessage,
   buildTelegramTestMessage,
+  buildTelegramStatusMessage,
   buildTelegramUnlinkMessage,
   isRequestKey,
   newRequestKey,
@@ -158,7 +159,25 @@ describe('buildTelegramTestMessage', () => {
   });
 });
 
-describe('the four messages as a family', () => {
+describe('buildTelegramStatusMessage (#3573)', () => {
+  it('produces the frozen byte sequence, verbatim', () => {
+    expect(buildTelegramStatusMessage(WALLET, 84532, 1747000000, KEY_HASH.toUpperCase())).toBe(
+      'Vaipakam — Show my Telegram alert link\n' +
+        '\n' +
+        'I ask whether a Telegram chat is linked to the wallet below for\n' +
+        'alerts on this network, and whether a removal or a chat change is\n' +
+        'waiting. Signing this message proves ownership of the wallet. It is\n' +
+        'not a transaction and costs no gas.\n' +
+        '\n' +
+        `Wallet: ${LOWER}\n` +
+        'Chain id: 84532\n' +
+        'Issued at (unix): 1747000000\n' +
+        KEY_LINE,
+    );
+  });
+});
+
+describe('the alert messages as a family', () => {
   const builders = [
     buildTelegramLinkMessage,
     buildTelegramUnlinkMessage,
@@ -168,6 +187,7 @@ describe('the four messages as a family', () => {
     (wallet: string, chainId: number, issuedAt: number, keyHash: string) =>
       buildAlertPhraseMessage(wallet, chainId, `0x${'ab'.repeat(32)}`, issuedAt, keyHash),
     buildAlertPhraseClearMessage,
+    buildTelegramStatusMessage,
   ];
 
   it('are mutually distinct — no signature can cross actions', () => {
