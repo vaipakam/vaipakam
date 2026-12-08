@@ -60,6 +60,7 @@ import { LOAN_STATUS_ACTIVE, readLoanLive } from '../contracts/loanLive';
 import { isAssetIlliquidLive } from '../contracts/preflights';
 import { readNftAbsence, type NftAbsence } from '../data/nftAbsence';
 import { fetchIngestAges } from '../data/indexer';
+import { useNowSec } from '../hooks/useNowSec';
 import {
   POSITION_STATUS,
   checkWalletOnNetwork,
@@ -229,6 +230,7 @@ function PasteBox({ initial, results }: { initial: string; results: ReactNode })
       // Pasting the same wallet again is how a visitor retries after
       // "couldn't check" or "too many checks": the route does not change,
       // so the checks would otherwise stay as they were. Ask again.
+      void queryClient.invalidateQueries({ queryKey: ['nftIngestAges'] });
       void queryClient.invalidateQueries({
         predicate: (q) =>
           q.queryKey[0] === 'nftWalletCheck' &&
@@ -378,12 +380,18 @@ function WalletResults({ address }: { address: `0x${string}` }) {
         ),
     })),
   });
+  // The record's age is read again every minute while the page is open, and
+  // each age shown adds the time since that read, so a stalled record never
+  // keeps saying "under a minute ago" (Codex r7).
   const ages = useQuery({
     queryKey: ['nftIngestAges'],
     staleTime: 60_000,
+    refetchInterval: 60_000,
     retry: false,
     queryFn: () => fetchIngestAges(),
   });
+  const nowSec = useNowSec();
+  const sinceRead = ages.dataUpdatedAt > 0 ? Math.max(0, nowSec - Math.floor(ages.dataUpdatedAt / 1000)) : 0;
   const results = checks.map((q) => q.data);
   const done = results.every((r) => r !== undefined);
   const found = results.flatMap((r) => (r?.state === 'checked' ? r.positions.map((p) => ({ p, holderLocked: r.holderLocked })) : []));
@@ -395,8 +403,9 @@ function WalletResults({ address }: { address: `0x${string}` }) {
   const limited = results.some((r) => r?.state === 'unavailable' && r.reason === 'limited');
 
   const ageParts = networks.flatMap((chain) => {
-    const age = ages.data?.get(chain.chainId);
-    if (age === undefined || age === null || age < 0) return [];
+    const read = ages.data?.get(chain.chainId);
+    if (read === undefined || read === null || read < 0) return [];
+    const age = read + sinceRead;
     return [age < 60 ? v.lagAgeUnderMinute(chain.name) : v.lagAgeMinutes(chain.name, Math.floor(age / 60))];
   });
 
