@@ -165,7 +165,8 @@ export interface OutflowPassDeps {
   label(asset: string, tokenId: bigint, amount: bigint): Promise<string>;
   /** Send the Push notice for one alert; undefined when this agent has no
    *  Push signer. Best effort: the caller logs a failure and goes on. */
-  push?: (wallet: string, m: AddressedAlert) => Promise<void>;
+  /** Its result (whether a notice went) is not needed here: Push is best effort. */
+  push?: (wallet: string, m: AddressedAlert) => Promise<boolean | void>;
   /** The invocation's budget, shared by every network's pass. */
   budget: AlertBudget;
 }

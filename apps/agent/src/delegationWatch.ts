@@ -75,7 +75,8 @@ export interface DelegationPassDeps {
   codesOf(wallets: readonly string[]): Promise<(string | null | undefined)[] | null>;
   chatsOf(pairs: { wallet: string; chainId: number }[]): Promise<(string | null)[]>;
   deliver(m: AddressedAlert, chatId: string): Promise<KeeperChannelResult>;
-  push?: (wallet: string, m: AddressedAlert) => Promise<void>;
+  /** Its result (whether a notice went) is not needed here: Push is best effort. */
+  push?: (wallet: string, m: AddressedAlert) => Promise<boolean | void>;
   /** The invocation's budget, shared by every network's pass. */
   budget: AlertBudget;
 }

@@ -175,10 +175,12 @@ import { stateStub } from './telegramState/object';
 import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
+import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
 import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
-import { createPublicClient, http as viemHttp, type Address } from 'viem';
+import { createPublicClient, http as viemHttp, type Abi, type Address, type PublicClient } from 'viem';
 import { verifyRpcChainIdentity } from '@vaipakam/lib/rpcIdentity';
 import { DEPLOYMENTS, getDeployment } from '@vaipakam/contracts/deployments';
+import { VaultBeaconABI } from '@vaipakam/contracts/abis';
 
 /** #1722 — the agent's own deployments, chain id to Diamond (lower-case).
  *  Telegram LOCK requests are recorded against these Diamonds only, the same
@@ -200,7 +202,7 @@ import {
 } from './linkAuth';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
 import { isTickDue } from '@vaipakam/lib/cronCadence';
-import { AGENT_TICK_CADENCE_MINUTES, ownerAlertPassAt } from './tickCadence';
+import { AGENT_TICK_CADENCE_MINUTES, ownerAlertPassAt, type OwnerAlertPass } from './tickCadence';
 import { newAlertBudget, take as takeBudget, type AlertBudget } from './ownerAlertBudget';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
 import { handleCreateViewLink, handleListViewLinks, handleOpenViewLink, handleWithdrawViewLinks } from './viewLinks';
@@ -280,7 +282,7 @@ const worker = {
     }
     // A pass that is not armed costs its minute nothing: not even the
     // database checks below.
-    if (ownerPass && !isArmed(ownerPass === 'outflow' ? env.VAULT_OUTFLOW_ALERTS_ENABLED : env.DELEGATION_WATCH_ENABLED)) {
+    if (ownerPass && !isArmed(OWNER_PASS_SWITCH[ownerPass](env))) {
       return;
     }
     // #2239 — decline the whole tick when this build has no D1 binding.
@@ -304,7 +306,7 @@ const worker = {
     }
     if (ownerPass) {
       // Only the pass this minute is for (armed, checked above).
-      const run = ownerPass === 'outflow' ? runVaultOutflowAlerts : runDelegationWatch;
+      const run = OWNER_PASS_RUN[ownerPass];
       ctx.waitUntil(
         run(resolved, newAlertBudget()).catch((err) => {
           // eslint-disable-next-line no-console
@@ -1217,6 +1219,78 @@ async function runDelegationWatch(env: Env, budget: AlertBudget): Promise<void> 
   }
 }
 
+/** #3422 — the vault code change alerts, chain by chain. The registry is the
+ *  deployment's `vaultBeacon`; each owner's vault is read through it in one
+ *  batched request, after the endpoint has shown it serves that chain
+ *  (`verifyRpcChainIdentity`). */
+async function runVaultCodeAlerts(env: Env, budget: AlertBudget): Promise<void> {
+  const routes = keeperRouteDeps(env);
+  const state = stateStub(env);
+  const protection = chainProtectionReader(env);
+  const push = ownerAlertPush(env);
+  for (const chain of rotated(getChainConfigs(env))) {
+    try {
+      const beacon = getDeployment(chain.id)?.vaultBeacon?.toLowerCase() ?? null;
+      if (!beacon) continue;
+      // The identity probe: at most one request, charged before it is made.
+      if (!takeBudget(budget, 1)) break;
+      const client = createPublicClient({ transport: viemHttp(chain.rpc, { batch: true, retryCount: 0, timeout: 5_000 }) });
+      const identity = await verifyRpcChainIdentity(client, chain.id, chain.rpc, 'vaultCodeAlerts');
+      if (!identity.ok) continue;
+      const r = await runVaultCodePass({
+        db: env.DB,
+        chainId: chain.id,
+        beacon,
+        now: Math.floor(Date.now() / 1000),
+        stateOf: (vault) => readVaultCodeState(client, beacon as Address, vault as Address),
+        protection,
+        chatsOf: (pairs) => state.chatsOf(pairs),
+        deliver: (m, chatId) => deliver(m, chatId, routes),
+        push,
+        budget,
+      });
+      if (r.read > 0 || r.told > 0 || r.retry > 0) {
+        console.log(`[agent] vault code chain ${chain.id}: read ${r.read}, told ${r.told}, skipped ${r.skipped}, retry ${r.retry}`);
+      }
+    } catch (err) {
+      console.error(`[agent] vault code chain ${chain.id} failed:`, redactedError(err));
+    }
+  }
+}
+
+/** #3422 — a vault's standing in the registry, in one batched request; a
+ *  field whose read failed is null. */
+async function readVaultCodeState(client: PublicClient, beacon: Address, vault: Address): Promise<VaultCodeState> {
+  const abi = VaultBeaconABI as Abi;
+  const [runs, pinned, pending, current, delay] = await Promise.allSettled([
+    client.readContract({ address: beacon, abi, functionName: 'resolvedVersionOf', args: [vault] }),
+    client.readContract({ address: beacon, abi, functionName: 'pinnedVersion', args: [vault] }),
+    client.readContract({ address: beacon, abi, functionName: 'pendingPinOf', args: [vault] }),
+    client.readContract({ address: beacon, abi, functionName: 'currentVersionId', args: [] }),
+    client.readContract({ address: beacon, abi, functionName: 'pinDelay', args: [vault] }),
+  ]);
+  const num = (r: PromiseSettledResult<unknown>): number | null =>
+    r.status === 'fulfilled' && typeof r.value === 'bigint' && r.value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(r.value) : null;
+  const pinPending =
+    pending.status === 'fulfilled' && Array.isArray(pending.value) && typeof pending.value[1] === 'bigint' ? pending.value[1] > 0n : null;
+  return { runs: num(runs), pinned: num(pinned), pinPending, pinDelay: num(delay), current: num(current) };
+}
+
+/** #3434 / #3422 — each owner alert pass's arming switch and runner. */
+const OWNER_PASS_SWITCH: Record<
+  OwnerAlertPass,
+  (env: Pick<Env, 'VAULT_OUTFLOW_ALERTS_ENABLED' | 'DELEGATION_WATCH_ENABLED' | 'VAULT_CODE_ALERTS_ENABLED'>) => string | undefined
+> = {
+  outflow: (env) => env.VAULT_OUTFLOW_ALERTS_ENABLED,
+  delegation: (env) => env.DELEGATION_WATCH_ENABLED,
+  vaultCode: (env) => env.VAULT_CODE_ALERTS_ENABLED,
+};
+const OWNER_PASS_RUN: Record<OwnerAlertPass, (env: Env, budget: AlertBudget) => Promise<void>> = {
+  outflow: runVaultOutflowAlerts,
+  delegation: runDelegationWatch,
+  vaultCode: runVaultCodeAlerts,
+};
+
 /** #3434 — the networks in an order that turns each invocation (one five-
  *  minute tick to the next), so one busy network does not take the shared
  *  budget every time and leave the others waiting. */
@@ -1229,8 +1303,9 @@ function rotated<T>(chains: readonly T[]): T[] {
 /** #3434 — the Push notice for an owner alert, to a wallet that opted in to
  *  Push on that chain; undefined when this agent has no Push signer. The
  *  notice carries the alert's title, the network and one link, the app's
- *  vault page; the full detail is in the app and in Telegram. */
-function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<void>) | undefined {
+ *  vault page; the full detail is in the app and in Telegram. Resolves true
+ *  only when a notice was sent. */
+function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
   const signer = env.PUSH_CHANNEL_PK;
   if (!signer) return undefined;
   const origin = env.FRONTEND_ORIGIN.split(',')[0]!.trim();
@@ -1239,17 +1314,23 @@ function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promi
     const row = await env.DB.prepare(`SELECT push_channel FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
       .bind(wallet.toLowerCase(), m.chainId)
       .first<{ push_channel: string | null }>();
-    if (!row?.push_channel) return;
+    // Not opted in: nothing is sent, and the caller must not count it.
+    if (!row?.push_channel) return false;
     const network = names.get(m.chainId) ?? String(m.chainId);
     const { title } = renderTelegramAlert(m, { locale: null, chainName: network, appOrigin: origin });
     const body =
       m.alert.kind === 'outflow'
         ? `Movements out of your vault on ${network}, in one transaction. Open your vault to see them.`
-        : `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`;
-    await sendPush(
+        : m.alert.kind === 'vaultCode'
+          ? `A change to the vault code on ${network} that concerns your vault. Open your vault to see its version and what changes.`
+          : `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`;
+    const where = m.alert.kind === 'delegation' ? '/protection' : m.alert.kind === 'vaultCode' ? '#vault-code' : '';
+    // Only an accepted send counts: the helper reports a failure, it does not throw.
+    const sent = await sendPush(
       { ...pushRailConfigOf(env), channelPk: signer },
-      { subscriber: wallet, title, body, deepLinkUrl: `${origin}/vault${m.alert.kind === 'delegation' ? '/protection' : ''}` },
+      { subscriber: wallet, title, body, deepLinkUrl: `${origin}/vault${where}` },
     );
+    return sent === 'accepted';
   };
 }
 
