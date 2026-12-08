@@ -3856,6 +3856,8 @@ export const copy = {
     outflowAlways: B('Always'),
     outflowNever: B('Never'),
     outflowNotKept: A('The alert service does not keep this choice yet, so it is not offered; nothing is signed for it.'),
+    outflowNotSending: A('Your choice is saved, but the alert service is not sending these alerts yet.'),
+    outflowSendingUnknown: A('The alert service did not say whether it sends these alerts yet.'),
     outflowServiceUnread: A('Whether the alert service keeps this choice could not be read ({{reason}}), so it is not offered.'),
     fieldsShape: B('The alert service gave an answer this page does not understand.'),
     outflowDefaultHere: B('Set to the default here at {{time}}: on while protected mode is on.'),

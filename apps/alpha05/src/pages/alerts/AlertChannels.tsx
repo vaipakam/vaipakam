@@ -78,7 +78,8 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
   const pushNow = push.current;
   // #3434 — the outflow choice is offered only where the service keeps it.
   const fields = useSettingsFields();
-  const outflowKept = fields.current?.includes('vault-outflow') === true;
+  const outflowKept = fields.current?.fields.includes('vault-outflow') === true;
+  const outflowSending = fields.current?.sending['vault-outflow'] ?? null;
 
   const run = async (a: AlertAction) => {
     await action.start(a);
@@ -283,6 +284,16 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
         <p className="tier-b" data-testid="alert-outflow-state">
           {known.outflow ? format(OUTFLOW_SAVED[known.outflow.choice], { time: formatUtc(known.outflow.at) }) : text('alertChannels.outflowUnknown')}
         </p>
+        {outflowKept && outflowSending === false && (
+          <p className="tier-a" data-testid="alert-outflow-not-sending">
+            {text('alertChannels.outflowNotSending')}
+          </p>
+        )}
+        {outflowKept && outflowSending === null && (
+          <p className="tier-a" data-testid="alert-outflow-sending-unknown">
+            {text('alertChannels.outflowSendingUnknown')}
+          </p>
+        )}
         {fields.state === 'error' && (
           <p className="tier-a" data-testid="alert-outflow-unread">
             {format('alertChannels.outflowServiceUnread', { reason: fields.error ?? '' })}
