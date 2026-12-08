@@ -1420,32 +1420,34 @@ Push channel publishing अभी channel creation तक stubbed है।
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## Position खोजें
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### NFT verify करें
+### किसी position की जाँच करें
 
-NFT contract address और token id देने पर verifier fetch करता
-है:
+Vaipakam positions token होते हैं, और ये marketplaces पर दिख सकते हैं। कोई
+खरीदने से पहले, या यह देखने के लिए कि किसी wallet के पास क्या है, app में
+**Position खोजें** (`app.vaipakam.com/lookup`) खोलें। Wallet की ज़रूरत नहीं
+है, और वहाँ कुछ भी sign करने को नहीं कहता।
 
-- मौजूदा owner (या burn signal, यदि token पहले से burn हो
-  चुका है)।
-- on-chain JSON metadata।
-- Protocol cross-check: metadata से underlying loan id derive
-  करता है और state confirm करने के लिए protocol से loan
-  details पढ़ता है।
+इन दो में से एक paste करें:
 
-यह दिखाता है: क्या Vaipakam ने mint किया था? कौन सी chain?
-Loan की status क्या है? मौजूदा holder कौन है? इससे आप fake
-position, पहले से claimed (burned) position, या ऐसी position
-पहचान सकते हैं जिसका loan settle हो चुका है और जो mid-claim
-state में है।
+- **Token का marketplace या explorer link।** App उस token को blockchain पर
+  पढ़ता है और बताता है कि वह Vaipakam position है या नहीं, किस network पर
+  है, उसके loan या offer की स्थिति क्या है, और अभी उसे कौन रखता है। किसी और
+  contract का link हमारा नहीं बताया जाता है।
+- **Wallet address।** App उन Vaipakam positions की सूची दिखाता है जो वह
+  wallet हमारे हर network पर रखता है, और हर एक को दिखाने से पहले blockchain
+  पर फिर से पढ़ता है। यह सूची हमारे record से आती है, जो blockchain से कुछ
+  मिनट पीछे हो सकता है, इसलिए किसी एक token को पक्का करने के लिए उसका link
+  paste करें।
 
-position NFT bearer instrument है — secondary market पर ख़रीदने
-से पहले verify करें।
+Position token उसके loan से claim करने का अधिकार है। Vaipakam किसी position
+को खोजने के लिए कभी wallet जोड़ने या कुछ sign करने को नहीं कहता। जो lookup
+page ऐसा कहे, वह नकली है।
 
 ---
 

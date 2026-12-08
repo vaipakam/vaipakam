@@ -692,24 +692,34 @@ pings वास्तव में कहाँ पहुँचें। आप 
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## Position खोजें
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### NFT verify करें
+### किसी position की जाँच करें
 
-Vaipakam position NFTs कभी-कभी secondary markets पर दिखती हैं।
-किसी दूसरे holder से खरीदने से पहले, यहाँ NFT contract address
-और token ID paste करें। verifier पुष्टि करता है: (a) क्या इसे
-वाकई Vaipakam ने mint किया था, (b) underlying loan किस chain पर
-है, (c) loan अभी किस state में है, और (d) NFT का current on-chain
-owner कौन है।
+Vaipakam positions token होते हैं, और ये marketplaces पर दिख सकते हैं। कोई
+खरीदने से पहले, या यह देखने के लिए कि किसी wallet के पास क्या है, app में
+**Position खोजें** (`app.vaipakam.com/lookup`) खोलें। Wallet की ज़रूरत नहीं
+है, और वहाँ कुछ भी sign करने को नहीं कहता।
 
-position NFT _ही_ loan से claim करने का अधिकार है। नकली NFT —
-या ऐसी position जो पहले ही settle हो चुकी है — पहचान लेना आपको
-खराब trade से बचा सकता है।
+इन दो में से एक paste करें:
+
+- **Token का marketplace या explorer link।** App उस token को blockchain पर
+  पढ़ता है और बताता है कि वह Vaipakam position है या नहीं, किस network पर
+  है, उसके loan या offer की स्थिति क्या है, और अभी उसे कौन रखता है। किसी और
+  contract का link हमारा नहीं बताया जाता है।
+- **Wallet address।** App उन Vaipakam positions की सूची दिखाता है जो वह
+  wallet हमारे हर network पर रखता है, और हर एक को दिखाने से पहले blockchain
+  पर फिर से पढ़ता है। यह सूची हमारे record से आती है, जो blockchain से कुछ
+  मिनट पीछे हो सकता है, इसलिए किसी एक token को पक्का करने के लिए उसका link
+  paste करें।
+
+Position token उसके loan से claim करने का अधिकार है। Vaipakam किसी position
+को खोजने के लिए कभी wallet जोड़ने या कुछ sign करने को नहीं कहता। जो lookup
+page ऐसा कहे, वह नकली है।
 
 ---
 

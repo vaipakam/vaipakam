@@ -1633,31 +1633,35 @@ publishing is currently stubbed pending channel creation.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## Look up a position
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Verify an NFT
+### Check a position
 
-Given an NFT contract address and a token id, the verifier
-fetches:
+Vaipakam positions are tokens, and they can turn up on marketplaces.
+Before you buy one, or to see what a wallet holds, open **Look up a
+position** in the app (`app.vaipakam.com/lookup`). You do not need a
+wallet, and nothing there asks you to sign.
 
-- The current owner (or a burn signal if the token is already
-  burned).
-- The on-chain JSON metadata.
-- A protocol cross-check: derives the underlying loan id from
-  the metadata and reads loan details from the protocol to
-  confirm state.
+Paste one of two things:
 
-Surfaces: minted by Vaipakam? which chain? loan status?
-current holder? Lets you spot a counterfeit, an already-claimed
-(burned) position, or a position whose loan has settled and is
-mid-claim.
+- **A marketplace or explorer link to the token.** The app reads that
+  token on the blockchain and tells you whether it is a Vaipakam
+  position, which network it is on, the state of its loan or offer,
+  and who holds it now. A link to any other contract is named as not
+  ours.
+- **A wallet address.** The app lists the Vaipakam positions that
+  wallet holds on every network we run, and re-reads each one on the
+  blockchain before showing it. The list comes from our record, which
+  can trail the blockchain by a few minutes, so to settle one token,
+  paste its link.
 
-The position NFT is the bearer instrument — verify before
-buying on a secondary market.
+The position token is the right to claim from its loan. Vaipakam never
+asks you to connect a wallet or sign anything to look up a position.
+A lookup page that does is fake.
 
 ---
 

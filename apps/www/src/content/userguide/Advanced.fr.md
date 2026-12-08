@@ -1486,32 +1486,37 @@ actuellement stubée en attendant la création du canal.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## Vérificateur de NFT
+## Rechercher une position
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Vérifier un NFT
+### Vérifier une position
 
-Étant donné une adresse de contrat NFT et un identifiant de
-token, le vérificateur récupère :
+Les positions Vaipakam sont des tokens, et elles peuvent apparaître
+sur des places de marché. Avant d'en acheter une, ou pour voir ce que
+détient un wallet, ouvrez **Rechercher une position** dans l'app
+(`app.vaipakam.com/lookup`). Aucun wallet n'est nécessaire, et rien ne
+vous y demande de signer.
 
-- Le propriétaire actuel (o un signal de burn si le token est
-  déjà brûlé).
-- Les métadonnées JSON on-chain.
-- Une vérification croisée avec le protocole : dérive
-  l'identifiant de prêt sous-jacent depuis les métadonnées et
-  lit les détails du prêt depuis le protocole pour confirmer
-  l'état.
+Collez l'un de ces deux éléments :
 
-Affiche : minté par Vaipakam ? quelle chaîne ? statut du
-prêt ? détenteur courant ? Te permet de repérer une
-contrefaçon, une position déjà réclamée (brûlée), ou une
-position dont le prêt est réglé et en cours de réclamation.
+- **Un lien de place de marché ou d'explorateur vers le token.** L'app
+  lit ce token sur la blockchain et vous indique s'il s'agit d'une
+  position Vaipakam, sur quel réseau il se trouve, l'état de son prêt
+  ou de son offre, et qui le détient aujourd'hui. Un lien vers tout
+  autre contrat est signalé comme n'étant pas le nôtre.
+- **Une adresse de wallet.** L'app liste les positions Vaipakam que ce
+  wallet détient sur tous nos réseaux, et relit chacune sur la
+  blockchain avant de l'afficher. La liste provient de notre registre,
+  qui peut avoir quelques minutes de retard sur la blockchain ; pour
+  trancher sur un token précis, collez son lien.
 
-Le NFT de position est l'instrument au porteur — vérifie avant
-d'acheter sur un marché secondaire.
+Le token de position est le droit de réclamer ce que doit son prêt.
+Vaipakam ne vous demande jamais de connecter un wallet ni de signer
+quoi que ce soit pour rechercher une position. Une page de recherche
+qui le fait est fausse.
 
 ---
 

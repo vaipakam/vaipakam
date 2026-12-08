@@ -1184,27 +1184,28 @@ direction 出现 band crossing 时，通过配置的 channels fire 一次。
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## 查询持仓
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### 验证 NFT
+### 核查一个持仓
 
-给定一个 NFT contract address 和 token id，verifier 会 fetch：
+Vaipakam 持仓是代币，可能出现在交易市场上。在购买之前，或想看看某个钱包持有什么，
+请在应用中打开 **查询持仓**（`app.vaipakam.com/lookup`）。无需钱包，页面上也不会要求你签名。
 
-- 当前 owner (如果 token 已被 burn 则是 burn signal)。
-- on-chain JSON metadata。
-- 一个 protocol cross-check：从 metadata 派生底层 loan id 并从
-  protocol 读取 loan details 以确认 state。
+可以粘贴以下两种内容之一：
 
-展示：是否由 Vaipakam mint？哪条 chain？loan status？当前 holder？
-这可以帮助您发现 counterfeit、已经 claim 过的 (burned) position，
-或 loan 已 settle 且处于 claimable 状态的 position。
+- **该代币的市场链接或区块浏览器链接。** 应用会在区块链上读取该代币，告诉你它是否为
+  Vaipakam 持仓、位于哪个网络、其贷款或报价处于什么状态，以及当前由谁持有。指向其他
+  合约的链接会被标明不属于我们。
+- **钱包地址。** 应用会列出该钱包在我们所有网络上持有的 Vaipakam 持仓，并在显示前
+  逐一在区块链上重新读取。该列表来自我们的记录，可能比区块链晚几分钟；要确认某一个
+  代币，请粘贴它的链接。
 
-position NFT 是 bearer instrument — 在 secondary market 购买前请先
-verify。
+持仓代币就是从其贷款中领取款项的权利。Vaipakam 从不要求你连接钱包或签署任何内容来查询
+持仓。要求这样做的查询页面是假的。
 
 ---
 

@@ -720,24 +720,37 @@ dans ton wallet), ou les deux. Les deux canaux partagent la même
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## Vérificateur de NFT
+## Rechercher une position
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Vérifier un NFT
+### Vérifier une position
 
-Les NFT de position Vaipakam apparaissent parfois sur des marchés
-secondaires. Avant d'en acheter un à un autre détenteur, colle ici
-l'adresse du contrat NFT et le token ID. Le vérificateur confirme
-(a) qu'il a bien été minté par Vaipakam, (b) sur quelle chaîne vit
-le prêt sous-jacent, (c) dans quel état se trouve ce prêt, et (d)
-qui détient actuellement le NFT on-chain.
+Les positions Vaipakam sont des tokens, et elles peuvent apparaître
+sur des places de marché. Avant d'en acheter une, ou pour voir ce que
+détient un wallet, ouvrez **Rechercher une position** dans l'app
+(`app.vaipakam.com/lookup`). Aucun wallet n'est nécessaire, et rien ne
+vous y demande de signer.
 
-Le NFT de position _est_ le droit de réclamer sur le prêt. Repérer
-un faux — ou une position déjà réglée — t'évite la mauvaise
-transaction.
+Collez l'un de ces deux éléments :
+
+- **Un lien de place de marché ou d'explorateur vers le token.** L'app
+  lit ce token sur la blockchain et vous indique s'il s'agit d'une
+  position Vaipakam, sur quel réseau il se trouve, l'état de son prêt
+  ou de son offre, et qui le détient aujourd'hui. Un lien vers tout
+  autre contrat est signalé comme n'étant pas le nôtre.
+- **Une adresse de wallet.** L'app liste les positions Vaipakam que ce
+  wallet détient sur tous nos réseaux, et relit chacune sur la
+  blockchain avant de l'afficher. La liste provient de notre registre,
+  qui peut avoir quelques minutes de retard sur la blockchain ; pour
+  trancher sur un token précis, collez son lien.
+
+Le token de position est le droit de réclamer ce que doit son prêt.
+Vaipakam ne vous demande jamais de connecter un wallet ni de signer
+quoi que ce soit pour rechercher une position. Une page de recherche
+qui le fait est fausse.
 
 ---
 

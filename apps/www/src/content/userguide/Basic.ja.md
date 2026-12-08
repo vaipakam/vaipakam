@@ -678,24 +678,34 @@ Push Protocol (wallet への direct notification)、または両方を
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## ポジションを調べる
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### NFT を検証する
+### ポジションを確認する
 
-Vaipakam の position NFTs は secondary markets に出てくることが
-あります。他の holder から買う前に、NFT contract address と
-token ID をここへ貼り付けてください。verifier は、(a) 本当に
-Vaipakam が mint したものか、(b) underlying loan がどの chain
-上にあるか、(c) その loan がどの state にあるか、(d) NFT を
-on-chain で今誰が持っているか、を確認します。
+Vaipakam のポジションはトークンで、マーケットプレイスに出てくることがあります。
+購入する前や、あるウォレットが何を持っているか知りたいときは、アプリの
+**ポジションを調べる**（`app.vaipakam.com/lookup`）を開いてください。
+ウォレットは不要で、署名を求められることもありません。
 
-position NFT _こそ_ が loan から claim する権利です。fake、または
-すでに settled した position を見抜ければ、悪い trade を避けられ
-ます。
+次のどちらかを貼り付けます。
+
+- **トークンへのマーケットプレイスまたはエクスプローラーのリンク。** アプリはその
+  トークンをブロックチェーン上で読み取り、Vaipakam のポジションかどうか、どの
+  ネットワークにあるか、そのローンやオファーの状態、現在の保有者を表示します。
+  ほかのコントラクトへのリンクは、当社のものではないと表示されます。
+- **ウォレットアドレス。** アプリは、そのウォレットが当社のすべてのネットワークで
+  保有する Vaipakam のポジションを一覧にし、表示する前にそれぞれをブロック
+  チェーン上で読み直します。一覧は当社の記録に基づき、ブロックチェーンより数分
+  遅れることがあります。1 つのトークンを確かめるには、そのリンクを貼り付けて
+  ください。
+
+ポジショントークンは、そのローンから受け取る権利そのものです。Vaipakam が
+ポジションを調べるためにウォレットの接続や署名を求めることはありません。
+それを求める照会ページは偽物です。
 
 ---
 

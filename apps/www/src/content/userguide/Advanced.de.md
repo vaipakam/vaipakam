@@ -1486,30 +1486,36 @@ bis der Channel erstellt ist.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT-Verifier
+## Position nachschlagen
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Verifiziere einen NFT
+### Eine Position prüfen
 
-Für eine NFT-Vertragsadresse und eine Token-ID ruft der Verifier ab:
+Vaipakam-Positionen sind Token und können auf Marktplätzen auftauchen.
+Bevor du eine kaufst, oder um zu sehen, was eine Wallet hält, öffne in
+der App **Position nachschlagen** (`app.vaipakam.com/lookup`). Du
+brauchst keine Wallet, und nichts dort verlangt eine Signatur.
 
-- Den aktuellen Eigentümer (oder ein Burn-Signal, falls der
-  Token bereits verbrannt ist).
-- Die On-Chain-JSON-Metadaten.
-- Einen Protokoll-Cross-Check: leitet die zugrundeliegende
-  Loan-ID aus den Metadaten ab und liest die Loan-Details aus
-  dem Protokoll, um den Status zu bestätigen.
+Füge eines von zwei Dingen ein:
 
-Zeigt: von Vaipakam gemintet? Welche Chain? Loan-Status? Aktueller
-Halter? So erkennst du Fälschungen, bereits geclaimte (verbrannte)
-Positionen oder Positionen, deren Loan gesettled ist und gerade im
-Claim-Prozess steht.
+- **Einen Marktplatz- oder Explorer-Link zum Token.** Die App liest
+  diesen Token auf der Blockchain und sagt dir, ob er eine
+  Vaipakam-Position ist, auf welchem Netzwerk er liegt, in welchem
+  Zustand sein Darlehen oder Angebot ist und wer ihn gerade hält. Ein
+  Link zu einem anderen Vertrag wird als nicht unserer benannt.
+- **Eine Wallet-Adresse.** Die App listet die Vaipakam-Positionen, die
+  diese Wallet auf allen unseren Netzwerken hält, und liest jede vor
+  der Anzeige erneut auf der Blockchain. Die Liste stammt aus unserem
+  Verzeichnis, das der Blockchain einige Minuten hinterherlaufen kann.
+  Um einen einzelnen Token sicher zu klären, füge seinen Link ein.
 
-Der Position-NFT ist das Inhaber-Instrument — verifiziere ihn,
-bevor du auf einem Sekundärmarkt kaufst.
+Der Positions-Token ist das Recht auf die Ansprüche aus seinem
+Darlehen. Vaipakam verlangt nie, dass du eine Wallet verbindest oder
+etwas signierst, um eine Position nachzuschlagen. Eine
+Nachschlageseite, die das tut, ist gefälscht.
 
 ---
 

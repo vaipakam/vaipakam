@@ -706,24 +706,34 @@ no se ajustan por separado.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## Verificador de NFTs
+## Buscar una posición
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Verificar un NFT
+### Comprobar una posición
 
-A veces los NFTs de posición de Vaipakam aparecen en mercados
-secundarios. Antes de comprar uno a otro poseedor, pega aquí la
-dirección del contrato del NFT y el token ID. El verificador
-confirma (a) que efectivamente fue minteado por Vaipakam, (b) en qué
-cadena vive el préstamo subyacente, (c) en qué estado está ese
-préstamo, y (d) quién tiene actualmente el NFT on-chain.
+Las posiciones de Vaipakam son tokens y pueden aparecer en mercados.
+Antes de comprar una, o para ver qué tiene una wallet, abre **Buscar
+una posición** en la app (`app.vaipakam.com/lookup`). No necesitas
+wallet y nada ahí te pide firmar.
 
-El NFT de posición _es_ el derecho a reclamar del préstamo. Detectar
-una falsificación —o una posición que ya se liquidó— te ahorra el
-mal trato.
+Pega una de estas dos cosas:
+
+- **Un enlace de mercado o de explorador al token.** La app lee ese
+  token en la blockchain y te dice si es una posición de Vaipakam, en
+  qué red está, el estado de su préstamo u oferta y quién lo tiene
+  ahora. Un enlace a cualquier otro contrato se indica como no nuestro.
+- **Una dirección de wallet.** La app muestra las posiciones de
+  Vaipakam que esa wallet tiene en todas nuestras redes y vuelve a
+  leer cada una en la blockchain antes de mostrarla. La lista sale de
+  nuestro registro, que puede ir unos minutos por detrás de la
+  blockchain; para confirmar un token concreto, pega su enlace.
+
+El token de posición es el derecho a cobrar de su préstamo. Vaipakam
+nunca te pide conectar una wallet ni firmar nada para buscar una
+posición. Una página de búsqueda que lo haga es falsa.
 
 ---
 
