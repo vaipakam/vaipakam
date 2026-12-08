@@ -31,7 +31,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-020 | K | Owner decision 2026-11-19, 18:56 UTC (card 19:05 UTC): no campaign, no advice to move, no comparison with another lender's rate, facts the platform can substantiate, neutral ids. `docs/DesignsAndPlans/DefaultPathsDesign.md` for a pre-selected setting shown before signing. | f1e8ae0a6b7e07c6 |
 | PLT-030 | K | Owner decisions 2026-11-17 (the fee levels) and 2026-11-19, 17:25 UTC (the same for every loan) | d458e4e81bfbbb89 |
 | PLT-040 | K | Owner decision 2026-10-20. D2 "The decision", and "3. Gating": "Everything else stays paused". Changed: it owes a line for who places and who lifts the pause. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 65d45acf2ba9f3fe |
-| PLT-041 | K | D2 "The decision", "Stays open". The exception: PR, "The platform does not support tokens that deliver less than they send". Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. | 0422268a1195c559 |
+| PLT-041 | C | D2 "The decision", "Stays open". The exception: PR, "The platform does not support tokens that deliver less than they send". Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. Changed: two more exceptions, a repayment from the borrower's own vault, which may wait (VLT-157), and a repayment or collateral added from that vault while the account is locked (VLT-422); from a wallet both stay open. Raised by the review of #4211; approved by the owner on 2026-12-08, 02:56 UTC. | 1b7cfa5ba0bf1fc4 |
 | PLT-042 | K | D2 "The decision", "Time credit", and "2. One loan clock" | 27b33f7062e0baab |
 | PLT-043 | K | D2 "5. What the credit does not cover". OP "3.7.2", item 3: interest accrues for as long as a loan is open. | a1e4a0fee4436c9f |
 | PLT-050 | K | PK "8. The guards", item 3, the fourth and sixth points (cards #3880, #3887, #3909) | 3fe11b592f290eee |
@@ -64,7 +64,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-125 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. The list stays open until the domains to come are entered: a step they bring joins it by a change the owner confirms. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 3fc8608fedc791d2 |
 | PLT-126 | N | New. Raised by the conflict read of PLT-123. Each step it lists was approved by the owner on 2026-11-22 (13:30, 14:31, 15:05 and 16:24 UTC) with the price rules. As one statement it is entered for his confirmation with this folder. Open in the same way as PLT-125. Changed: its Who names governance, the keeper, and each owner, proposer and guardian by the record it belongs to, where it said the guardian. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 3980fb74cf351fce |
 
-43 statements. Kept: 30. Changed: 3. New: 10.
+43 statements. Kept: 29. Changed: 4. New: 10.
 
 ## Approvals
 
@@ -106,6 +106,10 @@ owner's confirmation. Each was read for conflict before it was entered.
   PLT-065 refuses, and every other step asks the platform's own list alone. The glossary's
   "flagged" row cites it. Raised by the security review of the mainnet sanctions screen (#4319);
   the owner approved on 2026-12-07, 15:02 UTC.
+- PLT-041 adds two exceptions to "stays open": a repayment from the borrower's own vault, which
+  may wait (VLT-157), and a repayment or collateral added from that vault while the account is
+  locked (VLT-422). From a wallet both stay open. Raised by the review of #4211; the owner
+  approved on 2026-12-08, 02:56 UTC.
 
 ## Mistakes answered
 
