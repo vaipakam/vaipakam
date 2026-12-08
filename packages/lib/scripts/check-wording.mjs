@@ -608,6 +608,10 @@ function main(targets) {
     for (const h of mine) console.error(`  ${h.file}:${h.at}: ${h.text}`);
     console.error(`  Write instead: ${rule.say}`);
   }
+  // A refusal no rule names (the check's own, such as unreadable-copy) is
+  // printed the same way, so a failing run always says where and why.
+  const known = new Set(rules.map((r) => r.id));
+  for (const h of refused.filter((x) => !known.has(x.rule))) console.error(`[check-wording] ${h.rule}: ${h.file}:${h.at}: ${h.text}`);
   for (const p of problems) console.error(`[check-wording] ${p}`);
   if (refused.length || problems.length) return 1;
   console.log(`[check-wording] OK — ${rules.length} rules over ${readFiles.size} file(s) in ${targets.length} source(s).`);

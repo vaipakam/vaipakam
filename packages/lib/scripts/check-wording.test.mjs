@@ -1,6 +1,9 @@
 /** The data-driven wording check (#3886). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { applyExceptions, checkFile, classify, jsxPieces, loadData, NOT_YET_REWORDED_CEILING } from './check-wording.mjs';
 
 const { rules, exceptions } = loadData();
@@ -219,4 +222,18 @@ test('the not-yet-reworded list may only shrink', () => {
 test('the committed exceptions agree with the ceiling and name real rules', () => {
   const { problems } = applyExceptions([], exceptions, new Set(), rules, NOT_YET_REWORDED_CEILING);
   assert.deepEqual(problems, []);
+});
+
+test('the command line names the file, line and remedy of an unreadable tree', () => {
+  // Inside the site's source, where the site rules apply; removed after.
+  const dir = mkdtempSync(new URL('../../../apps/www/src/wording-test-', import.meta.url).pathname);
+  try {
+    const flags = Array.from({ length: 7 }, (_, i) => `{f${i} ? "bonus " : ""}`).join('');
+    writeFileSync(join(dir, 'B.tsx'), `const B = () => <p>Earn passive ${flags}income</p>;\n`);
+    const run = spawnSync(process.execPath, [new URL('./check-wording.mjs', import.meta.url).pathname, dir], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /unreadable-copy: .*B\.tsx:1: .*split this element/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
