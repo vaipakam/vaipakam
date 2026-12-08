@@ -8913,7 +8913,7 @@ const copySource = {
     recycleMargin: 'Platform recycling margin',
     claimHorizon: 'Reward claim horizon',
     claimHorizonHint: 'How long a reward stays claimable once it can be claimed, before notice to remove it may begin.',
-    claimHorizonOff: 'off, so no claim clock runs and no reward lapses',
+    claimHorizonOff: 'off, so no claim clock runs and no reward is removed for age; a zeroed compensation day can still lapse',
     lapseScheduleVersion: 'Lapse schedule version',
     lapseScheduleVersionHint:
       'The version a day closed now would keep. Each change makes a new version; a closed day keeps its own.',
