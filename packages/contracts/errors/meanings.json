@@ -368,6 +368,14 @@
       "actor": "user",
       "message": "Keeper access required — you are not authorized to execute on behalf of this party."
     },
+    "KeeperRewardMaxPerCallVpfiOutOfBounds": {
+      "actor": "operator",
+      "message": "The keeper reward per-call ceiling is outside its bounds (1 to 10,000 VPFI). Set a value inside them, or 0 for the default. Nothing was changed."
+    },
+    "KeeperRewardMaxTipWeiOutOfBounds": {
+      "actor": "operator",
+      "message": "The keeper reward tip ceiling is outside its bounds (0.001 to 100 gwei per gas). Set a value inside them, or 0 for the default. Nothing was changed."
+    },
     "KeeperAlreadyApproved": {
       "actor": "user",
       "message": "This keeper is already on your whitelist."

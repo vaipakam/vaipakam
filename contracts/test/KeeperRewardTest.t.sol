@@ -154,6 +154,46 @@ contract KeeperRewardTest is SetupTest {
         _t().setKeeperRewardEnabled(true);
     }
 
+    // ─── #4350 — sizing ceilings: defaults, bounds, admin only ─────
+
+    function test_KeeperRewardCeilings_Defaults() public view {
+        assertEq(_t().getKeeperRewardMaxTipWei(), 2 gwei);
+        assertEq(_t().getKeeperRewardMaxPerCallVpfi(), 50e18);
+    }
+
+    function test_KeeperRewardCeilings_SetAndReset() public {
+        _t().setKeeperRewardMaxTipWei(1 gwei);
+        _t().setKeeperRewardMaxPerCallVpfi(5e18);
+        assertEq(_t().getKeeperRewardMaxTipWei(), 1 gwei);
+        assertEq(_t().getKeeperRewardMaxPerCallVpfi(), 5e18);
+        _t().setKeeperRewardMaxTipWei(0);
+        _t().setKeeperRewardMaxPerCallVpfi(0);
+        assertEq(_t().getKeeperRewardMaxTipWei(), 2 gwei, "0 resets to the default");
+        assertEq(_t().getKeeperRewardMaxPerCallVpfi(), 50e18, "0 resets to the default");
+    }
+
+    function test_KeeperRewardCeilings_RevertWhen_OutOfBounds() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(TreasuryFacet.KeeperRewardMaxTipWeiOutOfBounds.selector, 101 gwei, 0.001 gwei, 100 gwei)
+        );
+        _t().setKeeperRewardMaxTipWei(101 gwei);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                TreasuryFacet.KeeperRewardMaxPerCallVpfiOutOfBounds.selector, 0.5e18, 1e18, 10_000e18
+            )
+        );
+        _t().setKeeperRewardMaxPerCallVpfi(0.5e18);
+    }
+
+    function test_KeeperRewardCeilings_RevertWhen_NotAdmin() public {
+        vm.startPrank(makeAddr("attacker"));
+        vm.expectRevert();
+        _t().setKeeperRewardMaxTipWei(1 gwei);
+        vm.expectRevert();
+        _t().setKeeperRewardMaxPerCallVpfi(5e18);
+        vm.stopPrank();
+    }
+
     // ─── End-to-end via _PayHarness (exercises _safeBalanceOf + ─────
     // ─── _safeTransfer assembly that Codex round-6 P1 flagged) ─────
 
