@@ -56,14 +56,13 @@ library LibLegAttempt {
     }
 
     /// @dev #3396 PK-1 — the one classifier for a leg held in `owner`'s own
-    ///      vault whose attempt failed: it is the token refusing the move only
-    ///      when the vault's FREE balance (what no lien, reserve, hold-back or
-    ///      refinance park claims) covers the whole leg. Otherwise the failure
-    ///      is the payer's own shortfall or a policy refusal (a lien, the
-    ///      outflow wait, a lock), and it surfaces as it always did: `ret`
-    ///      bubbled, or `fallbackSelector` when the attempt returned nothing.
-    ///      Parking such a leg would book the obligation as paid against
-    ///      tokens another lien already holds.
+    ///      vault whose attempt failed: it is parked only when the vault's
+    ///      FREE balance (what no lien, reserve, hold-back or refinance park
+    ///      claims) covers the whole leg. A shortfall of free balance surfaces
+    ///      as it always did: `ret` bubbled, or `fallbackSelector` when the
+    ///      attempt returned nothing. A refusal while free balance covers the
+    ///      leg is parked, whatever refused it. Parking on a shortfall would
+    ///      book the obligation as paid against tokens another lien holds.
     function requireTokenRefusedInVault(
         address owner,
         address asset,
