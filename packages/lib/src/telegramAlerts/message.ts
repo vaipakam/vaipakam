@@ -192,7 +192,8 @@ export type TelegramAlert =
    *  into force. Sent once per wallet per announcement. */
   | { kind: 'termsAnnounced'; version: number; effectiveAt: number; offers: boolean; autoLend: boolean; instructions: boolean; plans: boolean }
   /** #3434 — movements out of the owner's vault in one transaction, as the
-   *  chain recorded them (`VaultOutflow`). `more` counts those not listed. */
+   *  chain recorded them (`VaultOutflow`, or `VaultGrantSettled` for what a spender took
+   *  through an allowance). `more` counts those not listed. */
   | { kind: 'outflow'; txHash: string; items: OutflowItem[]; more: number }
   /** #3434 — the wallet's EIP-7702 delegation changed: `delegate` is the
    *  contract it is delegated to now (null: none), `previous` the one seen

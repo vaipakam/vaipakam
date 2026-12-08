@@ -897,14 +897,20 @@ async function handleSettingsFields(req: Request, env: Env): Promise<Response> {
   const corsOrigin = resolveAllowedOrigin(req, env);
   const kept = await keepsVaultOutflowChoice(env.DB);
   if (kept === null) return json({ error: 'fields-unavailable' }, 503, corsOrigin);
-  return json(
-    {
-      fields: kept ? ['vault-outflow'] : [],
-      sending: { 'vault-outflow': kept && isArmed(env.VAULT_OUTFLOW_ALERTS_ENABLED) },
-    },
-    200,
-    corsOrigin,
-  );
+  return json(settingsFieldsBody(kept, isArmed(env.VAULT_OUTFLOW_ALERTS_ENABLED)), 200, corsOrigin);
+}
+
+/**
+ * #3434 — the `GET /thresholds/fields` answer. The vault outflow choice is
+ * offered only while the store keeps it AND the pass that acts on it runs:
+ * the app's control promises a message each time something leaves the
+ * vault, and while `VAULT_OUTFLOW_ALERTS_ENABLED` is off no such message is
+ * sent. `sending` states the same fact for a reader that can show a saved
+ * choice beside a service that is not sending (the app does not yet).
+ */
+export function settingsFieldsBody(kept: boolean, armed: boolean): { fields: string[]; sending: Record<string, boolean> } {
+  const sending = kept && armed;
+  return { fields: sending ? ['vault-outflow'] : [], sending: { 'vault-outflow': sending } };
 }
 
 async function handlePutThresholds(req: Request, env: Env): Promise<Response> {

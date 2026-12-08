@@ -71,12 +71,31 @@ const TO = '0x4444444444444444444444444444444444444444';
 const NOW = 1_800_000_000;
 const tx = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
 
-function addRow(db: DatabaseSync, block: number, log: number, txn: number, args: Record<string, unknown>, at = NOW - 60, emitter: string | null = null) {
+function addRow(
+  db: DatabaseSync,
+  block: number,
+  log: number,
+  txn: number,
+  args: Record<string, unknown>,
+  at = NOW - 60,
+  emitter: string | null = null,
+  kind = 'VaultOutflow',
+) {
   db.prepare(
     `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, args_json, block_at, vault_emitter)
-     VALUES (?, ?, ?, ?, 'VaultOutflow', ?, ?, ?)`,
-  ).run(CHAIN, block, log, tx(txn), JSON.stringify(args), at, emitter);
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(CHAIN, block, log, tx(txn), kind, JSON.stringify(args), at, emitter);
 }
+const SPENDER = '0x6666666666666666666666666666666666666666';
+const grant = (owner = OWNER, consumed = '900') => ({
+  owner,
+  vault: '0x5555555555555555555555555555555555555555',
+  spender: SPENDER,
+  asset: ASSET,
+  tokenId: '0',
+  consumed,
+  ref: '9',
+});
 const move = (owner = OWNER, cls = 0, amount = '1500000') => ({
   owner,
   vault: '0x5555555555555555555555555555555555555555',
@@ -255,6 +274,41 @@ describe('runVaultOutflowPass', () => {
     await runVaultOutflowPass(deps);
     expect(sent).toEqual([]);
     expect(cursorOf(db)).toEqual({ b: 10, l: 0 });
+  });
+
+  it('lists what a spender took through an allowance, and not a settlement that took nothing', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    settings(db, OWNER, 1);
+    addRow(db, 10, 0, 1, grant(), NOW - 60, null, 'VaultGrantSettled');
+    addRow(db, 10, 1, 1, grant(OWNER, '0'), NOW - 60, null, 'VaultGrantSettled');
+    addRow(db, 12, 0, 3, grant(OWNER, '0'), NOW - 60, null, 'VaultGrantSettled');
+    const { deps, sent } = outflowDeps(d1);
+    await runVaultOutflowPass(deps);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.alert).toMatchObject({
+      kind: 'outflow',
+      txHash: tx(1),
+      more: 0,
+      items: [{ what: '900 USDC', to: SPENDER, route: 'sale', className: 'AllowanceTaken', ref: 9 }],
+    });
+    expect(cursorOf(db)).toEqual({ b: 12, l: 0 });
+    expect(movementOf(JSON.stringify(grant()), 'VaultGrantSettled')).toMatchObject({ amount: 900n, to: SPENDER, classOrdinal: null });
+    expect(movementOf(JSON.stringify(grant()), 'Other')).toBeNull();
+  });
+
+  it('counts allowance settlements in a long transaction', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    settings(db, OTHER, 1);
+    for (let i = 0; i < OUTFLOW_ROWS_PER_TICK + 1; i++) addRow(db, 11, i, 2, move(OWNER, 19));
+    addRow(db, 11, OUTFLOW_ROWS_PER_TICK + 1, 2, grant(OTHER), NOW - 60, null, 'VaultGrantSettled');
+    addRow(db, 11, OUTFLOW_ROWS_PER_TICK + 2, 2, grant(OTHER, '0'), NOW - 60, null, 'VaultGrantSettled');
+    const { deps, sent } = outflowDeps(d1);
+    await runVaultOutflowPass(deps);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.alert).toMatchObject({ kind: 'outflow', more: 0, items: [{ className: 'AllowanceTaken', to: SPENDER }] });
+    expect(cursorOf(db)).toEqual({ b: 11, l: OUTFLOW_ROWS_PER_TICK + 2 });
   });
 
   it('shows a bare domain in a token label without its link-forming dot', async () => {

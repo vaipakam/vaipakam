@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { buildAlertSettingsMessage } from '@vaipakam/lib/alertsMessage';
-import { parsePutThresholds, settingsChangeOf } from '../src/index';
+import { parsePutThresholds, settingsChangeOf, settingsFieldsBody } from '../src/index';
 
 const WALLET = '0x1DAefA360ED370285f003Fa2d92DB75628088282';
 const FULL = {
@@ -141,5 +141,13 @@ describe('the vault outflow choice (#3434)', () => {
     expect('notify_vault_outflow' in p!).toBe(false);
     expect(parsePutThresholds({ ...base, notify_vault_outflow: 'yes' })).toBeNull();
     expect(parsePutThresholds({ ...base, notify_vault_outflow: 1 })).toBeNull();
+  });
+});
+
+describe('settingsFieldsBody (#3434)', () => {
+  it('offers the vault outflow choice only while it is kept and the pass runs', () => {
+    expect(settingsFieldsBody(true, true)).toEqual({ fields: ['vault-outflow'], sending: { 'vault-outflow': true } });
+    expect(settingsFieldsBody(true, false)).toEqual({ fields: [], sending: { 'vault-outflow': false } });
+    expect(settingsFieldsBody(false, true)).toEqual({ fields: [], sending: { 'vault-outflow': false } });
   });
 });

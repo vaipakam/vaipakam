@@ -1,10 +1,15 @@
 /**
  * #3434 — owner alerts for money leaving a vault.
  *
- * Every movement out of a user's vault is one `VaultOutflow` event, emitted by
- * the Diamond's one outflow policy host (`VaultOutflowFacet`), which the
- * indexer stores in `activity_events` (kind `VaultOutflow`, the decoded
- * arguments in `args_json`). This pass reads the rows after its own cursor,
+ * Every movement out of a user's vault is recorded by the Diamond's one
+ * outflow policy host (`VaultOutflowFacet`), in one of two events the indexer
+ * stores in `activity_events` (the decoded arguments in `args_json`): a
+ * `VaultOutflow` for a payout the policy makes itself, and a
+ * `VaultGrantSettled` for what a spender took through a just-in-time
+ * allowance (a swap-to-repay lot an order taker filled, a listed item a
+ * marketplace conduit sold): those leave the vault with no `VaultOutflow`.
+ * A settlement that took nothing (`consumed` 0) moved nothing and is not
+ * listed. This pass reads the rows after its own cursor,
  * groups them by owner and transaction, and tells each owner who wants it:
  * what left, where to, of what kind, for which loan or offer, and the
  * transaction. Facts only; it says nothing about whether a movement was
@@ -63,8 +68,20 @@ export const OUTFLOW_ALERTS_PER_TICK = 5;
 /** A movement older than this is never alerted (six hours). */
 export const OUTFLOW_MAX_AGE_SECONDS = 6 * 60 * 60;
 
-/** One stored `VaultOutflow` row, as this pass reads it. */
+/** The two stored kinds that record something leaving a vault. */
+export const OUTFLOW_KINDS = ['VaultOutflow', 'VaultGrantSettled'] as const;
+export type OutflowKind = (typeof OUTFLOW_KINDS)[number];
+const KINDS_SQL = `kind IN ('VaultOutflow', 'VaultGrantSettled')`;
+
+/** How an allowance settlement is named and grouped in an alert: the event
+ *  carries no class, and its spender is always a swap adapter or marketplace
+ *  conduit, so what it took went into a sale. */
+export const ALLOWANCE_TAKEN = { className: 'AllowanceTaken', route: 'sale' } as const;
+
+/** One stored `VaultOutflow` or `VaultGrantSettled` row, as this pass reads
+ *  it. */
 export interface OutflowRow {
+  kind: string;
   block_number: number;
   log_index: number;
   tx_hash: string;
@@ -80,7 +97,8 @@ export interface Movement {
   tokenId: bigint;
   amount: bigint;
   to: string;
-  classOrdinal: number;
+  /** The `VaultOutflow` class ordinal; null for an allowance settlement. */
+  classOrdinal: number | null;
   ref: bigint;
 }
 
@@ -130,8 +148,10 @@ export interface OutflowPassResult {
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /** A row's arguments as a movement, or null when any field is out of shape
- *  (a row this build cannot read is skipped, never guessed at). */
-export function movementOf(argsJson: string): Movement | null {
+ *  (a row this build cannot read is skipped, never guessed at). An
+ *  allowance settlement (`VaultGrantSettled`) reads as what its spender took
+ *  (`consumed`), paid to the spender. */
+export function movementOf(argsJson: string, kind: string = 'VaultOutflow'): Movement | null {
   let a: Record<string, unknown>;
   try {
     const v = JSON.parse(argsJson) as unknown;
@@ -149,6 +169,15 @@ export function movementOf(argsJson: string): Movement | null {
   const owner = addr(a.owner);
   const vault = addr(a.vault);
   const asset = addr(a.asset);
+  if (kind === 'VaultGrantSettled') {
+    const spender = addr(a.spender);
+    const tokenId = int(a.tokenId);
+    const consumed = int(a.consumed);
+    const ref = int(a.ref);
+    if (!owner || !vault || !asset || !spender || tokenId === null || consumed === null || ref === null) return null;
+    return { owner, vault, asset, tokenId, amount: consumed, to: spender, classOrdinal: null, ref };
+  }
+  if (kind !== 'VaultOutflow') return null;
   const to = addr(a.to);
   const tokenId = int(a.tokenId);
   const amount = int(a.amount);
@@ -163,16 +192,24 @@ export function movementOf(argsJson: string): Movement | null {
  *  own vault and moves nothing out of it. */
 const OWN_RELEASE = OUTFLOW_CLASS_NAMES.indexOf('OwnRelease');
 
-/** Whether a movement left the vault: not `OwnRelease`, and not paid to the
- *  same vault (a holder's claim on funds already in their own vault is
- *  recorded as a movement but only frees the balance). The SQL filter below,
+/** Whether a movement left the vault: an allowance settlement that took
+ *  something; otherwise not `OwnRelease`, and not paid to the same vault (a
+ *  holder's claim on funds already in their own vault is recorded as a
+ *  movement but only frees the balance). The SQL filter below,
  *  {@link LEFT_THE_VAULT_SQL}, states the same rule for the long-transaction
  *  read. */
 export function leftTheVault(m: Movement): boolean {
+  if (m.classOrdinal === null) return m.amount > 0n;
   return m.classOrdinal !== OWN_RELEASE && m.to !== m.vault && outflowClassOf(m.classOrdinal) !== null;
 }
-const LEFT_THE_VAULT_SQL = `CAST(json_extract(args_json, '$.class_') AS INTEGER) != ${OWN_RELEASE}
-  AND LOWER(json_extract(args_json, '$.to')) != LOWER(json_extract(args_json, '$.vault'))`;
+const LEFT_THE_VAULT_SQL = `((kind = 'VaultGrantSettled' AND CAST(json_extract(args_json, '$.consumed') AS TEXT) NOT IN ('0', ''))
+  OR (kind = 'VaultOutflow' AND CAST(json_extract(args_json, '$.class_') AS INTEGER) != ${OWN_RELEASE}
+  AND LOWER(json_extract(args_json, '$.to')) != LOWER(json_extract(args_json, '$.vault'))))`;
+
+/** The name and group of a movement, for its alert line. */
+function classOfMovement(m: Movement): { className: string; route: OutflowItem['route'] } | null {
+  return m.classOrdinal === null ? ALLOWANCE_TAKEN : outflowClassOf(m.classOrdinal);
+}
 
 /** Whether an owner wants this alert, from the settings row's flag and, for
  *  the default, the account's protection. */
@@ -199,7 +236,7 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
     const newest = await d.db
       .prepare(
         `SELECT block_number, log_index FROM activity_events
-          WHERE chain_id = ? AND kind = 'VaultOutflow'
+          WHERE chain_id = ? AND ${KINDS_SQL}
           ORDER BY block_number DESC, log_index DESC LIMIT 1`,
       )
       .bind(d.chainId)
@@ -212,8 +249,8 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
 
   const { results: fetched } = await d.db
     .prepare(
-      `SELECT block_number, log_index, tx_hash, block_at, args_json FROM activity_events
-        WHERE chain_id = ? AND kind = 'VaultOutflow' AND vault_emitter IS NULL
+      `SELECT kind, block_number, log_index, tx_hash, block_at, args_json FROM activity_events
+        WHERE chain_id = ? AND ${KINDS_SQL} AND vault_emitter IS NULL
           AND (block_number > ? OR (block_number = ? AND log_index > ?))
         ORDER BY block_number ASC, log_index ASC LIMIT ?`,
     )
@@ -285,7 +322,7 @@ function groupByTx(rows: readonly OutflowRow[]): TxGroup[] {
 function shortTx(tx: TxGroup): TxView {
   const byOwner = new Map<string, Movement[]>();
   for (const row of tx.rows) {
-    const m = movementOf(row.args_json);
+    const m = movementOf(row.args_json, row.kind);
     if (!m || !leftTheVault(m)) continue;
     const list = byOwner.get(m.owner) ?? [];
     list.push(m);
@@ -304,18 +341,18 @@ function shortTx(tx: TxGroup): TxView {
  *  row, so the cursor moves past it only with every owner considered. */
 async function longTx(db: D1Database, chainId: number, tx: TxGroup): Promise<TxView> {
   const block = tx.rows[0]!.block_number;
-  const where = `chain_id = ? AND kind = 'VaultOutflow' AND vault_emitter IS NULL AND block_number = ? AND LOWER(tx_hash) = ?`;
+  const where = `chain_id = ? AND ${KINDS_SQL} AND vault_emitter IS NULL AND block_number = ? AND LOWER(tx_hash) = ?`;
   const [listed, counts, last] = await Promise.all([
     db
       .prepare(
-        `SELECT args_json FROM (
-           SELECT args_json, log_index,
+        `SELECT kind, args_json FROM (
+           SELECT kind, args_json, log_index,
                   ROW_NUMBER() OVER (PARTITION BY LOWER(json_extract(args_json, '$.owner')) ORDER BY log_index) AS rn
              FROM activity_events WHERE ${where} AND ${LEFT_THE_VAULT_SQL}
          ) WHERE rn <= ? ORDER BY log_index`,
       )
       .bind(chainId, block, tx.hash, OUTFLOW_ITEMS_MAX)
-      .all<{ args_json: string }>(),
+      .all<{ kind: string; args_json: string }>(),
     db
       .prepare(
         `SELECT LOWER(json_extract(args_json, '$.owner')) AS owner, COUNT(*) AS n
@@ -327,7 +364,7 @@ async function longTx(db: D1Database, chainId: number, tx: TxGroup): Promise<TxV
   ]);
   const byOwner = new Map<string, Movement[]>();
   for (const r of listed.results) {
-    const m = movementOf(r.args_json);
+    const m = movementOf(r.args_json, r.kind);
     if (!m || !leftTheVault(m)) continue;
     const list = byOwner.get(m.owner) ?? [];
     list.push(m);
@@ -370,7 +407,7 @@ async function alertOwners(
     const listed = moves.slice(0, OUTFLOW_ITEMS_MAX);
     const items: OutflowItem[] = [];
     for (const m of listed) {
-      const cls = outflowClassOf(m.classOrdinal)!; // leftTheVault checked it
+      const cls = classOfMovement(m)!; // leftTheVault checked it
       items.push({
         what: plainField(await d.label(m.asset, m.tokenId, m.amount)) ?? 'an asset',
         to: m.to,
