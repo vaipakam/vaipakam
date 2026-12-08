@@ -8261,7 +8261,7 @@ export const copy = {
       prepayListingBufferBps: B('Collateral-sale listing: price margin above the amount owed'),
       recycleMarginBps: B('Recycling margin'),
       rewardClaimHorizonDays: B('Reward claim horizon'),
-      lapseScheduleVersion: B('Lapse schedule version in force'),
+      lapseScheduleVersion: B('Lapse schedule version set on this network (a reward mirror keeps the canonical network’s)'),
       feeEntitlementActive: B('Full fee tariff (as it acts on this network)'),
       tariffKPerLifYear: B('Full tariff factor per year'),
       rewardHaircutBps: B('Loan-side reward ceiling reduction'),

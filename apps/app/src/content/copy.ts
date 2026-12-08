@@ -8916,8 +8916,8 @@ const copySource = {
     claimHorizonOff: 'off, so no claim clock runs and no reward is removed for age; a zeroed compensation day can still lapse',
     lapseScheduleVersion: 'Lapse schedule version',
     lapseScheduleVersionHint:
-      'The version a day closed now would keep. Each change makes a new version; a closed day keeps its own.',
-    lapseScheduleNone: 'none set, so a closed day never lapses',
+      'The schedule set on this network: the version a day closed here now would keep. Each change makes a new version; a closed day keeps its own. A reward mirror network does not set one: it keeps the schedule the canonical network sends with each day, so its lapse deadlines come from there.',
+    lapseScheduleNone: 'none set on this network; on a reward mirror the deadlines come from the canonical network, so a zeroed day can still lapse',
     discountVpfiPrice: 'VPFI price for fee discounts',
     discountVpfiPriceHint: 'The price used to value a fee discount taken in VPFI.',
     discountVpfiPriceUnset: 'not set, so the discount falls back to the normal fee',
