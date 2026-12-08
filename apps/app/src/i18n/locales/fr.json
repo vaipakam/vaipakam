@@ -4133,11 +4133,12 @@
       "laterNote": "Rien n’a changé. Vous recevrez un seul rappel, si ce coffre atteint 1 000 {{unit}}.",
       "reminder": "Ce coffre vaut au moins 1 000 {{unit}} et la protection est désactivée. Ce rappel ne s’affiche qu’une fois ; la protection reste votre choix.",
       "hide": "Masquer",
-      "unitNoSymbol": "dans la monnaie de référence du protocole"
+      "unitNoSymbol": "dans la monnaie de référence du protocole",
+      "positions": "L’attente de retrait couvre les retraits de ton vault. Elle ne retient pas tes positions : sans le verrou des NFT de position, quiconque a la clé de ton wallet, ou une approbation qu’il a signée, peut déplacer une position aussitôt, avec la garantie ou les remboursements qu’elle porte. Activer la protection verrouille aussi tes NFT de position, sauf si tu décoches la case ; c’est une approbation distincte dans ton wallet. Le déverrouillage attend ton délai. Si ni la protection ni le verrou des NFT de position ne sont actifs, quiconque a la clé de ton wallet peut aussi ouvrir une position avec l’argent de ton vault puis la déplacer, si bien que l’attente de retrait ne lui retient pas non plus cet argent."
     },
     "protection": {
       "title": "Protection du coffre",
-      "lede": "Faites attendre chaque paiement de votre coffre vers votre portefeuille, pour qu’une clé de portefeuille volée ne signifie pas des fonds volés.",
+      "lede": "Fais attendre chaque paiement de ton vault vers ton wallet le délai que tu choisis, pour avoir le temps d’annuler celui que tu n’as pas demandé.",
       "unsupported": "La protection du coffre n’est pas encore disponible sur le déploiement de ce réseau.",
       "unavailable": "Nous n’avons pas pu lire vos réglages de protection pour le moment ; aucune commande n’est donc affichée. Réessayez dans un instant.",
       "loading": "Lecture de vos réglages de protection…",
@@ -4193,7 +4194,7 @@
       "disable": "Désactiver la protection",
       "tightenNote": "Un renforcement prend effet immédiatement. Un assouplissement attend le délai et peut être annulé entre-temps.",
       "lockTitle": "Verrouillage d’urgence",
-      "lockBody": "Verrouillez immédiatement si vous pensez que la clé de votre portefeuille est compromise. Chaque paiement en attente est annulé et rien de nouveau ne peut être mis en file. Le déverrouillage attend le délai.",
+      "lockBody": "Verrouille tout de suite si tu penses que la clé de ton wallet est compromise. Chaque paiement en attente est annulé et rien de nouveau ne peut être mis en file. Verrouiller ton vault verrouille aussi tes NFT de position. Le déverrouillage attend le délai.",
       "payoutRawUnits": "{{amount}} unités brutes de {{token}} (son symbole ou ses décimales n’ont pas pu être lus)",
       "lockOverBody": "Le compte est verrouillé par le portefeuille du propriétaire. Verrouillez-le à nouveau en tant que signataire : seul le verrou d’un signataire empêche le portefeuille du propriétaire d’annuler ou de rediriger un remplacement.",
       "lockNow": "Verrouiller mon coffre maintenant",
@@ -4270,7 +4271,7 @@
       "summaryNftLockOff": "Vos NFT de position ne sont pas verrouillés.",
       "nftLockTitle": "Verrou des NFT de position",
       "nftLockOn": "Vos NFT de position sont verrouillés : aucun ne peut être transféré, et aucune autorisation de transfert ne peut être donnée, tant qu’ils ne sont pas déverrouillés.",
-      "nftLockOff": "Vos NFT de position ne sont pas verrouillés : ils peuvent être transférés comme n’importe quel autre NFT.",
+      "nftLockOff": "Tes NFT de position ne sont pas verrouillés : quiconque a la clé de ton wallet, ou une approbation qu’il a signée, peut déplacer une position aussitôt, avec la garantie ou les remboursements qu’elle porte.",
       "nftLockDelay": "Le déverrouillage attend {{delay}} après votre demande.",
       "nftLockNoDelay": "Le déverrouillage prend effet dès votre demande.",
       "nftUnlockPending": "Un déverrouillage a été demandé. Il peut être appliqué à partir du {{when}} ; annulez-le si vous ne l’avez pas demandé.",
@@ -4329,7 +4330,8 @@
       "proofLinkLabel": "Lien pour le propriétaire du compte",
       "proofExpires": "La preuve ne peut être utilisée qu’une fois, jusqu’au {{when}}.",
       "enableNeedsRecovery": "Définissez d’abord une adresse de récupération (ci-dessus). La protection peut être activée dès qu’une adresse est définie ou en attente.",
-      "enableRecoveryUnknown": "Nous n’avons pas pu lire votre adresse de récupération ; la protection ne peut donc pas être activée d’ici pour le moment."
+      "enableRecoveryUnknown": "Nous n’avons pas pu lire votre adresse de récupération ; la protection ne peut donc pas être activée d’ici pour le moment.",
+      "positionsNote": "L’attente de retrait couvre les retraits de ton vault. Elle ne retient pas tes positions : sans le verrou des NFT de position, quiconque a la clé de ton wallet, ou une approbation qu’il a signée, peut déplacer une position aussitôt, avec la garantie ou les remboursements qu’elle porte. Activer la protection verrouille aussi tes NFT de position, sauf si tu décoches la case ; c’est une approbation distincte dans ton wallet. Le déverrouillage attend ton délai. Si ni la protection ni le verrou des NFT de position ne sont actifs, quiconque a la clé de ton wallet peut aussi ouvrir une position avec l’argent de ton vault puis la déplacer, si bien que l’attente de retrait ne lui retient pas non plus cet argent."
     },
     "autoExtend": {
       "title": "Prolongation automatique",
