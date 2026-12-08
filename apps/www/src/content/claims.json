@@ -96,6 +96,78 @@
       "switch": null,
       "state": "waiting",
       "note": "The guide's token page does not ship before #3266 is done."
+    },
+    {
+      "id": "open-to-any-token",
+      "feature": "Any ERC-20, ERC-721 or ERC-1155 asset can be named in an offer: there is no list of assets, and the same readings apply to every asset",
+      "cards": [],
+      "switch": null,
+      "state": "true",
+      "note": "No asset list in the contracts (the no-gating principle). Base Sepolia deploy of 2026-11-17 carries it."
+    },
+    {
+      "id": "asset-pause",
+      "feature": "The per-asset pause: the pause keys can stop new offers and loans in one asset; repay, adding collateral, liquidation, default and claims stay open; a lender sale, an advance, a handover to a new borrower, an in-place extension and a collateral withdrawal wait for the lift; each pause and lift is an event",
+      "cards": [],
+      "switch": null,
+      "state": "true",
+      "note": "AdminFacet.pauseAsset / unpauseAsset, events AssetPauseEnabled / AssetPauseDisabled. Refusals: SaleExitVerdictFacet, LenderAdvanceFacet, InstantTakeoverFacet, PrecloseFacet.transferObligationViaOffer, AutoLifecycleFacet, PartialWithdrawalFacet (LibFacet.requireLoanAssetsNotPaused); close-outs and AddCollateralFacet never ask. Base Sepolia deploy of 2026-11-17 carries it. The published ground from a fixed list is #3978 and is not claimed."
+    },
+    {
+      "id": "price-guard",
+      "feature": "Prices are read through the price guard from the network's feeds, and a step whose price the guard does not trust is refused",
+      "cards": [],
+      "switch": null,
+      "state": "true",
+      "note": "OracleFacet forwards to PriceGuard (#3272). Base Sepolia deploy of 2026-11-17 carries it."
+    },
+    {
+      "id": "depth-tiers",
+      "feature": "The depth test at a floor size and three larger sizes on the same network's exchanges, a tier earned only by passing every size up to its own",
+      "cards": [],
+      "switch": null,
+      "state": "true",
+      "note": "OracleFacet._liquidityTier (#2752, #1007). Base Sepolia deploy of 2026-11-17 carries it."
+    },
+    {
+      "id": "keeper-confirmation",
+      "feature": "The effective tier is the lower of the measured tier and the keeper's confirmed tier, which starts at the first tier and can only hold an asset down",
+      "cards": [],
+      "switch": null,
+      "state": "true",
+      "note": "OracleFacet.getEffectiveLiquidityTier, ConfigFacet.setKeeperTier. Base Sepolia deploy of 2026-11-17 carries it. The tier decided on the chain from its own readings (#4083) replaces this and is not claimed."
+    },
+    {
+      "id": "unpriced-worth",
+      "feature": "An asset that is not liquid is worth nothing to every risk figure",
+      "cards": [],
+      "switch": null,
+      "state": "true",
+      "note": "LibNumeraireValue liquid value; PRC-530. Base Sepolia deploy of 2026-11-17 carries it."
+    },
+    {
+      "id": "tier-caps",
+      "feature": "The cap on loan-to-value at opening set by the collateral's tier, zero for a liquid asset with no tier, while the tier caps are on",
+      "cards": [],
+      "switch": "depthTieredLtvEnabled",
+      "state": "true",
+      "note": "LibVaipakam.effectiveTierMaxInitLtvBps. getDepthTieredLtvEnabled() read true on Base Sepolia on 2026-12-08."
+    },
+    {
+      "id": "vault-access",
+      "feature": "Each vault owner's access setting (deepest assets only by default, every tiered liquid asset, or a custom setting naming each pair with an asset that is not liquid), a raise waiting the network's wait and a lowering at once; the page says the setting applies only while the network's access gate is on",
+      "cards": [],
+      "switch": "riskAccessGateEnabled",
+      "state": "true",
+      "note": "RiskAccessFacet, LibRiskAccess (#671, #3717). getRiskAccessGateEnabled() read true and the wait 48 hours on Base Sepolia on 2026-12-08."
+    },
+    {
+      "id": "unpriced-loans",
+      "feature": "A loan with an asset that is not liquid opens only where both parties named it so and, while the access gate is on, each vault has the custom setting for the pair; it has no loan-to-value or health factor, and on default the whole collateral goes to the lender",
+      "cards": [],
+      "switch": "riskAccessGateEnabled",
+      "state": "true",
+      "note": "Illiquid acknowledgement at offer and accept, LibRiskAccess pair consent, DefaultedFacet full transfer. Base Sepolia deploy of 2026-11-17 carries it."
     }
   ]
 }

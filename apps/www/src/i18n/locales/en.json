@@ -50,7 +50,8 @@
     "smartContracts": "Smart Contracts",
     "discord": "Discord",
     "disclaimer": "Vaipakam is a decentralized, non-custodial protocol. Users are responsible for their own regulatory compliance.",
-    "protocolConsole": "Protocol Console"
+    "protocolConsole": "Protocol Console",
+    "forProjects": "For projects"
   },
   "languagePicker": {
     "ariaLabel": "Display language"
@@ -556,6 +557,14 @@
     "adminKnobs": {
       "title": "Protocol Console Docs — Governance Parameters Reference | Vaipakam",
       "description": "Reference for every governance-tunable Vaipakam parameter: current defaults, hard bounds, and recommended operational zones — LTV tiers, fees, grace periods, and more."
+    },
+    "forProjects": {
+      "title": "For projects: how the platform treats any token — Vaipakam",
+      "description": "What the platform reads about any token or collection, what each reading decides, and what it never does for a project. No listing, no review, no endorsement."
     }
+  },
+  "forProjects": {
+    "statement": "Anyone can use any token on the platform. The platform does not list, review or endorse tokens or projects.",
+    "statementLabel": "About tokens and projects"
   }
 }

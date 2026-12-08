@@ -66,6 +66,7 @@ export const ROUTES = [
   '/help/advanced',
   '/help/technical',
   '/help/search',
+  '/for-projects',
   '/discord',
   '/terms',
   '/privacy',
