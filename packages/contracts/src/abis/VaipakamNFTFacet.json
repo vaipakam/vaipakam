@@ -257,6 +257,19 @@
   },
   {
     "type": "function",
+    "name": "positionTokenIdBase",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "positionTransferCooldownSec",
     "inputs": [],
     "outputs": [
@@ -389,6 +402,19 @@
   },
   {
     "type": "function",
+    "name": "setPositionTokenIdBase",
+    "inputs": [
+      {
+        "name": "base",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "setPositionTransferCooldownSec",
     "inputs": [
       {
@@ -501,6 +527,19 @@
         "name": "tokenId",
         "type": "uint256",
         "indexed": true,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PositionTokenIdBaseSet",
+    "inputs": [
+      {
+        "name": "base",
+        "type": "uint256",
+        "indexed": false,
         "internalType": "uint256"
       }
     ],
@@ -684,6 +723,60 @@
         "name": "vault",
         "type": "address",
         "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PositionTokenIdBaseAfterFirstId",
+    "inputs": [
+      {
+        "name": "highestId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PositionTokenIdBaseAlreadySet",
+    "inputs": [
+      {
+        "name": "base",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PositionTokenIdBaseNotThisNetwork",
+    "inputs": [
+      {
+        "name": "given",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "expected",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PositionTokenIdChainIdTooLarge",
+    "inputs": [
+      {
+        "name": "chainId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxChainId",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   },

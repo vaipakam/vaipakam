@@ -4,7 +4,7 @@ import { classifyAbsence, readNftAbsence } from './nftAbsence';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
 
-const clientReturning = (impl: () => Promise<unknown>) => {
+const clientReturning = (impl: (args?: unknown) => Promise<unknown>) => {
   const readContract = vi.fn(impl);
   return { client: { readContract } as unknown as PublicClient, readContract };
 };
@@ -34,7 +34,9 @@ describe('classifyAbsence', () => {
 
 describe('readNftAbsence', () => {
   it('reads the view at the block that established the absence', async () => {
-    const { client, readContract } = clientReturning(async () => 9n);
+    const { client, readContract } = clientReturning(async (args?: unknown) =>
+      (args as { functionName: string }).functionName === 'positionTokenIdBase' ? 0n : 9n,
+    );
     expect(await readNftAbsence(client, DIAMOND, 3n, 1234n)).toBe('retired');
     expect(readContract).toHaveBeenCalledWith(
       expect.objectContaining({ functionName: 'highestTokenId', blockNumber: 1234n }),
