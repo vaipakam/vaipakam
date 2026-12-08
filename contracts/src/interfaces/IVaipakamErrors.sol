@@ -1962,4 +1962,13 @@ interface IVaipakamErrors {
     /// @notice `terms.nonce` was already consumed by `terms.acceptor` — a
     ///         captured acceptance signature cannot be replayed.
     error AcceptNonceUsed();
+
+    /// @notice #3396 — the lender side's terminal claim waits while `count`
+    ///         open-loan records parked on `loanId` are not yet released:
+    ///         the claim's amount is the sum of every arrival, so it pays
+    ///         only once each record has reached the held store. Release each
+    ///         with {SettlementLegFacet.releaseParkedHeldLeg}. Raised by the
+    ///         one final-claim step ({LibLenderSide.markFinalClaimed}), so
+    ///         every terminal of the lender side waits alike.
+    error HeldLenderLegsParked(uint256 loanId, uint256 count);
 }

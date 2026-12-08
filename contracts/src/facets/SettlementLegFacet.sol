@@ -87,13 +87,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
 
     /// @notice #3396 — nothing is parked for `loanId`'s lender side by `payer`.
     error NoParkedHeldLeg(uint256 loanId, address payer);
-    /// @notice #3396 — the lender side's terminal claim waits while `count`
-    ///         open-loan records parked on `loanId` are not yet released:
-    ///         the claim's amount is the sum of every arrival, so it pays
-    ///         only once each record has reached the held store. Release each
-    ///         with {releaseParkedHeldLeg}.
-    error HeldLenderLegsParked(uint256 loanId, uint256 count);
-
     /// @notice Where a treasury share comes from: a payer's wallet (their
     ///         allowance to the Diamond), a user's vault, or proceeds the
     ///         Diamond holds from a settlement.

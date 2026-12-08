@@ -10,6 +10,7 @@ import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {WeirdERC20Mock} from "./mocks/WeirdERC20Mock.sol";
@@ -229,7 +230,7 @@ contract ParkEveryLenderLegTest is SetupTest {
 
         w.setFrozen(lVault, false);
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSelector(SettlementLegFacet.HeldLenderLegsParked.selector, LOAN, 1));
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.HeldLenderLegsParked.selector, LOAN, 1));
         ClaimFacet(address(diamond)).claimAsLender(LOAN);
 
         SettlementLegFacet(address(diamond)).releaseParkedHeldLeg(LOAN, borrower);
