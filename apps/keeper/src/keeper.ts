@@ -49,7 +49,7 @@ import { readCutoffMs } from './runWindow';
 import { parseLiquidationLoan } from './liquidationLoan';
 import { tryMatchLiquidation } from './matchLiquidation';
 import { describeFailure, redactedError } from '@vaipakam/lib/errorDescription';
-import { inTermOnLoanClock } from './loanClockReads';
+import { partialWindowOnLoanClock } from './loanClockReads';
 import {
   FORCED_SALE_KIND,
   forcedSaleQuoteAmount,
@@ -119,7 +119,25 @@ function parsePosIntEnv(v: string | undefined, dflt: number): number {
  *  point of "partial". Callers fall back to full liquidation when the
  *  computed fraction hits the upper clamp.
  */
-function computeOptimalPartialFractionBps(
+/**
+ * #4110: the swap efficiency the partial sizing uses, given the late-fee
+ * rate the slice pays on the principal it retires.
+ *
+ * The contract splits a partial's proceeds so that the principal retired is
+ * proceeds / (k + l) per unit of BPS, where k covers the liquidator incentive
+ * and the handling fee and l is the late-fee rate (0 inside the term,
+ * `RiskFacet._partialSplit`). In term the sizing's 9_500 stands for 1 / k;
+ * past the due date the same proceeds retire less principal, so the
+ * efficiency is 1 / (1 / 9_500 + l), in BPS. At l = 0 it is 9_500 exactly,
+ * so a loan in term is sized as before; at the 5% cap it is about 9_070.
+ */
+export function partialSwapEfficiencyBps(lateFeeBps: bigint, inTermEfficiencyBps: number = 9_500): number {
+  const l = Number(lateFeeBps);
+  if (!(l > 0)) return inTermEfficiencyBps;
+  return Math.floor(1e8 / (1e8 / inTermEfficiencyBps + l));
+}
+
+export function computeOptimalPartialFractionBps(
   hfRaw: bigint,
   liqThresholdBps: bigint,
   targetBufferBps: number = 500,
@@ -425,12 +443,10 @@ export async function maybeAutonomousLiquidate(
   if (!ctx) return false;
 
   try {
-    // Read the loan by field name (#2733). `startTime` + `durationDays`
-    // decide whether the partial path is open (partial is in-term only by
-    // contract design), and `liquidationLtvBpsAtInit` is the threshold the
-    // loan's health factor is computed against: the sizer below needs the
-    // SAME number the contract uses, and this is it. A struct this keeper
-    // does not recognise is not acted on at all.
+    // Read the loan by field name (#2733). `liquidationLtvBpsAtInit` is the
+    // threshold the loan's health factor is computed against: the sizer
+    // below needs the SAME number the contract uses, and this is it. A
+    // struct this keeper does not recognise is not acted on at all.
     const loan = parseLiquidationLoan(
       await publicClient.readContract({
         address: ctx.diamond,
@@ -462,17 +478,17 @@ export async function maybeAutonomousLiquidate(
     const liqThresholdBps = BigInt(loan.liquidationLtvBpsAtInit);
 
     // Partial-liquidation decision: when the loan is only mildly-to-
-    // moderately undercollateralized AND still in-term, a precisely-
+    // moderately undercollateralized AND before its grace end, a precisely-
     // sized partial sweep restores HF >= 1 without closing the
     // position. The on-chain `triggerPartialLiquidation` checks the
     // post-mutation HF strictly improves AND lands >= 1.0 (and no
     // higher than the governance ceiling); a refused size is searched
     // around in-tick, below, before any fall-back to full liquidation.
     //
-    // Past maturity this keeper does not try a partial: the contract
-    // allows one until the grace period ends (#4096), charging the late
-    // fee on the principal retired, but this sizing does not count that
-    // fee yet, so the loan goes to the full route as before.
+    // Past the due date a partial stays open until the grace period ends
+    // (#4096), and the slice pays the late fee on the principal it retires.
+    // The sizing counts that fee (#4110): the same proceeds retire less
+    // principal, so the slice is sized larger for the same health factor.
     //
     // Why prefer partial when feasible: a smaller swap means lower
     // market impact + cleaner fill (higher chance the keeper actually
@@ -486,22 +502,22 @@ export async function maybeAutonomousLiquidate(
     // fraction works.
     const partialMinHfBps = parsePosIntEnv(env.PARTIAL_LIQ_MIN_HF_BPS, 9500);
     const partialMinHfRaw = (10n ** 18n * BigInt(partialMinHfBps)) / 10_000n;
-    // #2808 — "in term" is measured against the EFFECTIVE due date on the
-    // loan clock (#668 / #935): the keeper's own in-term rule
-    // reads `LibLoanClock.maturity`, which a pause moved later. The original
-    // `startTime + durationDays` would send a loan a pause kept in term
-    // straight to full liquidation. When that date is unknown the loan is
-    // skipped this tick (and retried next tick) rather than sized against a
-    // date the chain may not hold it to.
+    // #2808 / #4110: where the loan stands is read from the contract's own
+    // loan clock: the EFFECTIVE due date and grace end (`getLoanDeadlines`,
+    // a pause moves both later), and past the due date the late-fee rate
+    // the slice will pay (the schedule, from a start moved by any sequencer
+    // outage). When any of it is unknown the loan is skipped this tick (and
+    // retried next tick) rather than sized against a date or a rate the
+    // chain may not hold it to.
     const nowTs = BigInt(Math.floor(Date.now() / 1000));
-    const term = await inTermOnLoanClock(publicClient, ctx.diamond, loan, nowTs);
-    if (!term.known) {
+    const window = await partialWindowOnLoanClock(publicClient, ctx.diamond, loanIdBig, nowTs);
+    if (!window.known) {
       console.log(
-        `[keeper] loan=${loanId} chain=${chain.name} skipped: its due date (and whether a partial is allowed) is unknown — ${term.reason}`,
+        `[keeper] loan=${loanId} chain=${chain.name} skipped: its due date (and whether a partial is allowed) is unknown — ${window.reason}`,
       );
       return false;
     }
-    const inTerm = term.inTerm;
+    const partialOpen = window.phase !== 'pastGrace';
 
     // #395 (Codex r5 P2) — read the LIVE on-chain over-liquidation ceiling so
     // the keeper tracks a governance change. If governance lowers
@@ -528,13 +544,13 @@ export async function maybeAutonomousLiquidate(
       hfRaw,
       liqThresholdBps,
       undefined,
-      undefined,
+      partialSwapEfficiencyBps(window.lateFeeBps),
       undefined,
       undefined,
       undefined,
       ceilingHfBps,
     );
-    // Partial path is feasible when: in-term, HF below 1 but not so
+    // Partial path is feasible when: before the grace end, HF below 1 but not so
     // deeply distressed the per-asset math says we need > 75% (the
     // upper clamp from computeOptimalPartialFractionBps means a
     // returned 7_500n is the "no, use full instead" signal — above
@@ -544,7 +560,7 @@ export async function maybeAutonomousLiquidate(
     // least at the configured floor (default 0.95 — the floor is a
     // coarse cutoff below which a partial is not attempted at all).
     const partialEligible =
-      inTerm &&
+      partialOpen &&
       hfRaw >= partialMinHfRaw &&
       hfRaw < 10n ** 18n &&
       optimalPartialFractionBps > 0n &&
