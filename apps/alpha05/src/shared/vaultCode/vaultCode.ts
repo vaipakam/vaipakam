@@ -100,8 +100,12 @@ export async function readVaultCodeFacts(c: PublicClient, diamond: Hex, account:
     readD<Hex>(FACTORY, 'getUserVaultAddress', [account]),
     readD<boolean>(ADMIN_PAUSED, 'paused'),
   ]);
-  const beacon = beaconRaw === null || ZERO.test(beaconRaw) ? null : beaconRaw;
-  const vault = vaultRaw === null || ZERO.test(vaultRaw) ? null : vaultRaw;
+  // An unread registry or vault address is never read as "none": the
+  // section then says its facts could not be read.
+  if (beaconRaw === null) throw new Error('the vault code registry address could not be read');
+  if (vaultRaw === null) throw new Error('your vault address could not be read');
+  const beacon = ZERO.test(beaconRaw) ? null : beaconRaw;
+  const vault = ZERO.test(vaultRaw) ? null : vaultRaw;
   const base = { account, beacon, vault, paused, chainNow: Number(block.timestamp), readAt: Date.now() };
   if (beacon === null) {
     return { ...base, current: null, resolved: null, pinned: null, pinnedStatus: null, pinDelay: null, pendingPin: undefined, proposal: undefined, codeDelay: null, posture: null };
@@ -186,11 +190,12 @@ export function proposalEffect(f: VaultCodeFacts): ProposalEffect | null {
   const at = p.executableAt;
   // With no vault yet, a new vault takes whatever is current when it is made.
   const pin = f.vault === null ? 0 : f.pinned;
-  // A pin whose standing was not read cannot say which version the vault runs.
-  if (pin !== null && pin !== 0 && f.pinnedStatus === null) return null;
+  // An unread pin, or a pin whose standing was not read, cannot say what the
+  // change does to this vault: the effect is unknown, never "other".
+  if (pin === null || (pin !== 0 && f.pinnedStatus === null)) return null;
+  if (p.kind === 'revoke' && f.current === null) return null;
   const livePin = pin !== null && pin !== 0 && f.pinnedStatus === 'registered' ? pin : 0;
   if (p.kind === 'current') {
-    if (pin === null) return { kind: 'other', at };
     return livePin === 0 ? { kind: 'follows', to: p.id, at } : { kind: 'staysPinned', on: livePin, to: p.id, at };
   }
   if (livePin !== 0 && p.id === livePin) {
@@ -199,7 +204,7 @@ export function proposalEffect(f: VaultCodeFacts): ProposalEffect | null {
     const to = p.id === f.current ? p.successorId : f.current;
     return { kind: 'pinWithdrawn', from: p.id, to, at };
   }
-  if (livePin === 0 && pin !== null && f.current !== null && p.id === f.current) return { kind: 'currentWithdrawn', from: p.id, to: p.successorId, at };
+  if (livePin === 0 && p.id === f.current) return { kind: 'currentWithdrawn', from: p.id, to: p.successorId, at };
   return { kind: 'other', at };
 }
 

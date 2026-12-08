@@ -2927,7 +2927,7 @@ export const copy = {
     effPinWithdrawnCurrent: A('Version {{from}}, which you chose, is proposed for withdrawal from {{at}}. Your vault will then run the platform’s current version.'),
     effCurrentWithdrawn: A('Version {{from}}, which your vault runs, is proposed for withdrawal from {{at}}. Your vault will then run version {{to}}.'),
     effOther: B('A change to another code version is proposed, from {{at}}; your vault’s version stays as it is.'),
-    proposalEffectUnread: A('A vault code change is proposed, but what it does to your vault could not be worked out, because your chosen version’s standing could not be read.'),
+    proposalEffectUnread: A('A vault code change is proposed, but what it does to your vault could not be worked out, because your vault’s version facts could not be read.'),
     proposalUnread: A('Whether a vault code change is proposed could not be read. That is not the same as none.'),
     fixNote: A('A version can be withdrawn at once for a security fix. Your vault then runs the current version, with no step from you.'),
     protectedOffer: A('Protected mode is on. You can also keep your vault on version {{version}}, so new vault code reaches it only after your signature and your delay.'),

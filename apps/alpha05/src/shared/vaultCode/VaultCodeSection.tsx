@@ -46,6 +46,8 @@ export function effectSentence(e: ProposalEffect, copy: Pick<Copy, 'format'>): s
  *  vault keeps an older one, or the owner's own request is due. */
 export function needsAttention(f: VaultCodeFacts, now: number): boolean {
   const e = proposalEffect(f);
+  // A proposal whose effect on this vault is unknown is shown, not hidden.
+  if (f.proposal !== null && f.proposal !== undefined && e === null) return true;
   if (e !== null && (e.kind === 'follows' || e.kind === 'pinWithdrawn' || e.kind === 'currentWithdrawn')) return true;
   if (f.pinned !== null && f.pinned !== 0 && f.pinnedStatus === 'registered' && f.current !== null && f.current !== f.pinned) return true;
   return f.pendingPin !== null && f.pendingPin !== undefined && now >= f.pendingPin.executableAt;

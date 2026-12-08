@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Log } from 'viem';
 import { needsAttention, effectSentence } from './VaultCodeSection';
-import { BEACON, pendingFrom, pinCall, pinChoices, pinRecorded, pinRefusals, proposalEffect, proposalFrom, type VaultCodeFacts } from './vaultCode';
+import { BEACON, readVaultCodeFacts, pendingFrom, pinCall, pinChoices, pinRecorded, pinRefusals, proposalEffect, proposalFrom, type VaultCodeFacts } from './vaultCode';
 
 type Hex = `0x${string}`;
 const ACCOUNT: Hex = '0x00000000000000000000000000000000000000a1';
@@ -68,8 +68,13 @@ describe('proposalEffect', () => {
   it('an unread standing of the kept version states no effect', () => {
     expect(proposalEffect(facts({ pinned: 2, pinnedStatus: null, proposal: { kind: 'current', id: 4, executableAt: 9 } }))).toBeNull();
   });
-  it('an unread pin is never read as following', () => {
-    expect(proposalEffect(facts({ pinned: null, proposal: { kind: 'current', id: 4, executableAt: 9 } }))).toEqual({ kind: 'other', at: 9 });
+  it('an unread pin or current version leaves the effect unknown, never "other"', () => {
+    expect(proposalEffect(facts({ pinned: null, proposal: { kind: 'current', id: 4, executableAt: 9 } }))).toBeNull();
+    expect(proposalEffect(facts({ pinned: null, proposal: { kind: 'revoke', id: 3, successorId: 4, executableAt: 9 } }))).toBeNull();
+    expect(proposalEffect(facts({ current: null, proposal: { kind: 'revoke', id: 3, successorId: 4, executableAt: 9 } }))).toBeNull();
+  });
+  it('the banner shows a proposal whose effect is unknown', () => {
+    expect(needsAttention(facts({ pinned: null, proposal: { kind: 'current', id: 4, executableAt: 9 } }), 1000)).toBe(true);
   });
 });
 
@@ -189,5 +194,22 @@ describe('section helpers', () => {
   });
   it('says a kept version stays, naming both versions', () => {
     expect(effectSentence({ kind: 'staysPinned', on: 2, to: 4, at: 0 }, copy)).toContain('"to":"4","on":"2"');
+  });
+});
+
+describe('readVaultCodeFacts', () => {
+  const client = (answers: Record<string, unknown>) =>
+    ({
+      getBlock: async () => ({ number: 1n, timestamp: 1000n }),
+      readContract: async ({ functionName }: { functionName: string }) => {
+        const a = answers[functionName];
+        if (a instanceof Error) throw a;
+        return a;
+      },
+    }) as never;
+  const revert = Object.assign(new Error('execution reverted'), { name: 'ContractFunctionExecutionError' });
+  it('never reads an unread registry or vault address as none', async () => {
+    await expect(readVaultCodeFacts(client({ getVaultBeacon: revert, getUserVaultAddress: VAULT, paused: false }), DIAMOND, ACCOUNT)).rejects.toThrow();
+    await expect(readVaultCodeFacts(client({ getVaultBeacon: BEACON_AT, getUserVaultAddress: revert, paused: false }), DIAMOND, ACCOUNT)).rejects.toThrow();
   });
 });
