@@ -1309,7 +1309,7 @@ contract HelperTest {
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderCashOutSelectors`.
     function getLenderCashOutFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](14);
+        selectors = new bytes4[](15);
         selectors[0] = bytes4(keccak256("MAX_SELL_NOW_SOURCES()"));
         selectors[1] = LenderCashOutFacet.cashOptions.selector;
         selectors[2] = LenderCashOutFacet.sellNow.selector;
@@ -1325,6 +1325,7 @@ contract HelperTest {
         // The slot routes' previews, moved off InstantTakeoverFacet (EIP-170).
         selectors[12] = LenderCashOutFacet.previewTakeover.selector;
         selectors[13] = LenderCashOutFacet.previewSellToSlot.selector;
+        selectors[14] = LenderCashOutFacet.screenTakeoverIncoming.selector;
     }
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderAdvanceSelectors`.

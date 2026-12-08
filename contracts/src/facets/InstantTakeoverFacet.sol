@@ -5,7 +5,6 @@ pragma solidity ^0.8.29;
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
-import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
@@ -17,7 +16,6 @@ import {LibLoan} from "../libraries/LibLoan.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {LibSlotAsNew} from "../libraries/LibSlotAsNew.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibSlotSale} from "../libraries/LibSlotSale.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibNewLoanRisk} from "../libraries/LibNewLoanRisk.sol";
@@ -31,6 +29,7 @@ import {ProfileFacet} from "./ProfileFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 import {InstantMarketFacet} from "./InstantMarketFacet.sol";
+import {LenderCashOutFacet} from "./LenderCashOutFacet.sol";
 
 /**
  * @title  InstantTakeoverFacet
@@ -398,7 +397,9 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
             // principal (#3339): the discount is that shortfall.
             LibProtectedAccount.requireLockedSaleFloor(holder, loan.principal - price);
         }
-        _screenIncoming(s, loan, holder, incoming, borrowerNow);
+        // The incoming lender's screens, hosted on LenderCashOutFacet for
+        // EIP-170 room; a refusal bubbles unchanged.
+        LenderCashOutFacet(address(this)).screenTakeoverIncoming(loanId, holder, incoming, borrowerNow);
     }
 
     /// @dev The incoming slot admits the loan as if it were opened now, and
@@ -482,41 +483,5 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         // The incoming lender takes the loan on as new: the one new-loan
         // check (live cap and admission floor, branch-aware) the accept runs.
         LibNewLoanRisk.requireAdmissible(loan.id, loan.collateralAsset);
-    }
-
-    /// @dev The incoming lender is screened as a standing participant:
-    ///      sanctions, the position-move screen (its read-only half: the
-    ///      takeover's own call to the gate refuses exactly these and may also
-    ///      clear a stale registry entry), country and KYC against the
-    ///      borrower, and risk access for the pair.
-    function _screenIncoming(
-        LibVaipakam.Storage storage s,
-        LibVaipakam.Loan storage loan,
-        address holder,
-        address incoming,
-        address borrowerNow
-    ) private view {
-        LibVaipakam.assertMayOpenScreen(incoming);
-        if (LibVaipakam.positionMovePartyBlocked(holder)) revert LibVaipakam.SanctionedAddress(holder);
-        if (LibVaipakam.positionMovePartyBlocked(incoming)) revert LibVaipakam.SanctionedAddress(incoming);
-        LibCompliance.enforceCountryAndKyc(
-            address(this), incoming, borrowerNow, loan.principalAsset, loan.principal,
-            loan.collateralAsset, loan.collateralAmount
-        );
-        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
-            LibRiskAccess.assertActorMayTransact(
-                s,
-                incoming,
-                LibRiskAccess.PairId({
-                    lendAsset: loan.principalAsset,
-                    lendType: loan.assetType,
-                    lendTokenId: loan.tokenId,
-                    collAsset: loan.collateralAsset,
-                    collType: loan.collateralAssetType,
-                    collTokenId: loan.collateralTokenId,
-                    prepayAsset: loan.prepayAsset
-                })
-            );
-        }
     }
 }

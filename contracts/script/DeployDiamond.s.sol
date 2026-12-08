@@ -2855,7 +2855,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      lender's cash choices, "Sell now", its preview, and the
     ///      Diamond-internal fill entries.
     function _getLenderCashOutSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](14);
+        s = new bytes4[](15);
         s[0] = bytes4(keccak256("MAX_SELL_NOW_SOURCES()"));
         s[1] = LenderCashOutFacet.cashOptions.selector;
         s[2] = LenderCashOutFacet.sellNow.selector;
@@ -2872,6 +2872,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // The slot routes' previews, moved off InstantTakeoverFacet (EIP-170).
         s[12] = LenderCashOutFacet.previewTakeover.selector;
         s[13] = LenderCashOutFacet.previewSellToSlot.selector;
+        // The takeover's incoming-lender screens, moved off InstantTakeoverFacet (EIP-170).
+        s[14] = LenderCashOutFacet.screenTakeoverIncoming.selector;
     }
 
     /// @dev Selectors for `FallbackMatchLegFacet` — the fallback record's

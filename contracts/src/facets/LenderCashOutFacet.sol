@@ -16,6 +16,8 @@ import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {LibSaleInstruction} from "../libraries/LibSaleInstruction.sol";
+import {LibCompliance} from "../libraries/LibCompliance.sol";
+import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 
 /**
  * @title  LenderCashOutFacet
@@ -618,6 +620,47 @@ contract LenderCashOutFacet is DiamondReentrancyGuard, DiamondPausable {
             return (true, "", p);
         } catch (bytes memory reason) {
             return (false, reason, 0);
+        }
+    }
+
+    /**
+     * @notice The incoming lender's screens on a slot takeover or a sale to a
+     *         buying slot, as a standing participant: sanctions, the
+     *         position-move screen (its read-only half: the takeover's own
+     *         call to the gate refuses exactly these and may also clear a
+     *         stale registry entry), country and KYC against the borrower,
+     *         and risk access for the pair. Reverts with the first refusal.
+     * @dev    The body of `InstantTakeoverFacet`'s admission step, moved here
+     *         unchanged for EIP-170 room; the takeover, its sale and both
+     *         previews reach it through the admission rule. Read-only.
+     */
+    function screenTakeoverIncoming(uint256 loanId, address holder, address incoming, address borrowerNow)
+        external
+        view
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        LibVaipakam.assertMayOpenScreen(incoming);
+        if (LibVaipakam.positionMovePartyBlocked(holder)) revert LibVaipakam.SanctionedAddress(holder);
+        if (LibVaipakam.positionMovePartyBlocked(incoming)) revert LibVaipakam.SanctionedAddress(incoming);
+        LibCompliance.enforceCountryAndKyc(
+            address(this), incoming, borrowerNow, loan.principalAsset, loan.principal,
+            loan.collateralAsset, loan.collateralAmount
+        );
+        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
+            LibRiskAccess.assertActorMayTransact(
+                s,
+                incoming,
+                LibRiskAccess.PairId({
+                    lendAsset: loan.principalAsset,
+                    lendType: loan.assetType,
+                    lendTokenId: loan.tokenId,
+                    collAsset: loan.collateralAsset,
+                    collType: loan.collateralAssetType,
+                    collTokenId: loan.collateralTokenId,
+                    prepayAsset: loan.prepayAsset
+                })
+            );
         }
     }
 }
