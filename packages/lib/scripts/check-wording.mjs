@@ -1,0 +1,284 @@
+#!/usr/bin/env node
+/**
+ * The one wording check (#3886). Every app's typecheck runs it over its own
+ * copy; what it refuses is DATA, not code:
+ *
+ *  - `wording/rules.json` — each rule names its terms, the decision it comes
+ *    from, what to write instead, which text it reads, the language it binds
+ *    and (optionally) the part of the repository it applies to. The rules
+ *    folded in here were three checks before: the retired product label
+ *    (#3317, #4305: every language, every text file), the vault wording
+ *    (#4310: English copy) and the leverage wording (owner rule 2026-12-02:
+ *    English copy). The site rules (#3886) bind the website's English copy.
+ *  - `wording/exceptions.json` — the files allowed to carry a refused term
+ *    for now, each naming the rule, a reason and its kind:
+ *      `not-yet-reworded` old wording waiting for its rewrite. This list may
+ *        only SHRINK: its length must equal NOT_YET_REWORDED_CEILING below, so
+ *        adding an entry needs a reviewed change to this script, and
+ *        removing one needs the ceiling lowered with it.
+ *      `quote` text that must quote the term (the Terms, a legal page), per
+ *        file and per rule, with its reason.
+ *    An entry that no longer matches anything in a file the run read fails,
+ *    so a fixed file cannot keep its exception.
+ *
+ * A translation gets its own rules (language "de", "ja" and so on) in the
+ * change that brings them; until then an English rule binds English text
+ * only, because a word list guessed in ten languages would be wrong.
+ *
+ * The text a rule reads (`reads`):
+ *   text        every line of every text file given (code and comments too:
+ *               the label reaches readers through titles and descriptions)
+ *   locale      the string values of a locale file (`locales/<lang>.json`,
+ *               or `en.json`), reported by key path
+ *   page        a content page: `*.<lang>.md`, or a plain `.md` under a
+ *               `content/` or `pages/` folder (English); code spans, fenced
+ *               blocks and anchor ids are blanked first
+ *   copyModule  an app's `copy.ts` (English), every line
+ *   jsx         the text between tags in a `.tsx` file (English)
+ *
+ * Usage: node check-wording.mjs <file-or-dir>...
+ */
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { dirname, join, relative, resolve, basename } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+/**
+ * The number of `not-yet-reworded` exceptions. It may only come DOWN: a new
+ * entry needs this number raised in a reviewed change, which is the point.
+ */
+export const NOT_YET_REWORDED_CEILING = 0;
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const REPO_ROOT = resolve(HERE, '..', '..', '..');
+
+const TEXT = /\.(json|ts|tsx|js|mjs|cjs|md|svg|html|txt)$/;
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'coverage', 'out']);
+const HEADLINE_KEY = /(title|heading|headline|tagline)/i;
+const LANG = /^[a-z]{2}(?:-[A-Z]{2})?$/;
+
+/** Blanks every character but line breaks, so line numbers stay true. */
+const blank = (m) => m.replace(/[^\n]/g, ' ');
+
+/** Blanks code spans, fenced blocks and anchor ids in a content page. */
+export function maskCode(text) {
+  return text
+    .replace(/```[\s\S]*?```/g, blank)
+    .replace(/`[^`\n]*`/g, blank)
+    // An anchor id is a link target kept stable for old links, not copy.
+    .replace(/<a\s+id="[^"]*"\s*><\/a>/g, blank);
+}
+
+/**
+ * The text between tags in a .tsx file, with everything else blanked, so a
+ * hit keeps its line number. Expressions in braces are not text.
+ */
+export function jsxText(source) {
+  let out = '';
+  let i = 0;
+  const re = />([^<>{}]*)(?=<|\{)/g;
+  let m;
+  while ((m = re.exec(source))) {
+    const start = m.index + 1;
+    out += blank(source.slice(i, start)) + m[1];
+    i = start + m[1].length;
+  }
+  return out + blank(source.slice(i));
+}
+
+/** What a file is, for the rules: its kind of copy and its language. */
+export function classify(rel) {
+  const name = basename(rel);
+  const parts = rel.split('/');
+  const out = { kinds: new Set(['text']), lang: null };
+  const jsonLang = name.replace(/\.json$/, '');
+  if (name.endsWith('.json') && LANG.test(jsonLang) && (parts.includes('locales') || jsonLang === 'en')) {
+    out.kinds.add('locale');
+    out.lang = jsonLang;
+  }
+  const md = /\.([a-z]{2}(?:-[A-Z]{2})?)\.md$/.exec(name);
+  if (md) {
+    out.kinds.add('page');
+    out.lang = md[1];
+  } else if (name.endsWith('.md') && (parts.includes('content') || parts.includes('pages'))) {
+    out.kinds.add('page');
+    out.lang = 'en';
+  }
+  if (name === 'copy.ts') {
+    out.kinds.add('copyModule');
+    out.lang = 'en';
+  }
+  if (name.endsWith('.tsx')) {
+    out.kinds.add('jsx');
+    out.lang = 'en';
+  }
+  return out;
+}
+
+function compile(rule) {
+  return {
+    ...rule,
+    termRe: new RegExp(rule.terms.join('|'), 'i'),
+    allowedRe: (rule.allowed ?? []).map((a) => new RegExp(a, 'gi')),
+    allowedKeyRe: (rule.allowedKeys ?? []).map((k) => new RegExp(k)),
+    keyRe: (rule.keys ?? []).map((k) => new RegExp(k)),
+  };
+}
+
+function stringsOf(value, path, out) {
+  if (typeof value === 'string') out.push({ path, value });
+  else if (value && typeof value === 'object')
+    for (const [k, v] of Object.entries(value)) stringsOf(v, path ? `${path}.${k}` : k, out);
+  return out;
+}
+
+/** The lines of `text` (allowed uses blanked) that carry one of the rule's terms. */
+function lineHits(rule, text, headingLine) {
+  let masked = text;
+  for (const a of rule.allowedRe) masked = masked.replace(a, blank);
+  const lines = text.split('\n');
+  const out = [];
+  masked.split('\n').forEach((line, i) => {
+    if (rule.headingsOnly && !headingLine(line)) return;
+    if (rule.termRe.test(line)) out.push({ at: `${i + 1}`, text: lines[i].trim() });
+  });
+  return out;
+}
+
+const mdHeading = (line) => /^\s*#{1,6}\s/.test(line);
+const never = () => false;
+
+/** Whether a rule reads this file at all. */
+function applies(rule, rel, info) {
+  if (rule.where && !rule.where.some((w) => rel.startsWith(w))) return false;
+  return rule.reads.some((r) => info.kinds.has(r) && (r === 'text' || rule.language === 'all' || rule.language === info.lang));
+}
+
+/**
+ * Every hit of every rule in one file. `rel` is the repository-relative path
+ * the rules' `where` and the exceptions name.
+ */
+export function checkFile(rules, rel, text) {
+  const info = classify(rel);
+  const hits = [];
+  const push = (rule, at, line) => hits.push({ file: rel, rule: rule.id, at, text: line.slice(0, 160) });
+  let localeStrings = null;
+  for (const rule of rules) {
+    if (!applies(rule, rel, info)) continue;
+    const reads = new Set(rule.reads.filter((r) => info.kinds.has(r)));
+    if (reads.has('text')) {
+      for (const h of lineHits(rule, text, rule.headingsOnly ? never : () => true)) push(rule, h.at, h.text);
+      continue;
+    }
+    if (reads.has('locale')) {
+      localeStrings ??= stringsOf(JSON.parse(text), '', []);
+      for (const s of localeStrings) {
+        if (rule.allowedKeyRe.some((k) => k.test(s.path))) continue;
+        if (rule.keyRe.length && !rule.keyRe.some((k) => k.test(s.path))) continue;
+        if (rule.headingsOnly && !HEADLINE_KEY.test(s.path.split('.').pop() ?? '')) continue;
+        if (lineHits({ ...rule, headingsOnly: false }, s.value, null).length) push(rule, s.path, s.value);
+      }
+    }
+    if (reads.has('page')) {
+      const lines = text.split('\n');
+      for (const h of lineHits(rule, maskCode(text), mdHeading)) push(rule, h.at, lines[Number(h.at) - 1].trim());
+    }
+    if (reads.has('copyModule')) {
+      for (const h of lineHits(rule, text, rule.headingsOnly ? never : () => true)) push(rule, h.at, h.text);
+    }
+    if (reads.has('jsx')) {
+      const lines = text.split('\n');
+      for (const h of lineHits(rule, jsxText(text), never)) push(rule, h.at, lines[Number(h.at) - 1].trim());
+    }
+  }
+  return hits;
+}
+
+/**
+ * Applies the exceptions to the hits of the files read. Returns the hits
+ * still refused and the problems with the exceptions list itself.
+ */
+export function applyExceptions(hits, exceptions, readFiles, rules, ceiling = NOT_YET_REWORDED_CEILING) {
+  const problems = [];
+  const ruleIds = new Set(rules.map((r) => r.id));
+  const pending = exceptions.filter((e) => e.kind === 'not-yet-reworded').length;
+  if (pending > ceiling)
+    problems.push(`${pending} not-yet-reworded exceptions, but the ceiling is ${ceiling}: the list may only shrink`);
+  if (pending < ceiling)
+    problems.push(`${pending} not-yet-reworded exceptions: lower NOT_YET_REWORDED_CEILING in check-wording.mjs to ${pending}`);
+  const used = new Set();
+  const refused = [];
+  for (const h of hits) {
+    const i = exceptions.findIndex((e) => e.file === h.file && e.rule === h.rule);
+    if (i === -1) refused.push(h);
+    else used.add(i);
+  }
+  exceptions.forEach((e, i) => {
+    const name = `${e.file} (${e.rule})`;
+    if (!ruleIds.has(e.rule)) problems.push(`exception ${name}: no such rule`);
+    if (!['not-yet-reworded', 'quote'].includes(e.kind)) problems.push(`exception ${name}: kind must be not-yet-reworded or quote`);
+    if (!e.reason || !String(e.reason).trim()) problems.push(`exception ${name}: no reason`);
+    if (!existsSync(join(REPO_ROOT, e.file))) problems.push(`exception ${name}: the file does not exist`);
+    else if (readFiles.has(e.file) && !used.has(i)) problems.push(`exception ${name}: the file no longer carries the term; remove the exception`);
+  });
+  return { refused, problems };
+}
+
+/** Lists a directory's entries, or null when the path is not a directory. */
+function listDir(path) {
+  try {
+    return readdirSync(path, { withFileTypes: true });
+  } catch (err) {
+    if (err && err.code === 'ENOTDIR') return null;
+    throw err;
+  }
+}
+
+function walk(entries, dir, out) {
+  for (const e of entries) {
+    if (SKIP_DIRS.has(e.name) || e.name.startsWith('.')) continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) walk(readdirSync(p, { withFileTypes: true }), p, out);
+    else if (e.isFile() && TEXT.test(e.name)) out.push(p);
+  }
+  return out;
+}
+
+export function loadData() {
+  const rules = JSON.parse(readFileSync(join(HERE, 'wording', 'rules.json'), 'utf8')).rules.map(compile);
+  const exceptions = JSON.parse(readFileSync(join(HERE, 'wording', 'exceptions.json'), 'utf8')).exceptions;
+  return { rules, exceptions };
+}
+
+function main(targets) {
+  if (targets.length === 0) {
+    console.error('[check-wording] no files given');
+    return 2;
+  }
+  const { rules, exceptions } = loadData();
+  const hits = [];
+  const readFiles = new Set();
+  for (const t of targets) {
+    const entries = listDir(t);
+    for (const f of entries ? walk(entries, t, []) : [t]) {
+      const rel = relative(REPO_ROOT, resolve(f)).split('\\').join('/');
+      readFiles.add(rel);
+      hits.push(...checkFile(rules, rel, readFileSync(f, 'utf8')));
+    }
+  }
+  const { refused, problems } = applyExceptions(hits, exceptions, readFiles, rules);
+  for (const rule of rules) {
+    const mine = refused.filter((h) => h.rule === rule.id);
+    if (!mine.length) continue;
+    console.error(`[check-wording] ${rule.id}: ${rule.why}`);
+    for (const h of mine) console.error(`  ${h.file}:${h.at}: ${h.text}`);
+    console.error(`  Write instead: ${rule.say}`);
+  }
+  for (const p of problems) console.error(`[check-wording] ${p}`);
+  if (refused.length || problems.length) return 1;
+  console.log(`[check-wording] OK — ${rules.length} rules over ${readFiles.size} file(s) in ${targets.length} source(s).`);
+  return 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  process.exit(main(process.argv.slice(2)));
+}

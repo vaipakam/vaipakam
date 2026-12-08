@@ -1,0 +1,17 @@
+{
+  "$comment": "Files allowed to carry a term a rule in rules.json refuses (#3886). Each entry: file (repository-relative), rule (a rule id), kind ('not-yet-reworded': old wording waiting for its rewrite, a list that may only shrink, held by NOT_YET_REWORDED_CEILING in check-wording.mjs; 'quote': text that must quote the term, such as the Terms or a legal page), reason.",
+  "exceptions": [
+    {
+      "file": "apps/www/src/pages/terms/v1.md",
+      "rule": "vault-custody",
+      "kind": "quote",
+      "reason": "The Terms state that Vaipakam is not a custodian; the legal statement has to name the role it denies."
+    },
+    {
+      "file": "apps/www/src/pages/PrivacyPage.tsx",
+      "rule": "site-identity-checks",
+      "kind": "quote",
+      "reason": "The privacy notice must say what the contracts can store: the dormant tier field and that no identity documents are collected. Its wording is the owner's (legal page)."
+    }
+  ]
+}

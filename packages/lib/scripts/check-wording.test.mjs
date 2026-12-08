@@ -1,0 +1,88 @@
+/** The data-driven wording check (#3886). */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyExceptions, checkFile, classify, jsxText, loadData, NOT_YET_REWORDED_CEILING } from './check-wording.mjs';
+
+const { rules, exceptions } = loadData();
+const ids = (hits) => hits.map((h) => h.rule);
+
+test('a file is classified by its kind of copy and its language', () => {
+  assert.deepEqual([...classify('apps/www/src/i18n/locales/de.json').kinds], ['text', 'locale']);
+  assert.equal(classify('apps/www/src/i18n/locales/de.json').lang, 'de');
+  assert.equal(classify('apps/www/src/content/userguide/Basic.ja.md').lang, 'ja');
+  assert.equal(classify('apps/www/src/pages/terms/v1.md').lang, 'en');
+  assert.ok(!classify('apps/app/e2e/COVERAGE.md').kinds.has('page'));
+  assert.ok(classify('apps/app/src/content/copy.ts').kinds.has('copyModule'));
+});
+
+test('the product label is refused in every language and every text file', () => {
+  assert.deepEqual(ids(checkFile(rules, 'apps/agent/src/x.ts', 'const t = "a P2P platform";')), ['p2p-label']);
+  assert.deepEqual(ids(checkFile(rules, 'apps/www/src/content/a.zh.md', '点对点')), ['p2p-label']);
+});
+
+test('an English rule binds English copy only', () => {
+  const de = JSON.stringify({ a: 'deposit' });
+  assert.deepEqual(checkFile(rules, 'apps/www/src/i18n/locales/de.json', de), []);
+  assert.deepEqual(ids(checkFile(rules, 'apps/www/src/i18n/locales/en.json', de)), ['vault-deposit']);
+});
+
+test('allowed uses and allowed keys pass', () => {
+  const en = JSON.stringify({ a: 'Send to your deposit address', copy: { recycling: { b: 'custody' } }, c: 'non-custodial' });
+  assert.deepEqual(checkFile(rules, 'apps/app/src/i18n/locales/en.json', en), []);
+});
+
+test('a guarantee word is refused in a heading only', () => {
+  const en = JSON.stringify({ hero: { title: 'Secure lending', body: 'secure' } });
+  const hits = checkFile(rules, 'apps/app/src/i18n/locales/en.json', en);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['guarantee-heading hero.title']);
+  const md = '# A trustless thing\n\ntext\n';
+  assert.deepEqual(ids(checkFile(rules, 'apps/app/src/content/x.en.md', md)), ['guarantee-heading']);
+});
+
+test('code in a page is not copy', () => {
+  assert.deepEqual(checkFile(rules, 'apps/www/src/content/x.en.md', 'Call `depositToVault` now.\n'), []);
+});
+
+test('a site rule binds the website only', () => {
+  const md = 'Funds sit in escrow.\n';
+  assert.deepEqual(ids(checkFile(rules, 'apps/www/src/content/x.en.md', md)), ['site-escrow']);
+  assert.deepEqual(checkFile(rules, 'apps/app/src/content/x.en.md', md), []);
+});
+
+test('the site rules read the text of a component, not its code', () => {
+  const tsx = 'const kyc = 1;\nreturn <p>No KYC here</p>;\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/X.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-identity-checks 2']);
+  assert.equal(jsxText('<a>x</a>').trim(), 'x');
+});
+
+test('a negated pool phrase passes; the instant market as a pool does not', () => {
+  assert.deepEqual(checkFile(rules, 'apps/www/src/content/x.en.md', 'There is no pooled liquidity.\n'), []);
+  assert.deepEqual(ids(checkFile(rules, 'apps/www/src/content/x.en.md', 'Borrow from the instant pool.\n')), ['site-instant-pool']);
+});
+
+test('the leverage rule keeps its two named uses', () => {
+  assert.deepEqual(checkFile(rules, 'apps/www/src/content/x.en.md', 'React reports an infinite render loop.\nThe loop\nclosure metric.\n'), []);
+  assert.deepEqual(ids(checkFile(rules, 'apps/www/src/content/x.en.md', 'Loop your position.\n')), ['leverage']);
+});
+
+test('an exception covers its file and rule, and goes stale when the term is gone', () => {
+  const ex = [{ file: 'apps/www/src/pages/terms/v1.md', rule: 'vault-custody', kind: 'quote', reason: 'legal' }];
+  const hit = { file: 'apps/www/src/pages/terms/v1.md', rule: 'vault-custody', at: '1', text: '' };
+  const read = new Set(['apps/www/src/pages/terms/v1.md']);
+  assert.deepEqual(applyExceptions([hit], ex, read, rules, 0), { refused: [], problems: [] });
+  assert.match(applyExceptions([], ex, read, rules, 0).problems[0], /no longer carries the term/);
+  // A file the run did not read cannot make its exception stale.
+  assert.deepEqual(applyExceptions([], ex, new Set(), rules, 0).problems, []);
+});
+
+test('the not-yet-reworded list may only shrink', () => {
+  const ex = [{ file: 'apps/www/src/pages/terms/v1.md', rule: 'vault-custody', kind: 'not-yet-reworded', reason: 'old' }];
+  assert.match(applyExceptions([], ex, new Set(), rules, 0).problems[0], /may only shrink/);
+  assert.match(applyExceptions([], [], new Set(), rules, 1).problems[0], /lower NOT_YET_REWORDED_CEILING/);
+});
+
+test('the committed exceptions agree with the ceiling and name real rules', () => {
+  const { problems } = applyExceptions([], exceptions, new Set(), rules, NOT_YET_REWORDED_CEILING);
+  assert.deepEqual(problems, []);
+});

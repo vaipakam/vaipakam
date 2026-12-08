@@ -1,0 +1,101 @@
+{
+  "$comment": "The site's claim ledger (#3886, ProjectKitDesign section 13). One row per claim a page may make, for every language: id, feature (what the claim rests on), cards (the issues that deliver it), switch (a setting that must be on, or null), state ('true' when the feature works today, 'waiting' otherwise) and note. A page marks a claim with <!-- claim:ID --> in a content page or data-claim=\"ID\" in a component. scripts/check-claim-ledger.mjs fails the build on a marked claim whose row is not 'true' and on a marker with no row, and reports rows no page marks yet. Change a row to 'true' only in the change that shows the feature working.",
+  "claims": [
+    {
+      "id": "rentals",
+      "feature": "Renting an item through the platform: the owner offers it, a renter rents it for a term, and the item stays in the owner's vault with the renter recorded as its user until the term ends",
+      "cards": [],
+      "switch": null,
+      "state": "true",
+      "note": "Live on the platform today (the NFT rental flows)."
+    },
+    {
+      "id": "check-page",
+      "feature": "The public check page: a token's or a collection's facts read from the chain, opened with no wallet",
+      "cards": ["#3881"],
+      "switch": null,
+      "state": "waiting",
+      "note": "Built with the facts library in the app."
+    },
+    {
+      "id": "link-borrow",
+      "feature": "The ready-made link 'Borrow against this token or item'",
+      "cards": ["#3773"],
+      "switch": null,
+      "state": "true",
+      "note": "In packages/lend-kit and the app's /kit page."
+    },
+    {
+      "id": "link-lend",
+      "feature": "The ready-made link 'Lend this token'",
+      "cards": ["#3773"],
+      "switch": null,
+      "state": "true",
+      "note": "In packages/lend-kit and the app's /kit page."
+    },
+    {
+      "id": "link-lend-against",
+      "feature": "The ready-made link 'Lend against this token' (the lend link with a collateral)",
+      "cards": ["#3883"],
+      "switch": null,
+      "state": "waiting",
+      "note": "New link form."
+    },
+    {
+      "id": "link-rent",
+      "feature": "The ready-made link 'Rent this item'",
+      "cards": ["#3773"],
+      "switch": null,
+      "state": "true",
+      "note": "In packages/lend-kit and the app's /kit page."
+    },
+    {
+      "id": "link-offer-for-rent",
+      "feature": "The ready-made link 'Offer this item for rent' (the fourth link kind)",
+      "cards": ["#3883"],
+      "switch": null,
+      "state": "waiting",
+      "note": "New link kind."
+    },
+    {
+      "id": "feed-rentals-by-collection",
+      "feature": "The public data feed route listing one collection's active rentals",
+      "cards": ["#3882"],
+      "switch": null,
+      "state": "waiting",
+      "note": "GET /public/v1/rentals/by-collection."
+    },
+    {
+      "id": "feed-rentals-may-use",
+      "feature": "The public data feed route answering what one address may use in one collection",
+      "cards": ["#3882"],
+      "switch": null,
+      "state": "waiting",
+      "note": "GET /public/v1/rentals/may-use."
+    },
+    {
+      "id": "access-category",
+      "feature": "The access category a token calls for (every vault, the broad setting or the custom setting), as the check page shows it with the network's access setting",
+      "cards": ["#3881"],
+      "switch": null,
+      "state": "waiting",
+      "note": "Shown on the check page."
+    },
+    {
+      "id": "integrator-registry",
+      "feature": "The integrator registry: a project's registered id and its share of the loan initiation fee on loans its site brings",
+      "cards": ["#3682", "#3720"],
+      "switch": null,
+      "state": "waiting",
+      "note": "On main; reaches a network with the fresh deploy."
+    },
+    {
+      "id": "access-wait-nonzero",
+      "feature": "The access wait is never zero on a mainnet, held by the deploy check",
+      "cards": ["#3266", "#3717"],
+      "switch": null,
+      "state": "waiting",
+      "note": "The guide's token page does not ship before #3266 is done."
+    }
+  ]
+}

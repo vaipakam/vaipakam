@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "typecheck": "tsc -b --noEmit && eslint . && node scripts/check-hardcoded-strings.mjs && node scripts/check-accept-errors.mjs && tsx scripts/check-locale-coverage.ts && tsx scripts/check-coverage-matrix.ts && node ../../packages/lib/scripts/check-leverage-words.mjs src/i18n/locales/en.json src/content/copy.ts && node ../../packages/lib/scripts/check-positioning-words.mjs src e2e index.html",
+    "typecheck": "tsc -b --noEmit && eslint . && node scripts/check-hardcoded-strings.mjs && node scripts/check-accept-errors.mjs && tsx scripts/check-locale-coverage.ts && tsx scripts/check-coverage-matrix.ts && node ../../packages/lib/scripts/check-wording.mjs src e2e index.html",
     "i18n:check": "node scripts/check-hardcoded-strings.mjs",
     "prebuild": "node scripts/generate-seo.mjs",
     "build": "tsc -b tsconfig.build.json && vite build",
