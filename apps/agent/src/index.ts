@@ -906,15 +906,15 @@ async function handleSettingsFields(req: Request, env: Env): Promise<Response> {
 
 /**
  * #3434 — the `GET /thresholds/fields` answer. The vault outflow choice is
- * offered only while the store keeps it AND the pass that acts on it runs:
- * the app's control promises a message each time something leaves the
- * vault, and while `VAULT_OUTFLOW_ALERTS_ENABLED` is off no such message is
- * sent. `sending` states the same fact for a reader that can show a saved
- * choice beside a service that is not sending (the app does not yet).
+ * offered while the store keeps it, and `sending` says whether the pass
+ * that acts on it runs (`VAULT_OUTFLOW_ALERTS_ENABLED`). The app's only
+ * reader of this route (alpha05, #4341) shows a kept choice that is not
+ * being sent as "saved, not sending yet", so the field no longer has to be
+ * hidden while the pass is off; a choice the store does not keep is never
+ * offered, and is never reported as sending.
  */
 export function settingsFieldsBody(kept: boolean, armed: boolean): { fields: string[]; sending: Record<string, boolean> } {
-  const sending = kept && armed;
-  return { fields: sending ? ['vault-outflow'] : [], sending: { 'vault-outflow': sending } };
+  return { fields: kept ? ['vault-outflow'] : [], sending: { 'vault-outflow': kept && armed } };
 }
 
 async function handlePutThresholds(req: Request, env: Env): Promise<Response> {

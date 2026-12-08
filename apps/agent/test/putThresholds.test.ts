@@ -145,9 +145,9 @@ describe('the vault outflow choice (#3434)', () => {
 });
 
 describe('settingsFieldsBody (#3434)', () => {
-  it('offers the vault outflow choice only while it is kept and the pass runs', () => {
+  it('offers a kept vault outflow choice and says whether the pass sends it', () => {
     expect(settingsFieldsBody(true, true)).toEqual({ fields: ['vault-outflow'], sending: { 'vault-outflow': true } });
-    expect(settingsFieldsBody(true, false)).toEqual({ fields: [], sending: { 'vault-outflow': false } });
+    expect(settingsFieldsBody(true, false)).toEqual({ fields: ['vault-outflow'], sending: { 'vault-outflow': false } });
     expect(settingsFieldsBody(false, true)).toEqual({ fields: [], sending: { 'vault-outflow': false } });
   });
 });
