@@ -200,6 +200,11 @@ export const LENIENT_SITES = [
     reason: "The instruction only sells to close or reduce a loan; its runs are close-outs.",
   },
   {
+    site: "src/facets/FlashLoanFacet.sol:FlashLoanFacet._screenBlocked",
+    uses: 1,
+    reason: "Strict per-source read: a source lender is drawn only on a clean read; flagged or unavailable is skipped.",
+  },
+  {
     site: "src/facets/ForcedSaleFacet.sol:ForcedSaleFacet._split",
     uses: 1,
     reason: "Routing of a forced sale's proceeds (held for a flagged party), not a refusal.",

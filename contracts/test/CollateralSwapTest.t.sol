@@ -585,6 +585,12 @@ contract CollateralSwapTest is InstantMarketBase {
 
         list.setFlagged(lender, true);
         _expectSwapRevert(taker, loanId, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
+        list.setFlagged(lender, false);
+
+        // PLT-065: the swap changes the lender's exposure, so an unreadable
+        // screen refuses it rather than passing it.
+        list.setRevertOnRead(true);
+        _expectSwapRevert(taker, loanId, abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleUnavailable.selector));
     }
 
     // ─── A period due ────────────────────────────────────────────────

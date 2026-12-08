@@ -132,7 +132,8 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (consent) {
-            LibVaipakam._assertNotSanctioned(msg.sender);
+            // Giving the consent widens what the slot commits: strict screen.
+            LibVaipakam.assertMayOpenScreen(msg.sender);
             LibProtectedAccount.requireCanOpen(msg.sender);
             if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) {
                 revert LibIntentFill.LenderIntentInactive();
@@ -174,8 +175,9 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         // step, so the preview reports the same refusal for the caller it is
         // asked about.
         LibAuth.requirePositionManager(loan.borrowerTokenId, caller);
-        // The caller and the side they act for. A voluntary step: screened.
-        LibVaipakam._assertNotSanctioned(caller);
+        // The caller and the side they act for. A voluntary step that changes
+        // the lender's exposure: the strict opening screen (PLT-065).
+        LibVaipakam.assertMayOpenScreen(caller);
         if (loan.status != LibVaipakam.LoanStatus.Active) revert InvalidLoanStatus();
         address holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
         LibProtectedAccount.requirePositionNotHeld(holder);
@@ -193,7 +195,7 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         // settlement reads the collateral (#3760).
         LibAdvance.requireUnlocked(s, loanId);
         lender = LibPositionNFT.ownerOf(loan.lenderTokenId);
-        LibVaipakam._assertNotSanctioned(lender);
+        LibVaipakam.assertMayOpenScreen(lender);
         slotMaxLtvBps = _requireSlotAgrees(s, loan, lender, newAsset, slot);
         _requireRiskAccess(s, loan, holder, lender, newAsset);
     }
