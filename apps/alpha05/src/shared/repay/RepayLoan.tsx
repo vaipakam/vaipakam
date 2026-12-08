@@ -336,7 +336,7 @@ export function RepayLoan({ loanId, chain, own, meta, onClose, namedHolder }: Re
         publicQueue
         identity={identity}
         reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}
-        receipt={review ? repayReceipt(review, account, meta, copy) : null}
+        receipt={review ? repayReceipt(review, account, meta, copy, chain) : null}
         recheck={recheck}
         describeAsset={describeAsset}
         explorer={chain.blockExplorer}

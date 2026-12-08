@@ -22,6 +22,7 @@ import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { clearTokenApprovalCall, positionNftForDiamond, readTokenApprovalOrNull } from './positionNft';
+import { positionTokenText } from './positionTokenText';
 
 type Hex = `0x${string}`;
 
@@ -135,7 +136,7 @@ export function TokenApprovalCard({
     const receipt: Receipt = {
       title: text('position.approvalRemoveTitle'),
       rows: [
-        { label: text('position.approvalRowToken'), value: { kind: 'text', text: format('position.approvalTokenValue', { id: tokenId.toString() }) }, binding: true },
+        { label: text('position.approvalRowToken'), value: { kind: 'text', text: format('position.approvalTokenValue', { id: positionTokenText(tokenId, chain) }) }, binding: true },
         { label: text('position.approvalRowFrom'), value: { kind: 'text', text: to }, binding: true },
       ],
       consequences: [text('position.approvalNoMoney'), text('position.approvalAfter')],

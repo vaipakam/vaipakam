@@ -10,6 +10,7 @@ const copy = {
   format: (k: string, v?: Record<string, string>) => `${k}${v?.id ? `#${v.id}` : ''}${v?.prior ? `<${v.prior}` : ''}`,
 } as never;
 const A = '0x00000000000000000000000000000000000000aa' as const;
+const ON = { chainId: 8453, name: 'Base' };
 
 const review: RepayReview = {
   identity: '1:0xaa',
@@ -40,7 +41,7 @@ const review: RepayReview = {
   verdict: OPEN,
   readAt: 1,
 };
-const lines = (r: RepayReview) => repayReceipt(r, A, null, copy).consequences.map(String);
+const lines = (r: RepayReview) => repayReceipt(r, A, null, copy, ON).consequences.map(String);
 
 describe('repayReceipt refinance request', () => {
   it('says nothing when no request was ever recorded', () => {
@@ -59,7 +60,7 @@ describe('repayReceipt refinance request', () => {
 
 describe('repayReceipt approval', () => {
   const approvalRow = (r: RepayReview) => {
-    const row = repayReceipt(r, A, null, copy).rows.find((x) => x.label === 'repay.rowApproval');
+    const row = repayReceipt(r, A, null, copy, ON).rows.find((x) => x.label === 'repay.rowApproval');
     return row && row.value.kind === 'text' ? row.value.text : null;
   };
   it('raises a short approval to exactly the reviewed maximum', () => {
@@ -93,7 +94,7 @@ describe('repayReceipt late confirmation', () => {
 describe('repay receipt, a payer who does not hold the borrower position (#3769)', () => {
   const C = '0x00000000000000000000000000000000000000cc' as const;
   const fmt = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => `${k}|${v?.holder ?? ''}` } as never;
-  const third = (r: RepayReview) => repayReceipt(r, C, null, fmt).consequences.map(String);
+  const third = (r: RepayReview) => repayReceipt(r, C, null, fmt, ON).consequences.map(String);
   it('names the current holder, by address, as the one the collateral returns to', () => {
     expect(third(review)).toContain(`repay.loseThirdPartyHolder|${A}`);
   });
@@ -103,6 +104,6 @@ describe('repay receipt, a payer who does not hold the borrower position (#3769)
     expect(l.some((x) => x.startsWith('repay.loseThirdPartyHolder'))).toBe(false);
   });
   it('says neither to the holder', () => {
-    expect(repayReceipt(review, A, null, fmt).consequences.map(String).some((x) => x.startsWith('repay.loseThirdParty'))).toBe(false);
+    expect(repayReceipt(review, A, null, fmt, ON).consequences.map(String).some((x) => x.startsWith('repay.loseThirdParty'))).toBe(false);
   });
 });
