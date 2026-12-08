@@ -1847,7 +1847,18 @@
         "collateralSettledInternalMatch": "Das interne Matching hat die Sicherheit des Kreditnehmers an den Kreditgeber des Kredits ausgezahlt, mit dem dieser Kredit gematcht wurde. Ein etwaiger Überschuss geht über seinen Claim an den Kreditnehmer zurück.",
         "dueDatePaused": "später als geplant (das Protokoll ist pausiert, daher verschiebt sich das Datum weiter)",
         "dueDateUnknown": "Datum derzeit unbekannt",
-        "dueMovedByPause": "Ursprünglich fällig am {{date}}. Um {{credit}} verschoben, weil das Protokoll so lange pausiert war, während dieses Darlehen offen war."
+        "dueMovedByPause": "Ursprünglich fällig am {{date}}. Um {{credit}} verschoben, weil das Protokoll so lange pausiert war, während dieses Darlehen offen war.",
+        "approval": {
+          "title": "Zur Übertragung freigegeben",
+          "lenderApproved": "Ihr Kreditgeber-Positionstoken ist zur Übertragung an diese Adresse freigegeben:",
+          "borrowerApproved": "Ihr Kreditnehmer-Positionstoken ist zur Übertragung an diese Adresse freigegeben:",
+          "whatItCanDo": "Diese Adresse kann die Position sofort bewegen, mit der Sicherheit oder den Rückzahlungen, die sie trägt.",
+          "whenItEnds": "Die Freigabe endet, wenn Sie sie entfernen, wenn der Token bewegt wird oder wenn Sie Ihre Positions-NFTs sperren.",
+          "remove": "Freigabe entfernen",
+          "removing": "Freigabe wird entfernt…",
+          "lenderUnread": "Ob Ihr Kreditgeber-Positionstoken eine Übertragungsfreigabe trägt, konnte gerade nicht gelesen werden.",
+          "borrowerUnread": "Ob Ihr Kreditnehmer-Positionstoken eine Übertragungsfreigabe trägt, konnte gerade nicht gelesen werden."
+        }
       },
       "loading": "Ihre Positionen werden geladen…",
       "openOffers": "Offene Angebote",

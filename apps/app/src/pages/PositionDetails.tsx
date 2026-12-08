@@ -152,6 +152,7 @@ import {
   usableLiveData,
 } from '../lib/types';
 import { tipAware } from '../chain/railHealth';
+import { PositionApprovalNotice } from '../components/PositionApprovalNotice';
 
 type Action = 'repay' | 'claim-borrower' | 'claim-lender' | null;
 /** The page's inline confirm surfaces — ONE open at a time, so two
@@ -3062,6 +3063,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           freshBorrowerOwner !== 'burned' &&
           address.toLowerCase() === freshBorrowerOwner.toLowerCase()));
 
+  /** #3721 — whether the connected wallet holds a position token now (a
+   *  live owner read; a retired token or an unread owner is not held). */
+  const walletHoldsToken = (owner: string | undefined) =>
+    owner !== undefined &&
+    owner !== 'burned' &&
+    address !== undefined &&
+    owner.toLowerCase() === address.toLowerCase();
+
   return (
     <div className="stack">
       <div className="spread">
@@ -3091,6 +3100,19 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         </div>
         <span className={`badge badge-${view.badge}`}>{loanStateLabel(view, copy.loanState)}</span>
       </div>
+
+      {/* #3721 — a position token this wallet holds that carries a
+          transfer approval: who, what it can do, and its removal. */}
+      <PositionApprovalNotice
+        tokenId={row.lenderTokenId}
+        side="lender"
+        held={walletHoldsToken(nftOwners.data?.lenderOwner)}
+      />
+      <PositionApprovalNotice
+        tokenId={row.borrowerTokenId}
+        side="borrower"
+        held={walletHoldsToken(nftOwners.data?.borrowerOwner)}
+      />
 
       {statusIsReconciled &&
       row.status !== 'active' &&
