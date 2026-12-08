@@ -46,6 +46,13 @@ export interface PendingPin {
   executableAt: number;
 }
 
+/** A lowering of the vault's pin delay waiting the delay it lowers. */
+export interface PendingDelay {
+  /** The delay, in seconds, the vault will have once it is applied. */
+  delay: number;
+  executableAt: number;
+}
+
 /** The account's protected posture, as far as a pin change asks it. */
 export interface PinPosture {
   enabled: boolean;
@@ -71,6 +78,13 @@ export interface VaultCodeFacts {
   pinnedStatus: VersionStatus | null;
   /** The vault's pin delay in seconds; null when unread or with no vault. */
   pinDelay: number | null;
+  /** A pin-delay lowering waiting, null for none; undefined when unread. */
+  pendingDelay: PendingDelay | null | undefined;
+  /** The registry's longest pin delay (seconds), or null when unread. */
+  maxPinDelay: number | null;
+  /** The registry's guardian, who may withdraw a version at once while the
+   *  protocol is paused; null when none is set, undefined when unread. */
+  guardian: Hex | null | undefined;
   /** The owner's pin change waiting, null for none; undefined when unread. */
   pendingPin: PendingPin | null | undefined;
   /** The registry's pending change, null for none; undefined when unread. */
@@ -108,14 +122,16 @@ export async function readVaultCodeFacts(c: PublicClient, diamond: Hex, account:
   const vault = ZERO.test(vaultRaw) ? null : vaultRaw;
   const base = { account, beacon, vault, paused, chainNow: Number(block.timestamp), readAt: Date.now() };
   if (beacon === null) {
-    return { ...base, current: null, resolved: null, pinned: null, pinnedStatus: null, pinDelay: null, pendingPin: undefined, proposal: undefined, codeDelay: null, posture: null };
+    return { ...base, current: null, resolved: null, pinned: null, pinnedStatus: null, pinDelay: null, pendingDelay: undefined, maxPinDelay: null, guardian: undefined, pendingPin: undefined, proposal: undefined, codeDelay: null, posture: null };
   }
   const readB = <T,>(functionName: string, args: readonly unknown[] = []) =>
     answerOrNull(c.readContract({ address: beacon, abi: BEACON, functionName, args, ...at }) as Promise<T>);
-  const [current, proposalRaw, codeDelay, perVault, record] = await Promise.all([
+  const [current, proposalRaw, codeDelay, maxPinDelay, guardianRaw, perVault, record] = await Promise.all([
     readB<bigint>('currentVersionId'),
     readB<readonly [number, bigint, bigint, bigint]>('pendingProposal'),
     readB<bigint>('MIN_CODE_DELAY'),
+    readB<bigint>('MAX_PIN_DELAY'),
+    readB<Hex>('guardian'),
     vault === null
       ? Promise.resolve(null)
       : Promise.all([
@@ -123,6 +139,7 @@ export async function readVaultCodeFacts(c: PublicClient, diamond: Hex, account:
           readB<bigint>('pinnedVersion', [vault]),
           readB<bigint>('pinDelay', [vault]),
           readB<readonly [bigint, bigint]>('pendingPinOf', [vault]),
+          readB<readonly [bigint, bigint]>('pendingPinDelayOf', [vault]),
         ]),
     vault === null ? Promise.resolve(null) : answerOrNull(readProtectedRecord(c, diamond, account, block.number)),
   ]);
@@ -141,6 +158,7 @@ export async function readVaultCodeFacts(c: PublicClient, diamond: Hex, account:
   ].filter((m): m is string => typeof m === 'string');
   if (missing.length > 0) throw new Error(`could not read ${missing.join(', ')}`);
   const pendingRaw = perVault === null ? null : perVault[3];
+  const pendingDelayRaw = perVault === null ? null : perVault[4];
   const r = record?.record ?? null;
   return {
     ...base,
@@ -149,6 +167,9 @@ export async function readVaultCodeFacts(c: PublicClient, diamond: Hex, account:
     pinned,
     pinnedStatus,
     pinDelay: perVault === null ? null : num(perVault[2]),
+    pendingDelay: vault === null ? null : pendingDelayRaw === null ? undefined : pendingDelayFrom(pendingDelayRaw),
+    maxPinDelay: num(maxPinDelay),
+    guardian: guardianRaw === null ? undefined : ZERO.test(guardianRaw) ? null : guardianRaw,
     pendingPin: vault === null ? null : pendingRaw === null ? undefined : pendingFrom(pendingRaw),
     proposal: proposalRaw === null ? undefined : proposalFrom(proposalRaw),
     codeDelay: num(codeDelay),
@@ -164,6 +185,12 @@ const ADMIN_PAUSED = [{ type: 'function', name: 'paused', stateMutability: 'view
 export function pendingFrom(raw: readonly [bigint, bigint]): PendingPin | null {
   const executableAt = Number(raw[1]);
   return executableAt === 0 ? null : { target: Number(raw[0]), executableAt };
+}
+
+/** `pendingPinDelayOf` → a waiting lowering, or null when none waits. */
+export function pendingDelayFrom(raw: readonly [bigint, bigint]): PendingDelay | null {
+  const executableAt = Number(raw[1]);
+  return executableAt === 0 ? null : { delay: Number(raw[0]), executableAt };
 }
 
 /** `pendingProposal` → the registry's pending change, or null for none. */

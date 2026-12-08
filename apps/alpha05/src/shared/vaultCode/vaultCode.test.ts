@@ -19,6 +19,9 @@ const facts = (over: Partial<VaultCodeFacts> = {}): VaultCodeFacts => ({
   pinned: 0,
   pinnedStatus: null,
   pinDelay: 0,
+  pendingDelay: null,
+  maxPinDelay: 2592000,
+  guardian: null,
   pendingPin: null,
   proposal: null,
   codeDelay: 604800,
@@ -212,7 +215,7 @@ describe('readVaultCodeFacts', () => {
     await expect(readVaultCodeFacts(client({ getVaultBeacon: revert, getUserVaultAddress: VAULT, paused: false }), DIAMOND, ACCOUNT)).rejects.toThrow();
     await expect(readVaultCodeFacts(client({ getVaultBeacon: BEACON_AT, getUserVaultAddress: revert, paused: false }), DIAMOND, ACCOUNT)).rejects.toThrow();
   });
-  const whole = { getVaultBeacon: BEACON_AT, getUserVaultAddress: VAULT, paused: false, currentVersionId: 3n, pendingProposal: [0, 0n, 0n, 0n], MIN_CODE_DELAY: 1n, resolvedVersionOf: 3n, pinnedVersion: 0n, pinDelay: 0n, pendingPinOf: [0n, 0n], getProtection: revert };
+  const whole = { getVaultBeacon: BEACON_AT, getUserVaultAddress: VAULT, paused: false, currentVersionId: 3n, pendingProposal: [0, 0n, 0n, 0n], MIN_CODE_DELAY: 1n, resolvedVersionOf: 3n, pinnedVersion: 0n, pinDelay: 0n, pendingPinOf: [0n, 0n], pendingPinDelayOf: [0n, 0n], MAX_PIN_DELAY: 2592000n, guardian: '0x0000000000000000000000000000000000000000', getProtection: revert };
   it('fails the whole read when a fact the section rests on is unread, naming it', async () => {
     await expect(readVaultCodeFacts(client({ ...whole, currentVersionId: revert }), DIAMOND, ACCOUNT)).rejects.toThrow(/current version/);
     await expect(readVaultCodeFacts(client({ ...whole, pinDelay: revert }), DIAMOND, ACCOUNT)).rejects.toThrow(/change delay/);
