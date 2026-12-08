@@ -2840,3 +2840,110 @@ a.item-row:hover {
   gap: var(--space-2);
   margin-top: var(--space-3);
 }
+
+/* ---------- #4358 public position lookup: paste box, verdicts, position cards ---------- */
+
+.addr-full {
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.addr-full mark {
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+  font-weight: 700;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.nft-paste-problem {
+  margin-top: var(--space-3);
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.nft-verdict-red {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.nft-verdict-red .card-title svg {
+  color: var(--danger);
+}
+
+.nft-network-lines {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+.nft-network-lines li[data-state='unavailable'] {
+  color: var(--warn);
+}
+
+.nft-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+}
+@media (min-width: 560px) {
+  .nft-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.nft-card {
+  display: flex;
+  gap: var(--space-3);
+  align-items: stretch;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text-body);
+  text-decoration: none;
+}
+.nft-card:hover,
+.nft-card:focus-visible {
+  border-color: var(--brand);
+  background: var(--surface-hover);
+}
+
+.nft-art {
+  flex: 0 0 72px;
+  height: 72px;
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 0.8rem;
+}
+.nft-art svg {
+  width: 22px;
+  height: 22px;
+}
+.nft-art-lender {
+  background: var(--brand-soft);
+  color: var(--brand-soft-text);
+}
+.nft-art-borrower {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.nft-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+.nft-card-risk {
+  color: var(--warn);
+}

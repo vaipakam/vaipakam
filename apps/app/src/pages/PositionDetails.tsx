@@ -3265,15 +3265,17 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
             // to the verifier so its holder can prove (or a buyer can
             // check) exactly what it controls.
             <div className="receipt-row">
-              <dt>{copy.nftVerifier.positionRowLabel}</dt>
+              <dt>{copy.positionLookup.positionRowLabel}</dt>
               <dd>
                 <Link
-                  to={`/nft/${role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}`}
+                  // #4358 — the network is named in the link: token ids
+                  // repeat across networks.
+                  to={`/positions/token/${readChain.chainId}/${role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}`}
                 >
                   #{role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}
                 </Link>{' '}
                 <span className="muted">
-                  {copy.nftVerifier.positionRowNote(role)}
+                  {copy.positionLookup.positionRowNote(role)}
                 </span>
               </dd>
             </div>

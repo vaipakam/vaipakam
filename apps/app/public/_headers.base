@@ -191,22 +191,16 @@
 /faucet/*
   X-Robots-Tag: noindex
 
-# `/nft/:tokenId` — REAL pages, deliberately not indexed. A category of
-# its own, and it is neither of the two below it: the children are not
-# soft 404s, and the parent stays indexable.
-#
-# This block is round 56 P3 and it closes a gap rather than only
-# correcting a comment. SeoMeta widened `/nft/*` from "noindex the
-# malformed ids" to "noindex every token id" — token details are an
-# unbounded url space of thin lookups and the sitemap has never listed
-# them — but that decision is a META TAG, which only a crawler that
-# executes JavaScript ever sees. The header is what the others read, and
-# without this line they were free to index the whole space. A noindex
-# that depends on JS execution is precisely the failure this file exists
-# to prevent.
-#
-# `/nft` itself is absent on purpose: the verifier's entry point is
-# indexable and is in the sitemap. `/nft/*` does not match it.
+# `/nft` and `/nft/*` — the position lookup's OLD paths (#4358). The
+# lookup's paste box is `/lookup` (indexable, in the sitemap; its deeper
+# paths are noindexed in the childless block below), and its results live
+# under `/positions` (`/positions/wallet/<address>`,
+# `/positions/token/<chainId>/<id>`), which the wallet-gated block above
+# already noindexes: an unbounded space of thin lookups. So these are SPA
+# aliases now, and a crawler that never runs `Navigate` would otherwise
+# index the 200 shell.
+/nft
+  X-Robots-Tag: noindex
 /nft/*
   X-Robots-Tag: noindex
 
@@ -215,8 +209,7 @@
 # fallback still serves the index shell with a 200, so a non-executing
 # crawler would otherwise index a soft 404 (Codex #1309 r8).
 # `/positions/*` already carries noindex in the wallet-gated block
-# above, and `/nft/*` in the block directly above this one — for a
-# different reason, which is why it is not folded in here.
+# above, and `/nft` and `/nft/*` in the block directly above this one.
 
 /borrow/*
   X-Robots-Tag: noindex
@@ -227,6 +220,8 @@
 /offers/*
   X-Robots-Tag: noindex
 /desk/*
+  X-Robots-Tag: noindex
+/lookup/*
   X-Robots-Tag: noindex
 /vpfi/*
   X-Robots-Tag: noindex
@@ -354,7 +349,7 @@
 # and `/:locale/*` below needs a first segment followed by more path —
 # so neither is covered by it and both were served as an indexable 200
 # shell to a crawler that never runs `Navigate`. `/nft-verifier` would
-# then be indexed as a duplicate of `/nft`, and `/admin` as a duplicate
+# then be indexed as a duplicate of the position lookup, and `/admin` as a duplicate
 # of `/protocol-console` — or, where the console is hidden, as a public
 # address for a page this deployment has chosen not to present.
 # The `/*` partners cover a locale-free deep bookmark like
@@ -404,10 +399,10 @@
 # cannot touch anything this app wants indexed: EVERY url in the
 # generated sitemap is single-segment, which `src/lib/localeHeaders.test.ts`
 # asserts precisely so this rule stays safe. What it does catch beyond
-# the locale aliases is `/nft/:tokenId` — a per-token lookup with an
-# unbounded url space that the sitemap already omits, so withholding it
-# from the index is right on its own merits; the verifier's own entry
-# point `/nft` stays indexable.
+# the locale aliases is any two-segment path such as the old
+# `/nft/:tokenId` alias — never in the sitemap, so withholding it from
+# the index is right on its own merits; the position lookup's own entry
+# point `/lookup` is single-segment and stays indexable.
 #
 # RESIDUAL, stated rather than hidden: a BARE `/es` is not covered.
 # `/:locale` as a pattern would match every single-segment path —

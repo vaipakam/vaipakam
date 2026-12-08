@@ -115,7 +115,7 @@ const SECONDARY_NAV: NavItem[] = [
   { to: '/activity', labelKey: 'activity', icon: History, advancedOnly: true },
   // UX-032 — the trust tool for exactly the off-platform user must be
   // reachable without a deep link.
-  { to: '/nft', labelKey: 'nftVerifier', icon: BadgeCheck },
+  { to: '/lookup', labelKey: 'positionLookup', icon: BadgeCheck },
   { to: '/settings', labelKey: 'settings', icon: Settings },
   { to: '/help', labelKey: 'help', icon: CircleHelp },
 ];
@@ -230,7 +230,7 @@ export function AppShell() {
     '/desk',
     '/vpfi',
     '/activity',
-    '/nft',
+    '/lookup',
     '/settings',
     '/help',
     // Reached from Settings rather than the sheet, but the rule is the

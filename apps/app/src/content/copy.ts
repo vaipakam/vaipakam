@@ -113,7 +113,7 @@ const copySource = {
       desk: 'Rate Desk',
       vpfi: 'VPFI discounts',
       activity: 'Activity',
-      nftVerifier: 'NFT verifier',
+      positionLookup: 'Look up a position',
       settings: 'Settings',
       help: 'Help',
     },
@@ -165,10 +165,10 @@ const copySource = {
       description:
         'Fee discounts for holding VPFI start with the rewards phase. Until the platform token is installed, every fee is charged at its full rate. Never required to lend, borrow, or rent.',
     },
-    nftVerifier: {
-      title: 'Position NFT verifier — Vaipakam',
+    positionLookup: {
+      title: 'Look up a position — Vaipakam',
       description:
-        'Check any Vaipakam position NFT straight from the chain: whether it exists on this network, who holds it, which loan it controls, and whether it can be transferred. Read-only: it never asks for your wallet.',
+        'Look up any Vaipakam position straight from the chain, from a token link or the wallet holding it: who holds it, which loan it controls, and whether it can move now. Read-only: it never asks for your wallet.',
     },
     help: {
       title: 'Help — Vaipakam',
@@ -1472,15 +1472,15 @@ const copySource = {
         q: 'It says I’m on the wrong network — what do I do?',
         a: 'Offers, your vault, and the faucet are all per-network. If your wallet is on a chain Vaipakam isn’t deployed to, a banner offers a one-click switch to a supported network; the app never acts on an unsupported chain.',
       },
-      nftVerifier: {
+      positionLookup: {
         q: 'How do I check a position NFT before buying it off-platform?',
-        a: 'The NFT verifier (in the navigation) reads any Vaipakam position NFT straight from the chain: whether it exists on this network, who holds it, which loan it controls, and whether it can be transferred. Check before you trust a secondary-market sale.',
+        a: '“Look up a position” (in the navigation) reads any Vaipakam position NFT straight from the chain: whether it exists on this network, who holds it, which loan it controls, and whether it can be transferred. Check before you trust a secondary-market sale.',
       },
       // #745 — the clone-verifier / wallet-drainer surface. What a user can
       // check for themselves, since a copied page can claim anything.
-      fakeVerifier: {
-        q: 'How do I spot a fake verifier or a fake position NFT?',
-        a: 'Vaipakam’s verifier only reads the blockchain. It never asks you to connect a wallet, sign a message, or approve a transfer, so a page that does is not ours, however it looks. Anyone can copy a token’s name and picture. What makes a token a Vaipakam position is the contract address it lives at, and those addresses are listed below for every network. Open Vaipakam by typing its address or from your own bookmark, not from a link inside an NFT, a message, or an email.',
+      fakeLookup: {
+        q: 'How do I spot a fake lookup page or a fake position NFT?',
+        a: 'Vaipakam’s position lookup only reads the blockchain. It never asks you to connect a wallet, sign a message, or approve a transfer, so a page that does is not ours, however it looks. Anyone can copy a token’s name and picture. What makes a token a Vaipakam position is the contract address it lives at, and those addresses are listed below for every network. Open Vaipakam by typing its address or from your own bookmark, not from a link inside an NFT, a message, or an email.',
       },
     },
     // #745 — the canonical contract per network, so "is this the real
@@ -2765,19 +2765,92 @@ const copySource = {
     ),
   },
 
-  nftVerifier: {
-    title: 'NFT verifier',
-    lede:
-      'Vaipakam position NFTs carry real claim rights — whoever holds one controls that side of its loan. Check any token id before trusting it.',
-    placeholder: 'Position NFT token id',
+  positionLookup: {
+    title: 'Look up a position',
+    // #4358 — one paste box: a token link or a wallet address, never a bare id.
+    lede2:
+      'Vaipakam position NFTs carry real claim rights: whoever holds one controls that side of its loan. Paste a token’s link, or the wallet offering it, to check it straight from the blockchain.',
+    placeholder2: 'Paste a token link or a wallet address',
     check: 'Check',
-    chainNote: tmpl(
-
-        `Checked on {{chain}}. Token ids repeat across networks — a token that exists here says nothing about other networks.`,
-
-        ['chain'],
-
-      ),
+    pasteHelp:
+      'A token link is the token’s page on a marketplace or a block explorer. A wallet address lists the Vaipakam positions that wallet holds on every one of our networks.',
+    pasteBareTokenId:
+      'A token number alone can’t say which token you were offered: the same number exists on every network and on every NFT contract. Paste the token’s link from the marketplace or explorer instead.',
+    pasteBadChecksum:
+      'This address fails its checksum: a letter has the wrong case, so it was mistyped or changed. Copy it again from where you found it.',
+    pasteUnknownLink: tmpl(
+      `We can’t read a token from this {{site}} link. Paste the token’s page on OpenSea, Magic Eden, Rarible or a block explorer, or the holder’s wallet address.`,
+      ['site'],
+    ),
+    pasteUnreadable: 'That isn’t a token link or a wallet address.',
+    // The red verdict for a link to a token that is not ours.
+    notOursTitle: 'Not a Vaipakam position',
+    foreignContractBody: tmpl(
+      `This link points to a token at another contract on {{chain}}. Vaipakam positions on {{chain}} live only at the contract below. Whatever its name or picture, this token is not a Vaipakam position.`,
+      ['chain'],
+    ),
+    foreignNetworkBody: tmpl(
+      `This link points to a token on {{chain}}, where this site has no Vaipakam contract. It is not a Vaipakam position here.`,
+      ['chain'],
+    ),
+    linkContractLabel: 'Contract in the link',
+    // A wallet's positions, network by network.
+    walletTitle: 'Vaipakam positions in this wallet',
+    walletLabel: 'Wallet',
+    networkChecking: tmpl(`{{chain}}: checking…`, ['chain']),
+    networkPositions: tmpl(`{{chain}}: {{count}} positions`, ['chain', 'count'], {
+      one: '{{chain}}: {{count}} position',
+    }),
+    networkNone: tmpl(`{{chain}}: none`, ['chain']),
+    networkFailed: tmpl(`Couldn’t check {{chain}} right now`, ['chain']),
+    networkLimited: tmpl(`{{chain}}: too many checks, try again in a minute`, ['chain']),
+    networkUnverified: tmpl(`{{count}} more couldn’t be confirmed on the blockchain right now`, ['count'], {
+      one: '{{count}} more couldn’t be confirmed on the blockchain right now',
+    }),
+    networkTruncated: 'more than one check covers, so only the first are shown',
+    tooManyChecks: 'Too many checks, try again in a minute.',
+    // Every negative here is what the indexer's record shows, never a
+    // verdict on a token: the record can trail the chain (Codex r4, r6).
+    noneAnywhere: 'Our record shows no Vaipakam positions held by this wallet on any of our networks.',
+    noneAnywhereOffer:
+      'Our record can trail the blockchain, as shown below. To check a token you were offered from this wallet, paste its link: that reads the token itself on the blockchain.',
+    nonePartial:
+      'Our record shows no Vaipakam positions on the networks we could check. Some networks couldn’t be checked, as listed above, so check again before relying on this.',
+    onlyOursNote:
+      'Only Vaipakam positions appear here. A position received in the last few minutes may not be listed yet. To check one token, paste its link.',
+    lagNote:
+      'Positions are found from our record of each network, which can trail the blockchain by a few minutes, and each one is checked on the blockchain before it is shown. A position received in the last few minutes may not appear yet.',
+    lagAges: tmpl(`Our record was last updated: {{list}}.`, ['list']),
+    lagAgeUnderMinute: tmpl(`{{chain}} under a minute ago`, ['chain']),
+    lagAgeMinutes: tmpl(`{{chain}} {{count}} minutes ago`, ['chain', 'count'], {
+      one: '{{chain}} {{count}} minute ago',
+    }),
+    lagUnknown: 'We couldn’t read how far our record trails the blockchain right now.',
+    // One card per position; tapping it opens the full check.
+    cardTitle: tmpl(`Position #{{id}}`, ['id']),
+    cardOpen: tmpl(`Open the full check of position #{{id}} on {{chain}}`, ['id', 'chain']),
+    sideLender: 'Lender side',
+    sideBorrower: 'Borrower side',
+    sideUnknown: 'Side not read',
+    statusOffer: 'Offer open',
+    statusActive: 'Loan running',
+    statusRepaid: 'Loan repaid',
+    statusDefaulted: 'Loan defaulted',
+    statusLiquidated: 'Loan liquidated',
+    statusClosed: 'Loan closed',
+    statusFallback: 'Collateral sale pending',
+    statusUnknown: 'Status not read',
+    cardLoan: tmpl(`Loan #{{id}}`, ['id']),
+    loanOnNetwork: tmpl(`#{{id}} on {{chain}}`, ['id', 'chain']),
+    cardOffer: tmpl(`Offer #{{id}}`, ['id']),
+    cardRouteOpen: 'A protocol route is open',
+    cardRouteUnknown: 'Route not read',
+    cardLocked: 'Holder lock on',
+    cardLockUnknown: 'Holder lock not read',
+    // The full check of one token on a named network.
+    tokenNetwork: tmpl(`Checked on {{chain}}.`, ['chain']),
+    unknownNetworkRoute: 'This site has no Vaipakam contract on that network.',
+    badTokenRoute: 'That isn’t a position token number.',
     checking: 'Checking this token on-chain…',
     checkFailed: 'We couldn’t check this token right now — please try again in a moment.',
     liveTitle: tmpl(`Token #{{id}} is live on this network`, ['id']),
@@ -2836,7 +2909,10 @@ const copySource = {
     // to confirm" step that drains the wallet. The real one never asks.
     readOnlyTitle: 'This check never needs your wallet',
     readOnlyBody:
-      'It only reads the blockchain. Nothing on this page asks you to connect a wallet, sign a message, or approve a transfer. If a page calling itself a Vaipakam verifier asks for any of those, it is not ours: close it.',
+      'It only reads the blockchain. Nothing on this page asks you to connect a wallet, sign a message, or approve a transfer. If a page claiming to look up Vaipakam positions asks for any of those, it is not ours: close it.',
+    // #4358 — one plain line a reader can hold any copy of this page to.
+    fakePageLine:
+      'Vaipakam never asks you to connect a wallet or sign anything to look up a position. If a lookup page does, it is fake.',
     contractLabel: tmpl(`Vaipakam contract on {{chain}}`, ['chain']),
     contractWhy:
       'That address is what makes a token a Vaipakam position. A token’s name and picture can be copied by anyone; its contract address cannot.',
@@ -2850,8 +2926,8 @@ const copySource = {
     retiredBody:
       'This token existed here and has since been retired by the protocol, so it no longer carries any claim or role. Treat any offer to sell or transfer it as worthless.',
     neverMintedTitle: tmpl(`Token #{{id}} has never been minted on {{chain}}`, ['id', 'chain']),
-    neverMintedBody: tmpl(
-      'No position NFT with this id has been created on {{chain}}. If the position was opened on another network, switch to that network and check again.',
+    neverMintedBody2: tmpl(
+      'No position NFT with this id has been created on {{chain}}. A link to a token on another network opens the check on that network.',
       ['chain'],
     ),
     goneTitle: tmpl(`Token #{{id}} does not currently exist on this network`, ['id']),

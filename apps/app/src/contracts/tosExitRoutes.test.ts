@@ -97,6 +97,10 @@ describe('isExitRoute', () => {
       '/help',
       '/activity',
       '/history',
+      // #4358 — the public position lookup and its results.
+      '/lookup',
+      '/positions/wallet/0x0000000000000000000000000000000000000001',
+      '/positions/token/84532/7',
       '/nft',
       '/nft/7',
       // The legacy alias needs its OWN entry — `isExitRoute` is

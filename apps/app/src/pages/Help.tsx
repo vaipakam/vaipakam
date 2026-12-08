@@ -39,8 +39,8 @@ export function Help() {
     copy.help.faq.alerts,
     copy.help.faq.claimCenter,
     copy.help.faq.wrongNetwork,
-    copy.help.faq.nftVerifier,
-    copy.help.faq.fakeVerifier,
+    copy.help.faq.positionLookup,
+    copy.help.faq.fakeLookup,
   ];
   const buildHash = import.meta.env.VITE_BUILD_HASH as string | undefined;
   const buildTime = import.meta.env.VITE_BUILD_TIME as string | undefined;

@@ -1184,6 +1184,24 @@ async function handler(req, res) {
       return json(200, { chainId: CHAIN_ID, side, address: addr, loans, nextBefore: null });
     }
 
+    // GET /loans/by-current-holder/:addr — #4358: every loan where the wallet
+    // holds either position NFT, with the current-owner columns production
+    // serves (the public NFT checker reads them to pick the held side).
+    if (parts[0] === 'loans' && parts[1] === 'by-current-holder' && parts[2]) {
+      const addr = parts[2].toLowerCase();
+      const held = await userPositionLoans(addr);
+      const byLoan = new Map();
+      for (const { loanId, tokenId } of held) {
+        const l = byLoan.get(String(loanId)) ?? (await mapLoan(loanId));
+        if (!l) continue;
+        if (String(tokenId) === l.lenderTokenId) l.lenderCurrentOwner = addr;
+        if (String(tokenId) === l.borrowerTokenId) l.borrowerCurrentOwner = addr;
+        byLoan.set(String(loanId), l);
+      }
+      const loans = [...byLoan.values()].sort((a, b) => b.loanId - a.loanId);
+      return json(200, { chainId: CHAIN_ID, address: addr, loans, nextBefore: null });
+    }
+
     // GET /loans/rate-candles?chainId=&lendingAsset=&collateralAsset=
     //   &durationDays=&interval=&range= — Rate Desk phase 2 (#1130).
     // Mirrors the worker's handleLoansRateCandles (loanRoutes.ts): all

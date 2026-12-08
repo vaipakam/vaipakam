@@ -77,7 +77,7 @@ const PUBLIC_ROUTES = [
   '/offers',
   '/desk',
   '/vpfi',
-  '/nft',
+  '/lookup',
   '/help',
   '/analytics',
   // Conditional, unlike every other entry here — see the flag above.
