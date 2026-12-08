@@ -75,9 +75,18 @@ export function delegationStatus(
   return { status: 'none' };
 }
 
-/** The connected wallet's delegation on the network it is on. `none` when no
- *  wallet is connected or the wallet is on a network the app does not serve
- *  (nothing can be signed there through the app). */
+/** What to show before the read is consulted: `none` only when no wallet is
+ *  connected; `unknown` when one is but its network cannot be read here (a
+ *  network the app does not serve can still be asked for a signature, so
+ *  the unread state is said, never shown as no delegation). `undefined` means
+ *  the read decides. Exported for tests. */
+export function connectionStatus(hasWallet: boolean, readable: boolean): DelegationStatus | undefined {
+  if (!hasWallet) return { status: 'none' };
+  if (!readable) return { status: 'unknown' };
+  return undefined;
+}
+
+/** The connected wallet's delegation on the network it is on. */
 export function useWalletDelegation(): DelegationStatus {
   const { walletChain, address } = useActiveChain();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
@@ -90,7 +99,5 @@ export function useWalletDelegation(): DelegationStatus {
     retry: false,
     queryFn: () => readAccountCode(publicClient!, address!),
   });
-  if (!address || !walletChain) return { status: 'none' };
-  if (!publicClient) return { status: 'unknown' };
-  return delegationStatus(data, isError, isFetched);
+  return connectionStatus(Boolean(address), Boolean(walletChain && publicClient)) ?? delegationStatus(data, isError, isFetched);
 }

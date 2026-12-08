@@ -7,10 +7,22 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { classifyAccountCode, delegationStatus, readAccountCode } from './walletDelegation';
+import { classifyAccountCode, connectionStatus, delegationStatus, readAccountCode } from './walletDelegation';
 
 const DELEGATE = '0x5FbDB2315678afecb367f032d93F642f64180aa3';
 const DESIGNATOR = `0xef0100${DELEGATE.slice(2).toLowerCase()}`;
+
+describe('connectionStatus', () => {
+  it('is none only with no wallet connected', () => {
+    expect(connectionStatus(false, false)).toEqual({ status: 'none' });
+  });
+  it('is unknown for a connected wallet on a network it cannot read (an unserved one can still sign)', () => {
+    expect(connectionStatus(true, false)).toEqual({ status: 'unknown' });
+  });
+  it('leaves a readable network to the read', () => {
+    expect(connectionStatus(true, true)).toBeUndefined();
+  });
+});
 
 describe('classifyAccountCode', () => {
   it('reads no code as none, however the node spells it', () => {
