@@ -418,7 +418,9 @@ const worker = {
             console.warn('[indexer] rate curve skipped this hour: ingest left too little of the allowance.');
             return;
           }
-          return refreshRateCurve(resolved.DB, curveChains, Math.floor(Date.now() / 1000)).catch((err) => {
+          // The reference reading's external reads are asked of the live
+          // budget per network, before they are sent.
+          return refreshRateCurve(resolved, curveChains, Math.floor(Date.now() / 1000), (c) => affords(budget, c)).catch((err) => {
             // eslint-disable-next-line no-console
             console.error('[indexer] rate curve pass failed:', redactedError(err));
           });
