@@ -201,16 +201,24 @@ export function changeText(change: { from: number; to: number }, o: TierObservat
  *  states the terms that apply now and the keeper change's own effect at
  *  that measurement, never a before-and-after of the effective tier (#4075
  *  r6: the measurement may have moved since the last alert). While
- *  the chain's tiered terms are switched off, no tier change moves any
- *  loan's terms (#4075 r5). */
+ *  depthTieredLtvEnabled is off the opening cap ignores the tier, but the
+ *  liquidation threshold stamped at opening does not, so the message says
+ *  which part is off (#4075 r5, r7). */
 export function effectOnNewLoans(
   change: { from: number; to: number },
   chainTier: number | null,
   tieredTermsOn: boolean,
 ): string {
-  if (!tieredTermsOn) {
-    return "Tier-based loan terms are switched off on this chain (depthTieredLtvEnabled is off), so new loans' terms do not change.";
-  }
+  // The opening cap's tier part is behind depthTieredLtvEnabled; the
+  // liquidation threshold stamped on each new loan follows the effective
+  // tier whatever the switch (#4075 r7).
+  const capNote = tieredTermsOn
+    ? ''
+    : ' The tier-based opening cap is switched off on this chain (depthTieredLtvEnabled is off); the liquidation threshold stamped on each new loan still follows the effective tier.';
+  return effectAtMeasurement(change, chainTier) + capNote;
+}
+
+function effectAtMeasurement(change: { from: number; to: number }, chainTier: number | null): string {
   if (chainTier === null) {
     return "Whether new loans' terms change is unknown: the chain's own measurement could not be read.";
   }

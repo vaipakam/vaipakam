@@ -120,8 +120,9 @@ describe('runTierAlert: changes (#4075)', () => {
     expect(effectOnNewLoans({ from: 3, to: 2 }, 1, true)).not.toContain('do not change');
     expect(effectOnNewLoans({ from: 3, to: 1 }, 3, true)).toContain('by itself moves the effective tier 3 -> 1');
     expect(effectOnNewLoans({ from: 3, to: 2 }, null, true)).toContain('unknown');
-    expect(effectOnNewLoans({ from: 3, to: 2 }, 3, false)).toContain('switched off');
-    expect(effectOnNewLoans({ from: 3, to: 2 }, 3, false)).not.toContain('get tier');
+    expect(effectOnNewLoans({ from: 3, to: 2 }, 3, false)).toContain('opening cap is switched off');
+    expect(effectOnNewLoans({ from: 3, to: 2 }, 3, false)).toContain('liquidation threshold');
+    expect(effectOnNewLoans({ from: 3, to: 2 }, 3, false)).toContain('by itself moves the effective tier 3 -> 2');
   });
 
   it('tells a change on a run no route answered, saying so', async () => {
