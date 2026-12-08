@@ -2977,7 +2977,7 @@ export const copy = {
     legNone: A('The transaction’s record shows no change to your vault’s version.'),
     legOther: A('The record shows a different change: {{what}}.'),
     changed: A('Your vault’s version facts changed since this review opened. Read the review again.'),
-    domainUnread: A('The code registry’s signing details could not be read, so nothing was signed.'),
+    domainUnread: A('The code registry’s signing details could not be read, or did not name this registry on this network, so nothing was signed.'),
     nonceUnread: A('Your vault’s signing count could not be read, so nothing was signed.'),
     dryRunRefused: A('The protocol’s dry run refused this change: {{reason}}'),
     bannerTitle: B('Vault code change'),

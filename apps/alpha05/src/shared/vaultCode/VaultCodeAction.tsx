@@ -111,7 +111,12 @@ export function VaultCodeActionFlow({ chain, own, action, onClose }: { chain: Su
             nonce: await answerOrNull(c.readContract({ address: f.beacon!, abi: BEACON, functionName: 'nonces', args: [f.vault] }) as Promise<bigint>),
           }))
           .then((x) => x.value);
-        if (domain === null) return stop(text('vaultCode.domainUnread'));
+        // The registry's own domain must name this registry on this network,
+        // or the wallet would sign for somewhere else.
+        if (domain === null || domain.chainId !== chain.chainId || domain.verifyingContract.toLowerCase() !== f.beacon.toLowerCase()) return stop(text('vaultCode.domainUnread'));
+        // A keep or an update signs the version it names, never a default:
+        // an unread version must not become a signed "follow the current one".
+        if ((action === 'pin' || action === 'update') && target === null) return stop(text('vaultCode.unread'));
         if (nonce === null) return stop(text('vaultCode.nonceUnread'));
         setStep(format('accept.stepOf', { n: '1', total: String(steps), what: text('vaultCode.stepSign') }));
         signature =
@@ -122,7 +127,7 @@ export function VaultCodeActionFlow({ chain, own, action, onClose }: { chain: Su
                 domain,
                 types: PIN_CHANGE_TYPES,
                 primaryType: 'PinChange',
-                message: { vault: f.vault, target: BigInt(target ?? 0), nonce },
+                message: { vault: f.vault, target: BigInt(action === 'unpin' ? 0 : target!), nonce },
               });
       }
       const call = pinCall(action, where, diamond, target, signature);
