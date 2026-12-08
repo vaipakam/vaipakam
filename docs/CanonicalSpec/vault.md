@@ -3697,8 +3697,8 @@ loan, lowering or cancelling a commitment (VLT-140), and cancelling an offer.
 
 A lock never stops a loan being serviced. A repayment, collateral added and a reserve funded
 from a wallet, a collection by the other side, and every default, liquidation and claim stay
-open (VLT-092). Only the steps of VLT-422 that pay from the locked account's own vault or sell its
-collateral at its own choice are refused.
+open (VLT-092). Only the steps of VLT-422 that draw on the locked account's own vault (a payment,
+or collateral added from it) or sell its collateral at its own choice are refused.
 The locked owner's own collection of what is held for its position stays open: it arrives.
 What a step pays the locked owner stays in the vault, and the step is not stopped by it.
 A setting that only applies the owner's own funds to the owner's own loan keeps running,
