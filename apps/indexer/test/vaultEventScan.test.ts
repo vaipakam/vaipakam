@@ -66,7 +66,7 @@ function client(logs: unknown[] | Error) {
 
 describe('scanVaultEventLogs', () => {
   it('reads every vault event by topic, with no address, and decodes each with its emitter and account', async () => {
-    expect(VAULT_EVENTS.length).toBe(38);
+    expect(VAULT_EVENTS.length).toBe(41);
     const c = client([
       roleLog(ALICE_VAULT, ALICE, 1, ZERO, NEW, 0),
       lockedLog(FAKE, BOB, BOB, 1),

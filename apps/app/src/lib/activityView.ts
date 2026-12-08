@@ -215,6 +215,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   SignedOfferMatched: { label: 'Signed offers matched', category: 'loan-open', priority: 80 },
   SignedOfferCancelled: { label: 'Signed offer cancelled', category: 'offer', priority: 55 },
   SignedOfferNonceBurned: { label: 'Signed offer voided', category: 'offer', priority: 30 },
+  AcceptNonceVoided: { label: 'Signed acceptance voided', category: 'offer', priority: 30 },
+  AdoptionNonceVoided: { label: 'Signed approval to add tokens voided', category: 'other', priority: 30 },
   SignedOfferCancelFloorRaised: { label: 'Older signed offers cancelled', category: 'offer', priority: 30 },
   // VPFI / rewards / vault — surfaced in the wallet's OWN feed (the
   // indexer's pluckActivityRefs attributes these to the acting wallet;
@@ -407,6 +409,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   UntrackedDisowned: { label: 'Unsolicited tokens disowned', category: 'other', priority: 40 },
   PayoutQueued: { label: 'Payout queued', category: 'other', priority: 55 },
   PayoutReleased: { label: 'Payout released', category: 'other', priority: 60 },
+  PayoutPartlyReleased: { label: 'Payout partly released', category: 'other', priority: 60 },
+  OutflowMetered: { label: 'Payout counted toward the 24-hour limit', category: 'other', priority: 40 },
+  OutflowQueuedByLimit: { label: 'Payout held by the 24-hour limit', category: 'other', priority: 55 },
   PayoutCancelled: { label: 'Payout cancelled', category: 'other', priority: 40 },
   PayoutHeldInVault: { label: 'Payout kept in vault', category: 'other', priority: 55 },
   PaymentCreditedToVault: { label: 'Payment credited to vault', category: 'other', priority: 55 },
@@ -438,6 +443,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ReplacementApproved: { label: 'Wallet replacement approved', category: 'other', priority: 40 },
   ReplacementScheduled: { label: 'Wallet replacement scheduled', category: 'other', priority: 40 },
   ReplacementCancelled: { label: 'Wallet replacement cancelled', category: 'other', priority: 40 },
+  ReplacementDelaySet: { label: 'Wallet replacement wait changed', category: 'other', priority: 40 },
+  ReplacementDelayRequested: { label: 'Shorter wallet replacement wait requested', category: 'other', priority: 40 },
+  ReplacementDelayLoweringDropped: { label: 'Shorter wallet replacement wait withdrawn', category: 'other', priority: 40 },
   PrimaryReplaced: { label: 'Wallet replaced', category: 'other', priority: 70 },
   // The events a protected account's own vault emits (read by the indexer by
   // topic, emitter-checked). A recovery claim or completed recovery is high so
