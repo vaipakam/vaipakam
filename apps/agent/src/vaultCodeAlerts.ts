@@ -165,6 +165,9 @@ interface Candidate {
   push_done: number | null;
   told: number | null;
   attempts: number | null;
+  /** Where the vault was created (its `UserVaultCreated`). */
+  created_block: number;
+  created_log: number;
 }
 
 /** What the pass does with one owner, decided from the vault's state. */
@@ -177,7 +180,11 @@ export async function runVaultCodePass(d: VaultCodePassDeps): Promise<VaultCodeP
   if (!take(d.budget, CODE_OPEN_COST)) return out;
   const indexed = await ingestedThrough(d.db, d.chainId);
   if (indexed === null) return out;
-  out.read = await readRegistry(d, indexed);
+  const registry = await readRegistry(d, indexed);
+  out.read = registry.read;
+  // Nothing is announced from part of the history: a proposal read now may
+  // already be cancelled further on, in rows still to read.
+  if (!registry.caughtUp) return out;
 
   const { results: open } = await d.db
     .prepare(
@@ -200,14 +207,16 @@ export async function runVaultCodePass(d: VaultCodePassDeps): Promise<VaultCodeP
   return out;
 }
 
-/** The notices due now, the most time-bound first: reminders, then new
- *  proposals, then the guardian's withdrawals, then cancellations. */
+/** The notices due now: new proposals first, then reminders, then the
+ *  guardian's withdrawals, then cancellations. */
 export function noticesDue(open: readonly ProposalRow[], now: number): { proposal: ProposalRow; notice: VaultCodeNotice }[] {
   const due: { proposal: ProposalRow; notice: VaultCodeNotice; rank: number }[] = [];
   for (const p of open) {
     if (p.state === 'pending' && p.executable_at > now) {
-      if (p.kind === 'current' && now >= p.executable_at - CODE_REMINDER_LEAD_SECONDS) due.push({ proposal: p, notice: 'reminder', rank: 0 });
-      due.push({ proposal: p, notice: 'proposed', rank: 1 });
+      // The proposal itself first: a reminder goes only to owners it reached,
+      // so owners not yet told must never wait behind reminders.
+      due.push({ proposal: p, notice: 'proposed', rank: 0 });
+      if (p.kind === 'current' && now >= p.executable_at - CODE_REMINDER_LEAD_SECONDS) due.push({ proposal: p, notice: 'reminder', rank: 1 });
     } else if (p.kind === 'guardian' && p.closed_at !== null && p.closed_at >= now - CODE_NOTICE_WINDOW_SECONDS) {
       due.push({ proposal: p, notice: 'revoked', rank: 2 });
     } else if (p.state === 'withdrawn' && p.closed_at !== null && p.closed_at >= now - CODE_NOTICE_WINDOW_SECONDS) {
@@ -221,13 +230,15 @@ export function noticesDue(open: readonly ProposalRow[], now: number): { proposa
  * Decide what one owner is told, from their vault's registry state. Pure.
  * Returns `unknown` when a read this notice cannot do without failed, so the
  * owner is tried again on a later tick rather than told something unsure or
- * skipped for good.
+ * skipped for good. `ranIt` is for the guardian's withdrawal only: whether
+ * the vault ran the withdrawn version at that moment.
  */
 export function decide(
   p: ProposalRow,
   notice: VaultCodeNotice,
   s: VaultCodeState,
   protectedNow: boolean | null,
+  ranIt: boolean | null = null,
 ): OwnerDecision {
   const base = { kind: 'vaultCode' as const, notice, version: p.version_id, effectiveAt: p.kind === 'guardian' ? (p.closed_at ?? p.opened_at) : p.executable_at };
   // An unread version is 0 in the message (said to be unknown); an unread
@@ -240,38 +251,81 @@ export function decide(
       if (p.kind === 'current') {
         // Every owner is told: what the vault runs now is part of the
         // message, and an unread figure is said to be unknown.
-        return { send: { ...base, change: 'current', next: p.version_id, runs, pinned } };
+        return { send: { ...base, change: 'current', next: p.version_id, runs, pinned, pinPending: s.pinPending } };
       }
       // A withdrawal reaches a vault only when it runs the version now.
       if (s.runs === null) return { unknown: true };
       if (s.runs !== p.version_id) return { skip: true };
-      return { send: { ...base, change: 'revoke', next: nextAfterWithdrawal(p, s), runs, pinned } };
+      return { send: { ...base, change: 'revoke', next: nextAfterWithdrawal(p, s), runs, pinned, pinPending: s.pinPending } };
     case 'reminder':
       if (s.runs === null || s.pinned === null || s.pinPending === null || protectedNow === null) return { unknown: true };
       if (!protectedNow || s.pinPending || (s.pinned > 0 && s.runs === s.pinned) || s.runs === p.version_id) return { skip: true };
-      return { send: { ...base, change: 'current', next: p.version_id, runs, pinned } };
+      return { send: { ...base, change: 'current', next: p.version_id, runs, pinned, pinPending: false } };
     case 'withdrawn':
       // Only owners a message about the proposal reached are candidates.
-      return { send: { ...base, change: p.kind === 'current' ? 'current' : 'revoke', next: p.kind === 'current' ? p.version_id : 0, runs, pinned } };
-    case 'revoked': {
-      // Afterwards the registry no longer resolves the withdrawn version, so
-      // whether this vault ran it is read from its pin: a vault set to stay on
-      // it, or (when the current version was withdrawn) a vault set to stay
-      // on none, ran it.
-      // A vault set to stay on another version ran it too when that version
-      // was itself withdrawn before (it fell back to the current one): that
-      // shows now as running something other than its pin.
-      if (s.pinned === null) return { unknown: true };
-      let ranIt = s.pinned === p.version_id || (p.successor_id > 0 && s.pinned === 0);
-      if (!ranIt && p.successor_id > 0 && s.pinned > 0) {
-        if (s.runs === null) return { unknown: true };
-        ranIt = s.runs !== s.pinned;
-      }
+      return { send: { ...base, change: p.kind === 'current' ? 'current' : 'revoke', next: p.kind === 'current' ? p.version_id : 0, runs, pinned, pinPending: null } };
+    case 'revoked':
+      // Whether it ran the withdrawn version is history, read at the
+      // withdrawal (`ranAtWithdrawal`), never from today's pin: the owner may
+      // have changed it since, or created the vault afterwards.
+      if (ranIt === null) return { unknown: true };
       if (!ranIt) return { skip: true };
       // What it runs NOW, as read: a later change may already have replaced
       // the successor the withdrawal named (0 when unread: said unknown).
-      return { send: { ...base, change: 'guardian', next: runs, runs, pinned } };
+      return { send: { ...base, change: 'guardian', next: runs, runs, pinned, pinPending: s.pinPending } };
+  }
+}
+
+/**
+ * Whether `c`'s vault ran the version the guardian withdrew (`p`), at that
+ * moment, from the registry's own history in `chain_event_log`: the vault
+ * existed, and either its pin then named a version not yet withdrawn (it ran
+ * that) or it had none in force (it ran the current version, which was the
+ * withdrawn one exactly when the withdrawal named a successor, VLT-220).
+ * Null when the history could not be read: the owner is tried again.
+ */
+export async function ranAtWithdrawal(
+  d: VaultCodePassDeps,
+  c: { vault: string; created_block: number; created_log: number },
+  p: ProposalRow,
+): Promise<boolean | null> {
+  const [block, log] = p.proposal_key.split(':').map(Number) as [number, number];
+  if (!Number.isSafeInteger(block) || !Number.isSafeInteger(log)) return null;
+  // Created after the withdrawal: it never ran that version.
+  if (c.created_block > block || (c.created_block === block && c.created_log > log)) return false;
+  const before = `(block_number < ? OR (block_number = ? AND log_index < ?))`;
+  try {
+    const pin = await d.db
+      .prepare(
+        `SELECT event_name, args_json FROM chain_event_log
+          WHERE chain_id = ? AND address = ? AND event_name IN ('VaultVersionPinned', 'VaultVersionUnpinned')
+            AND ${before} AND LOWER(json_extract(args_json, '$.vault')) = ?
+          ORDER BY block_number DESC, log_index DESC LIMIT 1`,
+      )
+      .bind(d.chainId, d.beacon, block, block, log, c.vault.toLowerCase())
+      .first<{ event_name: string; args_json: string | null }>();
+    let pinned = 0;
+    if (pin?.event_name === 'VaultVersionPinned') {
+      const id = Number((JSON.parse(pin.args_json ?? '{}') as { id?: unknown }).id);
+      if (!Number.isSafeInteger(id) || id < 1) return null;
+      pinned = id;
     }
+    if (pinned > 0) {
+      const withdrawn = await d.db
+        .prepare(
+          `SELECT 1 AS x FROM chain_event_log
+            WHERE chain_id = ? AND address = ? AND event_name = 'VaultVersionRevoked'
+              AND ${before} AND CAST(json_extract(args_json, '$.id') AS INTEGER) = ?
+            LIMIT 1`,
+        )
+        .bind(d.chainId, d.beacon, block, block, log, pinned)
+        .first();
+      if (!withdrawn) return pinned === p.version_id;
+    }
+    return p.successor_id > 0;
+  } catch (err) {
+    console.error('[agent] vault code history unreadable:', err instanceof Error ? err.name : 'error');
+    return null;
   }
 }
 
@@ -307,7 +361,8 @@ async function workNotice(
     const state: VaultCodeState =
       notice === 'withdrawn' ? { runs: null, pinned: null, pinPending: null, current: null } : await d.stateOf(c.vault);
     const protectedNow = notice === 'reminder' ? ((await d.protection(c.wallet, d.chainId))?.enabled ?? null) : null;
-    const decision = decide(p, notice, state, protectedNow);
+    const ranIt = notice === 'revoked' ? await ranAtWithdrawal(d, c, p) : null;
+    const decision = decide(p, notice, state, protectedNow, ranIt);
     const attempts = (c.attempts ?? 0) + 1;
     // What an earlier attempt already delivered is kept, whatever this one
     // decides: a retry never forgets a channel that went, or that the owner
@@ -414,6 +469,7 @@ async function candidatesOf(d: VaultCodePassDeps, p: ProposalRow, notice: VaultC
     ),
     s AS (
       SELECT t.chain_id AS chain_id, LOWER(t.wallet) AS wallet, v.vault AS vault,
+             v.block_number AS created_block, v.log_index AS created_log,
              CASE WHEN p.kind = 'ProtectionEnabled' THEN 1 ELSE 0 END AS hint
         FROM user_thresholds t
         JOIN user_vaults v ON v.chain_id = t.chain_id AND v.account = LOWER(t.wallet)
@@ -421,7 +477,7 @@ async function candidatesOf(d: VaultCodePassDeps, p: ProposalRow, notice: VaultC
        WHERE t.chain_id = ? AND (t.notify_vault_outflow IS NULL OR t.notify_vault_outflow <> 0)
     )
     SELECT s.wallet AS wallet, s.vault AS vault, r.telegram_done AS telegram_done, r.push_done AS push_done,
-           r.told AS told, r.attempts AS attempts
+           r.told AS told, r.attempts AS attempts, s.created_block AS created_block, s.created_log AS created_log
       FROM s
       LEFT JOIN vault_code_alert_sent r
         ON r.chain_id = s.chain_id AND r.proposal_key = ? AND r.notice = ? AND r.wallet = s.wallet
@@ -443,7 +499,7 @@ async function candidatesOf(d: VaultCodePassDeps, p: ProposalRow, notice: VaultC
  * `vault_code_proposal`, then move the cursor, in one batch. Returns how many
  * rows it read.
  */
-async function readRegistry(d: VaultCodePassDeps, indexed: number): Promise<number> {
+async function readRegistry(d: VaultCodePassDeps, indexed: number): Promise<{ read: number; caughtUp: boolean }> {
   const cursor = await d.db
     .prepare(`SELECT block_number, log_index FROM vault_code_alert_cursor WHERE chain_id = ?`)
     .bind(d.chainId)
@@ -459,9 +515,12 @@ async function readRegistry(d: VaultCodePassDeps, indexed: number): Promise<numb
         ORDER BY block_number ASC, log_index ASC
         LIMIT ?`,
     )
-    .bind(d.chainId, d.beacon, indexed, from.block_number, from.block_number, from.log_index, CODE_ROWS_PER_TICK)
+    .bind(d.chainId, d.beacon, indexed, from.block_number, from.block_number, from.log_index, CODE_ROWS_PER_TICK + 1)
     .all<EventRow>();
-  if (rows.length === 0) return 0;
+  // One row past the page says whether more are waiting.
+  const caughtUp = rows.length <= CODE_ROWS_PER_TICK;
+  if (!caughtUp) rows.length = CODE_ROWS_PER_TICK;
+  if (rows.length === 0) return { read: 0, caughtUp };
   const writes: D1PreparedStatement[] = [];
   for (const row of rows) writes.push(...statementsFor(d, row));
   const last = rows[rows.length - 1]!;
@@ -476,7 +535,7 @@ async function readRegistry(d: VaultCodePassDeps, indexed: number): Promise<numb
   // One batch: the rows and the cursor move together, so a failure reads the
   // same rows again, and every write is idempotent.
   await d.db.batch(writes);
-  return rows.length;
+  return { read: rows.length, caughtUp };
 }
 
 /** The decoded arguments of a registry row; null when out of shape. */

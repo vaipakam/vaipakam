@@ -8,9 +8,11 @@ import { describe, expect, it } from 'vitest';
 import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import {
   CODE_MAX_ATTEMPTS,
+  CODE_ROWS_PER_TICK,
   CODE_NOTICE_WINDOW_SECONDS,
   CODE_REMINDER_LEAD_SECONDS,
   decide,
+  ranAtWithdrawal,
   noticesDue,
   registryEvent,
   runVaultCodePass,
@@ -178,7 +180,7 @@ describe('decide', () => {
 
   it('tells every owner of a new current version, with what the vault runs', () => {
     expect(decide(p(), 'proposed', s(), null)).toEqual({
-      send: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, effectiveAt: NOW + 7 * DAY },
+      send: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, pinPending: false, effectiveAt: NOW + 7 * DAY },
     });
     // An unread state is said to be unknown in the message, not guessed.
     expect(decide(p(), 'proposed', s({ runs: null, pinned: null }), null)).toMatchObject({ send: { runs: 0, pinned: null } });
@@ -202,31 +204,23 @@ describe('decide', () => {
     expect(decide(p(), 'reminder', s({ pinPending: null }), true)).toEqual({ unknown: true });
   });
 
-  it('reads the guardian withdrawal from the vault pin', () => {
+  it('sends the guardian notice only to a vault that ran the version, from the history', () => {
     const g = p({ kind: 'guardian', version_id: 2, successor_id: 3, state: 'applied', closed_at: NOW - 60, executable_at: NOW - 60 });
-    expect(decide(g, 'revoked', s({ pinned: 2, runs: 3 }), null)).toMatchObject({ send: { change: 'guardian', next: 3, effectiveAt: NOW - 60 } });
-    expect(decide(g, 'revoked', s({ pinned: 0, runs: 3 }), null)).toMatchObject({ send: { next: 3 } });
-    expect(decide(g, 'revoked', s({ pinned: 1, runs: 1 }), null)).toEqual({ skip: true });
-    // A non-current version withdrawn: only vaults set to stay on it ran it.
-    const g2 = p({ kind: 'guardian', version_id: 1, successor_id: 0, state: 'applied', closed_at: NOW - 60 });
-    expect(decide(g2, 'revoked', s({ pinned: 0 }), null)).toEqual({ skip: true });
-    expect(decide(g2, 'revoked', s({ pinned: null }), null)).toEqual({ unknown: true });
-  });
-
-  it('counts a vault whose own pin was withdrawn earlier, which ran the current version (r1)', () => {
-    const g = p({ kind: 'guardian', version_id: 2, successor_id: 3, state: 'applied', closed_at: NOW - 60 });
-    // Pinned to version 1, withdrawn before: it fell back to 2, and now runs 3.
-    expect(decide(g, 'revoked', s({ pinned: 1, runs: 3 }), null)).toMatchObject({ send: { change: 'guardian', next: 3 } });
-    // Pinned to version 1, still registered: it ran 1 and still does.
-    expect(decide(g, 'revoked', s({ pinned: 1, runs: 1 }), null)).toEqual({ skip: true });
-    expect(decide(g, 'revoked', s({ pinned: 1, runs: null }), null)).toEqual({ unknown: true });
+    expect(decide(g, 'revoked', s({ pinned: 0, runs: 3 }), null, true)).toMatchObject({ send: { change: 'guardian', next: 3, effectiveAt: NOW - 60 } });
+    expect(decide(g, 'revoked', s({ pinned: 0, runs: 3 }), null, false)).toEqual({ skip: true });
+    expect(decide(g, 'revoked', s(), null, null)).toEqual({ unknown: true });
   });
 
   it('states what the vault runs now, not the successor the withdrawal named (r2)', () => {
     const g = p({ kind: 'guardian', version_id: 2, successor_id: 3, state: 'applied', closed_at: NOW - 60 });
     // Version 3 was itself replaced by 4 before this owner was reached.
-    expect(decide(g, 'revoked', s({ pinned: 0, runs: 4, current: 4 }), null)).toMatchObject({ send: { next: 4, runs: 4 } });
-    expect(decide(g, 'revoked', s({ pinned: 0, runs: null, current: 4 }), null)).toMatchObject({ send: { next: 0, runs: 0 } });
+    expect(decide(g, 'revoked', s({ pinned: 0, runs: 4, current: 4 }), null, true)).toMatchObject({ send: { next: 4, runs: 4 } });
+    expect(decide(g, 'revoked', s({ pinned: 0, runs: null, current: 4 }), null, true)).toMatchObject({ send: { next: 0, runs: 0 } });
+  });
+
+  it('carries a waiting pin change into the proposal message (r3)', () => {
+    expect(decide(p(), 'proposed', s({ pinPending: true }), null)).toMatchObject({ send: { pinPending: true } });
+    expect(decide(p(), 'proposed', s({ pinPending: null }), null)).toMatchObject({ send: { pinPending: null } });
   });
 });
 
@@ -242,7 +236,7 @@ describe('noticesDue', () => {
     closed_at: null,
     ...over,
   });
-  it('puts the reminder first, and drops what is past or stale', () => {
+  it('puts new proposals first, then reminders, and drops what is past or stale', () => {
     const due = noticesDue(
       [
         p({ proposal_key: 'w', state: 'withdrawn', closed_at: NOW - DAY }),
@@ -253,7 +247,7 @@ describe('noticesDue', () => {
       ],
       NOW,
     );
-    expect(due.map((x) => `${x.proposal.proposal_key}:${x.notice}`)).toEqual(['soon:reminder', 'soon:proposed', 'far:proposed', 'w:withdrawn']);
+    expect(due.map((x) => `${x.proposal.proposal_key}:${x.notice}`)).toEqual(['soon:proposed', 'far:proposed', 'soon:reminder', 'w:withdrawn']);
   });
 });
 
@@ -373,6 +367,8 @@ describe('runVaultCodePass', () => {
     const { d1, db } = sqliteD1();
     owner(db, 1);
     owner(db, 2);
+    // Owner 2's vault was set to stay on version 2 when the guardian withdrew it.
+    registry(db, 5, 'VaultVersionPinned', { vault: vaultOf(2).toUpperCase().replace('0X', '0x'), id: '2' });
     registry(db, 10, 'VaultVersionRevoked', { id: '2', successorId: '0', byGuardian: true });
     const states = new Map<string, VaultCodeState>([[vaultOf(2), { runs: 3, pinned: 2, pinPending: false, current: 3 }]]);
     const x = deps(d1, { states });
@@ -385,6 +381,55 @@ describe('runVaultCodePass', () => {
     const y = deps(d2, { states });
     await runVaultCodePass(y.d);
     expect(y.sent).toHaveLength(0);
+  });
+
+  it('reads who ran a withdrawn version from the history at the withdrawal, not today (r3)', async () => {
+    const { d1, db } = sqliteD1();
+    const d = deps(d1).d;
+    const vault = vaultOf(1);
+    const at = (block: number, log: number, over: Partial<ProposalRow> = {}): ProposalRow => ({
+      proposal_key: `${block}:${log}`,
+      kind: 'guardian',
+      version_id: 2,
+      successor_id: 0,
+      executable_at: NOW,
+      state: 'applied',
+      opened_at: NOW,
+      closed_at: NOW,
+      ...over,
+    });
+    const c = { vault, created_block: 1, created_log: 0 };
+    // Pinned to 2, then unpinned after the withdrawal: it ran 2.
+    registry(db, 10, 'VaultVersionPinned', { vault, id: '2' });
+    registry(db, 30, 'VaultVersionUnpinned', { vault });
+    expect(await ranAtWithdrawal(d, c, at(20, 0))).toBe(true);
+    // Created after the withdrawal: it never ran it.
+    expect(await ranAtWithdrawal(d, { ...c, created_block: 25 }, at(20, 0))).toBe(false);
+    // Unpinned when a non-current version was withdrawn: it ran the current one.
+    expect(await ranAtWithdrawal(d, c, at(40, 0))).toBe(false);
+    // Unpinned when the current version was withdrawn (a successor named): it ran it.
+    expect(await ranAtWithdrawal(d, c, at(40, 0, { successor_id: 3 }))).toBe(true);
+    // Pinned to 1, which had been withdrawn earlier: it ran the current version.
+    registry(db, 50, 'VaultVersionPinned', { vault, id: '1' });
+    expect(await ranAtWithdrawal(d, c, at(60, 0, { successor_id: 3 }))).toBe(false);
+    registry(db, 55, 'VaultVersionRevoked', { id: '1', successorId: '0', byGuardian: false });
+    expect(await ranAtWithdrawal(d, c, at(60, 0, { successor_id: 3 }))).toBe(true);
+  });
+
+  it('announces nothing until the registry history is read through (r3)', async () => {
+    const { d1, db } = sqliteD1();
+    owner(db, 1);
+    // A page of cancellations of nothing, then a proposal and its cancellation.
+    for (let n = 0; n < CODE_ROWS_PER_TICK - 1; n++) registry(db, 10 + n, 'VaultCodeProposalCancelled', { kind: '2', id: String(100 + n), by: wallet(9) });
+    registry(db, 100, 'CurrentVaultVersionProposed', { id: '3', executableAt: String(NOW + 7 * DAY) });
+    registry(db, 101, 'VaultCodeProposalCancelled', { kind: '1', id: '3', by: wallet(9) });
+    const x = deps(d1);
+    await runVaultCodePass(x.d);
+    expect(x.sent).toHaveLength(0);
+    const y = deps(d1);
+    await runVaultCodePass(y.d);
+    expect(y.sent).toHaveLength(0);
+    expect(db.prepare(`SELECT state FROM vault_code_proposal`).get()).toEqual({ state: 'withdrawn' });
   });
 
   it('ends every waiting change a guardian withdrawal leaves unable to apply (VLT-224, r1)', async () => {

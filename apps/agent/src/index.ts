@@ -1324,11 +1324,12 @@ function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promi
           ? `A change to the vault code on ${network} that concerns your vault. Open your vault to see its version and what changes.`
           : `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`;
     const where = m.alert.kind === 'delegation' ? '/protection' : m.alert.kind === 'vaultCode' ? '#vault-code' : '';
-    await sendPush(
+    // Only an accepted send counts: the helper reports a failure, it does not throw.
+    const sent = await sendPush(
       { ...pushRailConfigOf(env), channelPk: signer },
       { subscriber: wallet, title, body, deepLinkUrl: `${origin}/vault${where}` },
     );
-    return true;
+    return sent === 'accepted';
   };
 }
 

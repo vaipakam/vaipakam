@@ -382,7 +382,7 @@ describe('vault code alerts (#3422)', () => {
     parseAddressedAlert({
       chainId: 84532,
       wallet: WALLET,
-      alert: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, effectiveAt: AT, ...over },
+      alert: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, pinPending: false, effectiveAt: AT, ...over },
     });
   const text = (m: AddressedAlert | null) => renderTelegramAlert(m as AddressedAlert, ctx).text;
 
@@ -413,6 +413,11 @@ describe('vault code alerts (#3422)', () => {
     expect(pinnedUnreadRuns).toContain('while that version is not withdrawn');
     expect(pinnedUnreadRuns).not.toContain('If you do nothing');
     expect(code({ pinned: 'x' })).toBeNull();
+    const waiting = text(code({ pinPending: true }));
+    expect(waiting).toContain('depends on that change');
+    expect(waiting).not.toContain('If you do nothing');
+    expect(text(code({ pinPending: null }))).toContain('whether this change reaches it is unknown');
+    expect(code({ pinPending: 'yes' })).toBeNull();
   });
 
   it('states a withdrawal, the guardian step, the reminder and a cancellation as facts', () => {

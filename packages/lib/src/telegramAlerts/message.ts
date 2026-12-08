@@ -243,6 +243,9 @@ export interface VaultCodeAlert {
   next: number;
   runs: number;
   pinned: number | null;
+  /** A change to its pin is waiting (null: unread). Its outcome is not
+   *  predicted: the change may apply before or after this one. */
+  pinPending: boolean | null;
   effectiveAt: number;
 }
 
@@ -367,9 +370,10 @@ function parseVaultCode(a: Record<string, unknown>): TelegramAlert | null {
   const MAX = 2 ** 32 - 1;
   if (!isInt(a.version, 1, MAX) || !isInt(a.next, 0, MAX) || !isInt(a.runs, 0, MAX) || !(a.pinned === null || isInt(a.pinned, 0, MAX))) return null;
   if (!isInt(a.effectiveAt, 1, 2 ** 40)) return null;
+  if (a.pinPending !== null && typeof a.pinPending !== 'boolean') return null;
   // A new current version is what the vault runs next.
   if (change === 'current' && a.next !== a.version) return null;
-  return { kind: 'vaultCode', notice, change, version: a.version, next: a.next, runs: a.runs, pinned: a.pinned as number | null, effectiveAt: a.effectiveAt };
+  return { kind: 'vaultCode', notice, change, version: a.version, next: a.next, runs: a.runs, pinned: a.pinned as number | null, pinPending: a.pinPending as boolean | null, effectiveAt: a.effectiveAt };
 }
 
 /** A vault outflow alert: one to {@link OUTFLOW_ITEMS_MAX} movements. */
@@ -556,10 +560,16 @@ export function formatVaultCode(chainName: string, wallet: string, a: VaultCodeA
         lines.push(``, runsNow);
         if (a.runs > 0 && a.runs === a.version) {
           lines.push(`That is the proposed version, so nothing changes for your vault.`);
-        } else if (a.pinned === null) {
+        } else if (a.pinPending === true) {
+          // A waiting pin change decides it, and may apply before or after.
+          lines.push(
+            `A change to the version your vault stays on is waiting, so which version it runs once this takes effect depends on that change. ` +
+              `Your vault page shows it: ${page}`,
+          );
+        } else if (a.pinned === null || a.pinPending === null) {
           // Unread pin: the outcome is not asserted either way.
           lines.push(
-            `Whether your vault is set to stay on a version could not be read, so whether this change reaches it is unknown. ` +
+            `Whether your vault is set to stay on a version, or has a change to that waiting, could not be read, so whether this change reaches it is unknown. ` +
               `If it is not set to stay on one, it runs ${ver(a.version)} once the change takes effect.`,
             ``,
             keep,
