@@ -203,7 +203,45 @@ export type TelegramAlert =
   /** #3434 — the wallet's EIP-7702 delegation changed: `delegate` is the
    *  contract it is delegated to now (null: none), `previous` the one seen
    *  before (null: none). */
-  | { kind: 'delegation'; delegate: string | null; previous: string | null };
+  | { kind: 'delegation'; delegate: string | null; previous: string | null }
+  /** #3422 — a change to the platform's vault code that reaches (or reached)
+   *  this owner's vault. See {@link VaultCodeAlert}. */
+  | VaultCodeAlert;
+
+/** #3422 — which message about a vault code change:
+ *  - `proposed`  a change was proposed and waits its delay;
+ *  - `reminder`  about 48 hours before a new current version can take effect,
+ *                to a protected account whose vault is not set to stay on a
+ *                version and has no pin change waiting;
+ *  - `withdrawn` a proposal the owner was told of was cancelled;
+ *  - `revoked`   the guardian withdrew a version at once (a security fix). */
+export const VAULT_CODE_NOTICES = ['proposed', 'reminder', 'withdrawn', 'revoked'] as const;
+export type VaultCodeNotice = (typeof VAULT_CODE_NOTICES)[number];
+/** What the change is: a version becoming the current one, a version being
+ *  withdrawn on the registry's delay, or the guardian's immediate withdrawal. */
+export const VAULT_CODE_CHANGES = ['current', 'revoke', 'guardian'] as const;
+export type VaultCodeChange = (typeof VAULT_CODE_CHANGES)[number];
+
+/** #3422 — a vault code change, as the registry and the owner's vault state
+ *  it. Every version number is the registry's id; 0 means unknown (a read
+ *  that failed) where a field allows it.
+ *  - `version`     the version the change is about;
+ *  - `next`        for a withdrawal, the version the vault runs after it (0:
+ *                  unknown); for a new current version, `version` itself;
+ *  - `runs`        the version the vault runs now (0: unknown);
+ *  - `pinned`      the version the vault is set to stay on (0: none);
+ *  - `effectiveAt` when the change can take effect (a proposal) or took
+ *                  effect (the guardian's withdrawal), unix seconds. */
+export interface VaultCodeAlert {
+  kind: 'vaultCode';
+  notice: VaultCodeNotice;
+  change: VaultCodeChange;
+  version: number;
+  next: number;
+  runs: number;
+  pinned: number;
+  effectiveAt: number;
+}
 
 /** A message with where it goes. */
 export interface AddressedAlert {
@@ -306,9 +344,29 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       if (delegate === previous) return null;
       return { kind: 'delegation', delegate, previous };
     }
+    case 'vaultCode':
+      return parseVaultCode(a);
     default:
       return null;
   }
+}
+
+/** A vault code alert. Every pairing it cannot state honestly is refused: a
+ *  reminder is only about a new current version, and the guardian's
+ *  withdrawal has only its own notice. */
+function parseVaultCode(a: Record<string, unknown>): TelegramAlert | null {
+  if (!(VAULT_CODE_NOTICES as readonly unknown[]).includes(a.notice)) return null;
+  if (!(VAULT_CODE_CHANGES as readonly unknown[]).includes(a.change)) return null;
+  const notice = a.notice as VaultCodeNotice;
+  const change = a.change as VaultCodeChange;
+  if ((change === 'guardian') !== (notice === 'revoked')) return null;
+  if (notice === 'reminder' && change !== 'current') return null;
+  const MAX = 2 ** 32 - 1;
+  if (!isInt(a.version, 1, MAX) || !isInt(a.next, 0, MAX) || !isInt(a.runs, 0, MAX) || !isInt(a.pinned, 0, MAX)) return null;
+  if (!isInt(a.effectiveAt, 1, 2 ** 40)) return null;
+  // A new current version is what the vault runs next.
+  if (change === 'current' && a.next !== a.version) return null;
+  return { kind: 'vaultCode', notice, change, version: a.version, next: a.next, runs: a.runs, pinned: a.pinned, effectiveAt: a.effectiveAt };
 }
 
 /** A vault outflow alert: one to {@link OUTFLOW_ITEMS_MAX} movements. */
@@ -444,7 +502,107 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
       return { text: formatVaultOutflow(ctx.chainName, m.wallet, a, ctx.appOrigin), title: 'Money left your vault' };
     case 'delegation':
       return { text: formatDelegationChange(ctx.chainName, m.wallet, a, ctx.appOrigin), title: 'Your wallet\u2019s delegation changed' };
+    case 'vaultCode':
+      return { text: formatVaultCode(ctx.chainName, m.wallet, a, ctx.appOrigin), title: vaultCodeTitle(a) };
   }
+}
+
+/** The Push title of a vault code alert. */
+export function vaultCodeTitle(a: VaultCodeAlert): string {
+  switch (a.notice) {
+    case 'proposed':
+      return a.change === 'current' ? 'New vault code proposed' : 'Your vault\u2019s code version may be withdrawn';
+    case 'reminder':
+      return 'Vault code change in about 48 hours';
+    case 'withdrawn':
+      return 'Vault code proposal withdrawn';
+    case 'revoked':
+      return 'Your vault\u2019s code version was withdrawn';
+  }
+}
+
+const utc = (at: number) => `${new Date(at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+const ver = (id: number) => `version ${id}`;
+
+/**
+ * #3422 — a change to the platform's vault code, and what it means for this
+ * owner's vault. Every vault runs the platform's current version unless its
+ * owner set it to stay on one (a pin); a change is proposed first, waits the
+ * registry's delay and can be withdrawn before it applies; a vault set to stay
+ * on a withdrawn version runs the current one. Facts only: what changes,
+ * when, what the vault runs now, and where the owner can keep the version it
+ * runs (a request that waits the vault's own pin delay). A figure the pass
+ * could not read is said to be unknown, never guessed. English only for now,
+ * like the other owner alerts.
+ */
+export function formatVaultCode(chainName: string, wallet: string, a: VaultCodeAlert, frontendOrigin: string): string {
+  const page = `${frontendOrigin}/vault#vault-code`;
+  const runsNow = a.runs > 0 ? `Your vault runs ${ver(a.runs)} now.` : `The version your vault runs now could not be read.`;
+  const keep =
+    `To stay on the version your vault runs now, open the vault code section of your vault page and choose to keep it: ` +
+    `one signature, and the request applies after your vault's own pin delay (none unless protected mode set one). ${page}`;
+  const lines: string[] = [];
+  switch (a.notice) {
+    case 'proposed':
+      if (a.change === 'current') {
+        lines.push(`\u{1F9E9} New vault code proposed on ${chainName}`, ``, `Vault of ${wallet}`, ``);
+        lines.push(
+          `${ver(a.version)} of the vault code is proposed to become the current version, which every vault not set to stay on a version runs. ` +
+            `It can take effect from ${utc(a.effectiveAt)} and can still be withdrawn before then.`,
+        );
+        lines.push(``, runsNow);
+        if (a.pinned > 0 && a.runs === a.pinned) {
+          lines.push(`It is set to stay on ${ver(a.pinned)}, so this change does not reach it unless you choose to update. ${page}`);
+        } else if (a.runs > 0 && a.runs === a.version) {
+          lines.push(`That is the proposed version, so nothing changes for your vault.`);
+        } else {
+          lines.push(`If you do nothing, it runs ${ver(a.version)} once the change takes effect.`, ``, keep);
+        }
+      } else {
+        lines.push(`\u26A0\uFE0F Vault code withdrawal proposed on ${chainName}`, ``, `Vault of ${wallet}`, ``);
+        lines.push(
+          `${ver(a.version)} of the vault code, which your vault runs now, is proposed to be withdrawn. ` +
+            `It can take effect from ${utc(a.effectiveAt)} and can still be cancelled before then.`,
+        );
+        lines.push(
+          ``,
+          a.next > 0
+            ? `Once it takes effect, your vault runs ${ver(a.next)}, the platform's current version.`
+            : `Once it takes effect, your vault runs the platform's current version (which one could not be read).`,
+          `Your vault page shows its version: ${page}`,
+        );
+      }
+      break;
+    case 'reminder':
+      lines.push(`\u23F0 Vault code change in about 48 hours on ${chainName}`, ``, `Vault of ${wallet}`, ``);
+      lines.push(
+        `${ver(a.version)} of the vault code can become the current version from ${utc(a.effectiveAt)}. ` +
+          `Your account is protected, and your vault is not set to stay on a version and has no pin change waiting, so it will run ${ver(a.version)}.`,
+      );
+      lines.push(``, runsNow, ``, keep);
+      break;
+    case 'withdrawn':
+      lines.push(`\u2705 Vault code proposal withdrawn on ${chainName}`, ``, `Vault of ${wallet}`, ``);
+      lines.push(
+        a.change === 'current'
+          ? `The proposal to make ${ver(a.version)} the current vault code was withdrawn. Nothing changes for your vault from it.`
+          : `The proposal to withdraw ${ver(a.version)} of the vault code was cancelled. Nothing changes for your vault from it.`,
+        `Your vault page: ${page}`,
+      );
+      break;
+    case 'revoked':
+      lines.push(`\u26A0\uFE0F Vault code version withdrawn on ${chainName}`, ``, `Vault of ${wallet}`, ``);
+      lines.push(
+        `The guardian withdrew ${ver(a.version)} of the vault code at once, at ${utc(a.effectiveAt)}: an emergency step, taken only while the platform is paused.`,
+        a.next > 0
+          ? `Your vault ran that version, so it now runs ${ver(a.next)}, the platform's current version.`
+          : `Your vault ran that version, so it now runs the platform's current version (which one could not be read).`,
+        ``,
+        `Your vault page shows its version: ${page}`,
+      );
+      break;
+  }
+  return lines.join('\n');
 }
 
 /** Where a movement went, in words, by its group. */

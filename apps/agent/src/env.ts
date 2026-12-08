@@ -183,6 +183,9 @@ interface BaseEnv {
   /** #3434 — the EIP-7702 delegation watch (`delegationWatch.ts`). Ships
    *  unset; armed only by `"true"`. */
   DELEGATION_WATCH_ENABLED?: string;
+  /** #3422 — the vault code change alerts (`vaultCodeAlerts.ts`). Ships
+   *  unset; armed only by `"true"`. */
+  VAULT_CODE_ALERTS_ENABLED?: string;
 
   // Cloudflare built-in rate-limit bindings, configured in
   // wrangler.jsonc. Optional in the type because a deployment can lack

@@ -373,3 +373,57 @@ describe('owner alerts (#3434)', () => {
     expect(d('0x12', null)).toBeNull();
   });
 });
+
+// ─── #3422 — vault code change alerts ───────────────────────────────────────
+
+describe('vault code alerts (#3422)', () => {
+  const AT = 1_800_000_000;
+  const code = (over: Record<string, unknown> = {}) =>
+    parseAddressedAlert({
+      chainId: 84532,
+      wallet: WALLET,
+      alert: { kind: 'vaultCode', notice: 'proposed', change: 'current', version: 3, next: 3, runs: 2, pinned: 0, effectiveAt: AT, ...over },
+    });
+  const text = (m: AddressedAlert | null) => renderTelegramAlert(m as AddressedAlert, ctx).text;
+
+  it('tells an unpinned vault what it runs now, when the new version can apply, and how to keep its version', () => {
+    const t = text(code());
+    expect(t).toContain('version 3');
+    expect(t).toContain('runs version 2 now');
+    expect(t).toContain('2027-01-15 08:00 UTC');
+    expect(t).toContain('can still be withdrawn');
+    expect(t).toContain('https://app.example/vault#vault-code');
+    expect(t).toContain('pin delay');
+  });
+
+  it('tells a pinned vault the change does not reach it, and says an unread version is unknown', () => {
+    expect(text(code({ runs: 2, pinned: 2 }))).toContain('set to stay on version 2');
+    expect(text(code({ runs: 2, pinned: 2 }))).not.toContain('choose to keep it');
+    expect(text(code({ runs: 0 }))).toContain('could not be read');
+    expect(text(code({ runs: 3 }))).toContain('nothing changes for your vault');
+  });
+
+  it('states a withdrawal, the guardian step, the reminder and a cancellation as facts', () => {
+    const revoke = text(code({ change: 'revoke', next: 4, runs: 3, version: 3 }));
+    expect(revoke).toContain('proposed to be withdrawn');
+    expect(revoke).toContain('runs version 4');
+    expect(text(code({ change: 'revoke', next: 0, runs: 3, version: 3 }))).toContain('which one could not be read');
+    const guardian = text(code({ notice: 'revoked', change: 'guardian', next: 4, runs: 4, pinned: 3, version: 3 }));
+    expect(guardian).toContain('withdrew version 3');
+    expect(guardian).toContain('now runs version 4');
+    const reminder = text(code({ notice: 'reminder' }));
+    expect(reminder).toContain('about 48 hours');
+    expect(reminder).toContain('protected');
+    expect(text(code({ notice: 'withdrawn' }))).toContain('was withdrawn. Nothing changes');
+  });
+
+  it('refuses a pairing it cannot state honestly', () => {
+    expect(code({ notice: 'reminder', change: 'revoke', next: 4 })).toBeNull();
+    expect(code({ notice: 'revoked' })).toBeNull();
+    expect(code({ change: 'guardian', next: 4 })).toBeNull();
+    expect(code({ next: 4 })).toBeNull();
+    expect(code({ version: 0, next: 0 })).toBeNull();
+    expect(code({ effectiveAt: 0 })).toBeNull();
+    expect(code({ notice: 'later' })).toBeNull();
+  });
+});
