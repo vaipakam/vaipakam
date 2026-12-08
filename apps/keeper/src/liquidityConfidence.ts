@@ -58,7 +58,7 @@ import {
 import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
 import { reportSendError } from './submissionQueue';
-import { readCutoffMs, runIndex } from './runWindow';
+import { readCutoffMs, runIndex, RUN_DEADLINE_MARGIN_MS } from './runWindow';
 import { pagedWalk, rotate } from './rotate';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, describeFlagValue, isKeeperEnabled } from './keeper';
@@ -558,6 +558,12 @@ async function aggregatorConfirmedTier(
  *  reads and writes (#4075 r1). */
 const ALERT_STEP_MS = 2 * OPS_POST_TIMEOUT_MS + 5_000;
 
+/** The last moment an alert step may start: it then ends by the deadline
+ *  plus half the run's margin, so the pass still starts its next run. Pure. */
+export function alertStartCutoffMs(deadlineMs: number): number {
+  return deadlineMs + RUN_DEADLINE_MARGIN_MS / 2 - ALERT_STEP_MS;
+}
+
 /** What a run shares across its chains: the outside sources' asks, for the
  *  silence record. */
 interface RunShared {
@@ -602,27 +608,26 @@ async function runRelayForChain(
     sendBlocker,
     outsideHold,
   });
-  // Alerts wait until the assets are done (#4075 r1): a slow ops chat must
-  // not eat the window a tier send, or the next asset, needs. Each is run
-  // after the loop only while two posts still fit before the deadline; one
-  // left over keeps its state and is assessed again next run.
-  const pendingAlerts: { asset: string; o: TierObservation; outsideHold: string | null }[] = [];
+  // Alerts run beside the asset loop, one at a time in a queue of their own
+  // (#4075 r1-r2): a slow ops chat never delays a tier send or the next
+  // asset, and the alerts are not starved by a loop that uses the whole
+  // window. A step starts only while it can finish (two bounded posts plus
+  // its store calls) inside half the run's margin past the deadline, so a
+  // slow chat cannot cost the pass its next run. A step not started keeps its
+  // state and is assessed again next run. A step never throws, so a loop that
+  // throws leaves no rejection behind.
+  let alertQueue: Promise<void> = Promise.resolve();
+  let alertsLeft = 0;
   const alert = (asset: string, o: TierObservation, outsideHold: string | null): void => {
-    if (alertDeps !== null) pendingAlerts.push({ asset, o, outsideHold });
-  };
-  const runPendingAlerts = async (): Promise<void> => {
     if (alertDeps === null) return;
-    for (let i = 0; i < pendingAlerts.length; i++) {
-      if (Date.now() > deadlineMs - ALERT_STEP_MS) {
-        console.log(
-          `[keeper] liq-confidence chain=${chain.name} alert: ${pendingAlerts.length - i} asset(s) left for the next run (deadline)`,
-        );
+    alertQueue = alertQueue.then(async () => {
+      if (Date.now() > alertStartCutoffMs(deadlineMs)) {
+        alertsLeft += 1;
         return;
       }
-      const p = pendingAlerts[i];
-      const note = await runTierAlert(alertDeps, p.o, alertCtx(p.asset, p.outsideHold), Math.floor(Date.now() / 1000), cfg.rules);
-      console.log(`[keeper] liq-confidence chain=${chain.name} asset=${p.asset.toLowerCase()} ${note}`);
-    }
+      const note = await runTierAlert(alertDeps, o, alertCtx(asset, outsideHold), Math.floor(Date.now() / 1000), cfg.rules);
+      console.log(`[keeper] liq-confidence chain=${chain.name} asset=${asset.toLowerCase()} ${note}`);
+    });
   };
   // Lazily, once per chain tick — see `aggregatorConfirmedTier`. The
   // testnet mock adapter is left out of the MEASUREMENT: it pays a fixed,
@@ -811,7 +816,11 @@ async function runRelayForChain(
       );
     }
   }
-  await runPendingAlerts();
+  // The alerts already queued finish here, each bounded (see `alert`).
+  await alertQueue;
+  if (alertsLeft > 0) {
+    console.log(`[keeper] liq-confidence chain=${chain.name} alert: ${alertsLeft} asset(s) left for the next run (deadline)`);
+  }
 }
 
 /**

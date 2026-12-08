@@ -1,7 +1,11 @@
+import { alertStartCutoffMs } from '../src/liquidityConfidence';
+import { OPS_POST_TIMEOUT_MS } from '../src/opsAlert';
+import { RUN_DEADLINE_MARGIN_MS } from '../src/runWindow';
 import { describe, expect, it } from 'vitest';
 import type { OpsAlertOutcome } from '../src/opsAlert';
 import {
   assessTierAlert,
+  effectOnNewLoans,
   DOWN_WAIT_SEC,
   outOfStepKey,
   runTierAlert,
@@ -90,7 +94,7 @@ describe('runTierAlert: changes (#4075)', () => {
     expect(f.sent[0].text).toContain('the sale routes cleared tier 1');
     expect(f.sent[0].text).toContain("the chain's own measurement is tier 3");
     expect(f.sent[0].text).toContain('Effective tier (the lower of the two on-chain): 1');
-    expect(f.sent[0].text).toContain('lower tier');
+    expect(f.sent[0].text).toContain("The effective tier moves 3 -> 1: loans opened against this collateral from now get tier 1's terms.");
     // Told once: its record is cleared, and the next run tells nothing.
     expect(f.open.size).toBe(0);
     await runTierAlert(f.deps, obs(1, 1, 3), ctx(), T0 + 120, RULES);
@@ -104,6 +108,14 @@ describe('runTierAlert: changes (#4075)', () => {
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0].text).toContain('promoted');
     expect(f.sent[0].text).toContain('keeperTier 1 -> 2');
+    expect(f.sent[0].text).toContain('The effective tier moves 1 -> 2');
+  });
+
+  it('claims no change to loan terms when the chain\'s measurement caps the tier, or is unread', () => {
+    expect(effectOnNewLoans({ from: 3, to: 2 }, 1)).toBe(
+      "The effective tier stays 1 (capped by the chain's own measurement), so new loans' terms do not change.",
+    );
+    expect(effectOnNewLoans({ from: 3, to: 2 }, null)).toContain('unknown');
   });
 
   it('tells a change on a run no route answered, saying so', async () => {
@@ -202,5 +214,13 @@ describe('runTierAlert: out of step (#4075)', () => {
       throw new Error('d1 down');
     };
     expect(await runTierAlert(f.deps, obs(1, 1, 1), ctx(), T0, RULES)).toContain('state unchanged');
+  });
+});
+
+describe('alertStartCutoffMs (#4075 r2)', () => {
+  it('lets a step that starts at the cutoff end by half the run margin past the deadline', () => {
+    const deadline = 1_000_000;
+    const cutoff = alertStartCutoffMs(deadline);
+    expect(cutoff + 2 * OPS_POST_TIMEOUT_MS + 5_000).toBe(deadline + RUN_DEADLINE_MARGIN_MS / 2);
   });
 });

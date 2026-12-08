@@ -155,8 +155,23 @@ export function changeText(change: { from: number; to: number }, o: TierObservat
   return (
     `Confidence tier ${word} on ${ctx.chainName} (${ctx.chainId}): asset ${ctx.asset} keeperTier ${change.from} -> ${change.to}. ` +
     `${evidenceLine(o, ctx)} ` +
-    (change.to < change.from ? 'Loans opened against this collateral now get the lower tier\'s terms.' : 'The higher tier applies where the chain\'s own measurement allows it.')
+    effectOnNewLoans(change, o.chainTier)
   );
+}
+
+/** What the change does to new loans' terms, stated only when it is known
+ *  (#4075 r2): the effective tier is the lower of keeperTier and the chain's
+ *  own measurement, so a change the measurement caps changes nothing. */
+export function effectOnNewLoans(change: { from: number; to: number }, chainTier: number | null): string {
+  if (chainTier === null) {
+    return "Whether new loans' terms change is unknown: the chain's own measurement could not be read.";
+  }
+  const before = Math.min(chainTier, change.from);
+  const after = Math.min(chainTier, change.to);
+  if (before === after) {
+    return `The effective tier stays ${after} (capped by the chain's own measurement), so new loans' terms do not change.`;
+  }
+  return `The effective tier moves ${before} -> ${after}: loans opened against this collateral from now get tier ${after}'s terms.`;
 }
 
 export function outOfStepText(s: Extract<OutOfStep, { dir: 'down' | 'up' }>, o: TierObservation, ctx: AlertContext, nowSec: number): string {
