@@ -3191,7 +3191,8 @@
       "reach": "Ese contrato puede dar cualquier paso que pueda dar tu billetera, incluido cualquier paso sobre tu vault, como retirar de él o mover tus posiciones.",
       "neverAsks": "Vaipakam nunca te pide que establezcas una delegación. Vaipakam no conoce este contrato. Si no la estableciste tú, no firmes nada aquí y elimina la delegación en tu billetera.",
       "unknownTitle": "No se pudo leer si esta billetera ejecuta el código de otro contrato.",
-      "unknownBody": "Una billetera puede estar delegada (EIP-7702) a un contrato que puede dar cualquier paso que pueda dar la billetera, incluido cualquier paso sobre tu vault. Antes de firmar nada aquí, comprueba en tu billetera que no tiene una delegación que no hayas establecido tú."
+      "unknownBody": "Una billetera puede estar delegada (EIP-7702) a un contrato que puede dar cualquier paso que pueda dar la billetera, incluido cualquier paso sobre tu vault. Antes de firmar nada aquí, comprueba en tu billetera que no tiene una delegación que no hayas establecido tú.",
+      "checking": "Comprobando si esta billetera ejecuta el código de otro contrato (EIP-7702). Hasta que se lea, no firmes nada aquí salvo que sepas que tu billetera no tiene una delegación que no hayas establecido tú."
     },
     "networkFee": {
       "label": "Comisión de red (estimación)",

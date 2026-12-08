@@ -2,7 +2,7 @@
 /**
  * #4339 — the delegation banner names the delegate, what it can do and that
  * Vaipakam never asks for one; an unread status says it is unknown; nothing
- * is shown for a wallet with no delegation or while the first read runs.
+ * is shown for a wallet with no delegation, and the running check says so.
  */
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -47,11 +47,13 @@ describe('DelegationBanner', () => {
     expect(container.textContent).toContain(copy.walletDelegation.unknownTitle);
     expect(container.textContent).toContain(copy.walletDelegation.unknownBody);
   });
-  it('shows nothing for no delegation or while checking', async () => {
-    await render({ status: 'none' });
-    expect(container.textContent).toBe('');
-    await act(async () => root?.unmount());
+  it('says the check is running until the first read settles', async () => {
     await render({ status: 'checking' });
+    expect(container.textContent).toContain(copy.walletDelegation.checking);
+    expect(container.querySelector('[data-testid="wallet-delegation-checking"]')).not.toBeNull();
+  });
+  it('shows nothing for a wallet with no delegation', async () => {
+    await render({ status: 'none' });
     expect(container.textContent).toBe('');
   });
 });

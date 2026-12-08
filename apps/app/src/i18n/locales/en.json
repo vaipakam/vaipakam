@@ -3850,7 +3850,8 @@
       "reach": "That contract can take any step your wallet can, including every step on your vault, such as withdrawing from it or moving your positions.",
       "neverAsks": "Vaipakam never asks you to set a delegation. Vaipakam does not know this contract. If you did not set it, do not sign anything here, and remove the delegation in your wallet.",
       "unknownTitle": "Whether this wallet runs another contract’s code could not be read.",
-      "unknownBody": "A wallet can be delegated (EIP-7702) to a contract that can take any step the wallet can, including every step on your vault. Check in your wallet that it has no delegation you did not set before you sign anything here."
+      "unknownBody": "A wallet can be delegated (EIP-7702) to a contract that can take any step the wallet can, including every step on your vault. Check in your wallet that it has no delegation you did not set before you sign anything here.",
+      "checking": "Checking whether this wallet runs another contract’s code (EIP-7702). Until that is read, do not sign anything here unless you know your wallet has no delegation you did not set."
     },
     "networkFee": {
       "label": "Network fee (estimate)",

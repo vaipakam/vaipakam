@@ -3191,7 +3191,8 @@
       "reach": "Dieser Vertrag kann jeden Schritt ausführen, den deine Wallet ausführen kann, auch jeden Schritt an deinem Vault, etwa daraus abheben oder deine Positionen verschieben.",
       "neverAsks": "Vaipakam bittet dich nie, eine Delegation einzurichten. Vaipakam kennt diesen Vertrag nicht. Wenn du sie nicht eingerichtet hast, unterschreibe hier nichts und entferne die Delegation in deiner Wallet.",
       "unknownTitle": "Ob diese Wallet den Code eines anderen Vertrags ausführt, konnte nicht gelesen werden.",
-      "unknownBody": "Eine Wallet kann (EIP-7702) an einen Vertrag delegiert sein, der jeden Schritt ausführen kann, den die Wallet ausführen kann, auch jeden Schritt an deinem Vault. Prüfe in deiner Wallet, dass sie keine Delegation hat, die du nicht eingerichtet hast, bevor du hier etwas unterschreibst."
+      "unknownBody": "Eine Wallet kann (EIP-7702) an einen Vertrag delegiert sein, der jeden Schritt ausführen kann, den die Wallet ausführen kann, auch jeden Schritt an deinem Vault. Prüfe in deiner Wallet, dass sie keine Delegation hat, die du nicht eingerichtet hast, bevor du hier etwas unterschreibst.",
+      "checking": "Es wird geprüft, ob diese Wallet den Code eines anderen Vertrags ausführt (EIP-7702). Bis das gelesen ist, unterschreibe hier nichts, es sei denn, du weißt, dass deine Wallet keine Delegation hat, die du nicht eingerichtet hast."
     },
     "networkFee": {
       "label": "Netzwerkgebühr (Schätzung)",

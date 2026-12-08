@@ -3191,7 +3191,8 @@
       "reach": "Ce contrat peut effectuer toute action que votre portefeuille peut effectuer, y compris toute action sur votre vault, comme y retirer des fonds ou déplacer vos positions.",
       "neverAsks": "Vaipakam ne vous demande jamais de mettre en place une délégation. Vaipakam ne connaît pas ce contrat. Si vous ne l’avez pas mise en place, ne signez rien ici et supprimez la délégation dans votre portefeuille.",
       "unknownTitle": "Impossible de lire si ce portefeuille exécute le code d’un autre contrat.",
-      "unknownBody": "Un portefeuille peut être délégué (EIP-7702) à un contrat capable d’effectuer toute action que le portefeuille peut effectuer, y compris toute action sur votre vault. Avant de signer quoi que ce soit ici, vérifiez dans votre portefeuille qu’il n’a aucune délégation que vous n’avez pas mise en place."
+      "unknownBody": "Un portefeuille peut être délégué (EIP-7702) à un contrat capable d’effectuer toute action que le portefeuille peut effectuer, y compris toute action sur votre vault. Avant de signer quoi que ce soit ici, vérifiez dans votre portefeuille qu’il n’a aucune délégation que vous n’avez pas mise en place.",
+      "checking": "Vérification en cours : ce portefeuille exécute-t-il le code d’un autre contrat (EIP-7702) ? Tant que ce n’est pas lu, ne signez rien ici sauf si vous savez que votre portefeuille n’a aucune délégation que vous n’avez pas mise en place."
     },
     "networkFee": {
       "label": "Frais de réseau (estimation)",

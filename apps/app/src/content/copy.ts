@@ -7618,6 +7618,8 @@ const copySource = {
     unknownTitle: 'Whether this wallet runs another contract’s code could not be read.',
     unknownBody:
       'A wallet can be delegated (EIP-7702) to a contract that can take any step the wallet can, including every step on your vault. Check in your wallet that it has no delegation you did not set before you sign anything here.',
+    checking:
+      'Checking whether this wallet runs another contract’s code (EIP-7702). Until that is read, do not sign anything here unless you know your wallet has no delegation you did not set.',
   },
 
   // #4321 — the estimated network fee beside the loan amount, on every
