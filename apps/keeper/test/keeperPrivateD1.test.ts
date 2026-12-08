@@ -62,6 +62,7 @@ const EXPECTED_PRIVATE = [
   'keeper_sanctions_watch',
   'keeper_send',
   'keeper_switch_history',
+  'keeper_tier_alert',
   'keeper_tier_evidence',
   'keeper_work_cursor',
   'keeper_work_open',
