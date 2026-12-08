@@ -35,6 +35,9 @@ interface IVaipakamErrors {
     /// @notice #4325 — the self-call that latches an offer's keepers onto
     ///         its new loan failed without a reason of its own.
     error KeeperLatchFailed();
+    /// @notice The self-call that records an opened loan and emits its
+    ///         details event failed without a reason (W6b seam move).
+    error OpenedLoanRecordFailed();
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();
     error VaultResolutionFailed();

@@ -750,9 +750,11 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](1);
+        selectors = new bytes4[](2);
         // #1352 — diamond-internal borrower LIF charge, `crossFacetCall`-routed.
         selectors[0] = OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector;
+        // W6b — the opened loan's record and details event, self-called by LoanFacet.
+        selectors[1] = OfferAcceptFeeFacet.recordOpenedLoan.selector;
         return selectors;
     }
 

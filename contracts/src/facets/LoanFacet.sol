@@ -3,14 +3,11 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
-import {LibIntegrator} from "../libraries/LibIntegrator.sol";
 import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
-import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
-import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {RiskAccessFacet} from "./RiskAccessFacet.sol";
@@ -28,13 +25,13 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
-import {RiskFacet} from "./RiskFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
+import {OfferAcceptFeeFacet} from "./OfferAcceptFeeFacet.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 
 
@@ -512,96 +509,17 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
     }
 
-    /// @dev Emits the {LoanInitiatedDetails} companion. Factored out of
-    ///      `initiateLoan` to keep the calling frame's stack-depth
-    ///      manageable. The 22-field payload travels as a single
-    ///      memory-allocated struct, populated field-by-field — the
-    ///      `LoanInitDetails({...})` constructor form pushes every
-    ///      field onto the stack simultaneously and trips viaIR's
-    ///      stack-too-deep at this depth.
+    /// @dev Emits the {LoanInitiatedDetails} companion through
+    ///      {OfferAcceptFeeFacet.recordOpenedLoan}, which also settles the
+    ///      acceptance charge's hand-over (the charged loan id and the
+    ///      integrator named on the accept). Moved there whole for EIP-170
+    ///      room (W6b); the event and its payload struct stay declared here,
+    ///      so the topic and this facet's ABI are unchanged.
     function _emitLoanInitiatedDetails(uint256 loanId) internal {
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-
-        LoanInitDetails memory d;
-        d.principalAsset = loan.principalAsset;
-        d.interestRateBps = loan.interestRateBps;
-        d.durationDays = loan.durationDays;
-        // At origination there is no pause credit yet, so this is also the
-        // effective due date. A later pause moves the effective one only;
-        // read it from {getLoanDeadlines} (#668 / #935).
-        d.dueTimestamp = uint64(LibLoanClock.originalMaturity(loan));
-        d.assetType = loan.assetType;
-        d.collateralAssetType = loan.collateralAssetType;
-        d.tokenId = loan.tokenId;
-        d.quantity = loan.quantity;
-        d.collateralAsset = loan.collateralAsset;
-        d.collateralAmount = loan.collateralAmount;
-        d.collateralTokenId = loan.collateralTokenId;
-        d.collateralQuantity = loan.collateralQuantity;
-        d.prepayAsset = loan.prepayAsset;
-        d.prepayAmount = loan.prepayAmount;
-        d.bufferAmount = loan.bufferAmount;
-        d.riskAndTermsConsentFromBoth = loan.riskAndTermsConsentFromBoth;
-        d.allowsPartialRepay = loan.allowsPartialRepay;
-        // T-086 step 4 — surface the lender's prepay-listing consent
-        // (snapshotted from Offer) on the companion event so cache-merge
-        // consumers don't need a follow-up `getLoanDetails` view-call.
-        d.allowsPrepayListing = loan.allowsPrepayListing;
-        d.periodicInterestCadence = loan.periodicInterestCadence;
-        d.matcher = loan.matcher;
-        // Position-NFT ids — set by `_finalizeLoanCreation` (which runs
-        // before this emit): the creator's NFT was flipped to
-        // LoanInitiated, the acceptor's NFT freshly minted, both ids
-        // written onto the loan struct.
-        d.lenderTokenId = loan.lenderTokenId;
-        d.borrowerTokenId = loan.borrowerTokenId;
-        // #957 (#921 item 6) — the frozen fee bps, so log-only consumers get
-        // the loan's real economics without a `getLoanDetails` read-back.
-        d.treasuryFeeBpsAtInit = loan.treasuryFeeBpsAtInit;
-        d.loanInitiationFeeBpsAtInit = loan.loanInitiationFeeBpsAtInit;
-        // #3682 / #3719 — the integrator named on this accept, handed over by
-        // the acceptance charge: recorded on the loan (a registered entry's
-        // public count rises once) and cleared.
-        {
-            LibVaipakam.Storage storage st = LibVaipakam.storageSlot();
-            // #3722 — the charge's settlement events (the integrator's and
-            // the referral's) named the next loan id; it must be this loan,
-            // whatever the route.
-            uint256 chargedFor = st.acceptChargeLoanId;
-            if (chargedFor != 0) {
-                if (chargedFor != loanId) revert AcceptChargeLoanMismatch(chargedFor, loanId);
-                delete st.acceptChargeLoanId;
-            }
-            // #3719 / #3713 — the warnings the loan opened with, from the
-            // rate-link host, before the integrator record so a warned loan
-            // counts on the integrator's public record.
-            d.warnings = RateLinkFacet(address(this)).loanRateWarnings(loanId);
-            d.rateFromLink = loan.rateFromLink;
-            address integrator = st.acceptIntegratorPending;
-            if (integrator != address(0)) {
-                delete st.acceptIntegratorPending;
-                LibIntegrator.recordLoan(loanId, integrator, d.warnings != 0);
-                d.integrator = integrator;
-            }
-        }
-
-        // Best-effort HF, read only for a loan with both legs liquid (the
-        // health factor refuses any other, so 0 stays the illiquid answer
-        // without asking). A read that ran short of gas reverts by name
-        // instead of reporting 0 (#3504).
-        if (
-            loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
-            loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid
-        ) {
-            (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
-                abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId)
-            );
-            if (ok && ret.length > 0) {
-                d.healthFactorAtInit = abi.decode(ret, (uint256));
-            }
-        }
-
-        emit LoanInitiatedDetails(loanId, loan.lender, loan.borrower, d);
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(OfferAcceptFeeFacet.recordOpenedLoan.selector, loanId),
+            OpenedLoanRecordFailed.selector
+        );
     }
 
     struct InitCtx {

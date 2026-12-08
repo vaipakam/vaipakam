@@ -419,12 +419,14 @@ contract OfferFacetTest is Test {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](1);
+        selectors = new bytes4[](2);
         // #1352 HoldOnly LIF — `_acceptOffer` cross-facet-calls this internal
         // charge+deliver entry (an `address(this).call` boundary), so it must
         // be routed on the diamond or the ERC-20 accept path reverts
         // FunctionDoesNotExist.
         selectors[0] = OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector;
+        // W6b — LoanFacet self-calls the opened loan's record and details event.
+        selectors[1] = OfferAcceptFeeFacet.recordOpenedLoan.selector;
         return selectors;
     }
 

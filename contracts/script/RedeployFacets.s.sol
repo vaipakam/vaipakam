@@ -10,6 +10,7 @@ import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
@@ -154,6 +155,9 @@ contract RedeployFacets is Script {
     /// @notice The target Diamond predates the split of the fallback record's
     ///         side of a match leg; see {_requireFallbackMatchLegHost}.
     error PredatesFallbackMatchLegHost(address diamond);
+    /// @notice W6b - the target Diamond predates the opened-loan record host
+    ///         LoanFacet self-calls; see {_requireOpenedLoanRecordHost}.
+    error PredatesOpenedLoanRecordHost(address diamond);
 
     function run() external {
         // Read from deployments/<chain>/addresses.json with chain-prefixed
@@ -212,6 +216,7 @@ contract RedeployFacets is Script {
         // #3412 - and one from before the required transaction deadlines.
         _requireValidUntilEntries(diamond);
         _requireFallbackMatchLegHost(diamond);
+        _requireOpenedLoanRecordHost(diamond);
         // #3272 part 2 - and one from before the price guard.
         PriceGuardCrossing.requireRecorded(diamond);
         // #666 - and one whose OracleFacet cannot answer the fallback's
@@ -993,6 +998,18 @@ contract RedeployFacets is Script {
     function _requireVaultBeaconDiamond(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(VaultFactoryFacet.getVaultBeacon.selector) == address(0)) {
             revert PredatesVaultBeacon(diamond);
+        }
+    }
+
+    /// @dev W6b - LoanFacet.initiateLoan self-calls
+    ///      `OfferAcceptFeeFacet.recordOpenedLoan` to emit LoanInitiatedDetails
+    ///      and settle the acceptance charge's hand-over. This curated set
+    ///      refreshes LoanFacet but not OfferAcceptFeeFacet, so on a Diamond
+    ///      that does not route the host every loan creation would revert.
+    ///      Crossing the move is a fresh deploy or the all-facets refresh.
+    function _requireOpenedLoanRecordHost(address diamond) internal view {
+        if (IDiamondLoupe(diamond).facetAddress(OfferAcceptFeeFacet.recordOpenedLoan.selector) == address(0)) {
+            revert PredatesOpenedLoanRecordHost(diamond);
         }
     }
 

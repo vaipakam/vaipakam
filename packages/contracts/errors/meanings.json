@@ -1432,6 +1432,11 @@
       "internal": true,
       "message": "The new loan could not copy its offer's keeper settings. This is a platform fault; please retry later."
     },
+    "OpenedLoanRecordFailed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The new loan could not record its opening details. This is a platform fault; please retry later."
+    },
     "CollateralSwapLoanShape": {
       "actor": "user",
       "message": "This loan cannot swap its collateral: only a loan of a token against token collateral, both priced as liquid, can."

@@ -2608,12 +2608,15 @@ contract DeployDiamond is Script, ArtifactRootBase {
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](1);
+        s = new bytes4[](2);
         // #1352 — diamond-internal (`address(this)`-only) borrower LIF charge,
         // invoked by `_acceptOffer` via `crossFacetCall` so the HoldOnly-LIF
         // work runs in a fresh stack frame (viaIR budget). Must be routed for
         // that self-call to reach it.
         s[0] = OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector;
+        // W6b — diamond-internal: LoanFacet.initiateLoan self-calls it to
+        // emit LoanInitiatedDetails and settle the charge's hand-over.
+        s[1] = OfferAcceptFeeFacet.recordOpenedLoan.selector;
     }
 
     /// @dev #980 — `OfferPreviewFacet.previewAccept`, split out of
