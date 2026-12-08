@@ -97,22 +97,16 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
     lines.push({ key: 'none', text: text('vaultCode.noRegistry') });
   } else {
     if (f.vault === null) lines.push({ key: 'novault', text: text('vaultCode.noVaultYet') });
-    else if (f.resolved === null) lines.push({ key: 'runs', text: text('vaultCode.runsUnread') });
-    else {
+    else if (f.resolved !== null) {
       lines.push({ key: 'runs', text: format('vaultCode.runs', { version: String(f.resolved) }) });
       if (f.pinned === 0) lines.push({ key: 'mode', text: text('vaultCode.following') });
       else if (f.pinned !== null && f.pinnedStatus === 'registered') {
         lines.push({ key: 'mode', text: format('vaultCode.pinnedOn', { version: String(f.pinned) }) });
         if (f.current !== null && f.current !== f.pinned) lines.push({ key: 'newer', text: format('vaultCode.newer', { current: String(f.current), pinned: String(f.pinned) }) });
-      } else if (f.pinned !== null && f.pinned !== 0 && f.pinnedStatus === null) {
-        lines.push({ key: 'mode', tone: 'warn', text: format('vaultCode.pinnedUnread', { pinned: String(f.pinned) }) });
       } else if (f.pinned !== null && f.pinned !== 0 && f.pinnedStatus === 'revoked') {
         lines.push({ key: 'mode', text: format('vaultCode.pinnedWithdrawn', { pinned: String(f.pinned), version: String(f.resolved) }) });
-      } else if (f.pinned === null) {
-        lines.push({ key: 'mode', tone: 'warn', text: text('vaultCode.modeUnread') });
       }
-      if (f.pinDelay === null) lines.push({ key: 'delay', tone: 'warn', text: text('vaultCode.delayUnread') });
-      else lines.push({ key: 'delay', text: f.pinDelay === 0 ? text('vaultCode.delayNone') : format('vaultCode.delay', { delay: formatSpan(f.pinDelay) }) });
+      if (f.pinDelay !== null) lines.push({ key: 'delay', text: f.pinDelay === 0 ? text('vaultCode.delayNone') : format('vaultCode.delay', { delay: formatSpan(f.pinDelay) }) });
       if (f.pendingPin === undefined) lines.push({ key: 'pending', text: text('vaultCode.pendingUnread') });
       else if (f.pendingPin !== null) {
         const what = pinWhat(f.pendingPin.target, copy);

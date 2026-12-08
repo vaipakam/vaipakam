@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeAbiParameters, encodeEventTopics, type Log } from 'viem';
+import { ContractFunctionZeroDataError, encodeAbiParameters, encodeEventTopics, type Log } from 'viem';
 import { needsAttention, effectSentence } from './VaultCodeSection';
 import { BEACON, readVaultCodeFacts, pendingFrom, pinCall, pinChoices, pinRecorded, pinRefusals, proposalEffect, proposalFrom, type VaultCodeFacts } from './vaultCode';
 
@@ -207,9 +207,15 @@ describe('readVaultCodeFacts', () => {
         return a;
       },
     }) as never;
-  const revert = Object.assign(new Error('execution reverted'), { name: 'ContractFunctionExecutionError' });
+  const revert = new ContractFunctionZeroDataError({ functionName: 'x' });
   it('never reads an unread registry or vault address as none', async () => {
     await expect(readVaultCodeFacts(client({ getVaultBeacon: revert, getUserVaultAddress: VAULT, paused: false }), DIAMOND, ACCOUNT)).rejects.toThrow();
     await expect(readVaultCodeFacts(client({ getVaultBeacon: BEACON_AT, getUserVaultAddress: revert, paused: false }), DIAMOND, ACCOUNT)).rejects.toThrow();
+  });
+  const whole = { getVaultBeacon: BEACON_AT, getUserVaultAddress: VAULT, paused: false, currentVersionId: 3n, pendingProposal: [0, 0n, 0n, 0n], MIN_CODE_DELAY: 1n, resolvedVersionOf: 3n, pinnedVersion: 0n, pinDelay: 0n, pendingPinOf: [0n, 0n], getProtection: revert };
+  it('fails the whole read when a fact the section rests on is unread, naming it', async () => {
+    await expect(readVaultCodeFacts(client({ ...whole, currentVersionId: revert }), DIAMOND, ACCOUNT)).rejects.toThrow(/current version/);
+    await expect(readVaultCodeFacts(client({ ...whole, pinDelay: revert }), DIAMOND, ACCOUNT)).rejects.toThrow(/change delay/);
+    await expect(readVaultCodeFacts(client({ ...whole, pinnedVersion: 2n, versionOf: revert }), DIAMOND, ACCOUNT)).rejects.toThrow(/standing/);
   });
 });

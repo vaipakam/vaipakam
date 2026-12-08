@@ -129,6 +129,17 @@ export async function readVaultCodeFacts(c: PublicClient, diamond: Hex, account:
   const pinned = perVault === null ? null : num(perVault[1]);
   const pinnedStatus =
     pinned === null || pinned === 0 ? null : await readB<readonly [Hex, number]>('versionOf', [BigInt(pinned)]).then((v) => (v === null ? null : (STATUS[Number(v[1])] ?? null)));
+  // The facts the section states and its choices rest on are read whole or
+  // not at all: one unread makes the whole read fail with its names, so the
+  // section never shows a partial picture as if it were complete.
+  const missing = [
+    current === null && 'the current version',
+    perVault !== null && perVault[0] === null && 'the version your vault runs',
+    perVault !== null && perVault[1] === null && 'your chosen version',
+    perVault !== null && perVault[2] === null && 'your change delay',
+    pinned !== null && pinned !== 0 && pinnedStatus === null && 'your chosen version’s standing',
+  ].filter((m): m is string => typeof m === 'string');
+  if (missing.length > 0) throw new Error(`could not read ${missing.join(', ')}`);
   const pendingRaw = perVault === null ? null : perVault[3];
   const r = record?.record ?? null;
   return {
