@@ -4144,11 +4144,12 @@
       "laterNote": "Nichts wurde geändert. Sie werden einmal erinnert, wenn dieser Vault 1.000 {{unit}} erreicht.",
       "reminder": "Dieser Vault ist mindestens 1.000 {{unit}} wert und der Schutz ist aus. Diese Erinnerung erscheint nur einmal; der Schutz bleibt Ihre Entscheidung.",
       "hide": "Ausblenden",
-      "unitNoSymbol": "in der Referenzwährung des Protokolls"
+      "unitNoSymbol": "in der Referenzwährung des Protokolls",
+      "positions": "Die Auszahlungswartezeit gilt für Auszahlungen aus deinem Vault. Deine Positionen hält sie nicht fest: Ohne die Positions-NFT-Sperre kann jeder mit dem Schlüssel deiner Wallet, oder mit einer Freigabe, die sie signiert hat, eine Position sofort verschieben, mit den Sicherheiten oder den Rückzahlungen, die sie trägt. Wenn du den Schutz einschaltest, werden auch deine Positions-NFTs gesperrt, sofern du das Häkchen nicht entfernst; das ist eine eigene Freigabe in deiner Wallet. Das Entsperren wartet deine Verzögerung ab. Ist weder der Schutz noch die Positions-NFT-Sperre an, kann jeder mit dem Schlüssel deiner Wallet auch mit dem Geld in deinem Vault eine Position eröffnen und sie dann verschieben, sodass die Auszahlungswartezeit auch dieses Geld nicht vor ihm bewahrt."
     },
     "protection": {
       "title": "Vault-Schutz",
-      "lede": "Lass jede Auszahlung aus deinem Vault an deine Wallet warten, damit ein gestohlener Wallet-Schlüssel nicht gleich gestohlenes Geld bedeutet.",
+      "lede": "Lass jede Auszahlung aus deinem Vault an deine Wallet die von dir gewählte Verzögerung abwarten, damit Zeit bleibt, eine Auszahlung abzubrechen, die du nicht angefordert hast.",
       "unsupported": "Der Vault-Schutz ist in der Bereitstellung dieses Netzwerks noch nicht verfügbar.",
       "unavailable": "Wir konnten deine Schutzeinstellungen gerade nicht lesen, daher werden keine Steuerelemente angezeigt. Versuche es gleich noch einmal.",
       "loading": "Deine Schutzeinstellungen werden gelesen …",
@@ -4204,7 +4205,7 @@
       "disable": "Schutz ausschalten",
       "tightenNote": "Verschärfungen gelten sofort. Lockerungen warten die Verzögerung ab und können in der Zwischenzeit abgebrochen werden.",
       "lockTitle": "Notfallsperre",
-      "lockBody": "Sperre sofort, wenn du glaubst, dass dein Wallet-Schlüssel kompromittiert ist. Jede wartende Auszahlung wird abgebrochen, und nichts Neues kann eingereiht werden. Das Entsperren wartet die Verzögerung ab.",
+      "lockBody": "Sperre sofort, wenn du glaubst, dass dein Wallet-Schlüssel kompromittiert ist. Jede wartende Auszahlung wird abgebrochen, und nichts Neues kann eingereiht werden. Das Sperren deines Vaults sperrt auch deine Positions-NFTs. Das Entsperren wartet die Verzögerung ab.",
       "payoutRawUnits": "{{amount}} Roh-Einheiten von {{token}} (Symbol oder Dezimalstellen konnten nicht gelesen werden)",
       "lockOverBody": "Das Konto ist von der Wallet des Inhabers gesperrt. Sperren Sie es als Unterzeichner erneut: Nur die Sperre eines Unterzeichners hindert die Wallet des Inhabers daran, eine Ersetzung abzubrechen oder umzuleiten.",
       "lockNow": "Meinen Vault jetzt sperren",
@@ -4281,7 +4282,7 @@
       "summaryNftLockOff": "Deine Positions-NFTs sind nicht gesperrt.",
       "nftLockTitle": "Sperre der Positions-NFTs",
       "nftLockOn": "Deine Positions-NFTs sind gesperrt: Keines davon kann übertragen werden, und es kann keine Übertragungsfreigabe erteilt werden, bis sie entsperrt sind.",
-      "nftLockOff": "Deine Positions-NFTs sind nicht gesperrt: Sie können wie jedes andere NFT übertragen werden.",
+      "nftLockOff": "Deine Positions-NFTs sind nicht gesperrt: Jeder mit dem Schlüssel deiner Wallet, oder mit einer Freigabe, die sie signiert hat, kann eine Position sofort verschieben, mit den Sicherheiten oder den Rückzahlungen, die sie trägt.",
       "nftLockDelay": "Das Entsperren wartet nach deiner Anfrage {{delay}}.",
       "nftLockNoDelay": "Das Entsperren wird wirksam, sobald du es anforderst.",
       "nftUnlockPending": "Ein Entsperren wurde angefordert. Es kann ab {{when}} angewendet werden; brich es ab, wenn du es nicht angefordert hast.",
@@ -4340,7 +4341,8 @@
       "proofLinkLabel": "Link für den Kontoinhaber",
       "proofExpires": "Der Nachweis kann einmal verwendet werden, bis {{when}}.",
       "enableNeedsRecovery": "Lege zuerst eine Wiederherstellungsadresse fest (oben). Der Schutz lässt sich einschalten, sobald eine festgelegt ist oder wartet.",
-      "enableRecoveryUnknown": "Wir konnten deine Wiederherstellungsadresse nicht lesen, daher lässt sich der Schutz hier gerade nicht einschalten."
+      "enableRecoveryUnknown": "Wir konnten deine Wiederherstellungsadresse nicht lesen, daher lässt sich der Schutz hier gerade nicht einschalten.",
+      "positionsNote": "Die Auszahlungswartezeit gilt für Auszahlungen aus deinem Vault. Deine Positionen hält sie nicht fest: Ohne die Positions-NFT-Sperre kann jeder mit dem Schlüssel deiner Wallet, oder mit einer Freigabe, die sie signiert hat, eine Position sofort verschieben, mit den Sicherheiten oder den Rückzahlungen, die sie trägt. Wenn du den Schutz einschaltest, werden auch deine Positions-NFTs gesperrt, sofern du das Häkchen nicht entfernst; das ist eine eigene Freigabe in deiner Wallet. Das Entsperren wartet deine Verzögerung ab. Ist weder der Schutz noch die Positions-NFT-Sperre an, kann jeder mit dem Schlüssel deiner Wallet auch mit dem Geld in deinem Vault eine Position eröffnen und sie dann verschieben, sodass die Auszahlungswartezeit auch dieses Geld nicht vor ihm bewahrt."
     },
     "autoExtend": {
       "title": "Automatische Verlängerung",

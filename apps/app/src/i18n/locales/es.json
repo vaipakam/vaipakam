@@ -4144,11 +4144,12 @@
       "laterNote": "No cambió nada. Te lo recordaremos una vez, si esta bóveda llega a 1,000 {{unit}}.",
       "reminder": "Esta bóveda vale al menos 1,000 {{unit}} y la protección está desactivada. Este recordatorio se muestra una sola vez; la protección sigue siendo tu decisión.",
       "hide": "Ocultar",
-      "unitNoSymbol": "en la moneda de referencia del protocolo"
+      "unitNoSymbol": "en la moneda de referencia del protocolo",
+      "positions": "La espera de retiro cubre los retiros de tu vault. No retiene tus posiciones: sin el bloqueo de NFT de posición, cualquiera con la clave de tu wallet, o con una aprobación que haya firmado, puede mover una posición al instante, con la garantía o los reembolsos que lleva. Activar la protección también bloquea tus NFT de posición, salvo que desmarques la casilla; es una aprobación aparte en tu wallet. El desbloqueo espera tu demora. Si no están activos ni la protección ni el bloqueo de NFT de posición, cualquiera con la clave de tu wallet también puede abrir una posición con el dinero de tu vault y luego moverla, así que la espera de retiro tampoco le impide llegar a ese dinero."
     },
     "protection": {
       "title": "Protección de la bóveda",
-      "lede": "Haz que cada pago de tu bóveda a tu billetera espere, para que una clave de billetera robada no signifique fondos robados.",
+      "lede": "Haz que cada pago de tu vault a tu wallet espere la demora que elijas, para que haya tiempo de cancelar uno que no pediste.",
       "unsupported": "La protección de la bóveda aún no está disponible en el despliegue de esta red.",
       "unavailable": "No pudimos leer tu configuración de protección en este momento, así que no se muestran controles. Inténtalo de nuevo en un momento.",
       "loading": "Leyendo tu configuración de protección…",
@@ -4204,7 +4205,7 @@
       "disable": "Desactivar la protección",
       "tightenNote": "Endurecer surte efecto de inmediato. Relajar espera el plazo y puede cancelarse mientras tanto.",
       "lockTitle": "Bloqueo de emergencia",
-      "lockBody": "Bloquea de inmediato si crees que la clave de tu billetera está comprometida. Se cancela cada pago en cola y no se puede poner nada nuevo en cola. El desbloqueo espera el plazo.",
+      "lockBody": "Bloquea de inmediato si crees que la clave de tu wallet está comprometida. Se cancela cada pago en cola y no se puede poner nada nuevo en cola. Bloquear tu vault también bloquea tus NFT de posición. El desbloqueo espera la demora.",
       "payoutRawUnits": "{{amount}} unidades base de {{token}} (no se pudieron leer su símbolo o sus decimales)",
       "lockOverBody": "La cuenta está bloqueada por la billetera del titular. Vuelve a bloquearla como firmante: solo el bloqueo de un firmante impide que la billetera del titular cancele o redirija un reemplazo.",
       "lockNow": "Bloquear mi bóveda ahora",
@@ -4281,7 +4282,7 @@
       "summaryNftLockOff": "Tus NFT de posición no están bloqueados.",
       "nftLockTitle": "Bloqueo de NFT de posición",
       "nftLockOn": "Tus NFT de posición están bloqueados: ninguno puede transferirse, ni puede darse ninguna aprobación de transferencia, hasta que se desbloqueen.",
-      "nftLockOff": "Tus NFT de posición no están bloqueados: pueden transferirse como cualquier otro NFT.",
+      "nftLockOff": "Tus NFT de posición no están bloqueados: cualquiera con la clave de tu wallet, o con una aprobación que haya firmado, puede mover una posición al instante, con la garantía o los reembolsos que lleva.",
       "nftLockDelay": "El desbloqueo espera {{delay}} después de que lo solicites.",
       "nftLockNoDelay": "El desbloqueo surte efecto en cuanto lo solicitas.",
       "nftUnlockPending": "Se solicitó un desbloqueo. Puede aplicarse a partir de {{when}}; cancélalo si no lo solicitaste tú.",
@@ -4340,7 +4341,8 @@
       "proofLinkLabel": "Enlace para el propietario de la cuenta",
       "proofExpires": "La prueba se puede usar una sola vez, hasta el {{when}}.",
       "enableNeedsRecovery": "Primero establece una dirección de recuperación (arriba). La protección se puede activar cuando haya una establecida o en espera.",
-      "enableRecoveryUnknown": "No pudimos leer tu dirección de recuperación, así que por ahora no se puede activar la protección desde aquí."
+      "enableRecoveryUnknown": "No pudimos leer tu dirección de recuperación, así que por ahora no se puede activar la protección desde aquí.",
+      "positionsNote": "La espera de retiro cubre los retiros de tu vault. No retiene tus posiciones: sin el bloqueo de NFT de posición, cualquiera con la clave de tu wallet, o con una aprobación que haya firmado, puede mover una posición al instante, con la garantía o los reembolsos que lleva. Activar la protección también bloquea tus NFT de posición, salvo que desmarques la casilla; es una aprobación aparte en tu wallet. El desbloqueo espera tu demora. Si no están activos ni la protección ni el bloqueo de NFT de posición, cualquiera con la clave de tu wallet también puede abrir una posición con el dinero de tu vault y luego moverla, así que la espera de retiro tampoco le impide llegar a ese dinero."
     },
     "autoExtend": {
       "title": "Extensión automática",
