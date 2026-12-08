@@ -11,7 +11,7 @@
  * hands this way.
  *
  * Each tick, per network, this pass reads the code of the wallets that keep
- * alert settings there (`user_thresholds`), least recently checked first,
+ * alert settings there (`user_thresholds`), least recently picked first,
  * {@link DELEGATION_CHECKS_PER_TICK} at a time in one batched request, and
  * records the delegate in `wallet_delegation_watch`. When it changes, the
  * owner is told: the contract it is delegated to now, the one before, and
@@ -21,15 +21,17 @@
  *
  * Code that is not a delegation (a contract account, a smart wallet) is
  * recorded as no delegate: this watch is about EIP-7702 only. A read that
- * fails changes nothing and is tried again on a later tick. An owner who set
- * `notify_vault_outflow` to 0 (vault alerts off) is not told; everyone else
+ * fails changes nothing and is tried again on the wallet's next turn (every
+ * picked wallet goes to the back of the line, so a failing one never holds
+ * the batch). An owner who set `notify_vault_outflow` to 0 (vault alerts
+ * off) is not told; everyone else
  * with a linked chat or Push is, protected or not, because a delegation
  * reaches every step the wallet can take.
  *
  * Ships dark: the scheduled tick runs it only while `DELEGATION_WATCH_ENABLED`
  * is `"true"`.
  */
-import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import { parseAddressedAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import type { KeeperChannelResult } from './keeperRoutes';
 
 /** Most wallets one network's pass checks per tick. */
@@ -72,6 +74,7 @@ export interface DelegationPassResult {
 interface Candidate {
   wallet: string;
   flag: number | null;
+  /** 1 once a read of this wallet has been recorded. */
   known: number;
   delegate: string | null;
 }
@@ -82,11 +85,11 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
   const { results: candidates } = await d.db
     .prepare(
       `SELECT t.wallet AS wallet, t.notify_vault_outflow AS flag,
-              CASE WHEN w.wallet IS NULL THEN 0 ELSE 1 END AS known, w.delegate AS delegate
+              CASE WHEN w.checked_at IS NULL THEN 0 ELSE 1 END AS known, w.delegate AS delegate
          FROM user_thresholds t
          LEFT JOIN wallet_delegation_watch w ON w.chain_id = t.chain_id AND w.wallet = LOWER(t.wallet)
         WHERE t.chain_id = ?
-        ORDER BY COALESCE(w.checked_at, 0) ASC, t.wallet ASC
+        ORDER BY COALESCE(w.attempted_at, 0) ASC, t.wallet ASC
         LIMIT ?`,
     )
     .bind(d.chainId, DELEGATION_CHECKS_PER_TICK)
@@ -95,22 +98,22 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
 
   const wallets = candidates.map((c) => c.wallet.toLowerCase());
   const codes = await d.codesOf(wallets);
-  if (!codes) return out;
 
-  // Decide first, tell second, record last: a wallet whose Telegram send must
-  // be retried keeps its old record (and its old check time, so it is read
-  // first again next tick), and the change is found and told again.
-  const seen: { wallet: string; delegate: string | null; changed: boolean }[] = [];
+  // Decide first, tell second, record last. Every picked wallet is marked
+  // attempted, so one whose read keeps failing (or whose alert must be
+  // retried) rotates to the back instead of holding the batch; its record is
+  // left as it was, so the change is found, and told, again on its next turn.
+  const recorded: { wallet: string; delegate: string | null }[] = [];
   const tell: { wallet: string; delegate: string | null; previous: string | null }[] = [];
   candidates.forEach((c, i) => {
-    const code = codes[i];
+    const code = codes ? codes[i] : null;
     if (code === null) return; // read failed: nothing changes
     const wallet = wallets[i]!;
     const delegate = delegateOf(code);
     const previous = c.known ? (c.delegate?.toLowerCase() ?? null) : null;
     const changed = c.known ? delegate !== previous : delegate !== null;
     out.checked++;
-    seen.push({ wallet, delegate, changed });
+    recorded.push({ wallet, delegate });
     if (changed) {
       out.changed++;
       if (c.flag !== 0) tell.push({ wallet, delegate, previous });
@@ -122,11 +125,13 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
     const chats = await d.chatsOf(tell.map((c) => ({ wallet: c.wallet, chainId: d.chainId })));
     for (let i = 0; i < tell.length; i++) {
       const c = tell[i]!;
-      const alert: AddressedAlert = {
+      // Through the one alert parser, as every keeper alert is.
+      const alert = parseAddressedAlert({
         chainId: d.chainId,
         wallet: c.wallet,
         alert: { kind: 'delegation', delegate: c.delegate, previous: c.previous },
-      };
+      });
+      if (!alert) continue;
       const chatId = chats[i] ?? null;
       if (chatId !== null) {
         const r = await d.deliver(alert, chatId);
@@ -146,20 +151,30 @@ export async function runDelegationPass(d: DelegationPassDeps): Promise<Delegati
     }
   }
 
-  const writes = seen
-    .filter((s) => !retry.has(s.wallet))
-    .map((s) =>
-      d.db
-        .prepare(
-          `INSERT INTO wallet_delegation_watch (chain_id, wallet, delegate, checked_at, changed_at) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT (chain_id, wallet) DO UPDATE SET
-             delegate = excluded.delegate,
-             checked_at = excluded.checked_at,
-             changed_at = CASE WHEN wallet_delegation_watch.delegate IS excluded.delegate
-                               THEN wallet_delegation_watch.changed_at ELSE excluded.changed_at END`,
-        )
-        .bind(d.chainId, s.wallet, s.delegate, d.now, d.now),
-    );
-  if (writes.length > 0) await d.db.batch(writes);
+  const keep = new Map(recorded.filter((r) => !retry.has(r.wallet)).map((r) => [r.wallet, r.delegate]));
+  const writes = wallets.map((wallet) =>
+    keep.has(wallet)
+      ? d.db
+          .prepare(
+            `INSERT INTO wallet_delegation_watch (chain_id, wallet, delegate, checked_at, attempted_at, changed_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT (chain_id, wallet) DO UPDATE SET
+               delegate = excluded.delegate,
+               checked_at = excluded.checked_at,
+               attempted_at = excluded.attempted_at,
+               changed_at = CASE
+                 WHEN wallet_delegation_watch.checked_at IS NOT NULL
+                  AND wallet_delegation_watch.delegate IS excluded.delegate
+                 THEN wallet_delegation_watch.changed_at ELSE excluded.changed_at END`,
+          )
+          .bind(d.chainId, wallet, keep.get(wallet) ?? null, d.now, d.now, d.now)
+      : d.db
+          .prepare(
+            `INSERT INTO wallet_delegation_watch (chain_id, wallet, attempted_at) VALUES (?, ?, ?)
+             ON CONFLICT (chain_id, wallet) DO UPDATE SET attempted_at = excluded.attempted_at`,
+          )
+          .bind(d.chainId, wallet, d.now),
+  );
+  await d.db.batch(writes);
   return out;
 }

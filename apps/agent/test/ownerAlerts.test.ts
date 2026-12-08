@@ -231,6 +231,43 @@ describe('runVaultOutflowPass', () => {
     expect(sent[1]!.alert).toMatchObject({ kind: 'outflow', txHash: tx(2), more: OUTFLOW_ROWS_PER_TICK + 5 - 10 });
     expect(cursorOf(db)).toEqual({ b: 11, l: OUTFLOW_ROWS_PER_TICK + 4 });
   });
+
+  it('tells an owner whose movements come only after the first read of a long transaction', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    settings(db, OWNER, 1);
+    settings(db, OTHER, 1);
+    for (let i = 0; i < OUTFLOW_ROWS_PER_TICK + 1; i++) addRow(db, 11, i, 2, move());
+    addRow(db, 11, OUTFLOW_ROWS_PER_TICK + 1, 2, move(OTHER));
+    const { deps, sent } = outflowDeps(d1);
+    await runVaultOutflowPass(deps);
+    expect(sent.map((m) => m.wallet).sort()).toEqual([OWNER, OTHER].sort());
+    expect(cursorOf(db)).toEqual({ b: 11, l: OUTFLOW_ROWS_PER_TICK + 1 });
+  });
+
+  it('does not list a payout to the same vault, which only frees a balance already there', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    settings(db, OWNER, 1);
+    const sameVault = { ...move(OWNER, 2), to: '0x5555555555555555555555555555555555555555' };
+    addRow(db, 10, 0, 1, sameVault);
+    const { deps, sent } = outflowDeps(d1);
+    await runVaultOutflowPass(deps);
+    expect(sent).toEqual([]);
+    expect(cursorOf(db)).toEqual({ b: 10, l: 0 });
+  });
+
+  it('shows a bare domain in a token label without its link-forming dot', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    settings(db, OWNER, 1);
+    addRow(db, 10, 0, 1, move());
+    const { deps, sent } = outflowDeps(d1, { label: async () => '1 claim at evil.com' });
+    await runVaultOutflowPass(deps);
+    const what = (sent[0]!.alert as { items: { what: string }[] }).items[0]!.what;
+    expect(what).not.toContain('evil.com');
+    expect(what).toBe('1 claim at evil\u2024com');
+  });
 });
 
 describe('delegateOf', () => {
@@ -263,8 +300,8 @@ describe('runDelegationPass', () => {
     return { dep, sent };
   }
   const watchRow = (db: DatabaseSync) =>
-    db.prepare(`SELECT delegate, changed_at FROM wallet_delegation_watch WHERE chain_id = ? AND wallet = ?`).get(CHAIN, OWNER) as
-      | { delegate: string | null; changed_at: number }
+    db.prepare(`SELECT delegate, checked_at, changed_at FROM wallet_delegation_watch WHERE chain_id = ? AND wallet = ?`).get(CHAIN, OWNER) as
+      | { delegate: string | null; checked_at: number | null; changed_at: number | null }
       | undefined;
 
   it('records a new undelegated wallet silently, then tells each change', async () => {
@@ -286,7 +323,7 @@ describe('runDelegationPass', () => {
     const same = deps(d1, [code(D2)], { now: NOW + 30 });
     await runDelegationPass(same.dep);
     expect(same.sent).toEqual([]);
-    expect(watchRow(db)).toEqual({ delegate: D2, changed_at: NOW + 20 });
+    expect(watchRow(db)).toEqual({ delegate: D2, checked_at: NOW + 30, changed_at: NOW + 20 });
   });
 
   it('tells a wallet first seen already delegated, but not one with vault alerts off', async () => {
@@ -303,9 +340,9 @@ describe('runDelegationPass', () => {
     const { d1, db } = sqliteD1();
     settings(db, OWNER, null);
     await runDelegationPass(deps(d1, [null]).dep);
-    expect(watchRow(db)).toBeUndefined();
+    expect(watchRow(db)).toEqual({ delegate: null, checked_at: null, changed_at: null });
     await runDelegationPass(deps(d1, [code(D1)], { deliver: async () => 'retry' }).dep);
-    expect(watchRow(db)).toBeUndefined();
+    expect(watchRow(db)).toEqual({ delegate: null, checked_at: null, changed_at: null });
     const again = deps(d1, [code(D1)]);
     await runDelegationPass(again.dep);
     expect(again.sent).toHaveLength(1);
@@ -326,5 +363,30 @@ describe('the stored vault outflow choice', () => {
     expect(await upsertThresholds(d1, { ...base, notify_vault_outflow: null, issued_at: 4 })).toBe('applied');
     expect(flag()).toBeNull();
     expect(await keepsVaultOutflowChoice(d1)).toBe(true);
+  });
+});
+
+describe('delegation watch rotation', () => {
+  it('moves a wallet whose read failed to the back, so the next wallets get their turn', async () => {
+    const { d1, db } = sqliteD1();
+    const wallets = Array.from({ length: 25 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, '0')}`);
+    for (const w of wallets) settings(db, w, null);
+    const picked: string[][] = [];
+    const run = (now: number) =>
+      runDelegationPass({
+        db: d1,
+        chainId: CHAIN,
+        now,
+        codesOf: async (ws) => {
+          picked.push([...ws]);
+          return ws.map(() => null); // every read fails
+        },
+        chatsOf: async (pairs) => pairs.map(() => null),
+        deliver: async () => 'sent',
+      });
+    await run(NOW);
+    await run(NOW + 1);
+    expect(picked[0]).toHaveLength(20);
+    expect(picked[1]!.slice(0, 5)).toEqual(wallets.slice(20));
   });
 });

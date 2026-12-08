@@ -31,16 +31,20 @@
  * (`vault_emitter IS NULL`). It never alerts a movement older than
  * {@link OUTFLOW_MAX_AGE_SECONDS}: a cursor first set, or reset with a new
  * Diamond, starts at the newest row, and a row the indexer stores late (a
- * rebuild, a catch-up after an outage) is stale news, not an alert. And
- * `OwnRelease` moves nothing out of the vault, so it is never listed.
+ * rebuild, a catch-up after an outage) is stale news, not an alert. And it
+ * never lists a movement that did not leave the vault (`leftTheVault`):
+ * `OwnRelease`, and a payout to the same vault, which only frees a balance
+ * already there.
  *
  * Ships dark: the scheduled tick runs it only while
  * `VAULT_OUTFLOW_ALERTS_ENABLED` is `"true"`.
  */
 import { createPublicClient, erc20Abi, formatUnits, http, type Address } from 'viem';
 import {
+  OUTFLOW_CLASS_NAMES,
   OUTFLOW_ITEMS_MAX,
   outflowClassOf,
+  parseAddressedAlert,
   plainField,
   type AddressedAlert,
   type OutflowItem,
@@ -69,6 +73,7 @@ export interface OutflowRow {
 /** The decoded movement of one row; null when the row is out of shape. */
 export interface Movement {
   owner: string;
+  vault: string;
   asset: string;
   tokenId: bigint;
   amount: bigint;
@@ -131,16 +136,32 @@ export function movementOf(argsJson: string): Movement | null {
     return null;
   };
   const owner = addr(a.owner);
+  const vault = addr(a.vault);
   const asset = addr(a.asset);
   const to = addr(a.to);
   const tokenId = int(a.tokenId);
   const amount = int(a.amount);
   const cls = int(a.class_);
   const ref = int(a.ref);
-  if (!owner || !asset || !to || tokenId === null || amount === null || cls === null || ref === null) return null;
+  if (!owner || !vault || !asset || !to || tokenId === null || amount === null || cls === null || ref === null) return null;
   if (cls > 255n) return null;
-  return { owner, asset, tokenId, amount, to, classOrdinal: Number(cls), ref };
+  return { owner, vault, asset, tokenId, amount, to, classOrdinal: Number(cls), ref };
 }
+
+/** The class ordinal of `OwnRelease`, which releases a lien in the owner's
+ *  own vault and moves nothing out of it. */
+const OWN_RELEASE = OUTFLOW_CLASS_NAMES.indexOf('OwnRelease');
+
+/** Whether a movement left the vault: not `OwnRelease`, and not paid to the
+ *  same vault (a holder's claim on funds already in their own vault is
+ *  recorded as a movement but only frees the balance). The SQL filter below,
+ *  {@link LEFT_THE_VAULT_SQL}, states the same rule for the long-transaction
+ *  read. */
+export function leftTheVault(m: Movement): boolean {
+  return m.classOrdinal !== OWN_RELEASE && m.to !== m.vault && outflowClassOf(m.classOrdinal) !== null;
+}
+const LEFT_THE_VAULT_SQL = `CAST(json_extract(args_json, '$.class_') AS INTEGER) != ${OWN_RELEASE}
+  AND LOWER(json_extract(args_json, '$.to')) != LOWER(json_extract(args_json, '$.vault'))`;
 
 /** Whether an owner wants this alert, from the settings row's flag and, for
  *  the default, the account's protection. */
@@ -198,28 +219,20 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
   let at: Cursor = cursor;
   let alerts = 0;
   for (const tx of whole) {
-    const tail = cut && txs.length === 1 ? await txTail(d.db, d.chainId, tx) : null;
-    const byOwner = new Map<string, Movement[]>();
-    for (const row of tx.rows) {
-      const m = movementOf(row.args_json);
-      if (!m || !outflowClassOf(m.classOrdinal)) continue;
-      const list = byOwner.get(m.owner) ?? [];
-      list.push(m);
-      byOwner.set(m.owner, list);
-    }
+    const view = cut && txs.length === 1 ? await longTx(d.db, d.chainId, tx) : shortTx(tx);
     const stale = d.now - tx.rows[0]!.block_at > OUTFLOW_MAX_AGE_SECONDS;
-    if (!stale && byOwner.size > 0) {
-      if (alerts + byOwner.size > OUTFLOW_ALERTS_PER_TICK && alerts > 0) break;
-      const outcome = await alertOwners(d, tx.hash, byOwner, tail);
+    if (!stale && view.byOwner.size > 0) {
+      if (alerts + view.byOwner.size > OUTFLOW_ALERTS_PER_TICK && alerts > 0) break;
+      const outcome = await alertOwners(d, tx.hash, view);
       result.sent += outcome.sent;
       result.skipped += outcome.skipped;
-      alerts += byOwner.size;
+      alerts += view.byOwner.size;
       if (outcome.retry) {
         result.heldForRetry = true;
         break;
       }
     }
-    at = tail ? tail.end : { block: tx.rows[tx.rows.length - 1]!.block_number, log: tx.rows[tx.rows.length - 1]!.log_index };
+    at = view.end;
   }
   if (at !== cursor) {
     await writeCursor(d.db, d.chainId, at, d.now);
@@ -233,6 +246,14 @@ interface TxGroup {
   rows: OutflowRow[];
 }
 
+/** One transaction as the alerts need it: each owner's movements (at most
+ *  {@link OUTFLOW_ITEMS_MAX} listed), each owner's total, and its last row. */
+interface TxView {
+  byOwner: Map<string, Movement[]>;
+  totals: Map<string, number>;
+  end: Cursor;
+}
+
 function groupByTx(rows: readonly OutflowRow[]): TxGroup[] {
   const out: TxGroup[] = [];
   for (const r of rows) {
@@ -244,40 +265,71 @@ function groupByTx(rows: readonly OutflowRow[]): TxGroup[] {
   return out;
 }
 
-/** For a transaction longer than one read: its last row and how many of its
- *  movements each owner has in all (`more` counts the ones not read). */
-async function txTail(
-  db: D1Database,
-  chainId: number,
-  tx: TxGroup,
-): Promise<{ end: Cursor; counts: Map<string, number> }> {
-  const block = tx.rows[0]!.block_number;
-  const { results } = await db
-    .prepare(
-      `SELECT LOWER(json_extract(args_json, '$.owner')) AS owner, COUNT(*) AS n, MAX(log_index) AS last
-         FROM activity_events
-        WHERE chain_id = ? AND kind = 'VaultOutflow' AND vault_emitter IS NULL
-          AND block_number = ? AND LOWER(tx_hash) = ?
-        GROUP BY owner`,
-    )
-    .bind(chainId, block, tx.hash)
-    .all<{ owner: string | null; n: number; last: number }>();
-  const counts = new Map<string, number>();
-  let last = tx.rows[tx.rows.length - 1]!.log_index;
-  for (const r of results) {
-    if (r.owner) counts.set(r.owner, r.n);
-    if (r.last > last) last = r.last;
+/** A transaction read whole. */
+function shortTx(tx: TxGroup): TxView {
+  const byOwner = new Map<string, Movement[]>();
+  for (const row of tx.rows) {
+    const m = movementOf(row.args_json);
+    if (!m || !leftTheVault(m)) continue;
+    const list = byOwner.get(m.owner) ?? [];
+    list.push(m);
+    byOwner.set(m.owner, list);
   }
-  return { end: { block, log: last }, counts };
+  const last = tx.rows[tx.rows.length - 1]!;
+  return {
+    byOwner,
+    totals: new Map([...byOwner].map(([o, l]) => [o, l.length])),
+    end: { block: last.block_number, log: last.log_index },
+  };
+}
+
+/** A transaction longer than one read: the first movements of EVERY owner in
+ *  it (not only those in the first read), each owner's total, and its last
+ *  row, so the cursor moves past it only with every owner considered. */
+async function longTx(db: D1Database, chainId: number, tx: TxGroup): Promise<TxView> {
+  const block = tx.rows[0]!.block_number;
+  const where = `chain_id = ? AND kind = 'VaultOutflow' AND vault_emitter IS NULL AND block_number = ? AND LOWER(tx_hash) = ?`;
+  const [listed, counts, last] = await Promise.all([
+    db
+      .prepare(
+        `SELECT args_json FROM (
+           SELECT args_json, log_index,
+                  ROW_NUMBER() OVER (PARTITION BY LOWER(json_extract(args_json, '$.owner')) ORDER BY log_index) AS rn
+             FROM activity_events WHERE ${where} AND ${LEFT_THE_VAULT_SQL}
+         ) WHERE rn <= ? ORDER BY log_index`,
+      )
+      .bind(chainId, block, tx.hash, OUTFLOW_ITEMS_MAX)
+      .all<{ args_json: string }>(),
+    db
+      .prepare(
+        `SELECT LOWER(json_extract(args_json, '$.owner')) AS owner, COUNT(*) AS n
+           FROM activity_events WHERE ${where} AND ${LEFT_THE_VAULT_SQL} GROUP BY owner`,
+      )
+      .bind(chainId, block, tx.hash)
+      .all<{ owner: string | null; n: number }>(),
+    db.prepare(`SELECT MAX(log_index) AS last FROM activity_events WHERE ${where}`).bind(chainId, block, tx.hash).first<{ last: number | null }>(),
+  ]);
+  const byOwner = new Map<string, Movement[]>();
+  for (const r of listed.results) {
+    const m = movementOf(r.args_json);
+    if (!m || !leftTheVault(m)) continue;
+    const list = byOwner.get(m.owner) ?? [];
+    list.push(m);
+    byOwner.set(m.owner, list);
+  }
+  const totals = new Map<string, number>();
+  for (const r of counts.results) if (r.owner) totals.set(r.owner, r.n);
+  const fallback = tx.rows[tx.rows.length - 1]!.log_index;
+  return { byOwner, totals, end: { block, log: Math.max(fallback, last?.last ?? fallback) } };
 }
 
 /** Tell each owner in one transaction, where they want it. */
 async function alertOwners(
   d: OutflowPassDeps,
   txHash: string,
-  byOwner: Map<string, Movement[]>,
-  tail: { counts: Map<string, number> } | null,
+  view: TxView,
 ): Promise<{ sent: number; skipped: number; retry: boolean }> {
+  const byOwner = view.byOwner;
   const owners = [...byOwner.keys()];
   const flags = await settingsOf(d.db, d.chainId, owners);
   const out = { sent: 0, skipped: 0, retry: false };
@@ -298,7 +350,7 @@ async function alertOwners(
     const listed = moves.slice(0, OUTFLOW_ITEMS_MAX);
     const items: OutflowItem[] = [];
     for (const m of listed) {
-      const cls = outflowClassOf(m.classOrdinal)!;
+      const cls = outflowClassOf(m.classOrdinal)!; // leftTheVault checked it
       items.push({
         what: plainField(await d.label(m.asset, m.tokenId, m.amount)) ?? 'an asset',
         to: m.to,
@@ -307,12 +359,19 @@ async function alertOwners(
         ref: m.ref > BigInt(Number.MAX_SAFE_INTEGER) ? 0 : Number(m.ref),
       });
     }
-    const total = tail?.counts.get(owner) ?? moves.length;
-    const alert: AddressedAlert = {
+    const total = view.totals.get(owner) ?? moves.length;
+    // Through the one alert parser, as every keeper alert is: it neutralizes
+    // a bare domain in a token's symbol (the deployer's choice) and refuses
+    // anything out of shape.
+    const alert = parseAddressedAlert({
       chainId: d.chainId,
       wallet: owner,
-      alert: { kind: 'outflow', txHash, items, more: Math.max(0, total - items.length) },
-    };
+      alert: { kind: 'outflow', txHash, items, more: Math.min(10_000, Math.max(0, total - items.length)) },
+    });
+    if (!alert) {
+      out.skipped++;
+      continue;
+    }
     const chatId = chats[i] ?? null;
     if (chatId !== null) {
       const r = await d.deliver(alert, chatId);
