@@ -7,7 +7,7 @@ import { bandsProblem, DEFAULT_BANDS, parseBand, pushChannelUrl, type AlertActio
 import { type KnownAlerts } from '../../shared/alerts/known';
 import { pendingExpiresAt, PENDING_MAX_AGE_S, type PendingAlert } from '../../shared/alerts/pendingRequest';
 import { useKnown } from '../../shared/alerts/useKnown';
-import { useAlertAction, type AlertRun } from '../../shared/alerts/useAlertAction';
+import { useAlertAction, type AlertRun, type LinkStatusRead } from '../../shared/alerts/useAlertAction';
 import { usePushStatus } from '../../shared/alerts/usePushStatus';
 import { useSettingsFields } from '../../shared/alerts/useSettingsFields';
 import { useCopy, type CopyAccess, type CopyKey } from '../../shared/copy/useCopy';
@@ -175,10 +175,18 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
             <p className="tier-b">{text('alertChannels.thenTest')}</p>
           </div>
         ) : (
-          <p className="tier-b" data-testid="alert-telegram-state">
-            {telegramLine(tg, held.length > 0, chain, nowS, copy)}
-          </p>
+          action.status?.kind !== 'read' && (
+            <p className="tier-b" data-testid="alert-telegram-state">
+              {telegramLine(tg, held.length > 0, chain, nowS, copy)}
+            </p>
+          )
         )}
+        {/* #3573 — the link as the alert service holds it, from the owner's
+            signed read, shown whether or not a link code is live (a code
+            does not change what the service holds). Before a read, or when
+            it failed, the browser's own line above stands, labelled as only
+            that. */}
+        <LinkStatus status={action.status} chain={chain} nowS={nowS} copy={copy} />
         {held.map((p) => (
             <p key={p.chainId} className="tier-a" data-testid="alert-telegram-pending">
               {p.effectiveAt === null
@@ -198,7 +206,11 @@ function ChannelsBody({ chain, account }: { chain: SupportedChain; account: Hex 
           <button type="button" className="btn" disabled={action.busy} onClick={() => void run('unlink')} data-testid="alert-telegram-unlink">
             {text('alertChannels.unlink')}
           </button>
+          <button type="button" className="btn" disabled={action.busy} onClick={() => void run('link-status')} data-testid="alert-telegram-status-check">
+            {text('alertChannels.statusCheck')}
+          </button>
         </div>
+        <p className="tier-b">{text('alertChannels.statusNote')}</p>
       </div>
 
       <div className="card alert-channel" data-testid="alert-push">
@@ -368,6 +380,52 @@ function telegramLine(tg: KnownAlerts['telegram'], holds: boolean, chain: Suppor
   return text('alertChannels.telegramUnlinkedChain') + ' ' + format('alertChannels.unlinkedAt', { chain: chain.name, time: formatUtc(tg.at) });
 }
 
+/** #3573 — the Telegram link as the alert service last answered the
+ *  owner's signed read in this tab: linked or not, with any removal or chat
+ *  move waiting; or that the read failed; or, before any read, that the
+ *  link's status is the service's answer and not this browser's record. */
+function LinkStatus({ status, chain, nowS, copy }: { status: LinkStatusRead | null; chain: SupportedChain; nowS: number; copy: CopyAccess }) {
+  const { text, format } = copy;
+  if (status === null) {
+    return (
+      <p className="tier-b" data-testid="alert-telegram-status" data-status="unread">
+        {text('alertChannels.statusUnread')}
+      </p>
+    );
+  }
+  if (status.kind === 'failed') {
+    return (
+      <p className="tier-a" data-testid="alert-telegram-status" data-status="failed">
+        {format('alertChannels.statusFailed', { time: formatUtc(status.at), chain: chain.name })}
+      </p>
+    );
+  }
+  const a = status.answer;
+  if (!a.linked) {
+    return (
+      <p className="tier-b" data-testid="alert-telegram-status" data-status="not-linked">
+        {format('alertChannels.statusNotLinked', { chain: chain.name, time: formatUtc(status.at) })}
+      </p>
+    );
+  }
+  const p = a.pending;
+  return (
+    <>
+      <p className="tier-b" data-testid="alert-telegram-status" data-status="linked">
+        {format('alertChannels.statusLinked', { chain: chain.name, time: formatUtc(status.at) })}
+      </p>
+      {p && (
+        <p className="tier-a" data-testid="alert-telegram-status-pending" data-kind={p.kind}>
+          {p.effectiveAt === null
+            ? text(p.kind === 'unlink' ? 'alertChannels.statusRemovalPendingUntold' : 'alertChannels.statusMovePendingUntold')
+            : format(p.kind === 'unlink' ? 'alertChannels.statusRemovalPending' : 'alertChannels.statusMovePending', { time: formatUtc(p.effectiveAt) })}
+          {p.effectiveAt !== null && p.effectiveAt <= nowS && ` ${text('alertChannels.statusDue')}`}
+        </p>
+      )}
+    </>
+  );
+}
+
 function BandsForm({ initial, busy, onSave, copy }: { initial: Bands; busy: boolean; onSave: (b: Bands) => void; copy: CopyAccess }) {
   const { text } = copy;
   const [warn, setWarn] = useState(String(initial.warnHf));
@@ -413,6 +471,7 @@ function pendingActionKey(a: AlertAction): CopyKey {
   if (a === 'link') return 'alertChannels.pendingLink';
   if (a === 'unlink') return 'alertChannels.pendingUnlink';
   if (a === 'test-alert') return 'alertChannels.pendingTest';
+  if (a === 'link-status') return 'alertChannels.pendingStatus';
   return 'alertChannels.pendingSave';
 }
 
@@ -493,6 +552,7 @@ function runWords(run: Exclude<AlertRun, { phase: 'idle' }>, chain: SupportedCha
       }
       if (a.action === 'link') return ['ok', text('alertChannels.doneLink')];
       if (a.action === 'test-alert') return ['ok', text('alertChannels.doneTest')];
+      if (a.action === 'link-status') return ['ok', text('alertChannels.doneStatus')];
       if (a.action === 'unlink') {
         if (a.pending.length > 0) return ['ok', text(a.scope === 'wallet' ? 'alertChannels.doneUnlinkWalletHeld' : 'alertChannels.doneUnlinkChainHeld')];
         return ['ok', a.scope === 'wallet' ? text('alertChannels.doneUnlinkWallet') : format('alertChannels.doneUnlinkChain', { chain: chain.name })];

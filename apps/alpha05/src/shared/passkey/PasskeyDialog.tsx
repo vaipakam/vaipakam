@@ -19,6 +19,7 @@ import { useScreenChain } from '../reads/chainRead';
 import { Notice } from '../ui/Notice';
 import { deployAccount, deployDraft, findAccount, funded, passkeyControls, type Choice } from './setup';
 import { usePasskeySignupGate } from './signupGate';
+import { useTheme } from '../../app/ThemeContext';
 
 /** The weak points, in reading order (before creation and in Settings). */
 export const WEAK_POINTS: readonly CopyKey[] = [
@@ -58,6 +59,7 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 export function PasskeyDialog({ onClose }: { onClose: () => void }) {
   const { text, format } = useCopy();
+  const { resolved } = useTheme();
   const screen = useScreenChain();
   const known = readRecord();
   const pending = readPending();
@@ -281,6 +283,9 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
   const coin = chain.nativeGasSymbol;
   return (
     <dialog ref={dialog} className="terms-prompt" aria-labelledby="passkey-title" data-testid="passkey-dialog" onCancel={() => onClose()}>
+      {/* The stacked brand logo heads the sign-in card in the resolved
+          theme's colourway; the title below stays the dialog's name. */}
+      <img src={resolved === 'dark' ? '/logo-stacked-dark.svg' : '/logo-stacked-light.svg'} alt="" className="signin-logo" width={120} height={103} />
       <h2 id="passkey-title">{text('passkey.title')}</h2>
       {step.kind === 'menu' && (
         <>

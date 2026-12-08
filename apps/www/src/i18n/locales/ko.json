@@ -224,7 +224,9 @@
     "auditTitle": "Mainnet 전 감사 대기",
     "auditDesc": "OpenZeppelin 컨트랙트를 기반으로 하며 비상 pause 제어를 갖추고 있습니다. Mainnet 배포 전에는 제3자 감사가 필요하며, 보고서는 준비되는 대로 공개됩니다.",
     "kycTitle": "비수탁형 Vault",
-    "kycDesc": "자산은 사용자 지갑에 속한 스마트 컨트랙트인 사용자 자신의 Vault에 보관되며, 출금은 본인만 할 수 있습니다. 규제 준수는 사용자 본인의 책임입니다."
+    "kycDesc": "자산은 사용자 지갑에 속한 스마트 컨트랙트인 사용자 자신의 Vault에 보관되며, 출금은 본인만 할 수 있습니다. 규제 준수는 사용자 본인의 책임입니다.",
+    "positionCheckNote": "포지션을 확인하려면 <app>{{domain}}</app>의 Vaipakam 앱에서 여세요. 포지션을 보는 데에는 지갑 연결이나 서명이 절대 필요하지 않습니다.",
+    "positionCheckLabel": "포지션 확인 방법"
   },
   "cta": {
     "sectionLabel": "시작하기",

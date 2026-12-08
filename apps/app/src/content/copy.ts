@@ -760,10 +760,6 @@ const copySource = {
     // UX-012 — abandon the current (possibly expired) code and return to
     // the Link step to request a new one.
     startOver: 'Start over',
-    linked: 'Telegram linked — alerts for this wallet go to your chat.',
-    // UX3-013 — the browser only knows links made from it.
-    notLinkedHere:
-      'Not linked from this browser. This wallet may still be linked on another device; this browser can’t check that. To stop alerts from a link made elsewhere, use “Unlink this wallet” below.',
     unlink: 'Unlink',
     // UX-043 — a clear labelled action, not an ambiguous centered link.
     unlinkElsewhereTitle: 'Linked this wallet on another device?',
@@ -803,6 +799,46 @@ const copySource = {
     ),
     unlinkProtectionUnknown:
       'Nothing was changed: we could not check just now whether this wallet has protected mode on. Try again in a few minutes.',
+    /* #3573 — the link status is the alert service's answer to a signed
+       read, never what this browser remembers. A read it could not make
+       says so; nothing is shown in its place. */
+    linkStatusCheck: 'Check link status',
+    linkStatusCheckAgain: 'Check again',
+    linkStatusChecking: 'Checking…',
+    linkStatusSignNote:
+      'Checking asks your wallet to sign a free message, not a transaction: whether this wallet has Telegram alerts is yours to know, so the alert service answers only you.',
+    linkStatusNotLinkedHere:
+      'Not linked from this browser. This wallet may still be linked from another device: check the link status to see what the alert service holds.',
+    linkStatusUnconfirmed:
+      'This browser linked Telegram on this network earlier. That may have changed since (unlinked on another device, removed after protected mode’s wait), so check with the alert service to see whether it is still linked.',
+    linkStatusLinked: tmpl(
+      'Telegram is linked: the alert service sends this wallet’s alerts on this network to your chat. Checked {{date}}.',
+      ['date'],
+    ),
+    linkStatusLinkedByTest:
+      'The test alert reached your chat, so Telegram is linked on this network. Check the link status to see whether a removal or a chat change is waiting.',
+    linkStatusNotLinked: tmpl(
+      'Telegram is not linked: the alert service holds no chat for this wallet on this network. Checked {{date}}.',
+      ['date'],
+    ),
+    linkStatusRemovalPending: tmpl(
+      'A removal is waiting. Protected mode is on, so this chat keeps getting every alert until {{date}}, and then it stops.',
+      ['date'],
+    ),
+    linkStatusRemovalPendingUntold:
+      'A removal is waiting. Protected mode is on, so this chat keeps getting every alert. The wait before it stops starts only once the chat receives our message about it.',
+    linkStatusMovePending: tmpl(
+      'A chat change is waiting. Protected mode is on, so alerts keep going to the current chat until {{date}}, and then they go to the new one.',
+      ['date'],
+    ),
+    linkStatusMovePendingUntold:
+      'A chat change is waiting. Protected mode is on, so alerts keep going to the current chat. The wait before they move starts only once the current chat receives our message about it.',
+    linkStatusDue:
+      'Its wait has ended; the alert service applies it on its next run, within a few minutes.',
+    linkStatusUnavailable:
+      'The alert service could not be reached for the Telegram link status.',
+    linkStatusUnknown:
+      'Whether Telegram is linked on this network is not known right now. Check again shortly; this browser’s own record is not shown in its place.',
     toggleRepayDue: 'Message me before an interest payment comes due',
     toggleRisky: 'Message me if my loan gets risky',
     riskyOffNote:
@@ -855,6 +891,7 @@ const copySource = {
       'Nothing was sent: the connected wallet or network changed while the approval was awaited. The request is kept; reconnect the same wallet on the same network to finish it.',
     pendingKindSetPhrase: 'Set the alert phrase',
     pendingKindClearPhrase: 'Remove the alert phrase',
+    pendingKindStatus: 'Check the Telegram link',
     // #3346 — the alert phrase: a phrase only the owner knows, which our
     // Telegram messages to a private chat lead with. Telegram only.
     phraseTitle: 'Alert phrase',

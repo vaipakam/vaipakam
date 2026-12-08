@@ -30,7 +30,7 @@ import {
 import { isUserRejection } from '../lib/errors';
 
 /** The signed alert requests. */
-export type AlertRequestKind = 'link' | 'unlink' | 'test-alert' | 'save-settings' | 'set-phrase' | 'clear-phrase';
+export type AlertRequestKind = 'link' | 'unlink' | 'test-alert' | 'save-settings' | 'set-phrase' | 'clear-phrase' | 'link-status';
 
 /** A signed alert request this browser started and has not had answered. */
 export interface PendingAlertRequest {
@@ -56,7 +56,7 @@ export interface PendingAlertRequest {
  *  never waits. */
 export const ALERT_REQUEST_MAX_AGE_SECONDS = LINK_SIGNATURE_CHAIN_MAX_AGE_SECONDS;
 
-const KINDS: readonly AlertRequestKind[] = ['link', 'unlink', 'test-alert', 'save-settings', 'set-phrase', 'clear-phrase'];
+const KINDS: readonly AlertRequestKind[] = ['link', 'unlink', 'test-alert', 'save-settings', 'set-phrase', 'clear-phrase', 'link-status'];
 
 function storageKey(chainId: number, wallet: string): string {
   return `vaipakam.alerts.pendingRequest.v1.${chainId}.${wallet.toLowerCase()}`;

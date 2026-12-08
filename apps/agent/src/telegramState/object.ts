@@ -25,6 +25,7 @@ import {
   type CommitResult,
   type IssueResult,
   type LinkedRow,
+  type LinkStatus,
   type LockLink,
   type LockRequest,
   type PendingChange,
@@ -69,6 +70,9 @@ export class TelegramState extends DurableObject {
   }
   chatsOf(pairs: { wallet: string; chainId: number }[]): (string | null)[] {
     return this.store.chatsOf(pairs);
+  }
+  linkStatus(wallet: string, chainId: number): LinkStatus {
+    return this.store.linkStatus(wallet, chainId);
   }
   linkedWallets(chainId: number): string[] {
     return this.store.linkedWallets(chainId);

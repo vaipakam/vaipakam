@@ -273,6 +273,31 @@ export function buildTelegramTestMessage(
   ].join('\n');
 }
 
+/**
+ * Link status (#3573): ask whether a chat is linked to the wallet on this
+ * network, and whether a removal or a chat change is waiting. A read, but
+ * signed: whether a wallet has Telegram alerts, and when a protected
+ * owner's chat is about to change, is the owner's to know. Its own
+ * headline and body, so no signature for another action can stand for it.
+ */
+export function buildTelegramStatusMessage(
+  wallet: string,
+  chainId: number,
+  issuedAt: number,
+  keyHash: string,
+): string {
+  return [
+    'Vaipakam — Show my Telegram alert link',
+    '',
+    'I ask whether a Telegram chat is linked to the wallet below for',
+    'alerts on this network, and whether a removal or a chat change is',
+    'waiting. Signing this message proves ownership of the wallet. It is',
+    'not a transaction and costs no gas.',
+    '',
+    ...trailer(wallet, chainId, issuedAt, keyHash),
+  ].join('\n');
+}
+
 // ─── #3346 — the alert phrase ─────────────────────────────────────────────
 
 /** Fewest and most characters (Unicode code points) an alert phrase may

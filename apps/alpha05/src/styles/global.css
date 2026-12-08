@@ -1212,6 +1212,14 @@ a.btn {
 .terms-prompt::backdrop {
   background: rgba(0, 0, 0, 0.45);
 }
+/* The stacked logo at the head of the sign-in card (#4203 dialog). */
+.terms-prompt .signin-logo {
+  display: block;
+  width: 120px;
+  height: auto;
+  aspect-ratio: 1601 / 1377;
+  margin: 4px auto 12px;
+}
 .terms-prompt h2 {
   margin: 0 0 8px;
   font-size: 1.15rem;

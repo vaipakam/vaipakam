@@ -97,7 +97,7 @@
 //    posture is `down`;
 //  - the alert service (the agent Worker, which alpha05 is pointed at here
 //    too): `GET /push/status`, `POST /link/telegram`, `POST /telegram/test`,
-//    `POST /unlink/telegram` and `PUT /thresholds`, answering as the agent
+//    `POST /unlink/telegram`, `POST /telegram/status` and `PUT /thresholds`, answering as the agent
 //    does (codes, refusals and statuses), with each signed request accepted
 //    once. It does NOT verify signatures: it records every request
 //    (`GET /__stub/agent`), and the spec checks each signature against the
@@ -941,6 +941,8 @@ const AGENT_ROUTES = {
   '/link/telegram': 'POST',
   '/telegram/test': 'POST',
   '/unlink/telegram': 'POST',
+  // #3573 — the owner's signed read of the Telegram link.
+  '/telegram/status': 'POST',
   '/thresholds': 'PUT',
   // #4207 — read-only links: the signed create, list and withdraw.
   '/view-links': 'POST',
@@ -1007,7 +1009,7 @@ const server = http.createServer(async (req, res) => {
           '/vaults/:chainId/:owner/unrecognised, /__stub/arrivals',
           '/rates/curve, /rates/curve/history, /__stub/rates',
           '/signed-offers, /__stub/signed-offers',
-          '/push/status, /link/telegram, /telegram/test, /unlink/telegram, /thresholds',
+          '/push/status, /link/telegram, /telegram/test, /unlink/telegram, /telegram/status, /thresholds',
           '/__stub/agent',
           '/config/:chainId, /__stub/config',
         ],
@@ -1433,6 +1435,12 @@ const server = http.createServer(async (req, res) => {
         }
         agent.lastTest.set(w, now);
         json(res, 200, { ok: true });
+        return;
+      }
+      if (url.pathname === '/telegram/status') {
+        // The agent's answer shape (#3573): never a chat id.
+        const linked = agent.linked.has(w);
+        json(res, 200, { ok: true, chain_id: body.chain_id, linked, linked_at: linked ? Math.floor(Date.now() / 1000) : null, pending: null });
         return;
       }
       if (url.pathname === '/unlink/telegram') {
