@@ -5,9 +5,10 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import {
   OUTFLOW_MAX_AGE_SECONDS,
+  OUTFLOW_ALERTS_PER_TICK,
   OUTFLOW_ROWS_PER_TICK,
   movementOf,
   runVaultOutflowPass,
@@ -297,8 +298,12 @@ describe('runVaultOutflowPass', () => {
       kind: 'outflow',
       txHash: tx(1),
       more: 0,
-      items: [{ what: '900 USDC', to: SPENDER, route: 'sale', className: 'AllowanceTaken', ref: 9 }],
+      items: [{ what: '900 USDC', to: SPENDER, byAllowance: true, route: 'sale', className: 'AllowanceTaken', ref: 9 }],
     });
+    // The spender is not called the recipient: the event records none.
+    const text = renderTelegramAlert(sent[0]!, { locale: null, chainName: 'Base Sepolia', appOrigin: 'https://app.example' }).text;
+    expect(text).toContain(`taken through a one-transaction allowance by ${SPENDER}`);
+    expect(text).toContain('where it was sent is not recorded');
     expect(cursorOf(db)).toEqual({ b: 12, l: 0 });
     expect(movementOf(JSON.stringify(grant()), 'VaultGrantSettled')).toMatchObject({ amount: 900n, to: SPENDER, classOrdinal: null });
     expect(movementOf(JSON.stringify(grant()), 'Other')).toBeNull();
@@ -357,9 +362,16 @@ describe('runVaultOutflowPass', () => {
       } };
     } } as unknown as D1Database;
     const { deps, sent } = outflowDeps(capped);
-    await runVaultOutflowPass({ ...deps });
-    // One transaction is told whole: the per-tick bound falls between transactions.
+    // At most OUTFLOW_ALERTS_PER_TICK owners a tick, even inside one
+    // transaction, which is held with what is done until every owner is told
+    // once.
+    await runVaultOutflowPass(deps);
+    expect(sent).toHaveLength(OUTFLOW_ALERTS_PER_TICK);
+    expect(cursorOf(db)).toEqual({ b: 1, l: 0 });
+    for (let t = 0; t < 30; t++) await runVaultOutflowPass(deps);
+    expect(sent).toHaveLength(120);
     expect(new Set(sent.map((m) => m.wallet)).size).toBe(120);
+    expect(cursorOf(db)).toEqual({ b: 10, l: 119 });
   });
 
   it('shows a bare domain in a token label without its link-forming dot', async () => {

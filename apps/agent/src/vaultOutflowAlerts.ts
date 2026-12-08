@@ -68,8 +68,10 @@ import type { KeeperChannelResult } from './keeperRoutes';
 /** Most rows one chain's pass reads per tick. Kept small: the agent runs on
  *  the free plan's CPU and subrequest allowance (see `scheduled()`). */
 export const OUTFLOW_ROWS_PER_TICK = 40;
-/** Most owner alerts one chain's pass sends per tick; the rest wait for the
- *  next tick (five minutes). */
+/** Most owners one chain's pass works on per tick (each may cost a
+ *  protection read, a chat lookup, a Telegram send and a Push); the rest wait
+ *  for the next tick (five minutes), even inside one transaction, which is
+ *  then held with what is already done. */
 export const OUTFLOW_ALERTS_PER_TICK = 5;
 /** A movement older than this is never alerted (six hours). */
 export const OUTFLOW_MAX_AGE_SECONDS = 6 * 60 * 60;
@@ -95,7 +97,9 @@ export interface OutflowRow {
   args_json: string;
 }
 
-/** The decoded movement of one row; null when the row is out of shape. */
+/** The decoded movement of one row; null when the row is out of shape. For
+ *  an allowance settlement, `to` is the spender the allowance named, not the
+ *  recipient (the event does not record one). */
 export interface Movement {
   owner: string;
   vault: string;
@@ -114,13 +118,16 @@ interface Cursor {
   log: number;
 }
 
-/** The channels already done for each owner of the transaction the pass is
- *  holding (a Telegram send there must be retried). The next tick sends only
- *  what is not done, so a retry never repeats a message that went. */
+/** What is already done in the transaction the pass is holding (a Telegram
+ *  send there must be retried, or the tick's owner bound cut it): the owners
+ *  each channel went to, and the owners finished (told, or not wanted). The
+ *  next tick does only what is not done, so it never repeats a message that
+ *  went. */
 interface Held {
   tx: string;
   telegram: string[];
   push: string[];
+  seen: string[];
 }
 
 /** What the pass needs from the outside, so it runs in a test without a
@@ -147,7 +154,8 @@ export interface OutflowPassResult {
   sent: number;
   skipped: number;
   cursor: Cursor | null;
-  /** Stopped at a transaction whose Telegram send must be retried. */
+  /** Stopped at a transaction whose Telegram send must be retried. (A
+   *  transaction held only by the per-tick owner bound does not set it.) */
   heldForRetry: boolean;
 }
 
@@ -156,7 +164,8 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 /** A row's arguments as a movement, or null when any field is out of shape
  *  (a row this build cannot read is skipped, never guessed at). An
  *  allowance settlement (`VaultGrantSettled`) reads as what its spender took
- *  (`consumed`), paid to the spender. */
+ *  (`consumed`), with `to` the spender: the event names no recipient, and the
+ *  alert says so rather than calling the spender one. */
 export function movementOf(argsJson: string, kind: string = 'VaultOutflow'): Movement | null {
   let a: Record<string, unknown>;
   try {
@@ -234,8 +243,8 @@ export async function wantsOutflowAlert(
 /** Run the pass for one chain. */
 export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPassResult> {
   const result: OutflowPassResult = { sent: 0, skipped: 0, cursor: null, heldForRetry: false };
-  const done = await ingestedThrough(d.db, d.chainId);
-  if (done === null) return result; // the indexer has finished no block here yet
+  const ingested = await ingestedThrough(d.db, d.chainId);
+  if (ingested === null) return result; // the indexer has finished no block here yet
   const stored = await readCursor(d.db, d.chainId);
   const cursor = stored?.at ?? null;
   if (!cursor) {
@@ -247,7 +256,7 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
           WHERE chain_id = ? AND ${KINDS_SQL} AND block_number <= ?
           ORDER BY block_number DESC, log_index DESC LIMIT 1`,
       )
-      .bind(d.chainId, done)
+      .bind(d.chainId, ingested)
       .first<{ block_number: number; log_index: number }>();
     const start = newest ? { block: newest.block_number, log: newest.log_index } : { block: 0, log: -1 };
     await writeCursor(d.db, d.chainId, start, null, d.now);
@@ -262,7 +271,7 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
           AND (block_number > ? OR (block_number = ? AND log_index > ?)) AND block_number <= ?
         ORDER BY block_number ASC, log_index ASC LIMIT ?`,
     )
-    .bind(d.chainId, cursor.block, cursor.block, cursor.log, done, OUTFLOW_ROWS_PER_TICK + 1)
+    .bind(d.chainId, cursor.block, cursor.block, cursor.log, ingested, OUTFLOW_ROWS_PER_TICK + 1)
     .all<OutflowRow>();
   if (fetched.length === 0) return result;
 
@@ -280,15 +289,15 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
     const view = cut && txs.length === 1 ? await longTx(d.db, d.chainId, tx) : shortTx(tx);
     const stale = d.now - tx.rows[0]!.block_at > OUTFLOW_MAX_AGE_SECONDS;
     if (!stale && view.byOwner.size > 0) {
-      if (alerts + view.byOwner.size > OUTFLOW_ALERTS_PER_TICK && alerts > 0) break;
+      if (alerts >= OUTFLOW_ALERTS_PER_TICK) break;
       const key = `${tx.rows[0]!.block_number}:${tx.hash}`;
-      const done = stored?.held?.tx === key ? stored.held : { tx: key, telegram: [], push: [] };
-      const outcome = await alertOwners(d, tx.hash, view, done);
+      const done = stored?.held?.tx === key ? stored.held : { tx: key, telegram: [], push: [], seen: [] };
+      const outcome = await alertOwners(d, tx.hash, view, done, OUTFLOW_ALERTS_PER_TICK - alerts);
       result.sent += outcome.sent;
       result.skipped += outcome.skipped;
-      alerts += view.byOwner.size;
-      if (outcome.retry) {
-        result.heldForRetry = true;
+      alerts += outcome.used;
+      if (outcome.retry || outcome.more) {
+        result.heldForRetry = outcome.retry;
         held = done;
         break;
       }
@@ -385,27 +394,40 @@ async function longTx(db: D1Database, chainId: number, tx: TxGroup): Promise<TxV
 }
 
 /** Tell each owner in one transaction, where they want it, on each channel
- *  on its own: a Telegram send that must be retried leaves the transaction
- *  held, but Push is still tried, and every other owner is still told. What
- *  went is added to `done`, so the retry sends only what did not. */
+ *  on its own, working on at most `budget` owners with settings (an owner
+ *  with none costs nothing and is passed over). A Telegram send that must be
+ *  retried leaves the transaction held, but Push is still tried, and every
+ *  other owner is still told; owners past the budget leave it held too
+ *  (`more`). What went is added to `done`, so the next tick does only what
+ *  did not. */
 async function alertOwners(
   d: OutflowPassDeps,
   txHash: string,
   view: TxView,
   done: Held,
-): Promise<{ sent: number; skipped: number; retry: boolean }> {
+  budget: number,
+): Promise<{ sent: number; skipped: number; retry: boolean; more: boolean; used: number }> {
   const byOwner = view.byOwner;
-  const owners = [...byOwner.keys()];
+  const owners = [...byOwner.keys()].filter((o) => !done.seen.includes(o));
   const flags = await settingsOf(d.db, d.chainId, owners);
-  const out = { sent: 0, skipped: 0, retry: false };
+  const out = { sent: 0, skipped: 0, retry: false, more: false, used: 0 };
   const wanted: string[] = [];
   for (const owner of owners) {
     if (!flags.has(owner)) {
       out.skipped++;
+      done.seen.push(owner);
       continue;
     }
+    if (out.used >= budget) {
+      out.more = true;
+      continue;
+    }
+    out.used++;
     if (await wantsOutflowAlert(flags.get(owner) ?? null, d.protection, owner, d.chainId)) wanted.push(owner);
-    else out.skipped++;
+    else {
+      out.skipped++;
+      done.seen.push(owner);
+    }
   }
   if (wanted.length === 0) return out;
   const chats = await d.chatsOf(wanted.map((wallet) => ({ wallet, chainId: d.chainId })));
@@ -419,6 +441,7 @@ async function alertOwners(
       items.push({
         what: plainField(await d.label(m.asset, m.tokenId, m.amount)) ?? 'an asset',
         to: m.to,
+        ...(m.classOrdinal === null ? { byAllowance: true } : {}),
         route: cls.route,
         className: cls.className,
         ref: m.ref > BigInt(Number.MAX_SAFE_INTEGER) ? 0 : Number(m.ref),
@@ -435,13 +458,17 @@ async function alertOwners(
     });
     if (!alert) {
       out.skipped++;
+      done.seen.push(owner);
       continue;
     }
     const chatId = chats[i] ?? null;
+    let retryHere = false;
     if (chatId !== null && !done.telegram.includes(owner)) {
       const r = await d.deliver(alert, chatId);
-      if (r === 'retry') out.retry = true;
-      else {
+      if (r === 'retry') {
+        out.retry = true;
+        retryHere = true;
+      } else {
         done.telegram.push(owner);
         if (r === 'sent') out.sent++;
       }
@@ -455,6 +482,7 @@ async function alertOwners(
       // Push is best effort: tried once per transaction, never repeated.
       done.push.push(owner);
     }
+    if (!retryHere) done.seen.push(owner);
   }
   return out;
 }
@@ -499,9 +527,9 @@ async function readCursor(db: D1Database, chainId: number): Promise<{ at: Cursor
 function heldOf(tx: string | null, json: string | null): Held | null {
   if (!tx || !json) return null;
   try {
-    const v = JSON.parse(json) as { telegram?: unknown; push?: unknown };
+    const v = JSON.parse(json) as { telegram?: unknown; push?: unknown; seen?: unknown };
     const list = (x: unknown) => (Array.isArray(x) ? x.filter((w): w is string => typeof w === 'string') : []);
-    return { tx, telegram: list(v.telegram), push: list(v.push) };
+    return { tx, telegram: list(v.telegram), push: list(v.push), seen: list(v.seen) };
   } catch {
     return null;
   }
@@ -509,7 +537,7 @@ function heldOf(tx: string | null, json: string | null): Held | null {
 
 async function writeCursor(db: D1Database, chainId: number, c: Cursor, held: Held | null, now: number): Promise<void> {
   const tx = held?.tx ?? null;
-  const json = held ? JSON.stringify({ telegram: held.telegram, push: held.push }) : null;
+  const json = held ? JSON.stringify({ telegram: held.telegram, push: held.push, seen: held.seen }) : null;
   await db
     .prepare(
       `INSERT INTO vault_outflow_alert_cursor (chain_id, block_number, log_index, held_tx, held_done, updated_at) VALUES (?, ?, ?, ?, ?, ?)

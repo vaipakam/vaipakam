@@ -147,10 +147,15 @@ export function outflowClassOf(ordinal: number): { className: string; route: Out
 
 /** One movement in a vault outflow alert. `what` is the asset and amount
  *  (a free field: `plainField`), `to` the address it went to, `ref` the loan
- *  or offer it belongs to (0 for none). */
+ *  or offer it belongs to (0 for none). For a movement taken through a
+ *  one-transaction allowance (`byAllowance`), `to` is the SPENDER the
+ *  allowance named (a swap adapter, an order protocol or a marketplace
+ *  conduit), not where the asset ended: the chain's record of the allowance
+ *  does not say where the spender sent it, and the alert says so. */
 export interface OutflowItem {
   what: string;
   to: string;
+  byAllowance?: boolean;
   route: OutflowRoute;
   className: string;
   ref: number;
@@ -320,7 +325,15 @@ function parseOutflow(a: Record<string, unknown>): TelegramAlert | null {
     if (!(OUTFLOW_ROUTES as readonly unknown[]).includes(i.route)) return null;
     if (typeof i.className !== 'string' || !NAME.test(i.className)) return null;
     if (!isInt(i.ref, 0, Number.MAX_SAFE_INTEGER)) return null;
-    items.push({ what: i.what.replace(DOMAIN_DOT, '\u2024'), to: i.to.toLowerCase(), route: i.route as OutflowRoute, className: i.className, ref: i.ref });
+    if (i.byAllowance !== undefined && typeof i.byAllowance !== 'boolean') return null;
+    items.push({
+      what: i.what.replace(DOMAIN_DOT, '\u2024'),
+      to: i.to.toLowerCase(),
+      ...(i.byAllowance ? { byAllowance: true } : {}),
+      route: i.route as OutflowRoute,
+      className: i.className,
+      ref: i.ref,
+    });
   }
   return { kind: 'outflow', txHash: a.txHash.toLowerCase(), items, more: a.more };
 }
@@ -459,7 +472,11 @@ export function formatVaultOutflow(
   const lines = [`\u{1F4E4} Money left your vault on ${chainName}`, ``, `Vault of ${wallet}`];
   for (const i of a.items) {
     const ref = i.ref > 0 ? `, for #${i.ref}` : '';
-    lines.push(`\u2022 ${i.what} ${OUTFLOW_ROUTE_WORDS[i.route]}, ${i.to} (${i.className}${ref})`);
+    lines.push(
+      i.byAllowance
+        ? `\u2022 ${i.what} taken through a one-transaction allowance by ${i.to}, for a sale; where it was sent is not recorded with the allowance (${i.className}${ref})`
+        : `\u2022 ${i.what} ${OUTFLOW_ROUTE_WORDS[i.route]}, ${i.to} (${i.className}${ref})`,
+    );
   }
   if (a.more > 0) lines.push(`\u2022 and ${a.more} more in the same transaction`);
   lines.push(
