@@ -7,6 +7,7 @@ import {LibAdvance} from "./LibAdvance.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibPositionTokenId} from "./LibPositionTokenId.sol";
 import {LibRevert} from "./LibRevert.sol";
 import {LibInterestLedger} from "./LibInterestLedger.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
@@ -17,7 +18,7 @@ import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
 /// @notice Shared helpers for mid-life loan mutations. Consolidates the
 ///         burn-old / mint-new NFT migration pattern used when a loan's
 ///         lender or borrower is replaced (loan-sale, obligation-transfer).
-///         Keeps `nextTokenId` bumps, status labels, and token-id
+///         Keeps token-id allocation (`LibPositionTokenId.next`), status labels, and token-id
 ///         assignments in lockstep with the NFT facet so no facet can
 ///         drift out of sync as metadata evolves in Phase 2.
 library LibLoan {
@@ -76,9 +77,7 @@ library LibLoan {
         );
         LibRevert.bubbleOnFailureTyped(success, data, IVaipakamErrors.NFTBurnFailed.selector);
 
-        unchecked {
-            newTokenId = ++s.nextTokenId;
-        }
+        newTokenId = LibPositionTokenId.next(s);
 
         (success, data) = diamond.call(
             abi.encodeWithSelector(
@@ -296,9 +295,7 @@ library LibLoan {
         );
         LibRevert.bubbleOnFailureTyped(success, data, IVaipakamErrors.NFTBurnFailed.selector);
 
-        unchecked {
-            newTokenId = ++s.nextTokenId;
-        }
+        newTokenId = LibPositionTokenId.next(s);
 
         (success, data) = diamond.call(
             abi.encodeWithSelector(

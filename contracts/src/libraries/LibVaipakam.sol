@@ -9460,6 +9460,12 @@ library LibVaipakam {
         /// @dev #3748 — each lender's flash consent per lending asset
         ///      (`FlashConsent`). Appended.
         mapping(address => mapping(address => FlashConsent)) flashConsent;
+        /// @dev #4365 — the first id of this network's position token range
+        ///      (chain id * 10^10), or 0 where never set (test Diamonds).
+        ///      Written once, before the first id, by
+        ///      `LibPositionTokenId.setBase`; `nextTokenId` is the highest id
+        ///      taken, so ids run from this base + 1. Appended.
+        uint256 positionTokenIdBase;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

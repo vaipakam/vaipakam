@@ -996,7 +996,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](21);
+        selectors = new bytes4[](23);
         selectors[0] = VaipakamNFTFacet.mintNFT.selector;
         selectors[1] = VaipakamNFTFacet.updateNFTStatus.selector;
         selectors[2] = VaipakamNFTFacet.retirePosition.selector;
@@ -1020,6 +1020,9 @@ contract HelperTest {
         selectors[18] = VaipakamNFTFacet.setPositionOwnMoveWaitSec.selector;
         selectors[19] = VaipakamNFTFacet.positionOwnMoveWaitSec.selector;
         selectors[20] = VaipakamNFTFacet.markOfferPositions.selector;
+        // #4365 — the network-numbered position token id base.
+        selectors[21] = VaipakamNFTFacet.setPositionTokenIdBase.selector;
+        selectors[22] = VaipakamNFTFacet.positionTokenIdBase.selector;
         return selectors;
     }
 

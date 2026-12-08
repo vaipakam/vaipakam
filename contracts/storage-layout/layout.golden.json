@@ -2183,6 +2183,7 @@
     "L|vaipakam|789|5|uint8|flashCfg.maxSources",
     "L|vaipakam|789|6|uint16|flashCfg.platformShareBps",
     "L|vaipakam|789|8|bool|flashCfg.feeBoundsSet",
+    "L|vaipakam|792|0|uint256|positionTokenIdBase",
     "L|vaipakam|7|0|address|retiredNumeraireChainlinkDenominator",
     "L|vaipakam|80|0|address|retiredSequencerUptimeFeed",
     "L|vaipakam|85|0|uint256|activeLoansCount",

@@ -1328,6 +1328,26 @@
     "VaultReadFailed": {
       "actor": "nobody",
       "message": "A vault share's exchange rate could not be read: the vault did not answer, or answered in a form the platform does not accept. The share is treated as having no price until it does."
+    },
+    "PositionTokenIdRangeFull": {
+      "actor": "operator",
+      "message": "This network has used every position token number it has (ten billion), so no new offer or loan can be opened here. Nothing already open is affected."
+    },
+    "PositionTokenIdBaseAlreadySet": {
+      "actor": "operator",
+      "message": "The first position token number of this network was already set, and it can be set only once."
+    },
+    "PositionTokenIdBaseAfterFirstId": {
+      "actor": "operator",
+      "message": "A position token was already numbered on this network, so its first number can no longer be set."
+    },
+    "PositionTokenIdBaseNotThisNetwork": {
+      "actor": "operator",
+      "message": "The first position token number given is not this network's. It must be this network's chain id times ten billion."
+    },
+    "PositionTokenIdChainIdTooLarge": {
+      "actor": "operator",
+      "message": "This network's chain id is too large for its position token numbers to stay within the whole numbers apps read exactly, so the numbering cannot be set here."
     }
   }
 }

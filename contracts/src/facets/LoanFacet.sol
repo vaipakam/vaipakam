@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibPositionTokenId} from "../libraries/LibPositionTokenId.sol";
 import {LibIntegrator} from "../libraries/LibIntegrator.sol";
 import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
@@ -895,9 +896,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
 
         uint256 creatorTokenId;
         if (s.matchOverride.active) {
-            unchecked {
-                creatorTokenId = ++s.nextTokenId;
-            }
+            creatorTokenId = LibPositionTokenId.next(s);
             _mintPosition(
                 LibPositionNFT.ownerOf(offerTokenId), creatorTokenId, ctx, creatorIsLender
             );
@@ -915,9 +914,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
 
         uint256 acceptorTokenId;
-        unchecked {
-            acceptorTokenId = ++s.nextTokenId;
-        }
+        acceptorTokenId = LibPositionTokenId.next(s);
         // #3744 — in a match, the acceptor's side goes to the holder of the
         // matched lender offer's token (the creator still funds it).
         _mintPosition(LibOfferRefund.acceptorSideOwner(ctx.acceptor), acceptorTokenId, ctx, !creatorIsLender);

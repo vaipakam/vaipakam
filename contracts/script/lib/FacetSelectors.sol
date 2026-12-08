@@ -166,7 +166,7 @@ library FacetSelectors {
     ///         VaipakamNFTMetadataFacet (#2957); `RedeployFacets` refuses a
     ///         Diamond from before that split.
     function vaipakamNFT() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](21);
+        s = new bytes4[](23);
         s[0] = VaipakamNFTFacet.mintNFT.selector;
         s[1] = VaipakamNFTFacet.updateNFTStatus.selector;
         s[2] = VaipakamNFTFacet.retirePosition.selector;
@@ -191,6 +191,9 @@ library FacetSelectors {
         s[18] = VaipakamNFTFacet.setPositionOwnMoveWaitSec.selector;
         s[19] = VaipakamNFTFacet.positionOwnMoveWaitSec.selector;
         s[20] = VaipakamNFTFacet.markOfferPositions.selector;
+        // #4365 — the network-numbered position token id base.
+        s[21] = VaipakamNFTFacet.setPositionTokenIdBase.selector;
+        s[22] = VaipakamNFTFacet.positionTokenIdBase.selector;
     }
 
     /// @notice Full external selector surface of {RiskPreviewFacet} (8) —

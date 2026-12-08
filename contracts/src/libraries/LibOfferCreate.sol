@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibPositionTokenId} from "./LibPositionTokenId.sol";
 import {LibOfferRefund} from "./LibOfferRefund.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibTiming} from "./LibTiming.sol";
@@ -448,9 +449,7 @@ library LibOfferCreate {
             LibTiming.stampOfferTerms(offer);
         }
 
-        unchecked {
-            offer.positionTokenId = ++s.nextTokenId;
-        }
+        offer.positionTokenId = LibPositionTokenId.next(s);
         // Reverse map: tokenId → offerId. Mirrors the loan-side
         // `loanIdByPositionTokenId` populated by LibMetricsHooks at
         // LoanInitiated. Lets MetricsFacet's `getUserPositionOffers`

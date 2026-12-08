@@ -15,6 +15,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {OracleAdminFacet} from "../src/facets/OracleAdminFacet.sol";
+import {LibPositionTokenId} from "../src/libraries/LibPositionTokenId.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
@@ -1333,6 +1334,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
             abi.encode(admin, diamond, admin, diamond, diamond)
         );
         VaipakamNFTFacet(diamond).initializeNFT(positionNFT);
+        // #4365 — the token contract has one address on every network, so
+        // this network's ids start at its chain id * 10^10, fixed before the
+        // first id is taken. The launch check reads it back.
+        VaipakamNFTFacet(diamond).setPositionTokenIdBase(block.chainid * LibPositionTokenId.RANGE);
         console.log("PositionNFT:", positionNFT);
 
         // 5c-ii. #3272 — the ProtocolRegistry: the endpoints the Diamond and
@@ -2322,7 +2327,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // transfer check and royalty). The token's metadata (tokenURI,
         // contractURI and their image / external_url configuration) is cut
         // to VaipakamNFTMetadataFacet (#2957), see {_getNftMetadataSelectors}.
-        s = new bytes4[](21);
+        s = new bytes4[](23);
         s[0] = VaipakamNFTFacet.mintNFT.selector;
         s[1] = VaipakamNFTFacet.updateNFTStatus.selector;
         s[2] = VaipakamNFTFacet.retirePosition.selector;
@@ -2347,6 +2352,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[18] = VaipakamNFTFacet.setPositionOwnMoveWaitSec.selector;
         s[19] = VaipakamNFTFacet.positionOwnMoveWaitSec.selector;
         s[20] = VaipakamNFTFacet.markOfferPositions.selector;
+        // #4365 — the network-numbered position token id base.
+        s[21] = VaipakamNFTFacet.setPositionTokenIdBase.selector;
+        s[22] = VaipakamNFTFacet.positionTokenIdBase.selector;
     }
 
     /// @dev #2957 - the position NFT's public metadata: the token and
