@@ -16,6 +16,8 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
+import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
 import {LibTestProtection as P} from "./helpers/LibTestProtection.sol";
 
 /**
@@ -967,5 +969,112 @@ contract RecoveryClawbackTest is SetupTest {
         vault.protect(abi.encodeCall(VaultRecovery.clearRecoveryAddress, (P.direct(acct))));
         (inForce, pending,) = _recovery();
         assertEq(inForce, address(0), "the owner's clear applies");
+    }
+    // ─── VLT-161: an NFT sent by each other kind of sender is refused ────
+
+    /// @dev With `role` set up, its wallet sends an ERC-721 and an ERC-1155
+    ///      lot to the vault by a send that asks: both are refused, and both
+    ///      stay with the sender.
+    function _refusedNftSends(address who) internal {
+        MockRentableNFT721 n721 = MockRentableNFT721(mockNft721);
+        uint256 id = 9_161;
+        n721.mint(who, id);
+        ERC1155Mock n1155 = ERC1155Mock(deployCode("ERC1155Mock.sol:ERC1155Mock"));
+        n1155.mint(who, 7, 5);
+        vm.prank(who);
+        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
+        n721.safeTransferFrom(who, address(vault), id);
+        vm.prank(who);
+        vm.expectRevert(VaipakamVaultImplementation.UnauthorizedNFTSender.selector);
+        n1155.safeTransferFrom(who, address(vault), 7, 5, "");
+        assertEq(n721.ownerOf(id), who, "the ERC-721 stays with the sender");
+        assertEq(n1155.balanceOf(who, 7), 5, "the ERC-1155 lot stays with the sender");
+    }
+
+    function _refusedNftSendsByRole(uint8 role) internal {
+        (address who,,) = _withRole(role);
+        _refusedNftSends(who);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.signer
+    function testVlt161_aSignersSendRefused() public {
+        _protectWithRec();
+        P.addSigner(address(diamond), acct, acct, signerA, DELAY);
+        _refusedNftSends(signerA);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.nominee
+    function testVlt161_NomineeSendRefused() public {
+        _refusedNftSendsByRole(R_NOMINEE);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.destination
+    function testVlt161_DestinationSendRefused() public {
+        _refusedNftSendsByRole(R_DESTINATION);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.recovery-address
+    function testVlt161_RecoveryAddressSendRefused() public {
+        _refusedNftSendsByRole(R_RECOVERY);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.lock-keeper
+    function testVlt161_LockKeeperSendRefused() public {
+        _refusedNftSendsByRole(R_LOCK_KEEPER);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.waiting-owner
+    function testVlt161_WaitingOwnerSendRefused() public {
+        _refusedNftSendsByRole(R_WAITING_OWNER);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.former-owner
+    function testVlt161_FormerOwnerSendRefused() public {
+        _refusedNftSendsByRole(R_FORMER_OWNER);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.former-signer
+    function testVlt161_FormerSignerSendRefused() public {
+        _refusedNftSendsByRole(R_FORMER_SIGNER);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.waiting-destination
+    function testVlt161_WaitingDestinationSendRefused() public {
+        _refusedNftSendsByRole(R_WAITING_DESTINATION);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.former-destination
+    function testVlt161_FormerDestinationSendRefused() public {
+        _refusedNftSendsByRole(R_FORMER_DESTINATION);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.waiting-recovery-address
+    function testVlt161_WaitingRecoveryAddressSendRefused() public {
+        _refusedNftSendsByRole(R_WAITING_RECOVERY);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.former-recovery-address
+    function testVlt161_FormerRecoveryAddressSendRefused() public {
+        _refusedNftSendsByRole(R_FORMER_RECOVERY);
+    }
+
+    /// @custom:spec VLT-161 functional untracked-asset.not-in-the-vault.arrive-outside-a-step.stranger
+    function testVlt161_StrangerSendRefused() public {
+        _refusedNftSendsByRole(R_STRANGER);
+    }
+    /// @notice The network's own coin sent to a vault, by a plain send or with
+    ///         a call, is refused, stays with the sender, and the vault holds
+    ///         none.
+    /// @custom:spec VLT-160 functional untracked-asset.not-in-the-vault.arrive-outside-a-step
+    function testVlt160_theNetworksCoinIsRefused() public {
+        vm.deal(stranger, 2 ether);
+        vm.prank(stranger);
+        (bool ok,) = address(vault).call{value: 1 ether}("");
+        assertFalse(ok, "a plain send is refused");
+        vm.prank(stranger);
+        (ok,) = address(vault).call{value: 1 ether}(abi.encodeWithSignature("vaultOwner()"));
+        assertFalse(ok, "a send with a call is refused");
+        assertEq(address(vault).balance, 0, "the vault holds none");
+        assertEq(stranger.balance, 2 ether, "it stays with the sender");
     }
 }

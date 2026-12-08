@@ -903,6 +903,7 @@ contract ProtectedVaultTest is Test {
         assertEq(token.balanceOf(friend), 3 ether, "a verified destination is paid without a co-sign");
     }
 
+    /// @custom:spec VLT-422 functional queued-payout.not-asked.ask-a-payout.owner
     function testSignerLockCancelsRowsAndBlocksNewOnes() public {
         _deposit20(10 ether);
         _enable();
