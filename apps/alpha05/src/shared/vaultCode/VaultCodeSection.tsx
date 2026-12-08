@@ -101,7 +101,9 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
       else if (f.pinned !== null && f.pinnedStatus === 'registered') {
         lines.push({ key: 'mode', text: format('vaultCode.pinnedOn', { version: String(f.pinned) }) });
         if (f.current !== null && f.current !== f.pinned) lines.push({ key: 'newer', text: format('vaultCode.newer', { current: String(f.current), pinned: String(f.pinned) }) });
-      } else if (f.pinned !== null && f.pinned !== 0) {
+      } else if (f.pinned !== null && f.pinned !== 0 && f.pinnedStatus === null) {
+        lines.push({ key: 'mode', tone: 'warn', text: format('vaultCode.pinnedUnread', { pinned: String(f.pinned) }) });
+      } else if (f.pinned !== null && f.pinned !== 0 && f.pinnedStatus === 'revoked') {
         lines.push({ key: 'mode', text: format('vaultCode.pinnedWithdrawn', { pinned: String(f.pinned), version: String(f.resolved) }) });
       }
       if (f.pinDelay !== null) lines.push({ key: 'delay', text: f.pinDelay === 0 ? text('vaultCode.delayNone') : format('vaultCode.delay', { delay: formatSpan(f.pinDelay) }) });
@@ -115,7 +117,8 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
         );
       }
     }
-    if (f.proposal === undefined) lines.push({ key: 'proposal', tone: 'warn', text: text('vaultCode.proposalUnread') });
+    if (f.proposal !== undefined && f.proposal !== null && proposalEffect(f) === null) lines.push({ key: 'proposal', tone: 'warn', text: text('vaultCode.proposalEffectUnread') });
+    else if (f.proposal === undefined) lines.push({ key: 'proposal', tone: 'warn', text: text('vaultCode.proposalUnread') });
     else {
       const e = proposalEffect(f);
       if (e !== null) lines.push({ key: 'proposal', tone: e.kind === 'other' || e.kind === 'staysPinned' ? undefined : 'warn', text: effectSentence(e, copy) });

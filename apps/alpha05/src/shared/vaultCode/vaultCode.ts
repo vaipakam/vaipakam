@@ -186,6 +186,8 @@ export function proposalEffect(f: VaultCodeFacts): ProposalEffect | null {
   const at = p.executableAt;
   // With no vault yet, a new vault takes whatever is current when it is made.
   const pin = f.vault === null ? 0 : f.pinned;
+  // A pin whose standing was not read cannot say which version the vault runs.
+  if (pin !== null && pin !== 0 && f.pinnedStatus === null) return null;
   const livePin = pin !== null && pin !== 0 && f.pinnedStatus === 'registered' ? pin : 0;
   if (p.kind === 'current') {
     if (pin === null) return { kind: 'other', at };
@@ -230,6 +232,7 @@ export function pinTarget(action: PinAction, f: VaultCodeFacts): number | null {
 export function pinChoices(f: VaultCodeFacts, now: number): PinAction[] {
   if (f.beacon === null || f.vault === null || f.pinned === null || f.current === null || f.resolved === null) return [];
   if (f.pendingPin === undefined) return [];
+  if (f.pinned !== 0 && f.pinnedStatus === null) return [];
   if (f.pendingPin !== null) return now >= f.pendingPin.executableAt ? ['apply', 'cancel'] : ['cancel'];
   const out: PinAction[] = [];
   const livePin = f.pinned !== 0 && f.pinnedStatus === 'registered';
@@ -256,7 +259,7 @@ export type PinRefusal =
 export function pinRefusals(action: PinAction, f: VaultCodeFacts, now: number): PinRefusal[] {
   if (f.beacon === null) return [{ key: 'vaultCode.noRegistry' }];
   if (f.vault === null) return [{ key: 'vaultCode.noVault' }];
-  if (f.pendingPin === undefined || f.pinned === null || f.current === null || f.resolved === null) return [{ key: 'vaultCode.unread' }];
+  if (f.pendingPin === undefined || f.pinned === null || f.current === null || f.resolved === null || (f.pinned !== 0 && f.pinnedStatus === null)) return [{ key: 'vaultCode.unread' }];
   if (action === 'cancel') return f.pendingPin === null ? [{ key: 'vaultCode.noPending' }] : [];
   if (action === 'apply') {
     if (f.pendingPin === null) return [{ key: 'vaultCode.noPending' }];

@@ -65,6 +65,9 @@ describe('proposalEffect', () => {
     expect(proposalEffect(facts({ proposal: { kind: 'revoke', id: 1, successorId: 0, executableAt: 9 } }))).toEqual({ kind: 'other', at: 9 });
     expect(proposalEffect(facts({ proposal: undefined }))).toBeNull();
   });
+  it('an unread standing of the kept version states no effect', () => {
+    expect(proposalEffect(facts({ pinned: 2, pinnedStatus: null, proposal: { kind: 'current', id: 4, executableAt: 9 } }))).toBeNull();
+  });
   it('an unread pin is never read as following', () => {
     expect(proposalEffect(facts({ pinned: null, proposal: { kind: 'current', id: 4, executableAt: 9 } }))).toEqual({ kind: 'other', at: 9 });
   });
@@ -89,6 +92,8 @@ describe('pinChoices', () => {
     expect(pinChoices(facts({ pendingPin: undefined }), 1000)).toEqual([]);
     expect(pinChoices(facts({ vault: null }), 1000)).toEqual([]);
     expect(pinChoices(facts({ current: null }), 1000)).toEqual([]);
+    expect(pinChoices(facts({ pinned: 2, pinnedStatus: null }), 1000)).toEqual([]);
+    expect(pinRefusals('unpin', facts({ pinned: 2, pinnedStatus: null }), 1000)).toEqual([{ key: 'vaultCode.unread' }]);
   });
 });
 
