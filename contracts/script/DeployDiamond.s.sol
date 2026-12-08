@@ -3888,7 +3888,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getTreasurySelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](48);
+        s = new bytes4[](52);
         s[0] = TreasuryFacet.claimTreasuryFees.selector;
         s[1] = TreasuryFacet.getTreasuryBalance.selector;
         s[2] = TreasuryFacet.mintVPFI.selector;
@@ -3944,6 +3944,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[45] = TreasuryFacet.getBuybackTopUpHeadroom.selector; // #908
         s[46] = TreasuryFacet.setTreasuryConvertMaxTranche.selector; // #3414
         s[47] = TreasuryFacet.getTreasuryConvertMaxTranche.selector; // #3414
+        s[48] = TreasuryFacet.setKeeperRewardMaxTipWei.selector; // #4350
+        s[49] = TreasuryFacet.getKeeperRewardMaxTipWei.selector; // #4350
+        s[50] = TreasuryFacet.setKeeperRewardMaxPerCallVpfi.selector; // #4350
+        s[51] = TreasuryFacet.getKeeperRewardMaxPerCallVpfi.selector; // #4350
         // #687-C: former s[56] getKeeperRewardTwapMaxAgeSec relocated to s[23].
     }
 

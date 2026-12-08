@@ -9555,6 +9555,21 @@ library LibVaipakam {
         ///      by `cancelLenderIntent`; read only through
         ///      {LibIntentTerms.relendOn}. Appended — append-only.
         mapping(address => mapping(address => mapping(address => mapping(uint8 => uint8)))) relendReturns;
+        /// @dev #4350 — the most priority fee per gas, in wei, a keeper
+        ///      reward is sized at above the block's base fee: the reward
+        ///      uses min(tx.gasprice, block.basefee + this), so the caller's
+        ///      own bid cannot set its size. 0 = the default
+        ///      ({LibKeeperReward.DEFAULT_MAX_TIP_WEI}). Per chain; on a chain
+        ///      whose base fee is zero it carries the whole price. Written
+        ///      only by `TreasuryFacet.setKeeperRewardMaxTipWei`. Appended —
+        ///      append-only.
+        uint256 cfgKeeperRewardMaxTipWei;
+        /// @dev #4350 — the most VPFI one keeper reward pays, in 18-decimal
+        ///      units; a larger reward is clipped and the event says so.
+        ///      0 = the default ({LibKeeperReward.DEFAULT_MAX_PER_CALL_VPFI}).
+        ///      Written only by `TreasuryFacet.setKeeperRewardMaxPerCallVpfi`.
+        ///      Appended — append-only.
+        uint256 cfgKeeperRewardMaxPerCallVpfi;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

@@ -2127,7 +2127,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](48);
+        selectors = new bytes4[](52);
         selectors[0] = TreasuryFacet.claimTreasuryFees.selector;
         selectors[1] = TreasuryFacet.getTreasuryBalance.selector;
         selectors[2] = TreasuryFacet.mintVPFI.selector;
@@ -2183,6 +2183,10 @@ contract HelperTest {
         selectors[45] = TreasuryFacet.getBuybackTopUpHeadroom.selector; // #908
         selectors[46] = TreasuryFacet.setTreasuryConvertMaxTranche.selector; // #3414
         selectors[47] = TreasuryFacet.getTreasuryConvertMaxTranche.selector; // #3414
+        selectors[48] = TreasuryFacet.setKeeperRewardMaxTipWei.selector; // #4350
+        selectors[49] = TreasuryFacet.getKeeperRewardMaxTipWei.selector; // #4350
+        selectors[50] = TreasuryFacet.setKeeperRewardMaxPerCallVpfi.selector; // #4350
+        selectors[51] = TreasuryFacet.getKeeperRewardMaxPerCallVpfi.selector; // #4350
         // #687-C: former selectors[56] getKeeperRewardTwapMaxAgeSec relocated to [23].
         return selectors;
     }

@@ -1178,6 +1178,10 @@ contract TreasuryFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccess
     ///         against a typo persisting a years-stale threshold
     ///         that future Phase-1 pricing would honour.
     error KeeperRewardTwapMaxAgeSecOutOfBounds(uint32 secs, uint32 minSecs, uint32 maxSecs);
+    /// @notice #4350 — a tip ceiling outside its bounds (0 resets to the default).
+    error KeeperRewardMaxTipWeiOutOfBounds(uint256 tipWei, uint256 minWei, uint256 maxWei);
+    /// @notice #4350 — a per-call ceiling outside its bounds (0 resets to the default).
+    error KeeperRewardMaxPerCallVpfiOutOfBounds(uint256 vpfi, uint256 minVpfi, uint256 maxVpfi);
 
     /// @custom:event-category informational/config
     event KeeperRewardMultBpsSet(uint32 bps);
@@ -1187,6 +1191,10 @@ contract TreasuryFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccess
     event KeeperRewardEnabledSet(bool enabled);
     /// @custom:event-category informational/config
     event KeeperRewardTwapMaxAgeSecSet(uint32 secs);
+    /// @custom:event-category informational/config
+    event KeeperRewardMaxTipWeiSet(uint256 tipWei);
+    /// @custom:event-category informational/config
+    event KeeperRewardMaxPerCallVpfiSet(uint256 vpfi);
 
     // Codex round-1 P3 — re-declare the LibKeeperReward events on
     // TreasuryFacet so they appear in the published per-facet ABI.
@@ -1201,7 +1209,9 @@ contract TreasuryFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccess
         bytes32 indexed actionKind,
         uint256 gasUsed,
         uint256 ethEquivalent,
-        uint256 vpfiPaid
+        uint256 vpfiPaid,
+        uint256 gasPrice,
+        bool perCallCeilingHit
     );
     /// @custom:event-category informational/keeper-reward
     event KeeperRewardSkipped(
@@ -1233,6 +1243,58 @@ contract TreasuryFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccess
     function getKeeperRewardMultBps() external view returns (uint32) {
         uint32 v = LibVaipakam.storageSlot().cfgKeeperRewardMultBps;
         return v == 0 ? LibKeeperReward.DEFAULT_KEEPER_REWARD_MULT_BPS : v;
+    }
+
+    /// @notice #4350 — Admin: the most priority fee per gas, in wei, a keeper
+    ///         reward is sized at above the block's base fee (the reward uses
+    ///         min(tx.gasprice, base fee + this)). Bounded [0.001 gwei,
+    ///         100 gwei]; 0 resets to the default 2 gwei. Set per chain: on a
+    ///         chain whose base fee is zero this is the whole price.
+    function setKeeperRewardMaxTipWei(uint256 tipWei)
+        external
+        onlyRole(LibAccessControl.ADMIN_ROLE)
+    {
+        if (
+            tipWei != 0
+                && (tipWei < LibKeeperReward.MIN_MAX_TIP_WEI || tipWei > LibKeeperReward.MAX_MAX_TIP_WEI)
+        ) {
+            revert KeeperRewardMaxTipWeiOutOfBounds(
+                tipWei, LibKeeperReward.MIN_MAX_TIP_WEI, LibKeeperReward.MAX_MAX_TIP_WEI
+            );
+        }
+        LibVaipakam.storageSlot().cfgKeeperRewardMaxTipWei = tipWei;
+        emit KeeperRewardMaxTipWeiSet(tipWei);
+    }
+
+    /// @notice #4350 — the tip ceiling in effect (the default when unset).
+    function getKeeperRewardMaxTipWei() external view returns (uint256) {
+        uint256 v = LibVaipakam.storageSlot().cfgKeeperRewardMaxTipWei;
+        return v == 0 ? LibKeeperReward.DEFAULT_MAX_TIP_WEI : v;
+    }
+
+    /// @notice #4350 — Admin: the most VPFI one keeper reward pays (18-decimal
+    ///         units); a larger reward is clipped and `KeeperRewardPaid` says
+    ///         so. Bounded [1, 10,000] VPFI; 0 resets to the default 50 VPFI.
+    function setKeeperRewardMaxPerCallVpfi(uint256 vpfi)
+        external
+        onlyRole(LibAccessControl.ADMIN_ROLE)
+    {
+        if (
+            vpfi != 0
+                && (vpfi < LibKeeperReward.MIN_MAX_PER_CALL_VPFI || vpfi > LibKeeperReward.MAX_MAX_PER_CALL_VPFI)
+        ) {
+            revert KeeperRewardMaxPerCallVpfiOutOfBounds(
+                vpfi, LibKeeperReward.MIN_MAX_PER_CALL_VPFI, LibKeeperReward.MAX_MAX_PER_CALL_VPFI
+            );
+        }
+        LibVaipakam.storageSlot().cfgKeeperRewardMaxPerCallVpfi = vpfi;
+        emit KeeperRewardMaxPerCallVpfiSet(vpfi);
+    }
+
+    /// @notice #4350 — the per-call ceiling in effect (the default when unset).
+    function getKeeperRewardMaxPerCallVpfi() external view returns (uint256) {
+        uint256 v = LibVaipakam.storageSlot().cfgKeeperRewardMaxPerCallVpfi;
+        return v == 0 ? LibKeeperReward.DEFAULT_MAX_PER_CALL_VPFI : v;
     }
 
     /// @notice Admin: cash-out spread for keepers who take ETH instead
