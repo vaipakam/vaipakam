@@ -5307,6 +5307,11 @@
     "PositionToAggregatorAdapter": "Les jetons de position ne peuvent pas être envoyés à un adaptateur d'agrégateur : un adaptateur ne détient que les positions de prêteur ouvertes par son propre emplacement Auto-lend. Rien n'a été déplacé. Envoyez plutôt le jeton vers un portefeuille.",
     "PriceReadEmptyRevert": "Une lecture de prix dans cette étape a échoué sans en donner la raison ; l'étape a donc été refusée plutôt que de continuer sans le prix. Rien n'a bougé. Réessayez ; si cela se reproduit, les opérateurs doivent vérifier les réglages de prix.",
     "PriceNotKept": "Le prix de l'un des actifs de ce prêt n'a pas pu être lu entièrement avant le début de l'étape ; rien n'a donc été évalué et rien n'a bougé. Renvoyez-la avec une limite de gas plus élevée ; si l'échec persiste, la source de prix ne répond pas.",
-    "VaultReadFailed": "Le taux de change d'une part de vault n'a pas pu être lu : le vault n'a pas répondu, ou a répondu sous une forme que la plateforme n'accepte pas. La part est considérée comme sans prix jusqu'à ce qu'il réponde."
+    "VaultReadFailed": "Le taux de change d'une part de vault n'a pas pu être lu : le vault n'a pas répondu, ou a répondu sous une forme que la plateforme n'accepte pas. La part est considérée comme sans prix jusqu'à ce qu'il réponde.",
+    "PositionTokenIdBaseNotThisNetwork": "Le premier numéro de jeton de position indiqué n'est pas celui de ce réseau. Il doit être égal au chain id de ce réseau multiplié par dix milliards.",
+    "PositionTokenIdBaseAfterFirstId": "Un jeton de position a déjà été numéroté sur ce réseau, son premier numéro ne peut donc plus être fixé.",
+    "PositionTokenIdBaseAlreadySet": "Le premier numéro de jeton de position de ce réseau a déjà été fixé, et il ne peut l'être qu'une fois.",
+    "PositionTokenIdRangeFull": "Ce réseau a utilisé tous ses numéros de jeton de position (dix milliards), donc aucune nouvelle offre ni aucun nouveau prêt ne peut être ouvert ici. Rien de ce qui est déjà ouvert n'est touché.",
+    "PositionTokenIdChainIdTooLarge": "Le chain id de ce réseau est trop grand pour que ses numéros de jeton de position restent dans les nombres entiers que les applications lisent exactement, donc la numérotation ne peut pas être fixée ici."
   }
 }

@@ -5307,6 +5307,11 @@
     "PositionToAggregatorAdapter": "Positions-Token können nicht an einen Aggregator-Adapter gesendet werden: Ein Adapter hält nur die Kreditgeberpositionen, die sein eigener Auto-lend-Platz eröffnet. Es wurde nichts bewegt. Senden Sie das Token stattdessen an eine Wallet.",
     "PriceReadEmptyRevert": "Eine Preisabfrage in diesem Schritt ist ohne Angabe von Gründen fehlgeschlagen, daher wurde der Schritt abgelehnt, statt ohne den Preis fortzufahren. Nichts wurde bewegt. Versuchen Sie es erneut; wenn es weiter passiert, sollten die Betreiber die Preiseinstellungen prüfen.",
     "PriceNotKept": "Der Preis eines der Assets dieses Kredits konnte vor Beginn des Schritts nicht vollständig gelesen werden, daher wurde nichts bewertet und nichts bewegt. Senden Sie ihn erneut mit einem höheren Gas-Limit; wenn es weiter fehlschlägt, antwortet die Preisquelle nicht.",
-    "VaultReadFailed": "Der Umrechnungskurs eines Vault-Anteils konnte nicht gelesen werden: Der Vault hat nicht geantwortet oder in einer Form, die die Plattform nicht akzeptiert. Der Anteil gilt als preislos, bis er antwortet."
+    "VaultReadFailed": "Der Umrechnungskurs eines Vault-Anteils konnte nicht gelesen werden: Der Vault hat nicht geantwortet oder in einer Form, die die Plattform nicht akzeptiert. Der Anteil gilt als preislos, bis er antwortet.",
+    "PositionTokenIdBaseNotThisNetwork": "Die angegebene erste Positions-Token-Nummer gehört nicht zu diesem Netzwerk. Sie muss die Chain-ID dieses Netzwerks mal zehn Milliarden sein.",
+    "PositionTokenIdBaseAfterFirstId": "Auf diesem Netzwerk wurde bereits ein Positions-Token nummeriert, daher kann seine erste Nummer nicht mehr festgelegt werden.",
+    "PositionTokenIdBaseAlreadySet": "Die erste Positions-Token-Nummer dieses Netzwerks wurde bereits festgelegt und kann nur einmal festgelegt werden.",
+    "PositionTokenIdRangeFull": "Dieses Netzwerk hat alle seine Positions-Token-Nummern (zehn Milliarden) verbraucht, daher kann hier kein neues Angebot und kein neuer Kredit eröffnet werden. Bereits Offenes ist nicht betroffen.",
+    "PositionTokenIdChainIdTooLarge": "Die Chain-ID dieses Netzwerks ist zu groß, als dass seine Positions-Token-Nummern innerhalb der ganzen Zahlen bleiben, die Apps exakt lesen, daher kann die Nummerierung hier nicht festgelegt werden."
   }
 }

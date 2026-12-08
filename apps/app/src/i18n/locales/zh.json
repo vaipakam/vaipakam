@@ -5307,6 +5307,11 @@
     "PositionToAggregatorAdapter": "头寸代币不能发送到聚合器适配器：适配器只持有其自身 Auto-lend 位开立的出借人头寸。未移动任何资产。请改为将代币发送到钱包。",
     "PriceReadEmptyRevert": "此步骤中的一次价格读取失败且未说明原因，因此该步骤被拒绝，而不是在没有价格的情况下继续。没有任何资产移动。请重试；如果仍然发生，运营方应检查价格设置。",
     "PriceNotKept": "在步骤开始前未能完整读取此贷款某项资产的价格，因此没有进行任何定价，也没有任何资产移动。请用更高的 gas 上限重新发送；如果仍然失败，说明价格来源没有响应。",
-    "VaultReadFailed": "无法读取Vault 份额的兑换率：Vault 没有响应，或以平台不接受的形式响应。在其响应之前，该份额视为没有价格。"
+    "VaultReadFailed": "无法读取Vault 份额的兑换率：Vault 没有响应，或以平台不接受的形式响应。在其响应之前，该份额视为没有价格。",
+    "PositionTokenIdBaseNotThisNetwork": "给出的第一个仓位代币编号不属于此网络。它必须是此网络的链 ID 乘以一百亿。",
+    "PositionTokenIdBaseAfterFirstId": "此网络上已经有仓位代币被编号，因此无法再设置其第一个编号。",
+    "PositionTokenIdBaseAlreadySet": "此网络的第一个仓位代币编号已经设置，且只能设置一次。",
+    "PositionTokenIdRangeFull": "此网络已用完其全部仓位代币编号（一百亿个），因此这里无法开立新的报价或借款。已开立的内容不受影响。",
+    "PositionTokenIdChainIdTooLarge": "此网络的链 ID 过大，其仓位代币编号无法保持在应用能精确读取的整数范围内，因此无法在这里设置编号。"
   }
 }

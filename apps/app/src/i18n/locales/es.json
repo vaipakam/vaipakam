@@ -5307,6 +5307,11 @@
     "PositionToAggregatorAdapter": "Los tokens de posición no se pueden enviar a un adaptador de agregador: un adaptador solo guarda las posiciones de prestamista que abre su propio espacio de Auto-lend. No se movió nada. Envía el token a una billetera.",
     "PriceReadEmptyRevert": "Una lectura de precio en este paso falló sin indicar el motivo, así que el paso se rechazó en lugar de continuar sin el precio. No se movió nada. Inténtalo de nuevo; si sigue ocurriendo, los operadores deben revisar la configuración de precios.",
     "PriceNotKept": "El precio de uno de los activos de este préstamo no pudo leerse por completo antes de que empezara el paso, así que no se valoró ni se movió nada. Envíalo de nuevo con un límite de gas mayor; si sigue fallando, la fuente de precios no está respondiendo.",
-    "VaultReadFailed": "No se pudo leer el tipo de cambio de una participación del Vault: el Vault no respondió, o respondió en un formato que la plataforma no acepta. La participación se trata como sin precio hasta que responda."
+    "VaultReadFailed": "No se pudo leer el tipo de cambio de una participación del Vault: el Vault no respondió, o respondió en un formato que la plataforma no acepta. La participación se trata como sin precio hasta que responda.",
+    "PositionTokenIdBaseNotThisNetwork": "El primer número de token de posición indicado no es el de esta red. Debe ser el chain id de esta red multiplicado por diez mil millones.",
+    "PositionTokenIdBaseAfterFirstId": "Ya se numeró un token de posición en esta red, así que su primer número ya no se puede fijar.",
+    "PositionTokenIdBaseAlreadySet": "El primer número de token de posición de esta red ya se fijó, y solo se puede fijar una vez.",
+    "PositionTokenIdRangeFull": "Esta red ha usado todos los números de token de posición que tiene (diez mil millones), así que aquí no se puede abrir ninguna oferta ni préstamo nuevo. Nada de lo que ya está abierto se ve afectado.",
+    "PositionTokenIdChainIdTooLarge": "El chain id de esta red es demasiado grande para que sus números de token de posición se mantengan dentro de los números enteros que las apps leen con exactitud, así que la numeración no se puede fijar aquí."
   }
 }
