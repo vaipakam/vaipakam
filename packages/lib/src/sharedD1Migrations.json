@@ -121,5 +121,6 @@
   "0144_view_links.sql",
   "0145_user_vaults_and_vault_events.sql",
   "0148_owner_outflow_and_delegation_alerts.sql",
-  "0149_vault_code_alerts.sql"
+  "0149_vault_code_alerts.sql",
+  "0150_rate_curve_reference_reading.sql"
 ]

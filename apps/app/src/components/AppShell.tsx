@@ -47,6 +47,7 @@ import { LegalGate } from './LegalGate';
 import { DiagnosticsDrawer } from './DiagnosticsDrawer';
 import { getNetworkFeeConfirm, subscribeNetworkFeeConfirm } from '../data/networkFeeConfirm';
 import { NetworkBanner } from './NetworkBanner';
+import { DelegationBanner } from './DelegationBanner';
 import { SeoMeta } from './SeoMeta';
 // UX2-008 — SanctionsBanner is the shell's ONLY eager Diamond-ABI
 // consumer (it reads the on-chain sanctions oracle). Loading it lazily
@@ -338,6 +339,15 @@ export function AppShell() {
 
         <main className="shell-main" id="main-content" tabIndex={-1} ref={mainRef}>
           <NetworkBanner />
+          {/* #4339 — a wallet delegated (EIP-7702) to another contract's code
+              is named before anything is signed, on every page. It reads only
+              the wallet's code (no Diamond ABI), so it is not lazy; advisory,
+              so a crash in it degrades to no banner. */}
+          {isConnected ? (
+            <ErrorBoundary fallback={null}>
+              <DelegationBanner />
+            </ErrorBoundary>
+          ) : null}
           {/* UX2-008 — gate on connection, not just lazy render:
               `React.lazy` fetches the SanctionsBanner chunk (→ the ~761
               kB Diamond ABI) the moment it MOUNTS, so an unconditional

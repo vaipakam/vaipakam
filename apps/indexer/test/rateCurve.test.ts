@@ -468,7 +468,8 @@ describe('rate curve against the migrated schema', () => {
     const body = (await res.json()) as any;
     expect(body.computed).toBe(true);
     expect(body.reference.source).toBe('outside-rate-reference');
-    expect(body.reference.terms.every((t: any) => t.state === 'not-published' && t.valueBps === null)).toBe(true);
+    // No reading was taken in this test, and the rows say so.
+    expect(body.reference.terms.every((t: any) => t.state === 'not-recorded' && t.valueBps === null)).toBe(true);
     expect(body.ownLoans.source).toBe('platform-repaid-loans');
     const p30 = body.ownLoans.terms.find((t: any) => t.days === 30);
     expect(p30).toMatchObject({

@@ -3844,6 +3844,15 @@
       "recourseSenderLookupUnread": "Whether this wallet declared a sender when recovering tokens could not be checked just now. If it did and that sender is flagged, the wallet stays flagged until that sender is also removed from the list.",
       "recourseUnknown": "Why this wallet is flagged could not be read just now, so the right contact cannot be named yet. Reload to try again."
     },
+    "walletDelegation": {
+      "title": "This wallet runs another contract’s code.",
+      "delegatedTo": "On this network your wallet is delegated (EIP-7702) to the contract {{delegate}}.",
+      "reach": "That contract can take any step your wallet can, including every step on your vault, such as withdrawing from it or moving your positions.",
+      "neverAsks": "Vaipakam never asks you to set a delegation. Vaipakam does not know this contract. If you did not set it, do not sign anything here, and remove the delegation in your wallet.",
+      "unknownTitle": "Whether this wallet runs another contract’s code could not be read.",
+      "unknownBody": "A wallet can be delegated (EIP-7702) to a contract that can take any step the wallet can, including every step on your vault. Check in your wallet that it has no delegation you did not set before you sign anything here.",
+      "checking": "Checking whether this wallet runs another contract’s code (EIP-7702). Until that is read, do not sign anything here unless you know your wallet has no delegation you did not set."
+    },
     "networkFee": {
       "label": "Network fee (estimate)",
       "coinValueShare": "{{coin}} {{symbol}} · {{value}} {{unit}} · {{share}}% of the loan amount",

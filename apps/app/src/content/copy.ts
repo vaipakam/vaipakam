@@ -7601,6 +7601,27 @@ const copySource = {
       'Why this wallet is flagged could not be read just now, so the right contact cannot be named yet. Reload to try again.',
   },
 
+  // #4339 — the connected wallet runs another contract's code (an EIP-7702
+  // delegation). Shown on every page before anything is signed. Vaipakam
+  // keeps no register of delegates an owner chose, so every delegate is one
+  // Vaipakam does not know; a failed read is said to be unknown.
+  walletDelegation: {
+    title: 'This wallet runs another contract’s code.',
+    delegatedTo: tmpl(
+      'On this network your wallet is delegated (EIP-7702) to the contract {{delegate}}.',
+      ['delegate'],
+    ),
+    reach:
+      'That contract can take any step your wallet can, including every step on your vault, such as withdrawing from it or moving your positions.',
+    neverAsks:
+      'Vaipakam never asks you to set a delegation. Vaipakam does not know this contract. If you did not set it, do not sign anything here, and remove the delegation in your wallet.',
+    unknownTitle: 'Whether this wallet runs another contract’s code could not be read.',
+    unknownBody:
+      'A wallet can be delegated (EIP-7702) to a contract that can take any step the wallet can, including every step on your vault. Check in your wallet that it has no delegation you did not set before you sign anything here.',
+    checking:
+      'Checking whether this wallet runs another contract’s code (EIP-7702). Until that is read, do not sign anything here unless you know your wallet has no delegation you did not set.',
+  },
+
   // #4321 — the estimated network fee beside the loan amount, on every
   // step that opens or changes a loan. Facts only: never a suggestion of
   // another network, size or choice.

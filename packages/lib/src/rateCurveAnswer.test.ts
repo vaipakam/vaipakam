@@ -111,6 +111,29 @@ describe('the rate curve answer', () => {
     expect(refusal(() => parseRateCurveAnswer(answer({}, { leftOut: null })))).toBe('own-loans term 0 left out');
   });
 
+  it("reads the reading's added fields, as null from an index that predates them", () => {
+    const old = parseRateCurveAnswer(answer());
+    expect(old.reference.terms[0]).toMatchObject({ longBps: null, longWindowDays: null, unusual: null, readAt: null, block: null });
+    const read = {
+      days: 30,
+      state: 'available',
+      valueBps: 500,
+      a24Bps: 510,
+      a90Bps: null,
+      weightBps: 7500,
+      longBps: 480,
+      longWindowDays: 60,
+      unusual: 'calm',
+      readAt: 1_728_000_000,
+      block: 99,
+    };
+    const p = parseRateCurveAnswer(answer({ reference: { source: 'outside-rate-reference', terms: [read] } }));
+    expect(p.reference.terms[0]).toEqual(read);
+    expect(
+      refusal(() => parseRateCurveAnswer(answer({ reference: { source: 'outside-rate-reference', terms: [{ ...read, unusual: 'odd' }] } }))),
+    ).toBe('reference term 0 unusual');
+  });
+
   it('reads the history newest first and checks its term', () => {
     const body = {
       chainId: 84532,

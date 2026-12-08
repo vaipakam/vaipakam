@@ -3185,6 +3185,15 @@
       "recourseSenderLookupUnread": "No se pudo comprobar en este momento si esta billetera declaró un remitente al recuperar tokens. Si lo hizo y ese remitente está marcado, la billetera seguirá marcada hasta que ese remitente también se elimine de la lista.",
       "recourseUnknown": "No se pudo leer en este momento por qué esta billetera está marcada, así que todavía no se puede indicar a quién contactar. Recarga para volver a intentarlo."
     },
+    "walletDelegation": {
+      "title": "Esta billetera ejecuta el código de otro contrato.",
+      "delegatedTo": "En esta red tu billetera está delegada (EIP-7702) al contrato {{delegate}}.",
+      "reach": "Ese contrato puede dar cualquier paso que pueda dar tu billetera, incluido cualquier paso sobre tu vault, como retirar de él o mover tus posiciones.",
+      "neverAsks": "Vaipakam nunca te pide que establezcas una delegación. Vaipakam no conoce este contrato. Si no la estableciste tú, no firmes nada aquí y elimina la delegación en tu billetera.",
+      "unknownTitle": "No se pudo leer si esta billetera ejecuta el código de otro contrato.",
+      "unknownBody": "Una billetera puede estar delegada (EIP-7702) a un contrato que puede dar cualquier paso que pueda dar la billetera, incluido cualquier paso sobre tu vault. Antes de firmar nada aquí, comprueba en tu billetera que no tiene una delegación que no hayas establecido tú.",
+      "checking": "Comprobando si esta billetera ejecuta el código de otro contrato (EIP-7702). Hasta que se lea, no firmes nada aquí salvo que sepas que tu billetera no tiene una delegación que no hayas establecido tú."
+    },
     "networkFee": {
       "label": "Comisión de red (estimación)",
       "coinValueShare": "{{coin}} {{symbol}} · {{value}} {{unit}} · {{share}} % del importe del préstamo",
