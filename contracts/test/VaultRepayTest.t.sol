@@ -29,6 +29,9 @@ import {LibListingEscrow} from "../src/libraries/LibListingEscrow.sol";
 import {LibWithdrawalDelay} from "../src/libraries/LibWithdrawalDelay.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
+import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
+import {LibReadyBalance} from "../src/libraries/LibReadyBalance.sol";
+import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 
 /// @title VaultRepayTest
 /// @notice #4211 — repaying a loan (in full or in part) and adding
@@ -52,23 +55,30 @@ contract VaultRepayTest is SetupTest {
     // ─── Helpers ──────────────────────────────────────────────────────
 
     function _createLoan() internal returns (uint256 id) {
+        _createLoanOf(mockERC20, mockCollateralERC20);
+        id = 1;
+    }
+
+    /// @dev A loan of 1000 `lending` against 5000 `collateral`, accepted by
+    ///      the borrower; returns nothing (ids are counted by the caller).
+    function _createLoanOf(address lending, address collateral) internal {
         vm.prank(lender);
         uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
                 lifecycleFlex: 0,
                 offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockERC20,
+                lendingAsset: lending,
                 amount: 1000 ether,
                 interestRateBps: 1200,
-                collateralAsset: mockCollateralERC20,
+                collateralAsset: collateral,
                 collateralAmount: 5000 ether,
                 durationDays: 90,
                 assetType: LibVaipakam.AssetType.ERC20,
                 tokenId: 0,
                 quantity: 0,
                 creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
+                prepayAsset: lending,
                 collateralAssetType: LibVaipakam.AssetType.ERC20,
                 collateralTokenId: 0,
                 collateralQuantity: 0,
@@ -90,7 +100,6 @@ contract VaultRepayTest is SetupTest {
             type(uint64).max
         );
         _signAndAcceptOffer(borrower, borrowerPk, offerId);
-        id = 1;
     }
 
     function _loan() internal view returns (LibVaipakam.Loan memory) {
@@ -127,6 +136,7 @@ contract VaultRepayTest is SetupTest {
 
     /// @dev The vault-paid repayment leaves the loan and the lender exactly
     ///      as the wallet repayment does, and moves nothing from the wallet.
+    /// @custom:spec VLT-156 extra
     function test_fullFromVault_sameOutcomeAsWallet() public {
         vm.warp(block.timestamp + 30 days);
         uint256 due = _due();
@@ -199,6 +209,7 @@ contract VaultRepayTest is SetupTest {
     /// @dev Someone who does not hold the borrower side may not pay from
     ///      their vault, in full or in part; they may still pay from a
     ///      wallet.
+    /// @custom:spec VLT-156 extra
     function test_fromVault_otherPayerRefused_walletStaysOpen() public {
         address friend = makeAddr("friend");
         _addToVault(friend, mockERC20, _due());
@@ -277,6 +288,7 @@ contract VaultRepayTest is SetupTest {
     /// @dev The holder of a moved side whose collateral was not consolidated
     ///      to them may not repay from their vault (nothing moves between
     ///      vaults); the wallet stays open.
+    /// @custom:spec VLT-156 extra
     function test_fromVault_collateralInAnotherVaultRefused() public {
         address newHolder = makeAddr("newHolder");
         LibTestPositionNFT.move(address(diamond), _loan().borrowerTokenId, newHolder);
@@ -385,6 +397,7 @@ contract VaultRepayTest is SetupTest {
 
     // ─── Part repayment ───────────────────────────────────────────────
 
+    /// @custom:spec VLT-156 extra
     function test_partialFromVault_reducesPrincipalLikeWallet() public {
         vm.warp(block.timestamp + 20 days);
         uint256 part = 200 ether;
@@ -418,6 +431,82 @@ contract VaultRepayTest is SetupTest {
         assertEq(_loan().principal, 1000 ether, "nothing applied");
     }
 
+    /// @dev A payment reserve the holder funded for this loan is not free
+    ///      balance: with it covering the due and the free balance short, the
+    ///      vault repayment is refused whole and the reserve stays reserved.
+    /// @custom:spec VLT-156 extra
+    function test_fullFromVault_reserveWouldCover_refused() public {
+        vm.warp(block.timestamp + 30 days);
+        uint256 due = _due();
+        uint256 own0 = _own(borrower, mockERC20);
+        assertLt(own0, due, "the free balance alone does not cover the due");
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), due);
+        StandingInstructionFacet(address(diamond)).fundBorrowingReserve(0, loanId, 0, due);
+        vm.stopPrank();
+        assertEq(_own(borrower, mockERC20), own0, "the reserve is not free balance");
+
+        uint256 vaultBefore = IERC20(mockERC20).balanceOf(_vault(borrower));
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibOwnSpend.VaultOwnBalanceShort.selector, borrower, mockERC20, own0, due)
+        );
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Active), "still active");
+        assertEq(IERC20(mockERC20).balanceOf(_vault(borrower)), vaultBefore, "nothing left the vault");
+        assertEq(_own(borrower, mockERC20), own0, "free balance unchanged");
+    }
+
+    /// @dev Another loan's collateral in the same asset, held in the same
+    ///      vault under its lien, is not free balance: it would cover the due,
+    ///      and the vault repayment is still refused whole.
+    /// @custom:spec VLT-156 extra
+    function test_fullFromVault_otherLoansCollateralWouldCover_refused() public {
+        // Loan 2: the borrower pledges the lending asset of loan 1.
+        _createLoanOf(mockCollateralERC20, mockERC20);
+        vm.warp(block.timestamp + 30 days);
+        uint256 due = _due();
+        uint256 own0 = _own(borrower, mockERC20);
+        uint256 pledged = LoanFacet(address(diamond)).getLoanDetails(2).collateralAmount;
+        assertLt(own0, due, "the free balance alone does not cover the due");
+        assertGe(own0 + pledged, due, "the pledged collateral would cover it");
+
+        uint256 vaultBefore = IERC20(mockERC20).balanceOf(_vault(borrower));
+        assertGe(vaultBefore, due, "the vault holds enough of the asset");
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibOwnSpend.VaultOwnBalanceShort.selector, borrower, mockERC20, own0, due)
+        );
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Active), "still active");
+        assertEq(IERC20(mockERC20).balanceOf(_vault(borrower)), vaultBefore, "nothing left the vault");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(2).collateralAmount, pledged, "lien untouched");
+    }
+
+    /// @dev A token that refuses the delivery to the lender's side refuses
+    ///      the whole repayment: nothing is half paid and the free balance is
+    ///      unchanged.
+    /// @custom:spec VLT-156 extra
+    function test_fullFromVault_tokenRefusesDelivery_nothingMoves() public {
+        vm.warp(block.timestamp + 30 days);
+        uint256 due = _due();
+        _addToVault(borrower, mockERC20, due);
+        uint256 own0 = _own(borrower, mockERC20);
+        uint256 vaultBefore = IERC20(mockERC20).balanceOf(_vault(borrower));
+        uint256 lenderBefore = IERC20(mockERC20).balanceOf(_vault(lender));
+
+        vm.mockCallRevert(mockERC20, abi.encodeWithSelector(IERC20.transfer.selector), bytes("refused"));
+        vm.prank(borrower);
+        vm.expectRevert();
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+        vm.clearMockedCalls();
+
+        assertEq(uint8(_loan().status), uint8(LibVaipakam.LoanStatus.Active), "still active");
+        assertEq(_own(borrower, mockERC20), own0, "free balance unchanged");
+        assertEq(IERC20(mockERC20).balanceOf(_vault(borrower)), vaultBefore, "nothing left the vault");
+        assertEq(IERC20(mockERC20).balanceOf(_vault(lender)), lenderBefore, "nothing reached the lender");
+    }
+
     // ─── Add collateral from the vault ────────────────────────────────
 
     function test_addCollateralFromVault_movesOwnBalanceUnderTheLien() public {
@@ -439,6 +528,56 @@ contract VaultRepayTest is SetupTest {
             0,
             "no longer the owner's own balance"
         );
+    }
+
+    /// @dev A top-up larger than the free balance is refused whole: nothing
+    ///      joins the lien and the free balance stays.
+    /// @custom:spec VLT-158 extra
+    function test_addCollateralFromVault_largerThanFreeBalance_refused() public {
+        uint256 before = _loan().collateralAmount;
+        _addToVault(borrower, mockCollateralERC20, 100 ether);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibOwnSpend.VaultOwnBalanceShort.selector, borrower, mockCollateralERC20, 100 ether, 100 ether + 1
+            )
+        );
+        AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 100 ether + 1);
+        assertEq(_loan().collateralAmount, before, "nothing joined the lien");
+        assertEq(_own(borrower, mockCollateralERC20), 100 ether, "free balance unchanged");
+    }
+
+    /// @dev A protected account adds only from its Ready balance: a top-up
+    ///      within Ready joins the lien and spends Ready; one above Ready is
+    ///      refused although the free balance would cover it.
+    /// @custom:spec VLT-158 extra
+    function test_addCollateralFromVault_protected_onlyFromReady() public {
+        _addToVault(borrower, mockCollateralERC20, 500 ether); // Protected, not Ready
+        LibTestProtection.enable(address(diamond), borrower, 3 days);
+        vm.startPrank(borrower);
+        IERC20(mockCollateralERC20).approve(address(diamond), 300 ether);
+        ReadyBalanceFacet(address(diamond)).depositToReady(mockCollateralERC20, 300 ether);
+        vm.stopPrank();
+        uint256 before = _loan().collateralAmount;
+        assertEq(_own(borrower, mockCollateralERC20), 800 ether, "free balance 800");
+        assertEq(
+            ReadyBalanceFacet(address(diamond)).readySpendable(borrower, mockCollateralERC20), 300 ether, "Ready 300"
+        );
+
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibReadyBalance.ReadyBalanceShort.selector, borrower, mockCollateralERC20, 300 ether, 301 ether
+            )
+        );
+        AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 301 ether);
+        assertEq(_loan().collateralAmount, before, "nothing joined above Ready");
+
+        vm.prank(borrower);
+        AddCollateralFacet(address(diamond)).addCollateralFromVault(loanId, 300 ether);
+        assertEq(_loan().collateralAmount, before + 300 ether, "the Ready amount joined the lien");
+        assertEq(ReadyBalanceFacet(address(diamond)).readySpendable(borrower, mockCollateralERC20), 0, "Ready spent");
+        assertEq(_own(borrower, mockCollateralERC20), 500 ether, "the Protected part stays free");
     }
 
     /// @dev The loan's existing collateral is not the borrower's own balance,
@@ -466,6 +605,7 @@ contract VaultRepayTest is SetupTest {
     /// @dev While FallbackPending the borrower side is not consolidated, so a
     ///      new holder's vault does not hold the loan's collateral: a top-up
     ///      from that vault is refused rather than moved between vaults.
+    /// @custom:spec VLT-158 extra
     function test_addCollateralFromVault_collateralInAnotherVaultRefused() public {
         _enterFallbackViaProducer(loanId);
         address newHolder = makeAddr("newHolder");
