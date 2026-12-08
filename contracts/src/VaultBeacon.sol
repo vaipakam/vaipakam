@@ -440,6 +440,22 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         if (!IDiamondPauseView(diamond).paused()) revert NotPaused();
         if (!_isPatchOf(successorId, id)) revert NotASecurityPatch(id, successorId);
         _revoke(id, successorId, true);
+        _endProposalNaming(id, successorId);
+    }
+
+    /// @dev VLT-224: the waiting proposal ends with the guardian's revoke when
+    ///      it names the revoked version (as its subject or its successor), or
+    ///      when it waits to make current the version the revoke made current.
+    ///      Such a proposal could never apply; left in place it would block
+    ///      every new proposal until someone cancelled it.
+    function _endProposalNaming(uint256 id, uint256 successorId) private {
+        Proposal memory p = pendingProposal;
+        if (p.kind == ProposalKind.None) return;
+        bool names = p.id == id || p.successorId == id
+            || (p.kind == ProposalKind.CurrentVersion && successorId != 0 && p.id == successorId);
+        if (!names) return;
+        delete pendingProposal;
+        emit VaultCodeProposalCancelled(uint8(p.kind), p.id, msg.sender);
     }
 
     /// @notice Ownership can never be renounced: an ownerless beacon could

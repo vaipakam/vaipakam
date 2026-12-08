@@ -372,6 +372,54 @@ contract VaultBeaconTest is Test {
         assertEq(_marker(vaultA), 2);
     }
 
+    /// VLT-224: a waiting proposal that names the version the guardian revokes
+    /// ends with the revoke, by event, and a new proposal can open at once.
+    /// @custom:spec VLT-224 extra
+    function test_guardianRevokeEndsAWaitingProposalNamingTheVersion() public {
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 3, NOTE);
+        beacon.proposeCurrentVersion(3);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultCodeProposalCancelled(uint8(VaultBeacon.ProposalKind.CurrentVersion), 3, guardian);
+        vm.prank(guardian);
+        beacon.guardianRevokeVersion(3, fix);
+        (VaultBeacon.ProposalKind kind,,,) = beacon.pendingProposal();
+        assertEq(uint8(kind), uint8(VaultBeacon.ProposalKind.None), "the waiting change ended");
+        beacon.proposeCurrentVersion(2); // the slot is free again
+    }
+
+    /// VLT-224: a waiting proposal to make current the version the guardian
+    /// names as successor ends with the revoke (that version is current now).
+    /// @custom:spec VLT-224 extra
+    function test_guardianRevokeEndsAWaitingProposalForItsSuccessor() public {
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 1, NOTE);
+        beacon.proposeCurrentVersion(fix);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
+        vm.prank(guardian);
+        beacon.guardianRevokeVersion(1, fix);
+        assertEq(beacon.currentVersionId(), fix);
+        (VaultBeacon.ProposalKind kind,,,) = beacon.pendingProposal();
+        assertEq(uint8(kind), uint8(VaultBeacon.ProposalKind.None), "the waiting change ended");
+    }
+
+    /// A waiting proposal that names neither version stays.
+    function test_guardianRevokeKeepsAnUnrelatedWaitingProposal() public {
+        uint256 fix = beacon.registerSecurityVersion(address(new VaultImplV2Marker()), 1, NOTE);
+        beacon.proposeCurrentVersion(3);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
+        vm.prank(guardian);
+        beacon.guardianRevokeVersion(1, fix);
+        (VaultBeacon.ProposalKind kind, uint64 pid,,) = beacon.pendingProposal();
+        assertEq(uint8(kind), uint8(VaultBeacon.ProposalKind.CurrentVersion), "still waiting");
+        assertEq(pid, 3);
+    }
+
+    /// #3436 invariant 1: no version becomes current until a full code delay
+    /// after its registration, on every path. A Timelock that registers code
+    /// cannot have the guardian (or a short proposal) run it sooner.
     /// #3983 (VLT-231): an owner's pin to a version registered less than
     /// the code delay ago is refused with the time from which it can be
     /// pinned, and nothing changes; from that time the pin is accepted.
