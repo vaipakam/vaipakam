@@ -1,4 +1,4 @@
-/** #4358 — the NFT checker's one paste box.
+/** #4358 — the public position lookup's one paste box (no wallet needed).
  *
  *  - A wallet that holds a Vaipakam position shows it as a card, found
  *    through the indexer and re-checked on chain; tapping the card opens
@@ -31,14 +31,14 @@ test('a wallet shows its Vaipakam position as a card that opens the full check',
       const { positionTokenId } = (await getOffer(offerId)) as { positionTokenId: bigint };
       const tokenId = String(positionTokenId);
 
-      await page.goto('/nft', { waitUntil: 'domcontentloaded' });
+      await page.goto('/positions/lookup', { waitUntil: 'domcontentloaded' });
       await paste(page, account.address);
-      await expect(page).toHaveURL(new RegExp(`/nft/wallet/${account.address}$`, 'i'));
+      await expect(page).toHaveURL(new RegExp(`/positions/wallet/${account.address}$`, 'i'));
 
       const results = page.getByTestId('nft-wallet-results');
       // The full address is shown, never shortened.
       await expect(results.getByTestId('full-address')).toHaveText(account.address);
-      const card = results.locator(`a[href$="/nft/${CHAIN_ID}/${tokenId}"]`);
+      const card = results.locator(`a[href$="/positions/token/${CHAIN_ID}/${tokenId}"]`);
       await expect(card).toBeVisible({ timeout: 30_000 });
       await expect(card).toContainText(/Lender side/);
       await expect(card).toContainText(/Offer open/);
@@ -46,7 +46,7 @@ test('a wallet shows its Vaipakam position as a card that opens the full check',
       await expect(results).toContainText(/only Vaipakam positions appear; a token not listed is not one/i);
 
       await card.click();
-      await expect(page).toHaveURL(new RegExp(`/nft/${CHAIN_ID}/${tokenId}$`));
+      await expect(page).toHaveURL(new RegExp(`/positions/token/${CHAIN_ID}/${tokenId}$`));
       await expect(page.getByRole('heading', { name: new RegExp(`Token #${tokenId} is live`) })).toBeVisible({
         timeout: 30_000,
       });
@@ -69,7 +69,7 @@ test('a wallet with no positions says so on every network', async ({ launchWalle
       }),
   );
   const nobody = privateKeyToAccount(generatePrivateKey()).address;
-  await page.goto('/nft', { waitUntil: 'domcontentloaded' });
+  await page.goto('/positions/lookup', { waitUntil: 'domcontentloaded' });
   // All lowercase carries no checksum and is taken as it is.
   await paste(page, nobody.toLowerCase());
   const none = page.getByTestId('nft-wallet-none');
@@ -84,7 +84,7 @@ test('a network that cannot be read is never shown as empty', async ({ launchWal
   const { page } = await launchWallet('lender');
   // Here the other testnets' holder reads fail (the stub refuses them).
   const nobody = privateKeyToAccount(generatePrivateKey()).address;
-  await page.goto(`/nft/wallet/${nobody}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`/positions/wallet/${nobody}`, { waitUntil: 'domcontentloaded' });
   const lines = page.getByTestId('nft-network-lines');
   await expect(lines).toContainText('Base Sepolia: none', { timeout: 30_000 });
   await expect(lines).toContainText(/Couldn’t check Arbitrum Sepolia right now/);
@@ -94,7 +94,9 @@ test('a network that cannot be read is never shown as empty', async ({ launchWal
 
 test('a link to another contract gets a red verdict naming it; a bare number is refused', async ({ launchWallet }) => {
   const { page } = await launchWallet('lender');
+  // The old `/nft` path still lands on the lookup.
   await page.goto('/nft', { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(/\/positions\/lookup$/);
   const other = '0x' + '7e'.repeat(20);
   await paste(page, `https://sepolia.basescan.org/nft/${other}/7`);
   const verdict = page.getByTestId('nft-verdict-not-ours');

@@ -1886,14 +1886,15 @@ response below.
 
 Write every notice from these. Do not improvise around them.
 
-- **May say:** the verifier only reads the blockchain and never asks a visitor
+- **May say:** the position lookup only reads the blockchain and never asks a visitor
   to connect a wallet, sign a message or approve a transfer, so a page that does
   is not Vaipakam's.
 - **May say:** a position is genuine only at the contract addresses listed in
   the app's Help for that network. A name or a picture proves nothing.
 - **May say:** open Vaipakam by typing its address or from your own bookmark.
-  The addresses are `app.vaipakam.com` for the app (the verifier is at
-  `/nft`) and `vaipakam.com` for the site.
+  The addresses are `app.vaipakam.com` for the app (the read-only position
+  lookup, which needs no wallet, is at `/positions/lookup`; the old `/nft`
+  redirects there) and `vaipakam.com` for the site.
 - **Must NOT say "Vaipakam never sends links".** It does. The keeper's and the
   agent's Telegram and Push alerts carry a link to the loan in the app. Tell
   readers to check where a link points, not that no genuine link exists.

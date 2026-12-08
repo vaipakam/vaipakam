@@ -74,7 +74,7 @@ function inSection(pathname: string, base: string): boolean {
   return rest.length > 0 && !rest.includes('/');
 }
 
-/** Match exactly two child segments under `base` (`/nft/84532/7`). */
+/** Match exactly two child segments under `base` (`/positions/token/84532/7`). */
 function inTwoSegmentSection(pathname: string, base: string): boolean {
   if (!pathname.startsWith(`${base}/`)) return false;
   const parts = pathname.slice(base.length + 1).split('/');
@@ -108,37 +108,19 @@ function metaForPath(rawPathname: string): RouteMeta {
   if (pathname === '/offers') return { ...seo.offers, index: true };
   if (pathname === '/desk') return { ...seo.desk, index: true };
   if (pathname === '/vpfi') return { ...seo.vpfi, index: true };
-  // NftVerifier only performs a lookup for positive-integer token ids
-  // (`/^[1-9]\d*$/` in the page) — a malformed id (`/nft/foo`,
-  // `/nft/0`) renders just the empty form, a thin duplicate that must
-  // not be indexable (Codex #1309 r5).
-  if (pathname === '/nft') return { ...seo.nftVerifier, index: true };
-  // A TOKEN DETAIL IS NOT INDEXABLE, and this must agree with
-  // `_headers.base` (round 35 P3). The `/:locale/*` response rule added
-  // for locale-prefixed bookmarks also matches `/nft/123`, so the header
-  // says noindex while this row said indexable and emitted a canonical —
-  // a direct contradiction of the functional spec's requirement that a
-  // crawler which does not run the app sees the same decision a browser
-  // sees after it loads.
-  //
-  // Resolved toward noindex rather than by narrowing the header rule,
-  // because it is right on its own merits: token details are an
-  // unbounded url space of thin lookups, the sitemap has never listed
-  // them, and the verifier's own entry point stays indexable. Malformed
-  // ids (`/nft/foo`, `/nft/0`) render just the empty form and were
-  // already excluded (Codex #1309 r5); this widens that to every token
-  // id rather than only the malformed ones.
-  // ONE child segment, via the same helper every other parameterised
-  // section uses (round 36 P3). My widened regex matched
-  // `/nft/123/extra` too — a URL the router renders as NotFound, which
-  // would then have carried the verifier's title and description. The
-  // helper's docstring already stated this rule; I wrote a second
-  // matcher beside it instead of using it.
-  // #4358 — the checker's child routes are one or two segments deep
-  // (`/nft/<id>`, `/nft/<chainId>/<id>`, `/nft/wallet/<address>`); anything
-  // deeper is NotFound in the router.
-  if (inSection(pathname, '/nft') || inTwoSegmentSection(pathname, '/nft')) {
-    return { ...seo.nftVerifier, index: false };
+  // #4358 — the public position lookup. It carries its own title and
+  // description but is NOT indexable: it sits under `/positions`, which
+  // `_headers.base` noindexes for a crawler that does not run the app, and
+  // this row must say the same (round 35 P3 on the old `/nft` rows). Its
+  // results are an unbounded space of thin lookups anyway. Anything deeper
+  // is NotFound in the router and falls to the `/positions` row below. The
+  // old `/nft` paths are redirects and fall to the NotFound row.
+  if (
+    pathname === '/positions/lookup' ||
+    inSection(pathname, '/positions/wallet') ||
+    inTwoSegmentSection(pathname, '/positions/token')
+  ) {
+    return { ...seo.positionLookup, index: false };
   }
   if (pathname === '/help') return { ...seo.help, index: true };
   // #1959 review round 2 P2 — both are public marketing deep-link

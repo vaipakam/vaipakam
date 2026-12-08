@@ -58,7 +58,9 @@ const EXIT_PREFIXES = [
   // READ-ONLY surfaces (review round 11 P2). Not exits — nothing here
   // gets a user out of anything — but nothing here takes on exposure
   // either: `/help` is the explainer, `/activity` is the user's own
-  // history, `/nft` verifies a position token. None makes a single
+  // history, and `/nft` is the position lookup's old path (the lookup
+  // now lives under `/positions`, listed above), kept so its redirect
+  // runs. None makes a single
   // write, Diamond or otherwise, which the module docstring's own rule
   // makes the test: the gate applies to routes that let a user take on
   // NEW exposure.

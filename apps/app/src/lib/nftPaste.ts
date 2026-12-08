@@ -1,5 +1,5 @@
 /**
- * #4358 — what the NFT checker's one paste box was given.
+ * #4358 — what the position lookup's one paste box was given.
  *
  * The box takes one of two things and nothing else:
  *   - a token link from a marketplace or a block explorer, read into the

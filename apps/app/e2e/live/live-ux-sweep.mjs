@@ -127,8 +127,8 @@ const STATIC_ROUTES = [
   '/vault',
   '/activity',
   '/vpfi',
-  '/nft',
-  '/nft/1', // verifier deep-link verdict card (Codex #1154 P3)
+  '/positions/lookup',
+  '/nft/1', // old lookup deep link: redirects to the token's verdict card (Codex #1154 P3)
   '/settings',
   '/faucet',
   '/help',

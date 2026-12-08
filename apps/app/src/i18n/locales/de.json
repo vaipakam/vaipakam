@@ -78,7 +78,7 @@
         "desk": "Zins-Desk",
         "vpfi": "VPFI-Rabatte",
         "activity": "Aktivität",
-        "nftVerifier": "NFT-Verifizierer",
+        "positionLookup": "Position nachschlagen",
         "settings": "Einstellungen",
         "help": "Hilfe"
       },
@@ -117,9 +117,9 @@
         "title": "VPFI-Gebührenrabatte — Vaipakam",
         "description": "Gebührenrabatte für das Halten von VPFI beginnen mit der Belohnungsphase. Bis der Plattform-Token installiert ist, wird jede Gebühr zum vollen Satz berechnet. Nie erforderlich zum Leihen, Verleihen oder Mieten."
       },
-      "nftVerifier": {
-        "title": "Positions-NFT-Verifizierer — Vaipakam",
-        "description": "Prüfen Sie jedes Vaipakam-Positions-NFT direkt auf der Chain: ob es in diesem Netzwerk existiert, wer es hält, welchen Kredit es steuert und ob es übertragen werden kann. Nur lesend: Es fragt nie nach Ihrer Wallet."
+      "positionLookup": {
+        "title": "Position nachschlagen — Vaipakam",
+        "description": "Schlagen Sie jede Vaipakam-Position direkt auf der Chain nach, über einen Token-Link oder die Wallet, die sie hält: wer sie hält, welchen Kredit sie steuert und ob sie sich jetzt bewegen kann. Nur lesend: Ihre Wallet wird nie verlangt."
       },
       "help": {
         "title": "Hilfe — Vaipakam",
@@ -742,13 +742,13 @@
           "q": "Es heißt, ich bin im falschen Netzwerk — was soll ich tun?",
           "a": "Angebote, Ihr Vault und der Faucet sind netzwerkspezifisch. Wenn Ihre Wallet auf einer Chain ist, auf der Vaipakam nicht bereitgestellt ist, bietet ein Banner einen Ein-Klick-Wechsel zu einem unterstützten Netzwerk an; die App handelt nie auf einer nicht unterstützten Chain."
         },
-        "nftVerifier": {
+        "positionLookup": {
           "q": "Wie prüfe ich ein Positions-NFT, bevor ich es außerhalb der Plattform kaufe?",
-          "a": "Der NFT-Verifizierer (in der Navigation) liest jedes Vaipakam-Positions-NFT direkt von der Chain: ob es in diesem Netzwerk existiert, wer es hält, welchen Kredit es steuert und ob es übertragen werden kann. Prüfen Sie das, bevor Sie einem Sekundärmarktverkauf vertrauen."
+          "a": "„Position nachschlagen“ (in der Navigation) liest jedes Vaipakam-Positions-NFT direkt von der Chain: ob es in diesem Netzwerk existiert, wer es hält, welchen Kredit es steuert und ob es übertragen werden kann. Prüfen Sie das, bevor Sie einem Sekundärmarktverkauf vertrauen."
         },
-        "fakeVerifier": {
-          "q": "Wie erkenne ich einen gefälschten Verifizierer oder ein gefälschtes Positions-NFT?",
-          "a": "Der Verifizierer von Vaipakam liest nur die Blockchain. Er fordert Sie nie auf, eine Wallet zu verbinden, eine Nachricht zu signieren oder eine Übertragung zu genehmigen. Eine Seite, die das tut, ist nicht unsere, egal wie sie aussieht. Name und Bild eines Tokens kann jeder kopieren. Was ein Token zu einer Vaipakam-Position macht, ist die Vertragsadresse, unter der es liegt, und diese Adressen sind unten für jedes Netzwerk aufgeführt. Öffnen Sie Vaipakam, indem Sie die Adresse eintippen oder Ihr eigenes Lesezeichen verwenden, nicht über einen Link in einem NFT, einer Nachricht oder einer E-Mail."
+        "fakeLookup": {
+          "q": "Wie erkenne ich eine gefälschte Nachschlageseite oder ein gefälschtes Positions-NFT?",
+          "a": "Die Positionssuche von Vaipakam liest nur die Blockchain. Sie fordert Sie nie auf, eine Wallet zu verbinden, eine Nachricht zu signieren oder eine Übertragung zu genehmigen. Eine Seite, die das tut, ist nicht unsere, egal wie sie aussieht. Name und Bild eines Tokens kann jeder kopieren. Was ein Token zu einer Vaipakam-Position macht, ist die Vertragsadresse, unter der es liegt, und diese Adressen sind unten für jedes Netzwerk aufgeführt. Öffnen Sie Vaipakam, indem Sie die Adresse eintippen oder Ihr eigenes Lesezeichen verwenden, nicht über einen Link in einem NFT, einer Nachricht oder einer E-Mail."
         }
       },
       "disclaimer": "Vaipakam ist ein dezentrales, nicht-verwahrendes Protokoll. KYC ist nicht erforderlich. Benutzer sind selbst für die Einhaltung gesetzlicher Vorschriften verantwortlich.",
@@ -1245,8 +1245,8 @@
       "staleNote": "Wir konnten diese Liste gerade nicht aktualisieren — die angezeigten Zeilen sind möglicherweise leicht veraltet. Der Widerruf funktioniert trotzdem.",
       "revoked": "Genehmigung für {{symbol}} entfernt. Wenn eine aktive Anfrage oder ein Listing sie benötigte, warnt die Karte und bietet eine Wiederherstellung an."
     },
-    "nftVerifier": {
-      "title": "NFT-Verifizierer",
+    "positionLookup": {
+      "title": "Position nachschlagen",
       "lede2": "Vaipakam-Positions-NFTs tragen echte Ansprüche: Wer eines hält, kontrolliert diese Seite seines Kredits. Fügen Sie den Link eines Tokens oder die anbietende Wallet ein, um es direkt auf der Blockchain zu prüfen.",
       "placeholder2": "Token-Link oder Wallet-Adresse einfügen",
       "check": "Prüfen",
@@ -1348,8 +1348,8 @@
       "inKindNote": "Fällt der Kreditnehmer des verknüpften Kredits aus, zahlt dieser Anspruch die Sicherheiten des Kredits unverändert in Sachwerten aus — das Protokoll bepreist oder verkauft sie nicht für Sie. Bewerten Sie, was Sie tatsächlich erhalten würden, bevor Sie diese Position kaufen.",
       "liveNote": "„Live“ bedeutet genau das: Der Token existiert hier, und sein Halter kontrolliert die verknüpfte Position. Es bürgt weder für die Gesundheit des Kredits noch für das Verhalten der Gegenseite.",
       "readOnlyTitle": "Diese Prüfung braucht nie Ihre Wallet",
-      "readOnlyBody": "Sie liest nur die Blockchain. Nichts auf dieser Seite fordert Sie auf, eine Wallet zu verbinden, eine Nachricht zu signieren oder eine Übertragung zu genehmigen. Wenn eine Seite, die sich Vaipakam-Verifizierer nennt, nach einem davon fragt, ist sie nicht unsere: Schließen Sie sie.",
-      "fakePageLine": "Der Vaipakam-Verifier verlangt nie, dass Sie eine Wallet verbinden oder etwas signieren. Tut eine Prüfseite das, ist sie gefälscht.",
+      "readOnlyBody": "Sie liest nur die Blockchain. Nichts auf dieser Seite fordert Sie auf, eine Wallet zu verbinden, eine Nachricht zu signieren oder eine Übertragung zu genehmigen. Wenn eine Seite, die vorgibt, Vaipakam-Positionen nachzuschlagen, nach einem davon fragt, ist sie nicht unsere: Schließen Sie sie.",
+      "fakePageLine": "Vaipakam verlangt nie, dass Sie eine Wallet verbinden oder etwas signieren, um eine Position nachzuschlagen. Tut eine Nachschlageseite das, ist sie gefälscht.",
       "contractLabel": "Vaipakam-Vertrag auf {{chain}}",
       "contractWhy": "Diese Adresse macht ein Token zu einer Vaipakam-Position. Name und Bild eines Tokens kann jeder kopieren, seine Vertragsadresse nicht.",
       "explorerLink": "Token #{{id}} auf {{explorer}} ansehen",

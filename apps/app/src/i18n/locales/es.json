@@ -78,7 +78,7 @@
         "desk": "Mesa de tasas",
         "vpfi": "Descuentos VPFI",
         "activity": "Actividad",
-        "nftVerifier": "Verificador de NFT",
+        "positionLookup": "Buscar una posición",
         "settings": "Configuración",
         "help": "Ayuda"
       },
@@ -117,9 +117,9 @@
         "title": "Descuentos de comisiones VPFI — Vaipakam",
         "description": "Los descuentos en comisiones por mantener VPFI empiezan con la fase de recompensas. Hasta que el token de la plataforma esté instalado, cada comisión se cobra a su tarifa completa. Nunca es necesario para prestar, pedir prestado o alquilar."
       },
-      "nftVerifier": {
-        "title": "Verificador de NFT de posición — Vaipakam",
-        "description": "Comprueba cualquier NFT de posición de Vaipakam directamente en la cadena: si existe en esta red, quién lo tiene, qué préstamo controla y si se puede transferir. Solo lectura: nunca te pide la wallet."
+      "positionLookup": {
+        "title": "Buscar una posición — Vaipakam",
+        "description": "Busca cualquier posición de Vaipakam directamente en la cadena, con el enlace del token o la wallet que la tiene: quién la tiene, qué préstamo controla y si puede moverse ahora. Solo lectura: nunca te pide tu wallet."
       },
       "help": {
         "title": "Ayuda — Vaipakam",
@@ -742,13 +742,13 @@
           "q": "Dice que estoy en la red equivocada — ¿qué hago?",
           "a": "Las ofertas, tu vault y el faucet son por red. Si tu billetera está en una chain donde Vaipakam no está desplegado, una bandera ofrece cambiar con un clic a una red compatible; la app nunca actúa en una chain no compatible."
         },
-        "nftVerifier": {
+        "positionLookup": {
           "q": "¿Cómo verifico un NFT de posición antes de comprarlo fuera de la plataforma?",
-          "a": "El verificador de NFT (en la navegación) lee cualquier NFT de posición de Vaipakam directamente de la cadena: si existe en esta red, quién lo tiene, qué préstamo controla y si se puede transferir. Compruébalo antes de confiar en una venta en el mercado secundario."
+          "a": "«Buscar una posición» (en la navegación) lee cualquier NFT de posición de Vaipakam directamente de la cadena: si existe en esta red, quién lo tiene, qué préstamo controla y si se puede transferir. Compruébalo antes de confiar en una venta en el mercado secundario."
         },
-        "fakeVerifier": {
-          "q": "¿Cómo detecto un verificador falso o un NFT de posición falso?",
-          "a": "El verificador de Vaipakam solo lee la blockchain. Nunca te pide conectar una wallet, firmar un mensaje ni aprobar una transferencia, así que una página que lo haga no es nuestra, por mucho que se le parezca. Cualquiera puede copiar el nombre y la imagen de un token. Lo que convierte un token en una posición de Vaipakam es la dirección del contrato en la que está, y esas direcciones aparecen abajo para cada red. Abre Vaipakam escribiendo su dirección o desde tu propio marcador, no desde un enlace dentro de un NFT, un mensaje o un correo."
+        "fakeLookup": {
+          "q": "¿Cómo detecto una página de búsqueda falsa o un NFT de posición falso?",
+          "a": "La búsqueda de posiciones de Vaipakam solo lee la blockchain. Nunca te pide conectar una wallet, firmar un mensaje ni aprobar una transferencia, así que una página que lo haga no es nuestra, por mucho que se le parezca. Cualquiera puede copiar el nombre y la imagen de un token. Lo que convierte un token en una posición de Vaipakam es la dirección del contrato en la que está, y esas direcciones aparecen abajo para cada red. Abre Vaipakam escribiendo su dirección o desde tu propio marcador, no desde un enlace dentro de un NFT, un mensaje o un correo."
         }
       },
       "disclaimer": "Vaipakam es un protocolo descentralizado y sin custodia. No se requiere KYC. Los usuarios son responsables de su propio cumplimiento normativo.",
@@ -1245,8 +1245,8 @@
       "staleNote": "No pudimos actualizar esta lista ahora mismo — las filas mostradas pueden estar algo desactualizadas. Revocar sigue funcionando.",
       "revoked": "Aprobación eliminada para {{symbol}}. Si una solicitud o listado activo la necesitaba, su tarjeta avisará y ofrecerá restaurarla."
     },
-    "nftVerifier": {
-      "title": "Verificador de NFT",
+    "positionLookup": {
+      "title": "Buscar una posición",
       "lede2": "Los NFT de posición de Vaipakam llevan derechos reales: quien tiene uno controla ese lado de su préstamo. Pega el enlace de un token, o la wallet que lo ofrece, para comprobarlo directamente en la blockchain.",
       "placeholder2": "Pega un enlace de token o una dirección de wallet",
       "check": "Comprobar",
@@ -1348,8 +1348,8 @@
       "inKindNote": "Si el prestatario del préstamo vinculado incumple, este reclamo paga la garantía bruta del préstamo en especie — el protocolo no la valora ni la vende por ti. Valora lo que realmente recibirías antes de comprar esta posición.",
       "liveNote": "Activo significa exactamente esto: el token existe aquí y su titular controla la posición vinculada. No avala la salud del préstamo ni el comportamiento de la otra parte.",
       "readOnlyTitle": "Esta comprobación nunca necesita tu wallet",
-      "readOnlyBody": "Solo lee la blockchain. Nada en esta página te pide conectar una wallet, firmar un mensaje ni aprobar una transferencia. Si una página que se presenta como verificador de Vaipakam te pide algo de eso, no es nuestra: ciérrala.",
-      "fakePageLine": "El verificador de Vaipakam nunca te pide conectar una wallet ni firmar nada. Si una página de verificación lo hace, es falsa.",
+      "readOnlyBody": "Solo lee la blockchain. Nada en esta página te pide conectar una wallet, firmar un mensaje ni aprobar una transferencia. Si una página que dice buscar posiciones de Vaipakam te pide algo de eso, no es nuestra: ciérrala.",
+      "fakePageLine": "Vaipakam nunca te pide conectar una wallet ni firmar nada para buscar una posición. Si una página de búsqueda lo hace, es falsa.",
       "contractLabel": "Contrato de Vaipakam en {{chain}}",
       "contractWhy": "Esa dirección es lo que convierte un token en una posición de Vaipakam. Cualquiera puede copiar el nombre y la imagen de un token; su dirección de contrato, no.",
       "explorerLink": "Ver el token #{{id}} en {{explorer}}",

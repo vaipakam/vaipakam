@@ -103,8 +103,8 @@ const Vpfi = lazy(() => import('./pages/Vpfi').then((m) => ({ default: m.Vpfi })
 const Settings = lazy(() =>
   import('./pages/Settings').then((m) => ({ default: m.Settings })),
 );
-const NftVerifier = lazy(() =>
-  import('./pages/NftVerifier').then((m) => ({ default: m.NftVerifier })),
+const PositionLookup = lazy(() =>
+  import('./pages/PositionLookup').then((m) => ({ default: m.PositionLookup })),
 );
 const Faucet = lazy(() =>
   import('./pages/Faucet').then((m) => ({ default: m.Faucet })),
@@ -119,8 +119,11 @@ const Recover = lazy(() =>
   import('./pages/Recover').then((m) => ({ default: m.Recover })),
 );
 const Help = lazy(() => import('./pages/Help').then((m) => ({ default: m.Help })));
+const LegacyNftPathRedirect = lazy(() =>
+  import('./pages/PositionLookup').then((m) => ({ default: m.LegacyNftPathRedirect })),
+);
 const LegacyNftRedirect = lazy(() =>
-  import('./pages/NftVerifier').then((m) => ({ default: m.LegacyNftRedirect })),
+  import('./pages/PositionLookup').then((m) => ({ default: m.LegacyNftRedirect })),
 );
 // #1959 — the two surfaces the #1854 cutover did not port. Until these
 // existed, `defi.vaipakam.com` could not be retired: the marketing site
@@ -170,7 +173,7 @@ function LegacyVpfiVaultRedirect() {
  *
  *  It strips the locale and RE-ENTERS the router at the unprefixed
  *  path, deliberately rather than mapping the renames itself. The
- *  alias routes above already know that `/nft-verifier` is `/nft` and
+ *  alias routes above already know that `/nft-verifier` is `/positions/lookup` and
  *  that `#step-2` is `#deposit`; duplicating that table here would
  *  give the two copies somewhere to drift apart, and the localized
  *  half would be the copy nobody notices is wrong. Two client-side
@@ -248,12 +251,18 @@ export function App() {
         <Route path="/activity" element={<Activity />} />
         <Route path="/statement" element={<Statement />} />
         <Route path="/vpfi" element={<Vpfi />} />
-        <Route path="/nft" element={<NftVerifier />} />
-        {/* #4358 — a wallet's positions on every network, and one token's
-            full check on a named network; `/nft/<id>` from before networks
-            were named redirects to the network reads target. */}
-        <Route path="/nft/wallet/:address" element={<NftVerifier />} />
-        <Route path="/nft/:chainId/:tokenId" element={<NftVerifier />} />
+        {/* #4358 — the public, read-only position lookup: no wallet needed.
+            The paste box, a wallet's positions on every network, and one
+            token's full check on a named network. The static segments rank
+            above `/positions/:loanId`. */}
+        <Route path="/positions/lookup" element={<PositionLookup />} />
+        <Route path="/positions/wallet/:address" element={<PositionLookup />} />
+        <Route path="/positions/token/:chainId/:tokenId" element={<PositionLookup />} />
+        {/* The lookup's old `/nft` paths. `/nft/<id>` from before networks
+            were named goes to the network reads target. */}
+        <Route path="/nft" element={<Navigate to="/positions/lookup" replace />} />
+        <Route path="/nft/wallet/:address" element={<LegacyNftPathRedirect />} />
+        <Route path="/nft/:chainId/:tokenId" element={<LegacyNftPathRedirect />} />
         <Route path="/nft/:tokenId" element={<LegacyNftRedirect />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/risk-access" element={<RiskAccess />} />
@@ -305,7 +314,7 @@ export function App() {
             old host started redirecting here — which is the one thing
             the deployment runbook promises retiring the host will not
             do. */}
-        <Route path="/nft-verifier" element={<Navigate to="/nft" replace />} />
+        <Route path="/nft-verifier" element={<Navigate to="/positions/lookup" replace />} />
         {/* The pre-rename console paths. The retired router kept both
             for stale bookmarks; dropping them here would have 404'd
             every one the moment the old host started redirecting. The

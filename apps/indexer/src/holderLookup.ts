@@ -3,7 +3,7 @@
  * `GET /loans/by-current-holder/{address}` and
  * `GET /offers/by-current-holder/{address}`.
  *
- * The app's public NFT checker page asks both routes for a
+ * The app's public position lookup page asks both routes for a
  * pasted wallet on every network the site serves, with no wallet connected.
  * That makes them the cheapest way for anyone to make this Worker read D1,
  * so they carry three bounds:

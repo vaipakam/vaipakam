@@ -78,7 +78,7 @@
         "desk": "रेट डेस्क",
         "vpfi": "VPFI छूट",
         "activity": "गतिविधि",
-        "nftVerifier": "NFT वेरिफायर",
+        "positionLookup": "Position खोजें",
         "settings": "सेटिंग्स",
         "help": "मदद"
       },
@@ -117,9 +117,9 @@
         "title": "VPFI फ़ीस छूट — Vaipakam",
         "description": "VPFI hold करने पर fee छूट रिवॉर्ड चरण के साथ शुरू होती है। जब तक प्लेटफ़ॉर्म टोकन इंस्टॉल नहीं होता, हर fee पूरी दर पर ली जाती है। Lend, borrow या rent करने के लिए कभी जरूरी नहीं।"
       },
-      "nftVerifier": {
-        "title": "Position NFT की जाँच — Vaipakam",
-        "description": "किसी भी Vaipakam position NFT को सीधे chain पर check करें: क्या वह इस network पर मौजूद है, किसके पास है, कौन सा loan control करता है, और क्या उसे transfer किया जा सकता है। सिर्फ़ पढ़ता है: यह कभी आपका wallet नहीं माँगता।"
+      "positionLookup": {
+        "title": "Position खोजें — Vaipakam",
+        "description": "किसी भी Vaipakam position को token link या उसे रखने वाले wallet से सीधे chain पर खोजें: किसके पास है, कौन सा loan control करता है, और क्या वह अभी हिल सकता है। सिर्फ़ पढ़ता है: कभी आपका wallet नहीं माँगता।"
       },
       "help": {
         "title": "सहायता — Vaipakam",
@@ -742,13 +742,13 @@
           "q": "यह कहता है कि मैं wrong network पर हूँ — क्या करूं?",
           "a": "Offers, आपका vault और faucet हर network पर अलग हैं। अगर wallet ऐसी chain पर है जहाँ Vaipakam deployed नहीं है, banner supported network पर one-click switch देता है; app unsupported chain पर कभी act नहीं करती।"
         },
-        "nftVerifier": {
+        "positionLookup": {
           "q": "Platform के बाहर खरीदने से पहले position NFT कैसे check करूं?",
-          "a": "NFT verifier (navigation में) किसी भी Vaipakam position NFT को सीधे chain से पढ़ता है: क्या वह इस network पर मौजूद है, किसके पास है, कौन सा loan control करता है, और क्या उसे transfer किया जा सकता है। Secondary-market sale पर भरोसा करने से पहले check करें।"
+          "a": "“Position खोजें” (navigation में) किसी भी Vaipakam position NFT को सीधे chain से पढ़ता है: क्या वह इस network पर मौजूद है, किसके पास है, कौन सा loan control करता है, और क्या उसे transfer किया जा सकता है। Secondary-market sale पर भरोसा करने से पहले check करें।"
         },
-        "fakeVerifier": {
-          "q": "नकली verifier या नकली position NFT को कैसे पहचानूं?",
-          "a": "Vaipakam का verifier सिर्फ़ blockchain पढ़ता है। यह कभी आपसे wallet connect करने, message sign करने या transfer approve करने को नहीं कहता, इसलिए जो page ऐसा करे वह हमारा नहीं है, चाहे वह कैसा भी दिखे। किसी token का नाम और तस्वीर कोई भी copy कर सकता है। किसी token को Vaipakam position बनाता है वह contract address जिस पर वह है, और ये addresses नीचे हर network के लिए दिए गए हैं। Vaipakam को उसका address type करके या अपने bookmark से खोलें, किसी NFT, message या email के अंदर के link से नहीं।"
+        "fakeLookup": {
+          "q": "नकली खोज page या नकली position NFT को कैसे पहचानूं?",
+          "a": "Vaipakam की position खोज सिर्फ़ blockchain पढ़ती है। यह कभी आपसे wallet connect करने, message sign करने या transfer approve करने को नहीं कहता, इसलिए जो page ऐसा करे वह हमारा नहीं है, चाहे वह कैसा भी दिखे। किसी token का नाम और तस्वीर कोई भी copy कर सकता है। किसी token को Vaipakam position बनाता है वह contract address जिस पर वह है, और ये addresses नीचे हर network के लिए दिए गए हैं। Vaipakam को उसका address type करके या अपने bookmark से खोलें, किसी NFT, message या email के अंदर के link से नहीं।"
         }
       },
       "disclaimer": "Vaipakam एक decentralized, non-custodial protocol है। KYC required नहीं है। Users अपने regulatory compliance के लिए खुद responsible हैं।",
@@ -1245,8 +1245,8 @@
       "staleNote": "अभी यह list refresh नहीं कर सके — rows थोड़ी stale हो सकती हैं। Revoking फिर भी काम करता है।",
       "revoked": "{{symbol}} के लिए approval removed। यदि किसी live request या listing को इसकी ज़रूरत थी, उसका card warn करेगा और restore option देगा।"
     },
-    "nftVerifier": {
-      "title": "NFT verifier",
+    "positionLookup": {
+      "title": "Position खोजें",
       "lede2": "Vaipakam पोज़िशन NFT में असली अधिकार होते हैं: जिसके पास यह है, वही उसके लोन का वह पक्ष नियंत्रित करता है। टोकन का लिंक या उसे पेश करने वाला वॉलेट पेस्ट करें और सीधे ब्लॉकचेन पर जाँचें।",
       "placeholder2": "टोकन लिंक या वॉलेट पता पेस्ट करें",
       "check": "Check",
@@ -1348,8 +1348,8 @@
       "inKindNote": "Linked loan का borrower default करे तो यह claim loan की raw collateral in kind pay करता है — protocol आपके लिए price या sell नहीं करता। यह position खरीदने से पहले actually क्या receive होगा, value करें।",
       "liveNote": "Live का मतलब ठीक यही है: token यहाँ exists करता है और holder linked position control करता है। यह loan health या दूसरे side के behaviour की guarantee नहीं है।",
       "readOnlyTitle": "इस check को कभी आपके wallet की ज़रूरत नहीं",
-      "readOnlyBody": "यह सिर्फ़ blockchain पढ़ता है। इस page पर कुछ भी आपसे wallet connect करने, message sign करने या transfer approve करने को नहीं कहता। अगर खुद को Vaipakam verifier बताने वाला कोई page इनमें से कुछ भी माँगे, तो वह हमारा नहीं है: उसे बंद कर दें।",
-      "fakePageLine": "Vaipakam का वेरिफ़ायर कभी वॉलेट जोड़ने या कुछ भी साइन करने को नहीं कहता। अगर कोई वेरिफ़ाई पेज ऐसा कहे, तो वह नकली है।",
+      "readOnlyBody": "यह सिर्फ़ blockchain पढ़ता है। इस page पर कुछ भी आपसे wallet connect करने, message sign करने या transfer approve करने को नहीं कहता। अगर Vaipakam positions खोजने का दावा करने वाला कोई page इनमें से कुछ भी माँगे, तो वह हमारा नहीं है: उसे बंद कर दें।",
+      "fakePageLine": "Position खोजने के लिए Vaipakam कभी wallet जोड़ने या कुछ भी sign करने को नहीं कहता। अगर कोई खोज page ऐसा कहे, तो वह नकली है।",
       "contractLabel": "{{chain}} पर Vaipakam contract",
       "contractWhy": "यही address किसी token को Vaipakam position बनाता है। Token का नाम और तस्वीर कोई भी copy कर सकता है; उसका contract address नहीं।",
       "explorerLink": "{{explorer}} पर token #{{id}} देखें",

@@ -1,6 +1,6 @@
 /**
  * #4358 — the Vaipakam positions one wallet holds, checked network by
- * network, for the public NFT checker.
+ * network, for the public position lookup.
  *
  * Two steps per network:
  *

@@ -2841,7 +2841,7 @@ a.item-row:hover {
   margin-top: var(--space-3);
 }
 
-/* ---------- #4358 NFT checker: paste box, verdicts, position cards ---------- */
+/* ---------- #4358 public position lookup: paste box, verdicts, position cards ---------- */
 
 .addr-full {
   overflow-wrap: anywhere;

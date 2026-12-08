@@ -78,7 +78,7 @@
         "desk": "Rate Desk",
         "vpfi": "VPFI discounts",
         "activity": "Activity",
-        "nftVerifier": "NFT verifier",
+        "positionLookup": "Look up a position",
         "settings": "Settings",
         "help": "Help"
       },
@@ -117,9 +117,9 @@
         "title": "VPFI fee discounts — Vaipakam",
         "description": "Fee discounts for holding VPFI start with the rewards phase. Until the platform token is installed, every fee is charged at its full rate. Never required to lend, borrow, or rent."
       },
-      "nftVerifier": {
-        "title": "Position NFT verifier — Vaipakam",
-        "description": "Check any Vaipakam position NFT straight from the chain: whether it exists on this network, who holds it, which loan it controls, and whether it can be transferred. Read-only: it never asks for your wallet."
+      "positionLookup": {
+        "title": "Look up a position — Vaipakam",
+        "description": "Look up any Vaipakam position straight from the chain, from a token link or the wallet holding it: who holds it, which loan it controls, and whether it can move now. Read-only: it never asks for your wallet."
       },
       "help": {
         "title": "Help — Vaipakam",
@@ -768,13 +768,13 @@
           "q": "It says I’m on the wrong network — what do I do?",
           "a": "Offers, your vault, and the faucet are all per-network. If your wallet is on a chain Vaipakam isn’t deployed to, a banner offers a one-click switch to a supported network; the app never acts on an unsupported chain."
         },
-        "nftVerifier": {
+        "positionLookup": {
           "q": "How do I check a position NFT before buying it off-platform?",
-          "a": "The NFT verifier (in the navigation) reads any Vaipakam position NFT straight from the chain: whether it exists on this network, who holds it, which loan it controls, and whether it can be transferred. Check before you trust a secondary-market sale."
+          "a": "“Look up a position” (in the navigation) reads any Vaipakam position NFT straight from the chain: whether it exists on this network, who holds it, which loan it controls, and whether it can be transferred. Check before you trust a secondary-market sale."
         },
-        "fakeVerifier": {
-          "q": "How do I spot a fake verifier or a fake position NFT?",
-          "a": "Vaipakam’s verifier only reads the blockchain. It never asks you to connect a wallet, sign a message, or approve a transfer, so a page that does is not ours, however it looks. Anyone can copy a token’s name and picture. What makes a token a Vaipakam position is the contract address it lives at, and those addresses are listed below for every network. Open Vaipakam by typing its address or from your own bookmark, not from a link inside an NFT, a message, or an email."
+        "fakeLookup": {
+          "q": "How do I spot a fake lookup page or a fake position NFT?",
+          "a": "Vaipakam’s position lookup only reads the blockchain. It never asks you to connect a wallet, sign a message, or approve a transfer, so a page that does is not ours, however it looks. Anyone can copy a token’s name and picture. What makes a token a Vaipakam position is the contract address it lives at, and those addresses are listed below for every network. Open Vaipakam by typing its address or from your own bookmark, not from a link inside an NFT, a message, or an email."
         }
       },
       "contractsTitle": "Vaipakam contracts",
@@ -1384,8 +1384,8 @@
       "staleNote": "We couldn’t refresh this list just now — the rows shown may be slightly stale. Revoking still works.",
       "revoked": "Approval removed for {{symbol}}. If a live request or listing needed it, its card will warn and offer a restore."
     },
-    "nftVerifier": {
-      "title": "NFT verifier",
+    "positionLookup": {
+      "title": "Look up a position",
       "lede2": "Vaipakam position NFTs carry real claim rights: whoever holds one controls that side of its loan. Paste a token’s link, or the wallet offering it, to check it straight from the blockchain.",
       "placeholder2": "Paste a token link or a wallet address",
       "check": "Check",
@@ -1487,8 +1487,8 @@
       "inKindNote": "If the borrower of the linked loan defaults, this claim pays out the loan’s raw collateral in kind — the protocol does not price or sell it for you. Value what you would actually receive before buying this position.",
       "liveNote": "Live means exactly this: the token exists here and its holder controls the linked position. It does not vouch for the loan’s health or the other side’s behaviour.",
       "readOnlyTitle": "This check never needs your wallet",
-      "readOnlyBody": "It only reads the blockchain. Nothing on this page asks you to connect a wallet, sign a message, or approve a transfer. If a page calling itself a Vaipakam verifier asks for any of those, it is not ours: close it.",
-      "fakePageLine": "Vaipakam’s verifier never asks you to connect a wallet or sign anything. If a verify page does, it is fake.",
+      "readOnlyBody": "It only reads the blockchain. Nothing on this page asks you to connect a wallet, sign a message, or approve a transfer. If a page claiming to look up Vaipakam positions asks for any of those, it is not ours: close it.",
+      "fakePageLine": "Vaipakam never asks you to connect a wallet or sign anything to look up a position. If a lookup page does, it is fake.",
       "contractLabel": "Vaipakam contract on {{chain}}",
       "contractWhy": "That address is what makes a token a Vaipakam position. A token’s name and picture can be copied by anyone; its contract address cannot.",
       "explorerLink": "See token #{{id}} on {{explorer}}",

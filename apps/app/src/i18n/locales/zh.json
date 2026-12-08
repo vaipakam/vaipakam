@@ -78,7 +78,7 @@
         "desk": "利率台",
         "vpfi": "VPFI 折扣",
         "activity": "活动",
-        "nftVerifier": "NFT 验证器",
+        "positionLookup": "查询持仓",
         "settings": "设置",
         "help": "帮助"
       },
@@ -117,9 +117,9 @@
         "title": "VPFI 手续费折扣 — Vaipakam",
         "description": "持有 VPFI 的费用折扣将随奖励阶段开始。在平台代币安装之前，所有费用均按全额收取。出借、借款或租赁均无需 VPFI。"
       },
-      "nftVerifier": {
-        "title": "持仓 NFT 验证器 — Vaipakam",
-        "description": "直接在链上检查任何 Vaipakam 持仓 NFT：它是否存在于此网络、由谁持有、控制哪笔贷款，以及能否转移。只读：从不需要你的钱包。"
+      "positionLookup": {
+        "title": "查询持仓 — Vaipakam",
+        "description": "通过代币链接或持有它的钱包，直接在链上查询任何 Vaipakam 持仓：由谁持有、控制哪笔贷款，以及现在能否转移。只读：从不需要你的钱包。"
       },
       "help": {
         "title": "帮助 — Vaipakam",
@@ -742,13 +742,13 @@
           "q": "它说我在错误网络上 — 我该怎么办？",
           "a": "Offer、您的 vault 和 faucet 都按网络区分。如果您的钱包在 Vaipakam 未部署的链上，横幅会提供一键切换到受支持网络；应用绝不会在不支持的链上执行操作。"
         },
-        "nftVerifier": {
+        "positionLookup": {
           "q": "在平台外购买前如何检查持仓 NFT？",
-          "a": "NFT 验证器（在导航中）直接从链上读取任何 Vaipakam 持仓 NFT：它是否存在于此网络、由谁持有、控制哪笔贷款，以及能否转移。在信任二级市场交易之前先检查。"
+          "a": "“查询持仓”（在导航中）直接从链上读取任何 Vaipakam 持仓 NFT：它是否存在于此网络、由谁持有、控制哪笔贷款，以及能否转移。在信任二级市场交易之前先检查。"
         },
-        "fakeVerifier": {
-          "q": "如何识别假的验证器或假的持仓 NFT？",
-          "a": "Vaipakam 的验证器只读取区块链。它从不要求你连接钱包、签署消息或批准转移，所以这样做的页面不是我们的，无论它看起来多像。任何人都能复制 token 的名称和图片。让一个 token 成为 Vaipakam 持仓的，是它所在的合约地址，下面列出了每个网络的地址。请通过输入网址或使用你自己的书签打开 Vaipakam，而不是通过 NFT、消息或邮件中的链接。"
+        "fakeLookup": {
+          "q": "如何识别假的查询页面或假的持仓 NFT？",
+          "a": "Vaipakam 的持仓查询只读取区块链。它从不要求你连接钱包、签署消息或批准转移，所以这样做的页面不是我们的，无论它看起来多像。任何人都能复制 token 的名称和图片。让一个 token 成为 Vaipakam 持仓的，是它所在的合约地址，下面列出了每个网络的地址。请通过输入网址或使用你自己的书签打开 Vaipakam，而不是通过 NFT、消息或邮件中的链接。"
         }
       },
       "disclaimer": "Vaipakam 是去中心化、非保管协议。无需 KYC。用户需自行负责适用的监管合规。",
@@ -1245,8 +1245,8 @@
       "staleNote": "刚才无法刷新此列表 — 显示的行可能略有滞后。撤销仍可工作。",
       "revoked": "已移除 {{symbol}} 的授权。如果某个实时请求或 listing 需要它，其卡片会提示并提供恢复。"
     },
-    "nftVerifier": {
-      "title": "NFT 验证器",
+    "positionLookup": {
+      "title": "查询持仓",
       "lede2": "Vaipakam 仓位 NFT 带有真实的权利：持有者控制其借款的这一方。粘贴代币链接或提供它的钱包，直接在区块链上核查。",
       "placeholder2": "粘贴代币链接或钱包地址",
       "check": "检查",
@@ -1348,8 +1348,8 @@
       "inKindNote": "如果关联贷款的借款人违约，此领取权会以实物支付贷款的原始抵押品 — 协议不会为您定价或出售。购买此持仓前，请评估您实际会收到什么。",
       "liveNote": "Live 的含义正是：token 在这里存在，其持有者控制关联持仓。它不担保贷款健康或另一方行为。",
       "readOnlyTitle": "此检查从不需要你的钱包",
-      "readOnlyBody": "它只读取区块链。本页面不会要求你连接钱包、签署消息或批准转移。如果一个自称 Vaipakam 验证器的页面要求其中任何一项，那它不是我们的：请关闭它。",
-      "fakePageLine": "Vaipakam 的核查工具从不要求你连接钱包或签署任何内容。如果某个核查页面这样要求，它就是假的。",
+      "readOnlyBody": "它只读取区块链。本页面不会要求你连接钱包、签署消息或批准转移。如果一个声称查询 Vaipakam 持仓的页面要求其中任何一项，那它不是我们的：请关闭它。",
+      "fakePageLine": "查询持仓时，Vaipakam 从不要求你连接钱包或签署任何内容。如果某个查询页面这样要求，它就是假的。",
       "contractLabel": "{{chain}} 上的 Vaipakam 合约",
       "contractWhy": "正是这个地址让一个 token 成为 Vaipakam 持仓。任何人都能复制 token 的名称和图片，但无法复制它的合约地址。",
       "explorerLink": "在 {{explorer}} 上查看 token #{{id}}",

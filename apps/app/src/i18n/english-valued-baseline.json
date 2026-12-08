@@ -847,40 +847,34 @@
       "hi"
     ]
   },
-  "copy.nftVerifier.check": {
+  "copy.positionLookup.check": {
     "source": "Check",
     "locales": [
       "hi"
     ]
   },
-  "copy.nftVerifier.inKindLabel": {
+  "copy.positionLookup.inKindLabel": {
     "source": "Default payout",
     "locales": [
       "hi"
     ]
   },
-  "copy.nftVerifier.loanLabel": {
+  "copy.positionLookup.loanLabel": {
     "source": "Linked loan",
     "locales": [
       "hi"
     ]
   },
-  "copy.nftVerifier.ownerLabel": {
+  "copy.positionLookup.ownerLabel": {
     "source": "Current holder",
     "locales": [
       "hi"
     ]
   },
-  "copy.nftVerifier.sanctionsLabel": {
+  "copy.positionLookup.sanctionsLabel": {
     "source": "Compliance status",
     "locales": [
       "de"
-    ]
-  },
-  "copy.nftVerifier.title": {
-    "source": "NFT verifier",
-    "locales": [
-      "hi"
     ]
   },
   "copy.notifications.bellLabel": {

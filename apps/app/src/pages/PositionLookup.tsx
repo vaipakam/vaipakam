@@ -1,5 +1,6 @@
 /**
- * Position-NFT checker — the trust surface behind every position NFT. These
+ * The public position lookup — the read-only position page anyone can open
+ * without a wallet, and the trust surface behind every position NFT. These
  * NFTs carry claim rights and role authority, so anyone offered one
  * (secondary market, OTC) needs a one-look answer: is this token a live
  * Vaipakam position, on which network, who holds it, which loan does it
@@ -18,9 +19,10 @@
  * A bare token id is refused on purpose: ids repeat on every network and
  * every NFT contract, so an id alone cannot say which token was offered.
  *
- * Routes: `/nft` (the box), `/nft/wallet/<address>`, `/nft/<chainId>/<id>`
- * (the full check of one token, which the app's position pages link to).
- * The old `/nft/<id>` reads as the token on the network reads target.
+ * Routes: `/positions/lookup` (the box), `/positions/wallet/<address>`,
+ * `/positions/token/<chainId>/<id>` (the full check of one token, which the
+ * app's position pages link to). The old `/nft` paths redirect here; the
+ * old `/nft/<id>` reads as the token on the network reads target.
  *
  * Existence honesty: `ownerOf` reverts identically for a retired token
  * and one never minted, so the negative verdict asks the contract's
@@ -73,10 +75,10 @@ import { EmptyState } from '../components/EmptyState';
  *  A function so the copy proxy is read at render time, not frozen at
  *  import (Codex #1309 r3). */
 const ROUTE_LABELS = (): Record<number, string> => ({
-  1: copy.nftVerifier.routePrecloseOffset,
-  2: copy.nftVerifier.routeSale,
-  3: copy.nftVerifier.routePrepayListing,
-  4: copy.nftVerifier.routeSwapToRepayIntent,
+  1: copy.positionLookup.routePrecloseOffset,
+  2: copy.positionLookup.routeSale,
+  3: copy.positionLookup.routePrepayListing,
+  4: copy.positionLookup.routeSwapToRepayIntent,
 });
 
 /** The networks a wallet is checked on: the live site's mainnets, or the
@@ -87,7 +89,7 @@ export function walletCheckNetworks(): SupportedChain[] {
 
 /** `LoanPositionStatus` as words; an ordinal this build does not know is said so. */
 function positionStatusLabel(status: number | null): string {
-  const v = copy.nftVerifier;
+  const v = copy.positionLookup;
   switch (status) {
     case POSITION_STATUS.OfferCreated:
       return v.statusOffer;
@@ -130,11 +132,11 @@ function ContractLine({ chain }: { chain: SupportedChain }) {
   const tokenContract = chain.positionNft.nft;
   return (
     <p className="muted" style={{ marginTop: 8, overflowWrap: 'anywhere' }}>
-      {copy.nftVerifier.contractLabel(chain.name)}:{' '}
+      {copy.positionLookup.contractLabel(chain.name)}:{' '}
       <a href={`${chain.blockExplorer}/address/${tokenContract}`} target="_blank" rel="noreferrer noopener">
         <code>{tokenContract}</code>
       </a>
-      . {copy.nftVerifier.contractWhy}
+      . {copy.positionLookup.contractWhy}
     </p>
   );
 }
@@ -171,7 +173,7 @@ interface VerifierResult {
 
 /** What the box says about a paste it will not act on; null when it will. */
 function pasteProblem(reading: PasteReading): string | null {
-  const v = copy.nftVerifier;
+  const v = copy.positionLookup;
   switch (reading.kind) {
     case 'badChecksum':
       return v.pasteBadChecksum;
@@ -188,7 +190,7 @@ function pasteProblem(reading: PasteReading): string | null {
 
 /** The red verdict for a link that is not to a Vaipakam position. */
 function LinkVerdictCard({ verdict }: { verdict: Exclude<LinkVerdict, { kind: 'ours' }> }) {
-  const v = copy.nftVerifier;
+  const v = copy.positionLookup;
   const ours = verdict.kind === 'foreignContract' ? getSupportedChain(verdict.chainId) : null;
   const network = ours?.name ?? linkNetworkName(verdict.chainId);
   return (
@@ -216,7 +218,7 @@ function PasteBox({ initial }: { initial: string }) {
   const submit = () => {
     if (reading.kind === 'wallet') {
       setShown(null);
-      navigate(`/nft/wallet/${reading.address}`);
+      navigate(`/positions/wallet/${reading.address}`);
       return;
     }
     if (reading.kind === 'link') {
@@ -226,7 +228,7 @@ function PasteBox({ initial }: { initial: string }) {
       );
       if (verdict.kind === 'ours') {
         setShown(null);
-        navigate(`/nft/${verdict.chainId}/${verdict.tokenId}`);
+        navigate(`/positions/token/${verdict.chainId}/${verdict.tokenId}`);
       } else {
         setShown({ verdict });
       }
@@ -248,22 +250,22 @@ function PasteBox({ initial }: { initial: string }) {
           <input
             className="input"
             style={{ flex: 1, minWidth: 0 }}
-            placeholder={copy.nftVerifier.placeholder2}
+            placeholder={copy.positionLookup.placeholder2}
             value={input}
             onChange={(e) => {
               setInput(e.target.value);
               setShown(null);
             }}
-            aria-label={copy.nftVerifier.placeholder2}
+            aria-label={copy.positionLookup.placeholder2}
             autoComplete="off"
             spellCheck={false}
           />
           <button type="submit" className="btn btn-primary" disabled={reading.kind === 'empty'}>
-            {copy.nftVerifier.check}
+            {copy.positionLookup.check}
           </button>
         </form>
         <p className="muted" style={{ marginTop: 8 }}>
-          {copy.nftVerifier.pasteHelp}
+          {copy.positionLookup.pasteHelp}
         </p>
         {shown && 'problem' in shown ? (
           <p className="nft-paste-problem" role="alert" data-testid="nft-paste-problem">
@@ -279,12 +281,12 @@ function PasteBox({ initial }: { initial: string }) {
 /** One position, with our own picture: the token's own image is whatever
  *  its contract says, and a copy can say anything. */
 function PositionCard({ position, chain, holderLocked }: { position: WalletPosition; chain: SupportedChain; holderLocked: boolean | null }) {
-  const v = copy.nftVerifier;
+  const v = copy.positionLookup;
   const side = position.isLender === null ? v.sideUnknown : position.isLender ? v.sideLender : v.sideBorrower;
   const sideClass = position.isLender === null ? 'nft-art' : position.isLender ? 'nft-art nft-art-lender' : 'nft-art nft-art-borrower';
   return (
     <Link
-      to={`/nft/${chain.chainId}/${position.tokenId}`}
+      to={`/positions/token/${chain.chainId}/${position.tokenId}`}
       className="nft-card"
       data-testid="nft-position-card"
       aria-label={v.cardOpen(position.tokenId, chain.name)}
@@ -322,7 +324,7 @@ function PositionCard({ position, chain, holderLocked }: { position: WalletPosit
 
 /** One network's line: count, none, or why it could not be checked. */
 function networkLine(chain: SupportedChain, check: NetworkCheck | undefined): string {
-  const v = copy.nftVerifier;
+  const v = copy.positionLookup;
   if (!check) return v.networkChecking(chain.name);
   if (check.state === 'unavailable') {
     return check.reason === 'limited' ? v.networkLimited(chain.name) : v.networkFailed(chain.name);
@@ -336,7 +338,7 @@ function networkLine(chain: SupportedChain, check: NetworkCheck | undefined): st
 }
 
 function WalletResults({ address }: { address: `0x${string}` }) {
-  const v = copy.nftVerifier;
+  const v = copy.positionLookup;
   const config = useConfig();
   const networks = walletCheckNetworks();
   const checks = useQueries({
@@ -424,7 +426,7 @@ function WalletResults({ address }: { address: `0x${string}` }) {
   );
 }
 
-/** The full check of one token on one network (`/nft/<chainId>/<id>`). */
+/** The full check of one token on one network (`/positions/token/<chainId>/<id>`). */
 function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string }) {
   // The app's own read transport for this network, never a wallet's.
   const readClient = usePublicClient({ chainId: chain.chainId });
@@ -438,9 +440,9 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
   const explorerCheck = (
     <p className="muted" style={{ marginTop: 8 }}>
       <a href={explorerTokenUrl} target="_blank" rel="noreferrer noopener">
-        {copy.nftVerifier.explorerLink(tokenId, explorerHost)}
+        {copy.positionLookup.explorerLink(tokenId, explorerHost)}
       </a>
-      <span style={{ display: 'block' }}>{copy.nftVerifier.explorerNote}</span>
+      <span style={{ display: 'block' }}>{copy.positionLookup.explorerNote}</span>
     </p>
   );
 
@@ -585,49 +587,49 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
 
   return (
     <>
-      <p className="muted">{copy.nftVerifier.tokenNetwork(chain.name)}</p>
+      <p className="muted">{copy.positionLookup.tokenNetwork(chain.name)}</p>
       <ContractLine chain={chain} />
       {result.isError ? (
         <EmptyState
           icon={ShieldQuestion}
-          title={copy.nftVerifier.checkFailed}
+          title={copy.positionLookup.checkFailed}
         />
       ) : !result.data ? (
-        <EmptyState icon={ShieldQuestion} title={copy.nftVerifier.checking} />
+        <EmptyState icon={ShieldQuestion} title={copy.positionLookup.checking} />
       ) : result.data.exists ? (
         <section className="card">
           <div className="card-title">
             <BadgeCheck aria-hidden />
-            <h3 style={{ margin: 0 }}>{copy.nftVerifier.liveTitle(tokenId)}</h3>
+            <h3 style={{ margin: 0 }}>{copy.positionLookup.liveTitle(tokenId)}</h3>
           </div>
           <dl className="receipt" style={{ margin: 0 }}>
             <div className="receipt-row">
-              <dt>{copy.nftVerifier.ownerLabel}</dt>
+              <dt>{copy.positionLookup.ownerLabel}</dt>
               <dd style={{ overflowWrap: 'anywhere' }}>
                 {ensName.data ? <span style={{ display: 'block' }}>{ensName.data}</span> : null}
                 <FullAddress address={result.data.owner!} />
               </dd>
             </div>
             <div className="receipt-row">
-              <dt>{copy.nftVerifier.roleLabel}</dt>
+              <dt>{copy.positionLookup.roleLabel}</dt>
               <dd>
                 {result.data.isLender === undefined
-                  ? copy.nftVerifier.roleUnknown
+                  ? copy.positionLookup.roleUnknown
                   : result.data.isLender
-                    ? copy.nftVerifier.roleLender
-                    : copy.nftVerifier.roleBorrower}
+                    ? copy.positionLookup.roleLender
+                    : copy.positionLookup.roleBorrower}
               </dd>
             </div>
             {result.data.loanId ? (
               <div className="receipt-row">
-                <dt>{copy.nftVerifier.loanLabel}</dt>
+                <dt>{copy.positionLookup.loanLabel}</dt>
                 <dd>
                   {/* The loan page reads the network reads target, so it is
                       linked only when that is this token's network. */}
                   {chain.chainId === readChain.chainId ? (
                     <Link to={`/positions/${result.data.loanId}`}>#{result.data.loanId}</Link>
                   ) : (
-                    copy.nftVerifier.loanOnNetwork(result.data.loanId, chain.name)
+                    copy.positionLookup.loanOnNetwork(result.data.loanId, chain.name)
                   )}
                 </dd>
               </div>
@@ -635,29 +637,29 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
               // Offer-stage mint: the token isn't attached to a loan
               // yet — say what it IS attached to.
               <div className="receipt-row">
-                <dt>{copy.nftVerifier.offerLabel}</dt>
-                <dd>{copy.nftVerifier.offerValue(result.data.offerId)}</dd>
+                <dt>{copy.positionLookup.offerLabel}</dt>
+                <dd>{copy.positionLookup.offerValue(result.data.offerId)}</dd>
               </div>
             ) : null}
             {result.data.lock === null ? (
               <div className="receipt-row receipt-risk">
-                <dt>{copy.nftVerifier.routeLabel}</dt>
-                <dd>{copy.nftVerifier.routeUnknown}</dd>
+                <dt>{copy.positionLookup.routeLabel}</dt>
+                <dd>{copy.positionLookup.routeUnknown}</dd>
               </div>
             ) : result.data.lock ? (
               // RouteReason is append-only on-chain: a value this build
               // does not know is still an open route.
               <div className="receipt-row receipt-risk">
-                <dt>{copy.nftVerifier.routeLabel}</dt>
+                <dt>{copy.positionLookup.routeLabel}</dt>
                 <dd>
-                  {ROUTE_LABELS()[result.data.lock] ?? copy.nftVerifier.routeUnrecognized}
+                  {ROUTE_LABELS()[result.data.lock] ?? copy.positionLookup.routeUnrecognized}
                   {/* #4245 — this token's own verdict, beside the general
                       rule: dead, or the check did not answer. */}
                   {result.data.lock in ROUTE_LABELS() && result.data.routeDead !== false ? (
                     <span style={{ display: 'block', marginTop: 4 }}>
                       {result.data.routeDead === true
-                        ? copy.nftVerifier.routeDead
-                        : copy.nftVerifier.routeDeadUnknown}
+                        ? copy.positionLookup.routeDead
+                        : copy.positionLookup.routeDeadUnknown}
                     </span>
                   ) : null}
                 </dd>
@@ -665,34 +667,34 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
             ) : null}
             {result.data.holderLocked === true || result.data.holderLocked === null ? (
               <div className="receipt-row receipt-risk">
-                <dt>{copy.nftVerifier.holderLockLabel}</dt>
+                <dt>{copy.positionLookup.holderLockLabel}</dt>
                 <dd>
                   {result.data.holderLocked === null
-                    ? copy.nftVerifier.holderLockUnknown
-                    : copy.nftVerifier.holderLocked}
+                    ? copy.positionLookup.holderLockUnknown
+                    : copy.positionLookup.holderLocked}
                 </dd>
               </div>
             ) : null}
             {result.data.holderFlagged === true ? (
               <div className="receipt-row receipt-risk">
-                <dt>{copy.nftVerifier.sanctionsLabel}</dt>
-                <dd>{copy.nftVerifier.sanctionsFlagged}</dd>
+                <dt>{copy.positionLookup.sanctionsLabel}</dt>
+                <dd>{copy.positionLookup.sanctionsFlagged}</dd>
               </div>
             ) : result.data.holderFlagged === null ? (
               <div className="receipt-row">
-                <dt>{copy.nftVerifier.sanctionsLabel}</dt>
-                <dd className="muted">{copy.nftVerifier.sanctionsUnknown}</dd>
+                <dt>{copy.positionLookup.sanctionsLabel}</dt>
+                <dd className="muted">{copy.positionLookup.sanctionsUnknown}</dd>
               </div>
             ) : null}
             {result.data.inKindRisk ? (
               <div className="receipt-row receipt-risk">
-                <dt>{copy.nftVerifier.inKindLabel}</dt>
-                <dd>{copy.nftVerifier.inKindNote}</dd>
+                <dt>{copy.positionLookup.inKindLabel}</dt>
+                <dd>{copy.positionLookup.inKindNote}</dd>
               </div>
             ) : null}
           </dl>
           <p className="muted" style={{ marginTop: 8 }}>
-            {copy.nftVerifier.liveNote}
+            {copy.positionLookup.liveNote}
           </p>
           {explorerCheck}
         </section>
@@ -703,10 +705,10 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
           <div className="card-title">
             <ShieldAlert aria-hidden />
             <h3 style={{ margin: 0 }}>
-              {copy.nftVerifier.retiredTitle(tokenId)}
+              {copy.positionLookup.retiredTitle(tokenId)}
             </h3>
           </div>
-          <p className="muted">{copy.nftVerifier.retiredBody}</p>
+          <p className="muted">{copy.positionLookup.retiredBody}</p>
           {explorerCheck}
         </section>
       ) : result.data.absence === 'never-minted' ? (
@@ -714,10 +716,10 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
           <div className="card-title">
             <ShieldX aria-hidden />
             <h3 style={{ margin: 0 }}>
-              {copy.nftVerifier.neverMintedTitle(tokenId, chain.name)}
+              {copy.positionLookup.neverMintedTitle(tokenId, chain.name)}
             </h3>
           </div>
-          <p className="muted">{copy.nftVerifier.neverMintedBody2(chain.name)}</p>
+          <p className="muted">{copy.positionLookup.neverMintedBody2(chain.name)}</p>
           {explorerCheck}
         </section>
       ) : (
@@ -727,13 +729,13 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
           <div className="card-title">
             <ShieldQuestion aria-hidden />
             <h3 style={{ margin: 0 }}>
-              {copy.nftVerifier.goneTitle(tokenId)}
+              {copy.positionLookup.goneTitle(tokenId)}
             </h3>
           </div>
           <p className="muted">
             {result.data.absence === 'unchecked'
-              ? copy.nftVerifier.goneBodyUnchecked
-              : copy.nftVerifier.goneBody}
+              ? copy.positionLookup.goneBodyUnchecked
+              : copy.positionLookup.goneBody}
           </p>
           {explorerCheck}
         </section>
@@ -747,18 +749,30 @@ function routeTokenId(raw: string | undefined): string | null {
   return raw !== undefined && /^[1-9]\d{0,77}$/.test(raw) ? raw : null;
 }
 
+/** The lookup's old `/nft/wallet/<address>` and `/nft/<chainId>/<id>`
+ *  paths, carried to the same view under `/positions`. */
+export function LegacyNftPathRedirect() {
+  const { chainId, tokenId, address } = useParams();
+  const to = address
+    ? `/positions/wallet/${address}`
+    : chainId && tokenId
+      ? `/positions/token/${chainId}/${tokenId}`
+      : '/positions/lookup';
+  return <Navigate to={to} replace />;
+}
+
 /** `/nft/<id>` from before networks were named: the token on the network
  *  reads target, at its full address. */
 export function LegacyNftRedirect() {
   const { tokenId } = useParams();
   const { readChain } = useActiveChain();
   const id = routeTokenId(tokenId);
-  return <Navigate to={id ? `/nft/${readChain.chainId}/${id}` : '/nft'} replace />;
+  return <Navigate to={id ? `/positions/token/${readChain.chainId}/${id}` : '/positions/lookup'} replace />;
 }
 
-export function NftVerifier() {
+export function PositionLookup() {
   const { chainId: chainParam, tokenId: tokenParam, address: addressParam } = useParams();
-  const v = copy.nftVerifier;
+  const v = copy.positionLookup;
 
   let body: ReactNode = null;
   let initial = '';
