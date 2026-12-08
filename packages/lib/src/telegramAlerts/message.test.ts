@@ -422,7 +422,8 @@ describe('vault code alerts (#3422)', () => {
     expect(text(code({ change: 'revoke', next: 0, runs: 3, version: 3 }))).toContain('which one could not be read');
     const guardian = text(code({ notice: 'revoked', change: 'guardian', next: 4, runs: 4, pinned: 3, version: 3 }));
     expect(guardian).toContain('withdrew version 3');
-    expect(guardian).toContain('now runs version 4');
+    expect(guardian).toContain('It now runs version 4');
+    expect(text(code({ notice: 'revoked', change: 'guardian', next: 0, runs: 0, pinned: 0, version: 3 }))).toContain('Which version it runs now could not be read');
     const reminder = text(code({ notice: 'reminder' }));
     expect(reminder).toContain('about 48 hours');
     expect(reminder).toContain('protected');

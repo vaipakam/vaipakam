@@ -1302,8 +1302,9 @@ function rotated<T>(chains: readonly T[]): T[] {
 /** #3434 — the Push notice for an owner alert, to a wallet that opted in to
  *  Push on that chain; undefined when this agent has no Push signer. The
  *  notice carries the alert's title, the network and one link, the app's
- *  vault page; the full detail is in the app and in Telegram. */
-function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<void>) | undefined {
+ *  vault page; the full detail is in the app and in Telegram. Resolves true
+ *  only when a notice was sent. */
+function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
   const signer = env.PUSH_CHANNEL_PK;
   if (!signer) return undefined;
   const origin = env.FRONTEND_ORIGIN.split(',')[0]!.trim();
@@ -1312,7 +1313,8 @@ function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promi
     const row = await env.DB.prepare(`SELECT push_channel FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
       .bind(wallet.toLowerCase(), m.chainId)
       .first<{ push_channel: string | null }>();
-    if (!row?.push_channel) return;
+    // Not opted in: nothing is sent, and the caller must not count it.
+    if (!row?.push_channel) return false;
     const network = names.get(m.chainId) ?? String(m.chainId);
     const { title } = renderTelegramAlert(m, { locale: null, chainName: network, appOrigin: origin });
     const body =
@@ -1326,6 +1328,7 @@ function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promi
       { ...pushRailConfigOf(env), channelPk: signer },
       { subscriber: wallet, title, body, deepLinkUrl: `${origin}/vault${where}` },
     );
+    return true;
   };
 }
 

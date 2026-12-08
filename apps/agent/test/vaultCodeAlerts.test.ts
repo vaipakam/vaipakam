@@ -113,6 +113,7 @@ function deps(
     protectedOwners?: Set<string>;
     telegram?: (wallet: string) => KeeperChannelResult;
     noChat?: Set<string>;
+    pushOff?: Set<string>;
     beacon?: string | null;
   } = {},
 ) {
@@ -132,7 +133,9 @@ function deps(
       return r;
     },
     push: async (w, m) => {
+      if (opts.pushOff?.has(w)) return false;
       pushed.push({ wallet: w, alert: m });
+      return true;
     },
     budget: newAlertBudget(),
   };
@@ -217,6 +220,13 @@ describe('decide', () => {
     // Pinned to version 1, still registered: it ran 1 and still does.
     expect(decide(g, 'revoked', s({ pinned: 1, runs: 1 }), null)).toEqual({ skip: true });
     expect(decide(g, 'revoked', s({ pinned: 1, runs: null }), null)).toEqual({ unknown: true });
+  });
+
+  it('states what the vault runs now, not the successor the withdrawal named (r2)', () => {
+    const g = p({ kind: 'guardian', version_id: 2, successor_id: 3, state: 'applied', closed_at: NOW - 60 });
+    // Version 3 was itself replaced by 4 before this owner was reached.
+    expect(decide(g, 'revoked', s({ pinned: 0, runs: 4, current: 4 }), null)).toMatchObject({ send: { next: 4, runs: 4 } });
+    expect(decide(g, 'revoked', s({ pinned: 0, runs: null, current: 4 }), null)).toMatchObject({ send: { next: 0, runs: 0 } });
   });
 });
 
@@ -323,6 +333,20 @@ describe('runVaultCodePass', () => {
     const y = deps(d1);
     await runVaultCodePass(y.d);
     expect(y.sent.map((s) => [s.wallet, s.alert.alert.kind === 'vaultCode' && s.alert.alert.notice])).toEqual([[wallet(1), 'withdrawn']]);
+  });
+
+  it('counts an owner as told only when a channel actually sent (r2)', async () => {
+    const { d1, db } = sqliteD1();
+    owner(db, 1);
+    registry(db, 10, 'CurrentVaultVersionProposed', { id: '3', executableAt: String(NOW + 7 * DAY) });
+    // No chat, and not opted in to Push: nothing reached the owner.
+    await runVaultCodePass(deps(d1, { noChat: new Set([wallet(1)]), pushOff: new Set([wallet(1)]) }).d);
+    expect(db.prepare(`SELECT told, outcome FROM vault_code_alert_sent`).get()).toEqual({ told: 0, outcome: 'sent' });
+    // They link a chat, then the proposal is cancelled: no withdrawal notice.
+    registry(db, 20, 'VaultCodeProposalCancelled', { kind: '1', id: '3', by: wallet(9) });
+    const y = deps(d1);
+    await runVaultCodePass(y.d);
+    expect(y.sent).toHaveLength(0);
   });
 
   it('reminds a protected owner whose vault will move, 48 hours ahead', async () => {

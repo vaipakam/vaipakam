@@ -227,7 +227,8 @@ export type VaultCodeChange = (typeof VAULT_CODE_CHANGES)[number];
  *  it. Every version number is the registry's id; 0 means unknown (a read
  *  that failed) where a field allows it.
  *  - `version`     the version the change is about;
- *  - `next`        for a withdrawal, the version the vault runs after it (0:
+ *  - `next`        for a proposed withdrawal, the version the vault runs after
+ *                  it; for the guardian's, the version it runs now, as read (0:
  *                  unknown); for a new current version, `version` itself;
  *  - `runs`        the version the vault runs now (0: unknown);
  *  - `pinned`      the version the vault is set to stay on (0: none; null:
@@ -614,8 +615,8 @@ export function formatVaultCode(chainName: string, wallet: string, a: VaultCodeA
       lines.push(
         `The guardian withdrew ${ver(a.version)} of the vault code at once, at ${utc(a.effectiveAt)}: an emergency step, taken only while the platform is paused.`,
         a.next > 0
-          ? `Your vault ran that version, so it now runs ${ver(a.next)}, the platform's current version.`
-          : `Your vault ran that version, so it now runs the platform's current version (which one could not be read).`,
+          ? `Your vault ran that version. It now runs ${ver(a.next)}.`
+          : `Your vault ran that version. Which version it runs now could not be read.`,
         ``,
         `Your vault page shows its version: ${page}`,
       );

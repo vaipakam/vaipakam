@@ -121,7 +121,8 @@ export interface VaultCodePassDeps {
   protection: ProtectionReader;
   chatsOf(pairs: { wallet: string; chainId: number }[]): Promise<(string | null)[]>;
   deliver(m: AddressedAlert, chatId: string): Promise<KeeperChannelResult>;
-  push?: (wallet: string, m: AddressedAlert) => Promise<void>;
+  /** Resolves true only when a notice was actually sent (the owner opted in). */
+  push?: (wallet: string, m: AddressedAlert) => Promise<boolean>;
   /** The invocation's budget, shared by every network's pass. */
   budget: AlertBudget;
 }
@@ -267,7 +268,9 @@ export function decide(
         ranIt = s.runs !== s.pinned;
       }
       if (!ranIt) return { skip: true };
-      return { send: { ...base, change: 'guardian', next: nextAfterWithdrawal(p, s), runs, pinned } };
+      // What it runs NOW, as read: a later change may already have replaced
+      // the successor the withdrawal named (0 when unread: said unknown).
+      return { send: { ...base, change: 'guardian', next: runs, runs, pinned } };
     }
   }
 }
@@ -346,8 +349,7 @@ async function workNotice(
     if (!push) {
       if (d.push) {
         try {
-          await d.push(c.wallet, alert);
-          told = 1;
+          if (await d.push(c.wallet, alert)) told = 1;
         } catch (err) {
           console.error('[agent] vault code Push not sent:', err instanceof Error ? err.name : 'error');
         }
