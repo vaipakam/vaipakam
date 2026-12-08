@@ -25,6 +25,7 @@ import { WhyLink } from '../../shared/help/WhyLink';
 import { Notice } from '../../shared/ui/Notice';
 import { FrozenNotice, useFrozenState } from '../../shared/sanctions/FrozenNotice';
 import { GetCash, cashLoanOf, useCashFlowHeld } from './GetCash';
+import { HeldRecommitCard, useHeldRecommitHeld } from './HeldRecommitCard';
 import { LendAgainCard } from './LendAgainCard';
 import { LoanActions } from './LoanActions';
 import { FallbackEndCard, useFallbackFinishHeld } from './FallbackEndCard';
@@ -178,6 +179,7 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
   const held = l.status === LOAN_STATUS_ACTIVE && v.heldForLender !== null && v.heldForLender > 0n ? v.heldForLender : null;
   // An unread reserve is said, never shown as none: only a zero read hides it.
   const heldUnread = l.status === LOAN_STATUS_ACTIVE && v.heldForLender === null;
+  const recommitHeld = useHeldRecommitHeld(loanId);
   // A surplus still held for the borrower is one payout a repaid loan waits
   // on before it settles (LN-53): said, so the loan's status reads true. The
   // lender's side may be open too, so the note never promises that collecting
@@ -254,6 +256,11 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
         <p className="tier-a" data-testid="position-held-for-lender-unread">
           {text('frozen.reservedUnread')}
         </p>
+      )}
+      {/* #3631 — what a running Auto-lend loan already paid can go back
+          behind the slot it came from; the protocol's dry run decides. */}
+      {((l.status === LOAN_STATUS_ACTIVE && role?.lender === true && held !== null) || recommitHeld) && (
+        <HeldRecommitCard loanId={loanId} chain={chain} own={own} meta={meta} asset={erc20 ? l.principalAsset : l.prepayAsset} />
       )}
       <LendAgainCard loan={l} repaid={loanStatusName(l.status) === 'repaid'} viewer={account} meta={meta} />
       {surplusOpen && (
