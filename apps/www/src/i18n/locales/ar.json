@@ -50,7 +50,8 @@
     "smartContracts": "العقود الذكية",
     "discord": "Discord",
     "disclaimer": "Vaipakam بروتوكول لامركزي وغير احتجازي. يتحمّل المستخدمون مسؤولية امتثالهم التنظيمي.",
-    "protocolConsole": "وحدة تحكم البروتوكول"
+    "protocolConsole": "وحدة تحكم البروتوكول",
+    "forProjects": "للمشاريع"
   },
   "languagePicker": {
     "ariaLabel": "لغة العرض"
@@ -479,5 +480,9 @@
       "userguideAdvanced": "دليل المستخدم — المتقدم",
       "whitepaper": "الورقة البيضاء"
     }
+  },
+  "forProjects": {
+    "statement": "يمكن لأي شخص استخدام أي رمز على المنصة. لا تُدرج المنصة الرموز أو المشاريع ولا تراجعها ولا تؤيدها.",
+    "statementLabel": "عن الرموز والمشاريع"
   }
 }

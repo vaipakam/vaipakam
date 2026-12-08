@@ -181,6 +181,9 @@ const DOC_SETS = [
   { dir: 'overview', filePrefix: 'Overview', slug: 'overview' },
   { dir: 'userguide', filePrefix: 'Basic', slug: 'userguide-basic' },
   { dir: 'userguide', filePrefix: 'Advanced', slug: 'userguide-advanced' },
+  // The For projects pages carry the one fixed statement the page renders
+  // from `ProjectStatement` (#3884); the published copy states it too.
+  { dir: 'forprojects', filePrefix: 'AnyToken', slug: 'for-projects-any-token', projectStatement: true },
 ];
 
 // Recreate from scratch: public/docs/ is generated + gitignored, so a
@@ -189,6 +192,25 @@ const DOC_SETS = [
 // public docs exactly match the current src/content set.
 rmSync(DOCS_OUT, { recursive: true, force: true });
 mkdirSync(DOCS_OUT, { recursive: true });
+
+/**
+ * The fixed statement every For projects page shows (#3884), in the page's
+ * own locale, read from the same key `ProjectStatement` renders, so the
+ * published copy and the page cannot say different things.
+ */
+function projectStatement(locale) {
+  const read = (l) => {
+    try {
+      return JSON.parse(readFileSync(resolve(SRC, '..', 'i18n', 'locales', `${l}.json`), 'utf8'))
+        ?.forProjects?.statement;
+    } catch {
+      return undefined;
+    }
+  };
+  const text = read(locale) ?? read('en');
+  if (!text) throw new Error('[llms] forProjects.statement is missing from en.json');
+  return text;
+}
 
 const published = []; // { slug, locale, url }
 for (const set of DOC_SETS) {
@@ -208,6 +230,7 @@ for (const set of DOC_SETS) {
     writeFileSync(
       resolve(DOCS_OUT, outName),
       figureProvenanceNote() +
+        (set.projectStatement ? `> ${projectStatement(locale)}\n\n` : '') +
         substituteLiveValuesInMarkdown(
           readFileSync(resolve(srcDir, file), 'utf8'),
           locale,
@@ -261,6 +284,7 @@ ${INDEXER_ORIGIN}/config/${DOCS_CONFIG_CHAIN_ID}.`
 - [User guide — Basic](${enUrl('userguide-basic')}): plain-language guide to lending, borrowing, and NFT rental${localesFor('userguide-basic') ? ` (also: ${localesFor('userguide-basic')})` : ''}
 - [User guide — Advanced](${enUrl('userguide-advanced')}): advanced-mode features, offer matching, rate desk${localesFor('userguide-advanced') ? ` (also: ${localesFor('userguide-advanced')})` : ''}
 - [Technical whitepaper](${enUrl('whitepaper')}): architecture, risk model, liquidation mechanics
+- [For projects: how the platform treats any token](${enUrl('for-projects-any-token')}): what the platform reads about an asset and what each reading decides; no listing, review or endorsement${localesFor('for-projects-any-token') ? ` (also: ${localesFor('for-projects-any-token')})` : ''}
 
 ## Live protocol data (public JSON API)
 
@@ -293,7 +317,7 @@ ${INDEXER_ORIGIN} — fetch these instead of scraping the app:
 writeFileSync(resolve(PUBLIC, 'llms.txt'), llms);
 
 // ── llms-full.txt — English docs, one fetch ─────────────────────────
-const FULL_ORDER = ['overview', 'userguide-basic', 'userguide-advanced', 'whitepaper'];
+const FULL_ORDER = ['overview', 'userguide-basic', 'userguide-advanced', 'for-projects-any-token', 'whitepaper'];
 const fullParts = [
   '# Vaipakam — full documentation bundle',
   '',

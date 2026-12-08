@@ -37,6 +37,8 @@ const Overview = lazy(() => import('./pages/Overview'));
 const UserGuide = lazy(() => import('./pages/UserGuide'));
 const Whitepaper = lazy(() => import('./pages/Whitepaper'));
 const HelpSearch = lazy(() => import('./pages/HelpSearch'));
+// `/for-projects` — the guide for teams behind a token or a collection (#3884).
+const ForProjects = lazy(() => import('./pages/ForProjects'));
 // `/protocol-console/docs` — canonical home for the Admin
 // Configurable Knobs & Switches reference. The interactive
 // `/protocol-console` dashboard itself lives on the connected-app
@@ -154,6 +156,7 @@ function pageRoutes(): ReactElement {
       <Route path="help/advanced" element={<UserGuide variant="advanced" />} />
       <Route path="help/technical" element={<Whitepaper />} />
       <Route path="help/search" element={<HelpSearch />} />
+      <Route path="for-projects" element={<ForProjects />} />
       {/* Admin Configurable Knobs & Switches reference. The
        *  defi-side `/protocol-console` dashboard's info-icons
        *  deep-link to anchors here via `marketingUrl()`. */}

@@ -50,7 +50,8 @@
     "smartContracts": "Smart Contracts",
     "discord": "Discord",
     "disclaimer": "Vaipakam ist ein dezentrales, nicht verwahrendes Protokoll. Nutzer sind selbst für die Einhaltung der für sie geltenden Vorschriften verantwortlich.",
-    "protocolConsole": "Protokoll-Konsole"
+    "protocolConsole": "Protokoll-Konsole",
+    "forProjects": "Für Projekte"
   },
   "languagePicker": {
     "ariaLabel": "Anzeigesprache"
@@ -479,5 +480,9 @@
       "userguideAdvanced": "Benutzerhandbuch — Advanced",
       "whitepaper": "Whitepaper"
     }
+  },
+  "forProjects": {
+    "statement": "Jede Person kann jeden Token auf der Plattform verwenden. Die Plattform listet, prüft oder empfiehlt keine Token oder Projekte.",
+    "statementLabel": "Über Token und Projekte"
   }
 }

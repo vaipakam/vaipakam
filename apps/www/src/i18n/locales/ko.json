@@ -50,7 +50,8 @@
     "smartContracts": "스마트 컨트랙트",
     "discord": "Discord",
     "disclaimer": "Vaipakam은 탈중앙화된 비수탁형 프로토콜입니다. 규제 준수는 사용자 본인의 책임입니다.",
-    "protocolConsole": "프로토콜 콘솔"
+    "protocolConsole": "프로토콜 콘솔",
+    "forProjects": "프로젝트용"
   },
   "languagePicker": {
     "ariaLabel": "표시 언어"
@@ -479,5 +480,9 @@
       "userguideAdvanced": "사용자 가이드 — 고급",
       "whitepaper": "백서"
     }
+  },
+  "forProjects": {
+    "statement": "누구나 플랫폼에서 어떤 토큰이든 사용할 수 있습니다. 플랫폼은 토큰이나 프로젝트를 상장하거나 검토하거나 보증하지 않습니다.",
+    "statementLabel": "토큰과 프로젝트에 관하여"
   }
 }

@@ -3,6 +3,7 @@
   "/help/basic": "userguide/Basic.{locale}.md",
   "/help/advanced": "userguide/Advanced.{locale}.md",
   "/help/technical": "whitepaper/Whitepaper.{locale}.md",
+  "/for-projects": "forprojects/AnyToken.{locale}.md",
   "/protocol-console/docs": "admin/AdminConfigurableKnobsAndSwitches.{locale}.md",
   "/terms": null,
   "/privacy": null

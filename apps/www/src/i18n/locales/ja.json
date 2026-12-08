@@ -50,7 +50,8 @@
     "smartContracts": "スマートコントラクト",
     "discord": "Discord",
     "disclaimer": "Vaipakam は分散型のノンカストディアル・プロトコルです。規制の遵守はユーザー自身の責任です。",
-    "protocolConsole": "プロトコル・コンソール"
+    "protocolConsole": "プロトコル・コンソール",
+    "forProjects": "プロジェクト向け"
   },
   "languagePicker": {
     "ariaLabel": "表示言語"
@@ -479,5 +480,9 @@
       "userguideAdvanced": "ユーザーガイド — 詳細",
       "whitepaper": "ホワイトペーパー"
     }
+  },
+  "forProjects": {
+    "statement": "誰でもプラットフォーム上でどのトークンでも使えます。プラットフォームはトークンやプロジェクトの掲載、審査、推奨を行いません。",
+    "statementLabel": "トークンとプロジェクトについて"
   }
 }

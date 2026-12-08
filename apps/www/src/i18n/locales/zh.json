@@ -50,7 +50,8 @@
     "smartContracts": "智能合约",
     "discord": "Discord",
     "disclaimer": "Vaipakam 是一个去中心化的非托管协议。用户需自行负责其合规事宜。",
-    "protocolConsole": "协议控制台"
+    "protocolConsole": "协议控制台",
+    "forProjects": "面向项目"
   },
   "languagePicker": {
     "ariaLabel": "显示语言"
@@ -479,5 +480,9 @@
       "userguideAdvanced": "用户指南 — 高级",
       "whitepaper": "白皮书"
     }
+  },
+  "forProjects": {
+    "statement": "任何人都可以在平台上使用任何代币。平台不上架、不审核、也不认可任何代币或项目。",
+    "statementLabel": "关于代币和项目"
   }
 }

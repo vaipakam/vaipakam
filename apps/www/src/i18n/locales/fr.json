@@ -50,7 +50,8 @@
     "smartContracts": "Contrats intelligents",
     "discord": "Discord",
     "disclaimer": "Vaipakam est un protocole décentralisé et non dépositaire. Les utilisateurs sont responsables de leur propre conformité réglementaire.",
-    "protocolConsole": "Console du Protocole"
+    "protocolConsole": "Console du Protocole",
+    "forProjects": "Pour les projets"
   },
   "languagePicker": {
     "ariaLabel": "Langue d'affichage"
@@ -479,5 +480,9 @@
       "userguideAdvanced": "Guide utilisateur — Avancé",
       "whitepaper": "Whitepaper"
     }
+  },
+  "forProjects": {
+    "statement": "Tout le monde peut utiliser n’importe quel jeton sur la plateforme. La plateforme ne liste, n’examine ni ne recommande aucun jeton ni aucun projet.",
+    "statementLabel": "À propos des jetons et des projets"
   }
 }
