@@ -80,6 +80,7 @@ import {
   type TierRules,
 } from './tierEvidence';
 import { d1TierAlertDeps, runTierAlert, tierAlertArmed, type AlertContext, type TierObservation } from './tierAlert';
+import { OPS_POST_TIMEOUT_MS } from './opsAlert';
 import {
   holdingSources,
   newSourceTally,
@@ -552,6 +553,11 @@ async function aggregatorConfirmedTier(
   return measuredStep(best, slippageBps);
 }
 
+/** The time one asset's alert step may take: a change post and an
+ *  out-of-step post, each bounded by the ops post timeout, plus its store
+ *  reads and writes (#4075 r1). */
+const ALERT_STEP_MS = 2 * OPS_POST_TIMEOUT_MS + 5_000;
+
 /** What a run shares across its chains: the outside sources' asks, for the
  *  silence record. */
 interface RunShared {
@@ -596,10 +602,28 @@ async function runRelayForChain(
     sendBlocker,
     outsideHold,
   });
-  const alert = async (asset: string, o: TierObservation, outsideHold: string | null): Promise<string> =>
-    alertDeps === null
-      ? ''
-      : ` [${await runTierAlert(alertDeps, o, alertCtx(asset, outsideHold), Math.floor(Date.now() / 1000), cfg.rules)}]`;
+  // Alerts wait until the assets are done (#4075 r1): a slow ops chat must
+  // not eat the window a tier send, or the next asset, needs. Each is run
+  // after the loop only while two posts still fit before the deadline; one
+  // left over keeps its state and is assessed again next run.
+  const pendingAlerts: { asset: string; o: TierObservation; outsideHold: string | null }[] = [];
+  const alert = (asset: string, o: TierObservation, outsideHold: string | null): void => {
+    if (alertDeps !== null) pendingAlerts.push({ asset, o, outsideHold });
+  };
+  const runPendingAlerts = async (): Promise<void> => {
+    if (alertDeps === null) return;
+    for (let i = 0; i < pendingAlerts.length; i++) {
+      if (Date.now() > deadlineMs - ALERT_STEP_MS) {
+        console.log(
+          `[keeper] liq-confidence chain=${chain.name} alert: ${pendingAlerts.length - i} asset(s) left for the next run (deadline)`,
+        );
+        return;
+      }
+      const p = pendingAlerts[i];
+      const note = await runTierAlert(alertDeps, p.o, alertCtx(p.asset, p.outsideHold), Math.floor(Date.now() / 1000), cfg.rules);
+      console.log(`[keeper] liq-confidence chain=${chain.name} asset=${p.asset.toLowerCase()} ${note}`);
+    }
+  };
   // Lazily, once per chain tick — see `aggregatorConfirmedTier`. The
   // testnet mock adapter is left out of the MEASUREMENT: it pays a fixed,
   // prefunded amount, which is not market depth and must never earn a tier
@@ -668,8 +692,7 @@ async function runRelayForChain(
     // Rule 1: no route answered — no evidence, nothing moves, nothing written.
     // The alert still reports a tier change the chain shows.
     if (routeTier === null) {
-      const note = await alert(asset, { keeperTier, measured: null, routeTier: null, chainTier: null }, null);
-      if (note) console.log(`[keeper] liq-confidence chain=${chain.name} asset=${key} no route answered${note}`);
+      alert(asset, { keeperTier, measured: null, routeTier: null, chainTier: null }, null);
       continue;
     }
 
@@ -729,10 +752,10 @@ async function runRelayForChain(
       cfg.rules,
     );
     // Rule 8: each step and its evidence is stated.
-    const alertNote = await alert(asset, { keeperTier, measured, routeTier, chainTier }, outsideHold);
+    alert(asset, { keeperTier, measured, routeTier, chainTier }, outsideHold);
     const said =
       `[keeper] liq-confidence chain=${chain.name} asset=${key} agg=${routeTier} measured=${measured} ` +
-      `chain=${chainTier ?? 'unread'} keeperTier=${keeperTier}${outside}: ${note}${alertNote}`;
+      `chain=${chainTier ?? 'unread'} keeperTier=${keeperTier}${outside}: ${note}`;
 
     if (target === null) {
       await putTierEvidence(env.KEEPER_DB, row);
@@ -788,6 +811,7 @@ async function runRelayForChain(
       );
     }
   }
+  await runPendingAlerts();
 }
 
 /**

@@ -42,7 +42,8 @@ function fakeDeps(outcome: OpsAlertOutcome = 'sent') {
   const deps: TierAlertDeps = {
     get: async (c, a) => rows.get(`${c}:${a}`) ?? null,
     put: async (r) => void rows.set(`${r.chain_id}:${r.asset}`, r),
-    send: async (key, text, interval) => {
+    send: async (chainId, key, text, interval) => {
+      expect(chainId).toBe(CHAIN);
       sent.push({ key, text, interval });
       if (outcome === 'sent') open.add(key);
       return outcome;
@@ -121,6 +122,18 @@ describe('runTierAlert: changes (#4075)', () => {
     expect(f.row()?.seen_tier).toBe(3);
     await runTierAlert(f.deps, obs(2, 2, 3), ctx(), T0 + 120, RULES);
     expect(f.sent.filter((s) => s.text.includes('3 -> 2'))).toHaveLength(2);
+  });
+
+  it('keeps a change pending while the ops channel is unconfigured', async () => {
+    const f = fakeDeps('unconfigured');
+    await runTierAlert(f.deps, obs(3, 3, 3), ctx(), T0, RULES);
+    await runTierAlert(f.deps, obs(2, 2, 3), ctx(), T0 + 60, RULES);
+    expect(f.row()?.seen_tier).toBe(3);
+    // The channel is set: the next run tells the demotion it held.
+    const configured = { ...f.deps, send: async (c: number, k: string, x: string, i: number) => (await f.deps.send(c, k, x, i), 'sent' as const) };
+    await runTierAlert(configured, obs(2, 2, 3), ctx(), T0 + 120, RULES);
+    expect(f.sent.filter((s) => s.text.includes('3 -> 2'))).toHaveLength(2);
+    expect(f.row()?.seen_tier).toBe(2);
   });
 });
 

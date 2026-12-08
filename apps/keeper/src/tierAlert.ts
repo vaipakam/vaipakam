@@ -210,7 +210,9 @@ const changeKey = (chainId: number, asset: string, to: number): string => `tier-
 export interface TierAlertDeps {
   get: (chainId: number, asset: string) => Promise<TierAlertRow | null>;
   put: (row: TierAlertRow) => Promise<void>;
-  send: (key: string, text: string, intervalSec: number) => Promise<OpsAlertOutcome>;
+  /** Chain-scoped: the alert passes the epoch fence and its record carries
+   *  the chain, so a Diamond change clears it (`sendOpsAlert`'s `chainId`). */
+  send: (chainId: number, key: string, text: string, intervalSec: number) => Promise<OpsAlertOutcome>;
   prior: (key: string) => Promise<unknown>;
   clear: (key: string) => Promise<void>;
 }
@@ -219,7 +221,7 @@ export function d1TierAlertDeps(env: Env): TierAlertDeps {
   return {
     get: (c, a) => getTierAlert(env.KEEPER_DB, c, a),
     put: (r) => putTierAlert(env.KEEPER_DB, r),
-    send: (k, t, i) => sendOpsAlert(env, k, t, i),
+    send: (c, k, t, i) => sendOpsAlert(env, k, t, i, Math.floor(Date.now() / 1000), c),
     prior: (k) => getOpsAlert(env.KEEPER_DB, k),
     clear: (k) => clearOpsAlert(env.KEEPER_DB, k),
   };
@@ -230,7 +232,9 @@ export function tierAlertArmed(env: Pick<Env, 'LIQUIDITY_TIER_ALERT_ENABLED'>): 
   return env.LIQUIDITY_TIER_ALERT_ENABLED === 'true' || env.LIQUIDITY_TIER_ALERT_ENABLED === '1';
 }
 
-const delivered = (o: OpsAlertOutcome): boolean => o === 'sent' || o === 'unconfigured';
+/** Only a post that reached the ops chat counts. An unconfigured channel
+ *  keeps a change pending, so it is told once the channel is set. */
+const delivered = (o: OpsAlertOutcome): boolean => o === 'sent';
 
 /** Run the alert step for one asset. Returns a short note for the pass's log
  *  line. Never throws: the pass still has its own work to do. */
@@ -249,9 +253,9 @@ export async function runTierAlert(
     let row = a.row;
     if (a.change !== null) {
       const key = changeKey(ctx.chainId, ctx.asset, a.change.to);
-      const outcome = await deps.send(key, changeText(a.change, o, ctx), 0);
+      const outcome = await deps.send(ctx.chainId, key, changeText(a.change, o, ctx), 0);
       // A change is told once: its de-duplication record is not kept.
-      if (outcome === 'sent') await deps.clear(key);
+      if (delivered(outcome)) await deps.clear(key);
       notes.push(`change ${a.change.from}->${a.change.to} ${outcome}`);
       if (!delivered(outcome)) row = a.rowUndelivered;
     }
@@ -259,11 +263,12 @@ export async function runTierAlert(
     const s = a.outOfStep;
     const openKey = outOfStepKey(ctx.chainId, ctx.asset);
     if (s.kind === 'overdue') {
-      notes.push(`out of step ${s.dir} ${await deps.send(openKey, outOfStepText(s, o, ctx, nowSec), RESEND_SEC)}`);
+      notes.push(`out of step ${s.dir} ${await deps.send(ctx.chainId, openKey, outOfStepText(s, o, ctx, nowSec), RESEND_SEC)}`);
     } else if (s.kind === 'waiting') {
       notes.push(`out of step ${s.dir} for ${nowSec - s.since}s of ${s.waitSec}s`);
     } else if (s.kind === 'none' && (await deps.prior(openKey)) !== null) {
       const outcome = await deps.send(
+        ctx.chainId,
         recoveredKey(ctx.chainId, ctx.asset),
         `Recovered: the confidence tier on ${ctx.chainName} (${ctx.chainId}) for asset ${ctx.asset} matches its evidence again: keeperTier ${o.keeperTier}. ${evidenceLine(o, ctx)}`,
         0,
