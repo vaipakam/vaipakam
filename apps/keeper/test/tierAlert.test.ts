@@ -32,11 +32,12 @@ const ctx = (over: Partial<AlertContext> = {}): AlertContext => ({
   ...over,
 });
 
-const obs = (keeperTier: number, measured: number | null, chainTier: number | null): TierObservation => ({
+const obs = (keeperTier: number, measured: number | null, chainTier: number | null, upDepthSec: number | null = null): TierObservation => ({
   keeperTier,
   measured,
   routeTier: measured,
   chainTier,
+  upDepthSec,
 });
 
 function fakeDeps(outcome: OpsAlertOutcome = 'sent') {
@@ -174,20 +175,34 @@ describe('runTierAlert: out of step (#4075)', () => {
 
   it('alerts a supported step up only after the rule\'s own time plus the slack', async () => {
     const f = fakeDeps();
-    await runEvery(f, obs(1, 2, 2), ctx(), T0, T0 + RULES.stepSec + UP_SLACK_SEC);
+    // Timed by the rule's own count, whatever the wall clock says.
+    await runTierAlert(f.deps, obs(1, 2, 2, 0), ctx(), T0, RULES);
+    await runTierAlert(f.deps, obs(1, 2, 2, RULES.stepSec + UP_SLACK_SEC), ctx(), T0 + 9 * 24 * 3600, RULES);
     expect(f.sent).toEqual([]);
-    await runTierAlert(f.deps, obs(1, 2, 2), ctx(), T0 + RULES.stepSec + UP_SLACK_SEC + 1, RULES);
+    await runTierAlert(f.deps, obs(1, 2, 2, RULES.stepSec + UP_SLACK_SEC + 1), ctx(), T0 + 9 * 24 * 3600 + 60, RULES);
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0].text).toContain('supports tier 2 and keeperTier is still 1');
   });
 
   it('counts held time as the rule does: a gap longer than the interval does not count', async () => {
     const f = fakeDeps();
-    // Sparse runs, two days apart: the rule would have confirmed nothing, so
-    // a healthy signer is never reported as stuck.
-    for (let i = 0; i < 5; i++) await runTierAlert(f.deps, obs(1, 2, 2), ctx(), T0 + i * 2 * 24 * 3600, RULES);
+    // Sparse runs, two days apart: nothing counts toward a step down, and the
+    // rule's own count toward a step up stays 0, so nothing is reported stuck.
+    for (let i = 0; i < 5; i++) await runTierAlert(f.deps, obs(3, 1, 3), ctx(), T0 + i * 2 * 24 * 3600, RULES);
     expect(f.sent).toEqual([]);
-    expect(f.row()).toMatchObject({ out_dir: 'up', out_held: 0 });
+    expect(f.row()).toMatchObject({ out_dir: 'down', out_held: 0 });
+    const g = fakeDeps();
+    for (let i = 0; i < 5; i++) await runTierAlert(g.deps, obs(1, 2, 2, 0), ctx(), T0 + i * 2 * 24 * 3600, RULES);
+    expect(g.sent).toEqual([]);
+    expect(g.row()).toMatchObject({ out_dir: 'up', out_held: 0 });
+  });
+
+  it('stops a step at its deadline, leaving the state unchanged', async () => {
+    const f = fakeDeps();
+    f.deps.get = () => new Promise(() => undefined);
+    const note = await runTierAlert(f.deps, obs(1, 1, 1), ctx(), T0, RULES, Date.now() + 20);
+    expect(note).toBe('alert step stopped at its deadline, state unchanged');
+    expect(f.row()).toBeNull();
   });
 
   it('is not out of step when the chain\'s own measurement caps the tier', async () => {
@@ -213,10 +228,10 @@ describe('runTierAlert: out of step (#4075)', () => {
     await runEvery(f, obs(2, 1, 3), ctx(), T0, T0 + DOWN_WAIT_SEC + 1);
     expect(f.sent.at(-1)!.key).toBe(outOfStepKey(CHAIN, KEY, 'down'));
     const start = T0 + DOWN_WAIT_SEC + 1 + RULES.intervalSec;
-    await runTierAlert(f.deps, obs(2, 3, 3), ctx(), start, RULES);
+    await runTierAlert(f.deps, obs(2, 3, 3, 0), ctx(), start, RULES);
     expect(f.sent.at(-1)!.text).toContain('no longer out of step downward');
     expect(f.open.has(outOfStepKey(CHAIN, KEY, 'down'))).toBe(false);
-    await runEvery(f, obs(2, 3, 3), ctx(), start, start + RULES.topStepSec + UP_SLACK_SEC + 1);
+    await runTierAlert(f.deps, obs(2, 3, 3, RULES.topStepSec + UP_SLACK_SEC + 1), ctx(), start + 60, RULES);
     expect(f.sent.at(-1)!.key).toBe(outOfStepKey(CHAIN, KEY, 'up'));
   });
 

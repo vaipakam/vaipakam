@@ -18,8 +18,9 @@
  *          step, and keeperTier has not moved after the rule's own time at
  *          depth for that step plus {@link UP_SLACK_SEC}.
  *      The time a condition has held is counted as the rule counts time at
- *      depth: a gap between runs longer than the rule's interval does not
- *      count. Either one names what keeps the keeper from sending, when
+ *      depth (an upward gap by the rule's own count): a gap between runs
+ *      longer than the rule's interval does not count. Each step is bounded
+ *      by a wall-clock stop the pass gives it. Either one names what keeps the keeper from sending, when
  *      something does. It re-sends every {@link RESEND_SEC} while it holds,
  *      each direction on its own record, and one recovery message closes it
  *      (also when the gap turns the other way). A tier capped by the chain's own
@@ -33,6 +34,7 @@
 import type { Env, KeeperD1 } from './env';
 import { sendOpsAlert, type OpsAlertOutcome } from './opsAlert';
 import { clearOpsAlert, getOpsAlert } from './db';
+import { settleBy } from './batchRead';
 import { MAX_TIER, requiredSeconds, type TierRules } from './tierEvidence';
 
 /** A step down lands in the run that measures it; this covers a missed run
@@ -70,6 +72,11 @@ export interface TierObservation {
   routeTier: number | null;
   /** The chain's own measurement (`getLiquidityTier`); null when unread. */
   chainTier: number | null;
+  /** The rule's own confirmed time toward keeperTier + 1 after this run
+   *  (`nextKeeperTier`'s evidence), or null when the rule is not counting
+   *  toward it. An upward gap is timed by this count alone (#4075 r4), so
+   *  the alert cannot run ahead of the rule it reports on. */
+  upDepthSec: number | null;
 }
 
 export type OutOfStep =
@@ -126,12 +133,17 @@ export function assessTierAlert(
   } else {
     const carry = prev !== null && prev.out_dir === gap && prev.out_tier === o.keeperTier && prev.out_since !== null;
     const since = carry ? prev.out_since! : nowSec;
-    // Held time is counted as the rule counts time at depth (#4075 r3): a
-    // gap between runs with evidence longer than the rule's interval does
-    // not count, so sparse runs never make a healthy signer look stuck.
+    // Held time is counted as the rule counts time at depth (#4075 r3, r4).
+    // Up: the rule's own count, which it ends whenever it would (a gap
+    // longer than its interval, an unread chain measurement). Down: the rule
+    // steps down in the run that measures it, so the same interval rule is
+    // applied here to the time the gap has been seen.
     const last = carry ? (prev.out_last ?? prev.out_since!) : nowSec;
     const step = nowSec - last;
-    const heldSec = (carry ? (prev.out_held ?? 0) : 0) + (step >= 0 && step <= rules.intervalSec ? step : 0);
+    const heldSec =
+      gap === 'up'
+        ? (o.upDepthSec ?? 0)
+        : (carry ? (prev.out_held ?? 0) : 0) + (step >= 0 && step <= rules.intervalSec ? step : 0);
     const waitSec = gap === 'down' ? DOWN_WAIT_SEC : requiredSeconds(o.keeperTier + 1, rules) + UP_SLACK_SEC;
     outOfStep = { kind: heldSec > waitSec ? 'overdue' : 'waiting', dir: gap, since, heldSec, waitSec };
     out = { out_dir: gap, out_since: since, out_tier: o.keeperTier, out_last: nowSec, out_held: heldSec };
@@ -269,6 +281,10 @@ export function d1TierAlertDeps(env: Env): TierAlertDeps {
   };
 }
 
+class AlertDeadline extends Error {
+  override name = 'AlertDeadline';
+}
+
 /** Whether the alert is armed: its own flag, read like every arming flag. */
 export function tierAlertArmed(env: Pick<Env, 'LIQUIDITY_TIER_ALERT_ENABLED'>): boolean {
   return env.LIQUIDITY_TIER_ALERT_ENABLED === 'true' || env.LIQUIDITY_TIER_ALERT_ENABLED === '1';
@@ -286,18 +302,32 @@ export async function runTierAlert(
   ctx: AlertContext,
   nowSec: number,
   rules: TierRules,
+  /** Wall-clock ms by which every store call and post must have settled
+   *  (#4075 r4); one still in flight then ends the step, state unchanged. */
+  stopAtMs: number = Number.POSITIVE_INFINITY,
 ): Promise<string> {
+  const within = <T>(work: Promise<T>): Promise<T> =>
+    settleBy(work, stopAtMs, () => {
+      throw new AlertDeadline();
+    });
+  const d: TierAlertDeps = {
+    get: (c, a) => within(deps.get(c, a)),
+    put: (r) => within(deps.put(r)),
+    send: (c, k, t, i) => within(deps.send(c, k, t, i)),
+    prior: (k) => within(deps.prior(k)),
+    clear: (k) => within(deps.clear(k)),
+  };
   try {
-    const prev = await deps.get(ctx.chainId, ctx.asset);
+    const prev = await d.get(ctx.chainId, ctx.asset);
     const a = assessTierAlert(prev, o, ctx.chainId, ctx.asset, nowSec, rules);
     const notes: string[] = [];
 
     let row = a.row;
     if (a.change !== null) {
       const key = changeKey(ctx.chainId, ctx.asset, a.change.to);
-      const outcome = await deps.send(ctx.chainId, key, changeText(a.change, o, ctx), 0);
+      const outcome = await d.send(ctx.chainId, key, changeText(a.change, o, ctx), 0);
       // A change is told once: its de-duplication record is not kept.
-      if (delivered(outcome)) await deps.clear(key);
+      if (delivered(outcome)) await d.clear(key);
       notes.push(`change ${a.change.from}->${a.change.to} ${outcome}`);
       if (!delivered(outcome)) row = a.rowUndelivered;
     }
@@ -305,7 +335,7 @@ export async function runTierAlert(
     const s = a.outOfStep;
     if (s.kind === 'overdue') {
       const key = outOfStepKey(ctx.chainId, ctx.asset, s.dir);
-      notes.push(`out of step ${s.dir} ${await deps.send(ctx.chainId, key, outOfStepText(s, o, ctx, nowSec), RESEND_SEC)}`);
+      notes.push(`out of step ${s.dir} ${await d.send(ctx.chainId, key, outOfStepText(s, o, ctx, nowSec), RESEND_SEC)}`);
     } else if (s.kind === 'waiting') {
       notes.push(`out of step ${s.dir} for ${s.heldSec}s of ${s.waitSec}s`);
     } else if (s.kind === 'unknown') {
@@ -317,28 +347,29 @@ export async function runTierAlert(
       for (const dir of ['down', 'up'] as const) {
         if ((s.kind === 'overdue' || s.kind === 'waiting') && s.dir === dir) continue;
         const openKey = outOfStepKey(ctx.chainId, ctx.asset, dir);
-        if ((await deps.prior(openKey)) === null) continue;
+        if ((await d.prior(openKey)) === null) continue;
         const now =
           s.kind === 'none'
             ? `matches its evidence again: keeperTier ${o.keeperTier}`
             : `is no longer out of step ${dir === 'up' ? 'upward' : 'downward'}; it is now out of step the other way, at keeperTier ${o.keeperTier}`;
-        const outcome = await deps.send(
+        const outcome = await d.send(
           ctx.chainId,
           recoveredKey(ctx.chainId, ctx.asset, dir),
           `Recovered: the confidence tier on ${ctx.chainName} (${ctx.chainId}) for asset ${ctx.asset} ${now}. ${evidenceLine(o, ctx)}`,
           0,
         );
         if (delivered(outcome)) {
-          await deps.clear(openKey);
-          await deps.clear(recoveredKey(ctx.chainId, ctx.asset, dir));
+          await d.clear(openKey);
+          await d.clear(recoveredKey(ctx.chainId, ctx.asset, dir));
         }
         notes.push(`recovered ${dir} ${outcome}`);
       }
     }
 
-    await deps.put(row);
+    await d.put(row);
     return notes.length > 0 ? `alert: ${notes.join(', ')}` : 'alert: nothing to tell';
   } catch (err) {
+    if (err instanceof AlertDeadline) return 'alert step stopped at its deadline, state unchanged';
     return `alert step failed, state unchanged: ${err instanceof Error ? err.name : 'error'}`;
   }
 }

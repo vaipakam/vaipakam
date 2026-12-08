@@ -561,7 +561,14 @@ const ALERT_STEP_MS = 2 * OPS_POST_TIMEOUT_MS + 5_000;
 /** The last moment an alert step may start: it then ends by the deadline
  *  plus half the run's margin, so the pass still starts its next run. Pure. */
 export function alertStartCutoffMs(deadlineMs: number): number {
-  return deadlineMs + RUN_DEADLINE_MARGIN_MS / 2 - ALERT_STEP_MS;
+  return alertStopMs(deadlineMs) - ALERT_STEP_MS;
+}
+
+/** When every alert step's store call or post must have settled: one in
+ *  flight then ends its step, whatever the store's own timeouts (#4075 r4).
+ *  Pure. */
+export function alertStopMs(deadlineMs: number): number {
+  return deadlineMs + RUN_DEADLINE_MARGIN_MS / 2;
 }
 
 /** What a run shares across its chains: the outside sources' asks, for the
@@ -625,7 +632,14 @@ async function runRelayForChain(
         alertsLeft += 1;
         return;
       }
-      const note = await runTierAlert(alertDeps, o, alertCtx(asset, outsideHold), Math.floor(Date.now() / 1000), cfg.rules);
+      const note = await runTierAlert(
+        alertDeps,
+        o,
+        alertCtx(asset, outsideHold),
+        Math.floor(Date.now() / 1000),
+        cfg.rules,
+        alertStopMs(deadlineMs),
+      );
       console.log(`[keeper] liq-confidence chain=${chain.name} asset=${asset.toLowerCase()} ${note}`);
     });
   };
@@ -697,7 +711,7 @@ async function runRelayForChain(
     // Rule 1: no route answered — no evidence, nothing moves, nothing written.
     // The alert still reports a tier change the chain shows.
     if (routeTier === null) {
-      alert(asset, { keeperTier, measured: null, routeTier: null, chainTier: null }, null);
+      alert(asset, { keeperTier, measured: null, routeTier: null, chainTier: null, upDepthSec: null }, null);
       continue;
     }
 
@@ -757,7 +771,10 @@ async function runRelayForChain(
       cfg.rules,
     );
     // Rule 8: each step and its evidence is stated.
-    alert(asset, { keeperTier, measured, routeTier, chainTier }, outsideHold);
+    // The upward gap is timed by the rule's own count (`held` is the
+    // evidence the store keeps until a send lands), never a second count.
+    const upDepthSec = held.toward_tier === keeperTier + 1 ? held.depth_seconds : null;
+    alert(asset, { keeperTier, measured, routeTier, chainTier, upDepthSec }, outsideHold);
     const said =
       `[keeper] liq-confidence chain=${chain.name} asset=${key} agg=${routeTier} measured=${measured} ` +
       `chain=${chainTier ?? 'unread'} keeperTier=${keeperTier}${outside}: ${note}`;

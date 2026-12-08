@@ -14,9 +14,10 @@
 --   out_tier   the keeperTier when it was first seen; a different keeperTier
 --              starts the wait again.
 --   out_last   unix s of the last run that saw the condition with evidence.
---   out_held   seconds the condition has held, counted the way the rule
---              counts time at depth: a gap between runs longer than the
---              rule's interval does not count (#4075 r3).
+--   out_held   seconds the condition has held: for 'up', the rule's own
+--              confirmed time toward the next step (keeper_tier_evidence);
+--              for 'down', counted the same way, so a gap between runs longer
+--              than the rule's interval does not count (#4075 r3, r4).
 --
 -- `chain_id` and no `diamond` column, so the keeper's epoch reset
 -- (keeperEpoch.ts) clears it when a chain gets a new Diamond: tiers are the
