@@ -635,6 +635,35 @@ describe('owner alert budget (#3434)', () => {
     expect(tried.slice(5, 6)).toEqual([owner(5)]);
   });
 
+  it('outflow: owners whose send must be retried take turns, the longest since their last attempt first', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    for (let i = 0; i < 6; i++) {
+      settings(db, owner(i), 1);
+      addRow(db, 10, i, 1, move(owner(i)));
+    }
+    const passes: string[][] = [];
+    let attemptsOf5 = 0;
+    const { deps } = outflowDeps(d1, {
+      deliver: async (m) => {
+        passes[passes.length - 1]!.push(m.wallet);
+        if (m.wallet !== owner(5)) return 'retry';
+        attemptsOf5 += 1;
+        // Owner 5's chat fails on the first attempt, then recovers.
+        return attemptsOf5 === 1 ? 'retry' : 'sent';
+      },
+    });
+    for (let p = 0; p < 3; p++) {
+      passes.push([]);
+      await runVaultOutflowPass(deps);
+    }
+    expect(passes[0]).toEqual([0, 1, 2, 3, 4].map(owner));
+    expect(passes[1]).toEqual([5, 0, 1, 2, 3].map(owner));
+    // Owner 4 and owner 5 waited longest, so they go first; owner 5 is told.
+    expect(passes[2]).toEqual([4, 5, 0, 1, 2].map(owner));
+    expect(attemptsOf5).toBe(2);
+  });
+
   it('delegation: a change it cannot afford to tell is left for the next invocation, first in line', async () => {
     const { d1, db } = sqliteD1();
     for (let i = 0; i < 3; i++) settings(db, owner(i), null);

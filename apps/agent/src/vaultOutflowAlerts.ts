@@ -137,7 +137,8 @@ interface Cursor {
 /** What is already done in the transaction the pass is holding (a Telegram
  *  send there must be retried, or the tick's owner bound cut it): the owners
  *  each channel went to, the owners finished (told, or not wanted), and the
- *  owners tried but not finished, who wait behind those not tried yet so a
+ *  owners tried but not finished, in the order of their last attempt, who
+ *  wait behind those not tried yet and take turns among themselves, so a
  *  send that keeps failing never holds the rest back. The next tick does only
  *  what is not done, so it never repeats a message that went. */
 interface Held {
@@ -438,8 +439,10 @@ async function alertOwners(
 ): Promise<{ sent: number; skipped: number; retry: boolean; more: boolean; used: number }> {
   const byOwner = view.byOwner;
   const pending = [...byOwner.keys()].filter((o) => !done.seen.includes(o));
-  // Owners not tried yet first, then those whose send must be retried.
-  const ordered = [...pending.filter((o) => !done.tried.includes(o)), ...pending.filter((o) => done.tried.includes(o))];
+  // Owners not tried yet first, then those whose send must be retried, the
+  // longest since their last attempt first (`tried` is kept in attempt
+  // order), so retries take turns and no fixed prefix holds the rest back.
+  const ordered = [...pending.filter((o) => !done.tried.includes(o)), ...done.tried.filter((o) => pending.includes(o))];
   const owners = ordered.slice(0, OWNERS_PER_LOOKUP);
   const flags = await settingsOf(d.db, d.chainId, owners);
   const out = { sent: 0, skipped: 0, retry: false, more: ordered.length > owners.length, used: 0 };
@@ -515,8 +518,11 @@ async function alertOwners(
       // Push is best effort: tried once per transaction, never repeated.
       done.push.push(owner);
     }
+    // A retried owner moves to the back of `tried`: last attempted, last
+    // in line next time.
+    done.tried = done.tried.filter((o) => o !== owner);
     if (!retryHere) done.seen.push(owner);
-    else if (!done.tried.includes(owner)) done.tried.push(owner);
+    else done.tried.push(owner);
   }
   return out;
 }
