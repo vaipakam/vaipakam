@@ -2328,6 +2328,139 @@ contract ProtectedVaultTest is Test {
         assertEq(token.balanceOf(friendVault) - before, 2 ether, "landed in the destination's vault");
         assertEq(token.balanceOf(friend), 0, "not in its wallet");
     }
+
+    // ─── VLT-032: a withdrawal of the account by each other kind of caller ─
+
+    /// @dev `who` asks a withdrawal of `user`'s account to its own wallet:
+    ///      refused as not the account's manager, and nothing moves.
+    function _refusedWithdrawalBy(address who) internal {
+        address v = _vault(user);
+        uint256 before = token.balanceOf(v);
+        vm.prank(who);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.NotAccountManager.selector, user, who));
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, who);
+        assertEq(token.balanceOf(v), before, "nothing moved");
+    }
+
+    /// @notice A signer in force may not withdraw the account.
+    /// @custom:spec VLT-032 functional signer
+    function testVlt032_aSignerCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1);
+        _refusedWithdrawalBy(s1);
+    }
+
+    /// @notice A wallet whose addition as a signer waits may not withdraw.
+    /// @custom:spec VLT-032 functional nominee
+    function testVlt032_aNomineeCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        P.call(address(diamond), user, user, abi.encodeCall(VaultProtection.signerChange, (uint8(1), s1, P.direct(user))));
+        P.call(address(diamond), user, s1, abi.encodeCall(VaultProtection.signerChange, (uint8(2), s1, P.direct(s1))));
+        _refusedWithdrawalBy(s1);
+    }
+
+    /// @notice A destination in force may be paid, but may not withdraw.
+    /// @custom:spec VLT-032 functional destination
+    function testVlt032_aDestinationCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        P.allow(address(diamond), user, user, friend, DELAY);
+        _refusedWithdrawalBy(friend);
+    }
+
+    /// @notice A destination still waiting its delay may not withdraw.
+    /// @custom:spec VLT-032 functional waiting-destination
+    function testVlt032_aWaitingDestinationCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        P.call(address(diamond), user, user, abi.encodeCall(VaultProtection.addAllowlisted, (friend, P.direct(user))));
+        _refusedWithdrawalBy(friend);
+    }
+
+    /// @notice A destination that was removed may not withdraw.
+    /// @custom:spec VLT-032 functional former-destination
+    function testVlt032_aFormerDestinationCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        P.allow(address(diamond), user, user, friend, DELAY);
+        P.removeAllowed(address(diamond), user, user, friend);
+        _refusedWithdrawalBy(friend);
+    }
+
+    /// @notice The recovery address in force may not withdraw the account.
+    /// @custom:spec VLT-032 functional recovery-address
+    function testVlt032_theRecoveryAddressCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1); // waits for the recovery address to come into force
+        (address inForce,,,,) = _v().protectionRecovery();
+        assertEq(inForce, P.recoveryOf(user), "in force");
+        _refusedWithdrawalBy(inForce);
+    }
+
+    /// @notice A recovery address still waiting to come into force may not withdraw.
+    /// @custom:spec VLT-032 functional waiting-recovery-address
+    function testVlt032_aWaitingRecoveryAddressCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        (address inForce, address pending,,,) = _v().protectionRecovery();
+        assertEq(inForce, address(0), "not yet in force");
+        assertEq(pending, P.recoveryOf(user), "waiting");
+        _refusedWithdrawalBy(pending);
+    }
+
+    /// @notice A recovery address replaced by a later one may not withdraw.
+    /// @custom:spec VLT-032 functional former-recovery-address
+    function testVlt032_aFormerRecoveryAddressCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1);
+        address first = P.recoveryOf(user);
+        uint256 nextKey = 0xBEEF02;
+        P.requestRecovery(address(diamond), user, user, nextKey);
+        vm.warp(block.timestamp + 30 days);
+        (address inForce,,,,) = _v().protectionRecovery();
+        assertEq(inForce, vm.addr(nextKey), "the later address is in force");
+        _refusedWithdrawalBy(first);
+    }
+
+    /// @notice A keeper approved only for locking may lock, but not withdraw.
+    /// @custom:spec VLT-032 functional lock-keeper
+    function testVlt032_aLockKeeperCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        vm.startPrank(user);
+        ProfileFacet(address(diamond)).setKeeperAccess(true);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+        vm.stopPrank();
+        _refusedWithdrawalBy(keeper);
+    }
+
+    /// @notice The wallet proposed to replace the owner, before the replacement
+    ///         completes, may not withdraw.
+    /// @custom:spec VLT-032 functional waiting-owner
+    function testVlt032_aWaitingOwnerCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        _threeSigners();
+        P.propose(address(diamond), user, s1, nominee);
+        P.approve(address(diamond), user, s2, nominee);
+        _refusedWithdrawalBy(nominee);
+    }
+
+    /// @notice A signer whose removal has applied may not withdraw.
+    /// @custom:spec VLT-032 functional former-signer
+    function testVlt032_aFormerSignerCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1);
+        P.call(address(diamond), user, user, abi.encodeCall(VaultProtection.signerChange, (uint8(3), s1, P.direct(user))));
+        vm.warp(block.timestamp + DELAY);
+        _v().protect(abi.encodeCall(VaultProtection.finalizeSigner, (s1)));
+        _refusedWithdrawalBy(s1);
+    }
 }
 
 /// @dev Exposes `LibDepositoryLedger` on its own storage for the unit test.
