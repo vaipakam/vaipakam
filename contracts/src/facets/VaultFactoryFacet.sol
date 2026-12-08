@@ -7,6 +7,7 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibRewardCustody} from "../libraries/LibRewardCustody.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -298,8 +299,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         // #667 — measured at the proxy and refused unless it arrived in
         // full, so the tracked balance (and every lien and offer amount set
         // from `amount`) never exceeds what the vault holds.
-        LibDelivery.pullExact(token, user, proxy, amount);
-        LibVaipakam.recordVaultDeposit(user, token, amount);
+        LibVaultArrival.heldPulledExact(user, user, proxy, token, amount);
     }
 
     /**
@@ -340,8 +340,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         // #1281-011 — measured and refused unless it arrived in full, so a
         // repayment can never record a lender's due above what reached the
         // lender's vault.
-        LibDelivery.pullExact(token, payer, proxy, amount);
-        LibVaipakam.recordVaultDeposit(user, token, amount);
+        LibVaultArrival.heldPulledExact(payer, user, proxy, token, amount);
     }
 
     /**
@@ -366,15 +365,8 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         uint256 amount,
         uint256 loanId
     ) external onlyDiamondInternal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.sanctionedDepositExemptUser = user;
-        address proxy = getOrCreateUserVault(user);
-        s.sanctionedDepositExemptUser = address(0);
-        LibDelivery.pullExact(token, payer, proxy, amount);
-        LibVaipakam.recordVaultDeposit(user, token, amount);
-        if (LibVaipakam.isSanctionedAddress(user)) {
-            emit LibSanctionedLock.SanctionedProceedsLocked(loanId, user, token, amount);
-        }
+        // #2624 — the one implementation of a payer-funded close-out delivery.
+        LibSanctionedLock.depositLockedFrom(LibVaipakam.storageSlot(), payer, user, loanId, token, amount);
     }
 
     /**
@@ -446,12 +438,11 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         uint256 amount
     ) external onlyDiamondInternal {
         address proxy = getOrCreateUserVault(user);
-        IERC20(token).safeTransfer(proxy, amount);
-        LibVaipakam.recordVaultDeposit(user, token, amount);
         // A reward paid into the vault is the owner's, free: it joins the
         // depository holding, so the owner (or a replacement controller)
-        // can withdraw it like a deposit.
-        LibDepositoryLedger.credit(user, token, 0, amount);
+        // can withdraw it like a deposit. #2624 — refused unless it all
+        // arrived, so the record never names tokens the vault lacks.
+        LibVaultArrival.freeExact(user, proxy, token, amount);
     }
 
     /**

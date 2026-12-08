@@ -7,6 +7,7 @@ import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
@@ -133,8 +134,7 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         );
         if (!success) revert CollateralSwapAllRoutesFailed();
         if (spent != oldAmount) revert CollateralSwapPartialFill(spent, oldAmount);
-        LibDelivery.pushExact(newAsset, LibFacet.getOrCreateVault(loan.borrower), out);
-        LibVaipakam.recordVaultDeposit(loan.borrower, newAsset, out);
+        LibVaultArrival.heldExact(loan.borrower, LibFacet.getOrCreateVault(loan.borrower), newAsset, out);
 
         _rebase(loan, loanId, newAsset, out, lender, slot);
         CollateralSwapCheckFacet(address(this)).requireSwapAdmissible(loanId, slotMaxLtvBps);

@@ -20,6 +20,7 @@ import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LenderSideFacet} from "./LenderSideFacet.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibLegAttempt} from "../libraries/LibLegAttempt.sol";
 
@@ -372,8 +373,9 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             )
         );
         if (fromDiamond > 0) {
-            LibDelivery.requireFull(asset, fromDiamond, LibDelivery.pushMeasured(asset, oldLenderVault, fromDiamond));
-            LibVaipakam.recordVaultDeposit(oldLender, asset, fromDiamond);
+            // Refused unless all of it arrived; booked by the one arrival
+            // helper (#2624).
+            LibVaultArrival.heldExact(oldLender, oldLenderVault, asset, fromDiamond);
         }
         LibSanctionedLock.end(s, oldLender, oldLoanId, asset, net + fromDiamond);
     }
@@ -610,7 +612,11 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         uint256 sellersNet;
         (sellersGross, sellersNet) = _paySellersFirst(t.loanId, address(0), t.asset, interestGross, t.amount);
         holderShare = t.amount - sellersNet;
-        if (holderShare > 0) LibDelivery.pushExact(t.asset, LibFacet.getOrCreateVault(lenderHolder), holderShare);
+        // Paid outright to the holder (no claim row follows), so it is theirs
+        // to withdraw: booked as free balance (#2624).
+        if (holderShare > 0) {
+            LibVaultArrival.freeExact(lenderHolder, LibFacet.getOrCreateVault(lenderHolder), t.asset, holderShare);
+        }
         _paid(t, payer, t.amount, false);
     }
 

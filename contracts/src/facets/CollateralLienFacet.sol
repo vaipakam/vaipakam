@@ -3,6 +3,9 @@ pragma solidity ^0.8.29;
 
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 
 /**
  * @title  CollateralLienFacet
@@ -49,6 +52,29 @@ contract CollateralLienFacet {
     ///         {LibEncumbrance.incrementCollateralLien}.
     function incrementCollateralLien(uint256 loanId, uint256 added) external onlyDiamondInternal {
         LibEncumbrance.incrementCollateralLien(loanId, added);
+    }
+
+    /// @notice Return `amount` of a loan's collateral, which the Diamond holds
+    ///         unspent after a swap-to-repay's partial fill, to the borrower's
+    ///         vault, and put it back under the loan's collateral lien. Both
+    ///         swap-to-repay routes self-call it (#2624).
+    /// @dev    The borrower's vault is resolved under the narrow move-out
+    ///         window (the stored borrower may have been flagged since the
+    ///         loan began, and this returns their own collateral; their vault
+    ///         already exists, so none is created for a flagged wallet), never
+    ///         spanning the token transfer. The arrival is refused unless all
+    ///         of `amount` reached the vault, so the re-lien and the loan's
+    ///         collateral match what the vault holds. Lives here because both
+    ///         swap-to-repay facets sit at the EIP-170 ceiling.
+    function returnCollateralAndRelien(uint256 loanId, uint256 amount) external onlyDiamondInternal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address borrower = loan.borrower;
+        LibSanctionedLock.beginMoveOut(s, borrower);
+        address vault = LibFacet.getOrCreateVault(borrower);
+        LibSanctionedLock.endMoveOut(s);
+        LibVaultArrival.heldExact(borrower, vault, loan.collateralAsset, amount);
+        LibEncumbrance.incrementCollateralLien(loanId, amount);
     }
 
     /// @notice Re-create the lien from the loan row's current borrower and

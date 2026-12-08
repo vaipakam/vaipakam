@@ -1577,6 +1577,11 @@
     "WithdrawalDelayOutOfRange": {
       "actor": "operator",
       "message": "The withdrawal delay for every account must be between 12 and 72 hours."
+    },
+    "VaultArrivalNotOwnersVault": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "An internal check on where funds were being placed failed, so nothing moved. Please report it."
     }
   }
 }

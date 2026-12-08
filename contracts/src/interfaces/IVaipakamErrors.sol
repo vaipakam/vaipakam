@@ -54,6 +54,11 @@ interface IVaipakamErrors {
     ///         refuse). A forced close-out crediting the protocol's own
     ///         custody acts on what arrived instead (see {LibDelivery}).
     error TokenDeliveryShort(address token, uint256 requested, uint256 received);
+    /// @notice #2624 — an arrival into a vault ({LibVaultArrival}) named a
+    ///         vault that is not `owner`'s own, so the asset and the tracked
+    ///         holding would have named different accounts. Should be
+    ///         impossible: every caller resolves the vault from `owner`.
+    error VaultArrivalNotOwnersVault(address owner, address vault);
     /// @notice #2440 — a move out of the protocol's custody (the Diamond, or
     ///         a user's vault) cost that sender `debited`, more than the
     ///         `sent` it was asked to send (a token that charges its sender on

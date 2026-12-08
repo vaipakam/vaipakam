@@ -366,25 +366,13 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         if (partialFillRefund > 0) {
             // #2440 — refused unless the vault got all of it back, so the
             // re-lien and the loan's collateral match what the vault holds.
-            // On the instruction entry the stored borrower may have been
-            // flagged since: resolve their existing vault under the narrow
-            // move-out window, never spanning the swap.
-            if (instructed) LibSanctionedLock.beginMoveOut(s, loan.borrower);
-            LibDelivery.pushExact(
-                loan.collateralAsset,
-                LibFacet.getOrCreateVault(loan.borrower),
-                partialFillRefund
-            );
-            if (instructed) LibSanctionedLock.endMoveOut(s);
-            LibVaipakam.recordVaultDeposit(
-                loan.borrower,
-                loan.collateralAsset,
-                partialFillRefund
-            );
-            // #407 PR 4 round-1 — restore the lien for the dust that
-            // landed back in the borrower vault; the loan stays Active
-            // and that collateral still backs it.
-            _incrementLienAtSwapToRepayPartial(loanId, partialFillRefund);
+            // #407 PR 4 round-1 — the dust that lands back in the borrower
+            // vault goes back under the lien; the loan stays Active and that
+            // collateral still backs it. The vault is resolved under the
+            // narrow move-out window (on the instruction entry the stored
+            // borrower may have been flagged since), never spanning the swap.
+            // Both steps run on CollateralLienFacet (#2624, EIP-170 room).
+            _callEncumb2(CollateralLienFacet.returnCollateralAndRelien.selector, loanId, partialFillRefund);
         }
 
 
@@ -428,7 +416,4 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         _callEncumb2(CollateralLienFacet.decrementCollateralLien.selector, loanId, consumed);
     }
 
-    function _incrementLienAtSwapToRepayPartial(uint256 loanId, uint256 added) private {
-        _callEncumb2(CollateralLienFacet.incrementCollateralLien.selector, loanId, added);
-    }
 }

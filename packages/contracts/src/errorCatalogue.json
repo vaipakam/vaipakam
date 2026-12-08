@@ -629,6 +629,7 @@
     "0x5d3eb8f5": {"signature":"SaleListingActive()","name":"SaleListingActive","inputs":[],"source":"platform","shownByName":true},
     "0x5d79ccf8": {"signature":"AutoExtendDisabled()","name":"AutoExtendDisabled","inputs":[],"source":"platform"},
     "0x5d83fb8e": {"signature":"RewardCustodyNftToDiamondTreasury()","name":"RewardCustodyNftToDiamondTreasury","inputs":[],"source":"platform"},
+    "0x5d97d3df": {"signature":"VaultArrivalNotOwnersVault(address,address)","name":"VaultArrivalNotOwnersVault","inputs":[{"name":"owner","type":"address"},{"name":"vault","type":"address"}],"source":"platform","actor":"nobody","message":"An internal check on where funds were being placed failed, so nothing moved. Please report it.","internal":true},
     "0x5d99ea62": {"signature":"TierLtvHaircutTooHigh(uint8,uint16)","name":"TierLtvHaircutTooHigh","inputs":[{"name":"tier","type":"uint8"},{"name":"haircutBps","type":"uint16"}],"source":"platform"},
     "0x5dab9810": {"signature":"UnexpectedTokens(uint256)","name":"UnexpectedTokens","inputs":[{"name":"count","type":"uint256"}],"source":"platform"},
     "0x5e5f96f6": {"signature":"BuybackTokenNoConvert(address)","name":"BuybackTokenNoConvert","inputs":[{"name":"token","type":"address"}],"source":"platform"},

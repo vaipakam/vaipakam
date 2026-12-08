@@ -269,7 +269,8 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         //    share to the held path
         //    ({SettlementLegFacet.holdLenderResidentOrPark}, #3396) in the same change.
         if (lenderShare > 0) {
-            (uint256 holderShare, uint256 sellersGross) = abi.decode(
+            // The leg books the holder's share as free balance (#2624).
+            (, uint256 sellersGross) = abi.decode(
                 LibFacet.crossFacetCallReturn(
                     abi.encodeCall(
                         SettlementLegFacet.payExtensionInterest,
@@ -291,12 +292,6 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
                 ),
                 (uint256, uint256)
             );
-            if (holderShare > 0) {
-                LibVaipakam.recordVaultDeposit(lenderHolder, principalAsset, holderShare);
-                // Paid outright to the holder (no claim row follows), so it is
-                // theirs to withdraw.
-                LibDepositoryLedger.credit(lenderHolder, principalAsset, 0, holderShare);
-            }
             LibInterestLedger.holderPaid(s, loan, interestGross - sellersGross);
         } else {
             // Nothing for the lender side: the ledger still records the

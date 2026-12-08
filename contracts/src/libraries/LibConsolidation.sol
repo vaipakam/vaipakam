@@ -12,6 +12,7 @@ import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibInteractionRewards} from "./LibInteractionRewards.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibFacet} from "./LibFacet.sol";
+import {LibVaultArrival} from "./LibVaultArrival.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {LenderIntentFacet} from "../facets/LenderIntentFacet.sol";
 import {InteractionRewardsFacet} from "../facets/InteractionRewardsFacet.sol";
@@ -461,18 +462,10 @@ library LibConsolidation {
 
         if (is721) {
             LibVaultOutflow.toDiamond(stored, LibVaultOutflow.ERC721, asset, tokenId, 1, loanId, OutflowReason.CONSOLIDATION); // leg 1 → Diamond
-            IERC721(asset).safeTransferFrom(address(this), toProxy, tokenId); // leg 2
-            LibVaipakam.recordVaultDeposit(current, asset, tokenId, 1);
+            LibVaultArrival.heldNFT(current, toProxy, asset, tokenId, 1, true); // leg 2
         } else {
             LibVaultOutflow.toDiamond(stored, LibVaultOutflow.ERC1155, asset, tokenId, amount, loanId, OutflowReason.CONSOLIDATION); // leg 1 → Diamond
-            IERC1155(asset).safeTransferFrom(
-                address(this),
-                toProxy,
-                tokenId,
-                amount,
-                ""
-            ); // leg 2
-            LibVaipakam.recordVaultDeposit(current, asset, tokenId, amount);
+            LibVaultArrival.heldNFT(current, toProxy, asset, tokenId, amount, false); // leg 2
         }
 
         // Defensive: the ReceiverFacet consumes the pin on accept; clear it
