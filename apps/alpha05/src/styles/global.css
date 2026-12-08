@@ -2296,6 +2296,9 @@ a.btn {
   width: 100%;
   min-width: 0;
 }
+.rates-curve {
+  margin: 8px 0 12px;
+}
 .rate-chart svg {
   display: block;
   overflow: visible;
