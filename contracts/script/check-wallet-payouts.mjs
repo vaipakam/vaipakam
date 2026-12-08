@@ -77,6 +77,7 @@ export const ALLOWED = [
   { site: 'src/libraries/LibSanctionedLock.sol:LibSanctionedLock.depositLocked', count: 1, reason: INTO_VAULT },
   { site: 'src/libraries/LibFacet.sol:LibFacet.creditOwnVault', count: 1, reason: INTO_VAULT },
   { site: 'src/libraries/LibFacet.sol:LibFacet.depositForNewLender', count: 1, reason: INTO_VAULT },
+  { site: 'src/facets/CollateralSwapFacet.sol:CollateralSwapFacet.swapCollateral', count: 1, reason: `${INTO_VAULT} The borrower's vault: the swapped collateral, recorded there and placed under the loan's lien in the same step.` },
   { site: 'src/facets/RefinanceFacet.sol:RefinanceFacet._settlePayoff', count: 1, reason: `${INTO_VAULT} The old lender's vault.` },
   { site: 'src/facets/SwapToRepayFacet.sol:SwapToRepayFacet._swapToRepayFull', count: 1, reason: `${INTO_VAULT} A swap's unused collateral back to the borrower's vault.` },
   { site: 'src/facets/SwapToRepayPartialFacet.sol:SwapToRepayPartialFacet._swapToRepayPartial', count: 1, reason: `${INTO_VAULT} A swap's unused collateral back to the borrower's vault.` },
