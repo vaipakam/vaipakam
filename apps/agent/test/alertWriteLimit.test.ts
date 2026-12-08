@@ -38,6 +38,7 @@ describe('ALERT_WRITE_RATELIMIT at the entry point', () => {
     ['POST', '/link/telegram'],
     ['POST', '/unlink/telegram'],
     ['POST', '/telegram/test'],
+    ['POST', '/telegram/status'],
   ] as const) {
     it(`refuses ${method} ${path} with 429 when the limiter says no, keyed by the caller's IP`, async () => {
       const { env, keys } = rawEnv(false);

@@ -178,6 +178,14 @@ export function recordAnswer(chainId: number, wallet: Hex, action: AlertAction, 
       const pending = answer.scope === 'wallet' ? answer.pending : [...before.filter((p) => p.chainId !== chainId), ...answer.pending];
       writeKnown(id, wallet, { telegram, held: { at, pending } });
     }
+  } else if (answer.action === 'link-status') {
+    // #3573 — the service's own answer for this network replaces what an
+    // earlier unlink answer said is held here: a removal still waiting, or
+    // none. A chat move is not a removal, so it holds nothing here.
+    if (answer.chainId !== chainId) return;
+    const before = readKnown(chainId, wallet).held?.pending ?? [];
+    const here = answer.linked && answer.pending?.kind === 'unlink' ? [{ chainId, effectiveAt: answer.pending.effectiveAt }] : [];
+    writeKnown(chainId, wallet, { held: { at, pending: [...before.filter((p) => p.chainId !== chainId), ...here] } });
   } else if (typeof action !== 'string') {
     const { bands, dueDateReminders, pushAlerts, vaultOutflowAlerts } = action.save;
     writeKnown(chainId, wallet, {

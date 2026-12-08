@@ -45,6 +45,7 @@ import {
   buildAlertPhraseMessage,
   buildAlertSettingsMessage,
   buildTelegramLinkMessage,
+  buildTelegramStatusMessage,
   buildTelegramTestMessage,
   buildTelegramUnlinkMessage,
   requestKeyHash,
@@ -219,10 +220,13 @@ export interface AlertPrefs extends AlertBands {
   repayDue: boolean;
   /** "Message me if my loan gets risky" — HF-band alerts. */
   risky: boolean;
-  /** Optimistic local record that the Telegram handshake was done —
-   *  the agent has no read-back endpoint, so this mirrors what the
-   *  user completed on this device. Unlink stays reachable even when
-   *  this is false (linked elsewhere / storage cleared). */
+  /** What this browser last learned about the Telegram link: set by a
+   *  test alert that reached the chat or by the agent's status read, and
+   *  cleared by an unlink or a status read that found none (#3573). The
+   *  card never states it as the link's status: that is the agent's
+   *  signed read ({@link fetchTelegramLinkStatus}), and this is only the
+   *  optimistic state shown right after a handshake, until the read
+   *  confirms it. Unlink stays reachable whatever it says. */
   telegramLinked: boolean;
   /** Push rail opt-in. One-way on the backend: `push_channel` is
    *  COALESCE-preserved on later saves, so enabling sticks and there
@@ -657,6 +661,78 @@ export interface TelegramUnlinkOutcome {
   /** #3922 — the request reference when `protectionUnknown` (a service
    *  refusal the card shows); null otherwise. */
   reference: string | null;
+}
+
+// ─── The link status (#3573) ─────────────────────────────────────────────
+
+/** A removal (`unlink`) or chat move (`replace`) waiting under protected
+ *  mode. `effectiveAt` (unix seconds) is null while the chat being removed
+ *  has not yet received the notice: the wait has not started.
+ *  `delaySeconds` is the wait, null when the answer did not say. */
+export interface TelegramPendingChange {
+  kind: 'unlink' | 'replace';
+  effectiveAt: number | null;
+  delaySeconds: number | null;
+}
+
+/** The Telegram link on one network, as the alert service holds it. */
+export type TelegramLinkStatus =
+  | { kind: 'linked'; linkedAt: number | null; pending: TelegramPendingChange | null }
+  | { kind: 'not-linked' };
+
+const posInt = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
+
+/** Read the service's status answer strictly: anything that is not exactly
+ *  its shape is `null`, and the card says it could not tell. */
+export function parseTelegramLinkStatus(data: Record<string, unknown> | null, chainId: number): TelegramLinkStatus | null {
+  if (!data || data.ok !== true || data.chain_id !== chainId || typeof data.linked !== 'boolean') return null;
+  if (!data.linked) return data.pending === null || data.pending === undefined ? { kind: 'not-linked' } : null;
+  const linkedAt = posInt(data.linked_at) ? data.linked_at : null;
+  let pending: TelegramPendingChange | null = null;
+  if (data.pending !== null && data.pending !== undefined) {
+    const p = data.pending as Record<string, unknown>;
+    if (p.kind !== 'unlink' && p.kind !== 'replace') return null;
+    if (!(p.effective_at === null || posInt(p.effective_at))) return null;
+    pending = {
+      kind: p.kind,
+      effectiveAt: p.effective_at as number | null,
+      delaySeconds: Number.isSafeInteger(p.delay_seconds) && (p.delay_seconds as number) >= 0 ? (p.delay_seconds as number) : null,
+    };
+  }
+  return { kind: 'linked', linkedAt, pending };
+}
+
+/** Ask the alert service whether Telegram is linked for the wallet on
+ *  `chainId`, and whether a removal or chat move is waiting (#3573). A read,
+ *  but signed (free, not a transaction): whether a wallet has Telegram
+ *  alerts is the owner's to know. Any failure is thrown, with its reference
+ *  where the service gave one, so the card says it could not tell rather
+ *  than falling back to what this browser remembers. */
+export async function fetchTelegramLinkStatus(
+  wallet: `0x${string}`,
+  chainId: number,
+  signMessage: (message: string) => Promise<string>,
+  resume?: PendingAlertRequest,
+): Promise<TelegramLinkStatus> {
+  const req =
+    resume?.kind === 'link-status'
+      ? resume
+      : newAlertRequest('link-status', wallet, chainId, '/telegram/status', { wallet, chain_id: chainId }, (issuedAt, keyHash) =>
+          buildTelegramStatusMessage(wallet, chainId, issuedAt, keyHash),
+        );
+  const res = await signAndSendAlertRequest(req, signMessage, post, req === resume ? 'resume' : 'start');
+  if (!res.ok) {
+    throw failure(
+      res,
+      signedRequestRefusal(res) ??
+        (res.status === 503 && res.data?.error === 'status-unavailable'
+          ? copy.alerts.linkStatusUnavailable
+          : `${copy.alerts.linkStatusUnavailable} (${res.status})`),
+    );
+  }
+  const status = parseTelegramLinkStatus(res.data, chainId);
+  if (!status) throw failure(res, copy.alerts.linkStatusUnavailable);
+  return status;
 }
 
 // ─── The alert phrase (#3346) ────────────────────────────────────────────
