@@ -289,8 +289,15 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     }
     return acc;
   };
+  // An expression read on its own (an attribute, a child no run reached).
+  // Like a tree, one with more rendered forms than the cap is refused as
+  // unread rather than read in part.
   const strings = (n) => {
+    const outer = capped;
+    capped = false;
     for (const text of alternatives(n)) if (text.trim()) add(n, text);
+    if (capped) out.push({ text: '', line: lineOf(n.getStart(sf)), exact: false, incomplete: true });
+    capped = outer;
   };
   const isChild = (node) => ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent);
   // A node in `inRun` has its text in a complete run read from the element

@@ -150,6 +150,10 @@ test('a tree whose runs pass the cap is refused as unread, and its parts are sti
   const flags = Array.from({ length: 7 }, (_, i) => `{f${i} ? "bonus " : ""}`).join('');
   const span = `const B = () => <p>Earn passive ${flags}income</p>;\n`;
   assert.deepEqual(ids(checkFile(rules, 'apps/www/src/pages/B.tsx', span)), ['unreadable-copy']);
+  // The same in an attribute, and in a child expression read on its own.
+  const plus = Array.from({ length: 7 }, (_, i) => `(f${i} ? "bonus " : "")`).join(' + ');
+  const attr = `const C = () => <img alt={"Earn passive " + ${plus} + "income"} />;\n`;
+  assert.deepEqual(ids(checkFile(rules, 'apps/www/src/pages/C.tsx', attr)), ['unreadable-copy']);
 });
 
 test('text in adjacent blocks never runs into one word', () => {
