@@ -8,7 +8,7 @@ This page is for teams behind a token or a collection. It says what the platform
 There is nothing to apply for. A lender or a borrower can name any ERC-20 token, ERC-721 item or ERC-1155 item in an offer, and the platform reads the same facts about every asset, from the chain, at the moment a step needs them. No form, fee, vote or review puts a token on the platform, and none takes it off.
 
 <!-- claim:asset-pause -->
-The platform's pause keys can stop new offers and new loans in one asset. Repaying and every other way out of an open loan stay open, and each pause and each lift is recorded on the chain, where anyone can read it.
+The platform's pause keys can stop new offers and new loans in one asset. While the pause holds, repaying, adding collateral, liquidation, default and collecting what is owed stay open. Steps that let backing leave a loan, or bring in a new party or a new term, wait until the pause lifts: selling a lender position, an advance against one, handing a loan to a new borrower, extending a loan in place and withdrawing spare collateral. Each pause and each lift is recorded on the chain, where anyone can read it.
 
 ## The three readings
 

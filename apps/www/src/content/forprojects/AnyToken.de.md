@@ -8,7 +8,7 @@ Diese Seite richtet sich an Teams hinter einem Token oder einer Sammlung. Sie sa
 Es gibt nichts zu beantragen. Eine Kreditgeberin oder ein Kreditnehmer kann jeden ERC-20-Token, jedes ERC-721-Objekt und jedes ERC-1155-Objekt in einem Angebot nennen, und die Plattform liest über jeden Vermögenswert dieselben Fakten, von der Chain, in dem Moment, in dem ein Schritt sie braucht. Kein Formular, keine Gebühr, keine Abstimmung und keine Prüfung bringt einen Token auf die Plattform, und nichts davon nimmt ihn herunter.
 
 <!-- claim:asset-pause -->
-Die Pausenschlüssel der Plattform können neue Angebote und neue Darlehen in einem Vermögenswert stoppen. Die Rückzahlung und jeder andere Weg aus einem offenen Darlehen bleiben offen, und jede Pause und jede Aufhebung wird auf der Chain festgehalten, wo jede Person sie lesen kann.
+Die Pausenschlüssel der Plattform können neue Angebote und neue Darlehen in einem Vermögenswert stoppen. Solange die Pause gilt, bleiben Rückzahlung, das Nachschießen von Sicherheiten, Liquidation, Ausfall und das Abholen von Ansprüchen offen. Schritte, die Sicherheiten aus einem Darlehen abziehen oder eine neue Partei oder eine neue Laufzeit hinzubringen, warten, bis die Pause aufgehoben ist: der Verkauf einer Kreditgeberposition, ein Vorschuss darauf, die Übergabe eines Darlehens an eine neue Kreditnehmerin oder einen neuen Kreditnehmer, die Verlängerung eines Darlehens an Ort und Stelle und das Abheben überschüssiger Sicherheiten. Jede Pause und jede Aufhebung wird auf der Chain festgehalten, wo jede Person sie lesen kann.
 
 ## Die drei Messungen
 

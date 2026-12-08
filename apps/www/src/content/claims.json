@@ -107,11 +107,11 @@
     },
     {
       "id": "asset-pause",
-      "feature": "The per-asset pause: the pause keys can stop new offers and loans in one asset, exits stay open, and each pause and lift is an event",
+      "feature": "The per-asset pause: the pause keys can stop new offers and loans in one asset; repay, adding collateral, liquidation, default and claims stay open; a lender sale, an advance, a handover to a new borrower, an in-place extension and a collateral withdrawal wait for the lift; each pause and lift is an event",
       "cards": [],
       "switch": null,
       "state": "true",
-      "note": "AdminFacet.pauseAsset / unpauseAsset, events AssetPauseEnabled / AssetPauseDisabled. Base Sepolia deploy of 2026-11-17 carries it. The published ground from a fixed list is #3978 and is not claimed."
+      "note": "AdminFacet.pauseAsset / unpauseAsset, events AssetPauseEnabled / AssetPauseDisabled. Refusals: SaleExitVerdictFacet, LenderAdvanceFacet, InstantTakeoverFacet, PrecloseFacet.transferObligationViaOffer, AutoLifecycleFacet, PartialWithdrawalFacet (LibFacet.requireLoanAssetsNotPaused); close-outs and AddCollateralFacet never ask. Base Sepolia deploy of 2026-11-17 carries it. The published ground from a fixed list is #3978 and is not claimed."
     },
     {
       "id": "price-guard",

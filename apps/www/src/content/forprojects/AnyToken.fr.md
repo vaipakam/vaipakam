@@ -8,7 +8,7 @@ Cette page s’adresse aux équipes derrière un jeton ou une collection. Elle d
 Il n’y a rien à demander. Un prêteur ou un emprunteur peut nommer n’importe quel jeton ERC-20, objet ERC-721 ou objet ERC-1155 dans une offre, et la plateforme lit les mêmes faits sur chaque actif, depuis la chaîne, au moment où une étape en a besoin. Aucun formulaire, aucuns frais, aucun vote ni aucun examen ne met un jeton sur la plateforme, et rien de tout cela ne l’en retire.
 
 <!-- claim:asset-pause -->
-Les clés de pause de la plateforme peuvent arrêter les nouvelles offres et les nouveaux prêts sur un actif. Le remboursement et toutes les autres façons de sortir d’un prêt ouvert restent ouverts, et chaque pause et chaque levée sont enregistrées sur la chaîne, où chacun peut les lire.
+Les clés de pause de la plateforme peuvent arrêter les nouvelles offres et les nouveaux prêts sur un actif. Tant que la pause dure, le remboursement, l’ajout de garantie, la liquidation, le défaut et la récupération des sommes dues restent ouverts. Les étapes qui retirent de la garantie d’un prêt, ou qui font entrer une nouvelle partie ou une nouvelle durée, attendent la levée de la pause : la vente d’une position de prêteur, une avance sur celle-ci, la cession d’un prêt à un nouvel emprunteur, la prolongation d’un prêt sur place et le retrait de la garantie excédentaire. Chaque pause et chaque levée sont enregistrées sur la chaîne, où chacun peut les lire.
 
 ## Les trois lectures
 

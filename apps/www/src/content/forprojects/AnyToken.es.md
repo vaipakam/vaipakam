@@ -8,7 +8,7 @@ Esta página es para los equipos que están detrás de un token o una colección
 No hay nada que solicitar. Quien presta o quien toma prestado puede nombrar cualquier token ERC-20, artículo ERC-721 o artículo ERC-1155 en una oferta, y la plataforma lee los mismos datos de cada activo, desde la cadena, en el momento en que un paso los necesita. Ningún formulario, comisión, votación ni revisión pone un token en la plataforma, y ninguno lo retira.
 
 <!-- claim:asset-pause -->
-Las claves de pausa de la plataforma pueden detener las nuevas ofertas y los nuevos préstamos en un activo. Devolver y cualquier otra salida de un préstamo abierto siguen disponibles, y cada pausa y cada levantamiento quedan registrados en la cadena, donde cualquiera puede leerlos.
+Las claves de pausa de la plataforma pueden detener las nuevas ofertas y los nuevos préstamos en un activo. Mientras dura la pausa, siguen disponibles la devolución, añadir garantía, la liquidación, el impago y el cobro de lo debido. Los pasos que sacan garantía de un préstamo, o que traen una nueva parte o un nuevo plazo, esperan a que se levante la pausa: vender una posición de prestamista, un adelanto sobre ella, traspasar un préstamo a un nuevo prestatario, ampliar un préstamo sin cerrarlo y retirar la garantía sobrante. Cada pausa y cada levantamiento quedan registrados en la cadena, donde cualquiera puede leerlos.
 
 ## Las tres lecturas
 
