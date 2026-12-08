@@ -175,6 +175,14 @@ interface BaseEnv {
    *  offering new ones. Anything else: closed, reported as misconfigured.
    *  Existing passkey accounts are never affected by it. */
   PASSKEY_SIGNUP_ENABLED?: string;
+  /** #3434 — the owner vault-outflow alert pass (`vaultOutflowAlerts.ts`).
+   *  A dashboard var like the one above, never in `vars`; ships unset, so
+   *  the pass is dark until an owner arms it with `"true"`. Anything else
+   *  leaves it off. `GET /thresholds/fields` reports whether it is sending. */
+  VAULT_OUTFLOW_ALERTS_ENABLED?: string;
+  /** #3434 — the EIP-7702 delegation watch (`delegationWatch.ts`). Ships
+   *  unset; armed only by `"true"`. */
+  DELEGATION_WATCH_ENABLED?: string;
 
   // Cloudflare built-in rate-limit bindings, configured in
   // wrangler.jsonc. Optional in the type because a deployment can lack
@@ -545,4 +553,10 @@ export function getChainConfigs(env: Env): ChainConfig[] {
     out.push({ ...c, diamond: dep.diamond });
   }
   return out;
+}
+
+/** #3434 — whether a dashboard arming var is set to exactly `"true"`. Unset,
+ *  empty or any other value is off: a pass that sends messages ships dark. */
+export function isArmed(value: string | undefined): boolean {
+  return value === 'true';
 }

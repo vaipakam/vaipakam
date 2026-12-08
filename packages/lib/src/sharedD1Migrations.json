@@ -119,5 +119,6 @@
   "0140_auto_lend_book.sql",
   "0143_safety_step_queue.sql",
   "0144_view_links.sql",
-  "0145_user_vaults_and_vault_events.sql"
+  "0145_user_vaults_and_vault_events.sql",
+  "0148_owner_outflow_and_delegation_alerts.sql"
 ]

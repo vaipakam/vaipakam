@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { buildAlertSettingsMessage } from '@vaipakam/lib/alertsMessage';
-import { parsePutThresholds, settingsChangeOf } from '../src/index';
+import { parsePutThresholds, settingsChangeOf, settingsFieldsBody } from '../src/index';
 
 const WALLET = '0x1DAefA360ED370285f003Fa2d92DB75628088282';
 const FULL = {
@@ -117,5 +117,37 @@ describe('what a settings save is signed over (#2754)', () => {
     expect(parsePutThresholds({ ...FULL, warn_hf: Infinity })).toBeNull();
     expect(parsePutThresholds({ ...FULL, chain_id: 1.5 })).toBeNull();
     expect(parsePutThresholds({ ...FULL, chain_id: 0 })).toBeNull();
+  });
+});
+
+describe('the vault outflow choice (#3434)', () => {
+  const base = { wallet: WALLET, chain_id: 84532 };
+  it('parses on, off and the default, and signs each as what it means', () => {
+    for (const [value, signed] of [
+      [true, 'on'],
+      [false, 'off'],
+      [null, 'default'],
+    ] as const) {
+      const p = parsePutThresholds({ ...base, notify_vault_outflow: value });
+      expect(p).not.toBeNull();
+      expect(p!.notify_vault_outflow).toBe(value);
+      expect(settingsChangeOf(p!)).toEqual({ vaultOutflowAlerts: signed });
+    }
+  });
+
+  it('leaves the choice out when the body leaves it out, and refuses any other value', () => {
+    const p = parsePutThresholds({ ...base, notify_maturity_approaching: true });
+    expect(p).not.toBeNull();
+    expect('notify_vault_outflow' in p!).toBe(false);
+    expect(parsePutThresholds({ ...base, notify_vault_outflow: 'yes' })).toBeNull();
+    expect(parsePutThresholds({ ...base, notify_vault_outflow: 1 })).toBeNull();
+  });
+});
+
+describe('settingsFieldsBody (#3434)', () => {
+  it('offers a kept vault outflow choice and says whether the pass sends it', () => {
+    expect(settingsFieldsBody(true, true)).toEqual({ fields: ['vault-outflow'], sending: { 'vault-outflow': true } });
+    expect(settingsFieldsBody(true, false)).toEqual({ fields: ['vault-outflow'], sending: { 'vault-outflow': false } });
+    expect(settingsFieldsBody(false, true)).toEqual({ fields: [], sending: { 'vault-outflow': false } });
   });
 });

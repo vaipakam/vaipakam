@@ -296,6 +296,8 @@ export const CLASSIFICATION = {
   // eleven minutes). Nothing in it is worth restoring: an archived row has
   // long expired.
   protected_lock_readiness: { class: 'replay-derived', reason: 'the keeper\'s Telegram LOCK heartbeat (#3088), rewritten every run; a restored row could promise a lock no keeper will make, and clearing it costs at most a minute of the agent sending owners to the app' },
+  vault_outflow_alert_cursor: { class: 'replay-derived', reason: 'the owner vault-outflow alert pass\'s position per network (#3434); cleared, the pass starts again at the newest stored movement and announces nothing older' },
+  wallet_delegation_watch: { class: 'replay-derived', reason: 'the last EIP-7702 delegate read for each wallet with alert settings (#3434), re-read from the chain; cleared, a wallet still delegated is told once more, never missed' },
   alert_channel_changes: { class: 'replay-derived', reason: 'pending removals of a Telegram alert chat under protected mode (#3246); clearing one only cancels a pending change and so keeps the chat linked now, the safe direction, and the owner asks again' },
   protected_lock_requests: { class: 'replay-derived', reason: 'Telegram LOCK requests (#3088), each acted on within an hour and dropped after a day; an archived copy is always expired, and the keeper keeps its progress on the row, so a cleared table loses nothing it would act on' },
   view_links: {

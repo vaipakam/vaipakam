@@ -71,6 +71,98 @@ export type ChangeKind = (typeof CHANGE_KINDS)[number];
 const SUBJECT_CHANGES: readonly ChangeKind[] = ['signerAdd', 'signerRemove', 'allowlistAdd', 'recoveryAddress', 'recoveryClaim', 'positionMove'];
 const VALUE_CHANGES: readonly ChangeKind[] = ['delayLower', 'claimSetting', 'readyIdle', 'exitLoosen'];
 
+/**
+ * #3434 — the vault movement classes (`VaultOutflowTypes.OutflowClass`, by
+ * ordinal; append-only on chain), and the plain group an owner alert names
+ * for each: `wallet` (the owner's own withdrawal or a recovery, to a wallet),
+ * `loanParty` (to the other side of a loan or offer, or to a position's
+ * holder), `fee` (a fee or share), `sale` (a sale or liquidation) and
+ * `platform` (a movement inside the platform). `OwnRelease` moves nothing
+ * (it releases a lien in the owner's own vault), so it has no group and no
+ * alert.
+ */
+export const OUTFLOW_CLASS_NAMES = [
+  'Owner',
+  'OwnerAllowlisted',
+  'PositionHolder',
+  'Counterparty',
+  'MatchedCounterparty',
+  'Treasury',
+  'SwapAdapter',
+  'ListingEscrow',
+  'Incentive',
+  'LiquidationBuyer',
+  'SellerClaim',
+  'Backstop',
+  'DiamondTransient',
+  'ClaimCustody',
+  'PrincipalToBorrower',
+  'Consolidation',
+  'Recovery',
+  'IntegratorShare',
+  'ReferralShare',
+  'OwnRelease',
+  'OfferHolder',
+  'AdvanceToHolder',
+  'AdvanceRepayment',
+] as const;
+export const OUTFLOW_ROUTES = ['wallet', 'loanParty', 'fee', 'sale', 'platform'] as const;
+export type OutflowRoute = (typeof OUTFLOW_ROUTES)[number];
+const OUTFLOW_ROUTE_OF: Record<string, OutflowRoute | null> = {
+  Owner: 'wallet',
+  OwnerAllowlisted: 'wallet',
+  Recovery: 'wallet',
+  PositionHolder: 'loanParty',
+  Counterparty: 'loanParty',
+  MatchedCounterparty: 'loanParty',
+  SellerClaim: 'loanParty',
+  ClaimCustody: 'loanParty',
+  PrincipalToBorrower: 'loanParty',
+  OfferHolder: 'loanParty',
+  AdvanceToHolder: 'loanParty',
+  AdvanceRepayment: 'loanParty',
+  Treasury: 'fee',
+  Incentive: 'fee',
+  IntegratorShare: 'fee',
+  ReferralShare: 'fee',
+  SwapAdapter: 'sale',
+  ListingEscrow: 'sale',
+  LiquidationBuyer: 'sale',
+  Backstop: 'sale',
+  DiamondTransient: 'platform',
+  Consolidation: 'platform',
+  OwnRelease: null,
+};
+
+/** The class name and alert group of a movement's class ordinal. Null for a
+ *  class that moves nothing (`OwnRelease`). An ordinal this build does not
+ *  know (a class added on chain later) is still a movement out of the vault:
+ *  it is named by its number and grouped as `platform`, never dropped. */
+export function outflowClassOf(ordinal: number): { className: string; route: OutflowRoute } | null {
+  const name = OUTFLOW_CLASS_NAMES[ordinal];
+  if (name === undefined) return { className: `Class${ordinal}`, route: 'platform' };
+  const route = OUTFLOW_ROUTE_OF[name];
+  return route ? { className: name, route } : null;
+}
+
+/** One movement in a vault outflow alert. `what` is the asset and amount
+ *  (a free field: `plainField`), `to` the address it went to, `ref` the loan
+ *  or offer it belongs to (0 for none). For a movement taken through a
+ *  one-transaction allowance (`byAllowance`), `to` is the SPENDER the
+ *  allowance named (a swap adapter, an order protocol or a marketplace
+ *  conduit), not where the asset ended: the chain's record of the allowance
+ *  does not say where the spender sent it, and the alert says so. */
+export interface OutflowItem {
+  what: string;
+  to: string;
+  byAllowance?: boolean;
+  route: OutflowRoute;
+  className: string;
+  ref: number;
+}
+/** Most movements one outflow alert lists; the rest are counted. */
+export const OUTFLOW_ITEMS_MAX = 10;
+
 /** One message, as the keeper posts it. `wallet` names the vault the message
  *  is about; the agent sends to the chat linked to `wallet` on `chainId`
  *  unless `to` names the wallet whose chat receives it (a protected account's
@@ -103,7 +195,15 @@ export type TelegramAlert =
   /** #3734 — a new version of the Terms is announced, and the wallet holds
    *  commitments it would affect: which kinds, the version, and when it comes
    *  into force. Sent once per wallet per announcement. */
-  | { kind: 'termsAnnounced'; version: number; effectiveAt: number; offers: boolean; autoLend: boolean; instructions: boolean; plans: boolean };
+  | { kind: 'termsAnnounced'; version: number; effectiveAt: number; offers: boolean; autoLend: boolean; instructions: boolean; plans: boolean }
+  /** #3434 — movements out of the owner's vault in one transaction, as the
+   *  chain recorded them (`VaultOutflow`, or `VaultGrantSettled` for what a spender took
+   *  through an allowance). `more` counts those not listed. */
+  | { kind: 'outflow'; txHash: string; items: OutflowItem[]; more: number }
+  /** #3434 — the wallet's EIP-7702 delegation changed: `delegate` is the
+   *  contract it is delegated to now (null: none), `previous` the one seen
+   *  before (null: none). */
+  | { kind: 'delegation'; delegate: string | null; previous: string | null };
 
 /** A message with where it goes. */
 export interface AddressedAlert {
@@ -128,6 +228,7 @@ export function plainField(s: string): string | null {
   return cut.length > 0 && PLAIN.test(cut) ? cut : null;
 }
 const CODE = /^[A-Z0-9-]{1,24}$/;
+const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 
 const isInt = (v: unknown, min: number, max: number): v is number => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 
@@ -194,9 +295,47 @@ function parseAlert(raw: unknown): TelegramAlert | null {
       // An announcement with nothing it affects is not an alert.
       if (!a.offers && !a.autoLend && !a.instructions && !a.plans) return null;
       return { kind: 'termsAnnounced', version: a.version, effectiveAt: a.effectiveAt, offers: a.offers, autoLend: a.autoLend, instructions: a.instructions, plans: a.plans };
+    case 'outflow':
+      return parseOutflow(a);
+    case 'delegation': {
+      const addr = (v: unknown) => v === null || (typeof v === 'string' && ADDRESS.test(v));
+      if (!addr(a.delegate) || !addr(a.previous)) return null;
+      const delegate = a.delegate === null ? null : (a.delegate as string).toLowerCase();
+      const previous = a.previous === null ? null : (a.previous as string).toLowerCase();
+      // No change is not an alert.
+      if (delegate === previous) return null;
+      return { kind: 'delegation', delegate, previous };
+    }
     default:
       return null;
   }
+}
+
+/** A vault outflow alert: one to {@link OUTFLOW_ITEMS_MAX} movements. */
+function parseOutflow(a: Record<string, unknown>): TelegramAlert | null {
+  if (typeof a.txHash !== 'string' || !TX_HASH.test(a.txHash)) return null;
+  if (!isInt(a.more, 0, 10_000)) return null;
+  if (!Array.isArray(a.items) || a.items.length === 0 || a.items.length > OUTFLOW_ITEMS_MAX) return null;
+  const items: OutflowItem[] = [];
+  for (const raw of a.items as unknown[]) {
+    if (typeof raw !== 'object' || raw === null) return null;
+    const i = raw as Record<string, unknown>;
+    if (typeof i.what !== 'string' || !PLAIN.test(i.what)) return null;
+    if (typeof i.to !== 'string' || !ADDRESS.test(i.to)) return null;
+    if (!(OUTFLOW_ROUTES as readonly unknown[]).includes(i.route)) return null;
+    if (typeof i.className !== 'string' || !NAME.test(i.className)) return null;
+    if (!isInt(i.ref, 0, Number.MAX_SAFE_INTEGER)) return null;
+    if (i.byAllowance !== undefined && typeof i.byAllowance !== 'boolean') return null;
+    items.push({
+      what: i.what.replace(DOMAIN_DOT, '\u2024'),
+      to: i.to.toLowerCase(),
+      ...(i.byAllowance ? { byAllowance: true } : {}),
+      route: i.route as OutflowRoute,
+      className: i.className,
+      ref: i.ref,
+    });
+  }
+  return { kind: 'outflow', txHash: a.txHash.toLowerCase(), items, more: a.more };
 }
 
 /** A delayed change: each field present exactly where its change carries it. */
@@ -301,7 +440,82 @@ export function renderTelegramAlert(m: AddressedAlert, ctx: RenderContext): { te
     }
     case 'termsAnnounced':
       return { text: formatTermsAnnounced(ctx.chainName, a, ctx.appOrigin), title: 'New Terms of use announced' };
+    case 'outflow':
+      return { text: formatVaultOutflow(ctx.chainName, m.wallet, a, ctx.appOrigin), title: 'Money left your vault' };
+    case 'delegation':
+      return { text: formatDelegationChange(ctx.chainName, m.wallet, a, ctx.appOrigin), title: 'Your wallet\u2019s delegation changed' };
   }
+}
+
+/** Where a movement went, in words, by its group. */
+const OUTFLOW_ROUTE_WORDS: Record<OutflowRoute, string> = {
+  wallet: 'to a wallet',
+  loanParty: 'to the other side of a loan or offer',
+  fee: 'as a fee or share',
+  sale: 'into a sale or liquidation',
+  platform: 'within the platform',
+};
+
+/**
+ * #3434 — the movements out of an owner's vault in one transaction, as the
+ * chain recorded them: what, where to, of what kind and for which loan or
+ * offer, and the transaction. Facts only: it says nothing about whether a
+ * movement was expected, and where to look. English only for now, like the
+ * pre-grace warning.
+ */
+export function formatVaultOutflow(
+  chainName: string,
+  wallet: string,
+  a: { txHash: string; items: readonly OutflowItem[]; more: number },
+  frontendOrigin: string,
+): string {
+  const lines = [`\u{1F4E4} Money left your vault on ${chainName}`, ``, `Vault of ${wallet}`];
+  for (const i of a.items) {
+    const ref = i.ref > 0 ? `, for #${i.ref}` : '';
+    lines.push(
+      i.byAllowance
+        ? `\u2022 ${i.what} taken through a one-transaction allowance by ${i.to}, for a sale; where it was sent is not recorded with the allowance (${i.className}${ref})`
+        : `\u2022 ${i.what} ${OUTFLOW_ROUTE_WORDS[i.route]}, ${i.to} (${i.className}${ref})`,
+    );
+  }
+  if (a.more > 0) lines.push(`\u2022 and ${a.more} more in the same transaction`);
+  lines.push(
+    ``,
+    `Transaction ${a.txHash}`,
+    ``,
+    `Your vault and its activity: ${frontendOrigin}/vault. If you did not expect this, the Vault protection page has the emergency lock: ${frontendOrigin}/vault/protection.`,
+  );
+  return lines.join('\n');
+}
+
+/**
+ * #3434 — the wallet's EIP-7702 delegation changed. A delegated wallet runs
+ * the delegated contract's code for every call to it, so that code can take
+ * any step the wallet can, including every step on its vault. Facts only:
+ * the contract it is delegated to, the one before, and what that means.
+ * English only for now.
+ */
+export function formatDelegationChange(
+  chainName: string,
+  wallet: string,
+  a: { delegate: string | null; previous: string | null },
+  frontendOrigin: string,
+): string {
+  const head =
+    a.delegate === null
+      ? `Your wallet ${wallet} on ${chainName} no longer has an EIP-7702 delegation. It was delegated to ${a.previous}.`
+      : a.previous === null
+        ? `Your wallet ${wallet} on ${chainName} is now delegated to the contract ${a.delegate} (an EIP-7702 delegation).`
+        : `Your wallet ${wallet} on ${chainName} is now delegated to the contract ${a.delegate} (an EIP-7702 delegation). It was delegated to ${a.previous}.`;
+  const lines = [`\u26A0\uFE0F Wallet delegation changed`, ``, head];
+  if (a.delegate !== null) {
+    lines.push(
+      ``,
+      `While it is delegated, that contract's code runs for your wallet: it can take any step your wallet can, including every step on your vault. Vaipakam never asks you to sign a delegation.`,
+    );
+  }
+  lines.push(``, `If you did not sign this, the Vault protection page has the emergency lock: ${frontendOrigin}/vault/protection.`);
+  return lines.join('\n');
 }
 
 /**
