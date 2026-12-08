@@ -433,7 +433,7 @@ contract OfferFacetTest is Test {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](8);
+        selectors = new bytes4[](9);
         selectors[0] = ProfileFacet.updateKYCStatus.selector;
         selectors[1] = ProfileFacet.getUserCountry.selector;
         selectors[2] = ProfileFacet.isKYCVerified.selector;
@@ -442,6 +442,8 @@ contract OfferFacetTest is Test {
         selectors[5] = ProfileFacet.updateKYCTier.selector;
         selectors[6] = ProfileFacet.getKYCTier.selector;
         selectors[7] = ProfileFacet.meetsKYCRequirement.selector;
+        // #4325 — LoanFacet self-calls the keeper latch on every loan it opens.
+        selectors[8] = ProfileFacet.latchOfferKeepersToLoan.selector;
         return selectors;
     }
 
@@ -450,7 +452,7 @@ contract OfferFacetTest is Test {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](6);
         selectors[0] = OracleFacet.checkLiquidity.selector;
         selectors[1] = OracleFacet.getAssetPrice.selector;
         selectors[2] = OracleFacet.calculateLTV.selector;
@@ -461,6 +463,8 @@ contract OfferFacetTest is Test {
         // #910 — a liquid loan's origination stamps its discounted-liquidation
         // tier from the close-out read, and that read is not swallowed.
         selectors[4] = OracleFacet.getCloseOutLiquidityTier.selector;
+        // #3987 — every accept keeps the guard's answers for its pair first.
+        selectors[5] = OracleFacet.warmPricePair.selector;
         return selectors;
     }
 
