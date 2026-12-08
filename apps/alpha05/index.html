@@ -103,11 +103,12 @@
         background: #0c111d;
         color: #f5f7fa;
       }
-      #boot-splash .boot-mark { display: flex; align-items: center; gap: 10px; font-size: 1.25rem; font-weight: 700; }
-      /* The www shield mark, one file per colourway, switched by the theme the
-         bootstrap above stamped (not by the system scheme, which the user may
-         have overridden). */
-      #boot-splash .boot-badge { width: 34px; height: 34px; }
+      #boot-splash .boot-mark { display: flex; align-items: center; justify-content: center; }
+      /* The stacked logo (shield over name over tagline), one file per
+         colourway, switched by the theme the bootstrap above stamped (not by
+         the system scheme, which the user may have overridden). The file
+         carries the name, so the splash prints no text beside it. */
+      #boot-splash .boot-badge { width: 160px; height: auto; aspect-ratio: 1601 / 1377; }
       #boot-splash .boot-badge--dark { display: none; }
       :root[data-theme='dark'] #boot-splash .boot-badge--dark { display: block; }
       :root[data-theme='dark'] #boot-splash .boot-badge--light { display: none; }
@@ -132,9 +133,8 @@
     <div id="root">
       <div id="boot-splash">
         <div class="boot-mark">
-          <img class="boot-badge boot-badge--light" src="/icon-light.svg" alt="" width="34" height="34" />
-          <img class="boot-badge boot-badge--dark" src="/icon-dark.svg" alt="" width="34" height="34" />
-          Vaipakam
+          <img class="boot-badge boot-badge--light" src="/logo-stacked-light.svg" alt="Vaipakam, Vault-to-Vault" width="160" height="138" />
+          <img class="boot-badge boot-badge--dark" src="/logo-stacked-dark.svg" alt="Vaipakam, Vault-to-Vault" width="160" height="138" />
         </div>
         <div class="boot-spinner" role="status" aria-label="Loading"></div>
         <div class="boot-hint">Starting up…</div>
