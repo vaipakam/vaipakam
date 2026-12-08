@@ -8,6 +8,7 @@ import {PositionNFT} from "../src/PositionNFT.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultRecovery} from "../src/vault/VaultRecovery.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
+import {VaultProtection} from "../src/vault/VaultProtection.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -179,6 +180,11 @@ contract PositionMoveTest is SetupTest {
 
     /// Only the replacing wallet asks, only after the replacement and its
     /// cool-down.
+    /// @custom:spec VLT-458 functional former-owner
+    /// @custom:spec VLT-458 functional signer
+    /// @custom:spec VLT-458 functional stranger
+    /// @custom:spec VLT-458 functional owner
+    /// @custom:spec VLT-458 extra
     function test_requestByAnyoneButTheManagerRefused() public {
         P.addSigner(address(diamond), lender, lender, s1, DELAY);
         _expectRequestRefused(lender, abi.encodeWithSelector(VaultProtectionBase.NotReplaced.selector));
@@ -220,6 +226,8 @@ contract PositionMoveTest is SetupTest {
 
     /// A lock after the request drops it; a lock after maturity refuses the
     /// matured move too, and the request does not come back on unlock.
+    /// @custom:spec VLT-458 functional owner
+    /// @custom:spec VLT-458 extra
     function test_lockDropsTheRequest_andRefusesAMaturedOne() public {
         P.addSigner(address(diamond), lender, lender, s1, DELAY);
         _replace();
@@ -322,5 +330,82 @@ contract PositionMoveTest is SetupTest {
         _expectMoveRefused(0);
         vm.warp(uint256(at) + DELAY);
         _expectMoveRefused(0);
+    }
+    // ─── VLT-458: a move asked by each other kind of caller ─────────────
+
+    /// @dev On the replaced account, past its cool-down: `who` asks the
+    ///      move and is refused as not the owner; then the owner wallet on
+    ///      record asks in the same state and its request stands.
+    function _refusedThenOwnerAsks(address who) internal {
+        _expectRequestRefused(who, abi.encodeWithSelector(VaultProtectionBase.NotOwner.selector, who));
+        (bool open, uint64 at) = _vault().positionMoveState();
+        assertFalse(open);
+        assertEq(at, 0, "nothing asked");
+        _request(nominee);
+        (, at) = _vault().positionMoveState();
+        assertEq(at, uint64(block.timestamp + DELAY), "the owner's request stands");
+    }
+
+    function _replacedPastCooldown() internal {
+        _replace();
+        _pastCooldown();
+    }
+
+    /// @custom:spec VLT-458 functional recovery-address
+    function testVlt458_theRecoveryAddressCannotAsk() public {
+        _replacedPastCooldown();
+        (address inForce,,,,) = _vault().protectionRecovery();
+        assertEq(inForce, rec);
+        _refusedThenOwnerAsks(rec);
+    }
+
+    /// @custom:spec VLT-458 functional waiting-recovery-address
+    function testVlt458_aWaitingRecoveryAddressCannotAsk() public {
+        _replacedPastCooldown();
+        uint256 key2 = 0xBEEF2;
+        P.requestRecovery(address(diamond), lender, nominee, key2);
+        (, address pending,,,) = _vault().protectionRecovery();
+        assertEq(pending, vm.addr(key2));
+        _pastCooldown();
+        _refusedThenOwnerAsks(vm.addr(key2));
+    }
+
+    /// @custom:spec VLT-458 functional former-recovery-address
+    function testVlt458_aFormerRecoveryAddressCannotAsk() public {
+        _replacedPastCooldown();
+        uint256 key2 = 0xBEEF2;
+        P.requestRecovery(address(diamond), lender, nominee, key2);
+        vm.warp(block.timestamp + 30 days);
+        (address inForce,,,,) = _vault().protectionRecovery();
+        assertEq(inForce, vm.addr(key2), "the later address is in force");
+        _refusedThenOwnerAsks(rec);
+    }
+
+    /// @custom:spec VLT-458 functional nominee
+    function testVlt458_aNomineeCannotAsk() public {
+        _replacedPastCooldown();
+        P.call(address(diamond), lender, nominee, abi.encodeCall(VaultProtection.signerChange, (uint8(1), s2, P.direct(nominee))));
+        P.call(address(diamond), lender, s2, abi.encodeCall(VaultProtection.signerChange, (uint8(2), s2, P.direct(s2))));
+        _refusedThenOwnerAsks(s2);
+    }
+
+    /// @custom:spec VLT-458 functional former-signer
+    function testVlt458_aFormerSignerCannotAsk() public {
+        P.addSigner(address(diamond), lender, lender, s1, DELAY);
+        _replacedPastCooldown();
+        P.call(address(diamond), lender, nominee, abi.encodeCall(VaultProtection.signerChange, (uint8(3), s1, P.direct(nominee))));
+        vm.warp(block.timestamp + DELAY);
+        _vault().protect(abi.encodeCall(VaultProtection.finalizeSigner, (s1)));
+        _refusedThenOwnerAsks(s1);
+    }
+
+    /// @custom:spec VLT-458 functional waiting-owner
+    function testVlt458_aWaitingOwnerCannotAsk() public {
+        _replacedPastCooldown();
+        address next = makeAddr("nextWallet");
+        P.propose(address(diamond), lender, nominee, next);
+        _expectRequestRefused(next, abi.encodeWithSelector(VaultProtectionBase.NotOwner.selector, next));
+        (, uint64 at) = _vault().positionMoveState();
+        assertEq(at, 0, "nothing asked");
     }
 }
