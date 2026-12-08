@@ -1,4 +1,4 @@
-# Keeper: a stalled pass sends nothing once its lease lapses, and a new holder settles the nonces first (#4320)
+## Keeper — a stalled pass sends nothing once its lease lapses, and a new holder settles the nonces first (PR #4331)
 
 The keeper's one-runner lease used to stop a second runner from starting
 ticks, but not a pass that outlived the lease from finishing. A pass stuck on

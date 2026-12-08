@@ -1,4 +1,4 @@
-## Thread — Forced sale waterfall moved into its own library (PR #<n>)
+## Thread — Forced sale waterfall moved into its own library (PR #4318)
 
 The four-way division of a forced sale's proceeds (the caller's incentive,
 the lender's side up to the debt, the treasury's handling charge, and the

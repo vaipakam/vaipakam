@@ -1,4 +1,4 @@
-## Thread — Machine-checked proofs of four money rules (PR #<n>)
+## Thread — Machine-checked proofs of four money rules (PR #4318)
 
 Four rules about how money moves are now proved by a symbolic checker
 (halmos, with the z3 solver) over the real contract code, rather than tested
