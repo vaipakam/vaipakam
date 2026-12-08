@@ -25,6 +25,7 @@ import type { LoanDetails } from '../positions/loanView';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { allowanceSteps } from '../tx/approval';
 import { answerOrNull } from '../reads/answer';
+import { readVaultPayFacts, sameVaultPay, topUpConsolidates, vaultPayAvailability, vaultPayNote, type PaySource, type VaultPayAvailability, type VaultPayFacts } from '../vault/vaultPay';
 
 type Hex = `0x${string}`;
 
@@ -59,12 +60,27 @@ export interface AddReview {
    *  already covers the amount, else 1, or 2 when the token must be set to
    *  zero first. */
   approvalSteps: number;
+  /** #4211 — where the top-up comes from, as the payer chose. */
+  source: PaySource;
+  /** #4211 — the vault's side, read only for an ERC-20 loan whose borrower
+   *  side the payer holds; null otherwise. */
+  vault: VaultPayFacts | null;
+  /** The amount against the wallet's balance (a vault top-up is judged by
+   *  `addVaultAvailability` instead). */
   amountCheck: TopUpCheck;
   verdict: Verdict;
   readAt: number;
 }
 
-export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: bigint, amount: bigint, identity: string, copy: Pick<CopyAccess, 'text'>): Promise<AddReview> {
+export async function readAddReview(
+  own: OwnStateClient,
+  diamond: Hex,
+  loanId: bigint,
+  amount: bigint,
+  identity: string,
+  copy: Pick<CopyAccess, 'text'>,
+  source: PaySource = 'wallet',
+): Promise<AddReview> {
   const account = own.account;
   const r = <T>(fn: (c: PublicClient) => Promise<T>) => own.read(fn).then((x) => x.value);
   const facts = await r(async (c) => {
@@ -95,6 +111,10 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
   // left alone, and a smaller one is raised to exactly the amount.
   const approvalSteps =
     allowance >= amount ? 0 : (await allowanceSteps({ accepts: (v) => r((c) => tokenAcceptsApproval(c, asset, account, diamond, v)) }, allowance, amount)).length;
+  const vault =
+    loan.assetType === 0 && facts.borrowerHolder !== null && facts.borrowerHolder.toLowerCase() === account.toLowerCase()
+      ? await r((c) => readVaultPayFacts(c, diamond, loanId, account, asset))
+      : null;
   const readAt = Date.now();
   const verdict = addCollateralVerdict(
     {
@@ -126,6 +146,8 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
     balance,
     allowance,
     approvalSteps,
+    source,
+    vault,
     amountCheck: checkTopUp(amount, balance),
     verdict,
     readAt,
@@ -156,19 +178,46 @@ export function addChanged(a: AddReview, b: AddReview, copy: Pick<CopyAccess, 't
   const { text } = copy;
   if (ADD_STATED_LOAN_FIELDS.some((k) => a.loan[k] !== b.loan[k])) return text('repay.changedLoan');
   if (a.borrowerHolder !== b.borrowerHolder || a.borrowerLock !== b.borrowerLock || a.swapOrderDead !== b.swapOrderDead || a.paused !== b.paused) return text('repay.changedHolders');
-  if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || a.amountCheck.ok !== b.amountCheck.ok) return text('repay.changedFunds');
+  if (a.source !== b.source) return text('vaultPay.changed');
+  if (a.source === 'vault') {
+    if (!sameVaultPay(a.vault, b.vault, b.amount)) return text('vaultPay.changed');
+  } else if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || a.amountCheck.ok !== b.amountCheck.ok) return text('repay.changedFunds');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
   return null;
 }
 
-/** What stops the review here, in words (empty when nothing does). */
-export function addBlockers(r: AddReview, shortText: (short: bigint) => string): string[] {
+/** What stops the review here, in words (empty when nothing does): the
+ *  verdict's own refusal, then, from the wallet, a balance short of the
+ *  amount, or, from the vault, why the vault cannot pay it now.
+ *  `amountText` states an amount of the collateral asset. */
+export function addBlockers(r: AddReview, account: Hex, copy: Pick<CopyAccess, 'text' | 'format'>, amountText: (v: bigint) => string): string[] {
   if (r.verdict.state !== 'open') return [r.verdict.refusals[0]?.reason ?? ''];
-  if (!r.amountCheck.ok) return [r.amountCheck.why === 'over-balance' ? shortText(r.amount - r.balance) : ''];
+  if (r.amount <= 0n) return [copy.text('addColl.amountZero')];
+  if (r.source === 'vault') {
+    const note = vaultPayNote(addVaultAvailability(r, account), copy, amountText);
+    return note === null ? [] : [note];
+  }
+  if (!r.amountCheck.ok) return [copy.format('addColl.short', { amount: amountText(r.amount - r.balance) })];
   return [];
 }
 
+/** #4211 — whether the vault can pay this top-up now, and if not, why. A
+ *  top-up waits for nothing but the lock, and on a running loan it moves
+ *  the collateral to the holder's vault first. */
+export function addVaultAvailability(r: AddReview, account: Hex): VaultPayAvailability {
+  return vaultPayAvailability({
+    step: 'collateral',
+    payer: account,
+    assetType: r.loan.assetType,
+    holder: r.borrowerHolder,
+    storedBorrower: r.loan.borrower,
+    consolidates: topUpConsolidates('collateral', r.loan.status),
+    facts: r.vault ?? { blocker: null, spendable: null },
+    need: r.amount,
+  });
+}
+
 /** The wallet prompts the top-up takes: the approval's steps, then the
- *  top-up. Nothing is put back after a top-up that took effect: it uses the
- *  whole approval it made. */
-export const addPromptCount = (r: AddReview): number => r.approvalSteps + 1;
+ *  top-up; from the vault, the top-up alone. Nothing is put back after a
+ *  top-up that took effect: it uses the whole approval it made. */
+export const addPromptCount = (r: AddReview): number => (r.source === 'vault' ? 1 : r.approvalSteps + 1);

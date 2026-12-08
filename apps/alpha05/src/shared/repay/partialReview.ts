@@ -30,6 +30,7 @@ import { tokenAcceptsApproval } from '../offers/reads';
 import { readPayoff, readPayoffAt, type Payoff } from './payoff';
 import { PAYOFF_MIN_LEAD_SECONDS, readLoanFacts } from './repayReview';
 import { answerOrNull } from '../reads/answer';
+import { readVaultPayFacts, sameVaultPay, vaultPayAvailability, vaultPayNote, type PaySource, type VaultPayAvailability, type VaultPayFacts } from '../vault/vaultPay';
 
 type Hex = `0x${string}`;
 
@@ -76,6 +77,11 @@ export interface PartialReview {
   balance: bigint;
   allowance: bigint;
   approvalSteps: number;
+  /** #4211 — where the payment comes from, as the payer chose. */
+  source: PaySource;
+  /** #4211 — the vault's side, read only for an ERC-20 loan whose borrower
+   *  side the payer holds; null otherwise. */
+  vault: VaultPayFacts | null;
   verdict: Verdict;
   readAt: number;
 }
@@ -102,6 +108,7 @@ export async function readPartialReview(
   identity: string,
   copy: Pick<CopyAccess, 'text' | 'format'>,
   keepBy: { by: bigint; capped: boolean } | null = null,
+  source: PaySource = 'wallet',
 ): Promise<PartialReview> {
   const account = own.account;
   const r = <T>(fn: (c: PublicClient) => Promise<T>) => own.read(fn).then((x) => x.value);
@@ -148,6 +155,10 @@ export async function readPartialReview(
   // Exactly the reviewed maximum, lowered as well as raised: `repayPartial`
   // takes no maximum of its own, and the interest it adds grows (approvalCap).
   const approvalSteps = (await allowanceSteps({ accepts: (v) => r((c) => tokenAcceptsApproval(c, asset, account, diamond, v)) }, allowance, totalBy)).length;
+  const vault =
+    loan.assetType === 0 && facts.borrowerHolder !== null && facts.borrowerHolder.toLowerCase() === account.toLowerCase()
+      ? await r((c) => readVaultPayFacts(c, diamond, loanId, account, asset))
+      : null;
   const readAt = Date.now();
   const verdict = partialRepayVerdict(
     {
@@ -200,9 +211,31 @@ export async function readPartialReview(
     balance,
     allowance,
     approvalSteps,
+    source,
+    vault,
     verdict,
     readAt,
   };
+}
+
+/** #4211 — what the vault must cover for this part now: the part and its
+ *  interest where that figure is exact, else the part alone (the interest
+ *  is then an upper bound, stated as unproven, as from the wallet). */
+export function partialVaultNeed(r: Pick<PartialReview, 'amount' | 'interestNow' | 'interestExact'>): bigint {
+  return r.interestExact ? r.amount + r.interestNow : r.amount;
+}
+
+/** #4211 — whether the vault can pay this part now, and if not, why. */
+export function partialVaultAvailability(r: PartialReview, account: Hex): VaultPayAvailability {
+  return vaultPayAvailability({
+    step: 'repay',
+    payer: account,
+    assetType: r.loan.assetType,
+    holder: r.borrowerHolder,
+    storedBorrower: r.loan.borrower,
+    facts: r.vault ?? { blocker: null, spendable: null },
+    need: partialVaultNeed(r),
+  });
 }
 
 /** Every field of the loan record the partial receipt states or rests on
@@ -227,7 +260,10 @@ export function partialChanged(a: PartialReview, b: PartialReview, copy: Pick<Co
     return text('repay.changedHolders');
   if (a.payoff.by !== b.payoff.by || a.interestBy !== b.interestBy) return text('repay.changedPayoff');
   if (a.period?.periodEndAt !== b.period?.periodEndAt || a.period?.paid !== b.period?.paid || a.period?.expected !== b.period?.expected) return text('partial.changedPeriod');
-  if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || partialFunds(a) !== partialFunds(b)) return text('repay.changedFunds');
+  if (a.source !== b.source) return text('vaultPay.changed');
+  if (a.source === 'vault') {
+    if (a.loan.borrower !== b.loan.borrower || !sameVaultPay(a.vault, b.vault, partialVaultNeed(b))) return text('vaultPay.changed');
+  } else if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || partialFunds(a) !== partialFunds(b)) return text('repay.changedFunds');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
   return null;
 }
@@ -245,10 +281,14 @@ export function partialFunds(r: Pick<PartialReview, 'balance' | 'amount' | 'inte
 
 /** What stops the review (empty when nothing does): the verdict's refusal,
  *  the amount, or a proven shortfall (partialFunds). */
-export function partialBlockers(r: PartialReview, copy: Pick<CopyAccess, 'text' | 'format'>, amountText: (v: bigint) => string): string[] {
+export function partialBlockers(r: PartialReview, account: Hex, copy: Pick<CopyAccess, 'text' | 'format'>, amountText: (v: bigint) => string): string[] {
   if (r.verdict.state !== 'open') return [r.verdict.refusals[0]?.reason ?? ''];
   const check = r.amountCheck;
   if (!check.ok) return [amountSentence(check.why, r.loan.principal, r.floor, copy, amountText)];
+  if (r.source === 'vault') {
+    const note = vaultPayNote(partialVaultAvailability(r, account), copy, amountText);
+    return note === null ? [] : [note];
+  }
   if (partialFunds(r) !== 'short') return [];
   return r.interestExact
     ? [copy.format('partial.short', { amount: amountText(r.amount + r.interestNow - r.balance) })]
@@ -277,12 +317,13 @@ export function amountSentence(
 }
 
 export function partialPromptCount(r: PartialReview): number {
-  return r.approvalSteps + 1;
+  return r.source === 'vault' ? 1 : r.approvalSteps + 1;
 }
 
 /** The prompts that may follow a payment that took effect, to put back what
  *  it did not use of the approval (as the full repayment's
  *  `putBackPromptCount`). */
 export function partialPutBackPromptCount(r: PartialReview): number {
+  if (r.source === 'vault') return 0;
   return putBackPrompts(r.approvalSteps);
 }

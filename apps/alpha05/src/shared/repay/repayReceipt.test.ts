@@ -37,6 +37,8 @@ const review: RepayReview = {
   balance: 200n,
   allowance: 0n,
   approvalSteps: 1,
+  source: 'wallet',
+  vault: null,
   verdict: OPEN,
   readAt: 1,
 };
@@ -104,5 +106,29 @@ describe('repay receipt, a payer who does not hold the borrower position (#3769)
   });
   it('says neither to the holder', () => {
     expect(repayReceipt(review, A, null, fmt).consequences.map(String).some((x) => x.startsWith('repay.loseThirdParty'))).toBe(false);
+  });
+});
+
+describe('repayReceipt from the vault (#4211)', () => {
+  const vault: RepayReview = { ...review, source: 'vault', vault: { blocker: { code: 0, opensAt: 0n }, spendable: 300n } };
+  const r = repayReceipt(vault, A, null, copy);
+  it('states where it is paid from and what the vault can pay, and drops the wallet rows', () => {
+    const labels = r.rows.map((x) => x.label);
+    expect(labels).toContain('vaultPay.rowSource');
+    expect(labels).toContain('vaultPay.rowSpendable');
+    expect(labels).not.toContain('repay.rowBalance');
+    expect(labels).not.toContain('repay.rowApproval');
+  });
+  it('says nothing leaves the wallet and asks no approval: one prompt, nothing to put back', () => {
+    const said = r.consequences.map(String);
+    expect(said).toContain('vaultPay.receiptNote');
+    expect(said.some((l) => l.startsWith('repay.losePutBack'))).toBe(false);
+    expect(r.prompts).toBe(1);
+    expect(r.afterPrompts).toBe(0);
+  });
+  it('warns when the vault covers the figure now but not the figure a later confirmation may take', () => {
+    const tight = repayReceipt({ ...vault, vault: { blocker: { code: 0, opensAt: 0n }, spendable: 102n } }, A, null, copy);
+    expect(tight.consequences.map(String).some((l) => l.startsWith('vaultPay.loseBalance'))).toBe(true);
+    expect(r.consequences.map(String).some((l) => l.startsWith('vaultPay.loseBalance'))).toBe(false);
   });
 });

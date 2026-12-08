@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { OPEN } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { partialReceipt } from './partialReceipt';
-import { minimumPart, partialBlockers, partialChanged, partialFunds, type PartialReview } from './partialReview';
+import { minimumPart, partialBlockers, partialChanged, partialFunds, partialPromptCount, partialPutBackPromptCount, type PartialReview } from './partialReview';
 
 const copy = { text: (k: string) => k, format: (k: string) => k } as never;
 const A = '0x00000000000000000000000000000000000000aa' as const;
@@ -32,6 +32,8 @@ const review: PartialReview = {
   balance: 1_000n,
   allowance: 0n,
   approvalSteps: 1,
+  source: 'wallet',
+  vault: null,
   verdict: OPEN,
   readAt: 1,
 };
@@ -98,12 +100,37 @@ describe('partialFunds', () => {
   });
   it('lets an unproven balance through to the dry run, stating it on the receipt', () => {
     const r = { ...review, balance: 405n, interestExact: false };
-    expect(partialBlockers(r, copy, String)).toEqual([]);
+    expect(partialBlockers(r, A, copy, String)).toEqual([]);
     expect(receipt(r).consequences.some((c) => (typeof c === 'string' ? c : JSON.stringify(c)).includes('partial.balanceUnproven'))).toBe(true);
-    expect(partialBlockers({ ...review, balance: 399n, interestExact: false }, copy, String)).toEqual(['partial.shortPart']);
-    expect(partialBlockers({ ...review, balance: 405n }, copy, String)).toEqual(['partial.short']);
+    expect(partialBlockers({ ...review, balance: 399n, interestExact: false }, A, copy, String)).toEqual(['partial.shortPart']);
+    expect(partialBlockers({ ...review, balance: 405n }, A, copy, String)).toEqual(['partial.short']);
   });
   it('states that who receives the payment is settled at confirmation', () => {
     expect(receipt(review).consequences).toContain('partial.lenderRouting');
+  });
+});
+
+describe('a part paid from the vault (#4211)', () => {
+  const loan = { ...review.loan, assetType: 0, borrower: A } as LoanDetails;
+  const vault: PartialReview = { ...review, loan, source: 'vault', balance: 0n, vault: { blocker: { code: 0, opensAt: 0n }, spendable: 500n } };
+  it('blocks on the vault, not the wallet, and on the part plus the exact interest', () => {
+    expect(partialBlockers(vault, A, copy, String)).toEqual([]);
+    expect(partialBlockers({ ...vault, vault: { blocker: { code: 0, opensAt: 0n }, spendable: 405n } }, A, copy, String)).toEqual(['vaultPay.short']);
+    expect(partialBlockers({ ...vault, vault: { blocker: { code: 2, opensAt: 0n }, spendable: 500n } }, A, copy, String)).toEqual(['vaultPay.newlyHeldNoTime']);
+    // Where the interest is only an upper bound, the part alone must be covered.
+    expect(partialBlockers({ ...vault, interestExact: false, vault: { blocker: { code: 0, opensAt: 0n }, spendable: 405n } }, A, copy, String)).toEqual([]);
+  });
+  it('states where it is paid from, asks no approval and puts nothing back', () => {
+    const r = receipt(vault);
+    expect(r.rows.map((x) => x.label)).toContain('vaultPay.rowSource');
+    expect(r.rows.map((x) => x.label)).not.toContain('repay.rowApproval');
+    expect(r.consequences).toContain('vaultPay.receiptNote');
+    expect(partialPromptCount(vault)).toBe(1);
+    expect(partialPutBackPromptCount(vault)).toBe(0);
+  });
+  it('reopens when the source or the vault side changed', () => {
+    expect(partialChanged(review, { ...review, source: 'vault' }, copy)).toBe('vaultPay.changed');
+    expect(partialChanged(vault, { ...vault, vault: { blocker: { code: 1, opensAt: 0n }, spendable: 500n } }, copy)).toBe('vaultPay.changed');
+    expect(partialChanged(vault, vault, copy)).toBeNull();
   });
 });

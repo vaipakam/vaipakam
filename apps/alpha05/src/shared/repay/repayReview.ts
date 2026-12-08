@@ -26,6 +26,7 @@ import { tokenAcceptsApproval } from '../offers/reads';
 import { readPayoff, readPayoffAt, type Payoff } from './payoff';
 import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
 import { answerOrNull } from '../reads/answer';
+import { readVaultPayFacts, sameVaultPay, vaultPayAvailability, vaultPayNote, type PaySource, type VaultPayAvailability, type VaultPayFacts } from '../vault/vaultPay';
 
 type Hex = `0x${string}`;
 
@@ -69,8 +70,15 @@ export interface RepayReview {
   balance: bigint;
   allowance: bigint;
   /** Wallet prompts the approval takes (0, 1, or 2 when the token must be
-   *  set to zero first). */
+   *  set to zero first). A vault payment takes no approval: see
+   *  `promptCount`. */
   approvalSteps: number;
+  /** #4211 — where the payment comes from, as the payer chose. */
+  source: PaySource;
+  /** #4211 — the vault's side: read only for an ERC-20 loan whose borrower
+   *  side the payer holds (no one else may pay from a vault); null
+   *  otherwise. */
+  vault: VaultPayFacts | null;
   verdict: Verdict;
   readAt: number;
 }
@@ -113,6 +121,7 @@ export async function readRepayReview(
   identity: string,
   copy: Pick<CopyAccess, 'text' | 'format'>,
   keepBy: { by: bigint; capped: boolean } | null = null,
+  source: PaySource = 'wallet',
 ): Promise<RepayReview> {
   const account = own.account;
   const r = <T>(fn: (c: PublicClient) => Promise<T>) => own.read(fn).then((x) => x.value);
@@ -140,6 +149,10 @@ export async function readRepayReview(
   // own, so a larger standing approval would let a late confirmation take
   // more than the review states.
   const approvalSteps = (await allowanceSteps({ accepts: (amount) => r((c) => tokenAcceptsApproval(c, asset, account, diamond, amount)) }, allowance, payoff.atBy)).length;
+  const vault =
+    loan.assetType === 0 && facts.borrowerHolder !== null && facts.borrowerHolder.toLowerCase() === account.toLowerCase()
+      ? await r((c) => readVaultPayFacts(c, diamond, loanId, account, asset))
+      : null;
   const readAt = Date.now();
   const verdict = repayVerdict(
     {
@@ -172,9 +185,24 @@ export async function readRepayReview(
     balance,
     allowance,
     approvalSteps,
+    source,
+    vault,
     verdict,
     readAt,
   };
+}
+
+/** #4211 — whether the vault can pay this repayment now, and if not, why. */
+export function repayVaultAvailability(r: RepayReview, account: Hex): VaultPayAvailability {
+  return vaultPayAvailability({
+    step: 'repay',
+    payer: account,
+    assetType: r.loan.assetType,
+    holder: r.borrowerHolder,
+    storedBorrower: r.loan.borrower,
+    facts: r.vault ?? { blocker: null, spendable: null },
+    need: r.payoff.now,
+  });
 }
 
 /** Whether the connected wallet holds the borrower position: a payment by
@@ -218,16 +246,25 @@ export function changedBetween(a: RepayReview, b: RepayReview, copy: Pick<CopyAc
   )
     return text('repay.changedHolders');
   if (a.payoff.by !== b.payoff.by || a.payoff.atBy !== b.payoff.atBy) return text('repay.changedPayoff');
-  if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || a.balance < a.payoff.now !== b.balance < b.payoff.now) return text('repay.changedFunds');
+  if (a.source !== b.source) return text('vaultPay.changed');
+  if (a.source === 'vault') {
+    if (a.loan.borrower !== b.loan.borrower || !sameVaultPay(a.vault, b.vault, b.payoff.now)) return text('vaultPay.changed');
+  } else if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || a.balance < a.payoff.now !== b.balance < b.payoff.now) return text('repay.changedFunds');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
   return null;
 }
 
 /** What stops the review here, in words (empty when nothing does): the
- *  verdict's own refusal, or a balance short of the payoff now. */
-export function reviewBlockers(r: RepayReview, shortText: (short: bigint) => string): string[] {
+ *  verdict's own refusal, then, from the wallet, a balance short of the
+ *  payoff now, or, from the vault, why the vault cannot pay it now.
+ *  `amountText` states an amount of the lending asset. */
+export function reviewBlockers(r: RepayReview, account: Hex, copy: Pick<CopyAccess, 'text' | 'format'>, amountText: (v: bigint) => string): string[] {
   if (r.verdict.state !== 'open') return [r.verdict.refusals[0]?.reason ?? ''];
-  if (r.balance < r.payoff.now) return [shortText(r.payoff.now - r.balance)];
+  if (r.source === 'vault') {
+    const note = vaultPayNote(repayVaultAvailability(r, account), copy, amountText);
+    return note === null ? [] : [note];
+  }
+  if (r.balance < r.payoff.now) return [copy.format('repay.short', { amount: amountText(r.payoff.now - r.balance) })];
   return [];
 }
 
@@ -247,9 +284,9 @@ export function payerHolderBlocker(r: RepayReview, account: Hex, named: Hex | nu
 }
 
 /** The wallet prompts the repayment takes: the approval's steps, then the
- *  repayment. */
+ *  repayment; from the vault, the repayment alone. */
 export function promptCount(r: RepayReview): number {
-  return r.approvalSteps + 1;
+  return r.source === 'vault' ? 1 : r.approvalSteps + 1;
 }
 
 /** The prompts that may follow a repayment that took effect, to put back
@@ -257,5 +294,6 @@ export function promptCount(r: RepayReview): number {
  *  two on a token that needs a step to zero first (only when going back to
  *  a non-zero allowance, so "up to"); otherwise one. */
 export function putBackPromptCount(r: RepayReview): number {
+  if (r.source === 'vault') return 0;
   return putBackPrompts(r.approvalSteps);
 }

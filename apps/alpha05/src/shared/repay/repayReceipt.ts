@@ -3,6 +3,8 @@
  * (RB-CONFIDENCE): what leaves the wallet now and at most, what the
  * approval lets the protocol take, where the collateral goes, and every
  * consequence. Every amount is the protocol's own settlement figure.
+ * #4211: paid from the vault, the wallet rows give way to where it is paid
+ * from and what the vault can pay; no approval is asked or put back.
  */
 import type { CopyAccess } from '../copy/useCopy';
 import { figured, textValue, type Receipt } from '../receipt/types';
@@ -21,6 +23,8 @@ export function repayReceipt(r: RepayReview, account: Hex, meta: TokenMetaMap | 
   const asset = loan.principalAsset;
   const by = formatUtc(Number(r.payoff.by));
   const borrower = paysAsBorrower(r, account);
+  const fromVault = r.source === 'vault';
+  const spendable = fromVault ? (r.vault?.spendable ?? null) : null;
   const collateral = (x: boolean) =>
     assetAmount(
       { asset: loan.collateralAsset, assetType: loan.collateralAssetType, amount: loan.collateralAmount, tokenId: loan.collateralTokenId, quantity: loan.collateralQuantity },
@@ -44,22 +48,30 @@ export function repayReceipt(r: RepayReview, account: Hex, meta: TokenMetaMap | 
       binding: true,
     },
     { label: text('repay.rowLender'), value: { kind: 'text', text: text('repay.lenderGets') }, binding: false },
-    { label: text('repay.rowBalance'), value: { kind: 'amount', asset, amount: r.balance }, binding: false },
-    {
-      label: text('repay.rowApproval'),
-      value: {
-        kind: 'text',
-        text: approvalRowText({ allowance: r.allowance, steps: r.approvalSteps, cap: r.payoff.atBy }, asset, meta, copy),
-      },
-      binding: false,
-      movesOut: r.approvalSteps > 0,
-    },
+    ...(fromVault
+      ? [
+          { label: text('vaultPay.rowSource'), value: { kind: 'text' as const, text: text('vaultPay.sourceVault') }, binding: true },
+          ...(spendable !== null ? [{ label: text('vaultPay.rowSpendable'), value: { kind: 'amount' as const, asset, amount: spendable }, binding: false }] : []),
+        ]
+      : [
+          { label: text('repay.rowBalance'), value: { kind: 'amount' as const, asset, amount: r.balance }, binding: false },
+          {
+            label: text('repay.rowApproval'),
+            value: {
+              kind: 'text' as const,
+              text: approvalRowText({ allowance: r.allowance, steps: r.approvalSteps, cap: r.payoff.atBy }, asset, meta, copy),
+            },
+            binding: false,
+            movesOut: r.approvalSteps > 0,
+          },
+        ]),
   ];
 
   const consequences = [
     text(loan.useFullTermInterest ? 'repay.loseFull' : 'repay.loseGrows'),
     ...lateConfirmationLines({ capped: r.capped, time: by, totalNow: r.payoff.now, totalBy: r.payoff.atBy }, copy),
-    ...(r.approvalSteps > 0 ? [format('repay.losePutBack', { amount: allowanceFigure(r.allowance, asset, meta, copy) })] : []),
+    ...(fromVault ? [text('vaultPay.receiptNote')] : []),
+    ...(!fromVault && r.approvalSteps > 0 ? [format('repay.losePutBack', { amount: allowanceFigure(r.allowance, asset, meta, copy) })] : []),
     // #3769: a payer who does not hold the borrower position is told who
     // gets the collateral back, by address, as read for this review (a
     // change before signing stops the flow: see `changedBetween`).
@@ -70,7 +82,10 @@ export function repayReceipt(r: RepayReview, account: Hex, meta: TokenMetaMap | 
         : [format('repay.loseThirdParty', { id: loan.borrowerTokenId.toString() })]),
     ...(loan.status === STATUS_FALLBACK_PENDING ? [text('repay.cure')] : []),
     ...(r.refinance === null ? [text('repay.refinanceUnread')] : r.refinance.live ? [format('repay.refinanceStays', { id: r.refinance.offerId.toString() })] : []),
-    ...(r.balance >= r.payoff.now && r.balance < r.payoff.atBy ? [figured((x) => format('repay.loseBalance', { amount: tokenAmount(r.balance, asset, meta, format, x) }))] : []),
+    ...(!fromVault && r.balance >= r.payoff.now && r.balance < r.payoff.atBy ? [figured((x) => format('repay.loseBalance', { amount: tokenAmount(r.balance, asset, meta, format, x) }))] : []),
+    ...(spendable !== null && spendable >= r.payoff.now && spendable < r.payoff.atBy
+      ? [figured((x) => format('vaultPay.loseBalance', { amount: tokenAmount(spendable, asset, meta, format, x) }))]
+      : []),
   ];
 
   return {

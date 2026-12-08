@@ -16,7 +16,7 @@ import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
 import { cleanUpLeg } from '../tx/cleanUp';
 import type { LegOutcome } from '../tx/outcome';
-import { askAfter } from '../tx/simulate';
+import { askAfter, askThrough } from '../tx/simulate';
 import { holdsFlow, useStoredValue, useTxEntry, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
 import { useTrackedTx } from '../tx/useTrackedTx';
@@ -26,8 +26,11 @@ import { Notice } from '../ui/Notice';
 import { formatBps, formatScaled, shortAddress } from '../ui/format';
 import { allowanceFigure } from '../repay/approvalCap';
 import { addReceipt } from './addReceipt';
-import { addBlockers, addChanged, addPromptCount, inFallback, readAddReview, type AddReview } from './addReview';
+import { addBlockers, addChanged, addPromptCount, addVaultAvailability, inFallback, readAddReview, type AddReview } from './addReview';
 import { collateralAdded, curedFromFallback } from './collateralLog';
+import { PaySourceChoice } from '../vault/PaySourceChoice';
+import { readVaultPayFacts, readVaultPayLive, vaultPayNote, type PaySource } from '../vault/vaultPay';
+import { addedFromVault } from '../vault/vaultPayLog';
 
 type Hex = `0x${string}`;
 
@@ -72,12 +75,16 @@ export function AddCollateral(props: AddCollateralProps) {
 }
 
 /** The amount form: checked as it is typed against the wallet's balance. */
-function AddForm({ loanId, own, meta, asset, onClose, onChosen }: AddCollateralProps & { onChosen: (v: bigint) => void }) {
+function AddForm({ loanId, chain, own, meta, asset, onClose, onChosen }: AddCollateralProps & { onChosen: (v: bigint) => void }) {
   const { text, format } = useCopy();
   const key = addCollateralKey(loanId);
   const [input, setInput] = useStoredValue<string>(`${key}:input`);
   const [asked, setAsked] = useState(false);
   const [balance, setBalance] = useState<bigint | null | undefined>(undefined);
+  /** #4211 — what the payer's own vault can pay of this token now, unless
+   *  the account is locked (a locked account pays only from a wallet); null
+   *  when unread or nothing. The review states the rest. */
+  const [vaultCan, setVaultCan] = useState<bigint | null>(null);
   const m = meta?.[asset.toLowerCase()];
   const decimals = m?.decimals ?? null;
   const symbol = m?.symbol ?? shortAddress(asset);
@@ -91,10 +98,16 @@ function AddForm({ loanId, own, meta, asset, onClose, onChosen }: AddCollateralP
         (x) => live && setBalance(x.value),
         () => live && setBalance(null),
       );
+    own
+      .read((c) => readVaultPayFacts(c, chain.diamondAddress, loanId, own.account, asset))
+      .then(
+        (x) => live && setVaultCan(x.value.blocker !== null && x.value.blocker.code !== 1 && x.value.spendable !== null && x.value.spendable > 0n ? x.value.spendable : null),
+        () => live && setVaultCan(null),
+      );
     return () => {
       live = false;
     };
-  }, [own, asset]);
+  }, [own, asset, chain.diamondAddress, loanId]);
 
   const typed = input ?? '';
   const parsed = decimals === null ? null : parseAmount(typed, decimals);
@@ -108,7 +121,12 @@ function AddForm({ loanId, own, meta, asset, onClose, onChosen }: AddCollateralP
     }
     const check = checkTopUp(parsed.value, balance ?? null);
     if (check.ok) return null;
-    return check.why === 'zero' ? text('addColl.amountZero') : format('addColl.amountOver', { balance: amountText(balance ?? 0n) });
+    if (check.why === 'zero') return text('addColl.amountZero');
+    // #4211 — an amount the wallet cannot cover may still come from the vault.
+    if (vaultCan !== null && parsed.value <= vaultCan) return null;
+    return vaultCan !== null
+      ? format('addColl.amountOverBoth', { balance: amountText(balance ?? 0n), vault: amountText(vaultCan) })
+      : format('addColl.amountOver', { balance: amountText(balance ?? 0n) });
   })();
   const ready = parsed?.ok === true && error === null;
 
@@ -118,7 +136,12 @@ function AddForm({ loanId, own, meta, asset, onClose, onChosen }: AddCollateralP
     if (ready && parsed?.ok) onChosen(parsed.value);
   };
 
-  const hint = typeof balance === 'bigint' ? format('addColl.amountHint', { balance: amountText(balance) }) : text('addColl.amountHintUnread');
+  const hint =
+    typeof balance !== 'bigint'
+      ? text('addColl.amountHintUnread')
+      : vaultCan !== null
+        ? format('addColl.amountHintVault', { balance: amountText(balance), vault: amountText(vaultCan) })
+        : format('addColl.amountHint', { balance: amountText(balance) });
 
   return (
     <form className="partial-form" onSubmit={submit} noValidate data-testid="add-collateral-form">
@@ -174,6 +197,25 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
   const exact = (asset: Hex, v: bigint) => exactTokenAmount(v, asset, meta, format);
   const { readAllowance, allowanceIo, approveExactly, putBack } = approvalFlow({ own, config, chainId: chain.chainId, diamond, copy, exactAmount: exact, setStep });
 
+  /** #4211 — the top-up from the payer's own vault: no approval, read
+   *  again live, dry-run, then sent. */
+  const sendFromVault = async (r: AddReview, say: (what: string) => void): Promise<Hex> => {
+    const refuse = (reason: string): never => {
+      throw new StatedRefusal({ code: 'AddCollateralStopped', reason, reopensAt: null, remedy: null });
+    };
+    const live = await askThrough(own, (c) => readVaultPayLive(c, diamond, 'collateral', loanId, account, r.amount));
+    if (live.kind === 'unreadable') return refuse(format('flow.unreadable', { reason: live.reason }));
+    if (live.kind === 'reverted') return refuse(format('flow.unreadable', { reason: refusalFromError(live.error).reason }));
+    const note = vaultPayNote(live.value, copy, (v) => tokenAmount(v, r.loan.collateralAsset, meta, format));
+    if (note !== null) return refuse(note);
+    const args = [loanId, r.amount] as const;
+    const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: ADD_ABI, functionName: 'addCollateralFromVault', args, account }));
+    if (dry.kind === 'reverted') return refuse(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
+    if (dry.kind === 'unreadable') return refuse(format('flow.unreadable', { reason: dry.reason }));
+    say(text('addColl.stepSend'));
+    return sendWrite(config, { address: diamond, abi: ADD_ABI, functionName: 'addCollateralFromVault', args, chainId: chain.chainId, account });
+  };
+
   const tx = useTrackedTx({
     key: flowKey,
     chainId: chain.chainId,
@@ -187,6 +229,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
       let n = 0;
       const say = (what: string) => setStep(format('accept.stepOf', { n: String(++n), total: String(total), what }));
       approvalLeft.current = null;
+      if (r.source === 'vault') return sendFromVault(r, say);
 
       const io = allowanceIo(asset, (v, i, of) => say(of === 2 && i === 0 ? text('approval.stepZero') : format('addColl.stepApprove', { amount: exact(asset, v) })));
       // The allowance is read again now: it is what a stop puts back and
@@ -260,6 +303,20 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
       const label = format('addColl.legCured', { id: loanId.toString() });
       legs.push(curedFromFallback(logs, diamond, loanId) ? { status: 'done', label } : { status: 'not-done', label, reason: text('addColl.notCured') });
     }
+    if (r.source === 'vault') {
+      // #4211 — from the vault: the protocol's own record of what it took.
+      const fromVault = addedFromVault(logs, diamond, loanId, account);
+      if (fromVault === null) legs.push({ status: 'unknown', label: text('vaultPay.legPaidUnread'), reason: text('vaultPay.paidUnread') });
+      else {
+        const label = format('vaultPay.legPaid', { amount: tokenAmount(fromVault, asset, meta, format) });
+        legs.push(
+          fromVault === r.amount
+            ? { status: 'done', label }
+            : { status: 'unknown', label, reason: format('addColl.movedOther', { amount: exact(asset, fromVault), expected: exact(asset, r.amount) }) },
+        );
+      }
+      return legs;
+    }
     const paid = moved(logs, asset, account, null);
     const paidLabel = format('addColl.legMoved', { amount: tokenAmount(paid, asset, meta, format) });
     legs.push(
@@ -277,7 +334,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
   const mounted = useMounted();
   const load = async () => {
     try {
-      const next = await readAddReview(own, diamond, loanId, amount, identity, copy);
+      const next = await readAddReview(own, diamond, loanId, amount, identity, copy, review?.source ?? 'wallet');
       if (!mounted.current) return;
       setLoadError(null);
       setReview(next);
@@ -292,7 +349,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
     chainId: chain.chainId,
     active: onReview,
     review,
-    read: (before) => readAddReview(own, diamond, before.loanId, before.amount, before.identity, copy),
+    read: (before) => readAddReview(own, diamond, before.loanId, before.amount, before.identity, copy, before.source),
     sameSubject: (a, b) => a.loanId === b.loanId && a.amount === b.amount,
     changed: (before, next) => addChanged(before, next, copy) !== null,
     setReview,
@@ -310,7 +367,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
     if (review === null || review.loanId !== loanId || review.amount !== amount || review.identity !== identity) {
       setReview(null);
       let live = true;
-      readAddReview(own, diamond, loanId, amount, identity, copy).then(
+      readAddReview(own, diamond, loanId, amount, identity, copy, 'wallet').then(
         (next) => {
           if (!live) return;
           setLoadError(null);
@@ -329,20 +386,20 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loanId, amount]);
 
-  const shortText = (r: AddReview) => (short: bigint) => format('addColl.short', { amount: tokenAmount(short, r.loan.collateralAsset, meta, format) });
+  const amountText = (r: AddReview) => (v: bigint) => tokenAmount(v, r.loan.collateralAsset, meta, format);
 
   const recheck = async (current: () => boolean): Promise<Recheck> => {
     if (!review) return { kind: 'unreadable', reason: text('flow.reading') };
     let next: AddReview;
     try {
-      next = await readAddReview(own, diamond, loanId, review.amount, review.identity, copy);
+      next = await readAddReview(own, diamond, loanId, review.amount, review.identity, copy, review.source);
     } catch (e) {
       return { kind: 'unreadable', reason: refusalFromError(e).reason };
     }
     const what = addChanged(review, next, copy);
     if (current()) setReview(next);
     if (what !== null) return { kind: 'changed', what };
-    const blockers = addBlockers(next, shortText(next));
+    const blockers = addBlockers(next, account, copy, amountText(next));
     if (blockers.length > 0)
       return { kind: 'refused', refusal: { code: next.verdict.refusals[0]?.code ?? 'AddCollateralBlocked', reason: blockers[0]!, reopensAt: null, remedy: null } };
     return { kind: 'ok' };
@@ -355,12 +412,24 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
     onChangeAmount();
   };
 
-  const blockers = review ? addBlockers(review, shortText(review)) : [];
+  const blockers = review ? addBlockers(review, account, copy, amountText(review)) : [];
+  /** #4211 — the payer's choice of source, kept on the review. */
+  const choose = (source: PaySource) => {
+    if (review && review.source !== source) setReview({ ...review, source });
+  };
   const gate = review
     ? {
         ready: blockers.length === 0,
         node: (
           <div className="repay-gate">
+            <PaySourceChoice
+              name={flowKey}
+              source={review.source}
+              onChange={choose}
+              availability={addVaultAvailability(review, account)}
+              spendableText={review.vault?.spendable != null ? amountText(review)(review.vault.spendable) : null}
+              amountText={amountText(review)}
+            />
             {blockers.map((b) => (
               <Notice key={b} tone="danger" tier="A">
                 {b}

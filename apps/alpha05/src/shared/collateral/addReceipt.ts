@@ -19,6 +19,8 @@ export function addReceipt(r: AddReview, meta: TokenMetaMap | null, copy: Pick<C
   const loan = r.loan;
   const asset = loan.collateralAsset;
   const unknown = { kind: 'unknown' as const, why: text('receipt.unknown') };
+  const fromVault = r.source === 'vault';
+  const spendable = fromVault ? (r.vault?.spendable ?? null) : null;
 
   const approval = figured((x) =>
     r.approvalSteps === 0
@@ -33,13 +35,22 @@ export function addReceipt(r: AddReview, meta: TokenMetaMap | null, copy: Pick<C
     { label: text('addColl.rowHeld'), value: { kind: 'text', text: heldText(r, copy) }, binding: true },
     { label: text('addColl.rowHfNow'), value: r.healthFactor === null ? unknown : { kind: 'text', text: formatScaled(r.healthFactor) }, binding: false },
     { label: text('addColl.rowLtvNow'), value: r.ltvBps === null ? unknown : { kind: 'text', text: format('position.ltv', { rate: formatBps(r.ltvBps) }) }, binding: false },
-    { label: text('repay.rowBalance'), value: { kind: 'amount', asset, amount: r.balance }, binding: false },
-    {
-      label: text('repay.rowApproval'),
-      value: typeof approval === 'string' ? { kind: 'text', text: approval } : { kind: 'text', text: approval.text, exact: approval.exact },
-      binding: false,
-      movesOut: r.approvalSteps > 0,
-    },
+    // #4211: from the vault, where it is paid from and what the vault can
+    // pay, in place of the wallet's balance and approval.
+    ...(fromVault
+      ? [
+          { label: text('vaultPay.rowSource'), value: { kind: 'text' as const, text: text('vaultPay.sourceVault') }, binding: true },
+          ...(spendable !== null ? [{ label: text('vaultPay.rowSpendable'), value: { kind: 'amount' as const, asset, amount: spendable }, binding: false }] : []),
+        ]
+      : [
+          { label: text('repay.rowBalance'), value: { kind: 'amount' as const, asset, amount: r.balance }, binding: false },
+          {
+            label: text('repay.rowApproval'),
+            value: typeof approval === 'string' ? { kind: 'text' as const, text: approval } : { kind: 'text' as const, text: approval.text, exact: approval.exact },
+            binding: false,
+            movesOut: r.approvalSteps > 0,
+          },
+        ]),
   ];
 
   const consequences = [
@@ -48,7 +59,8 @@ export function addReceipt(r: AddReview, meta: TokenMetaMap | null, copy: Pick<C
     text('addColl.takeBackLimit'),
     ...(inFallback(r) ? [text('addColl.fallbackCure')] : []),
     text(r.paused === null ? 'addColl.pauseUnread' : r.paused ? 'addColl.pausedOpen' : 'addColl.pauseOpen'),
-    ...(r.approvalSteps > 0 ? [text('addColl.approvalBack')] : []),
+    ...(fromVault ? [text('vaultPay.receiptNote')] : []),
+    ...(!fromVault && r.approvalSteps > 0 ? [text('addColl.approvalBack')] : []),
   ];
 
   return {

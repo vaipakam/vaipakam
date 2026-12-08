@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { OPEN } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
 import { addReceipt, heldText } from './addReceipt';
-import { addBlockers, addChanged, addPromptCount, type AddReview } from './addReview';
+import { addBlockers, addChanged, addPromptCount, addVaultAvailability, type AddReview } from './addReview';
 
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => (v?.amount ? `${k}#${v.amount}` : k) } as never;
 const A = '0x00000000000000000000000000000000000000aa' as const;
@@ -23,6 +23,8 @@ const review: AddReview = {
   balance: 80n,
   allowance: 0n,
   approvalSteps: 1,
+  source: 'wallet',
+  vault: null,
   amountCheck: { ok: true },
   verdict: OPEN,
   readAt: 1,
@@ -59,8 +61,9 @@ describe('addChanged and addBlockers', () => {
     expect(addChanged(review, { ...review, healthFactor: 3n * 10n ** 18n, ltvBps: 3000n }, copy)).toBeNull();
   });
   it('blocks a wallet short of the amount, naming the shortfall', () => {
-    expect(addBlockers({ ...review, amountCheck: { ok: false, why: 'over-balance' }, balance: 30n }, (s) => `short ${s}`)).toEqual(['short 20']);
-    expect(addBlockers(review, (s) => `short ${s}`)).toEqual([]);
+    const amt = (v: bigint) => String(v);
+    expect(addBlockers({ ...review, amountCheck: { ok: false, why: 'over-balance' }, balance: 30n }, A, copy, amt)).toEqual(['addColl.short#20']);
+    expect(addBlockers(review, A, copy, amt)).toEqual([]);
   });
   it('counts the approval steps and the top-up', () => {
     expect(addPromptCount(review)).toBe(2);
@@ -78,5 +81,39 @@ describe('addReceipt custody and loss', () => {
     expect(heldText({ ...review, borrowerHolder: B }, copy)).toBe('addColl.held');
     expect(heldText({ ...review, borrowerHolder: B, loan: { ...review.loan, status: 4 } }, copy)).toBe('addColl.heldRecorded');
     expect(heldText({ ...review, borrowerHolder: null, loan: { ...review.loan, status: 4 } }, copy)).toBe('addColl.heldRecordedUnread');
+  });
+});
+
+describe('#4211 top-up from the vault', () => {
+  const amt = (v: bigint) => String(v);
+  const vaultReview = (over: Partial<AddReview> = {}): AddReview => ({
+    ...review,
+    source: 'vault',
+    amountCheck: { ok: false, why: 'over-balance' },
+    balance: 0n,
+    vault: { blocker: { code: 0, opensAt: 0n }, spendable: 60n },
+    ...over,
+  });
+  it('is open from the vault when it holds the amount, whatever the wallet holds', () => {
+    expect(addBlockers(vaultReview(), A, copy, amt)).toEqual([]);
+    expect(addVaultAvailability(vaultReview(), A)).toEqual({ kind: 'open' });
+  });
+  it('ignores the newly-held wait on a top-up', () => {
+    expect(addVaultAvailability(vaultReview({ vault: { blocker: { code: 2, opensAt: 99n }, spendable: 60n } }), A).kind).not.toBe('newlyHeld');
+  });
+  it('refuses a locked account and a vault short of the amount', () => {
+    expect(addVaultAvailability(vaultReview({ vault: { blocker: { code: 1, opensAt: 0n }, spendable: 60n } }), A).kind).toBe('locked');
+    expect(addVaultAvailability(vaultReview({ vault: { blocker: { code: 0, opensAt: 0n }, spendable: 10n } }), A).kind).toBe('short');
+    expect(addBlockers(vaultReview({ vault: { blocker: { code: 1, opensAt: 0n }, spendable: 60n } }), A, copy, amt)).toEqual(['vaultPay.locked']);
+  });
+  it('takes one prompt and states no approval', () => {
+    expect(addPromptCount(vaultReview())).toBe(1);
+    const c = addReceipt(vaultReview(), null, copy).consequences.map(String);
+    expect(c).toContain('vaultPay.receiptNote');
+    expect(c).not.toContain('addColl.approvalBack');
+  });
+  it('reopens when the source or the vault changes', () => {
+    expect(addChanged(review, { ...review, source: 'vault' }, copy)).toBe('vaultPay.changed');
+    expect(addChanged(vaultReview(), vaultReview({ vault: { blocker: { code: 1, opensAt: 0n }, spendable: 60n } }), copy)).toBe('vaultPay.changed');
   });
 });
