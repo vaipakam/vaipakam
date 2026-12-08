@@ -40,6 +40,7 @@
  * does not serve.
  */
 import { useState, type ReactNode } from 'react';
+import { PositionTokenShort } from '../components/PositionTokenShort';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useConfig, useEnsName, usePublicClient } from 'wagmi';
@@ -321,6 +322,7 @@ function PositionCard({ position, chain, holderLocked }: { position: WalletPosit
       </div>
       <div className="nft-card-body">
         <strong>{v.cardTitle(position.tokenId)}</strong>
+        <PositionTokenShort tokenId={position.tokenId} chainId={chain.chainId} networkName={chain.name} />
         <span className="muted">{chain.name}</span>
         <span>{side}</span>
         <span>{positionStatusLabel(position.status)}</span>
@@ -633,6 +635,7 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
             <BadgeCheck aria-hidden />
             <h3 style={{ margin: 0 }}>{copy.positionLookup.liveTitle(tokenId)}</h3>
           </div>
+          <PositionTokenShort tokenId={tokenId} chainId={chain.chainId} networkName={chain.name} />
           <dl className="receipt" style={{ margin: 0 }}>
             <div className="receipt-row">
               <dt>{copy.positionLookup.ownerLabel}</dt>
@@ -739,6 +742,7 @@ function TokenCheck({ chain, tokenId }: { chain: SupportedChain; tokenId: string
               {copy.positionLookup.retiredTitle(tokenId)}
             </h3>
           </div>
+          <PositionTokenShort tokenId={tokenId} chainId={chain.chainId} networkName={chain.name} />
           <p className="muted">{copy.positionLookup.retiredBody}</p>
           {explorerCheck}
         </section>
