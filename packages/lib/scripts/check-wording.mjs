@@ -100,11 +100,23 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     out.push({ text, line: sf.getLineAndCharacterOfPosition(start).line + 1, exact });
   };
   const READ_ATTRS = new Set(['title', 'alt', 'aria-label', 'placeholder']);
-  // Every string an expression can render; nested JSX is left to the main
-  // walk, which reaches it on its own.
+  // The strings an expression can render, following only the operands that
+  // become its value: both branches of a conditional (never its test), the
+  // right of `&&`, both sides of `||`, `??` and `+`, and the fixed parts of a
+  // template literal. A comparison, a call or a name renders no string of its
+  // own, so a word used there as a code value is not copy. Nested JSX is left
+  // to the main walk, which reaches it on its own.
   const strings = (n) => {
     if (ts.isStringLiteralLike(n)) add(n, n.text);
-    else if (!ts.isJsxElement(n) && !ts.isJsxSelfClosingElement(n) && !ts.isJsxFragment(n)) ts.forEachChild(n, strings);
+    else if (ts.isTemplateExpression(n)) add(n, [n.head.text, ...n.templateSpans.map((t) => t.literal.text)].join(' '));
+    else if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression?.(n)) strings(n.expression);
+    else if (ts.isConditionalExpression(n)) (strings(n.whenTrue), strings(n.whenFalse));
+    else if (ts.isBinaryExpression(n)) {
+      const op = n.operatorToken.kind;
+      const K = ts.SyntaxKind;
+      if (op === K.AmpersandAmpersandToken) strings(n.right);
+      else if (op === K.BarBarToken || op === K.QuestionQuestionToken || op === K.PlusToken) (strings(n.left), strings(n.right));
+    }
   };
   const visit = (node) => {
     if (ts.isJsxText(node)) {

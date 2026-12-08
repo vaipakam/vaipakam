@@ -88,6 +88,12 @@ test('a string child of a fragment, or chosen by an expression, is copy', () => 
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-escrow 3', 'site-trust-guarantee 2']);
 });
 
+test('only what an expression renders is copy: not a test, a comparison or a call', () => {
+  const tsx = 'const A = ({ mode, name }) => <p>{mode === "escrow" ? "Your own vault" : t("escrow")}</p>;\nconst B = ({ name }) => <p>{`Held in escrow for ${name}`}</p>;\nconst C = ({ name }) => <img alt={`Held in escrow for ${name}`} />;\nconst D = ({ x }) => <p>{x && ("Funds in " + "escrow")}</p>;\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 2', 'site-escrow 3', 'site-escrow 4']);
+});
+
 test('a phrase wrapped across lines is still found, on the line it starts', () => {
   const md = 'Intro.\nEarn passive\nincome with staking\nrewards.\n\nBorrow from the instant\npool.\n';
   const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);
