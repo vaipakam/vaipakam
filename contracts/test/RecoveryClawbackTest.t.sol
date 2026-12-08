@@ -723,4 +723,249 @@ contract RecoveryClawbackTest is SetupTest {
         );
         assertEq(tok.balanceOf(address(vault)), 100 ether, "nothing moved");
     }
+    // ─── VLT-605: setting, changing or clearing the recovery address ─────
+
+    uint256 internal constant REC3_KEY = 0xD00D;
+
+    /// @dev The call `by` makes to ask for `vm.addr(pk)` as the recovery
+    ///      address, carrying that address's own valid proof.
+    function _recoveryAsk(address by, uint256 pk) internal view returns (bytes memory) {
+        address r = vm.addr(pk);
+        VaultProtection code = VaultProtection(vault.PROTECTION());
+        uint64 expiry = uint64(block.timestamp + 1 hours);
+        bytes32 domain = keccak256(
+            abi.encode(
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256("Vaipakam Vault"),
+                keccak256("1"),
+                block.chainid,
+                address(vault)
+            )
+        );
+        bytes32 h = keccak256(
+            abi.encode(
+                code.RECOVERY_PROOF_TYPEHASH(),
+                vault.vaultCreationOwner(),
+                address(diamond),
+                vault.protectionNonce(r, code.PURPOSE_RECOVERY_PROOF()),
+                expiry
+            )
+        );
+        (uint8 sv, bytes32 sr, bytes32 ss) = vm.sign(pk, keccak256(abi.encodePacked("\x19\x01", domain, h)));
+        VaultProtectionBase.Auth memory proof =
+            VaultProtectionBase.Auth({key: r, expiry: expiry, sig: abi.encodePacked(sr, ss, sv)});
+        return abi.encodeCall(VaultRecovery.requestRecoveryAddress, (r, P.direct(by), proof));
+    }
+
+    function _pendingRecovery() internal view returns (address pending) {
+        (, pending,) = _recovery();
+    }
+
+    /// @dev With `role` set up (recovery address in force), its wallet asks
+    ///      a change: refused as not the owner and nothing changes; then
+    ///      the owner on record asks the same change and it waits.
+    function _refusedChange(uint8 role) internal {
+        (address who, address owner,) = _withRole(role);
+        if (role == R_FORMER_OWNER) {
+            (,,, uint64 cooldownUntil,,,) = vault.protectionState();
+            if (block.timestamp < cooldownUntil) vm.warp(cooldownUntil);
+        }
+        address before = _pendingRecovery();
+        _expectProtectRevert(who, _recoveryAsk(who, REC3_KEY), abi.encodeWithSelector(VaultProtectionBase.NotOwner.selector, who));
+        assertEq(_pendingRecovery(), before, "nothing changed");
+        bytes memory ask = _recoveryAsk(owner, REC3_KEY);
+        vm.prank(owner);
+        vault.protect(ask);
+        assertEq(_pendingRecovery(), vm.addr(REC3_KEY), "the owner's change waits");
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.nominee
+    function testVlt605_change_NomineeRefused() public {
+        _refusedChange(R_NOMINEE);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.destination
+    function testVlt605_change_DestinationRefused() public {
+        _refusedChange(R_DESTINATION);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.recovery-address
+    function testVlt605_change_RecoveryAddressRefused() public {
+        _refusedChange(R_RECOVERY);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.lock-keeper
+    function testVlt605_change_LockKeeperRefused() public {
+        _refusedChange(R_LOCK_KEEPER);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.waiting-owner
+    function testVlt605_change_WaitingOwnerRefused() public {
+        _refusedChange(R_WAITING_OWNER);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.former-owner
+    function testVlt605_change_FormerOwnerRefused() public {
+        _refusedChange(R_FORMER_OWNER);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.former-signer
+    function testVlt605_change_FormerSignerRefused() public {
+        _refusedChange(R_FORMER_SIGNER);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.waiting-destination
+    function testVlt605_change_WaitingDestinationRefused() public {
+        _refusedChange(R_WAITING_DESTINATION);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.former-destination
+    function testVlt605_change_FormerDestinationRefused() public {
+        _refusedChange(R_FORMER_DESTINATION);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.waiting-recovery-address
+    function testVlt605_change_WaitingRecoveryAddressRefused() public {
+        _refusedChange(R_WAITING_RECOVERY);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.former-recovery-address
+    function testVlt605_change_FormerRecoveryAddressRefused() public {
+        _refusedChange(R_FORMER_RECOVERY);
+    }
+
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.stranger
+    function testVlt605_change_StrangerRefused() public {
+        _refusedChange(R_STRANGER);
+    }
+
+    /// @notice A signer may not change the recovery address; the owner then can.
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.signer
+    function testVlt605_change_SignerRefused() public {
+        _protectWithRec();
+        P.addSigner(address(diamond), acct, acct, signerA, DELAY);
+        _expectProtectRevert(
+            signerA, _recoveryAsk(signerA, REC3_KEY), abi.encodeWithSelector(VaultProtectionBase.NotOwner.selector, signerA)
+        );
+        assertEq(_pendingRecovery(), address(0), "nothing changed");
+        bytes memory ask = _recoveryAsk(acct, REC3_KEY);
+        vm.prank(acct);
+        vault.protect(ask);
+        assertEq(_pendingRecovery(), vm.addr(REC3_KEY));
+    }
+
+    /// @notice The owner's change is refused while the account is locked,
+    ///         and without the address's own proof; it stays open on a
+    ///         recovered account (VLT-630).
+    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.owner
+    function testVlt605_change_OwnerRefusedWhileLocked_orWithoutProof() public {
+        _protectWithRec();
+        // A proof signed by another key does not match the address asked.
+        bytes memory bad = _recoveryAsk(acct, REC3_KEY);
+        bytes memory wrong = _recoveryAsk(acct, REC2_KEY);
+        (,, VaultProtectionBase.Auth memory proofWrong) =
+            abi.decode(_slice4(wrong), (address, VaultProtectionBase.Auth, VaultProtectionBase.Auth));
+        (address r3, VaultProtectionBase.Auth memory a3,) =
+            abi.decode(_slice4(bad), (address, VaultProtectionBase.Auth, VaultProtectionBase.Auth));
+        _expectProtectRevert(
+            acct,
+            abi.encodeCall(VaultRecovery.requestRecoveryAddress, (r3, a3, proofWrong)),
+            abi.encodeWithSelector(VaultProtectionBase.BadRecovery.selector, r3)
+        );
+        P.lock(address(diamond), acct, acct);
+        _expectProtectRevert(acct, _recoveryAsk(acct, REC3_KEY), abi.encodeWithSelector(VaultProtectionBase.Locked.selector));
+        assertEq(_pendingRecovery(), address(0), "nothing changed");
+    }
+
+    function _slice4(bytes memory data) internal pure returns (bytes memory out) {
+        out = new bytes(data.length - 4);
+        for (uint256 k; k < out.length; ++k) out[k] = data[k + 4];
+    }
+
+    /// @notice With no recovery address, a stranger's setting is refused; the
+    ///         owner's then waits.
+    /// @custom:spec VLT-605 functional recovery-address.none.set.stranger
+    function testVlt605_set_StrangerRefused() public {
+        _expectProtectRevert(
+            stranger, _recoveryAsk(stranger, REC_KEY), abi.encodeWithSelector(VaultProtectionBase.NotOwner.selector, stranger)
+        );
+        assertEq(_pendingRecovery(), address(0));
+        bytes memory ask = _recoveryAsk(acct, REC_KEY);
+        vm.prank(acct);
+        vault.protect(ask);
+        assertEq(_pendingRecovery(), rec);
+    }
+
+    /// @notice With no recovery address, the owner's setting is refused when
+    ///         the proof does not match the address, and when the address is
+    ///         the account itself.
+    /// @custom:spec VLT-605 functional recovery-address.none.set.owner
+    function testVlt605_set_OwnerRefusedWithoutProof_orForItself() public {
+        bytes memory good = _recoveryAsk(acct, REC_KEY);
+        bytes memory other = _recoveryAsk(acct, REC2_KEY);
+        (address r, VaultProtectionBase.Auth memory a,) =
+            abi.decode(_slice4(good), (address, VaultProtectionBase.Auth, VaultProtectionBase.Auth));
+        (,, VaultProtectionBase.Auth memory p2) =
+            abi.decode(_slice4(other), (address, VaultProtectionBase.Auth, VaultProtectionBase.Auth));
+        _expectProtectRevert(
+            acct,
+            abi.encodeCall(VaultRecovery.requestRecoveryAddress, (r, a, p2)),
+            abi.encodeWithSelector(VaultProtectionBase.BadRecovery.selector, r)
+        );
+        bytes memory forItself = _recoveryAsk(acct, OWNER_KEY);
+        vm.prank(acct);
+        vm.expectRevert();
+        vault.protect(forItself);
+        assertEq(_pendingRecovery(), address(0), "nothing set");
+    }
+
+    /// @notice A recovery address that was cleared may not set a new one.
+    /// @custom:spec VLT-605 functional recovery-address.none.set.former-recovery-address
+    function testVlt605_set_FormerRecoveryAddressRefused() public {
+        P.requestRecovery(address(diamond), acct, acct, REC_KEY);
+        vm.warp(block.timestamp + 2 * 2 days);
+        vm.prank(acct);
+        vault.protect(abi.encodeCall(VaultRecovery.clearRecoveryAddress, (P.direct(acct))));
+        (address inForce, address pending,) = _recovery();
+        assertEq(inForce, address(0));
+        assertEq(pending, address(0));
+        _expectProtectRevert(rec, _recoveryAsk(rec, REC2_KEY), abi.encodeWithSelector(VaultProtectionBase.NotOwner.selector, rec));
+        assertEq(_pendingRecovery(), address(0));
+    }
+
+    /// @notice With protection off and an address in force, a clear asked by
+    ///         the address itself, by a waiting one, or by a stranger is
+    ///         refused; the owner's clear is refused while protection is on.
+    /// @custom:spec VLT-605 functional recovery-address.in-force.clear.recovery-address
+    /// @custom:spec VLT-605 functional recovery-address.in-force.clear.waiting-recovery-address
+    /// @custom:spec VLT-605 functional recovery-address.in-force.clear.stranger
+    /// @custom:spec VLT-605 functional recovery-address.in-force.clear.owner
+    function testVlt605_clear_refusedForEachCaller_andForTheOwnerWhileProtected() public {
+        _protectWithRec();
+        _expectProtectRevert(
+            acct,
+            abi.encodeCall(VaultRecovery.clearRecoveryAddress, (P.direct(acct))),
+            abi.encodeWithSelector(VaultProtectionBase.RecoveryInUse.selector)
+        );
+        P.requestDisable(address(diamond), acct, acct);
+        vm.warp(block.timestamp + DELAY);
+        P.finalizeSettings(address(diamond), acct);
+        P.requestRecovery(address(diamond), acct, acct, REC2_KEY);
+        address waiting = vm.addr(REC2_KEY);
+        address[3] memory callers = [rec, waiting, stranger];
+        for (uint256 k; k < 3; ++k) {
+            _expectProtectRevert(
+                callers[k],
+                abi.encodeCall(VaultRecovery.clearRecoveryAddress, (P.direct(callers[k]))),
+                abi.encodeWithSelector(VaultProtectionBase.NotOwner.selector, callers[k])
+            );
+        }
+        (address inForce, address pending,) = _recovery();
+        assertEq(inForce, rec, "still in force");
+        assertEq(pending, waiting, "still waiting");
+        vm.prank(acct);
+        vault.protect(abi.encodeCall(VaultRecovery.clearRecoveryAddress, (P.direct(acct))));
+        (inForce, pending,) = _recovery();
+        assertEq(inForce, address(0), "the owner's clear applies");
+    }
 }
