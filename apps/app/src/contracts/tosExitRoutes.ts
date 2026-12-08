@@ -167,7 +167,30 @@ export function isExitRoute(pathname: string): boolean {
   // module exists to prevent, reintroduced by a string comparison
   // (review round 3 P2).
   const path = pathname.toLowerCase().replace(/\/+$/, '') || '/';
-  return matches(path) || matches(stripLocale(path));
+  // The retired spellings of an address (a supported locale segment, the
+  // old host's `/app` prefix, in either order) are stripped one leading
+  // segment at a time, and the path is tested at every step, so the
+  // protection follows the destination whichever spelling reached it. The
+  // router answers each spelling with its own redirect, and each of those
+  // renders inside the gate. Bounded: every step removes a segment.
+  let current = path;
+  for (;;) {
+    if (matches(current)) return true;
+    // A bare `/app` (the agent's old Frame link) only redirects to `/`,
+    // which the gate classifies again once it renders.
+    if (current === '/app') return true;
+    const next = stripLegacySegment(current);
+    if (next === current) return false;
+    current = next;
+  }
+}
+
+/** Drop ONE leading retired segment: a supported locale (`stripLocale`)
+ *  or the old host's `/app` prefix (`stripAppPrefix`). Returns the path
+ *  unchanged when its first segment is neither. */
+function stripLegacySegment(path: string): string {
+  const withoutLocale = stripLocale(path);
+  return withoutLocale !== path ? withoutLocale : stripAppPrefix(path);
 }
 
 /** Drop a leading `/xx` when `xx` is a locale this app actually ships.
@@ -187,4 +210,17 @@ function matches(path: string): boolean {
   return EXIT_PREFIXES.some(
     (prefix) => path === prefix || path.startsWith(`${prefix}/`),
   );
+}
+
+/** Drop a leading `/app` segment: the retired app at defi.vaipakam.com
+ *  mounted its pages under it, and once that host redirects here path for
+ *  path, `/app/positions/7` is a real bookmark. The prefix-stripping
+ *  redirect renders INSIDE the gate, so a held user would otherwise meet
+ *  the Terms prompt on the way to repayment. As with the locale, what
+ *  survives is matched against the same list, so `/app/borrow` stays
+ *  gated exactly as `/borrow` does. `/application` keeps its first
+ *  segment: the match stops at a segment boundary. */
+function stripAppPrefix(path: string): string {
+  if (!path.startsWith('/app/')) return path;
+  return path.slice('/app'.length) || '/';
 }
