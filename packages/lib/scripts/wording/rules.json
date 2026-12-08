@@ -1,0 +1,221 @@
+{
+  "$comment": "The wording rules read by check-wording.mjs (#3886). Each rule: id; why (the decision it comes from); say (what to write instead); terms (regular expressions, matched case-insensitively); allowed (neutral uses blanked before matching); allowedKeys (locale keys the rule skips); language ('all', or the one language whose text it binds; a translation gets its own rule in the change that brings it); reads (which text: 'text' every line of every text file, 'locale' the strings of a locale file, 'page' a content page with code masked, 'copyModule' an app's copy.ts, 'jsx' the text between tags in a .tsx file); headingsOnly (only headings, titles and taglines); where (repo-relative path prefixes the rule applies under; omitted = everywhere); keys (for a locale file, only keys matching one of these).",
+  "rules": [
+    {
+      "id": "p2p-label",
+      "why": "The retired product label (#3317, #4305).",
+      "say": "non-custodial, vault-to-vault lending and borrowing at a fixed rate and term that the lender and borrower agree, with no pool and no middleman",
+      "language": "all",
+      "reads": [
+        "text"
+      ],
+      "terms": [
+        "\\bp2p\\b",
+        "\\bpeer[-\\s]+to[-\\s]+peer\\b",
+        "\\bperson[-\\s]+to[-\\s]+person\\b",
+        "von Person zu Person",
+        "Person-zu-Person",
+        "persona a persona",
+        "personne à personne",
+        "pair à pair",
+        "من شخص إلى شخص",
+        "بين الأشخاص",
+        "व्यक्ति-से-व्यक्ति",
+        "人対人",
+        "人と人との",
+        "사람 대 사람",
+        "개인 간",
+        "நபருக்கு நபர்",
+        "நபருக்கு-நபர்",
+        "点对点"
+      ]
+    },
+    {
+      "id": "vault-deposit",
+      "why": "Vault wording (owner decision 2026-12-07, #4310).",
+      "say": "add to your vault",
+      "language": "en",
+      "reads": [
+        "locale",
+        "page"
+      ],
+      "terms": [
+        "\\bdeposit(?:s|ed|ing)?\\b"
+      ],
+      "allowed": [
+        "deposit\\s+address",
+        "not\\s+a\\s+deposit\\b",
+        "deposit\\s+product"
+      ]
+    },
+    {
+      "id": "vault-custody",
+      "why": "Vault wording (#4310): the vault is the user's own, never custody.",
+      "say": "your own vault (only \"non-custodial\" and \"self-custody\" remain)",
+      "language": "en",
+      "reads": [
+        "locale",
+        "page"
+      ],
+      "terms": [
+        "\\bcustod(?:y|ial|ian|ians)\\b"
+      ],
+      "allowed": [
+        "non-custodial",
+        "self-custod(?:y|ial)"
+      ],
+      "allowedKeys": [
+        "^copy\\.recycling\\."
+      ]
+    },
+    {
+      "id": "guarantee-heading",
+      "why": "No safety or trust guarantee in a heading, title or tagline (#4310).",
+      "say": "state what the platform does, without a guarantee",
+      "language": "en",
+      "reads": [
+        "locale",
+        "page"
+      ],
+      "headingsOnly": true,
+      "terms": [
+        "\\b(?:secure|secured|trustless|risk-free|guaranteed?)\\b"
+      ]
+    },
+    {
+      "id": "leverage",
+      "why": "No leverage, loop or multiply wording (owner decision 2026-12-02).",
+      "say": "describe borrowing only; never a way to borrow against borrowed money",
+      "language": "en",
+      "reads": [
+        "locale",
+        "page",
+        "copyModule"
+      ],
+      "terms": [
+        "\\b(?:lever(?:age|aged|aging|ages)|loop(?:s|ing|ed)?|multipl(?:y|ies|ied|ier|iers))\\b"
+      ],
+      "allowed": [
+        "infinite render loop",
+        "loop[-\\s]+closure"
+      ]
+    },
+    {
+      "id": "site-escrow",
+      "why": "Word ban: assets are never held in escrow; each user has their own vault.",
+      "say": "your own vault",
+      "language": "en",
+      "reads": [
+        "locale",
+        "page",
+        "jsx"
+      ],
+      "where": [
+        "apps/www/"
+      ],
+      "terms": [
+        "\\bescrow(?:s|ed)?\\b"
+      ]
+    },
+    {
+      "id": "site-syndicated",
+      "why": "Word ban: one lender per loan; no loan is shared.",
+      "say": "one lender and one borrower per loan",
+      "language": "en",
+      "reads": [
+        "locale",
+        "page",
+        "jsx"
+      ],
+      "where": [
+        "apps/www/"
+      ],
+      "terms": [
+        "\\bsyndicat(?:ed|ion|e|es)\\b"
+      ]
+    },
+    {
+      "id": "site-instant-pool",
+      "why": "Fixed name: the instant market is never a pool (no pooling).",
+      "say": "instant market",
+      "language": "en",
+      "reads": [
+        "locale",
+        "page",
+        "jsx"
+      ],
+      "where": [
+        "apps/www/"
+      ],
+      "terms": [
+        "\\binstant[-\\s]+(?:borrow(?:ing)?\\s+)?pools?\\b",
+        "\\blending\\s+pools?\\b",
+        "\\bpool(?:ed)?\\s+(?:liquidity|funds|capital|lending)\\b"
+      ],
+      "allowed": [
+        "\\bno\\s+pool(?:ed)?\\s+(?:liquidity|funds|capital|lending)\\b"
+      ]
+    },
+    {
+      "id": "site-trust-guarantee",
+      "why": "No safety or trust guarantees anywhere on the site (#4310, #4308).",
+      "say": "state what the platform does and what it does not do",
+      "language": "en",
+      "reads": [
+        "locale",
+        "page",
+        "jsx"
+      ],
+      "where": [
+        "apps/www/"
+      ],
+      "terms": [
+        "\\btrustless(?:ly)?\\b",
+        "\\brisk[-\\s]free\\b"
+      ]
+    },
+    {
+      "id": "site-identity-checks",
+      "why": "Retail rule: the site never mentions identity checks or country rules (CLAUDE.md, retail-deploy policy).",
+      "say": "nothing: the retail product has no identity or country checks",
+      "language": "en",
+      "reads": [
+        "locale",
+        "page",
+        "jsx"
+      ],
+      "where": [
+        "apps/www/"
+      ],
+      "terms": [
+        "\\bkyc\\b",
+        "\\bknow[-\\s]+your[-\\s]+customer\\b",
+        "\\bidentity\\s+verification\\b",
+        "\\bcountry[-\\s]+(?:pair|gating|restrictions?)\\b"
+      ]
+    },
+    {
+      "id": "site-rewards-yield",
+      "why": "Rewards copy rules (RL-6): rewards are usage rebates and fee discounts, never yield, income or price.",
+      "say": "usage rebate, fee discount, rewards land in your vault, ready to use",
+      "language": "en",
+      "reads": [
+        "locale",
+        "page",
+        "jsx"
+      ],
+      "where": [
+        "apps/www/"
+      ],
+      "terms": [
+        "\\bapy\\b",
+        "\\bpassive\\s+income\\b",
+        "\\brevenue[-\\s]+shar(?:e|es|ing)\\b",
+        "\\bauto[-\\s]?stak(?:e|es|ed|ing)\\b",
+        "\\bdeflation(?:ary)?\\b",
+        "\\bscarcity\\b",
+        "\\bstaking\\s+(?:yield|returns?|rewards?)\\b"
+      ]
+    }
+  ]
+}
