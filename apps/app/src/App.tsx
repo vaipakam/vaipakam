@@ -119,6 +119,9 @@ const Recover = lazy(() =>
   import('./pages/Recover').then((m) => ({ default: m.Recover })),
 );
 const Help = lazy(() => import('./pages/Help').then((m) => ({ default: m.Help })));
+const LegacyNftRedirect = lazy(() =>
+  import('./pages/NftVerifier').then((m) => ({ default: m.LegacyNftRedirect })),
+);
 // #1959 — the two surfaces the #1854 cutover did not port. Until these
 // existed, `defi.vaipakam.com` could not be retired: the marketing site
 // links to both, and pointing those links here would have landed
@@ -246,7 +249,12 @@ export function App() {
         <Route path="/statement" element={<Statement />} />
         <Route path="/vpfi" element={<Vpfi />} />
         <Route path="/nft" element={<NftVerifier />} />
-        <Route path="/nft/:tokenId" element={<NftVerifier />} />
+        {/* #4358 — a wallet's positions on every network, and one token's
+            full check on a named network; `/nft/<id>` from before networks
+            were named redirects to the network reads target. */}
+        <Route path="/nft/wallet/:address" element={<NftVerifier />} />
+        <Route path="/nft/:chainId/:tokenId" element={<NftVerifier />} />
+        <Route path="/nft/:tokenId" element={<LegacyNftRedirect />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/risk-access" element={<RiskAccess />} />
         {/* T-054 — deliberately UNLISTED (Help explainer deep link

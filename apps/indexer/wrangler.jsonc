@@ -299,6 +299,18 @@
         "namespace_id": "2007",
         "simple": { "limit": 120, "period": 60 },
       },
+      // #4358 — per-IP cap on the wallet holder reads
+      // (`GET /loans/by-current-holder/{address}` and
+      // `/offers/by-current-holder/{address}`), which the public position
+      // checker asks for a pasted wallet on every network. 60 a minute is
+      // five full six-network checks; answers are edge-cached for 30 s
+      // (holderLookup.ts). Fails closed like every limiter here.
+      {
+        "name": "HOLDER_LOOKUP_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "2008",
+        "simple": { "limit": 60, "period": 60 },
+      },
     ],
   },
 

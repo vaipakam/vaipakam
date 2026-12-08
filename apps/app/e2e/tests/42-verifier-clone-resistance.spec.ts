@@ -26,6 +26,13 @@ test('the verifier says it never needs a wallet and names the contract it checke
   const notice = page.getByRole('note').filter({ hasText: /never needs your wallet/i });
   await expect(notice).toBeVisible();
   await expect(notice).toContainText(/connect a wallet, sign a message, or approve a transfer/i);
+  // #4358 — the one plain line a reader can hold any copy to.
+  await expect(page.getByTestId('nft-fake-page-line')).toHaveText(
+    /never asks you to connect a wallet or sign anything\. If a verify page does, it is fake\./,
+  );
+  // The old `/nft/<id>` names no network; it lands on the full check of
+  // that id on the network reads target.
+  await expect(page).toHaveURL(new RegExp(`/nft/\\d+/${ABSENT_TOKEN}$`));
 
   // The FULL address, linked to the explorer's page for that address.
   const contract = page.locator(`a[href$="/address/${POSITION_NFT}"]`).first();

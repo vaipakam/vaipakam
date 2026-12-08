@@ -63,6 +63,32 @@ export async function getJson<T>(path: string, onFailure?: IndexerFailureSink): 
   return null;
 }
 
+/**
+ * #4358 — {@link getJson} with the outcome kept, for a caller that must tell
+ * "the indexer refused this caller for now" (HTTP 429) from any other
+ * failure. Same fetch, timeout and probe report as `getJson`.
+ */
+export function getJsonOutcome<T>(path: string): Promise<IndexerReadOutcome<T>> {
+  return probeIndexerRead(path, () => fetchIndexerJson<T>(path));
+}
+
+/**
+ * #4358 — how far behind the chain the indexer's record is, per network, in
+ * seconds (`/health/ingest`'s `ageSeconds`: now minus when its cursor last
+ * advanced). A network the answer does not list, or lists without a cursor,
+ * is absent. `null` when the read failed: the page then says it could not
+ * tell, never that the record is current.
+ */
+export async function fetchIngestAges(): Promise<Map<number, number> | null> {
+  const body = await getJson<{ chains?: { chainId: number; ageSeconds: number | null }[] }>('/health/ingest');
+  if (!body || !Array.isArray(body.chains)) return null;
+  const ages = new Map<number, number>();
+  for (const c of body.chains) {
+    if (typeof c.chainId === 'number' && typeof c.ageSeconds === 'number') ages.set(c.chainId, c.ageSeconds);
+  }
+  return ages;
+}
+
 /** One indexer GET, with the reason it failed when it did. */
 async function fetchIndexerJson<T>(path: string): Promise<IndexerReadOutcome<T>> {
   const root = baseUrl();

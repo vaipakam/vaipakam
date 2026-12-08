@@ -74,6 +74,13 @@ function inSection(pathname: string, base: string): boolean {
   return rest.length > 0 && !rest.includes('/');
 }
 
+/** Match exactly two child segments under `base` (`/nft/84532/7`). */
+function inTwoSegmentSection(pathname: string, base: string): boolean {
+  if (!pathname.startsWith(`${base}/`)) return false;
+  const parts = pathname.slice(base.length + 1).split('/');
+  return parts.length === 2 && parts.every((p) => p.length > 0);
+}
+
 function metaForPath(rawPathname: string): RouteMeta {
   // React Router matches `/borrow/` to the `/borrow` route (verified
   // matchRoutes behaviour) — normalize trailing slashes so a slashed
@@ -127,7 +134,10 @@ function metaForPath(rawPathname: string): RouteMeta {
   // would then have carried the verifier's title and description. The
   // helper's docstring already stated this rule; I wrote a second
   // matcher beside it instead of using it.
-  if (inSection(pathname, '/nft')) {
+  // #4358 — the checker's child routes are one or two segments deep
+  // (`/nft/<id>`, `/nft/<chainId>/<id>`, `/nft/wallet/<address>`); anything
+  // deeper is NotFound in the router.
+  if (inSection(pathname, '/nft') || inTwoSegmentSection(pathname, '/nft')) {
     return { ...seo.nftVerifier, index: false };
   }
   if (pathname === '/help') return { ...seo.help, index: true };

@@ -169,6 +169,10 @@ export interface WorkerEnv {
   // (`/statements/{address}` and `/statements/{address}/lender-share`),
   // fails closed.
   STATEMENT_RATELIMIT?: RateLimitBinding;
+  // #4358 — per-IP budget on the wallet holder reads
+  // (`/loans/by-current-holder/{address}`, `/offers/by-current-holder/{address}`),
+  // fails closed.
+  HOLDER_LOOKUP_RATELIMIT?: RateLimitBinding;
 
   /** Cloudflare version-metadata binding — makes "what's actually
    *  deployed?" a one-curl question (surfaced on the stats routes).
@@ -328,6 +332,8 @@ export interface Env {
   LENDER_WAIT_RATELIMIT?: RateLimitBinding;
   // #4157 — per-IP budget on the wallet statement reads. Fails closed.
   STATEMENT_RATELIMIT?: RateLimitBinding;
+  // #4358 — per-IP budget on the wallet holder reads. Fails closed.
+  HOLDER_LOOKUP_RATELIMIT?: RateLimitBinding;
 }
 
 /**
@@ -403,6 +409,8 @@ export async function resolveEnv(
     LENDER_WAIT_RATELIMIT: raw.LENDER_WAIT_RATELIMIT,
     // #4157 — the wallet statement reads' per-IP budget.
     STATEMENT_RATELIMIT: raw.STATEMENT_RATELIMIT,
+    // #4358 — the wallet holder reads' per-IP budget.
+    HOLDER_LOOKUP_RATELIMIT: raw.HOLDER_LOOKUP_RATELIMIT,
     RPC_BASE: secrets.RPC_BASE,
     RPC_ETH: secrets.RPC_ETH,
     RPC_ARB: secrets.RPC_ARB,

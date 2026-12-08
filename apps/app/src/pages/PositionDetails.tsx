@@ -3268,7 +3268,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
               <dt>{copy.nftVerifier.positionRowLabel}</dt>
               <dd>
                 <Link
-                  to={`/nft/${role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}`}
+                  // #4358 — the network is named in the link: token ids
+                  // repeat across networks.
+                  to={`/nft/${readChain.chainId}/${role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}`}
                 >
                   #{role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}
                 </Link>{' '}
