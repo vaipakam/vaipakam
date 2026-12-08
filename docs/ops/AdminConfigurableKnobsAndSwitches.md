@@ -1994,6 +1994,89 @@ touches user funds or per-user consent state.
 
 ---
 
+## Switches and bundles the Protocol Console reads (#3606)
+
+Each of these is read through the shared settings reader
+(`@vaipakam/lib/protocolKnobs`), so the indexer's snapshot and the
+Console's direct read name them the same way. Every value below is the
+effective one: a field left at `0` reads as its default.
+
+### Depth-tiered loan-to-value (`depthTieredLtvEnabled` and its bundle)
+
+Read together through `getDepthTierConfigBundle`.
+
+- **`depthTieredLtvEnabled`** — master switch. Default **off**: a new loan
+  is admitted on the health-factor floor alone. Switching it on is refused
+  while WETH is the only quote asset, because every WETH-collateral loan
+  would then resolve to tier 0 and be refused (#2747). Turn it on per chain
+  only after that chain's slippage census.
+- **`liquiditySlippageBps`** — the slippage a test trade of each size must
+  stay within to count toward a tier. Default **2%**; range **[0.25%,
+  10%]**; `0` resets to the default.
+- **`twapWindowSec`, `twapConsistencyBps`** (`setTwapGuard`) — the window
+  the average price is taken over and how far the spot price may sit from
+  it. Defaults **30 minutes** and **3%**; ranges **[5 minutes, 1 day]** and
+  **[0.5%, 10%]**; `0` resets either to its default.
+- **Trade sizes** (`setLiquidityTierSizes`: the floor and tiers 1 to 3) —
+  in PAD × 1e6 units. Defaults **5,000 / 50,000 / 500,000 / 5,000,000
+  PAD**. The effective values must rise from the floor to tier 3, and each
+  must be at least **1,000 PAD**; `0` resets a field.
+- **Default starting loan-to-value per tier** (`setTierMaxInitLtvBps`) —
+  defaults **50% / 60% / 65%**, rising from tier 1 to 3, each at most
+  **82%**. Used while no usable reading from other platforms exists
+  (#3547); the tier's own ceiling (`setTierLtvParams`) bounds the result.
+
+### Internal-match liquidation (`internalMatchEnabled` and its tunables)
+
+Read together through `getInternalMatchConfigBundle`.
+
+- **`internalMatchEnabled`** — master switch. Default **off**. Turn it on
+  per chain once matcher automation runs there.
+- **`externalLiquidationPriorityWindowBps`** — the band past a loan's
+  liquidation line where only an internal match may close it; past the
+  band, anyone may liquidate. Default **2%**; range **[0, 5%]**.
+- **`internalMatchIncentivePerLegBps`** — the matcher's fee per leg, the
+  real rate. Default **1.5%**; range **[0, 3%]**, and `0` is a fee of zero
+  rather than a reset (#4131). `internalMatchIncentiveSet` says whether the
+  rate was set or is the default.
+
+### Progressive risk-access gate (`riskAccessGateEnabled`)
+
+Master switch for the #671 risk-access tiers. Default **off**: every gate
+site (create, accept, match, refinance, obligation transfer) skips the
+check. While on, a wallet's chosen tier must cover the less liquid asset of
+the pair. Turn it on per chain only after that chain's liquidity census.
+
+### Service capacity switch (`serviceCapacityEnabled`)
+
+The switch for service capacity posts (#1219). Default **off**: posting is
+refused, while withdrawals and the free tier stay open. Turning it on is a
+later decision, gated on VPFI being widely enough held.
+
+### Keeper reward switch (`keeperRewardEnabled`)
+
+Off stops every keeper reward payout, from the keeper reward budget, and
+changes nothing else.
+
+### Collateral sale listing (`prepayListingEnabled`, `prepayListingBufferBps`)
+
+- **`prepayListingEnabled`** — whether a borrower may post or update a
+  listing that sells an NFT held as collateral to repay the loan. Cancels
+  and the clean-up of expired listings stay open either way. Turn it on per
+  chain only once the listing can actually fill there.
+- **`prepayListingBufferBps`** — the margin a listing's price must clear
+  above the amount owed, so interest added before a buyer fills it is still
+  covered. Range **[0, 10%]**. Unset (`0`) refuses every new listing until
+  it is set; the design default is **2%**.
+
+### VPFI fee-discount price (`weiPerVpfi`, `ethPriceAsset`)
+
+Read together through `getVPFIDiscountConfig`. `weiPerVpfi` is the ETH
+wei one VPFI is valued at when a fee discount is taken in VPFI
+(`setVPFIDiscountRate`); `ethPriceAsset` is the token the ETH price is read
+through (`setVPFIDiscountETHPriceAsset`, WETH on mainnet). Either at zero
+turns the discount off, and the normal fee applies.
+
 ## Operational policy summary
 
 - **Default new chain bring-up**: every numeric knob defaults to a

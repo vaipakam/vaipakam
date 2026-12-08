@@ -21,6 +21,12 @@ export interface SwitchSpec {
   /** The setting's `true` means the switch blocks (a pause), rather than
    *  that the feature is on. */
   trueBlocks?: boolean;
+  /** #3606 — the setting is a number, not a flag: zero means off and any
+   *  other value on (the claim horizon: zero is dark). */
+  nonZeroOn?: boolean;
+  /** #3606 — the switch is not an on / off flag but a value the settings
+   *  list writes out; the switch row points there. */
+  shownAs?: readonly SettingKey[];
 }
 
 export const SWITCHES: readonly SwitchSpec[] = [
@@ -28,20 +34,21 @@ export const SWITCHES: readonly SwitchSpec[] = [
   { id: 'lenderIntent', cls: '1a', setting: 'lenderIntentEnabled' },
   { id: 'autoLend', cls: '1a', setting: 'autoLendEnabled' },
   { id: 'periodicInterest', cls: '1a', setting: 'periodicInterestEnabled' },
-  { id: 'fullTariff', cls: '1a' },
-  { id: 'serviceCapacity', cls: '1a' },
+  // #3606 — as it acts: on only on the canonical VPFI chain.
+  { id: 'fullTariff', cls: '1a', setting: 'feeEntitlementActive' },
+  { id: 'serviceCapacity', cls: '1a', setting: 'serviceCapacityEnabled' },
   { id: 'autoExtend', cls: '1b', setting: 'autoExtendEnabled' },
   { id: 'autoRefinance', cls: '1b', setting: 'autoRefinanceEnabled' },
-  { id: 'internalMatch', cls: '1b' },
+  { id: 'internalMatch', cls: '1b', setting: 'internalMatchEnabled' },
   { id: 'discountedLiquidation', cls: '1b' },
-  { id: 'prepayListing', cls: '1b' },
+  { id: 'prepayListing', cls: '1b', setting: 'prepayListingEnabled' },
   { id: 'backstop', cls: '1b' },
   { id: 'keepersPaused', cls: '4', setting: 'keepersPaused', trueBlocks: true },
-  { id: 'keeperReward', cls: '4' },
-  { id: 'riskAccessGate', cls: 'other' },
-  { id: 'discountPriceSource', cls: 'other' },
+  { id: 'keeperReward', cls: '4', setting: 'keeperRewardEnabled' },
+  { id: 'riskAccessGate', cls: 'other', setting: 'riskAccessGateEnabled' },
+  { id: 'discountPriceSource', cls: 'other', shownAs: ['vpfiDiscountWeiPerVpfi', 'vpfiDiscountEthPriceAsset'] },
   { id: 'cutoverArming', cls: 'other' },
-  { id: 'horizon', cls: 'other' },
+  { id: 'horizon', cls: 'other', setting: 'rewardClaimHorizonDays', nonZeroOn: true },
 ];
 
 /** A switch's state on the page. */
@@ -56,13 +63,20 @@ export type SwitchState =
   | 'unanswered'
   /** The settings readers do not publish it yet. */
   | 'notRead'
+  /** #3606 — a value, not a flag: written out in the settings list. */
+  | 'inSettings'
   /** Neither source answered. */
   | 'unknown';
 
 export function switchState(sw: SwitchSpec, values: SettingValues | null): SwitchState {
+  if (sw.shownAs) return 'inSettings';
   if (!sw.setting) return 'notRead';
   if (values === null) return 'unknown';
   const v = values[sw.setting];
+  if (sw.nonZeroOn) {
+    if (typeof v !== 'string' || !/^\d+$/.test(v)) return 'unanswered';
+    return v === '0' ? 'off' : 'on';
+  }
   if (typeof v !== 'boolean') return 'unanswered';
   if (sw.trueBlocks) return v ? 'paused' : 'running';
   return v ? 'on' : 'off';
