@@ -462,7 +462,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         OfferPriceGuardFacet(address(this)).requireIntentPairCalm(
             incoming, loan.principalAsset, loan.collateralAsset, slot
         );
-        if (loan.principal < intent.minFillAmount) revert LibIntentFill.LenderIntentFillBelowMin();
+        LibSlotAsNew.requireMinAmount(intent, loan);
         if (
             s.lenderIntentLivePrincipal[incoming][loan.principalAsset][loan.collateralAsset][slot] + loan.principal
                 > intent.maxExposure

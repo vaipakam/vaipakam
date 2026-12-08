@@ -426,6 +426,21 @@ contract CollateralSwapTest is InstantMarketBase {
         _expectSwapRevert(taker, loanId, abi.encodeWithSelector(LibIntentFill.LenderIntentFullTermRequired.selector));
     }
 
+    /// @dev The consenting slot's smallest loan applies as on every fill:
+    ///      a loan whose outstanding principal is below it is refused.
+    function test_refusedBelowTheSlotsSmallestLoan() public {
+        uint256 loanId = _open(false);
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).setLenderIntent(
+            mockERC20, newColl, 0, 2 * PRINCIPAL, 500, MAX_INIT_LTV_BPS,
+            TERM, PRINCIPAL + 1, false, 0, true, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
+        );
+        vm.prank(lender);
+        CollateralSwapCheckFacet(address(diamond)).setSwapInSlot(mockERC20, newColl, 0, true);
+        _ageBoth();
+        _expectSwapRevert(taker, loanId, abi.encodeWithSelector(LibIntentFill.LenderIntentFillBelowMin.selector));
+    }
+
     /// @dev One loan holds one collateral asset: a route that sells only
     ///      part is refused.
     function test_refusesAPartialSale() public {

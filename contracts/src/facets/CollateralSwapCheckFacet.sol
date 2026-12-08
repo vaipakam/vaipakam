@@ -323,6 +323,7 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
             LibTiming.requireIntentAged(lender, c.setAt);
         }
         LibSlotAsNew.requireLifecycle(intent, loan);
+        LibSlotAsNew.requireMinAmount(intent, loan);
         (bool termFits, uint256 maturity, uint256 floorBps) = LibSlotAsNew.termAndFloor(intent, loan);
         if (!termFits) revert SwapInTermPastSlot(maturity);
         if (loan.interestRateBps < floorBps) revert SwapInRateBelowSlot(loan.interestRateBps, floorBps);

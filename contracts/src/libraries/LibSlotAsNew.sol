@@ -12,8 +12,9 @@ import {LibIntentFill} from "./LibIntentFill.sol";
  * @author Vaipakam Developer Team
  * @notice The ONE rule for whether an OPEN loan meets an Auto-lend slot's
  *         terms as if it were opened now: the slot's lifecycle choice, its
- *         longest term and lend-until on the loan's maturity, and its
- *         effective rate floor for the term the loan has left.
+ *         smallest loan, its longest term and lend-until on the loan's
+ *         maturity, and its effective rate floor for the term the loan has
+ *         left.
  * @dev    Read by the takeover and the sale to a slot
  *         ({InstantTakeoverFacet}), where the slot takes the loan on, and by
  *         the collateral swap ({CollateralSwapFacet}, #4191), where the slot's
@@ -33,6 +34,16 @@ library LibSlotAsNew {
         if (verdict == LibIntentTerms.Lifecycle.PartialRepayNotAllowed) {
             revert LibIntentFill.LenderIntentPartialRepayNotAllowed();
         }
+    }
+
+    /// @notice Revert unless the loan's outstanding principal reaches the
+    ///         slot's smallest loan (`minFillAmount`), the floor every fill
+    ///         of the slot applies ({LibIntentFill.admitFill}).
+    function requireMinAmount(LibVaipakam.LenderIntent memory intent, LibVaipakam.Loan storage loan)
+        internal
+        view
+    {
+        if (loan.principal < intent.minFillAmount) revert LibIntentFill.LenderIntentFillBelowMin();
     }
 
     /// @notice The loan's maturity, whether it fits the slot's longest term

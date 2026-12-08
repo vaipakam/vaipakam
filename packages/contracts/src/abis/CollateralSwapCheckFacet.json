@@ -2098,6 +2098,11 @@
   },
   {
     "type": "error",
+    "name": "LenderIntentFillBelowMin",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "LenderIntentFullTermRequired",
     "inputs": []
   },
