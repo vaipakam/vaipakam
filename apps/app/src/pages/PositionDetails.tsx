@@ -3063,8 +3063,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           freshBorrowerOwner !== 'burned' &&
           address.toLowerCase() === freshBorrowerOwner.toLowerCase()));
 
-  /** #3721 — whether the connected wallet holds a position token now (a
-   *  live owner read; a retired token or an unread owner is not held). */
+  /** #3721 — whether the connected wallet holds a position token now. The
+   *  owner comes from `freshData(nftOwners)`: a failed refetch disqualifies
+   *  the cached owner (TanStack keeps it through the error), so a former
+   *  holder is never shown an approval as theirs. A retired token or an
+   *  unread owner is not held. */
   const walletHoldsToken = (owner: string | undefined) =>
     owner !== undefined &&
     owner !== 'burned' &&
@@ -3106,12 +3109,12 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       <PositionApprovalNotice
         tokenId={row.lenderTokenId}
         side="lender"
-        held={walletHoldsToken(nftOwners.data?.lenderOwner)}
+        held={walletHoldsToken(freshData(nftOwners)?.lenderOwner)}
       />
       <PositionApprovalNotice
         tokenId={row.borrowerTokenId}
         side="borrower"
-        held={walletHoldsToken(nftOwners.data?.borrowerOwner)}
+        held={walletHoldsToken(freshData(nftOwners)?.borrowerOwner)}
       />
 
       {statusIsReconciled &&
