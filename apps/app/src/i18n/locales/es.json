@@ -1847,7 +1847,18 @@
         "collateralSettledInternalMatch": "El emparejamiento interno pagó el colateral del prestatario al prestamista del préstamo con el que se emparejó. Cualquier excedente vuelve al prestatario mediante su reclamación.",
         "dueDatePaused": "más tarde de lo previsto (el protocolo está en pausa, así que la fecha sigue moviéndose)",
         "dueDateUnknown": "fecha desconocida en este momento",
-        "dueMovedByPause": "Vencía originalmente el {{date}}. Se aplazó {{credit}} porque el protocolo estuvo en pausa ese tiempo mientras este préstamo estaba abierto."
+        "dueMovedByPause": "Vencía originalmente el {{date}}. Se aplazó {{credit}} porque el protocolo estuvo en pausa ese tiempo mientras este préstamo estaba abierto.",
+        "approval": {
+          "title": "Aprobado para transferir",
+          "lenderApproved": "Tu token de posición de prestamista está aprobado para transferirse a esta dirección:",
+          "borrowerApproved": "Tu token de posición de prestatario está aprobado para transferirse a esta dirección:",
+          "whatItCanDo": "Esa dirección puede mover la posición al instante, con la garantía o los reembolsos que lleva.",
+          "whenItEnds": "La aprobación termina cuando la quitas, cuando el token se mueve o cuando bloqueas tus NFT de posición.",
+          "remove": "Quitar aprobación",
+          "removing": "Quitando la aprobación…",
+          "lenderUnread": "No se pudo leer ahora si tu token de posición de prestamista tiene una aprobación de transferencia.",
+          "borrowerUnread": "No se pudo leer ahora si tu token de posición de prestatario tiene una aprobación de transferencia."
+        }
       },
       "loading": "Cargando tus posiciones…",
       "openOffers": "Ofertas abiertas",

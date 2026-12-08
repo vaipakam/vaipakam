@@ -1847,7 +1847,18 @@
         "collateralSettledInternalMatch": "L’appariement interne a versé le collatéral de l’emprunteur au prêteur du prêt avec lequel il a été apparié. Tout excédent revient à l’emprunteur via sa réclamation.",
         "dueDatePaused": "plus tard que prévu (le protocole est en pause, la date continue donc de reculer)",
         "dueDateUnknown": "date inconnue pour le moment",
-        "dueMovedByPause": "Échéance initiale : {{date}}. Reportée de {{credit}}, car le protocole a été en pause pendant cette durée alors que ce prêt était ouvert."
+        "dueMovedByPause": "Échéance initiale : {{date}}. Reportée de {{credit}}, car le protocole a été en pause pendant cette durée alors que ce prêt était ouvert.",
+        "approval": {
+          "title": "Approuvé pour transfert",
+          "lenderApproved": "Votre jeton de position de prêteur est approuvé pour un transfert vers cette adresse :",
+          "borrowerApproved": "Votre jeton de position d’emprunteur est approuvé pour un transfert vers cette adresse :",
+          "whatItCanDo": "Cette adresse peut déplacer la position immédiatement, avec la garantie ou les remboursements qu’elle porte.",
+          "whenItEnds": "L’approbation prend fin lorsque vous la retirez, lorsque le jeton est déplacé ou lorsque vous verrouillez vos NFT de position.",
+          "remove": "Retirer l’approbation",
+          "removing": "Retrait de l’approbation…",
+          "lenderUnread": "Impossible de lire pour le moment si votre jeton de position de prêteur porte une approbation de transfert.",
+          "borrowerUnread": "Impossible de lire pour le moment si votre jeton de position d’emprunteur porte une approbation de transfert."
+        }
       },
       "loading": "Chargement de vos positions…",
       "openOffers": "Offres ouvertes",

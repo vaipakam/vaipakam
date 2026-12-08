@@ -21,6 +21,13 @@ const call = (functionName: string, args: readonly unknown[]) => ({
 });
 
 describe('isExitWrite', () => {
+  it('permits removing a position token approval, never giving one (#3721)', () => {
+    expect(isExitWrite('approve', ['0x0000000000000000000000000000000000000000', 42n])).toBe(true);
+    expect(isExitWrite('approve', [`0x${'5e'.repeat(20)}`, 42n])).toBe(false);
+    expect(isExitWrite('approve', [])).toBe(false);
+    expect(isExitWrite('approve', [0n, 42n])).toBe(false);
+  });
+
   it('permits the writes that get a user out', () => {
     for (const fn of [
       'acceptTerms',

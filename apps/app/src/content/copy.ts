@@ -4874,6 +4874,20 @@ const copySource = {
         endsImmediately: 'The top-up applies immediately.',
         fallbackWarn: 'This loan is in a failed-liquidation state. Adding collateral only brings it back to Active if the top-up restores the required health level — otherwise the lender can still claim, and the added collateral is at stake too. Repaying in full always cures. If unsure, repay instead.',
       },
+      // #3721 — a position token you hold that carries a transfer approval.
+      approval: {
+        title: 'Approved for transfer',
+        lenderApproved: 'Your lender position token is approved for transfer to this address:',
+        borrowerApproved: 'Your borrower position token is approved for transfer to this address:',
+        whatItCanDo:
+          'That address can move the position at once, with the collateral or the repayments it carries.',
+        whenItEnds:
+          'The approval ends when you remove it, when the token moves, or when you lock your position NFTs.',
+        remove: 'Remove approval',
+        removing: 'Removing the approval…',
+        lenderUnread: 'Whether your lender position token carries a transfer approval could not be read just now.',
+        borrowerUnread: 'Whether your borrower position token carries a transfer approval could not be read just now.',
+      },
       // UX3-009 — take back collateral the loan no longer needs.
       withdrawCollateral: {
         title: 'Take back extra collateral',

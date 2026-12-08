@@ -1847,7 +1847,18 @@
         "collateralSettledInternalMatch": "内部撮合已将借款人的抵押品支付给与之撮合的那笔贷款的出借人。任何剩余部分会通过借款人的领取退还给借款人。",
         "dueDatePaused": "晚于原定日期（协议处于暂停状态，日期仍在顺延）",
         "dueDateUnknown": "目前日期未知",
-        "dueMovedByPause": "原定到期日为 {{date}}。由于本贷款存续期间协议暂停了这么久，到期日顺延了 {{credit}}。"
+        "dueMovedByPause": "原定到期日为 {{date}}。由于本贷款存续期间协议暂停了这么久，到期日顺延了 {{credit}}。",
+        "approval": {
+          "title": "已授权转移",
+          "lenderApproved": "您的出借人头寸代币已授权转移给此地址：",
+          "borrowerApproved": "您的借款人头寸代币已授权转移给此地址：",
+          "whatItCanDo": "该地址可以立即转移此头寸，连同其所含的抵押品或还款。",
+          "whenItEnds": "当您撤销授权、代币被转移或您锁定头寸 NFT 时，授权即告结束。",
+          "remove": "撤销授权",
+          "removing": "正在撤销授权…",
+          "lenderUnread": "暂时无法读取您的出借人头寸代币是否带有转移授权。",
+          "borrowerUnread": "暂时无法读取您的借款人头寸代币是否带有转移授权。"
+        }
       },
       "loading": "正在加载您的持仓…",
       "openOffers": "开放 offers",
