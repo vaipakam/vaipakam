@@ -63,8 +63,8 @@ export default function ForProjects() {
           <article className="user-guide-content for-projects-content">
             {fellBackToEnglish && <EnglishOnlyNotice variant="guide" />}
             <ProjectStatement />
-            {/* `skipHtml` drops the `<!-- claim:ID -->` markers the claim
-                ledger reads (#3886); the guide carries no other raw HTML. */}
+            {/* `skipHtml` drops the claim ledger's HTML-comment markers
+                (#3886); the guide carries no other raw HTML. */}
             <ReactMarkdown
               remarkPlugins={[remarkGfm] as never}
               components={headingComps as never}
