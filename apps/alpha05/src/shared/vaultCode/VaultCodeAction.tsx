@@ -26,6 +26,7 @@ import {
   pinCall,
   pinRecorded,
   pinRefusals,
+  pinSignatureExpiry,
   pinTarget,
   readBeaconDomain,
   readVaultCodeFacts,
@@ -100,15 +101,18 @@ export function VaultCodeActionFlow({ chain, own, action, onClose }: { chain: Su
       const where = { account, vault: f.vault, beacon: f.beacon };
       const target = pinTarget(action, f);
       let signature: Hex | null = null;
+      let expiry: bigint | null = null;
       const steps = needsSignature(action) ? 2 : 1;
       if (needsSignature(action)) {
         // The signing details and the vault's count are read right before the
         // wallet signs, from the registry, so a review left open never signs
         // a used count.
-        const { domain, nonce } = await own
+        // The expiry is counted from the chain's own clock, read here too.
+        const { domain, nonce, chainNow } = await own
           .read(async (c) => ({
             domain: await readBeaconDomain(c, f.beacon!),
             nonce: await answerOrNull(c.readContract({ address: f.beacon!, abi: BEACON, functionName: 'nonces', args: [f.vault] }) as Promise<bigint>),
+            chainNow: await answerOrNull(c.getBlock().then((b) => b.timestamp)),
           }))
           .then((x) => x.value);
         // The registry's own domain must name this registry on this network,
@@ -118,19 +122,21 @@ export function VaultCodeActionFlow({ chain, own, action, onClose }: { chain: Su
         // an unread version must not become a signed "follow the current one".
         if ((action === 'pin' || action === 'update') && target === null) return stop(text('vaultCode.unread'));
         if (nonce === null) return stop(text('vaultCode.nonceUnread'));
+        if (chainNow === null) return stop(text('vaultCode.clockUnread'));
+        expiry = pinSignatureExpiry(chainNow);
         setStep(format('accept.stepOf', { n: '1', total: String(steps), what: text('vaultCode.stepSign') }));
         signature =
           action === 'cancel'
-            ? await signTypedDataFor(config, chain.chainId, { account, domain, types: CANCEL_PIN_TYPES, primaryType: 'CancelPin', message: { vault: f.vault, nonce } })
+            ? await signTypedDataFor(config, chain.chainId, { account, domain, types: CANCEL_PIN_TYPES, primaryType: 'CancelPin', message: { vault: f.vault, nonce, expiry } })
             : await signTypedDataFor(config, chain.chainId, {
                 account,
                 domain,
                 types: PIN_CHANGE_TYPES,
                 primaryType: 'PinChange',
-                message: { vault: f.vault, target: BigInt(action === 'unpin' ? 0 : target!), nonce },
+                message: { vault: f.vault, target: BigInt(action === 'unpin' ? 0 : target!), nonce, expiry },
               });
       }
-      const call = pinCall(action, where, diamond, target, signature);
+      const call = pinCall(action, where, diamond, target, signature, expiry);
       const dry = await askThrough(own, (c) => c.simulateContract({ ...call, account }));
       if (dry.kind === 'reverted') return stop(format('vaultCode.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));

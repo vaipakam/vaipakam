@@ -18,7 +18,7 @@ import { formatUtc } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { PIN_DELAY_TYPES, delayCall, delayOutcome, delayRefusals, delaySigned, type DelayAction, type DelayAfter, type DelayRefusal } from './pinDelay';
 import { delayReceipt, exactDelay, outcomeLabel, type DelayReview } from './pinDelayReceipt';
-import { BEACON, pendingDelayFrom, readBeaconDomain, readVaultCodeFacts, type VaultCodeFacts } from './vaultCode';
+import { BEACON, pendingDelayFrom, pinSignatureExpiry, readBeaconDomain, readVaultCodeFacts, type VaultCodeFacts } from './vaultCode';
 
 type Hex = `0x${string}`;
 type Copy = ReturnType<typeof useCopy>;
@@ -81,28 +81,33 @@ export function PinDelayActionFlow({ chain, own, action, onClose }: { chain: Sup
       if (f.vault === null || f.beacon === null) return stop(text(f.beacon === null ? 'vaultCode.noRegistry' : 'vaultCode.noVault'));
       const delay = delaySigned(action, f);
       let signature: Hex | null = null;
+      let expiry: bigint | null = null;
       const steps = action.kind === 'apply' ? 1 : 2;
       if (action.kind !== 'apply') {
         // A withdrawal signs the delay the vault has now; an unread delay
         // must never become a signed zero.
         if (delay === null) return stop(text('vaultCode.unread'));
-        const { domain, nonce } = await own
+        // The expiry is counted from the chain's own clock, read here too.
+        const { domain, nonce, chainNow } = await own
           .read(async (c) => ({
             domain: await readBeaconDomain(c, f.beacon!),
             nonce: await answerOrNull(c.readContract({ address: f.beacon!, abi: BEACON, functionName: 'nonces', args: [f.vault] }) as Promise<bigint>),
+            chainNow: await answerOrNull(c.getBlock().then((b) => b.timestamp)),
           }))
           .then((x) => x.value);
         if (domain === null || domain.chainId !== chain.chainId || domain.verifyingContract.toLowerCase() !== f.beacon.toLowerCase()) return stop(text('vaultCode.domainUnread'));
         if (nonce === null) return stop(text('vaultCode.nonceUnread'));
+        if (chainNow === null) return stop(text('vaultCode.clockUnread'));
+        expiry = pinSignatureExpiry(chainNow);
         setStep(format('accept.stepOf', { n: '1', total: String(steps), what: text('vaultCode.stepSign') }));
-        signature = await signTypedDataFor(config, chain.chainId, { account, domain, types: PIN_DELAY_TYPES, primaryType: 'PinDelay', message: { vault: f.vault, delay: BigInt(delay), nonce } });
+        signature = await signTypedDataFor(config, chain.chainId, { account, domain, types: PIN_DELAY_TYPES, primaryType: 'PinDelay', message: { vault: f.vault, delay: BigInt(delay), nonce, expiry } });
         // The wallet prompt can sit open for a while. If the vault's delay
         // facts moved meanwhile (the waiting lowering applied, or a new one
         // asked), the signed figure no longer means what the review said.
         const after = await read(review.identity);
         if (factsKey(after.facts) !== factsKey(f)) return stop(text('vaultCode.delayChanged'));
       }
-      const call = delayCall(action, f.beacon, f.vault, delay, signature);
+      const call = delayCall(action, f.beacon, f.vault, delay, signature, expiry);
       const dry = await askThrough(own, (c) => c.simulateContract({ ...call, account }));
       if (dry.kind === 'reverted') return stop(format('vaultCode.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
