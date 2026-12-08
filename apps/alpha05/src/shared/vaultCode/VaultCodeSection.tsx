@@ -6,6 +6,7 @@ import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { useOwnRead } from '../reads/useOwnRead';
 import { Notice } from '../ui/Notice';
+import { OwnStamp } from '../ui/OwnStamp';
 import { formatSpan, formatUtc } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { pinChoices, pinTarget, proposalEffect, readVaultCodeFacts, type PinAction, type ProposalEffect, type VaultCodeFacts } from './vaultCode';
@@ -107,8 +108,11 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
         lines.push({ key: 'mode', tone: 'warn', text: format('vaultCode.pinnedUnread', { pinned: String(f.pinned) }) });
       } else if (f.pinned !== null && f.pinned !== 0 && f.pinnedStatus === 'revoked') {
         lines.push({ key: 'mode', text: format('vaultCode.pinnedWithdrawn', { pinned: String(f.pinned), version: String(f.resolved) }) });
+      } else if (f.pinned === null) {
+        lines.push({ key: 'mode', tone: 'warn', text: text('vaultCode.modeUnread') });
       }
-      if (f.pinDelay !== null) lines.push({ key: 'delay', text: f.pinDelay === 0 ? text('vaultCode.delayNone') : format('vaultCode.delay', { delay: formatSpan(f.pinDelay) }) });
+      if (f.pinDelay === null) lines.push({ key: 'delay', tone: 'warn', text: text('vaultCode.delayUnread') });
+      else lines.push({ key: 'delay', text: f.pinDelay === 0 ? text('vaultCode.delayNone') : format('vaultCode.delay', { delay: formatSpan(f.pinDelay) }) });
       if (f.pendingPin === undefined) lines.push({ key: 'pending', text: text('vaultCode.pendingUnread') });
       else if (f.pendingPin !== null) {
         const what = pinWhat(f.pendingPin.target, copy);
@@ -170,6 +174,7 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
         </p>
       )}
       {f.beacon !== null && <p className="tier-b">{text('vaultCode.fixNote')}</p>}
+      <OwnStamp reads={[facts]} />
       <WhyLink summaryKey="vaultCode.whySummary" detailKey="vaultCode.why" />
       {flow}
     </section>
