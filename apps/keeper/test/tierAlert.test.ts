@@ -96,7 +96,8 @@ describe('runTierAlert: changes (#4075)', () => {
     expect(f.sent[0].text).toContain('the sale routes cleared tier 1');
     expect(f.sent[0].text).toContain("the chain's own measurement is tier 3");
     expect(f.sent[0].text).toContain('Effective tier (the lower of the two on-chain): 1');
-    expect(f.sent[0].text).toContain("The effective tier moves 3 -> 1: loans opened against this collateral from now get tier 1's terms.");
+    expect(f.sent[0].text).toContain("Loans opened against this collateral from now get tier 1's terms.");
+    expect(f.sent[0].text).toContain('by itself moves the effective tier 3 -> 1');
     // Told once: its record is cleared, and the next run tells nothing.
     expect(f.open.size).toBe(0);
     await runTierAlert(f.deps, obs(1, 1, 3), ctx(), T0 + 120, RULES);
@@ -110,13 +111,14 @@ describe('runTierAlert: changes (#4075)', () => {
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0].text).toContain('promoted');
     expect(f.sent[0].text).toContain('keeperTier 1 -> 2');
-    expect(f.sent[0].text).toContain('The effective tier moves 1 -> 2');
+    expect(f.sent[0].text).toContain('by itself moves the effective tier 1 -> 2');
   });
 
-  it('claims no change to loan terms when the chain\'s measurement caps the tier, or is unread', () => {
-    expect(effectOnNewLoans({ from: 3, to: 2 }, 1, true)).toBe(
-      "The effective tier stays 1 (capped by the chain's own measurement), so new loans' terms do not change.",
-    );
+  it('states only the current terms and the change\'s own effect, never a past effective tier', () => {
+    expect(effectOnNewLoans({ from: 3, to: 2 }, 1, true)).toContain("get tier 1's terms");
+    expect(effectOnNewLoans({ from: 3, to: 2 }, 1, true)).toContain('by itself does not move the effective tier');
+    expect(effectOnNewLoans({ from: 3, to: 2 }, 1, true)).not.toContain('do not change');
+    expect(effectOnNewLoans({ from: 3, to: 1 }, 3, true)).toContain('by itself moves the effective tier 3 -> 1');
     expect(effectOnNewLoans({ from: 3, to: 2 }, null, true)).toContain('unknown');
     expect(effectOnNewLoans({ from: 3, to: 2 }, 3, false)).toContain('switched off');
     expect(effectOnNewLoans({ from: 3, to: 2 }, 3, false)).not.toContain('get tier');

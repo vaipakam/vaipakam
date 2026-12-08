@@ -197,7 +197,10 @@ export function changeText(change: { from: number; to: number }, o: TierObservat
 
 /** What the change does to new loans' terms, stated only when it is known
  *  (#4075 r2): the effective tier is the lower of keeperTier and the chain's
- *  own measurement, so a change the measurement caps changes nothing. While
+ *  own measurement. Only the current measurement is known, so the message
+ *  states the terms that apply now and the keeper change's own effect at
+ *  that measurement, never a before-and-after of the effective tier (#4075
+ *  r6: the measurement may have moved since the last alert). While
  *  the chain's tiered terms are switched off, no tier change moves any
  *  loan's terms (#4075 r5). */
 export function effectOnNewLoans(
@@ -214,9 +217,15 @@ export function effectOnNewLoans(
   const before = Math.min(chainTier, change.from);
   const after = Math.min(chainTier, change.to);
   if (before === after) {
-    return `The effective tier stays ${after} (capped by the chain's own measurement), so new loans' terms do not change.`;
+    return (
+      `Loans opened against this collateral from now get tier ${after}'s terms. At the chain's current measurement this ` +
+      `keeperTier change by itself does not move the effective tier; the measurement before it is not kept, so whether new loans' terms changed is not stated.`
+    );
   }
-  return `The effective tier moves ${before} -> ${after}: loans opened against this collateral from now get tier ${after}'s terms.`;
+  return (
+    `Loans opened against this collateral from now get tier ${after}'s terms. At the chain's current measurement this ` +
+    `keeperTier change by itself moves the effective tier ${before} -> ${after}; the measurement before it is not kept.`
+  );
 }
 
 export function outOfStepText(s: Extract<OutOfStep, { dir: 'down' | 'up' }>, o: TierObservation, ctx: AlertContext, nowSec: number): string {
