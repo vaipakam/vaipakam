@@ -34,6 +34,11 @@
  * sending only what did not go (the cursor row records what did); Push is
  * best effort, tried once per owner and transaction.
  *
+ * WHAT IT READS. Only blocks the indexer has finished: its `diamond` scan
+ * cursor (`indexer_cursor`) moves past a block only after every row of it is
+ * stored, so a block at or below it holds every movement of its
+ * transactions, and a transaction is never alerted from part of its rows.
+ *
  * WHAT IT DOES NOT DO. It reads only rows the Diamond emitted
  * (`vault_emitter IS NULL`). It never alerts a movement older than
  * {@link OUTFLOW_MAX_AGE_SECONDS}: a cursor first set, or reset with a new
@@ -56,6 +61,7 @@ import {
   type AddressedAlert,
   type OutflowItem,
 } from '@vaipakam/lib/telegramAlerts/message';
+import { chunkD1InList } from '@vaipakam/lib/d1Binds';
 import type { ProtectionReader } from './alertChannelChange';
 import type { KeeperChannelResult } from './keeperRoutes';
 
@@ -228,6 +234,8 @@ export async function wantsOutflowAlert(
 /** Run the pass for one chain. */
 export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPassResult> {
   const result: OutflowPassResult = { sent: 0, skipped: 0, cursor: null, heldForRetry: false };
+  const done = await ingestedThrough(d.db, d.chainId);
+  if (done === null) return result; // the indexer has finished no block here yet
   const stored = await readCursor(d.db, d.chainId);
   const cursor = stored?.at ?? null;
   if (!cursor) {
@@ -236,10 +244,10 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
     const newest = await d.db
       .prepare(
         `SELECT block_number, log_index FROM activity_events
-          WHERE chain_id = ? AND ${KINDS_SQL}
+          WHERE chain_id = ? AND ${KINDS_SQL} AND block_number <= ?
           ORDER BY block_number DESC, log_index DESC LIMIT 1`,
       )
-      .bind(d.chainId)
+      .bind(d.chainId, done)
       .first<{ block_number: number; log_index: number }>();
     const start = newest ? { block: newest.block_number, log: newest.log_index } : { block: 0, log: -1 };
     await writeCursor(d.db, d.chainId, start, null, d.now);
@@ -251,10 +259,10 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
     .prepare(
       `SELECT kind, block_number, log_index, tx_hash, block_at, args_json FROM activity_events
         WHERE chain_id = ? AND ${KINDS_SQL} AND vault_emitter IS NULL
-          AND (block_number > ? OR (block_number = ? AND log_index > ?))
+          AND (block_number > ? OR (block_number = ? AND log_index > ?)) AND block_number <= ?
         ORDER BY block_number ASC, log_index ASC LIMIT ?`,
     )
-    .bind(d.chainId, cursor.block, cursor.block, cursor.log, OUTFLOW_ROWS_PER_TICK + 1)
+    .bind(d.chainId, cursor.block, cursor.block, cursor.log, done, OUTFLOW_ROWS_PER_TICK + 1)
     .all<OutflowRow>();
   if (fetched.length === 0) return result;
 
@@ -454,12 +462,27 @@ async function alertOwners(
 /** The owners' `notify_vault_outflow` flags, keyed by owner; an owner with no
  *  settings row on the chain is absent. */
 async function settingsOf(db: D1Database, chainId: number, owners: readonly string[]): Promise<Map<string, number | null>> {
-  const marks = owners.map(() => '?').join(', ');
-  const { results } = await db
-    .prepare(`SELECT wallet, notify_vault_outflow AS flag FROM user_thresholds WHERE chain_id = ? AND wallet IN (${marks})`)
-    .bind(chainId, ...owners)
-    .all<{ wallet: string; flag: number | null }>();
-  return new Map(results.map((r) => [r.wallet.toLowerCase(), r.flag]));
+  // Chunked under D1's bound-parameter cap: a transaction may move from
+  // more owners' vaults than one statement can name.
+  const out = new Map<string, number | null>();
+  for (const c of chunkD1InList(owners, { before: [chainId] })) {
+    const { results } = await db
+      .prepare(`SELECT wallet, notify_vault_outflow AS flag FROM user_thresholds WHERE chain_id = ? AND wallet IN (${c.placeholders})`)
+      .bind(...c.binds)
+      .all<{ wallet: string; flag: number | null }>();
+    for (const r of results) out.set(r.wallet.toLowerCase(), r.flag);
+  }
+  return out;
+}
+
+/** The last block the indexer has finished storing on a chain (its `diamond`
+ *  scan cursor), or null when it has finished none. */
+async function ingestedThrough(db: D1Database, chainId: number): Promise<number | null> {
+  const row = await db
+    .prepare(`SELECT last_block FROM indexer_cursor WHERE chain_id = ? AND kind = 'diamond'`)
+    .bind(chainId)
+    .first<{ last_block: number }>();
+  return row && Number.isSafeInteger(Number(row.last_block)) ? Number(row.last_block) : null;
 }
 
 async function readCursor(db: D1Database, chainId: number): Promise<{ at: Cursor; held: Held | null } | null> {

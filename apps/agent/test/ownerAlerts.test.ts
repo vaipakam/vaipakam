@@ -21,6 +21,7 @@ import { keepsVaultOutflowChoice, upsertThresholds } from '../src/db';
 const MIGRATIONS = [
   '0001_init.sql',
   '0002_user_locale.sql',
+  '0004_offer_indexer.sql',
   '0005_loans_and_activity.sql',
   '0027_notify_maturity_opt_in.sql',
   '0034_test_alert_cooldown.sql',
@@ -32,6 +33,9 @@ const MIGRATIONS = [
 function sqliteD1() {
   const db = new DatabaseSync(':memory:');
   for (const name of MIGRATIONS) db.exec(readFileSync(new URL(`../../indexer/migrations/${name}`, import.meta.url), 'utf8'));
+  // The indexer has finished every block these tests store, unless a test
+  // says otherwise (`ingested`).
+  db.prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (?, 'diamond', 1000000, 0)`).run(84532);
   const stmt = (sql: string) => {
     let args: unknown[] = [];
     const s = {
@@ -113,6 +117,9 @@ function settings(db: DatabaseSync, wallet: string, flag: number | null) {
     `INSERT INTO user_thresholds (wallet, chain_id, warn_hf, alert_hf, critical_hf, created_at, updated_at, notify_vault_outflow)
      VALUES (?, ?, 1.5, 1.2, 1.05, 0, 0, ?)`,
   ).run(wallet, CHAIN, flag);
+}
+function ingested(db: DatabaseSync, block: number) {
+  db.prepare(`UPDATE indexer_cursor SET last_block = ? WHERE chain_id = ? AND kind = 'diamond'`).run(block, CHAIN);
 }
 function setCursor(db: DatabaseSync, block: number, log: number) {
   db.prepare(`INSERT INTO vault_outflow_alert_cursor (chain_id, block_number, log_index, updated_at) VALUES (?, ?, ?, 0)`).run(CHAIN, block, log);
@@ -309,6 +316,50 @@ describe('runVaultOutflowPass', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.alert).toMatchObject({ kind: 'outflow', more: 0, items: [{ className: 'AllowanceTaken', to: SPENDER }] });
     expect(cursorOf(db)).toEqual({ b: 11, l: OUTFLOW_ROWS_PER_TICK + 2 });
+  });
+
+  it('reads only blocks the indexer has finished, and nothing before its first', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    settings(db, OWNER, 1);
+    addRow(db, 10, 0, 1, move());
+    addRow(db, 11, 0, 2, move());
+    ingested(db, 10);
+    const { deps, sent } = outflowDeps(d1);
+    await runVaultOutflowPass(deps);
+    expect(sent.map((m) => (m.alert as { txHash: string }).txHash)).toEqual([tx(1)]);
+    expect(cursorOf(db)).toEqual({ b: 10, l: 0 });
+    // A row added to block 11 while it was being stored is still in the one alert.
+    addRow(db, 11, 1, 2, move());
+    ingested(db, 11);
+    await runVaultOutflowPass(deps);
+    expect(sent).toHaveLength(2);
+    expect((sent[1]!.alert as { items: unknown[] }).items).toHaveLength(2);
+    db.prepare(`DELETE FROM indexer_cursor`).run();
+    await runVaultOutflowPass(deps);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('looks up the settings of more owners than one statement may name', async () => {
+    const { d1, db } = sqliteD1();
+    setCursor(db, 1, 0);
+    const owners = Array.from({ length: 120 }, (_, i) => `0x${(0x1000 + i).toString(16).padStart(40, '0')}`);
+    for (const o of owners) {
+      settings(db, o, 1);
+      addRow(db, 10, owners.indexOf(o), 1, move(o));
+    }
+    // The D1 cap, which Node's SQLite does not apply on its own.
+    const capped = { ...d1, prepare: (q: string) => {
+      const st = d1.prepare(q);
+      return { ...st, bind: (...b: unknown[]) => {
+        if (b.length > 100) throw new Error('too many SQL variables');
+        return st.bind(...b);
+      } };
+    } } as unknown as D1Database;
+    const { deps, sent } = outflowDeps(capped);
+    await runVaultOutflowPass({ ...deps });
+    // One transaction is told whole: the per-tick bound falls between transactions.
+    expect(new Set(sent.map((m) => m.wallet)).size).toBe(120);
   });
 
   it('shows a bare domain in a token label without its link-forming dot', async () => {
