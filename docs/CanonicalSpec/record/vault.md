@@ -91,7 +91,7 @@ section 8 at commit `fd82367df8`.
 | VLT-082 | K | OP "3.7.8" | 257052c158c5244d |
 | VLT-090 | C | Kept: OP "4. Pause", and PLT-040. Changed: the refusal also states when the escape route opens. Changed with the owner's approval of 2026-11-22, 09:17 UTC. | 0faecefa499768ba |
 | VLT-091 | K | VO "Pause escape and implementation pinning", first and second items, with the recovery address. Mistake VLT-M20. | 2c87e3f9463cbbfd |
-| VLT-092 | K | Owner decision 2026-11-06, OP "2", "The owner's allowlist never gates protocol classes". VO "Optional account protection": "never delays payments it owes to counterparties", and "A settlement to a locked owner stays in the vault" | d33e7355fb318fae |
+| VLT-092 | C | Owner decision 2026-11-06, OP "2", "The owner's allowlist never gates protocol classes". VO "Optional account protection": "never delays payments it owes to counterparties", and "A settlement to a locked owner stays in the vault". Changed: its watch excepts the repayment VLT-422 refuses from a locked account's own vault, and its tests add a repayment from a wallet while the payer's account is locked. Raised by the review of #4211; approved by the owner on 2026-12-08, 02:56 UTC. | 966507ab044f9ade |
 | VLT-093 | N | New. The design thread's ruling of 2026-12-02 on the escape withdrawal under the limit: it pays at once and is counted. VLT-091 and VLT-050 for what else applies. Approved by the owner on 2026-12-02, 16:21 UTC. Changed: an escape of an asset with a price and none vouched for counts as the whole threshold and empties the vault's and the platform's room for that asset (OL "5"), raised by the third review of section 8. Changed with the owner's approval of 2026-12-07, 00:04 UTC. | d8affcc9aa23358c |
 | VLT-094 | N | New. Owner decision 2026-12-02 (18:27 UTC): the owner may adjust the vault's own withdrawal limit; tightening applies at once and loosening waits. The vault's own threshold, delay and room. Approved by the owner on 2026-12-02, 18:28 UTC. | aec34d1c5fe2b2a3 |
 | VLT-095 | N | New. Owner decision 2026-12-02 (18:27 UTC): the owner may adjust the vault's own withdrawal limit; tightening applies at once and loosening waits. Trusted withdrawal addresses. Approved by the owner on 2026-12-02, 18:28 UTC. | 59241286898b4dcb |
@@ -141,7 +141,7 @@ section 8 at commit `fd82367df8`.
 | VLT-149 | N | New id. The cure of a split lien, and collateral added short of a cure, moved here from VLT-147 with no change of rule. PR "Liquidation fallback": "if the borrower adds collateral .. and the loan again satisfies the required LTV and Health Factor thresholds, the loan may continue as an active loan". The owner approved these sentences in VLT-147 on 2026-11-22, 09:56 UTC. As a statement of its own it is entered for his confirmation with this folder. | f6c68ddd2eb91a74 |
 | VLT-155 | N | New. The refusal of a part repayment while a lien is split, raised by the review of this folder and by the conflict read of VLT-147; mistake VLT-M51. PR "Liquidation fallback": the borrower "may still either add collateral or fully repay the loan". Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:56 UTC. | 0851b0ee46f4f4a8 |
 | VLT-156 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | a67ba36bc4048e47 |
-| VLT-157 | N | New. The wait and the lock apply to every step at the holder's own choice that pays the lender's side from the holder's vault, by its free balance or by a sale of the collateral. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | a02da8c2e0ea604b |
+| VLT-157 | N | New. The wait and the lock apply to every step at the holder's own choice that pays the lender's side from the holder's vault, by its free balance or by a sale of the collateral. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. Changed before it was merged: every such step waits by whatever route it is taken, a listing of NFT collateral named among them, and the steps that never wait are every step the platform takes to settle the loan, a periodic settlement included. Approved by the owner on 2026-12-08, 02:56 UTC. | 09d2d7bc223bac42 |
 | VLT-158 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | 7c573c95e41cffc5 |
 | VLT-150 | K | OP "3.7.2", item 4, first paragraph. The backstop's vault as a payer: OI "The backstop's buyout" "The backstop's fixed address": as a lender the backstop acts through an ordinary vault it owns (VLT-210, the re-read's E1). | 60aa67d617db94ce |
 | VLT-151 | K | OP "3.7.2", item 4, "The purpose is set by the paying vault". | 20ddbb8a46e333f5 |
@@ -305,7 +305,7 @@ section 8 at commit `fd82367df8`.
 | VLT-740 | N | New. OL "4" and "5" (the settings in their own record, owned by governance; a room in an asset's own units). Approved by the owner on 2026-12-06, 05:16 UTC. | 1041cdca3486470a |
 | VLT-750 | N | New. OL "6" (a change of the unit: rooms start again empty, valued withdrawals held). PRC-402 and PRC-404 for the settings, which convert. Approved by the owner on 2026-12-06, 05:16 UTC. | a447c54a8c831878 |
 
-261 statements. Kept: 173. Changed: 32. New: 56.
+261 statements. Kept: 172. Changed: 33. New: 56.
 
 ## Approvals
 
@@ -425,6 +425,11 @@ owner's confirmation. Each was read for conflict before it was entered.
   and the lock that hold every step at the holder's own choice paying the lender's side from that
   vault. VLT-145, VLT-321, VLT-322, VLT-333, VLT-422 and VLT-423 follow them. Raised by the review
   of #4211; the owner approved on 2026-12-08, 01:51 UTC.
+- VLT-157 says every step at the holder's own choice that pays the lender's side from the vault
+  waits, by whatever route it is taken, a listing of NFT collateral among them, and that only the
+  steps the platform takes to settle the loan never wait. VLT-092's watch excepts the repayment
+  VLT-422 refuses from a locked account's own vault. Raised by the review of #4211; the owner
+  approved on 2026-12-08, 02:56 UTC.
 
 ## Mistakes answered
 

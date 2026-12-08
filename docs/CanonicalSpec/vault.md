@@ -876,8 +876,10 @@ A vault's protection never delays, redirects or blocks a payment a lien owes to 
 A payment owed to a locked owner stays in the vault and does not stop the step that pays it.
 
 - **Against:** VLT-T14.
-- **Watch:** no repayment, default or liquidation is refused for the state of a party's protection.
-- **Tests owed:** the defaults for a never, with each protection setting on each side.
+- **Watch:** no default or liquidation, and no repayment but one that VLT-422 refuses from a locked
+  account's own vault, is refused for the state of a party's protection.
+- **Tests owed:** the defaults for a never, with each protection setting on each side, and a
+  repayment from a wallet while the payer's account is locked.
 
 ### VLT-093 · rule
 
@@ -1640,19 +1642,21 @@ the withdrawal delay in force at that moment [PRM-108], counted from the later o
 and the holder's receipt of that side's token.
 
 Where the owner set the vault's own delay and it is in force, that one is used (VLT-094).
-These steps are: a repayment from the vault (VLT-156), a renewal's charge beyond the loan's reserve
-(VLT-145), and a sale of the collateral to repay (LON owed: the borrower's sale of collateral to
-repay). The step is refused, and nothing moves. A standing instruction's run is skipped with its
-reason (LON owed: a standing instruction's skip).
-A repayment from a wallet, a draw on a reserve, and every default, liquidation and claim never wait
-for it.
+Every such step waits, by whatever route it is taken. Among them are a repayment from the vault
+(VLT-156), a renewal's charge beyond the loan's reserve (VLT-145), and a sale of the collateral to
+repay, a listing of NFT collateral included (LON owed: the borrower's sale of collateral to repay).
+The step is refused, and nothing moves. A standing instruction's run is skipped with its reason
+(LON owed: a standing instruction's skip). A repayment from a wallet, a draw on a reserve, and
+every step the platform takes to settle the loan (a default, a liquidation, a periodic settlement,
+a claim) never wait for it.
 
 - **Refused as:** the borrower's side is newly held, with the time the step opens.
 - **Refused for:** borrower; stranger.
 - **Tests owed:** the defaults for a refusal, with each step tried in the block the loan opens, a
   side received by sale and by hand-over, each step an instant before and after the time, the
   vault's own delay set longer and a looser one still waiting, a renewal paid wholly from its
-  reserve, and a default and a liquidation inside the period.
+  reserve, a listing of NFT collateral, and a default, a liquidation and a periodic settlement
+  inside the period.
 
 ### VLT-158 · rule
 

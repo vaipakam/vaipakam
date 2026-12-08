@@ -288,7 +288,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-091 extra` | a path that changes the period during a pause |
 | `VLT-092 invariant` | held through random walks |
 | `VLT-092 abuse VLT-T14` |  |
-| `VLT-092 extra` | with each protection setting on each side |
+| `VLT-092 extra` | with each protection setting on each side, and a repayment from a wallet while the payer's account is locked |
 | `VLT-093 unit` |  |
 | `VLT-093 functional` |  |
 | `VLT-093 process` | on at least one path |
@@ -462,7 +462,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-156 extra` | with a full and a part repayment, a payer who is not the holder, a loan whose collateral is in another vault, a free balance short of the amount while a reserve or the collateral would cover it, and a token refused on delivery |
 | `VLT-157 functional borrower` | refused, and nothing changed |
 | `VLT-157 functional stranger` | refused, and nothing changed |
-| `VLT-157 extra` | with each step tried in the block the loan opens, a side received by sale and by hand-over, each step an instant before and after the time, the vault's own delay set longer and a looser one still waiting, a renewal paid wholly from its reserve, and a default and a liquidation inside the period |
+| `VLT-157 extra` | with each step tried in the block the loan opens, a side received by sale and by hand-over, each step an instant before and after the time, the vault's own delay set longer and a looser one still waiting, a renewal paid wholly from its reserve, a listing of NFT collateral, and a default, a liquidation and a periodic settlement inside the period |
 | `VLT-158 unit` |  |
 | `VLT-158 functional` |  |
 | `VLT-158 process` | on at least one path |
