@@ -10,6 +10,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { HelpProvider } from '../../shared/help/HelpContext';
 import { parseRateCurve, parseRateHistory, type RateCurve, type RateHistory } from '../../shared/rates/curve';
 import { curveAnswer, historyAnswer } from '../../shared/rates/curveFixture';
+import type { TermCurve } from '../../shared/offers/termAverage';
 import { RatesView, type HistoryPick, type ReadState } from './RatesPage';
 
 type Hex = `0x${string}`;
@@ -32,7 +33,19 @@ const curve = (over: (a: ReturnType<typeof curveAnswer>) => void = () => {}) => 
   return parseRateCurve(a, { chainId: 31337, asset: ASSET });
 };
 
-const html = (c: ReadState<RateCurve>, history: HistoryPick | null = null) =>
+const avg = (termBps: bigint) =>
+  ({ kind: 'average', termBps, dayBps: 510n, longBps: 470n, longWindowDays: 30, weightBps: 2500 }) as const;
+const points: TermCurve = {
+  kind: 'points',
+  points: [
+    { days: 7, view: avg(480n) },
+    { days: 30, view: { kind: 'unavailable' } },
+    { days: 90, view: avg(495n) },
+  ],
+};
+const refReady = (t: TermCurve): ReadState<TermCurve> => ({ status: 'ready', data: t, reason: null });
+
+const html = (c: ReadState<RateCurve>, history: HistoryPick | null = null, reference: ReadState<TermCurve> = refReady(points)) =>
   renderToStaticMarkup(
     createElement(
       MemoryRouter,
@@ -46,6 +59,7 @@ const html = (c: ReadState<RateCurve>, history: HistoryPick | null = null) =>
           suggested: [ASSET],
           meta: { [ASSET.toLowerCase()]: { symbol: 'WETH', decimals: 18 } } as never,
           curve: c,
+          reference,
           history,
           nowSec: NOW,
           onPickChain: () => {},
@@ -72,7 +86,7 @@ describe('RatesView', () => {
     expect(out).toContain('2 min ago');
     expect(out).toContain('They are not advice, a forecast or an offer');
     expect(out).toContain('Outside rate source');
-    expect(out).toContain('Not available yet. The protocol’s contract view for this average does not exist yet');
+    expect(out).toContain('Read from the chain now, not from the index.');
     expect(out).toContain('Our own loans');
   });
 
@@ -144,5 +158,53 @@ describe('RatesView', () => {
     expect(out.match(/<tr>/g)?.length).toBe(4); // header + three filled days
     expect(out).toContain('5.12%');
     expect(out).toContain('not published');
+  });
+
+  it('draws the outside source’s term averages read from the chain, a term without a figure as a gap with its reason', () => {
+    const out = html(ready(curve()));
+    expect(out).toContain('data-state="points"');
+    expect(out).toContain('data-testid="rates-reference-curve"');
+    expect(out.match(/data-testid="rates-curve-point"/g)?.length).toBe(2);
+    // Each figure sits between gaps, so it is a dot with no line through it.
+    expect(out).not.toContain('data-testid="rates-curve-run"');
+    expect(out).toContain('4.8%');
+    expect(out).toContain('4.95%');
+    expect(out).toContain('30-day average');
+    expect(out).toContain('24-hour average');
+    expect(out).toContain('Not available for this term now.');
+  });
+
+  it('says held, stale, unusual and no series in words, with no figure and no curve', () => {
+    const t: TermCurve = {
+      kind: 'points',
+      points: [
+        { days: 7, view: { kind: 'held' } },
+        { days: 30, view: { kind: 'stale' } },
+        { days: 90, view: { kind: 'unusual' } },
+        { days: 180, view: { kind: 'no-series' } },
+      ],
+    };
+    const out = html(ready(curve()), null, refReady(t));
+    expect(out).toContain('Held: the reference is not taking new readings now');
+    expect(out).toContain('Stale: the latest reading is too old');
+    expect(out).toContain('Unusual: the 24-hour average is far from the longer average');
+    expect(out).toContain('The reference has no rate series for this asset');
+    expect(out).toContain('No term has a figure now, so no curve is drawn.');
+    expect(out).not.toContain('rates-curve-point');
+  });
+
+  it('says a network with no reference, a reading and a failed chain read, each with no figure', () => {
+    expect(html(ready(curve()), null, refReady({ kind: 'no-reference' }))).toContain('This network names no rate reference');
+    expect(html(ready(curve()), null, { status: 'reading', data: null, reason: null })).toContain('Reading the outside source’s averages from the chain.');
+    const failed = html(ready(curve()), null, { status: 'failed', data: null, reason: 'execution reverted' });
+    expect(failed).toContain('could not be read from the chain, so none is shown (execution reverted)');
+    expect(failed).not.toContain('rates-curve-point');
+  });
+
+  it('still shows the outside source when the build has no index', () => {
+    const out = html({ status: 'off', data: null, reason: null });
+    expect(out).toContain('This build has no index to read observed rates from');
+    expect(out).toContain('data-testid="rates-reference"');
+    expect(out.match(/data-testid="rates-curve-point"/g)?.length).toBe(2);
   });
 });

@@ -207,3 +207,28 @@ export function offerCheckedRate(p: { offerType: number; interestRateBps: bigint
   if (p.offerType === lenderType) return p.interestRateBps;
   return p.interestRateBpsMax === 0n ? p.interestRateBps : p.interestRateBpsMax;
 }
+
+/** #3751 — one term of the curve: its length and the reference's answer. */
+export interface TermCurvePoint {
+  days: number;
+  view: TermAverageView;
+}
+
+/**
+ * The term average at each of `terms`, read live from the rate reference in
+ * one go: the reference and its reads contract once, the asset's state once,
+ * then `termAverage` per term. Every point carries its own view, so a term
+ * the reference cannot answer is stated as such beside one it can.
+ */
+export type TermCurve = { kind: 'no-reference' } | { kind: 'points'; points: TermCurvePoint[] };
+
+export async function readTermCurve(client: PublicClient, diamond: Hex, asset: Hex, terms: readonly number[]): Promise<TermCurve> {
+  const ref = await readReferenceReads(client, diamond);
+  if (ref === null) return { kind: 'no-reference' };
+  const [status, unusual, ...averages] = await Promise.all([
+    client.readContract({ address: ref.reads, abi: READS, functionName: 'status', args: [asset] }) as Promise<StatusRaw>,
+    client.readContract({ address: ref.reads, abi: READS, functionName: 'unusual', args: [asset] }) as Promise<number>,
+    ...terms.map((d) => client.readContract({ address: ref.reads, abi: READS, functionName: 'termAverage', args: [asset, BigInt(d)] }) as Promise<TermAverageRaw>),
+  ]);
+  return { kind: 'points', points: terms.map((days, i) => ({ days, view: termAverageView(status as StatusRaw, Number(unusual), averages[i] as TermAverageRaw) })) };
+}
