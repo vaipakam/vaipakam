@@ -380,12 +380,19 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
     ///         chain is left alone. An Unconfigured deployment (no reward
     ///         stack) keeps Diamond custody by design and is left alone too;
     ///         the launch check states both.
+    ///         Signs through `Signers` (the one signing seam, #3891), so a
+    ///         deploy rehearsal runs it with the admin's address and no key.
     function fresh() external returns (bool activated) {
-        return freshWith(vm.envUint("ADMIN_PRIVATE_KEY"));
+        return _fresh(Signers.role("ADMIN"));
     }
 
-    /// @notice {fresh} with the signer passed in (tests, composed scripts).
+    /// @notice {fresh} with the signer's key passed in (tests, composed
+    ///         scripts that already hold it).
     function freshWith(uint256 adminKey) public returns (bool activated) {
+        return _fresh(Signers.fromKey("ADMIN", adminKey));
+    }
+
+    function _fresh(Signer memory adminSigner) internal returns (bool activated) {
         (address diamond, address holder) = _diamondAndBound();
         require(holder != address(0), "ActivateRewardCustody: no holder is bound -- the fresh deploy binds one in DeployDiamond step 5d-ii");
         if (RewardCustodyFacet(diamond).rewardCustodyActivated()) {
@@ -398,9 +405,8 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
             return false;
         }
         _requireNoPendingRecord(KIND);
-        address admin = vm.addr(adminKey);
         require(
-            AccessControlFacet(diamond).hasRole(LibAccessControl.ADMIN_ROLE, admin),
+            AccessControlFacet(diamond).hasRole(LibAccessControl.ADMIN_ROLE, adminSigner.addr),
             "ActivateRewardCustody: ADMIN_PRIVATE_KEY does not hold ADMIN_ROLE -- the fresh activation runs in the configure step, before the governance handover"
         );
         require(
@@ -419,7 +425,7 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
         console.log("Role:   ", f.role);
         console.log("Pause epoch (born-in pause):", a.pauseEpoch);
 
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         RewardCustodyFacet(diamond).activateRewardCustody(a.pauseEpoch, false);
         vm.stopBroadcast();
         activated = true;
