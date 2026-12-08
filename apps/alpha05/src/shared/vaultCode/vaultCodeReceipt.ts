@@ -4,9 +4,9 @@
  * change takes effect, what it never does, and every fact the review could
  * not read.
  */
+import { exactDelay } from './pinDelayReceipt';
 import type { CopyAccess } from '../copy/useCopy';
 import type { Receipt, ReceiptRow } from '../receipt/types';
-import { formatSpan } from '../ui/format';
 import { needsSignature, pinTarget, type PinAction, type VaultCodeFacts } from './vaultCode';
 
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -52,12 +52,12 @@ export function pinReceipt(r: PinReview, copy: Copy): Receipt {
     });
     rows.push({
       label: text('vaultCode.rowTakesEffect'),
-      value: f.pinDelay === null ? unknown : { kind: 'text', text: f.pinDelay === 0 ? text('vaultCode.atOnce') : format('vaultCode.afterDelay', { delay: formatSpan(f.pinDelay) }) },
+      value: f.pinDelay === null ? unknown : { kind: 'text', text: f.pinDelay === 0 ? text('vaultCode.atOnce') : format('vaultCode.afterDelay', { delay: exactDelay(f.pinDelay) }) },
       binding: true,
     });
     consequences.push(text(r.action === 'unpin' ? 'vaultCode.unpinFollows' : 'vaultCode.pinKeeps'));
     if (r.action !== 'unpin') consequences.push(text('vaultCode.pinWithdrawnStill'));
-    consequences.push(f.pinDelay === null ? text('vaultCode.waitsUnread') : f.pinDelay === 0 ? text('vaultCode.noneWaits') : format('vaultCode.waits', { delay: formatSpan(f.pinDelay) }));
+    consequences.push(f.pinDelay === null ? text('vaultCode.waitsUnread') : f.pinDelay === 0 ? text('vaultCode.noneWaits') : format('vaultCode.waits', { delay: exactDelay(f.pinDelay) }));
   } else {
     const p = f.pendingPin ?? null;
     rows.push({ label: text(r.action === 'cancel' ? 'vaultCode.rowCancels' : 'vaultCode.rowApplies'), value: p === null ? unknown : { kind: 'text', text: pinWhat(p.target, copy) }, binding: true });

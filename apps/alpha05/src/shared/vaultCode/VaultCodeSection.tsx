@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import { getSupportedChain, type SupportedChain } from '../../chain/chains';
@@ -12,6 +13,9 @@ import { useNow } from '../ui/useNow';
 import { pinChoices, pinTarget, proposalEffect, readVaultCodeFacts, type PinAction, type ProposalEffect, type VaultCodeFacts } from './vaultCode';
 import { VaultCodeActionFlow, useVaultCodeHeld } from './VaultCodeAction';
 import { pinWhat } from './vaultCodeReceipt';
+import { PinDelayActionFlow, usePinDelayHeld } from './PinDelayAction';
+import { delayChoices, hoursToSeconds } from './pinDelay';
+import { delayWords, exactDelay } from './pinDelayReceipt';
 
 type Hex = `0x${string}`;
 type Copy = ReturnType<typeof useCopy>;
@@ -72,6 +76,8 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
   const account = own.account;
   const facts = useOwnRead(readKey(diamond, account), (c) => readVaultCodeFacts(c, diamond, account), { perBlock: true });
   const held = useVaultCodeHeld();
+  const delayHeld = usePinDelayHeld();
+  const [hours, setHours] = useState('');
   const nowMs = useNow(1000);
   const f = facts.data;
 
@@ -79,7 +85,17 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
     held.open(null);
     facts.refetch();
   };
-  const flow = held.action !== null && <VaultCodeActionFlow chain={chain} own={own} action={held.action} onClose={close} />;
+  const closeDelay = () => {
+    delayHeld.open(null);
+    facts.refetch();
+  };
+  const busy = held.inFlight || held.action !== null || delayHeld.inFlight || delayHeld.action !== null;
+  const flow = (
+    <>
+      {held.action !== null && <VaultCodeActionFlow chain={chain} own={own} action={held.action} onClose={close} />}
+      {delayHeld.action !== null && <PinDelayActionFlow chain={chain} own={own} action={delayHeld.action} onClose={closeDelay} />}
+    </>
+  );
 
   if (f === null || f === undefined) {
     return (
@@ -106,7 +122,16 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
       } else if (f.pinned !== null && f.pinned !== 0 && f.pinnedStatus === 'revoked') {
         lines.push({ key: 'mode', text: format('vaultCode.pinnedWithdrawn', { pinned: String(f.pinned), version: String(f.resolved) }) });
       }
-      if (f.pinDelay !== null) lines.push({ key: 'delay', text: f.pinDelay === 0 ? text('vaultCode.delayNone') : format('vaultCode.delay', { delay: formatSpan(f.pinDelay) }) });
+      if (f.pinDelay !== null) lines.push({ key: 'delay', text: f.pinDelay === 0 ? text('vaultCode.delayNone') : format('vaultCode.delay', { delay: exactDelay(f.pinDelay) }) });
+      if (f.pendingDelay === undefined) lines.push({ key: 'delay-pending', tone: 'warn', text: text('vaultCode.delayPendingUnread') });
+      else if (f.pendingDelay !== null) {
+        const d = delayWords(f.pendingDelay.delay, copy);
+        lines.push(
+          now >= f.pendingDelay.executableAt
+            ? { key: 'delay-pending', text: format('vaultCode.delayPendingDue', { delay: d }) }
+            : { key: 'delay-pending', text: format('vaultCode.delayPending', { delay: d, at: formatUtc(f.pendingDelay.executableAt), left: formatSpan(f.pendingDelay.executableAt - now) }) },
+        );
+      }
       if (f.pendingPin === undefined) lines.push({ key: 'pending', text: text('vaultCode.pendingUnread') });
       else if (f.pendingPin !== null) {
         const what = pinWhat(f.pendingPin.target, copy);
@@ -126,6 +151,8 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
   }
 
   const choices = pinChoices(f, now);
+  const delayOpts = delayChoices(f, now);
+  const askedDelay = hoursToSeconds(hours);
   const offerProtected = f.posture?.enabled === true && choices.includes('pin') && f.resolved !== null;
   const label = (a: PinAction) => {
     const v = pinTarget(a, f);
@@ -158,7 +185,7 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
               key={a}
               type="button"
               className={a === 'pin' || a === 'apply' ? 'btn btn-primary' : 'btn'}
-              disabled={held.inFlight || held.action !== null}
+              disabled={busy}
               onClick={() => held.open(a)}
               data-testid={`vault-code-${a}`}
             >
@@ -167,7 +194,55 @@ export function VaultCodeSection({ own, chain }: { own: OwnStateClient; chain: S
           ))}
         </p>
       )}
-      {f.beacon !== null && <p className="tier-b">{text('vaultCode.fixNote')}</p>}
+      {delayOpts.length > 0 && (
+        <div className="vault-code-delay" data-testid="vault-code-delay-controls">
+          <h3>{text('vaultCode.delayTitle')}</h3>
+          <p className="tier-a">{text('vaultCode.delayRule')}</p>
+          {delayOpts.includes('change') && (
+            <p className="actions">
+              <label>
+                {text('vaultCode.delayHoursLabel')}{' '}
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={f.maxPinDelay !== null ? Math.floor(f.maxPinDelay / 3600) : undefined}
+                  step={1}
+                  value={hours}
+                  onChange={(e) => setHours(e.target.value)}
+                  className="days-input"
+                  data-testid="vault-code-delay-hours"
+                />{' '}
+                {text('vaultCode.delayHours')}
+              </label>{' '}
+              <button type="button" className="btn" disabled={busy || askedDelay === null} onClick={() => askedDelay !== null && delayHeld.open({ kind: 'set', delay: askedDelay })} data-testid="vault-code-delay-set">
+                {text('vaultCode.delaySet')}
+              </button>
+            </p>
+          )}
+          {f.maxPinDelay !== null && <p className="tier-b">{format('vaultCode.delayMax', { max: exactDelay(f.maxPinDelay) })}</p>}
+          {(delayOpts.includes('apply') || delayOpts.includes('withdraw')) && (
+            <p className="actions">
+              {delayOpts.includes('apply') && (
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => delayHeld.open({ kind: 'apply' })} data-testid="vault-code-delay-apply">
+                  {text('vaultCode.delayApply')}
+                </button>
+              )}
+              {delayOpts.includes('withdraw') && (
+                <button type="button" className="btn" disabled={busy} onClick={() => delayHeld.open({ kind: 'withdraw' })} data-testid="vault-code-delay-withdraw">
+                  {text('vaultCode.delayWithdraw')}
+                </button>
+              )}
+            </p>
+          )}
+        </div>
+      )}
+      {f.beacon !== null && <p className="tier-a" data-testid="vault-code-guardian">{text('vaultCode.fixNote')}</p>}
+      {f.beacon !== null && (
+        <p className="tier-b" data-testid="vault-code-guardian-who">
+          {f.guardian === undefined ? text('vaultCode.guardianUnread') : f.guardian === null ? text('vaultCode.guardianNone') : format('vaultCode.guardianIs', { address: f.guardian })}
+        </p>
+      )}
       <OwnStamp reads={[facts]} />
       <WhyLink summaryKey="vaultCode.whySummary" detailKey="vaultCode.why" />
       {flow}
