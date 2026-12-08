@@ -79,6 +79,17 @@ export function maskCode(text) {
  * expression of an element or a fragment, or an attribute a reader sees
  * (title, alt, aria-label, placeholder), can render, however the expression
  * chooses it. Each piece keeps the line it starts on.
+ *
+ * An element's children are also read as the one run of text React renders
+ * from them (a `run` piece): text, what each child expression can render and
+ * nested elements' own runs, one after another, so a phrase split across
+ * inline formatting (`Earn passive <strong>income</strong>`) or an explicit
+ * `{" "}` is still one phrase. The run follows React's whitespace rule for
+ * text between tags (a line break and the indentation around it is dropped,
+ * and lines are joined by one space), so text in two separate block children
+ * does not read as one sentence. A run piece carries `cuts`, where each of its
+ * parts starts and on which source line, so a hit is reported on the line of
+ * the part it starts in.
  */
 export function jsxPieces(source, fileName = 'x.tsx') {
   const ts = require('typescript');
@@ -132,9 +143,9 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     if (ts.isArrayLiteralExpression(n)) {
       // React renders an array child's elements one after another, so an
       // array reads like a concatenation of what each element can render
-      // (a spread array inlines its own elements; a JSX element is left to
-      // the main walk and stands as a space), and a phrase split across two
-      // elements is still one phrase.
+      // (a spread array inlines its own elements; a JSX element reads as the
+      // run of text it renders), and a phrase split across two elements is
+      // still one phrase.
       const parts = n.elements.map((e) => (ts.isSpreadElement(e) ? alternatives(e.expression) : alternatives(e)));
       if (parts.every((p) => p.length === 0)) return [];
       // Each element is also read alone: elements render with no space
@@ -142,6 +153,9 @@ export function jsxPieces(source, fileName = 'x.tsx') {
       // into its neighbour and slip past a whole-word match.
       return [...new Set([...parts.reduce((acc, p) => join(acc, p), ['']), ...parts.flat()])];
     }
+    // An element in an expression ({ok && <b>x</b>}, an array element)
+    // renders its own run of text; one that renders no text stands as a space.
+    if (ts.isJsxElement(n) || ts.isJsxFragment(n)) return runsOf(n).map((r) => r.text).filter((t) => t.trim());
     if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression?.(n)) return alternatives(n.expression);
     if (ts.isConditionalExpression(n)) return [...alternatives(n.whenTrue), ...alternatives(n.whenFalse)];
     if (ts.isBinaryExpression(n)) {
@@ -156,10 +170,65 @@ export function jsxPieces(source, fileName = 'x.tsx') {
     }
     return [];
   };
+  // A run alternative: its text and `cuts`, where each part starts in the
+  // text and the source line it came from.
+  const lineOf = (pos) => sf.getLineAndCharacterOfPosition(pos).line + 1;
+  const part = (text, line) => ({ text, cuts: [{ at: 0, line }] });
+  const joinRuns = (left, right) => {
+    const out = [];
+    for (const a of left)
+      for (const b of right)
+        if (out.length < MAX_ALTERNATIVES)
+          out.push({ text: a.text + b.text, cuts: [...a.cuts, ...b.cuts.map((c) => ({ at: c.at + a.text.length, line: c.line }))] });
+    return out;
+  };
+  // React's rule for text between tags: a line break and the whitespace
+  // around it are dropped, a line that is then empty is dropped, and the
+  // lines left are joined by one space. Each kept line is its own part, so it
+  // keeps its source line.
+  const textRun = (node) => {
+    const first = lineOf(node.pos);
+    const raw = node.text.split('\n');
+    const parts = [];
+    raw.forEach((l, i) => {
+      let t = l;
+      if (i > 0) t = t.replace(/^[ \t]+/, '');
+      if (i < raw.length - 1) t = t.replace(/[ \t]+$/, '');
+      if (!t) return;
+      parts.push(part(parts.length ? ' ' + t : t, first + i));
+    });
+    return parts.reduce((acc, p) => joinRuns(acc, [p]), [part('', first)]);
+  };
+  // Every run of text an element's children can render, in order (capped).
+  // A child expression renders what `alternatives` reads from it, or stands
+  // as a space when it renders nothing literal; a self-closing element
+  // renders no text and stands as a space.
+  const runsOf = (el) => {
+    let acc = [part('', lineOf(el.getStart(sf)))];
+    for (const child of el.children) {
+      let alts;
+      if (ts.isJsxText(child)) alts = textRun(child);
+      else if (ts.isJsxExpression(child)) {
+        const line = lineOf(child.getStart(sf));
+        const a = child.expression ? alternatives(child.expression) : [''];
+        alts = a.length ? a.map((t) => part(t, line)) : [part(' ', line)];
+      } else if (ts.isJsxElement(child) || ts.isJsxFragment(child)) alts = runsOf(child);
+      else alts = [part(' ', lineOf(child.getStart(sf)))];
+      acc = joinRuns(acc, alts);
+    }
+    return acc;
+  };
   const strings = (n) => {
     for (const text of alternatives(n)) if (text.trim()) add(n, text);
   };
+  const isChild = (node) => ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent);
   const visit = (node) => {
+    if ((ts.isJsxElement(node) || ts.isJsxFragment(node)) && !isChild(node)) {
+      // The outermost element of a tree: its whole rendered run (nested
+      // elements are inside it). An element inside an expression is the
+      // outermost of its own tree, and also reads inside the run around it.
+      for (const r of runsOf(node)) if (r.text.trim()) out.push({ text: r.text, line: r.cuts[0].line, exact: false, cuts: r.cuts });
+    }
     if (ts.isJsxText(node)) {
       if (node.text.trim()) add(node, node.text);
     } else if (ts.isJsxExpression(node) && node.expression && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
@@ -240,7 +309,7 @@ function textHits(rule, text, headingLine) {
     if (seen.has(line)) continue;
     if (rule.headingsOnly && !(headingLine && headingLine(lines[line - 1]))) continue;
     seen.add(line);
-    out.push({ line, text: lines[line - 1].trim() });
+    out.push({ line, text: lines[line - 1].trim(), index: m.index });
   }
   return out;
 }
@@ -287,9 +356,16 @@ export function checkFile(rules, rel, text) {
     if (reads.has('jsx') && !rule.headingsOnly) {
       pieces ??= jsxPieces(text, rel);
       const lines = text.split('\n');
+      // A phrase is often both in a part and in the run around it: report
+      // each rule once per line.
+      const reported = new Set();
       for (const p of pieces)
         for (const h of textHits(rule, p.text, null)) {
-          const line = p.exact ? p.line + h.line - 1 : p.line;
+          const line = p.cuts
+            ? p.cuts.reduce((at, c) => (c.at <= h.index ? c.line : at), p.line)
+            : p.exact ? p.line + h.line - 1 : p.line;
+          if (reported.has(line)) continue;
+          reported.add(line);
           push(rule, line, lines[line - 1].trim());
         }
     }

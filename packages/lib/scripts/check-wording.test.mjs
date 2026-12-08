@@ -53,7 +53,11 @@ test('the site rules read the text of a component, not its code', () => {
   const tsx = 'const kyc = 1;\nreturn <p>No KYC here</p>;\n';
   const hits = checkFile(rules, 'apps/www/src/pages/X.tsx', tsx);
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-identity-checks 2']);
-  assert.deepEqual(jsxPieces('const a = <a>x</a>;'), [{ text: 'x', line: 1, exact: true }]);
+  // The element's text alone, and the run its children render.
+  assert.deepEqual(
+    jsxPieces('const a = <a>x</a>;').map(({ text, line, exact }) => ({ text, line, exact })),
+    [{ text: 'x', line: 1, exact: false }, { text: 'x', line: 1, exact: true }],
+  );
 });
 
 test('component text after an expression is still read', () => {
@@ -110,6 +114,22 @@ test('an array child is read element by element, joined in order', () => {
   const tsx = 'const A = () => <p>{["Held in escrow", "ok"]}</p>;\nconst B = ({ ok }) => <p>{["Borrow from the instant ", ...[ok ? "pool" : "market"]]}</p>;\nconst C = () => <p>{[<b key="a">x</b>, "fine"]}</p>;\n';
   const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 1', 'site-instant-pool 2']);
+});
+
+test('a phrase split across inline elements or an explicit space is one phrase', () => {
+  const tsx = 'const A = () => <p>Earn passive <strong>income</strong></p>;\nconst B = () => <p>Borrow from the instant{" "}pool.</p>;\nconst C = ({ ok }) => (\n  <p>\n    Note.\n    Borrow from the instant {ok && <b>pool</b>}\n  </p>\n);\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`).sort(), ['site-instant-pool 2', 'site-instant-pool 6', 'site-rewards-yield 1']);
+});
+
+test('text in separate block children is not read as one sentence', () => {
+  const tsx = 'const A = () => (\n  <div>\n    <p>Borrow from the instant</p>\n    <p>pool of ideas below</p>\n  </div>\n);\nconst B = () => (\n  <p>\n    Borrow from the instant\n    <br />\n    market.\n  </p>\n);\n';
+  assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx), []);
+});
+
+test('a phrase in one part and in the run around it is reported once', () => {
+  const tsx = 'const A = () => <p>Held in escrow <b>today</b></p>;\n';
+  assert.deepEqual(checkFile(rules, 'apps/www/src/pages/A.tsx', tsx).map((h) => `${h.rule} ${h.at}`), ['site-escrow 1']);
 });
 
 test('a phrase wrapped across lines is still found, on the line it starts', () => {
