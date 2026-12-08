@@ -459,6 +459,26 @@ contract OutflowLimitTest is Test {
         assertEq(total, 5_000, "counted at its value when held");
     }
 
+    /// A held withdrawal released by the escape counts at the larger of its
+    /// held and released value too: a price that fell while it waited never
+    /// understates the window or the rooms.
+    /// @custom:spec VLT-703 extra
+    function testAnEscapeReleaseCountsAtLeastItsHeldValue() public {
+        _deposit(user, token, 20_000 ether);
+        uint256 id = _withdraw(user, token, 5_000 ether);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT);
+        _priceAt(address(token), 5e7); // the price halved while it waited
+        uint256 w0 = token.balanceOf(user);
+        _pay().releasePayout(id);
+        assertEq(token.balanceOf(user) - w0, 5_000 ether, "released whole by the escape");
+        (uint256 total, uint256 reserved,,) = _lim().withdrawWindow(user);
+        assertEq(total, 5_000, "counted at its value when held");
+        assertEq(reserved, 0);
+        (, uint256 platformLeft,) = _lim().withdrawRoom(address(token));
+        assertEq(platformLeft, 500_000e18 - 5_000e18, "the platform room drew the held value");
+    }
+
     /// @custom:spec VLT-702 functional
     /// @custom:spec VLT-702 extra
     function testAFlaggedRecipientIsRefusedAndTheRowStays() public {

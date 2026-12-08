@@ -282,7 +282,7 @@ library LibOutflowLimiter {
         returns (uint8 reason, uint128 recorded, uint64 delay)
     {
         if (escaping) {
-            _countEscape(account, kind, asset, amount);
+            _countEscape(account, kind, asset, amount, 0);
             return (REASON_NONE, 0, 0);
         }
         Verdict memory v = assess(account, kind, asset, amount);
@@ -312,7 +312,9 @@ library LibOutflowLimiter {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         _unreserve(s.outflowMeter[account], recorded);
         if (escaping) {
-            _countEscape(account, kind, asset, amount);
+            // VLT-703: a held withdrawal counts at the larger of its value
+            // when held and when released, the escape's release included.
+            _countEscape(account, kind, asset, amount, uint256(recorded) * UNIT);
             return (amount, recorded);
         }
         IOutflowLimitConfig.Limits memory l = config();
@@ -378,7 +380,11 @@ library LibOutflowLimiter {
     ///      valued withdrawal of the account waits until that hour leaves
     ///      the window, and by emptying the vault's and the platform's room
     ///      for the asset (VLT-093). An asset with no price counts 0.
-    function _countEscape(address account, uint8 kind, address asset, uint256 amount) private {
+    ///      `floor` is the value a held row recorded when it was held (zero
+    ///      for a new withdrawal): a vouched price counts at least that
+    ///      (VLT-703), so a price that fell while the row waited never
+    ///      understates the window or the rooms.
+    function _countEscape(address account, uint8 kind, address asset, uint256 amount, uint256 floor) private {
         if (kind != uint8(LibVaipakam.AssetType.ERC20)) {
             _drawNft(account);
             return;
@@ -388,7 +394,8 @@ library LibOutflowLimiter {
         (IPriceGuard.PriceStatus st, uint256 p, uint8 dec) = _price(kind, asset);
         if (st == IPriceGuard.PriceStatus.Unavailable) return;
         if (st == IPriceGuard.PriceStatus.Priced && l.numeraire == s.numeraireSymbol) {
-            _pay(account, asset, amount, LibNumeraireValue.toValue(amount, p, dec, LibNumeraireValue.tokenDecimals(asset), true));
+            uint256 v = LibNumeraireValue.toValue(amount, p, dec, LibNumeraireValue.tokenDecimals(asset), true);
+            _pay(account, asset, amount, v > floor ? v : floor);
             return;
         }
         _count(s.outflowMeter[account], FIELD_MAX, l.numeraire);
