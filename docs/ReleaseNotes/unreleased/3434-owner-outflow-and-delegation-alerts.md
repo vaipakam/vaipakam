@@ -1,4 +1,4 @@
-## Indexer, agent and app — owner alerts for vault outflows and wallet delegations (PR #<n>)
+## Indexer, agent and app — owner alerts for vault outflows and wallet delegations (PR #4340)
 
 The agent can now tell an owner each time money leaves their vault. It reads the `VaultOutflow` movements the indexer stores (only those the Diamond emitted), groups them by owner and transaction, and sends one message per owner per transaction: what left, where it went, of what kind, for which loan or offer, and the transaction. It goes to the owner's linked Telegram chat, led by their alert phrase, and to Push when they opted in. It says nothing about whether a movement was expected.
 
