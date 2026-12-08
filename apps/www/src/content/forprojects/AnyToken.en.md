@@ -32,12 +32,12 @@ The platform answers three questions about an asset, and keeps them apart.
 **What limit a loan against it opens at.** A new loan against a liquid asset opens at or below a cap on its loan-to-value, and the cap is set by the collateral's tier. The tier caps are a network setting. While they are on, a liquid asset whose depth earned no tier has a cap of zero, so it cannot back a new loan.
 
 <!-- claim:vault-access -->
-**Which vaults may use it.** Each vault owner chooses the kind of asset their vault may deal in. Every vault starts able to use only the deepest assets: the third tier, the assets the depth test sells into, and the network's coin in its wrapped form. The owner may raise the setting to every liquid asset with a tier, or to a custom setting that names each pair with an asset that is not liquid. A raise takes effect only after a wait the network sets, and a lowering takes effect at once.
+**Which vaults may use it.** Each vault owner chooses the kind of asset their vault may deal in. Every vault starts able to use only the deepest assets: the third tier, the assets the depth test sells into, and the network's coin in its wrapped form. The owner may raise the setting to every liquid asset with a tier, or to a custom setting that names each pair with an asset that is not liquid. A raise takes effect only after a wait the network sets, and a lowering takes effect at once. These vault settings are a network switch, the access gate. While a network's gate is off, every vault may use any asset and the setting has no effect.
 
 ## An asset that is not liquid
 
 <!-- claim:unpriced-loans -->
-An asset that is not liquid can still be lent or pledged, but only where both parties named it as not liquid in what they agreed to, and each party's vault has the custom setting for that pair. Such a loan has no loan-to-value and no health factor, and no price can liquidate it. If the borrower defaults, the whole collateral goes to the lender, whatever it is worth in a market. The lender may recover much less than was lent, and both parties agree to exactly that.
+An asset that is not liquid can still be lent or pledged, but only where both parties named it as not liquid in what they agreed to, and each party's vault has the custom setting for that pair. The custom setting is asked for only while the network's access gate is on. Such a loan has no loan-to-value and no health factor, and no price can liquidate it. If the borrower defaults, the whole collateral goes to the lender, whatever it is worth in a market. The lender may recover much less than was lent, and both parties agree to exactly that.
 
 <!-- claim:rentals -->
 An ERC-721 or ERC-1155 item is never liquid, whatever market it has. It can also be rented: the owner offers it, a renter rents it for a term, and the item stays in the owner's vault, with the renter recorded as its user until the term ends.

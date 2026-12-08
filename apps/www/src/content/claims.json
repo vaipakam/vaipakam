@@ -155,7 +155,7 @@
     },
     {
       "id": "vault-access",
-      "feature": "Each vault owner's access setting (deepest assets only by default, every tiered liquid asset, or a custom setting naming each pair with an asset that is not liquid), a raise waiting the network's wait and a lowering at once",
+      "feature": "Each vault owner's access setting (deepest assets only by default, every tiered liquid asset, or a custom setting naming each pair with an asset that is not liquid), a raise waiting the network's wait and a lowering at once; the page says the setting applies only while the network's access gate is on",
       "cards": [],
       "switch": "riskAccessGateEnabled",
       "state": "true",
@@ -163,9 +163,9 @@
     },
     {
       "id": "unpriced-loans",
-      "feature": "A loan with an asset that is not liquid opens only where both parties named it so and each vault has the custom setting for the pair; it has no loan-to-value or health factor, and on default the whole collateral goes to the lender",
+      "feature": "A loan with an asset that is not liquid opens only where both parties named it so and, while the access gate is on, each vault has the custom setting for the pair; it has no loan-to-value or health factor, and on default the whole collateral goes to the lender",
       "cards": [],
-      "switch": null,
+      "switch": "riskAccessGateEnabled",
       "state": "true",
       "note": "Illiquid acknowledgement at offer and accept, LibRiskAccess pair consent, DefaultedFacet full transfer. Base Sepolia deploy of 2026-11-17 carries it."
     }
