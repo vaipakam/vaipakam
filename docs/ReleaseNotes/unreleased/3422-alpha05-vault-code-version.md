@@ -1,4 +1,4 @@
-## alpha05 — your vault's code version, and keeping it (PR #<n>)
+## alpha05 — your vault's code version, and keeping it (PR #4338)
 
 The Vault page gains a section on the vault's code version. It states which version the vault runs, whether it follows the platform's current version or keeps one the owner chose, the vault's own change delay, and any request of the owner's still waiting. It reads the platform's code registry directly, so a proposed change to the vault code is stated as what it does to this vault: the vault moves to the new version, stays on the version it keeps, or falls back to the current version because its kept version is being withdrawn.
 
