@@ -84,8 +84,12 @@ export function jsxPieces(source, fileName = 'x.tsx') {
   const ts = require('typescript');
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const out = [];
+  // A JsxText node's text keeps its leading whitespace, so its line is
+  // counted from where that whitespace begins (node.pos), not from the first
+  // visible character (getStart), or a hit's line offset counts the leading
+  // line breaks twice.
   const add = (node, text) => {
-    const start = node.getStart(sf);
+    const start = ts.isJsxText(node) ? node.pos : node.getStart(sf);
     out.push({ text, line: sf.getLineAndCharacterOfPosition(start).line + 1 });
   };
   const READ_ATTRS = new Set(['title', 'alt', 'aria-label', 'placeholder']);

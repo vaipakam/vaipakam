@@ -68,6 +68,14 @@ test('a string child and a reader-visible attribute are copy; code and class nam
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 2', 'site-trust-guarantee 3']);
 });
 
+test('multiline component text is reported on its own line, even near the end of the file', () => {
+  const tsx = 'const A = () => (\n  <p>\n    Held in escrow\n  </p>\n);\n';
+  const hits = checkFile(rules, 'apps/www/src/pages/A.tsx', tsx);
+  assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['site-escrow 3']);
+  const tail = 'const B = () => <p>\n\n\n\nHeld in escrow</p>;';
+  assert.deepEqual(checkFile(rules, 'apps/www/src/pages/B.tsx', tail).map((h) => `${h.rule} ${h.at}`), ['site-escrow 5']);
+});
+
 test('a phrase wrapped across lines is still found, on the line it starts', () => {
   const md = 'Intro.\nEarn passive\nincome with staking\nrewards.\n\nBorrow from the instant\npool.\n';
   const hits = checkFile(rules, 'apps/www/src/content/x.en.md', md);

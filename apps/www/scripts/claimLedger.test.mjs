@@ -35,6 +35,27 @@ test('markers are found in both forms, several to a line', () => {
   ]);
 });
 
+test('a component marker is the same however the attribute is written', () => {
+  for (const tsx of ['<p data-claim={"check-page"}>x</p>', '<p data-claim = "check-page">x</p>', "<p data-claim={'check-page'}>x</p>"]) {
+    const r = checkClaims(ledger, [{ path: 'P.tsx', text: tsx }]);
+    assert.equal(r.problems.length, 1, tsx);
+    assert.match(r.problems[0], /claim "check-page" is waiting/);
+  }
+});
+
+test('a marker the check cannot read is refused, not passed over', () => {
+  const cases = [
+    ['P.tsx', 'const id = "check-page";\nconst A = () => <p data-claim={id}>x</p>;'],
+    ['P.tsx', 'const A = () => <p {...{ "data-claim": "check-page" }}>x</p>;'],
+    ['a.en.md', 'Text <!-- claim: Check Page -->'],
+    ['a.en.md', 'Text <span data-claim=check-page>x</span>'],
+  ];
+  for (const [path, text] of cases) {
+    const r = checkClaims(ledger, [{ path, text }]);
+    assert.ok(r.problems.some((p) => /cannot read as a fixed id/.test(p)), `${path}: ${text}`);
+  }
+});
+
 test('the ledger refuses a repeated id, an unknown state and a waiting row with nothing to wait on', () => {
   const p = ledgerProblems({
     claims: [
