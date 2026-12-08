@@ -193,13 +193,33 @@ export function VaultCodeBanner() {
   const facts = useOwnRead(readKey(diamond, account), (c) => readVaultCodeFacts(c, diamond, account), { perBlock: true, enabled: chain !== null && own !== null });
   const nowMs = useNow(1000);
   const f = facts.data;
-  if (f === null || f === undefined || chain === null) return null;
-  if (!needsAttention(f, chainNow(f, nowMs))) return null;
-  const e = proposalEffect(f);
+  if (chain === null) return null;
+  // A failed check is said, never read as "nothing to see": a proposed
+  // change could be waiting behind it.
+  const failed = facts.state === 'failed' || facts.error !== null;
+  const attention = f !== null && needsAttention(f, chainNow(f, nowMs));
+  if (!attention && !failed) return null;
+  if (!attention) {
+    return (
+      <Notice tone="warn" tier="A">
+        <span data-testid="vault-code-banner-unread">
+          {copy.format('vaultCode.bannerUnread', { reason: facts.error ?? '' })}
+          {facts.readAt !== null ? <> {copy.format('vaultCode.bannerLastChecked', { time: formatUtc(Math.floor(facts.readAt / 1000)) })}</> : null}{' '}
+          <Link to="/vault#vault-code">{text('vaultCode.bannerLink')}</Link>
+        </span>
+      </Notice>
+    );
+  }
+  const e = proposalEffect(f!);
   return (
     <Notice tone="warn" tier="A">
       <span data-testid="vault-code-banner">
         <strong>{text('vaultCode.bannerTitle')}</strong> {e !== null ? effectSentence(e, copy) : null}{' '}
+        {failed && facts.readAt !== null ? (
+          <span data-testid="vault-code-banner-stale">
+            {copy.format('vaultCode.bannerStale', { time: formatUtc(Math.floor(facts.readAt / 1000)), reason: facts.error ?? '' })}{' '}
+          </span>
+        ) : null}
         <Link to="/vault#vault-code">{text('vaultCode.bannerLink')}</Link>
       </span>
     </Notice>

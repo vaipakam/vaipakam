@@ -2982,6 +2982,9 @@ export const copy = {
     dryRunRefused: A('The protocol’s dry run refused this change: {{reason}}'),
     bannerTitle: B('Vault code change'),
     bannerLink: B('See your vault’s code version'),
+    bannerUnread: A('Your vault’s code version could not be checked ({{reason}}), so a proposed change may not show here.'),
+    bannerLastChecked: B('Last checked at {{time}}.'),
+    bannerStale: A('This is from the check at {{time}}; the latest check failed ({{reason}}).'),
     safetyNext: B('Keep your vault’s code version'),
     whySummary: B('How vault code versions work'),
     why: C(
