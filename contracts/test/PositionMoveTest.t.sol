@@ -351,6 +351,20 @@ contract PositionMoveTest is SetupTest {
         _pastCooldown();
     }
 
+    /// A destination in force before the replacement is removed at completion
+    /// (VLT-452); past the cool-down, the former destination cannot ask.
+    /// @custom:spec VLT-458 functional former-destination
+    function testVlt458_aFormerDestinationCannotAsk() public {
+        address dest = makeAddr("oldOwnersDestination");
+        P.allow(address(diamond), lender, lender, dest, DELAY);
+        (, , , , , , address[] memory allowlist) = _vault().protectionState();
+        assertEq(allowlist.length, 1, "a destination in force");
+        _replacedPastCooldown();
+        (, , , , , , allowlist) = _vault().protectionState();
+        assertEq(allowlist.length, 0, "removed at completion");
+        _refusedThenOwnerAsks(dest);
+    }
+
     /// @custom:spec VLT-458 functional recovery-address
     function testVlt458_theRecoveryAddressCannotAsk() public {
         _replacedPastCooldown();
