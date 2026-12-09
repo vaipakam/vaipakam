@@ -3607,6 +3607,7 @@ export const copy = {
       OutflowMetered: B('A payout to a wallet was counted toward the account’s 24-hour withdrawal limit.'),
       OutflowQueuedByLimit: B('A payout was held by the 24-hour withdrawal limit; it is released once the limit allows.'),
       PayoutPartlyReleased: B('Part of a queued payout was released; the rest stays queued.'),
+      RepaidWithVaultAsset: B('Another token from the holder’s own vault was sold, and what it brought paid a loan.'),
       RepaymentPaidFromVault: B('A repayment was paid from the payer’s own vault balance.'),
       ReplacementDelayLoweringDropped: B('A request for a shorter key replacement wait was withdrawn.'),
       ReplacementDelayRequested: B('A shorter key replacement wait was requested; it applies after the delay.'),

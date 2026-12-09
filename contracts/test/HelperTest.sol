@@ -162,6 +162,7 @@ import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPla
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
+import {VaultAssetRepayFacet} from "../src/facets/VaultAssetRepayFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
@@ -1863,6 +1864,14 @@ contract HelperTest {
         selectors[1] = VaultRepayFacet.repayPartialFromVault.selector;
         selectors[2] = VaultRepayFacet.payRepaymentFromVault.selector;
         selectors[3] = VaultRepayFacet.payPartialFromVault.selector;
+    }
+
+    function getVaultAssetRepayFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](4);
+        selectors[0] = VaultAssetRepayFacet.repayWithVaultAsset.selector;
+        selectors[1] = VaultAssetRepayFacet.payRepaymentFromSale.selector;
+        selectors[2] = VaultAssetRepayFacet.payPartialFromSale.selector;
+        selectors[3] = VaultAssetRepayFacet.previewRepayWithVaultAsset.selector;
     }
 
     function getFlashLoanFacetSelectors() public pure returns (bytes4[] memory selectors) {

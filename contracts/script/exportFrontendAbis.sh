@@ -377,6 +377,7 @@ FACETS=(
   "FlashLoanFacet"
   # #4211 — repayment from the payer's own vault balance.
   "VaultRepayFacet"
+  "VaultAssetRepayFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"

@@ -123,6 +123,7 @@ const NEUTRAL_FLAGS: Readonly<Record<string, string>> = {
   OfferMatched: 'the flag names which side accepted',
   OwedAtDefaultRecorded: 'the flag names the route',
   PeriodicInterestAutoLiquidated: 'the flag is whether part is held for the borrower',
+  RepaidWithVaultAsset: 'the flag is whether the repayment was in full, a detail of the payment',
   RepaymentPaidFromVault: 'the flags are whether it was in full and which parts were held, details of the payment',
   PrepaySaleListingSynced: 'says the listing was brought up to date',
   PrepaySaleOfferSynced: 'says the offer was brought up to date',
