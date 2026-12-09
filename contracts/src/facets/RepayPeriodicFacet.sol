@@ -35,7 +35,7 @@ import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
  * @title RepayPeriodicFacet
  * @author Vaipakam Developer Team
  * @notice Periodic-interest settlement and NFT-rental daily auto-deduction
- *         for the Vaipakam P2P lending platform.
+ *         for Vaipakam: fixed-rate, fixed-term lending and borrowing between users' own vaults.
  * @dev Part of the Diamond Standard (EIP-2535). Reentrancy-guarded, pausable.
  *
  *      Split out of {RepayFacet} (Issue #66 — EIP-170 runtime-size limit):

@@ -45,8 +45,9 @@ import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
 /**
  * @title OfferAcceptFacet
  * @author Vaipakam Developer Team
- * @notice Acceptance of lending and borrowing offers for the Vaipakam P2P
- *         lending platform — initiates the loan on accept. The creation
+ * @notice Acceptance of lending and borrowing offers for
+ *         Vaipakam: fixed-rate, fixed-term lending and borrowing between users' own vaults.
+ *         It initiates the loan on accept. The creation
  *         half lives in `OfferCreateFacet` — `OfferFacet` was split in
  *         two (Issue #67) for EIP-170 contract-size headroom.
  * @dev Part of the Diamond Standard (EIP-2535). Reentrancy-guarded, pausable.

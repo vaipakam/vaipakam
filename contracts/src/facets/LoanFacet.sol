@@ -38,8 +38,8 @@ import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 /**
  * @title LoanFacet
  * @author Vaipakam Developer Team
- * @notice Loan initiation and read-side queries for the Vaipakam P2P lending
- *         platform.
+ * @notice Loan initiation and read-side queries for
+ *         Vaipakam: fixed-rate, fixed-term lending and borrowing between users' own vaults.
  * @dev Part of the Diamond Standard (EIP-2535). Reached only as a cross-facet
  *      call from {OfferFacet.acceptOffer} (enforced via
  *      msg.sender == address(this); direct calls revert

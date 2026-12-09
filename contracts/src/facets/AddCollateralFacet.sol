@@ -24,7 +24,8 @@ import {LibFallbackCustody} from "../libraries/LibFallbackCustody.sol";
 /**
  * @title AddCollateralFacet
  * @author Vaipakam Developer Team
- * @notice This facet allows borrowers to add more ERC-20 collateral to active loans in the Vaipakam P2P lending platform.
+ * @notice This facet allows borrowers to add more ERC-20 collateral to active loans in
+ *         Vaipakam: fixed-rate, fixed-term lending and borrowing between users' own vaults.
  * @dev Part of the Diamond Standard (EIP-2535). Uses shared LibVaipakam storage.
  *      Enables borrowers with liquid collateral loans to proactively reduce LTV and avoid liquidation
  *      when their collateral value is declining (Phase 1 Addition per README Section "Allow Borrower to Add Collateral").

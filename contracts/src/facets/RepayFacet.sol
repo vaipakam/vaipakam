@@ -45,7 +45,7 @@ import {LibPartialRepay} from "../libraries/LibPartialRepay.sol";
  * @title RepayFacet
  * @author Vaipakam Developer Team
  * @notice Loan repayment, partial repayment, and NFT auto-deduction for the
- *         Vaipakam P2P lending platform.
+ *         Vaipakam: fixed-rate, fixed-term lending and borrowing between users' own vaults.
  * @dev Part of the Diamond Standard (EIP-2535). Reentrancy-guarded, pausable.
  *
  *      Three entry points:

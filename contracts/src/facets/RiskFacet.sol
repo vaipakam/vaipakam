@@ -55,7 +55,8 @@ import {LibInternalMatchPriority} from "../libraries/LibInternalMatchPriority.so
  * @title RiskFacet
  * @author Vaipakam Developer Team
  * @notice Risk parameter management, LTV/Health-Factor calculations, and
- *         HF-triggered liquidation for the Vaipakam P2P lending platform.
+ *         HF-triggered liquidation for
+ *         Vaipakam: fixed-rate, fixed-term lending and borrowing between users' own vaults.
  * @dev Part of the Diamond Standard (EIP-2535). Reentrancy-guarded, pausable
  *      (mutating paths only; views are always available).
  *
