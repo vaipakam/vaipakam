@@ -29,5 +29,6 @@ given amount fits.
 
 > Caveat: at a fresh deploy no asset has a proven tier, so every asset's limit is the floor ($100,000 pledged) until its tier is proven.
 > Caveat: alpha05 names the new accept and match refusal with plain copy; the room figure is not shown yet.
+> Caveat: one borrower can fill an asset's whole room under the limit, and others then find none until loans close. The owner accepted this trade-off on 2026-12-09, together with a two-day warm-up before launch.
 
 Closes #4164
