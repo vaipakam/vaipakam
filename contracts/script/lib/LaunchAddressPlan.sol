@@ -5,6 +5,14 @@ import {Vm} from "forge-std/Vm.sol";
 import {AddressPlan} from "./AddressPlan.sol";
 import {HandoverPlan} from "./HandoverPlan.sol";
 import {LaunchRows} from "./LaunchRows.sol";
+// The planned contracts' types: importing them is what makes a check run from a
+// fresh checkout (`forge script script/LaunchCheck.s.sol`) build their artifacts,
+// which `codeIsThisBuild` reads. `isPlannedArtifact` names each one.
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {VaipakamDiamond} from "../../src/VaipakamDiamond.sol";
+import {PositionNFT} from "../../src/PositionNFT.sol";
+import {VaultBeacon} from "../../src/VaultBeacon.sol";
+import {VaipakamTimelock} from "../../src/governance/VaipakamTimelock.sol";
 
 /**
  * @title  LaunchAddressPlan — the launch check's read of the address plan (#4365)
@@ -86,10 +94,25 @@ library LaunchAddressPlan {
         }
     }
 
+    /// @notice A plan row names an artifact this library does not import, so a
+    ///         check from a fresh checkout would not have built it.
+    error ArtifactNotImported(string artifact);
+
+    /// @notice Whether `artifact` is one of the planned contracts this library
+    ///         imports (and so builds). A plan row naming any other is refused
+    ///         rather than read from whatever `out/` happens to hold.
+    function isPlannedArtifact(string memory artifact) internal pure returns (bool) {
+        bytes32 h = keccak256(bytes(artifact));
+        return h == keccak256(bytes(type(VaipakamDiamond).name)) || h == keccak256(bytes(type(PositionNFT).name))
+            || h == keccak256(bytes(type(VaultBeacon).name)) || h == keccak256(bytes(type(VaipakamTimelock).name))
+            || h == keccak256(bytes(type(ERC1967Proxy).name));
+    }
+
     /// @notice Whether the runtime code at `at` is `artifact`'s in this
     ///         build, with the bytes the artifact leaves for immutables
     ///         ignored on both sides.
     function codeIsThisBuild(address at, string memory artifact) internal view returns (bool) {
+        if (!isPlannedArtifact(artifact)) revert ArtifactNotImported(artifact);
         bytes memory built = VM.getDeployedCode(artifact);
         bytes memory live = at.code;
         if (live.length != built.length) return false;

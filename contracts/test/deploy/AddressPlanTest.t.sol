@@ -145,6 +145,12 @@ contract AddressPlanTest is Test {
                 string memory row = string.concat(".contracts[", vm.toString(r), "]");
                 if (keccak256(bytes(vm.parseJsonString(plan, string.concat(row, ".label")))) != keccak256(bytes(labels[i]))) continue;
                 assertTrue(vm.parseJsonBool(plan, string.concat(row, ".mustMatch")), labels[i]);
+                // The launch check builds only the artifacts it imports, so
+                // every row's artifact must be one of them.
+                assertTrue(
+                    LaunchAddressPlan.isPlannedArtifact(vm.parseJsonString(plan, string.concat(row, ".artifact"))),
+                    string.concat(labels[i], "'s artifact is not imported by LaunchAddressPlan")
+                );
                 found = true;
             }
             assertTrue(found, string.concat("no plan row for ", labels[i]));
