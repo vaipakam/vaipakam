@@ -118,6 +118,7 @@ describe('the stagger reduces real dispatched work', () => {
       [
         'autoLifecycle', // bounded drain, no urgency ordering
         'commitmentReport', // resumes a persisted frontier
+        'crossCheckReading', // a silent source's wait opens a run after it is announced, and close-outs on the asset wait for it; no staggered minute is free (#4009)
         'exitRunner', // due ahead of a liquidation; no staggered minute is free (#3752)
         'keeperFeeBalance', // fees spike in the crash that makes liquidations due (#3365)
         'liquidator', // protocol safety

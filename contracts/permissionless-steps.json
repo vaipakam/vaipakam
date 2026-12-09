@@ -1282,13 +1282,13 @@
     },
     "PriceGuard.noteCrossCheckWait(address)": {
       "class": "keeper",
-      "pass": "liquidator",
+      "pass": "crossCheckReading",
       "flag": "CROSS_CHECK_READING_ENABLED",
       "evidence": "apps/keeper/src/crossCheckReading.ts"
     },
     "PriceGuard.noteCrossCheckDivergence(address)": {
       "class": "keeper",
-      "pass": "liquidator",
+      "pass": "crossCheckReading",
       "flag": "CROSS_CHECK_READING_ENABLED",
       "evidence": "apps/keeper/src/crossCheckReading.ts"
     }

@@ -53,8 +53,11 @@ status, read it as distrusted). The guard's read
 budget now covers the cross-check reading and the outage check (855,000 of
 the 1,000,000 a price read now holds, raised from 900,000 so the read's own work keeps its room; the Diamond hands the guard 1,190,000 per read, up from 1,080,000).
 
-Closes #4009. The keeper pass that announces silences and divergences is
-#4010.
+Closes #4009. The keeper pass that announces silences and records
+divergences ships with it, disarmed (the cross-check reading pass, armed by
+its own switch); it reads each active loan's assets every minute, sends a
+note only when the guard's record would change, and tells the operators.
+Attaching the signed reading to liquidations and defaults is #4010.
 
 > Caveat: a rate-priced token is cross-checked on its underlying asset, so its cross-check is set, read and announced on the underlying.
 > Caveat: the guard has about 80 bytes of size room left; the new notes and five plain reads run through its reader to fit, with the same interface.
