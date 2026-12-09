@@ -4757,6 +4757,7 @@ export const copy = {
     codeReferenceUnusual: B('a maker’s rate follows the market reference, which is unusual now; terms over 30 days wait.'),
     codeTakeover: B('the request is reserved for taking over a named loan, so it cannot be matched.'),
     codeExposure: B('the collateral would take the total pledged in that asset past the platform’s limit for it now.'),
+    codePledgeShort: B('new loans against that collateral are stopped until the record of its pledged total is corrected.'),
     codeOfferHolderFlagged: B('the wallet now holding one of the offers is flagged by the sanctions screen.'),
     codeOther: B('reason code {{code}}.'),
     whySummary: B('How a match works'),
@@ -6999,6 +7000,9 @@ export const copy = {
       TakeoverOffer: A("This request is reserved for taking over a named loan and can't be accepted or matched."),
       ExposureLimitReached: A(
         'This loan would take the total pledged in its collateral asset past the platform’s limit for that asset now, so it cannot start. The room can come back as other loans in that asset close, or as the asset proves deeper markets.',
+      ),
+      PledgeRecordShort: A(
+        'New loans against this collateral asset are stopped until the platform’s record of the total pledged in it is corrected, so this loan cannot start now. Loans already open are not affected.',
       ),
       Unrecognised: A('The protocol refused this offer with a code this build cannot name.'),
       // OFF-60 — a signed order's own refusals, reported only by the

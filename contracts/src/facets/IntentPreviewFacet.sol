@@ -235,6 +235,8 @@ contract IntentPreviewFacet {
                             ? LibOfferMatch.MatchError.NetworkClosing
                         : refusal == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached
                             ? LibOfferMatch.MatchError.ExposureLimitReached
+                        : refusal == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort
+                            ? LibOfferMatch.MatchError.PledgeRecordShort
                             : LibOfferMatch.MatchError.PriceGuardRefused;
                 res.ok = false;
                 return res;

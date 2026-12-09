@@ -441,6 +441,11 @@ interface BaseEnv {
    *  nothing to the keeper. Read only while PROTOCOL_UPKEEP_ENABLED arms the
    *  pass. */
   SANCTIONS_FLAG_REFRESH_ENABLED?: string;
+  /** #4399 — protocolUpkeep step 8: the ops alert for an asset whose pledged
+   *  total is short (read-only), and the count of the live liens that
+   *  corrects it. Each also needs PROTOCOL_UPKEEP_ENABLED. */
+  PLEDGE_SHORT_ALERT_ENABLED?: string;
+  PLEDGE_COUNT_ENABLED?: string;
   /** 'true' adds the #4142 internal match availability record to the
    *  liquidator as its read-only third phase: per loan in the internal-match
    *  priority window, whether a match was available at each look and how the
@@ -707,6 +712,8 @@ export const PLAIN_VAR_KEYS = [
   'TIER_EXCLUSION_REFRESH_ENABLED',
   'REWARD_INDEX_COMPACT_ENABLED',
   'SANCTIONS_FLAG_REFRESH_ENABLED',
+  'PLEDGE_SHORT_ALERT_ENABLED',
+  'PLEDGE_COUNT_ENABLED',
   'MATCH_AVAILABILITY_ENABLED',
   'PREPAY_AUTO_LIST_ENABLED',
   'PROTECTED_ACCOUNT_ENABLED',
@@ -942,6 +949,8 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     TIER_EXCLUSION_REFRESH_ENABLED: raw.TIER_EXCLUSION_REFRESH_ENABLED,
     REWARD_INDEX_COMPACT_ENABLED: raw.REWARD_INDEX_COMPACT_ENABLED,
     SANCTIONS_FLAG_REFRESH_ENABLED: raw.SANCTIONS_FLAG_REFRESH_ENABLED,
+    PLEDGE_SHORT_ALERT_ENABLED: raw.PLEDGE_SHORT_ALERT_ENABLED,
+    PLEDGE_COUNT_ENABLED: raw.PLEDGE_COUNT_ENABLED,
     MATCH_AVAILABILITY_ENABLED: raw.MATCH_AVAILABILITY_ENABLED,
     PREPAY_AUTO_LIST_ENABLED: raw.PREPAY_AUTO_LIST_ENABLED,
     PROTECTED_ACCOUNT_ENABLED: raw.PROTECTED_ACCOUNT_ENABLED,

@@ -145,7 +145,11 @@ library LibOfferMatch {
         // past the exposure limit (PRC-540); loan creation reverts
         // `ExposureLimitReached`. Reported by the match and intent previews.
         // Appended.
-        ExposureLimitReached
+        ExposureLimitReached,
+        // #4399 (PRC-636) — the collateral asset's pledged total is short, so
+        // new exposure in it is stopped until the record is corrected; loan
+        // creation reverts `PledgeRecordShort`. Appended.
+        PledgeRecordShort
     }
 
     /// @notice Structured return from `previewMatch`. Bots check

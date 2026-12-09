@@ -771,11 +771,11 @@ contract CollateralConcentrationTest is Test {
         store.setPledged(asset, TIER1_DEPTH * 20 + 1);
         store.setLoan(1, 1, asset, 1_000, false);
         store.setRefinanceTarget(21, 1);
-        (bool ok,) = cc.previewOpeningExposure(21, asset, 1_000);
+        (bool ok,,) = cc.previewOpeningExposure(21, asset, 1_000);
         assertTrue(ok);
-        (ok,) = cc.previewOpeningExposure(21, asset, 1_001);
+        (ok,,) = cc.previewOpeningExposure(21, asset, 1_001);
         assertFalse(ok);
-        (ok,) = cc.previewOpeningExposure(0, asset, 1);
+        (ok,,) = cc.previewOpeningExposure(0, asset, 1);
         assertFalse(ok);
         // Collateral that is not liquid is not asked, as the opening skips it.
         vm.mockCall(
@@ -783,7 +783,7 @@ contract CollateralConcentrationTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
         );
-        (ok,) = cc.previewOpeningExposure(0, asset, 1);
+        (ok,,) = cc.previewOpeningExposure(0, asset, 1);
         assertTrue(ok);
     }
 

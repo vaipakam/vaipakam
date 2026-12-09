@@ -3890,6 +3890,23 @@ library LibVaipakam {
         uint32[4] heldAtHour;
     }
 
+    /// @notice #4399 — the state of an asset's pledged total beside the
+    ///         total itself (PRC-635..638), written only through
+    ///         {LibPledgeRecord}.
+    /// @dev    `short`: a release took more than the total held, so the
+    ///         total stopped at zero and new exposure in the asset is
+    ///         stopped until a correction (PRC-636). `counting`: a count of
+    ///         the live liens is running; it has counted every loan id below
+    ///         `cursor` into `running`, and a lien change behind the cursor
+    ///         moves `running` in the same step (PRC-637).
+    struct PledgeRecord {
+        bool short;
+        bool counting;
+        uint64 cursor;
+        uint64 shortSince;
+        uint256 running;
+    }
+
     /// @notice #4083 — the confidence tier's settings (PRM-064, PRM-065,
     ///         PRM-101..104). Zero in a field reads as its default.
     struct ConfidenceTierConfig {
@@ -9600,6 +9617,10 @@ library LibVaipakam {
         ///      multiple; zero reads as {EXPOSURE_LIMIT_X100_DEFAULT}.
         ///      Written only by `CollateralConcentrationFacet.setExposureLimit`.
         uint16 exposureLimitX100;
+        /// @dev #4399 — each asset's pledged-total state: short, and the
+        ///      running count of its live liens. Written only through
+        ///      {LibPledgeRecord}.
+        mapping(address => PledgeRecord) pledgeRecord;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

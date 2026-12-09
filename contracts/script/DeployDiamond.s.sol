@@ -2779,7 +2779,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      one host of the new-loan init-LTV cap and the per-asset
     ///      collateral concentration it steps down at the High level.
     function _getCollateralConcentrationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](13);
+        s = new bytes4[](16);
         s[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         s[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         s[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -2793,18 +2793,22 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[10] = CollateralConcentrationFacet.openingCap.selector;
         s[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
         s[12] = CollateralConcentrationFacet.previewOpeningExposure.selector;
+        s[13] = CollateralConcentrationFacet.countPledged.selector;
+        s[14] = CollateralConcentrationFacet.setPledgedAmount.selector;
+        s[15] = CollateralConcentrationFacet.getPledgeRecord.selector;
     }
 
     /// @dev Selectors for `CollateralLienFacet` (#3685) — the collateral-lien
     ///      entries, split off EncumbranceMutateFacet for EIP-170.
     function _getCollateralLienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](7);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
         s[3] = CollateralLienFacet.recreateCollateralLien.selector;
         s[4] = CollateralLienFacet.rekeyCollateralLienOnRefinance.selector;
         s[5] = CollateralLienFacet.encumberLenderProceeds.selector;
+        s[6] = CollateralLienFacet.pledgeRecordStep.selector;
     }
 
     /// @dev Selectors for `StandingInstructionFacet` (#3681) — the loan

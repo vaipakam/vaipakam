@@ -9,6 +9,7 @@ import {OracleFacet} from "./OracleFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
+import {LibPledgeRecord} from "../libraries/LibPledgeRecord.sol";
 
 /**
  * @title CollateralConcentrationFacet
@@ -97,6 +98,11 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///                     next tier's cap is above what the HF floor already
     ///                     allows), the level changes no cap and nothing may
     ///                     say it does.
+    /// @param short        #4399 (PRC-636) — the asset's pledged total is
+    ///                     short: new loans that add to it are stopped until
+    ///                     the record is corrected, and one that adds nothing
+    ///                     has the High response (`level` High, the lowered
+    ///                     cap), whatever the ratio reads.
     struct Concentration {
         uint256 pledged;
         uint256 pledgedValue;
@@ -111,6 +117,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         uint256 loweredCapBps;
         uint256 capBps;
         bool loweredCapBinds;
+        bool short;
     }
 
     /// @notice One collateral asset's room under the exposure limit
@@ -135,6 +142,10 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///                      step adding at most this is admitted.
     /// @param priced        False when the price could not be read: the
     ///                      values and the room are then unknown and read 0.
+    /// @param short         #4399 (PRC-636) — the pledged total is short: the
+    ///                      asset reads as at its limit (room 0), and new
+    ///                      loans that add to it are stopped until the record
+    ///                      is corrected.
     struct Exposure {
         uint256 pledged;
         uint256 pledgedValue;
@@ -148,6 +159,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         uint256 roomValue;
         uint256 roomAmount;
         bool priced;
+        bool short;
     }
 
     /// @notice The exposure limit changed (#4164, PRM-066).
@@ -232,7 +244,9 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     /// @notice Whether pledging `amount` more of `asset` in a new loan now
     ///         is within the exposure limit, and the room left (asset units)
     ///         when it is not. Never reverts on a missing price: unpriced
-    ///         reads as not admitted, with no room known.
+    ///         reads as not admitted, with no room known. #4399 — a short
+    ///         asset reads as not admitted with no room ({getExposure} says
+    ///         why).
     function previewNewExposure(address asset, uint256 amount)
         external
         view
@@ -267,6 +281,8 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
             ? _added(s, loan.offerId, asset, loan.collateralAmount)
             : 0;
         if (added != 0) {
+            // #4399 (PRC-636) — a short total is read as at its limit.
+            if (LibPledgeRecord.isShort(asset)) revert IVaipakamErrors.PledgeRecordShort(asset);
             Exposure memory e = _exposure(asset, t, true);
             if (added > e.roomAmount) {
                 revert IVaipakamErrors.ExposureLimitReached(asset, e.roomAmount, added);
@@ -284,16 +300,22 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///         left is in the asset's units. The previews ask it, so they
     ///         report the refusal the opening would raise. Never reverts on a
     ///         missing price: unpriced liquid collateral reads as refused,
-    ///         as the opening would refuse it.
+    ///         as the opening would refuse it. `short` (#4399, PRC-636) says
+    ///         a refusal is the stop on a short pledged total
+    ///         (`PledgeRecordShort`) rather than the limit.
     function previewOpeningExposure(uint256 offerId, address asset, uint256 amount)
         external
         view
-        returns (bool admitted, uint256 roomAmount)
+        returns (bool admitted, uint256 roomAmount, bool short)
     {
-        if (OracleFacet(address(this)).checkLiquidity(asset) != LibVaipakam.LiquidityStatus.Liquid) return (true, 0);
+        if (OracleFacet(address(this)).checkLiquidity(asset) != LibVaipakam.LiquidityStatus.Liquid) {
+            return (true, 0, false);
+        }
         uint256 added = _added(LibVaipakam.storageSlot(), offerId, asset, amount);
         Exposure memory e = _exposure(asset, _tiers(asset, false), false);
-        return (added == 0 || (e.priced && added <= e.roomAmount), e.roomAmount);
+        if (added == 0) return (true, e.roomAmount, false);
+        if (e.short) return (false, 0, true);
+        return (e.priced && added <= e.roomAmount, e.roomAmount, false);
     }
 
     /// @notice Revert `ExposureLimitReached` unless `amount` more of `asset`
@@ -305,8 +327,87 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///         in a new asset.
     /// @dev    Reverts on an unreadable price, as loan opening does.
     function requireExposureRoom(address asset, uint256 amount) external view {
+        if (amount == 0) return;
+        if (LibPledgeRecord.isShort(asset)) revert IVaipakamErrors.PledgeRecordShort(asset);
         Exposure memory e = _exposure(asset, _tiers(asset, false), true);
         if (amount > e.roomAmount) revert IVaipakamErrors.ExposureLimitReached(asset, e.roomAmount, amount);
+    }
+
+    /// @notice #4399 (PRC-637) — count `asset`'s live collateral liens, in
+    ///         steps of at most `maxLoans` loan ids, and set its pledged total
+    ///         to the count when it finishes. Anyone may run it, at any time,
+    ///         in a pause too. The first step starts a count; each next step
+    ///         carries on from where the last stopped, and a lien change on a
+    ///         loan the count has passed moves its running total in that same
+    ///         step ({LibPledgeRecord}), so the finished count is the live
+    ///         liens at the block it finishes (PRC-638). Only a finished count
+    ///         sets the total; it ends a stop (PRC-636), and one made while the
+    ///         total is not short starts none.
+    /// @dev   Reads each loan id's collateral lien once: about three cold
+    ///        storage reads a loan id. Governance's step
+    ///        ({setPledgedAmount}) clears a running count.
+    /// @return finished True when this step finished the count and set the
+    ///         total.
+    /// @return cursor   The next loan id the count will read (0 once
+    ///         finished).
+    function countPledged(address asset, uint256 maxLoans) external returns (bool finished, uint64 cursor) {
+        if (asset == address(0)) revert IVaipakamErrors.InvalidAddress();
+        if (maxLoans == 0) revert IVaipakamErrors.ParameterOutOfRange("countPledgedMaxLoans", 0, 1, type(uint256).max);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.PledgeRecord storage r = s.pledgeRecord[asset];
+        if (!r.counting) {
+            r.counting = true;
+            r.cursor = 1;
+            r.running = 0;
+        }
+        uint256 last = s.nextLoanId;
+        uint256 id = r.cursor;
+        uint256 left = last >= id ? last - id + 1 : 0;
+        uint256 stop = id + (left > maxLoans ? maxLoans : left);
+        uint256 running = r.running;
+        for (; id < stop; ++id) {
+            running += _liveLien(s, id, asset);
+        }
+        if (id > last) {
+            LibPledgeRecord.correct(asset, running, false);
+            return (true, 0);
+        }
+        r.running = running;
+        r.cursor = uint64(id);
+        return (false, uint64(id));
+    }
+
+    /// @notice #4399 (PRC-637) — governance's correction of `asset`'s pledged
+    ///         total, the fallback to the count: sets it to `amount`, which
+    ///         must be at or above the total of the live collateral liens on
+    ///         the asset now (PRC-638), and ends any stop and any running
+    ///         count.
+    /// @dev   Sums every loan id's lien in this one step, so its gas grows
+    ///        with the number of loans ever opened (about three cold storage
+    ///        reads a loan id); past what one block holds, the stepped count
+    ///        is the route.
+    function setPledgedAmount(address asset, uint256 amount) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        if (asset == address(0)) revert IVaipakamErrors.InvalidAddress();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        uint256 last = s.nextLoanId;
+        uint256 liens;
+        for (uint256 id = 1; id <= last; ++id) {
+            liens += _liveLien(s, id, asset);
+        }
+        if (amount < liens) revert IVaipakamErrors.PledgeBelowLiens(asset, amount, liens);
+        LibPledgeRecord.correct(asset, amount, true);
+    }
+
+    /// @notice #4399 — `asset`'s pledged total and its state: whether it is
+    ///         short (new exposure stopped, PRC-636) and since when, and any
+    ///         running count (its next loan id and the total counted so far).
+    function getPledgeRecord(address asset)
+        external
+        view
+        returns (uint256 pledged, LibVaipakam.PledgeRecord memory record)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        return (s.collateralPledged[asset], s.pledgeRecord[asset]);
     }
 
     /// @notice The platform thresholds in force (defaults where unset).
@@ -407,6 +508,10 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
             );
         }
         if (c.tier != 0) c.loweredCapBps = _loweredTierCapBps(c.tier);
+        // #4399 (PRC-636) — a short total is no measure of the ratio: a loan
+        // that adds nothing has the High response whatever it reads.
+        c.short = LibPledgeRecord.isShort(asset);
+        if (c.short) _high(c);
         if (c.pledged == 0) {
             c.priced = true;
             return c;
@@ -422,9 +527,15 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
             c.priced = true;
         }
         c.ratioX100 = Math.mulDiv(c.pledgedValue, 100, c.depthRef);
-        if (c.ratioX100 >= c.highX100) c.level = LibVaipakam.CONCENTRATION_HIGH;
-        else if (c.ratioX100 >= c.cautionX100) c.level = LibVaipakam.CONCENTRATION_CAUTION;
-        if (c.level == LibVaipakam.CONCENTRATION_HIGH && c.tier != 0 && c.loweredCapBps < c.regimeCapBps) {
+        if (c.ratioX100 >= c.highX100) _high(c);
+        else if (c.ratioX100 >= c.cautionX100 && !c.short) c.level = LibVaipakam.CONCENTRATION_CAUTION;
+    }
+
+    /// @dev The High response: the level, and the lowered cap where it is
+    ///      below the regime's.
+    function _high(Concentration memory c) private pure {
+        c.level = LibVaipakam.CONCENTRATION_HIGH;
+        if (c.tier != 0 && c.loweredCapBps < c.regimeCapBps) {
             c.capBps = c.loweredCapBps;
             c.loweredCapBinds = true;
         }
@@ -454,6 +565,8 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///      step is admitted up to.
     function _exposure(address asset, Tiers memory t, bool strictPrice) private view returns (Exposure memory e) {
         e.pledged = LibVaipakam.storageSlot().collateralPledged[asset];
+        // #4399 (PRC-636) — a short total reads as at its limit: no room.
+        e.short = LibPledgeRecord.isShort(asset);
         e.measuredTier = t.measured;
         e.provenTier = t.proven;
         e.depthTier = t.depth;
@@ -477,9 +590,18 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
                 if (!ok) return e;
             }
         }
+        e.priced = true;
+        if (e.short) return e;
         e.roomValue = e.limitValue > e.pledgedValue ? e.limitValue - e.pledgedValue : 0;
         e.roomAmount = e.limitAmount > e.pledged ? e.limitAmount - e.pledged : 0;
-        e.priced = true;
+    }
+
+    /// @dev The ERC-20 `asset` amount loan `id`'s live collateral lien holds
+    ///      (PRC-630), or 0.
+    function _liveLien(LibVaipakam.Storage storage s, uint256 id, address asset) private view returns (uint256) {
+        LibVaipakam.Encumbrance storage l = s.loanCollateralLien[id];
+        if (l.released || l.asset != asset || l.assetType != LibVaipakam.AssetType.ERC20) return 0;
+        return l.amount;
     }
 
     /// @dev An asset's tiers as the limit and the cap read them now.

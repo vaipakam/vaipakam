@@ -61,6 +61,12 @@
       "class": "init",
       "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
     },
+    "CollateralConcentrationFacet.countPledged(address,uint256)": {
+      "class": "keeper",
+      "pass": "protocolUpkeep",
+      "flag": "PLEDGE_COUNT_ENABLED",
+      "evidence": "apps/keeper/src/pledgeRecordUpkeep.ts"
+    },
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": {
       "class": "user",
       "why": "the lender posts its own collection offer, funded from its own wallet"

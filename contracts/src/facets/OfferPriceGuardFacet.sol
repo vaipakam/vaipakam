@@ -206,7 +206,11 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         // #4164 — the loan's collateral would take its asset's pledged value
         // past the exposure limit (PRC-540): loan opening refuses
         // `ExposureLimitReached`. Appended.
-        ExposureLimitReached
+        ExposureLimitReached,
+        // #4399 (PRC-636) — the collateral asset's pledged total is short,
+        // so new exposure in it is stopped until the record is corrected:
+        // loan opening refuses `PledgeRecordShort(asset)`. Appended.
+        PledgeRecordShort
     }
 
     /// @notice #4164 — what the accept preview asks of the origination rules
@@ -271,9 +275,8 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         if (held != OriginationRefusal.None) return held;
         if (blocked != address(0)) return OriginationRefusal.TermsNotAccepted;
         LibVaipakam.Offer storage o = s.offers[offerId];
-        if (!_exposureAdmitted(offerId, o.collateralAssetType, o.collateralAsset, collateralAmount)) {
-            return OriginationRefusal.ExposureLimitReached;
-        }
+        OriginationRefusal ex = _exposureRefusal(offerId, o.collateralAssetType, o.collateralAsset, collateralAmount);
+        if (ex != OriginationRefusal.None) return ex;
         try OfferPreviewFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(o, principal)) {} catch {
             return OriginationRefusal.CadenceNotAdmitted;
         }
@@ -298,9 +301,8 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         r = _opening(q.saleLoanId == 0 ? q.creator : address(0), q.acceptor);
         if (r == OriginationRefusal.None && q.saleLoanId == 0 && q.holder != q.creator) r = _opening(q.holder, address(0));
         if (r != OriginationRefusal.None) return r;
-        if (!_exposureAdmitted(q.offerId, q.cadence.collateralAssetType, q.collateralAsset, q.collateralAmount)) {
-            return OriginationRefusal.ExposureLimitReached;
-        }
+        r = _exposureRefusal(q.offerId, q.cadence.collateralAssetType, q.collateralAsset, q.collateralAmount);
+        if (r != OriginationRefusal.None) return r;
         if (q.saleLoanId == 0) {
             try OfferPreviewFacet(address(this)).requireCadenceAdmitted(q.cadence) {} catch {
                 return OriginationRefusal.CadenceNotAdmitted;
@@ -343,14 +345,18 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
     /// @dev #4164 — whether the exposure limit admits a loan from `offerId`
     ///      pledging `amount` of `asset`: asked of the concentration host by
     ///      the rule loan opening applies. A pledge that is not ERC-20 is not
-    ///      counted and asks nothing.
-    function _exposureAdmitted(uint256 offerId, LibVaipakam.AssetType assetType, address asset, uint256 amount)
+    ///      counted and asks nothing. #4399 — a refusal for a short pledged
+    ///      total is reported as its own member.
+    function _exposureRefusal(uint256 offerId, LibVaipakam.AssetType assetType, address asset, uint256 amount)
         private
         view
-        returns (bool admitted)
+        returns (OriginationRefusal)
     {
-        if (assetType != LibVaipakam.AssetType.ERC20 || amount == 0) return true;
-        (admitted,) = CollateralConcentrationFacet(address(this)).previewOpeningExposure(offerId, asset, amount);
+        if (assetType != LibVaipakam.AssetType.ERC20 || amount == 0) return OriginationRefusal.None;
+        (bool admitted,, bool short) =
+            CollateralConcentrationFacet(address(this)).previewOpeningExposure(offerId, asset, amount);
+        if (admitted) return OriginationRefusal.None;
+        return short ? OriginationRefusal.PledgeRecordShort : OriginationRefusal.ExposureLimitReached;
     }
 
     /// @dev Whether the price-move guards on `offerId` and `otherOfferId`

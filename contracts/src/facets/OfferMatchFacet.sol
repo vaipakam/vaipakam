@@ -139,6 +139,8 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
                 result.errorCode = LibOfferMatch.MatchError.OfferHolderFlagged;
             } else if (r == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached) {
                 result.errorCode = LibOfferMatch.MatchError.ExposureLimitReached;
+            } else if (r == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort) {
+                result.errorCode = LibOfferMatch.MatchError.PledgeRecordShort;
             }
         }
     }

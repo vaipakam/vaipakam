@@ -1406,7 +1406,7 @@ contract HelperTest {
     /// @dev #3685 — the new-loan cap host and collateral concentration.
     ///      Mirrors `DeployDiamond._getCollateralConcentrationSelectors`.
     function getCollateralConcentrationFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](13);
+        selectors = new bytes4[](16);
         selectors[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         selectors[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         selectors[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -1420,6 +1420,9 @@ contract HelperTest {
         selectors[10] = CollateralConcentrationFacet.openingCap.selector;
         selectors[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
         selectors[12] = CollateralConcentrationFacet.previewOpeningExposure.selector;
+        selectors[13] = CollateralConcentrationFacet.countPledged.selector;
+        selectors[14] = CollateralConcentrationFacet.setPledgedAmount.selector;
+        selectors[15] = CollateralConcentrationFacet.getPledgeRecord.selector;
     }
 
     /// @dev #3681 — the loan reserve and the standing instructions.
@@ -1442,13 +1445,14 @@ contract HelperTest {
     /// @dev #3685 — the collateral-lien entries, split off
     ///      EncumbranceMutateFacet. Mirrors `DeployDiamond._getCollateralLienSelectors`.
     function getCollateralLienFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](7);
         selectors[0] = CollateralLienFacet.releaseCollateralLien.selector;
         selectors[1] = CollateralLienFacet.decrementCollateralLien.selector;
         selectors[2] = CollateralLienFacet.incrementCollateralLien.selector;
         selectors[3] = CollateralLienFacet.recreateCollateralLien.selector;
         selectors[4] = CollateralLienFacet.rekeyCollateralLienOnRefinance.selector;
         selectors[5] = CollateralLienFacet.encumberLenderProceeds.selector;
+        selectors[6] = CollateralLienFacet.pledgeRecordStep.selector;
     }
 
     function getRepayFacetSelectors()

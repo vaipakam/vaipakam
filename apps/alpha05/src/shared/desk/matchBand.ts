@@ -99,6 +99,7 @@ export const MATCH_ERRORS = [
   'OfferHolderFlagged',
   'TakeoverOffer',
   'ExposureLimitReached',
+  'PledgeRecordShort',
 ] as const;
 export type MatchErrorName = (typeof MATCH_ERRORS)[number];
 
@@ -140,6 +141,7 @@ const REFUSAL: Readonly<Record<MatchErrorName, CopyKey>> = {
   OfferHolderFlagged: 'matchBand.codeOfferHolderFlagged',
   TakeoverOffer: 'matchBand.codeTakeover',
   ExposureLimitReached: 'matchBand.codeExposure',
+  PledgeRecordShort: 'matchBand.codePledgeShort',
 };
 
 /** Why the protocol refuses a pair, in words. */

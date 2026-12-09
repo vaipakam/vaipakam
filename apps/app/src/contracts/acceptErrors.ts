@@ -103,6 +103,9 @@ export const ACCEPT_ERROR_NAMES = [
   // #4164 — the loan's collateral would take its asset's pledged total past
   // the platform's exposure limit for that asset.
   'ExposureLimitReached',
+  // #4399 — the collateral asset's pledged total is short, so new loans in it
+  // are stopped until the record is corrected.
+  'PledgeRecordShort',
 ] as const;
 
 export type AcceptErrorName = (typeof ACCEPT_ERROR_NAMES)[number];
@@ -179,6 +182,7 @@ const ACCEPT_ERROR_COPY_KEY: Record<AcceptErrorName, AcceptBlockedKey | null> = 
   SanctionedOfferHolder: 'flaggedHolder',
   TakeoverOffer: 'takeoverOffer',
   ExposureLimitReached: 'exposureLimitReached',
+  PledgeRecordShort: 'pledgeRecordShort',
 };
 
 /**

@@ -602,9 +602,10 @@ journalctl -u vaipakam-keeper -f
    `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, its tier-push retry step
    `TIER_PUSH_RETRY_ENABLED`, its tier-exclusion refresh step
    `TIER_EXCLUSION_REFRESH_ENABLED`, its reward-entry index compaction step
-   `REWARD_INDEX_COMPACT_ENABLED`, and its sanctions-flag refresh step
-   `SANCTIONS_FLAG_REFRESH_ENABLED`; none of the four has a cadence of its
-   own),
+   `REWARD_INDEX_COMPACT_ENABLED`, its sanctions-flag refresh step
+   `SANCTIONS_FLAG_REFRESH_ENABLED`, and its pledge record step's alert and
+   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399); none
+   of them has a cadence of its own),
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),

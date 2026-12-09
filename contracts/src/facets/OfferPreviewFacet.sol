@@ -544,6 +544,8 @@ contract OfferPreviewFacet {
                         ? OfferAcceptFacet.AcceptError.TermsNotAccepted
                         : r == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached
                             ? OfferAcceptFacet.AcceptError.ExposureLimitReached
+                            : r == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort
+                                ? OfferAcceptFacet.AcceptError.PledgeRecordShort
                             : r == OfferPriceGuardFacet.OriginationRefusal.CadenceNotAdmitted
                                 ? OfferAcceptFacet.AcceptError.CadenceNotAdmitted
                                 : OfferAcceptFacet.AcceptError.PriceGuardRefused;
