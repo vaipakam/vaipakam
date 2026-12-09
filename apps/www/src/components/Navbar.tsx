@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import './Navbar.css';
 import { LanguagePicker } from './LanguagePicker';
-import { appUrl } from '../lib/appUrl';
+import { appUrl, isAppDestinationLive } from '../lib/appUrl';
 import { isProtocolConsolePublic } from '../lib/protocolConsoleVisibility';
 
 type NavLink = {
@@ -76,7 +76,10 @@ const NAV_GROUPS: NavGroup[] = [
       // through `appUrl(...)` and move together at the cutover. The old
       // two-helper split existed only while one deployment served them.
       { labelKey: 'nav.analytics', href: appUrl('analytics'), newTab: true },
-      { labelKey: 'nav.positionLookup', href: appUrl('positionLookup'), newTab: true },
+      // Left out until the deployed app serves the page (#4358).
+      ...(isAppDestinationLive('positionLookup')
+        ? [{ labelKey: 'nav.positionLookup', href: appUrl('positionLookup'), newTab: true }]
+        : []),
       // Conditional for the same reason the footer link is: with
       // `VITE_ADMIN_DASHBOARD_PUBLIC=false` both this link's destination
       // and the reference page behind it withhold themselves, so

@@ -200,6 +200,28 @@ const DEFAULT_HOST =
  */
 const APP_URL = (import.meta.env.VITE_APP_URL ?? DEFAULT_HOST).replace(/\/$/, '');
 
+/**
+ * Destinations the deployed app does not serve yet. The marketing site
+ * ships on its own schedule, so a link to a page the live app lacks would
+ * land a visitor on the app's not-found screen. Call sites ask
+ * `isAppDestinationLive` and leave such a link out.
+ *
+ * `positionLookup` (#4358): the public `/lookup` page ships with the app
+ * at the testnet fresh deploy (owner, 2026-12-09: apps/app waits for it,
+ * the marketing site deploys now). Remove it from this set, and the
+ * "available with the next app release" line from the user guide's
+ * position-lookup chapter, in the same change that deploys that app.
+ */
+const NOT_YET_IN_APP: ReadonlySet<AppDestination> = new Set<AppDestination>([
+  'positionLookup',
+]);
+
+/** Whether the deployed app serves this destination; false means do not
+ *  link to it yet. */
+export function isAppDestinationLive(destination: AppDestination): boolean {
+  return !NOT_YET_IN_APP.has(destination);
+}
+
 export function appUrl(destination: AppDestination): string {
   return `${APP_URL}${ROUTES[APP_TARGET][destination]}`;
 }

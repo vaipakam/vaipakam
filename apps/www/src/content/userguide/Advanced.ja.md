@@ -1384,6 +1384,8 @@ Push channel publishing は現時点では channel creation まで stubbed
 
 ### ポジションを確認する
 
+*次回のアプリのリリースで利用可能になります。*
+
 Vaipakam のポジションはトークンで、マーケットプレイスに出てくることがあります。
 購入する前や、あるウォレットが何を持っているか知りたいときは、アプリの
 **ポジションを調べる**（`app.vaipakam.com/lookup`）を開いてください。

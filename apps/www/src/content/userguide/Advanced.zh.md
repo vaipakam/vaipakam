@@ -1192,6 +1192,8 @@ direction 出现 band crossing 时，通过配置的 channels fire 一次。
 
 ### 核查一个持仓
 
+*将随下一个应用版本推出。*
+
 Vaipakam 持仓是代币，可能出现在交易市场上。在购买之前，或想看看某个钱包持有什么，
 请在应用中打开 **查询持仓**（`app.vaipakam.com/lookup`）。无需钱包，页面上也不会要求你签名。
 

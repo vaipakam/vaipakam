@@ -1494,6 +1494,8 @@ actuellement stubée en attendant la création du canal.
 
 ### Vérifier une position
 
+*Disponible avec la prochaine version de l'application.*
+
 Les positions Vaipakam sont des tokens, et elles peuvent apparaître
 sur des places de marché. Avant d'en acheter une, ou pour voir ce que
 détient un wallet, ouvrez **Rechercher une position** dans l'app

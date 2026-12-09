@@ -1428,6 +1428,8 @@ Push channel publishing अभी channel creation तक stubbed है।
 
 ### किसी position की जाँच करें
 
+*ऐप के अगले संस्करण के साथ उपलब्ध।*
+
 Vaipakam positions token होते हैं, और ये marketplaces पर दिख सकते हैं। कोई
 खरीदने से पहले, या यह देखने के लिए कि किसी wallet के पास क्या है, app में
 **Position खोजें** (`app.vaipakam.com/lookup`) खोलें। Wallet की ज़रूरत नहीं
