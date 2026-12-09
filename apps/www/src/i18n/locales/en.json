@@ -188,7 +188,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Vault-to-Vault",
-    "titleLine2": "Fixed Rate. Fixed Term.",
+    "titleLine2": "<rate>Fixed Rate.</rate> <term>Fixed Term.</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "lets you lend and borrow tokens at a fixed rate and term agreed between lender and borrower, and rent NFTs. Lending funds and collateral wait in each user's own non-custodial vault. Every position is tracked by its own NFT, so each step from offer to settlement is visible on chain.",
     "launchApp": "Launch Vaipakam",

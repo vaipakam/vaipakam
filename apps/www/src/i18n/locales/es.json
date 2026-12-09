@@ -141,7 +141,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Préstamos vault-to-vault",
-    "titleLine2": "Tasa fija. Plazo fijo.",
+    "titleLine2": "<rate>Tasa fija.</rate> <term>Plazo fijo.</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "te permite prestar y pedir prestados tokens a una tasa y un plazo fijos acordados entre prestamista y prestatario, y alquilar NFT. Los fondos para prestar y la garantía esperan en el vault propio y sin custodia de cada usuario. Cada posición se rastrea mediante su propio NFT, de modo que cada paso desde la oferta hasta la liquidación es visible en cadena.",
     "launchApp": "Abrir Vaipakam",

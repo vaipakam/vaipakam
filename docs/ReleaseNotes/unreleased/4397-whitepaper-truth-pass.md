@@ -6,6 +6,8 @@ The overview page, in all ten languages, makes the same corrections: claims and 
 
 The same change fixes what Google's Search Console reported about the website. Pages in other languages now carry their own title, description and sharing preview in that language instead of the English ones, so search engines stop treating them as copies of the English page. The help search results page tells search engines not to list it and is left out of the sitemap, and the Discord page is listed in English only, with its language copies pointing to the English page. An address that matches no page now shows a "Page not found" page with a real not-found status instead of the home page, and the short addresses /overview and /whitepaper forward to the overview and the whitepaper. The site build now checks that every sitemap address names itself as the main copy, is open to search engines and carries a title in its own language.
 
+The home page heading no longer leaves one word alone on a line on phones. "Fixed Rate." and "Fixed Term." each stay whole, so a phone shows the heading on three lines and a wider screen keeps the phrases together where they fit, in every language, and both heading lines share one font scale that keeps "Vault-to-Vault" on one line from the smallest phone width up.
+
 New features are not added to either document here; the overview is rewritten from the final feature set at the tag, and a new whitepaper follows the refactor.
 
 Closes #4397

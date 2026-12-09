@@ -141,7 +141,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Vault-to-Vault 대출",
-    "titleLine2": "고정 금리. 고정 기간.",
+    "titleLine2": "<rate>고정 금리.</rate> <term>고정 기간.</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "에서는 대출자와 차입자가 합의한 고정 금리와 기간으로 토큰을 대출하고 차용할 수 있으며, NFT도 임대할 수 있습니다. 대출 자금과 담보는 각 사용자의 비수탁형 vault에 보관됩니다. 모든 포지션은 각자의 NFT로 추적되므로, 제안부터 정산까지의 모든 단계를 온체인에서 확인할 수 있습니다.",
     "launchApp": "Vaipakam 실행",

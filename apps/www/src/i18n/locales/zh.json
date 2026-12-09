@@ -141,7 +141,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "vault-to-vault借贷",
-    "titleLine2": "固定利率。固定期限。",
+    "titleLine2": "<rate>固定利率。</rate><term>固定期限。</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "让您以出借人与借款人约定的固定利率和期限借出和借入代币，并租赁 NFT。出借资金和抵押品保存在每位用户自己的非托管 vault 中。每个仓位都由其专属的 NFT 跟踪，从报价到结算的每一步都可在链上查看。",
     "launchApp": "启动 Vaipakam",

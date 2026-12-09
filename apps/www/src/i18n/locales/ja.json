@@ -141,7 +141,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Vault-to-Vault レンディング",
-    "titleLine2": "固定金利。固定期間。",
+    "titleLine2": "<rate>固定金利。</rate><term>固定期間。</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "では、貸し手と借り手が合意した固定の利率と期間でトークンを貸し借りでき、NFT のレンタルもできます。貸し出す資金と担保は、各ユーザー自身のノンカストディアルな vault で保管されます。すべてのポジションはそれぞれの NFT によって追跡されるため、オファーから決済までの各ステップをオンチェーンで確認できます。",
     "launchApp": "Vaipakamを開く",

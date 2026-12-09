@@ -141,7 +141,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Prêts vault-to-vault",
-    "titleLine2": "Taux fixe. Durée fixe.",
+    "titleLine2": "<rate>Taux fixe.</rate> <term>Durée fixe.</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "vous permet de prêter et d'emprunter des tokens à un taux et une durée fixes convenus entre prêteur et emprunteur, et de louer des NFTs. Les fonds à prêter et les garanties attendent dans le vault propre et non dépositaire de chaque utilisateur. Chaque position est suivie par son propre NFT, de sorte que chaque étape, de l'offre au règlement, est visible on-chain.",
     "launchApp": "Ouvrir Vaipakam",

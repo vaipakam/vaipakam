@@ -141,7 +141,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Vault-to-Vault-Kreditvergabe",
-    "titleLine2": "Fester Zins. Feste Laufzeit.",
+    "titleLine2": "<rate>Fester Zins.</rate> <term>Feste Laufzeit.</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "lässt Sie Token zu einem festen Zinssatz und einer festen Laufzeit verleihen und ausleihen, die Kreditgeber und Kreditnehmer vereinbaren, und NFTs vermieten. Verleihmittel und Sicherheiten liegen im eigenen, nicht verwahrenden Vault jedes Nutzers. Jede Position wird durch ein eigenes NFT verfolgt, sodass jeder Schritt vom Angebot bis zur Abwicklung on-chain sichtbar ist.",
     "launchApp": "Vaipakam öffnen",
