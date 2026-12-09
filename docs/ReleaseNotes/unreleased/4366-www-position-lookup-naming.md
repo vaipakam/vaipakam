@@ -1,4 +1,4 @@
-# Website: "Look up a position" replaces the NFT verifier name
+## Website — "Look up a position" replaces the NFT verifier name (PR #4375)
 
 The marketing site's Verify menu and footer now name the app's public position page "Look up a position", in all ten languages, and link to its new address on the app (`/lookup`). The old name suggested a separate checking tool; the page is a plain, read-only lookup inside the app, and opening it never needs a wallet.
 

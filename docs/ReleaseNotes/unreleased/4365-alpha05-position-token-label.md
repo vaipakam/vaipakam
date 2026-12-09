@@ -1,4 +1,4 @@
-# alpha05 shows a position token's network beside its id
+## alpha05 — a position token's network shown beside its id (PR #4367)
 
 From the fresh deploy, a position token id starts with its network's chain id
 times ten billion, so Base token 57 is 84530000000057. alpha05 now writes such
