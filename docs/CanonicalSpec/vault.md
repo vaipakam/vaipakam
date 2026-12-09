@@ -4543,14 +4543,16 @@ controlled: its own call, or its own signature bound to the network, the vault a
 which expires and is used once. A first setting comes into force once twice [PRM-095] the account's
 delay as it stands when asked has passed; with protection off, twice the lower bound of [PRM-005]. A
 change comes into force once [PRM-096] has passed. Each comes into force by its wait alone, with no
-further step, and is announced (KPR owed: the alerts of a recovery address).
+further step, and is announced (KPR owed: the alerts of a recovery address). A new setting or change
+asked while one waits replaces it, and waits in full from its own ask.
 
 - **For the mistake:** VLT-M62, warn only: a change waits so that a stolen owner key cannot move
   the clawback's payee, and the clawback stays open meanwhile, paying the address in force
   (VLT-624).
 - **Tests owed:** the defaults for a rule, with a proof by a call and by a signature, a signature
   for another network, vault or purpose, expired or used again, a first setting with protection on
-  and off read an instant before and after its wait, and a change read the same way.
+  and off read an instant before and after its wait, a change read the same way, and a second
+  setting and a second change asked while one waits, read when the first one's wait would pass.
 
 ### VLT-601 · never
 
@@ -4580,31 +4582,33 @@ switching protection on (VLT-400), for nominating a signer (VLT-430) and for the
 (VLT-640); a signer counts only once an address is in force (VLT-430). The owner or any signer may
 cancel it, in a pause too, and on a recovered account so may the recovery address in force, each
 step of such a change being announced to it and to the signers (VLT-600). A lock, a completed
-replacement, a switch-off of protection and a clawback end it, in the change's own transaction
-(VLT-184). An account whose first setting is cancelled or ended has no clawback until one is set
-again and comes into force.
+replacement, a switch-off of protection, a clawback and a clear (VLT-604) end it, in the change's
+own transaction (VLT-184). An account whose first setting is cancelled or ended has no clawback
+until one is set again and comes into force.
 
 - **Tests owed:** the defaults for a rule, with a cancel by the owner and by a signer, in a pause,
-  each change that ends it, a signer's addition applied while the first setting waits, a
-  clawback tried after the first setting was ended, and a change on a recovered account
-  cancelled by the recovery address an instant before it comes into force.
+  each change that ends it, a clear among them, a signer's addition applied while the first
+  setting waits, a clawback tried after the first setting was ended, and a change on a recovered
+  account cancelled by the recovery address an instant before it comes into force.
 
 ### VLT-603 · never
 
 **Who:** the vault.
-**When:** a lock, a replacement, a switch-off, a clawback or a cancel follows an address that waits.
+**When:** a lock, a replacement, a switch-off, a clawback, a cancel or a new ask follows an address
+that waits.
 
 An address whose wait has passed is in force, and nothing that follows ends it, even where no
-step has yet recorded it as in force. An address that was cancelled or ended never comes into
-force by the passing of time. Which address is in force is read from the vault's own record at
-each step that pays it or needs it.
+step has yet recorded it as in force. An address that was cancelled or ended, or that a new ask
+replaced, never comes into force by the passing of time, and the record of the new ask names the
+address it replaced. Which address is in force is read from the vault's own record at each step
+that pays it or needs it.
 
 - **Against:** VLT-T42.
 - **Watch:** every step that pays a recovery address or needs one in force, against the address
   whose wait last passed and was not ended before it passed.
 - **Tests owed:** the defaults for a never, with an address that matures and a lock, a
-  replacement or a cancel in the next block, a change still waiting at that moment, and an ended
-  setting read after its wait would have passed.
+  replacement, a cancel or a new ask in the next block, a change still waiting at that moment, and
+  an ended or replaced setting read after its wait would have passed.
 
 ### VLT-604 · rule
 
@@ -4613,10 +4617,11 @@ each step that pays it or needs it.
 
 The recovery address is cleared only while protection is off, which is never while the account
 has a signer and never on a recovered account (VLT-630). Switching protection off keeps it
-(VLT-403). Clearing applies at once.
+(VLT-403). Clearing applies at once, and also ends a first setting or a change that waits.
 
 - **Tests owed:** the defaults for a rule, with a clear tried with protection on, with a signer
-  whose addition waits, after a switch-off, and on a recovered account.
+  whose addition waits, after a switch-off, and on a recovered account, and a clear while a first
+  setting waits and while a change waits, each read after that wait would have passed.
 
 ### VLT-605 · refusal
 
@@ -4923,21 +4928,25 @@ ended. An open claim never holds back, freezes or delays anything on the account
 - Waiting: a first setting waits, and no address is in force.
 - In force: an address is in force, and no change of it waits.
 - Changing: an address is in force, and a change of it waits.
-- Gone (end): a first setting was cancelled or ended, or the address was cleared.
+- Gone (end): a first setting was cancelled or ended, or a clear ended the address and what waited.
 
 **Steps:**
 
 | From | Step | Who | Guarded by | To |
 | --- | --- | --- | --- | --- |
 | None | Set | The owner, with the address's proof | VLT-600, VLT-601, VLT-605 | Waiting |
+| Waiting | Set | The owner, with the new address's proof | VLT-600, VLT-601, VLT-603, VLT-605 | Waiting |
 | Waiting | Come into force | Nobody: the clock | VLT-600, VLT-603 | In force |
 | Waiting | Cancel | The owner or a signer | VLT-602 | Gone |
 | Waiting | End with a lock, a replacement or a switch-off | The vault, with the change | VLT-602 | Gone |
 | In force | Ask a change | The owner, with the new address's proof | VLT-600, VLT-601, VLT-605 | Changing |
+| Changing | Ask a change | The owner, with the new address's proof | VLT-600, VLT-601, VLT-603, VLT-605 | Changing |
 | Changing | Come into force | Nobody: the clock | VLT-600, VLT-603 | In force |
 | Changing | Cancel | The owner or a signer; on a recovered account also the recovery address | VLT-602 | In force |
 | Changing | End with a lock, a replacement, a switch-off or a clawback | The vault, with the change | VLT-602 | In force |
 | In force | Clear | The owner | VLT-604, VLT-605 | Gone |
+| Waiting | Clear | The owner | VLT-602, VLT-604, VLT-605 | Gone |
+| Changing | Clear | The owner | VLT-602, VLT-604, VLT-605 | Gone |
 
 **Refusals out of state:**
 
