@@ -414,12 +414,35 @@ export function citedIds(text) {
   return out;
 }
 
-/** The glossary's parties, qualifiers and conditions across the folder's files. */
+/**
+ * The glossary's places where a role cannot exist (owner decision
+ * 2026-12-09): a "Where | Cannot be | Ruled out by" table. "Where" is a
+ * model's state ("a vault: Locked"), a state and one step from it ("a
+ * recovery address: In force, Clear"), or a refusal no model cites, by its id
+ * ("VLT-458"). "Cannot be" lists parties as **Refused for:** does. "Ruled out
+ * by" says why, citing the statements that make it so. Returns [{where,
+ * cannot, by, file, line}].
+ */
+export function impossibleRows(parsed) {
+  const out = [];
+  for (const tbl of parsed.tables) {
+    const hdr = tbl.header.map((h) => h.toLowerCase());
+    if (hdr[0] === 'where' && hdr[1] === 'cannot be' && hdr[2] === 'ruled out by')
+      for (const r of tbl.rows) out.push({ where: cell(r, 0), cannot: cell(r, 1), by: cell(r, 2), file: parsed.file, line: r.line });
+  }
+  return out;
+}
+
+/**
+ * The glossary's parties, qualifiers and conditions across the folder's
+ * files, and the places where a role cannot exist.
+ */
 export function glossaryOf(parsed) {
-  const g = { parties: [], qualifiers: [], conditions: [] };
+  const g = { parties: [], qualifiers: [], conditions: [], impossible: [] };
   for (const p of parsed) {
     const r = partyRows(p);
-    for (const k of Object.keys(g)) g[k].push(...r[k]);
+    for (const k of ['parties', 'qualifiers', 'conditions']) g[k].push(...r[k]);
+    g.impossible.push(...impossibleRows(p));
   }
   return g;
 }

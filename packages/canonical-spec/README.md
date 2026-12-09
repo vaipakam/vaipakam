@@ -250,6 +250,14 @@ A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What
 - **Tests owed** text after "the defaults for a <kind>" is one more obligation, `extra`. A
   **Tests owed** that does not name the defaults owes that text alone.
 - A statement cited by the rows of two models owes `process joint.<a>+<b>`.
+- A party that cannot exist at a place owes no refusal test there: one would show the place,
+  not the party (owner decision 2026-12-09). The glossary's table "Where | Cannot be | Ruled
+  out by" names each place (`<model>: <state>`, `<model>: <state>, <step>`, or a refusal's id
+  where no model cites it), the parties, and the statements that rule them out. The catalogue
+  drops those `functional` obligations and owes one `cannot <place>.<party>+<party>` for each
+  row, under the first statement the row cites: a test that none of the row's parties can be
+  brought into being there. The check refuses a row whose place, party or statement does not
+  resolve, a reserved id, and a party that rules out no obligation.
 - Each model owes the path runner (§10.3 items 1 to 6), under the id `model:<name>`:
   `step <from>.<step>` for each row, `refused <state>.<step>` for each step from each state
   with no row for it, `pair <row>><row>` for each two steps that may follow one another,

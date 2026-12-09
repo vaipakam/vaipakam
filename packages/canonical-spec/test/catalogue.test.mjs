@@ -604,3 +604,49 @@ test('a model row scopes a refusal\'s parties to its own step, and the check ref
   assert.match(bad[0], /scopes VLT-002 to "flagged signer", which is not in its \*\*Refused for:\*\*/);
   assert.match(bad[1], /"alien" is not a party in the glossary/);
 });
+
+test('a place where a party cannot exist drops its refusal tests there and owes one test per row (owner decision 2026-12-09)', async () => {
+  const { checkSpec } = await import('../src/check.mjs');
+  const spec = `${SPEC.replace('- **Refused as:** a second binding.\n', '- **Refused as:** a second binding.\n- **Refused for:** stranger; flagged owner; signer.\n')}\n${STMT('VLT-008', 'refusal', '- **Refused as:** a third binding.\n- **Refused for:** stranger; signer.\n')}`;
+  const table = (rows) => `${GLOSSARY}\n## Where a party cannot exist\n\n| Where | Cannot be | Ruled out by |\n| --- | --- | --- |\n${rows.map((r) => `| ${r.join(' | ')} |`).join('\n')}\n`;
+  const ROWS = [
+    ['a lien: Bound', 'signer', 'A bound lien has no signer (VLT-001)'],
+    ['a lien: None, Bind', 'flagged owner', 'No flagged owner binds (VLT-006, VLT-001)'],
+    ['VLT-008', 'signer', 'No signer is there (VLT-001)'],
+  ];
+  const files = (rows) => [parseFile('docs/CanonicalSpec/vault.md', spec), parseFile('docs/CanonicalSpec/glossary.md', table(rows))];
+  const all = (p) => [...catalogue(p).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).map(obligationId);
+  const before = all([parseFile('docs/CanonicalSpec/vault.md', spec), parseFile('docs/CanonicalSpec/glossary.md', GLOSSARY)]);
+  const after = all(files(ROWS));
+  // A state drops the party on every step refused from it; a state and a step, on that step alone.
+  const gone = before.filter((o) => !after.includes(o)).sort();
+  assert.deepEqual(gone, [
+    'VLT-002 functional lien.bound.pay-the-other-side.signer',
+    'VLT-002 functional lien.bound.release.signer',
+    'VLT-002 functional lien.none.bind.flagged-owner',
+    'VLT-008 functional signer',
+  ]);
+  assert.ok(after.includes('VLT-002 functional lien.none.bind.signer'), 'the party stays owed in a state the rows do not name');
+  assert.ok(after.includes('VLT-002 functional lien.bound.release.flagged-owner'), 'and on a step the row does not name');
+  // One test per row, owed by the first statement the row cites.
+  const added = after.filter((o) => !before.includes(o)).sort();
+  assert.deepEqual(added, ['VLT-001 cannot lien.bound.signer', 'VLT-001 cannot vlt-008.signer', 'VLT-006 cannot lien.none.bind.flagged-owner']);
+  const note = [...catalogue(files(ROWS)).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).find((o) => o.kind === 'cannot' && o.id === 'VLT-006').note;
+  assert.match(note, /^no flagged-owner can be brought into being here \(VLT-006, VLT-001\)$/);
+  // The check: every row resolves, and every party it names rules out a test.
+  const found = (rows) => checkSpec(files(rows)).filter((f) => f.rule === 'impossible').map((f) => f.message);
+  assert.deepEqual(found(ROWS), []);
+  const bad = (row) => found([...ROWS, row]);
+  assert.match(bad(['a lien: Released', 'signer', '(VLT-001)'])[0], /no refusal owes a test for signer there/);
+  assert.match(bad(['an allowance: Open', 'signer', '(VLT-001)'])[0], /names no model/);
+  assert.match(bad(['a lien: Gone', 'signer', '(VLT-001)'])[0], /has no state "Gone"/);
+  assert.match(bad(['a lien: Bound, Fly', 'stranger', '(VLT-001)'])[0], /has no step "Fly"/);
+  assert.match(bad(['a lien: Bound', 'alien', '(VLT-001)'])[0], /"alien" is not a party in the glossary/);
+  assert.match(bad(['a lien: Bound', 'stranger', 'nothing cited'])[0], /cites no statement/);
+  assert.match(bad(['a lien: Bound', 'stranger', '(VLT-077)'])[0], /cites VLT-077, which does not exist/);
+  assert.ok(bad(['a lien: Bound', 'stranger', '(VLT-950)']).some((m) => /reserved id/.test(m)));
+  assert.match(bad(['VLT-001', 'signer', '(VLT-001)'])[0], /is a rule; a place by id is a refusal/);
+  assert.match(bad(['a lien: Bound', 'signer', '(VLT-001)'])[0], /signer is named twice for this place/);
+  // No table: nothing dropped, nothing added.
+  assert.deepEqual(before.filter((o) => o.includes(' cannot ')), []);
+});
