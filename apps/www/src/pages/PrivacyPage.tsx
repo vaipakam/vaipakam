@@ -31,9 +31,9 @@ export default function PrivacyPage() {
         <header>
           <h1>Vaipakam Privacy Policy</h1>
           <div className="legal-meta">
-            <span>Version 5</span>
+            <span>Version 6</span>
             <span>·</span>
-            <span>Effective 2026-08-30</span>
+            <span>Effective 2026-12-09</span>
           </div>
         </header>
 
@@ -238,8 +238,12 @@ export default function PrivacyPage() {
           </p>
 
           <p>
-            <strong>Google Analytics — only with consent.</strong> If
-            you accept analytics cookies in the{' '}
+            <strong>
+              Google Analytics — on vaipakam.com only, and only with consent.
+            </strong>{' '}
+            The marketing site (vaipakam.com) can use Google Analytics to
+            count which pages are read. The app does not load it. Until
+            you turn Analytics on in the{' '}
             <button
               type="button"
               onClick={openConsentBanner}
@@ -255,13 +259,20 @@ export default function PrivacyPage() {
             >
               consent banner
             </button>
-            , Google Analytics records anonymous usage stats: page
-            views, time on page, which features you used. We use
-            Google's Consent Mode v2 in Advanced mode — while you
-            haven't given consent, no analytics cookies fire and
-            ad-click identifiers (gclid, dclid) are redacted from
-            outbound network traffic. You can change your consent at
-            any time via the "Cookie settings" link in the footer.
+            , no Google script is loaded on the site and nothing is sent
+            to Google; rejecting or closing the banner sends nothing. With
+            your consent, Google receives the address of each page you
+            open on the site without anything after a &ldquo;?&rdquo; or
+            &ldquo;#&rdquo; (so no search terms, campaign tags or ad-click
+            identifiers), the site that referred you (its domain only),
+            and what Google Analytics records about a visit by itself,
+            such as your browser, device type, approximate location and
+            time on page. We send no user id and no wallet address, and
+            Google signals and ad personalisation are off; the site shows
+            no ads. Analytics sets its own cookies (<code>_ga</code>) on
+            vaipakam.com only. You can turn it off at any time via the
+            &ldquo;Cookie settings&rdquo; link in the footer; the site
+            then stops sending and deletes those cookies.
           </p>
 
           <p>
@@ -296,9 +307,10 @@ export default function PrivacyPage() {
           <h2>Who we share it with</h2>
           <ul>
             <li>
-              <strong>Google.</strong> Only if you consent to analytics
-              cookies, and only aggregated usage data — never a
-              payload tying a wallet address to a person.
+              <strong>Google.</strong> Only if you turn on Analytics on
+              vaipakam.com, and only the page visits described under
+              &ldquo;Google Analytics&rdquo; above — never a wallet
+              address or anything you typed.
             </li>
             <li>
               <strong>Telegram.</strong> Two opt-in uses. If you link
@@ -500,9 +512,9 @@ export default function PrivacyPage() {
               indefinitely until you revoke or clear.
             </li>
             <li>
-              Google Analytics (with consent): subject to Google's own
-              retention, configurable in the Analytics property
-              (default: 14 months).
+              Google Analytics (with consent): kept by Google for 2
+              months, the shortest retention the Analytics property
+              offers.
             </li>
           </ul>
         </section>

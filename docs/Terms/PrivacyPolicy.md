@@ -1,7 +1,7 @@
 # Vaipakam Privacy Policy
 
-**Version:** 5
-**Effective:** 2026-08-31
+**Version:** 6
+**Effective:** 2026-12-09
 
 ## What we collect
 
@@ -155,14 +155,21 @@ the delivery dedupe records (no Telegram identity in either) stay,
 so re-linking restores your setup — erasable on request via
 support@vaipakam.com.
 
-**Google Analytics — only with consent.** If you accept analytics
-cookies in the consent banner, Google Analytics records anonymous
-usage stats: page views, time on page, which features you used. We
-use Google's Consent Mode v2 in Advanced mode — while you haven't
-given consent, no analytics cookies fire and ad-click identifiers
-(gclid, dclid) are redacted from outbound network traffic. You can
-change your consent at any time via the "Cookie settings" link in
-the footer.
+**Google Analytics — on vaipakam.com only, and only with consent.**
+The marketing site (vaipakam.com) can use Google Analytics to count
+which pages are read. The app does not load it. Until you turn
+Analytics on in the consent banner, no Google script is loaded on the
+site and nothing is sent to Google; rejecting or closing the banner
+sends nothing. With your consent, Google receives the address of each
+page you open on the site without anything after a "?" or "#" (so no
+search terms, campaign tags or ad-click identifiers), the site that
+referred you (its domain only), and what Google Analytics records about
+a visit by itself, such as your browser, device type, approximate
+location and time on page. We send no user id and no wallet address,
+and Google signals and ad personalisation are off; the site shows no
+ads. Analytics sets its own cookies (`_ga`) on vaipakam.com only. You
+can turn it off at any time via the "Cookie settings" link in the
+footer; the site then stops sending and deletes those cookies.
 
 **Essential cookies.** Session state, theme preference (light/dark),
 chain selection, and similar UI housekeeping. Always on; required
@@ -183,9 +190,9 @@ for the app to work.
 
 ## Who we share it with
 
-- **Google.** Only if you consent to analytics cookies, and only
-  aggregated usage data — never a payload tying a wallet address to a
-  person.
+- **Google.** Only if you turn on Analytics on vaipakam.com, and only
+  the page visits described under "Google Analytics" above — never a
+  wallet address or anything you typed.
 - **Telegram.** Two opt-in uses. If you link Telegram alerts, your
   chat id is stored and the alert messages you configured (loan,
   alert level, timing) are delivered through Telegram. If you send a
@@ -316,8 +323,8 @@ inherently handle.
   described under "Data transfer".
 - Consent choice: kept in your browser's local storage indefinitely
   until you revoke or clear.
-- Google Analytics (with consent): subject to Google's own retention,
-  configurable in the Analytics property (default: 14 months).
+- Google Analytics (with consent): kept by Google for 2 months, the
+  shortest retention the Analytics property offers.
 
 ## Changes to this Policy
 

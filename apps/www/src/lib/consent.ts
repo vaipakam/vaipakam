@@ -1,34 +1,29 @@
 /**
- * Consent state — persisted in localStorage and applied to Google Consent
- * Mode v2 via `gtag('consent', 'update', ...)`. This site loads no Google
- * tag today, so `applyConsent` finds no `gtag` and does nothing; the
- * choice is still recorded. If analytics is added, an inline `<head>`
- * block in `index.html` sets every tracking category to `denied` before
- * the loader runs (the build allows that block by its hash, #43, and the
- * loader's origin is added to `public/_headers` deliberately), and this
- * module is what flips them back on after the user makes a choice.
+ * Consent state, persisted in localStorage (#4389). The marketing site asks
+ * one question: may it use Google Analytics? Essential storage (theme,
+ * language, this choice itself) needs no consent and is not a toggle.
+ * Advertising and personalisation are not offered at all: the site has no
+ * ads, so those Google consent categories stay denied permanently (see
+ * `src/lib/analytics.ts`).
  *
- * Only the five tracking categories are surfaced to the user; the two
- * essential categories (`functionality_storage`, `security_storage`) are
- * permanently granted in the inline defaults and never shown as a toggle
- * — they cover session state and anti-abuse, not marketing.
+ * Basic consent mode: until the visitor turns Analytics on, no Google
+ * script is on the page and nothing is sent. Turning it off later stops
+ * sending and deletes the `_ga` cookies.
  *
  * GDPR / ePrivacy contract:
- *   - No tracking cookies fire before the user clicks Accept / Customize.
+ *   - Nothing that tracks runs before the visitor chooses.
  *   - Reject all is as prominent as Accept all in the UI.
  *   - A revocation path exists via the Footer "Cookie settings" link
- *     (dispatches the `vaipakam:consent:open` event this module listens
- *     for via the ConsentBanner component, re-opening the banner).
+ *     (dispatches the `vaipakam:consent:open` event the ConsentBanner
+ *     listens for, re-opening the banner).
  */
+
+import { startAnalytics, stopAnalytics } from './analytics';
 
 export type ConsentValue = 'granted' | 'denied';
 
 export interface ConsentChoice {
-  ad_storage: ConsentValue;
-  ad_user_data: ConsentValue;
-  ad_personalization: ConsentValue;
   analytics_storage: ConsentValue;
-  personalization_storage: ConsentValue;
   /** ISO timestamp of when the user made this choice. Used to detect
    *  stale choices if the banner policy version ever changes. */
   updatedAt: string;
@@ -38,51 +33,37 @@ export interface ConsentChoice {
 }
 
 export const CONSENT_STORAGE_KEY = 'vaipakam:consent:v1';
-export const CONSENT_POLICY_VERSION = 1;
+/** Version 2 (#4389): the banner asks about Analytics only, and Analytics
+ *  now means Google Analytics, so a choice made under version 1 (which
+ *  loaded nothing) is asked again. */
+export const CONSENT_POLICY_VERSION = 2;
 export const CONSENT_OPEN_EVENT = 'vaipakam:consent:open';
 
-export const ALL_DENIED: Omit<ConsentChoice, 'updatedAt' | 'version'> = {
-  ad_storage: 'denied',
-  ad_user_data: 'denied',
-  ad_personalization: 'denied',
-  analytics_storage: 'denied',
-  personalization_storage: 'denied',
-};
+export type ConsentCategories = Omit<ConsentChoice, 'updatedAt' | 'version'>;
 
-export const ALL_GRANTED: Omit<ConsentChoice, 'updatedAt' | 'version'> = {
-  ad_storage: 'granted',
-  ad_user_data: 'granted',
-  ad_personalization: 'granted',
-  analytics_storage: 'granted',
-  personalization_storage: 'granted',
-};
+export const ALL_DENIED: ConsentCategories = { analytics_storage: 'denied' };
 
-type GtagFn = (...args: unknown[]) => void;
-
-function getGtag(): GtagFn | null {
-  if (typeof window === 'undefined') return null;
-  const w = window as unknown as { gtag?: GtagFn };
-  return typeof w.gtag === 'function' ? w.gtag : null;
-}
+export const ALL_GRANTED: ConsentCategories = { analytics_storage: 'granted' };
 
 export function getStoredConsent(): ConsentChoice | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem(CONSENT_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as ConsentChoice;
+    const parsed = JSON.parse(raw) as Partial<ConsentChoice>;
     if (parsed.version !== CONSENT_POLICY_VERSION) return null;
-    return parsed;
+    if (parsed.analytics_storage !== 'granted' && parsed.analytics_storage !== 'denied') {
+      return null;
+    }
+    return parsed as ConsentChoice;
   } catch {
     return null;
   }
 }
 
-export function saveConsent(
-  categories: Omit<ConsentChoice, 'updatedAt' | 'version'>,
-): ConsentChoice {
+export function saveConsent(categories: ConsentCategories): ConsentChoice {
   const choice: ConsentChoice = {
-    ...categories,
+    analytics_storage: categories.analytics_storage,
     updatedAt: new Date().toISOString(),
     version: CONSENT_POLICY_VERSION,
   };
@@ -104,17 +85,13 @@ export function clearConsent(): void {
 }
 
 /**
- * Push the user's choice to the Google tag. Called on first Accept/Reject
- * and again on every page load after a choice exists (so the defaults set
- * in `index.html` are replaced with the persisted decision before any
- * downstream events fire).
+ * Act on the visitor's choice: start analytics when it is granted, stop it
+ * (and delete its cookies) when it is not. Called on the first choice, on
+ * every later change, and on each page load once a choice exists.
  */
-export function applyConsent(
-  categories: Omit<ConsentChoice, 'updatedAt' | 'version'>,
-): void {
-  const gtag = getGtag();
-  if (!gtag) return;
-  gtag('consent', 'update', categories);
+export function applyConsent(categories: ConsentCategories): void {
+  if (categories.analytics_storage === 'granted') startAnalytics();
+  else stopAnalytics();
 }
 
 /**
