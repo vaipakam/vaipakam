@@ -524,11 +524,13 @@ contract OfferExpiryTest is SetupTest {
 
     // ─── #4365: the network number in position token ids ────────────────────
 
-    /// With the base set, the first position takes base + 1 and the views
-    /// read the base and that id back.
+    /// Setting the base states it (`PositionTokenIdBaseSet`); the first
+    /// position then takes base + 1 and the views read the base and that id back.
     function testTokenIdBaseNumbersIdsByNetwork() public {
         VaipakamNFTFacet nft = VaipakamNFTFacet(address(diamond));
         uint256 base = block.chainid * LibPositionTokenId.RANGE;
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit VaipakamNFTFacet.PositionTokenIdBaseSet(base);
         nft.setPositionTokenIdBase(base);
         assertEq(nft.positionTokenIdBase(), base);
         assertEq(nft.highestTokenId(), base, "nothing taken yet");

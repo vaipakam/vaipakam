@@ -41,7 +41,8 @@ contract AddressPlanTest is Test {
     // ─── The factory ──────────────────────────────────────────────────
 
     /// The address depends on the caller: the same salt gives another
-    /// caller another address, and each lands where predicted.
+    /// caller another address, and each lands where predicted and is
+    /// stated by `PlannedDeploy`.
     function test_OtherCallerOtherAddress() public {
         bytes32 salt = keccak256("row");
         address a = makeAddr("caller-a");
@@ -49,6 +50,8 @@ contract AddressPlanTest is Test {
         assertTrue(factory.predict(a, salt) != factory.predict(b, salt), "two callers share an address");
 
         bytes memory code = type(SenderProbe).creationCode;
+        vm.expectEmit(true, true, false, true, address(factory));
+        emit AddressPlanFactory.PlannedDeploy(b, salt, factory.predict(b, salt));
         vm.prank(b);
         address byB = factory.deploy(salt, code);
         assertEq(byB, factory.predict(b, salt), "b's deploy is not at b's address");
