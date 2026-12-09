@@ -88,6 +88,14 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['SaleInstructionSet', ['holder']],
   ['SaleInstructionCleared', ['holder']],
   ['SettlementLegReleased', ['payer']],
+  // #3396 — an open-loan lender payment the token refused waits in the
+  // payer's vault; the payer sees it held and released, and each lender leg.
+  ['HeldLegParked', ['payer']],
+  ['HeldLegReleased', ['payer']],
+  ['LenderLegPaid', ['payer']],
+  // #4211 — the payer whose own vault balance paid or topped up.
+  ['RepaymentPaidFromVault', ['payer']],
+  ['CollateralAddedFromVault', ['payer']],
   ['TreasuryShareParked', ['owner']],
   ['TreasuryShareReleased', ['owner']],
   ['AutoListOptOutCleared', ['clearedBy']],
