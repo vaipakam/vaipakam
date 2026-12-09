@@ -1641,26 +1641,27 @@ Anyone else pays from a wallet. It waits as VLT-157 states.
 **Who:** the holder of a loan's borrower side, or whoever runs that holder's standing instruction.
 **When:** a step at the holder's own choice would pay the lender's side from the holder's vault,
 by its free balance, by a sale of the loan's collateral or by rent from a rental's prepayment
-before its day, before the holder has held that side for the withdrawal delay in force at that
-moment [PRM-108], counted from the later of the loan's opening and the holder's receipt of that
-side's token.
+before its day, or would sell that collateral for another asset (LON owed: the swap of a loan's
+collateral), before the holder has held that side for the withdrawal delay in force at that moment
+[PRM-108], counted from the later of the loan's opening and the holder's receipt of that side's
+token.
 
-Where the owner set the vault's own delay and it is in force, that one is used (VLT-094).
-Every such step waits, by whatever route it is taken. Among them are a repayment from the vault
-(VLT-156), a renewal's charge beyond the loan's reserve (VLT-145), and a sale of the collateral to
-repay, a listing of NFT collateral included (LON owed: the borrower's sale of collateral to repay).
-The step is refused, and nothing moves. A standing instruction's run is skipped with its reason
-(LON owed: a standing instruction's skip). A repayment from a wallet, a draw on a reserve, a
-rental's return, which pays only the rent then owed (VLT-148), and every step the platform takes to
-settle the loan (a default, a liquidation, a periodic settlement, a day's rent, a claim) never wait.
+Where the owner set the vault's own delay and it is in force, that one is used (VLT-094). Every such
+step waits, by whatever route it is taken. Among them are a repayment from the vault (VLT-156), a
+renewal's charge beyond the loan's reserve (VLT-145), and a sale of the collateral to repay, a
+listing of NFT collateral included (LON owed: the borrower's sale of collateral to repay). The step
+is refused, and nothing moves. A standing instruction's run is skipped with its reason (LON owed: a
+standing instruction's skip). A repayment from a wallet, a draw on a reserve, a rental's return,
+which pays only the rent then owed (VLT-148), and every step the platform takes to settle the loan
+(a default, a liquidation, a periodic settlement, a day's rent, a claim) never wait.
 
 - **Refused as:** the borrower's side is newly held, with the time the step opens.
 - **Refused for:** borrower; stranger.
 - **Tests owed:** the defaults for a refusal, with each step tried in the block the loan opens, a
   side received by sale and by hand-over, each step an instant before and after the time, the
   vault's own delay set longer and a looser one still waiting, a renewal paid wholly from its
-  reserve, a listing of NFT collateral, rent paid ahead and a rental's return, and a default, a
-  liquidation and a periodic settlement inside the period.
+  reserve, a listing of NFT collateral, a swap of the collateral, rent paid ahead and a rental's
+  return, and a default, a liquidation and a periodic settlement inside the period.
 
 ### VLT-158 · rule
 
