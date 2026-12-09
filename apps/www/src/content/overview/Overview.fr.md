@@ -83,7 +83,7 @@ Au moment où l'acceptation se déclenche :
   remboursement »
 - Le compteur du prêt démarre
 
-De modestes **frais d'initiation du prêt** (selon la durée du prêt ; voir les frais plus bas) sont prélevés sur
+De modestes **frais d'initiation du prêt** (voir les frais plus bas) sont prélevés sur
 le montant prêté et dirigés vers le trésor du protocole. L'emprunteur
 reçoit donc `{liveValue:exampleBorrowerReceives}` USDC, pas 1 000. (Détenir des **VPFI** réduit ces frais
 — à condition que l'emprunteur ait activé le réglage de remise et que
@@ -114,9 +114,9 @@ soustraire un montant arrondi d'un autre vous laisse donc à un centime
 près — le protocole règle sur les montants non arrondis.
 
 Vous voyez un bouton **Réclamer** sur votre tableau de bord. Vous
-cliquez et les `{liveValue:exampleLenderNet}` USDC passent du règlement à votre
-portefeuille. L'emprunteur clique sur réclamer et son WETH revient
-dans son portefeuille. Le prêt est clôturé.
+cliquez et les `{liveValue:exampleLenderNet}` USDC passent dans votre propre
+coffre. L'emprunteur clique sur réclamer et son WETH revient
+dans son propre coffre. Le prêt est clôturé.
 
 ### Étape 4 — Et si l'emprunteur ne rembourse pas ?
 
@@ -225,13 +225,10 @@ Deux frais, tous les deux modestes :
   principal). Sur un prêt à 30 jours à 8 % APR de 1 000 USDC, le
   prêteur gagne ~6,58 USDC d'intérêts, dont ~0,132 USDC sont la
   Commission de Rendement au taux par défaut.
-- **Frais d'Initiation du Prêt** — une part du montant prêté qui
-  dépend de la durée du prêt, payée par l'emprunteur à l'origination :
-  `{liveValue:loanInitiationFeeBps}` % pour une durée jusqu'à `{liveValue:lifBaseTermDays}` jours,
-  en hausse régulière jusqu'à `{liveValue:lifYearlyBps}` % à `{liveValue:lifYearDays}` jours,
-  puis `{liveValue:lifYearlyBps}` % par tranche de `{liveValue:lifYearDays}` jours de durée,
-  au prorata. Sur le prêt de 1 000 USDC à 30 jours ci-dessus, c'est
-  `{liveValue:exampleInitiationFee}` USDC.
+- **Frais d'Initiation du Prêt** — des frais uniques sur le montant
+  prêté, payés par l'emprunteur à l'origination. Leur barème est en
+  cours de mise à jour avant le lancement. Sur le prêt de 1 000 USDC
+  à 30 jours ci-dessus, aux réglages actuels, c'est `{liveValue:exampleInitiationFee}` USDC.
 
 Les deux frais peuvent bénéficier d'une **remise allant jusqu'à
 `{liveValue:tier4DiscountBps}` %** en détenant du VPFI en vault
@@ -325,7 +322,7 @@ Deux voies :
 
 Vaipakam tourne comme un déploiement indépendant sur chaque chaîne
 supportée : **Ethereum**, **Base**, **Arbitrum**, **Optimism**,
-**Polygon**.
+**Polygon**, **BNB Chain**.
 
 Un prêt ouvert sur Base se règle sur Base. Un prêt ouvert sur
 Arbitrum se règle sur Arbitrum. Il n'y a pas de dette inter-chaîne. La seule
@@ -354,10 +351,10 @@ Si vous voulez **emprunter** :
 2. Parcourez le **Carnet d'offres** pour trouver une offre qui
    correspond à votre garantie et à l'APR que vous pouvez payer.
 3. Cliquez sur **Accepter**, signez deux transactions, et vous
-   recevez le montant du prêt dans votre portefeuille (moins les
+   recevez le montant du prêt dans votre propre coffre (moins les
    Frais d'Initiation du Prêt).
 4. Remboursez avant la date d'échéance plus la période de grâce.
-   Votre garantie repart vers votre portefeuille.
+   Votre garantie est débloquée dans votre propre coffre.
 
 Si vous voulez **louer ou lister un NFT** :
 

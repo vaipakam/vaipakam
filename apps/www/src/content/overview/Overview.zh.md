@@ -45,7 +45,7 @@ Vaipakam 面向四类用户：
 - 你们双方都会收到一个 position NFT - 你的表示“我应收到 1,000 USDC + interest”；他们的表示“我 repay 后应取回我的 WETH”
 - Loan clock 开始计时
 
-系统会从 loaned amount 中收取一笔很小的 **Loan Initiation Fee**（由 loan 的期限决定，见下文 fees），并转入 protocol treasury。因此 borrower 收到的是 `{liveValue:exampleBorrowerReceives}` USDC，而不是 1,000。（持有 **VPFI** 可以降低该 fee——前提是 borrower 已开启折扣设置且所借 asset 为流动资产——从而保留更多的 1,000；折扣直接从 fee 中减免，而不是事后返还。VPFI 会在下文说明。）
+系统会从 loaned amount 中收取一笔很小的 **Loan Initiation Fee**（见下文 fees），并转入 protocol treasury。因此 borrower 收到的是 `{liveValue:exampleBorrowerReceives}` USDC，而不是 1,000。（持有 **VPFI** 可以降低该 fee——前提是 borrower 已开启折扣设置且所借 asset 为流动资产——从而保留更多的 1,000；折扣直接从 fee 中减免，而不是事后返还。VPFI 会在下文说明。）
 
 ### Step 3 — 时间经过；borrower 还款
 
@@ -63,7 +63,7 @@ Interest = 1,000 USDC × 8% × (30 / 365) = ~6.58 USDC
 
 以上数字均四舍五入到分。准确的 interest 是 6.575342 USDC，准确的 利息费 是 `{liveValue:exampleTreasuryYieldFeeExact}` USDC；因此用一个四舍五入后的数字去减另一个，会差出一分钱 — protocol 是按未四舍五入的金额结算的。
 
-你的 dashboard 上会出现 **Claim** button。点击后，`{liveValue:exampleLenderNet}` USDC 会从 settlement 移到你的 wallet。Borrower 点击 claim 后，他们的 WETH 会回到自己的 wallet。Loan 随之 close。
+你的 dashboard 上会出现 **Claim** button。点击后，`{liveValue:exampleLenderNet}` USDC 会移到你自己的 vault。Borrower 点击 claim 后，他们的 WETH 会回到自己的 vault。Loan 随之 close。
 
 ### Step 4 — 如果 borrower 没有还款怎么办？
 
@@ -113,7 +113,7 @@ Rental 结束后（无论是 expiry 还是 default），NFT 会回到 owner 的 
 只有两项 fees，且都很小：
 
 - **利息费 — `{liveValue:treasuryFeeBps}`%**，按你作为 lender 赚到的 **interest** 比例收取（不是 principal 的比例）。在一笔 1,000 USDC、30-day、8% APR 的 loan 中，lender 赚取约 6.58 USDC interest，其中按默认费率约 0.132 USDC 是 利息费。
-- **Loan Initiation Fee**，按 lending amount 收取、由 loan 期限决定，由 borrower 在 origination 时支付：期限不超过 `{liveValue:lifBaseTermDays}` 天为 `{liveValue:loanInitiationFeeBps}`%，之后均匀上升，至 `{liveValue:lifYearDays}` 天时为 `{liveValue:lifYearlyBps}`%；超过后按期限每 `{liveValue:lifYearDays}` 天 `{liveValue:lifYearlyBps}`% 按比例计算。上文 30 天、1,000 USDC 的 loan 费用为 `{liveValue:exampleInitiationFee}` USDC。
+- **Loan Initiation Fee**，按 lending amount 一次性收取，由 borrower 在 origination 时支付。其费率在 launch 前正在更新。上文 30 天、1,000 USDC 的 loan，按当前设置费用为 `{liveValue:exampleInitiationFee}` USDC。
 
 这两项 fees 都可以通过在 vault 中持有 VPFI 获得**最高 `{liveValue:tier4DiscountBps}`% discount**（见下文）。在 default 或 liquidation 时，recovered interest 不会收取 利息费 - protocol 不会从 failed loan 中获利。
 
@@ -159,7 +159,7 @@ Reward pool 在最初六个月最大，随后在七年内逐步 taper。Early us
 
 ## 支持哪些 chains？
 
-Vaipakam 在每条 supported chain 上都是 independent deployment：**Ethereum**、**Base**、**Arbitrum**、**Optimism**、**Polygon**。
+Vaipakam 在每条 supported chain 上都是 independent deployment：**Ethereum**、**Base**、**Arbitrum**、**Optimism**、**Polygon**、**BNB Chain**。
 
 在 Base 上 opened loan，就在 Base 上 settle。在 Arbitrum 上 opened loan，就在 Arbitrum 上 settle。没有 cross-chain debt。跨 chain 的只有 VPFI token，以及 daily reward denominator；它确保 busy chains 和 quiet chains 之间的 rewards 保持 fair。
 
@@ -179,8 +179,8 @@ Vaipakam 在每条 supported chain 上都是 independent deployment：**Ethereum
 
 1. 打开 app，连接 wallet。
 2. 在 **Offer Book** 中浏览与你的 collateral 和可接受 APR 匹配的 offer。
-3. 点击 **Accept**，签署两笔 transactions，你会在 wallet 中收到 loan amount（扣除 Loan Initiation Fee 后）。
-4. 在 due date plus grace period 前 repay。你的 collateral 会 unlock 回 wallet。
+3. 点击 **Accept**，签署两笔 transactions，你会在自己的 vault 中收到 loan amount（扣除 Loan Initiation Fee 后）。
+4. 在 due date plus grace period 前 repay。你的 collateral 会在你自己的 vault 中 unlock。
 
 如果你想 **rent 或 list an NFT**：
 

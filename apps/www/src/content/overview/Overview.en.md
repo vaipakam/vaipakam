@@ -71,7 +71,7 @@ The instant they accept:
   - interest"; theirs says "I'm owed my WETH back when I repay"
 - The loan clock starts ticking
 
-A small **Loan Initiation Fee** (set by the loan's term; see the fees below) is taken from the loaned
+A small **Loan Initiation Fee** (see the fees below) is taken from the loaned
 amount and routed to the protocol treasury. So the borrower receives
 `{liveValue:exampleBorrowerReceives}` USDC, not 1,000. (Holding **VPFI** reduces this fee — provided
 the borrower has turned on the fee-discount setting and the lent asset is
@@ -100,8 +100,8 @@ one rounded number from another leaves you a cent off — the protocol
 settles on the unrounded amounts.
 
 You see a **Claim** button on your dashboard. You click it and the
-`{liveValue:exampleLenderNet}` USDC moves from settlement into your wallet. The borrower
-clicks claim and their WETH moves back to their wallet. The loan is
+`{liveValue:exampleLenderNet}` USDC moves into your own vault. The borrower
+clicks claim and their WETH moves back to their own vault. The loan is
 closed.
 
 ### Step 4 — What if the borrower doesn't repay?
@@ -152,7 +152,7 @@ Same flow as a loan, with two differences:
   early, the unused days refund.
 
 When the rental ends (by expiry or by default), the NFT returns to
-the owner's vault. The owner can then re-list it or claim it back to
+the owner's vault. The owner can then re-list it or withdraw it to
 their wallet.
 
 ---
@@ -208,12 +208,10 @@ Two fees, both tiny:
   never from the principal. On a 30-day 8% APR
   loan of 1,000 USDC, the lender receives ~6.58 USDC of interest, of
   which ~0.132 USDC is the Interest Fee at the default rate.
-- **Loan Initiation Fee** — a share of the lending amount set by
-  the loan's term, paid by the borrower at origination:
-  `{liveValue:loanInitiationFeeBps}`% for a term of up to `{liveValue:lifBaseTermDays}` days, rising
-  evenly to `{liveValue:lifYearlyBps}`% at `{liveValue:lifYearDays}` days, and beyond that
-  `{liveValue:lifYearlyBps}`% for every `{liveValue:lifYearDays}` days of term, pro rata.
-  On the 30-day 1,000 USDC loan above, that's `{liveValue:exampleInitiationFee}` USDC.
+- **Loan Initiation Fee** — a one-time fee on the lending amount, paid
+  by the borrower at origination. Its schedule is being updated
+  before launch. On the 30-day 1,000 USDC loan above, at today's
+  settings, that's `{liveValue:exampleInitiationFee}` USDC.
 
 Both fees can be **discounted up to `{liveValue:tier4DiscountBps}`%** by holding VPFI in the vault
 (see below). On default or liquidation, recovered funds go toward
@@ -305,7 +303,7 @@ Two paths:
 ## Which chains?
 
 Vaipakam runs as an independent deployment on each supported chain:
-**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**.
+**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**, **BNB Chain**.
 
 A loan opened on Base settles on Base. A loan opened on Arbitrum
 settles on Arbitrum. There's no cross-chain debt. The only thing that
@@ -332,9 +330,9 @@ If you want to **borrow**:
 2. Browse the **Offer Book** for an offer that matches your
    collateral and the APR you can pay.
 3. Click **Accept**, sign two transactions, and you receive the loan
-   amount in your wallet (minus the Loan Initiation Fee).
+   amount in your own vault (minus the Loan Initiation Fee).
 4. Repay before the due date plus grace period. Your collateral
-   unlocks back to your wallet.
+   unlocks in your own vault.
 
 If you want to **rent or list an NFT**:
 
