@@ -203,6 +203,7 @@ contract VaultBeaconTest is Test {
     /// #3421 — the code delay is 7 days, longer than the longest payout
     /// delay a protected account may choose, and the Diamond's pin-delay cap
     /// stays below it. If either side moves, this fails before a deploy does.
+    /// @custom:spec VLT-223 unit
     function test_codeDelayOutlastsEveryProtectedPayoutDelay() public view {
         assertEq(beacon.MIN_CODE_DELAY(), 7 days, "the code delay");
         assertGt(beacon.MIN_CODE_DELAY(), uint256(LibProtectedAccount.MAX_DELAY),
@@ -220,6 +221,8 @@ contract VaultBeaconTest is Test {
 
     /// #3421 — a current-version change and a revoke each wait the full 7
     /// days: one second short is refused with the time it becomes due.
+    /// @custom:spec VLT-223 unit
+    /// @custom:spec VLT-223 functional
     function test_changeAndRevokeWaitSevenDays() public {
         uint256 proposedAt = vm.getBlockTimestamp();
         beacon.proposeCurrentVersion(2);
@@ -286,6 +289,7 @@ contract VaultBeaconTest is Test {
 
     /// A pinned vault keeps its version across a current-version change, and
     /// moves to the current one when its version is revoked.
+    /// @custom:spec VLT-220 functional
     function test_pinHoldsAcrossAChange_andRevokeMovesIt() public {
         _pinAlice(3);
         assertEq(_marker(vaultA), 3, "pinned to 3");
