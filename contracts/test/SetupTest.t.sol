@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestExposure} from "./helpers/LibTestExposure.sol";
 import {LibTestOutflow} from "./helpers/LibTestOutflow.sol";
 import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -1796,6 +1797,12 @@ contract SetupTest is Test {
         );
         mockOraclePrice(mockERC20, 1e8, 8); // $1 price, 8 decimals
         mockOraclePrice(mockCollateralERC20, 1e8, 8); // $1 price, 8 decimals
+        // #4164 — the two ERC-20s have proven a deep tier, so the exposure
+        // limit (which at a fresh deploy is the $100,000 floor) does not
+        // refuse a suite's loans; caps still read the effective tier. A suite
+        // about the limit sets the proven tier back (ExposureLimitTest).
+        LibTestExposure.deepAsset(address(diamond), mockCollateralERC20, 3);
+        LibTestExposure.deepAsset(address(diamond), mockERC20, 3);
 
         // Set trade allowance (assume allowed)
         vm.prank(owner);

@@ -2695,6 +2695,7 @@
         "rateRangeEmpty": "Le taux de cette offre suit la référence du marché, qui a dépassé la limite de taux propre à l’offre ; aucun taux n’est donc acceptable pour le moment. Cela peut se résoudre plus tard. Rien n’a été envoyé.",
         "networkClosing": "Cette offre ne peut pas être prise pour le moment : ce réseau est en cours de fermeture, aucun nouveau prêt ne peut donc y commencer. Les prêts déjà ouverts vont jusqu’à leur propre terme, et rembourser, réclamer et retirer continuent de fonctionner. Rien n’a été envoyé.",
         "takeoverOffer": "Cette demande est réservée à la reprise d’un prêt précis ; elle ne peut donc pas être acceptée ni appariée. Rien n’a été envoyé.",
+        "exposureLimitReached": "Cette offre ne peut pas être prise pour l’instant : sa garantie porterait le total engagé dans cet actif au-delà de la limite de la plateforme pour celui-ci. De la marge peut revenir à mesure que des prêts dans cet actif se clôturent ou que l’actif démontre des marchés plus profonds. Rien n’a été envoyé.",
         "unknown": "Le protocole n’accepte pas cette offre pour le moment. Rien n’a été envoyé — actualisez et réessayez, ou revenez un peu plus tard."
       },
       "termsNotAccepted": "Vous devez accepter les conditions de Vaipakam avant de faire cela. Ouvrez la page Accueil et la demande vous sera faite une seule fois ; rembourser, réclamer et retirer continuent de fonctionner dans tous les cas.",

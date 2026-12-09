@@ -41,6 +41,9 @@ contract ExposureLimitTest is SetupTest {
         mockOraclePrice(mockERC20, 1e8, 8);
         mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Liquid);
         mockOraclePrice(mockCollateralERC20, 1e8, 8);
+        // A fresh deploy: no proven tier, so the limit is the floor size's
+        // (SetupTest gives the asset a deep one for every other suite).
+        LibTestExposure.setProven(address(diamond), mockCollateralERC20, 0);
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────

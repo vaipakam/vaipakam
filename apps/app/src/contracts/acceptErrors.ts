@@ -100,6 +100,9 @@ export const ACCEPT_ERROR_NAMES = [
   // #3844 — an offer posted for one named loan's obligation handover; only
   // that handover consumes it.
   'TakeoverOffer',
+  // #4164 — the loan's collateral would take its asset's pledged total past
+  // the platform's exposure limit for that asset.
+  'ExposureLimitReached',
 ] as const;
 
 export type AcceptErrorName = (typeof ACCEPT_ERROR_NAMES)[number];
@@ -175,6 +178,7 @@ const ACCEPT_ERROR_COPY_KEY: Record<AcceptErrorName, AcceptBlockedKey | null> = 
   NetworkClosing: 'networkClosing',
   SanctionedOfferHolder: 'flaggedHolder',
   TakeoverOffer: 'takeoverOffer',
+  ExposureLimitReached: 'exposureLimitReached',
 };
 
 /**
