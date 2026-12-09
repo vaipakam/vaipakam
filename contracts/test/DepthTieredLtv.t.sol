@@ -585,6 +585,64 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().callStep(mockAsset), 2);
     }
 
+    // ─── #4083: the events governance and the steps announce ─────────────
+
+    function test_confidence_emitsProvenTierSetWhenAStepIsHeld() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _readHours(24);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ProvenTierSet(mockAsset, 0, 1);
+        vm.prank(rando);
+        _ct().callStep(mockAsset);
+    }
+
+    function test_confidence_loweringEmitsLoweredAndTheProvenTierItTakes() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(2);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ProvenTierSet(mockAsset, 2, 1);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ConfidenceTierLowered(mockAsset, 1, bytes32("grounds"));
+        _ct().lowerTier(mockAsset, 1, bytes32("grounds"));
+    }
+
+    function test_confidence_configSetEmitsWhatWasSet() public {
+        LibVaipakam.ConfidenceTierConfig memory cfg = LibVaipakam.ConfidenceTierConfig({
+            firstStepHours: 48,
+            topStepHours: 240,
+            provingHours: 960,
+            lossHours: 4,
+            confidenceAgeSec: 3 hours,
+            readingWindowSec: 2 hours
+        });
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ConfidenceTierConfigSet(cfg);
+        _ct().setConfidenceTierConfig(cfg);
+        LibVaipakam.ConfidenceTierConfig memory got = _ct().getConfidenceTierConfig();
+        assertEq(got.firstStepHours, 48);
+        assertEq(got.topStepHours, 240);
+        assertEq(got.lossHours, 4);
+    }
+
+    // ─── #4083 / PRC-529: the pre-launch window ───────────────────────────
+
+    /// @dev The Diamond is born paused and unpaused only once the launch
+    ///      assets hold their first steps, so readings and step calls must
+    ///      work while it is paused.
+    function test_confidence_readingsAndStepsWorkWhilePaused() public {
+        AdminFacet(address(diamond)).pause();
+        assertTrue(AdminFacet(address(diamond)).paused());
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.held, 1, "a step is earned while paused");
+        assertEq(v.proven, 1);
+        assertEq(OracleFacet(address(diamond)).getEffectiveLiquidityTier(mockAsset), 1);
+        // And it stands when the network opens.
+        AdminFacet(address(diamond)).unpause();
+        assertEq(OracleFacet(address(diamond)).getEffectiveLiquidityTier(mockAsset), 1);
+    }
+
     function test_reading_refusesASizeThatLeavesTheRange() public {
         _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
         // Every tick initialized: any sale leaves the range it was measured in.
