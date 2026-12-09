@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {MockV3PoolOracle} from "./helpers/MockV3PoolOracle.sol";
 import {Test} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -14,6 +15,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibConfidenceTier} from "../src/libraries/LibConfidenceTier.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {HelperTest} from "./HelperTest.sol";
@@ -641,6 +643,145 @@ contract DepthTieredLtv is Test {
         // And it stands when the network opens.
         AdminFacet(address(diamond)).unpause();
         assertEq(OracleFacet(address(diamond)).getEffectiveLiquidityTier(mockAsset), 1);
+    }
+
+    // ─── #4083: every confidence event and refusal, by name ──────────────
+
+    /// @dev Whether a log with `topic0` from the Diamond is among `logs`.
+    function _emitted(Vm.Log[] memory logs, bytes32 topic0) internal view returns (bool) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter == address(diamond) && logs[i].topics.length > 0 && logs[i].topics[0] == topic0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function test_confidence_emitsReadingRecorded() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        vm.recordLogs();
+        vm.prank(rando);
+        uint8 tier = _ct().recordReading(mockAsset);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != ConfidenceTierFacet.ConfidenceReadingRecorded.selector) continue;
+            seen = true;
+            assertEq(logs[i].topics[1], bytes32(uint256(uint160(mockAsset))), "asset");
+            assertEq(uint256(logs[i].topics[2]), vm.getBlockTimestamp() / 1 hours, "hour");
+            assertEq(logs[i].topics[3], bytes32(uint256(uint160(rando))), "recorder");
+            (uint8 got,) = abi.decode(logs[i].data, (uint8, address[]));
+            assertEq(got, tier);
+        }
+        assertTrue(seen, "reading recorded");
+    }
+
+    function test_confidence_emitsStepHeld() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _readHours(24);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit ConfidenceTierFacet.ConfidenceStepHeld(mockAsset, 1, vm.getBlockTimestamp() / 1 hours, rando);
+        vm.prank(rando);
+        _ct().callStep(mockAsset);
+    }
+
+    function test_confidence_emitsStepLostOnLowering() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(2);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ConfidenceStepLost(mockAsset, 2, 1, LibConfidenceTier.LossCause.Lowering);
+        _ct().lowerTier(mockAsset, 1, bytes32("grounds"));
+    }
+
+    function test_confidence_emitsStepLostOnFailingHours() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(2);
+        _readingSees(L_TIER1);
+        vm.recordLogs();
+        _readHours(4);
+        assertTrue(_emitted(vm.getRecordedLogs(), ConfidenceTierFacet.ConfidenceStepLost.selector), "lost to failure");
+    }
+
+    function test_confidence_emitsLapsedAndRestored() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        _readHours(1);
+        vm.warp(vm.getBlockTimestamp() + 3 hours);
+        _refreshFeeds();
+        vm.recordLogs();
+        vm.prank(rando);
+        _ct().recordReading(mockAsset);
+        assertTrue(_emitted(vm.getRecordedLogs(), ConfidenceTierFacet.ConfidenceLapsed.selector), "lapsed");
+        vm.warp((vm.getBlockTimestamp() / 1 hours + 1) * 1 hours + 60);
+        _refreshFeeds();
+        vm.recordLogs();
+        _readHours(4);
+        assertTrue(_emitted(vm.getRecordedLogs(), ConfidenceTierFacet.ConfidenceRestored.selector), "restored");
+    }
+
+    function test_confidence_emitsHoldSetAndItsRelease() public {
+        uint256 until = vm.getBlockTimestamp() + LibConfidenceTier.confidenceAgeSec();
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ConfidenceHoldSet(mockAsset, 1, ConfidenceTierFacet.HoldReason.SaleRouteShort, until);
+        vm.prank(keeperBot);
+        _ct().holdTier(mockAsset, 1, ConfidenceTierFacet.HoldReason.SaleRouteShort);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ConfidenceHoldSet(mockAsset, 0, ConfidenceTierFacet.HoldReason.None, 0);
+        vm.prank(keeperBot);
+        _ct().holdTier(mockAsset, 0, ConfidenceTierFacet.HoldReason.None);
+    }
+
+    function test_confidence_emitsLoweringLiftedAndRefusesALiftWithNoLowering() public {
+        vm.expectRevert(abi.encodeWithSelector(ConfidenceTierFacet.ConfidenceNotLowered.selector, mockAsset));
+        _ct().liftLowering(mockAsset, bytes32("none"));
+        _ct().lowerTier(mockAsset, 1, bytes32("grounds"));
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ConfidenceLoweringLifted(mockAsset, 1, bytes32("lifted"));
+        _ct().liftLowering(mockAsset, bytes32("lifted"));
+    }
+
+    function test_confidence_stepRefusedWhileLapsed() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        _readHours(1);
+        vm.warp(vm.getBlockTimestamp() + 3 hours);
+        _refreshFeeds();
+        vm.expectRevert(abi.encodeWithSelector(ConfidenceTierFacet.ConfidenceStepLapsed.selector, mockAsset, uint8(1)));
+        _ct().callStep(mockAsset);
+    }
+
+    function test_confidence_stepRefusedWhileHoursFail() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(2);
+        _readingSees(L_TIER1);
+        _readHours(1);
+        vm.expectRevert(
+            abi.encodeWithSelector(ConfidenceTierFacet.ConfidenceStepPaused.selector, mockAsset, uint8(2), uint8(1))
+        );
+        _ct().callStep(mockAsset);
+    }
+
+    function test_confidence_topProvenOnceThenAtTop() public {
+        // The shortest proving time the bounds allow (the top step's).
+        _ct().setConfidenceTierConfig(
+            LibVaipakam.ConfidenceTierConfig({
+                firstStepHours: 0,
+                topStepHours: 0,
+                provingHours: 168,
+                lossHours: 0,
+                confidenceAgeSec: 0,
+                readingWindowSec: 0
+            })
+        );
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(3);
+        _readHours(169);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit ConfidenceTierFacet.ProvenTierSet(mockAsset, 2, 3);
+        vm.prank(rando);
+        assertEq(_ct().callStep(mockAsset), 3);
+        vm.expectRevert(abi.encodeWithSelector(ConfidenceTierFacet.ConfidenceAtTop.selector, mockAsset));
+        _ct().callStep(mockAsset);
     }
 
     function test_reading_refusesASizeThatLeavesTheRange() public {
