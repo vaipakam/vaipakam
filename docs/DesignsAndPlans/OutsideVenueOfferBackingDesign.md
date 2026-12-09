@@ -78,7 +78,7 @@ One host makes every offer return: `returnForOfferFill(offerId, draw)`, a self-c
 
 **Order.** Every return a fill needs is made before the first step that touches either offer's lien or moves its asset. In a match, both offers' returns are made before the lender side's lien falls. On an instant borrow, a skipped source undoes that source's whole frame, its return included, so nothing of it remains.
 
-**What the loan reads.** The loan's checks (the value floor, the health factor, the loan-to-value) read the collateral that arrived under the loan's own lien in the vault. A test pins that figure to the measured rise of the vault's balance; no figure a venue reports enters a loan.
+**What the loan reads.** The loan's checks (the value floor, the health factor, the loan-to-value) read the collateral under the loan's own lien in the vault. That lien equals what the fill drew from the offer's lien in the vault, which already held part of the collateral and was raised only by the measured return. The return itself is checked against the measured rise of the vault's balance. No figure a venue reports enters a loan.
 
 Each route calls the host before its first step that touches an offer's lien or moves its asset, and treats the refusal as it treats any refusing source:
 
@@ -203,7 +203,7 @@ Drafted for the owner's approval as text, beside the drafts of the first design.
 19. A return that brings back more than the shortfall: the lien rises by the shortfall only, the excess reaches free balance with its event, and what counts falls in proportion to the shares that left.
 20. A match of two placed offers makes both returns before the lender side's lien falls.
 21. An instant borrow whose placed source is skipped keeps nothing of that source's frame, its return included.
-22. The loan's collateral equals the measured rise of the vault's balance under the loan's lien.
+22. A borrower offer whose lien already holds part of the draw: the return's credit equals the measured rise of the vault's balance, the loan's lien equals what the fill drew from the offer's lien after that credit, and the loan's checks read that lien.
 23. A detached holding cannot be attached to an offer by a figure, and its shares stay out of free balance.
 
 ## 11. Alternatives considered
@@ -233,5 +233,5 @@ The review of 2026-12-09 found the design sound and 4.3 (a) right, and kept the 
 6. **OB-6, the token's move refusal** covers both sides and the approved operator (4.8; test 12).
 7. **OB-7, sizing from stored figures only**, with previews marking a fill that needs a return (4.4, 4.10; test 13).
 8. **OB-8, a failed return writes nothing**; the keeper backs off and alerts, the app warns, and the pauser hears of failures across owners (4.4, 6; test 5).
-9. **OB-9, the loan reads the collateral that arrived** (4.4; test 22).
+9. **OB-9, the loan reads the collateral that arrived**: the loan's lien is what the fill drew from the offer's lien after the measured return, and the return is checked against the vault's balance (4.4; test 22).
 10. **OB-10, records:** one event per movement, including the excess and the detach, and views for a holding, an offer's backing and detached holdings (4.10).
