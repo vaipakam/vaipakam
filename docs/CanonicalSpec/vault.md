@@ -860,12 +860,14 @@ The owner may withdraw their own free assets from their own vault to their own w
 the pause lasts.
 A payout the owner queued before the pause is released by the escape too.
 While a recovery address is in force the escape pays that address, with protection on or off.
+A ban from an adoption (VLT-173) does not stop the escape while it pays a recovery address.
 An automatic pause during the period does not start the count again.
 The period that applies is the one in force when the pause began.
 The time the escape route opens is readable from the start of the pause.
 
 - **For the mistake:** VLT-M20, warn only. The rule is intended and must be findable.
-- **Tests owed:** the defaults for a rule, and a path that changes the period during a pause.
+- **Tests owed:** the defaults for a rule, a path that changes the period during a pause, and a
+  vault banned by an adoption, with a recovery address in force and with none.
 
 ### VLT-092 · never
 
@@ -1948,13 +1950,16 @@ that condition (PLT-065).
 
 Nothing is credited. The source is recorded against the vault, and PLT-060 to PLT-065 apply
 to the vault's owner as to a flagged wallet until that source is no longer flagged.
+The ban stops none of the steps that pay the account's recovery address (VLT-624): each pays only
+an address fixed in advance and screened itself, and the asset the adoption named stays untracked.
 The ban is on the vault: it holds for the owner wallet in force, the first or a replacement.
 It then lifts by itself, with no step from anyone.
 The text the owner signs says so.
 
 - **For the mistake:** VLT-M39, warn only, signed. The platform cannot tell a mistaken
   declaration from a true one.
-- **Tests owed:** the defaults for a rule, and a path where the source is later cleared.
+- **Tests owed:** the defaults for a rule, a path where the source is later cleared, and a
+  clawback, a sweep and an escape to the recovery address with the vault banned.
 
 ### VLT-174 · rule
 
@@ -4674,12 +4679,13 @@ from the address at that moment, and no wait: it passes through no queue, and it
 outflow limits (VLT-056). It runs while the account is locked, whoever placed
 the lock, and in a replacement's cool-down. In a pause it is refused until the escape route opens
 (VLT-091), and open from then. A flagged owner or trigger is refused, and so is a flagged recovery
-address, the payee (PLT-060). While the screen cannot be read, it stays open for a wallet never
-confirmed flagged (PLT-065).
+address, the payee (PLT-060). A ban from an adoption does not make the owner flagged here
+(VLT-173). While the screen cannot be read, it stays open for a wallet never confirmed flagged
+(PLT-065).
 
 - **Tests owed:** the defaults for a rule, with a lock placed by a signer, a cool-down, a pause an
-  instant before and after the escape route opens, co-signing in force, each flagged party, and
-  the screen unreadable.
+  instant before and after the escape route opens, co-signing in force, each flagged party, the
+  vault banned by an adoption, and the screen unreadable.
 
 ### VLT-622 · rule
 
@@ -4787,15 +4793,16 @@ address in force, and receives nothing for it (KPR owed: the pass that releases 
 recovered account). The sweep moves only free balance, only from a recovered account, only to the
 address its own record names. With nothing free it is refused. In a pause it is refused until the
 escape route opens. A flagged owner, recovery address or caller is refused (PLT-060), and so is
-every sweep while the screen cannot be read. A protected recovery address is paid in its own vault,
-and if that account is recovered too, its own sweep moves the amount on. Its record (VLT-003) names
-the caller.
+every sweep while the screen cannot be read. A ban from an adoption does not make the owner flagged
+here (VLT-173). A protected recovery address is paid in its own vault, and if that account is
+recovered too, its own sweep moves the amount on. Its record (VLT-003) names the caller.
 
 - **For the mistake:** VLT-M70, warn only: a protected account is paid in its own vault, as every
   payout to it is (VLT-442), so the recovery address keeps its own protection.
 - **Tests owed:** the defaults for a rule, with a sweep by a stranger, with nothing free, from an
   account that is not recovered, in a pause, with the screen unreadable, with a flagged owner, a
-  flagged recovery address and a flagged caller, and on to a recovered recovery address.
+  flagged recovery address and a flagged caller, a vault banned by an adoption, and on to a
+  recovered recovery address.
 
 ### VLT-633 · never
 

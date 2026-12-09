@@ -285,7 +285,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-091 unit` |  |
 | `VLT-091 functional` |  |
 | `VLT-091 process` | on at least one path |
-| `VLT-091 extra` | a path that changes the period during a pause |
+| `VLT-091 extra` | a path that changes the period during a pause, and a vault banned by an adoption, with a recovery address in force and with none |
 | `VLT-092 invariant` | held through random walks |
 | `VLT-092 abuse VLT-T14` |  |
 | `VLT-092 extra` | with each protection setting on each side, and a repayment from a wallet while the payer's account is locked |
@@ -529,7 +529,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-173 functional` |  |
 | `VLT-173 process vaults-adoption-ban.adopt-an-asset-source-flagged` |  |
 | `VLT-173 process vaults-adoption-ban.source-stops-being-flagged` |  |
-| `VLT-173 extra` | a path where the source is later cleared |
+| `VLT-173 extra` | a path where the source is later cleared, and a clawback, a sweep and an escape to the recovery address with the vault banned |
 | `VLT-173 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-174 unit` |  |
 | `VLT-174 functional` |  |
@@ -1193,7 +1193,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-621 unit` |  |
 | `VLT-621 functional` |  |
 | `VLT-621 process vault.claw-back` |  |
-| `VLT-621 extra` | with a lock placed by a signer, a cool-down, a pause an instant before and after the escape route opens, co-signing in force, each flagged party, and the screen unreadable |
+| `VLT-621 extra` | with a lock placed by a signer, a cool-down, a pause an instant before and after the escape route opens, co-signing in force, each flagged party, the vault banned by an adoption, and the screen unreadable |
 | `VLT-622 unit` |  |
 | `VLT-622 functional` |  |
 | `VLT-622 process vault.claw-back` |  |
@@ -1267,7 +1267,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-632 unit` |  |
 | `VLT-632 functional` |  |
 | `VLT-632 process` | on at least one path |
-| `VLT-632 extra` | with a sweep by a stranger, with nothing free, from an account that is not recovered, in a pause, with the screen unreadable, with a flagged owner, a flagged recovery address and a flagged caller, and on to a recovered recovery address |
+| `VLT-632 extra` | with a sweep by a stranger, with nothing free, from an account that is not recovered, in a pause, with the screen unreadable, with a flagged owner, a flagged recovery address and a flagged caller, a vault banned by an adoption, and on to a recovered recovery address |
 | `VLT-633 invariant` | held through random walks |
 | `VLT-633 abuse VLT-T43` |  |
 | `VLT-633 extra` | with each step tried by each wallet and by a stranger, in both orders of a replacement and the clawback, a fill of its Auto-lend slot and of its buy offer, a takeover in the instant market and a sale of its loan |

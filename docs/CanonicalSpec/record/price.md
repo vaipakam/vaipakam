@@ -210,7 +210,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-534 | N | New. Raised by threats PRC-T25, PRC-T20. Approved by the owner on 2026-11-22, 15:05 UTC. | 5d445a3243ed3398 |
 | PRC-535 | N | New. Raised by threat PRC-T28. Approved by the owner on 2026-11-22, 15:05 UTC. | 8821edf48ebbf4b9 |
 | PRC-540 | N | New. Raised by threats PRC-T27, PRC-T28. Approved by the owner on 2026-11-22, 15:05 UTC. | a876d0bc0d997ebb |
-| PRC-541 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 15:05 UTC. | 9ff50eb3d3490037 |
+| PRC-541 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 15:05 UTC. Changed: an obligation handover is named among the steps that take on new exposure, and counts only the increase, as a loan that replaces a loan does. Raised by the exposure limit's build (#4164); the owner approved on 2026-12-09, 08:26 UTC. | dd94141f34d398e4 |
 | PRC-542 | C | Raised by threats PRC-T22, PRC-T23, PRC-T28, PRC-T43. Changed: the top step is proven only after the proving time of clearing hours. Approved by the owner on 2026-11-29, 14:02 UTC. | 69f10882121d9787 |
 | PRC-543 | N | New. Raised by threat PRC-T40; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 2359e22fa150dffb |
 | PRC-544 | N | New. The design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`, rule 1: a reading is the chain's own measurement around averages, recorded by anyone. Approved by the owner on 2026-11-29, 14:02 UTC. | 867b4f2e4d548472 |
@@ -241,9 +241,9 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-622 | N | New. Raised by threat PRC-T25; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | 7e730f11b485702d |
 | PRC-623 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | 4499dc7268e8b3b9 |
 | PRC-624 | N | New. Raised by threats PRC-T34, PRC-T25; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | a45e3fc286c93ea8 |
-| PRC-630 | K | CC section 2 and PR, "Collateral Concentration": the amount pledged under live liens, held collateral counted, the ratio against the size of the tier. Changed only by liquidity point 2: the floor size for collateral with no tier. | 1541c5c19578fad0 |
+| PRC-630 | K | CC section 2 and PR, "Collateral Concentration": the amount pledged under live liens, held collateral counted, the ratio against the size of the tier. Changed only by liquidity point 2: the floor size for collateral with no tier. Changed: concentration is measured against the size the exposure limit uses (PRC-540), which does not lapse, in place of the size of the effective tier, so the recorded level (PRC-631), the high lowering (PRC-632) and the limit share one scale. Raised by the exposure limit's build (#4164); the owner approved on 2026-12-09, 08:26 UTC. | 634da76b07fd67e1 |
 | PRC-631 | C | CC section 3, rules 1 and 2: the warning, the record and no eligibility for the reserve. Changed: the level a loan records is measured against the size the exposure limit uses (PRC-540), so a keeper's silence marks no loan for its life. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | 3ac02e370abda8dc |
-| PRC-632 | C | CC section 3, rule 3 and "How rule 3 applies in each regime". Changed by liquidity point 2: collateral with no tier is lowered by the step as the shallowest tier is, where CC left it at a cap of nothing. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | d0435d76e1e1ddf0 |
+| PRC-632 | C | CC section 3, rule 3 and "How rule 3 applies in each regime". Changed by liquidity point 2: collateral with no tier is lowered by the step as the shallowest tier is, where CC left it at a cap of nothing. Changed with the owner's approval of 2026-11-22, 16:24 UTC. Changed: tests owed add a loan opened while every tier had lapsed, with PRC-630's change. Raised by the exposure limit's build (#4164); the owner approved on 2026-12-09, 08:26 UTC. | 99159673914fd21a |
 | PRC-633 | K | CC sections 3 and 4: new loans only, nothing refused, an extension in place not judged, the thresholds read live. | 880191431ce84bae |
 | PRC-634 | N | New. Raised by threat PRC-T35; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | ce25d7794e57adcd |
 | PRC-635 | N | New. Raised by threat PRC-T35. Added on the security review's read, under the owner's approval of 2026-11-22, 16:24 UTC. | 3a96b5ec43a1de42 |
@@ -313,6 +313,12 @@ owner's confirmation. Each was read for conflict before it was entered.
 - PRC-405, PRC-440 and PRC-441 let a vault keep the withdrawal limit's figures for its own
   line (VLT-730), owed to nobody. Raised by the second review of vault section 8; the owner
   approved on 2026-12-06, 23:58 UTC.
+- PRC-630 measures concentration against the size the exposure limit uses (PRC-540), the lower of
+  the measured and proven tiers, which does not lapse. It had used the size of the effective tier,
+  so the recorded level (PRC-631) and the high lowering (PRC-632) were on two scales, and a lapse
+  lowered a new loan's cap twice. PRC-541 names the obligation handover as new exposure that counts
+  only the increase. Raised by the exposure limit's build (#4164); the owner approved on
+  2026-12-09, 08:26 UTC.
 
 ## Dropped
 

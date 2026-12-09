@@ -3576,18 +3576,18 @@ Below the limit the graded response to concentration applies
 **Who:** the platform.
 **When:** it decides whether a step takes on new exposure.
 
-New exposure is every step that pledges collateral for a loan that was not open before, or on
-terms that were not agreed before.
-Among them are a new loan, a refinance, an extension on new terms, and every fill or slice: of an
-Auto-lend slot, of the instant market, of a signed offer and of a collection offer.
-A loan that replaces a loan in one transaction counts only the increase in what is pledged. An
-extension pledges nothing new, and counts only collateral added with it.
-A top-up of collateral, a cure and a repayment are never refused by the limit, at any level of
-what is pledged.
+New exposure is every step that pledges collateral for a loan that was not open before, or on terms
+that were not agreed before. Among them are a new loan, a refinance, an obligation handover, an
+extension on new terms, and every fill or slice: of an Auto-lend slot, of the instant market, of a
+signed offer and of a collection offer. A loan that replaces a loan, and a handover to a new
+borrower, count only the increase in what is pledged in that transaction. An extension pledges
+nothing new, and counts only collateral added with it. A top-up of collateral, a cure and a
+repayment are never refused by the limit, at any level of what is pledged.
 
 - **Tests owed:** the defaults for a rule, with each kind of step at the limit, a refinance past
-  the limit that pledges no more and one that pledges more, an extension past the limit with and
-  without added collateral, and a top-up, a cure and a repayment far past it.
+  the limit that pledges no more and one that pledges more, a handover past the limit that pledges
+  no more and one that pledges more, an extension past the limit with and without added
+  collateral, and a top-up, a cure and a repayment far past it.
 
 ### PRC-542 · never
 
@@ -4043,16 +4043,16 @@ opened on.
 **When:** it measures how much of one asset is pledged.
 
 For each asset the platform keeps the amount pledged under the live collateral liens of priced
-loans. Collateral held after a failed sale counts until it is claimed or sold.
-Every step that makes, changes or ends such a lien moves the amount in that step, so it always
-equals the sum of those liens.
-Concentration is the value of that amount (PRC-600) over the size the asset's effective tier is
-tested at [PRM-060], or the floor size [PRM-058] with no tier (PRC-414).
-Anyone can read the amount, the size, the ratio and the thresholds, for every asset and at all
-times.
+loans. Collateral held after a failed sale counts until it is claimed or sold. Every step that
+makes, changes or ends such a lien moves the amount in that step, so it always equals the sum of
+those liens. Concentration is the value of that amount (PRC-600) over the size the exposure limit
+uses (PRC-540): that of the lower of the asset's measured tier and its proven tier [PRM-060], or the
+floor size [PRM-058] where either is none. It does not lapse, so silence raises no ratio. Anyone can
+read the amount, the size, the ratio and the thresholds, for every asset and at all times.
 
 - **Tests owed:** the defaults for a rule, with the amount set against the sum of liens after
-  every step that touches a lien, collateral held after a failed sale, and an asset with no tier.
+  every step that touches a lien, collateral held after a failed sale, an asset with no tier, and
+  an asset whose tiers have lapsed.
 
 ### PRC-631 · rule
 
@@ -4083,8 +4083,9 @@ Where the lowered cap is not below what the loan is held to already, nothing is 
 reading and the interface say so.
 
 - **Tests owed:** the defaults for a rule, with a loan one smallest part below and at the
-  threshold, a tier of each depth and none, each state of the switch, a lowered cap that does not
-  bind, one that would fall below the least cap, and a cap already below the least cap.
+  threshold, a tier of each depth and none, a loan opened while every tier had lapsed, each state
+  of the switch, a lowered cap that does not bind, one that would fall below the least cap, and a
+  cap already below the least cap.
 
 ### PRC-633 · rule
 
