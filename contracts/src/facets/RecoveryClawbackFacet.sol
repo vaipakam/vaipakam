@@ -134,9 +134,11 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
         // #4379 (VLT-621, VLT-623) — a flagged trigger is refused, as the
         // recovery address is in {_move}. While the screen cannot be read,
         // only a wallet confirmed flagged is refused (PLT-065). The owner
-        // wallet in force, as trigger or not, is not screened here yet: its
-        // screen waits for an owner decision.
-        if (by != LibProtectedAccount.manager(account)) LibVaipakam.assertRecipientNotBarred(by);
+        // wallet in force is screened by {_screenOwner} alone, so an owner
+        // trigger is not read twice.
+        address owner = LibProtectedAccount.manager(account);
+        _screenOwner(owner, false);
+        if (by != owner) LibVaipakam.assertRecipientNotBarred(by);
         uint256[] memory amounts = _move(account, recovery, assets, OutflowReason.CLAWBACK);
         emit AccountClawedBack(account, recovery, by, role, assets, amounts);
     }
@@ -155,12 +157,12 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
     {
         (address recovery, bool recovered) = _recoveryOf(account);
         if (!recovered) revert AccountNotRecovered(account);
-        // #4379 (VLT-632) — a flagged recovery address or caller is refused,
-        // and every sweep while the screen is set and cannot be read. The
-        // owner wallet in force, as caller or not, is not screened here yet:
-        // its screen waits for an owner decision.
+        // #4379 (VLT-632) — a flagged owner, recovery address or caller is
+        // refused, and every sweep while the screen is set and cannot be read.
+        address owner = LibProtectedAccount.manager(account);
+        _screenOwner(owner, true);
         _requireScreenClear(recovery);
-        if (msg.sender != LibProtectedAccount.manager(account)) _requireScreenClear(msg.sender);
+        if (msg.sender != owner) _requireScreenClear(msg.sender);
         uint256[] memory amounts = _move(account, recovery, assets, OutflowReason.RECOVERY_SWEEP);
         bool any;
         for (uint256 i; i < amounts.length; ++i) {
@@ -208,6 +210,16 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
         if (windowEnd != 0 && block.timestamp < windowEnd + CLAIM_OUTAGE_WAIT) {
             revert ClaimRunAfterOutage(windowEnd + CLAIM_OUTAGE_WAIT);
         }
+    }
+
+    /// @dev #4379 — the one screen of the account's owner wallet in force in
+    ///      the clawback (`hard` false: the payee's softer read) and the sweep
+    ///      (`hard` true: {_requireScreenClear}). Every owner read of these two
+    ///      steps goes through here and nowhere else, so whether it reads the
+    ///      wallet's declared-source ban leg is one choice, made here.
+    function _screenOwner(address owner, bool hard) private view {
+        if (hard) _requireScreenClear(owner);
+        else LibVaipakam.assertRecipientNotBarred(owner);
     }
 
     /// @dev #4379 — the sweep's screen: no screen set refuses nothing; a

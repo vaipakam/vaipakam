@@ -1038,6 +1038,21 @@ contract RecoveryClawbackTest is SetupTest {
         assertEq(tok.balanceOf(rec), 100 ether, "unflagged, the same clawback pays");
     }
 
+    /// @custom:spec VLT-623 functional vault.open.claw-back.flagged-owner
+    function testVlt623_open_FlaggedOwnerRefused() public {
+        _flaggedClawbackRefused(acct, acct, false);
+    }
+
+    /// @custom:spec VLT-623 functional vault.locked.claw-back.flagged-owner
+    function testVlt623_locked_FlaggedOwnerRefused() public {
+        _flaggedClawbackRefused(acct, acct, true);
+    }
+
+    /// A signer's clawback is refused while the owner is flagged.
+    function test_aFlaggedOwnerBarsASignersClawbackToo() public {
+        _flaggedClawbackRefused(acct, signerA, true);
+    }
+
     /// @custom:spec VLT-623 functional vault.open.claw-back.flagged-signer
     function testVlt623_open_FlaggedSignerRefused() public {
         _flaggedClawbackRefused(signerA, signerA, false);
@@ -1091,10 +1106,10 @@ contract RecoveryClawbackTest is SetupTest {
         assertEq(tok.balanceOf(address(vault)), 30 ether, "nothing moved");
     }
 
-    function test_aSweepRefusesAFlaggedRecoveryAddressOrCaller() public {
+    function test_aSweepRefusesAFlaggedOwnerRecoveryAddressOrCaller() public {
         MockSanctionsList m = _recoveredWithLaterBalance();
-        address[2] memory who = [rec, stranger];
-        for (uint256 i; i < 2; ++i) {
+        address[3] memory who = [acct, rec, stranger];
+        for (uint256 i; i < 3; ++i) {
             m.setFlagged(who[i], true);
             _sweepRefused(stranger, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who[i]));
             m.setFlagged(who[i], false);
@@ -1583,6 +1598,11 @@ contract RecoveryClawbackTest is SetupTest {
         uint256 before = tok.balanceOf(inForce);
         _clawback(trigger);
         assertEq(tok.balanceOf(inForce) - before, 100 ether, "unflagged, the same clawback pays");
+    }
+
+    /// @custom:spec VLT-623 functional vault.recovered.claw-back.flagged-owner
+    function testVlt623_recovered_FlaggedOwnerRefused() public {
+        _flaggedRecoveredClawbackRefused(acct, acct);
     }
 
     /// @custom:spec VLT-623 functional vault.recovered.claw-back.flagged-signer
