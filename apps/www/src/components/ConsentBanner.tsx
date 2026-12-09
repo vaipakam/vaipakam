@@ -5,6 +5,7 @@ import {
   ALL_DENIED,
   ALL_GRANTED,
   CONSENT_OPEN_EVENT,
+  CONSENT_STORAGE_KEY,
   applyConsent,
   getStoredConsent,
   saveConsent,
@@ -47,6 +48,28 @@ export default function ConsentBanner() {
     } else {
       setOpen(true);
     }
+  }, []);
+
+  // A choice made, changed or erased in another tab of this site reaches
+  // this one through the storage event (#4389): a withdrawal or an erasure
+  // stops analytics here too, and a grant starts it. An erased choice also
+  // asks again.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== CONSENT_STORAGE_KEY) return;
+      const stored = getStoredConsent();
+      if (stored) {
+        const applied: Toggles = { analytics_storage: stored.analytics_storage };
+        applyConsent(applied);
+        setToggles(applied);
+      } else {
+        applyConsent(ALL_DENIED);
+        setToggles(ALL_DENIED);
+        setOpen(true);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   // Re-open handler for the Footer link / anywhere else in the app.

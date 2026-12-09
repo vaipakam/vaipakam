@@ -138,6 +138,11 @@ export function startAnalytics(): void {
   gtag('consent', 'update', { analytics_storage: 'granted' });
   if (!scriptAdded) {
     gtag('set', 'ads_data_redaction', true);
+    // The page fields are set at GLOBAL scope only, before `config`, and
+    // never passed to `config`: a `config` value outranks a global `set`,
+    // so a location given there would pin every later automatic event
+    // (engagement, scroll) to the landing page after an in-site navigation.
+    gtag('set', pageFields(window.location.pathname));
     gtag('js', new Date());
     gtag('config', id, {
       send_page_view: false,
@@ -145,7 +150,6 @@ export function startAnalytics(): void {
       allow_ad_personalization_signals: false,
       cookie_domain: 'none',
       cookie_flags: 'SameSite=Lax;Secure',
-      ...pageFields(window.location.pathname),
     });
     const script = document.createElement('script');
     script.async = true;
