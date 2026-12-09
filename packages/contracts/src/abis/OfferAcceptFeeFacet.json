@@ -4,9 +4,41 @@
     "name": "chargeBorrowerLifAndDeliver",
     "inputs": [
       {
-        "name": "offerId",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "t",
+        "type": "tuple",
+        "internalType": "struct LibCarried.FeeOfferTerms",
+        "components": [
+          {
+            "name": "offerId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "isLenderOffer",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "creatorMaxCStar",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "durationDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "integrator",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "isRefinanceAccept",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
       },
       {
         "name": "lendingAsset",
@@ -34,12 +66,30 @@
         "internalType": "bool"
       },
       {
-        "name": "originalCaller",
+        "name": "matcher",
         "type": "address",
         "internalType": "address"
       }
     ],
-    "outputs": [],
+    "outputs": [
+      {
+        "name": "charge",
+        "type": "tuple",
+        "internalType": "struct LibCarried.Charge",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "integrator",
+            "type": "address",
+            "internalType": "address"
+          }
+        ]
+      }
+    ],
     "stateMutability": "nonpayable"
   },
   {
@@ -50,6 +100,16 @@
         "name": "loanId",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "chargedFor",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "integrator",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [],

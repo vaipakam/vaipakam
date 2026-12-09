@@ -740,7 +740,7 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         //     reverts the whole acceptance — so `accepted` and "completed" are
         //     set together or not at all.
         //   * The one path that flips `accepted` without that block is the
-        //     deferred partial-fill flip, which requires `matchOverride.active`;
+        //     deferred partial-fill flip, which requires a match fill;
         //     a sale vehicle is unmatchable (`LibOfferMatch` reverts
         //     `SaleVehicleNotMatchable`), so it can never take that path.
         //   * A terminal linked loan is refused at accept with `InvalidOffer`

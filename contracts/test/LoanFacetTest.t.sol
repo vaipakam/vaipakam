@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibCarried} from "../src/libraries/LibCarried.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
@@ -827,16 +828,18 @@ contract LoanFacetTest is Test {
 
     /// @dev Covers line 61 TRUE: direct call (not via diamond cross-facet) → CrossFacetCallFailed("Unauthorized")
     function testInitiateLoanRevertsDirectCall() public {
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(1);
         vm.prank(borrower); // borrower != address(diamond)
         vm.expectRevert(); // CrossFacetCallFailed("Unauthorized")
-        LoanFacet(address(diamond)).initiateLoan(1, borrower, false);
+        LoanFacet(address(diamond)).initiateLoan(ov, borrower, false, LibCarried.direct());
     }
 
     /// @dev Covers line 66 TRUE (offer.id == 0): prank as diamond, non-existent offerId → InvalidOffer
     function testInitiateLoanRevertsNonExistentOfferViaPrank() public {
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(999);
         vm.prank(address(diamond));
         vm.expectRevert(LoanFacet.InvalidOffer.selector);
-        LoanFacet(address(diamond)).initiateLoan(999, borrower, false);
+        LoanFacet(address(diamond)).initiateLoan(ov, borrower, false, LibCarried.direct());
     }
 
     /// @dev Covers line 66 TRUE (offer.accepted == true): prank as diamond, already-accepted offer → InvalidOffer
@@ -848,10 +851,11 @@ contract LoanFacetTest is Test {
         );
         LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, offerId); // marks offer.accepted = true
 
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(offerId);
         // Now call initiateLoan directly for the already-accepted offer
         vm.prank(address(diamond));
         vm.expectRevert(LoanFacet.InvalidOffer.selector);
-        LoanFacet(address(diamond)).initiateLoan(offerId, borrower, false);
+        LoanFacet(address(diamond)).initiateLoan(ov, borrower, false, LibCarried.direct());
     }
 
     /// @dev Covers lines 75-80 TRUE: illiquid lending asset, no acceptor consent → NonLiquidAsset
@@ -898,10 +902,11 @@ contract LoanFacetTest is Test {
             type(uint64).max
         );
 
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(offerId);
         // Call initiateLoan via prank with acceptorRiskAndTermsConsent = false → RiskAndTermsConsentRequired
         vm.prank(address(diamond));
         vm.expectRevert(IVaipakamErrors.RiskAndTermsConsentRequired.selector);
-        LoanFacet(address(diamond)).initiateLoan(offerId, borrower, false);
+        LoanFacet(address(diamond)).initiateLoan(ov, borrower, false, LibCarried.direct());
     }
 
     /// @dev Covers line 138 TRUE: calculateLTV staticcall reverts → CrossFacetCallFailed("LTV check failed")
@@ -916,9 +921,10 @@ contract LoanFacetTest is Test {
             abi.encodeWithSelector(RiskFacet.calculateLTV.selector),
             "ltv revert"
         );
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(offerId);
         vm.prank(address(diamond));
         vm.expectRevert(); // CrossFacetCallFailed("LTV check failed")
-        LoanFacet(address(diamond)).initiateLoan(offerId, borrower, true);
+        LoanFacet(address(diamond)).initiateLoan(ov, borrower, true, LibCarried.direct());
         vm.clearMockedCalls();
     }
 
@@ -934,9 +940,10 @@ contract LoanFacetTest is Test {
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector),
             "hf revert"
         );
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(offerId);
         vm.prank(address(diamond));
         vm.expectRevert(); // CrossFacetCallFailed("HF check failed")
-        LoanFacet(address(diamond)).initiateLoan(offerId, borrower, true);
+        LoanFacet(address(diamond)).initiateLoan(ov, borrower, true, LibCarried.direct());
         vm.clearMockedCalls();
     }
 
@@ -952,9 +959,10 @@ contract LoanFacetTest is Test {
             abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector),
             "nft update fail"
         );
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(offerId);
         vm.prank(address(diamond));
         vm.expectRevert(); // CrossFacetCallFailed("NFT update failed")
-        LoanFacet(address(diamond)).initiateLoan(offerId, borrower, true);
+        LoanFacet(address(diamond)).initiateLoan(ov, borrower, true, LibCarried.direct());
         vm.clearMockedCalls();
     }
 
@@ -972,9 +980,10 @@ contract LoanFacetTest is Test {
             abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector),
             "mint fail"
         );
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(offerId);
         vm.prank(address(diamond));
         vm.expectRevert(); // CrossFacetCallFailed("Mint NFT failed")
-        LoanFacet(address(diamond)).initiateLoan(offerId, borrower, true);
+        LoanFacet(address(diamond)).initiateLoan(ov, borrower, true, LibCarried.direct());
         vm.clearMockedCalls();
     }
 
@@ -1239,8 +1248,9 @@ contract LoanFacetTest is Test {
         // buyer has a vault, as the accept path that reaches here makes one.
         address saleBuyer = makeAddr("thirdPartySaleBuyer");
         VaultFactoryFacet(address(diamond)).getOrCreateUserVault(saleBuyer);
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(saleOfferId);
         vm.prank(address(diamond));
-        uint256 saleLoanId = LoanFacet(address(diamond)).initiateLoan(saleOfferId, saleBuyer, false);
+        uint256 saleLoanId = LoanFacet(address(diamond)).initiateLoan(ov, saleBuyer, false, LibCarried.direct());
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(saleLoanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Active));
@@ -1302,9 +1312,10 @@ contract LoanFacetTest is Test {
         linkedLoan.status = LibVaipakam.LoanStatus.Repaid;
         TestMutatorFacet(address(diamond)).setLoan(existingLoanId, linkedLoan);
 
+        LibVaipakam.Offer memory ov = OfferCancelFacet(address(diamond)).getOffer(saleOfferId);
         vm.prank(address(diamond));
         vm.expectRevert(LoanFacet.InvalidOffer.selector);
-        LoanFacet(address(diamond)).initiateLoan(saleOfferId, borrower, false);
+        LoanFacet(address(diamond)).initiateLoan(ov, borrower, false, LibCarried.direct());
     }
 
     /// @dev Covers the compound HF/LTV skip condition when one asset is liquid and the other

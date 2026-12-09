@@ -297,18 +297,27 @@ library LibRefinanceRequest {
         return (prior, false);
     }
 
-    /// @notice Record `offerId` as `loanId`'s request — one per loan, never
-    ///         displacing one its holder has not cancelled
+    /// @notice Whether an offer may be recorded as `loanId`'s request: one per
+    ///         loan, never displacing one its holder has not cancelled
     ///         ({assertReplaceable}), and never while an offset is live on the
     ///         loan (completing the offset would close the loan underneath the
     ///         request; the offset is refused in the other order too).
-    function record(uint256 loanId, uint256 offerId) internal {
+    /// @dev    #3851 stage 1 split the checks from the write ({write}): offer
+    ///         creation runs these while it builds the offer, in the order it
+    ///         always did, and writes the request when the offer rests.
+    function requireRecordable(uint256 loanId) internal view {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 offsetOfferId = s.loanToOffsetOfferId[loanId];
         if (offsetOfferId != 0) {
             revert IVaipakamErrors.RefinanceBlockedByOffset(loanId, offsetOfferId);
         }
         assertReplaceable(loanId);
+    }
+
+    /// @notice Record `offerId` as `loanId`'s request. Only after
+    ///         {requireRecordable} passed for `loanId` in the same call.
+    function write(uint256 loanId, uint256 offerId) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.refinanceRequestOfLoan[loanId] = offerId;
         // #3205 — the request is the current holder's (the caller recorded it
         // as them): snapshot the position's token and its transfer count, so

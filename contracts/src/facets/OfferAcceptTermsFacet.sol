@@ -32,7 +32,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
     ///         accept: the direct accepts, the collection fills, and the
     ///         signed-offer fill path (`SignedOfferFacet.acceptSignedOffer*`),
     ///         where the offer is materialized in the same tx and the acceptor
-    ///         is the injected `signedOfferAcceptor`, not `msg.sender`.
+    ///         is the signed taker (the fill's `taker`), not `msg.sender`.
     /// @dev    Gated `msg.sender == address(this)` so only a same-tx cross-facet
     ///         call reaches it. Keeps the field-binding logic in ONE place
     ///         (this facet) rather than duplicating it into each accept host.

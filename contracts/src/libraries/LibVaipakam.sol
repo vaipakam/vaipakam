@@ -4476,20 +4476,10 @@ library LibVaipakam {
         uint64 retiredPythMaxStalenessSeconds; // #3272: retired; the price guard holds it
         uint16 retiredPythCrossCheckMaxDeviationBps; // #3272: retired; the price guard holds it
         uint16 retiredPythConfidenceMaxBps; // #3272: retired; the price guard holds it
-        // ── Range Orders Phase 1 — match-override slot ─────────────────
-        // Set by `OfferFacet.matchOffers` immediately before
-        // cross-facet-calling `LoanFacet.initiateLoan`, read by
-        // `LoanFacet._copyFinancialFields`, cleared at the end of the
-        // matchOffers tx. Lets matchOffers inject the midpoint match
-        // terms (amount / rateBps / collateralAmount) into the loan
-        // without changing `LoanFacet.initiateLoan`'s signature. The
-        // `active` flag distinguishes "matchOffers in flight" from
-        // "legacy single-value path" — the latter never sets it, so
-        // _copyFinancialFields falls back to reading offer.amount /
-        // offer.interestRateBps / offer.collateralAmount as before
-        // (auto-collapse keeps that semantically correct because in
-        // single-value mode amountMax == amount).
-        MatchOverride matchOverride;
+        // #3851: retired. The match's agreed figures now travel in the fill
+        // value (`LibCarried.Fill`) across the self-calls and are never
+        // stored. The slots keep their place and are no longer written or read.
+        RetiredMatchOverride retiredMatchOverride;
         // ── T-044 — admin-configurable loan-default grace schedule ─────
         // Empty array (length == 0) means "use the compile-time default
         // schedule embedded in `gracePeriod()`" — zero-config-friendly.
@@ -5583,16 +5573,10 @@ library LibVaipakam {
         // before honouring the signature. Granular single-offer cancel is
         // `signedOfferFilled` (by order hash); this is the coarse bulk lever.
         mapping(address => mapping(uint256 => bool)) signedOfferNonceUsed;
-        // #396 v0.5 — transient acceptor injection for the signed-offer fill
-        // path. `SignedOfferFacet` sets this to the real counterparty
-        // (`msg.sender`) immediately before its cross-facet
-        // `acceptOfferInternal` call and clears it immediately after, so
-        // `_acceptOffer` resolves the acceptor to the real caller instead of
-        // the diamond (a cross-facet hop loses `msg.sender`). Mirrors the
-        // `matchOverride.counterparty` injection the matcher uses. MUST be
-        // address(0) outside an in-flight signed-offer fill — always cleared
-        // in the same call; a non-zero value at rest is a bug.
-        address signedOfferAcceptor;
+        // #3851: retired. A signed-offer or collection accept now names its
+        // real taker in the fill value (`LibCarried.Fill.taker`). The slot keeps
+        // its place and is no longer written or read.
+        address retiredSignedOfferAcceptor;
         // #393 v1 — LenderIntentVault. APPEND-ONLY.
         // `lenderIntent[owner][lendingAsset][collateralAsset][slot]` — the owner's
         // standing lending terms for that asset-pair, one per slot (#3626: up to
@@ -5824,8 +5808,8 @@ library LibVaipakam {
         // liquidity classification that authorises the bypass — a hostile ERC-20
         // transfer hook can't flip a leg's liquidity between an entry-time read
         // and the gate (Codex #724 r1 P1). The entry forwards the signed acked
-        // identities via the transient `acceptAck*` injection (idiom of
-        // `matchOverride` / `signedOfferAcceptor`); `_acceptOffer` clears it. The
+        // identities via the transient `acceptAck*` injection; `_acceptOffer`
+        // clears it. The
         // keeper match path never sets it (`acceptAckActive == false`) and is
         // exempt by construction (two self-authored offers — no phished acceptor;
         // see `docs/DesignsAndPlans/OfferAcceptTermBindingDesign.md` §5/§8b).
@@ -6778,28 +6762,10 @@ library LibVaipakam {
         //   deliberately excluded from the reported cumulative ("phantom
         //   availability").
         mapping(uint32 => uint256) chainReleasedRecycledCommit;
-        // `matchLenderAuthOfferId` — #1369. On a MATCHED fill the accepted
-        //   offer is the BORROWER offer, so the lender's Full-tariff
-        //   authorization (which lives on their own, separate lender offer)
-        //   is not reachable from the accepted offer at all. This carries the
-        //   lender offer's id across the `matchOffers` →
-        //   `acceptOfferInternal` → `chargeFullTariff` hop so the lender side
-        //   resolves from the artifact that party actually signed.
-        //
-        //   NOT a field on `MatchOverride`: that struct is stored INLINE in
-        //   this Storage struct, so appending to it would shift every
-        //   subsequent slot. Appending here is layout-safe.
-        //
-        //   Being a separate field, it could in principle desync from
-        //   `matchOverride.active` and let a later direct accept in the same
-        //   transaction read a stale lender offer's authorization — charging
-        //   a lender who never signed for that loan. That is prevented
-        //   STRUCTURALLY rather than by discipline: every read is gated on
-        //   `matchOverride.active`, which has exactly one clearing site (the
-        //   `delete s.matchOverride` at the end of the match). A stale id on
-        //   its own can therefore do nothing. It is cleared alongside the
-        //   override regardless, but correctness does not depend on that.
-        uint256 matchLenderAuthOfferId;
+        // #3851: retired. The matched lender offer's id now travels in the fill
+        // value (`LibCarried.Fill.lenderOfferId`). The slot keeps its place and
+        // is no longer written or read.
+        uint256 retiredMatchLenderAuthOfferId;
         // ─── #1444 / #1446 — released-remit stranded cumulative ────────────
         // APPEND-ONLY TAIL. CANONICAL-WRITE-ONLY — which is NOT the same as
         // "zero on every mirror" (Codex #1448 r1). Only
@@ -9061,7 +9027,7 @@ library LibVaipakam {
         ///      The count belongs to the token, and an obligation handover
         ///      mints a new borrower token whose count restarts at 0, so the
         ///      request stands only while BOTH the token and its count are
-        ///      unchanged. Written only by `LibRefinanceRequest.record`.
+        ///      unchanged. Written only by `LibRefinanceRequest.write`.
         ///      Appended — append-only.
         mapping(uint256 => uint256) refinanceRequestTokenId;
         /// @dev #3811 — the common ledger's Set aside total per lending
@@ -9264,16 +9230,15 @@ library LibVaipakam {
         ///      every direct accept entry and read only while
         ///      `acceptAckActive`, like the other accept-ack fields.
         address acceptAckIntegrator;
-        /// @dev #3682 / #3719 — the integrator named on the accept being
-        ///      charged, handed from the acceptance charge to the loan's
-        ///      creation in the same transaction, which records it on the loan
-        ///      and clears it.
-        address acceptIntegratorPending;
-        /// @dev #3682 / #3722 — the id of the loan an initiation-fee charge
-        ///      is for (the next loan id when the fee is charged), checked by
-        ///      the loan's creation so the integrator's and the referral's
-        ///      settlement events and the loan always name one loan.
-        uint256 acceptChargeLoanId;
+        /// @dev #3851: retired. The integrator the acceptance charge settled
+        ///      for now reaches the loan's creation as an argument
+        ///      (`LibCarried.Charge`). The slot keeps its place and is no
+        ///      longer written or read.
+        address retiredAcceptIntegratorPending;
+        /// @dev #3851: retired. The loan id the charge named now reaches the
+        ///      loan's creation as an argument (`LibCarried.Charge`). The slot
+        ///      keeps its place and is no longer written or read.
+        uint256 retiredAcceptChargeLoanId;
         /// @dev The calm-price check on a lender intent slot's fills, keyed
         ///      like `lenderIntent`: true = the slot's owner switched it OFF.
         ///      Default (false) = on. Written only by
@@ -11376,35 +11341,16 @@ library LibVaipakam {
         uint16 haircutBps;
     }
 
-    /// @dev Range Orders Phase 1 — set by matchOffers, read by
-    ///      LoanFacet._copyFinancialFields + OfferFacet._acceptOffer,
-    ///      cleared post-match. See `Storage.matchOverride` for full
-    ///      semantics. Carries both the concrete match terms (amount /
-    ///      rateBps / collateralAmount) AND the address-resolution
-    ///      override (counterparty / matcher) needed when matchOffers
-    ///      processes a lender offer with msg.sender = bot rather than
-    ///      a counterparty.
-    struct MatchOverride {
-        // Match terms read by LoanFacet._copyFinancialFields.
+    /// @dev #3851: retired. The layout of the retired match-figures slot,
+    ///      kept so the slots after it keep their place. Nothing writes or
+    ///      reads it; the match's figures travel in `LibCarried.Fill`.
+    struct RetiredMatchOverride {
         uint256 amount;
         uint256 rateBps;
         uint256 collateralAmount;
-        // Address-resolution override read by OfferFacet._acceptOffer.
-        // counterparty: the OTHER party in the match (= the borrower
-        // when matchOffers processes a lender offer). _acceptOffer
-        // uses this in place of msg.sender for sanctions/country/KYC
-        // checks + the borrower-resolution branch + the borrower
-        // collateral pull (which is SKIPPED when override active
-        // because the borrower already vaulted at borrower-offer
-        // create time).
         address counterparty;
-        // matcher: receives the 1% LIF kickback. Same as msg.sender on
-        // the legacy acceptOffer path (set client-side from msg.sender
-        // there), distinct from msg.sender on the matchOffers path.
         address matcher;
         bool active;
-        // #3635 A — a maker's market link set the bound the match rate came
-        // from; LoanFacet records it as `Loan.rateFromLink`.
         bool rateFromLink;
     }
 
@@ -11730,8 +11676,13 @@ library LibVaipakam {
     ///      not exist yet) → fall back to the live config, matching the
     ///      pre-#1193 behaviour for offers created before this field.
     function effectiveRentalBufferBps(Offer storage offer) internal view returns (uint256) {
-        uint16 v = offer.rentalBufferBpsAtCreate;
-        return v == 0 ? cfgRentalBufferBps() : uint256(v);
+        return rentalBufferBpsFrom(offer.rentalBufferBpsAtCreate);
+    }
+
+    /// @dev {effectiveRentalBufferBps} from the offer's create-time figure,
+    ///      for an offer carried as a value (#3851).
+    function rentalBufferBpsFrom(uint16 atCreate) internal view returns (uint256) {
+        return atCreate == 0 ? cfgRentalBufferBps() : uint256(atCreate);
     }
 
     /// @dev Fallback-path split, with zero-is-default fall-through to the

@@ -27,6 +27,11 @@
 #       in `script/measured-delivery-allowlist.json`. Read from the
 #       compiler's AST, not the source text.
 #
+#   1d5. Carried-value entry guard (#3851) — every entry point that takes
+#       a value carried while a loan is agreed (a LibCarried struct or the
+#       offer itself) is callable only by the Diamond, read from the same
+#       AST artifacts as 1c.
+#
 #   1e. Permissionless-steps ledger (#2984) — every entry point anyone may
 #       call, on the Diamond and the contracts beside it, has a row in
 #       `permissionless-steps.json` (keeper-backed, user-driven, a recorded
@@ -308,6 +313,23 @@ elif node "$SCRIPT_DIR/check-loan-accrual-writer.mjs"; then
 else
   echo "  ✗ loan accrual writer guard failed — restart the accrual through" >&2
   echo "    LibInterestLedger.restartAccrual (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1d5. Carried-value entry guard ────────────────────────────────────
+# While a loan is agreed, the offer and the fill's figures travel between
+# steps as values (#3851). Every entry point that takes one trusts it, so it
+# must be callable only by the Diamond itself. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d5/4] carried-value entry guard (#3851)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-carried-entries.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ carried-value entry guard failed — open the entry's body with" >&2
+  echo "    if (msg.sender != address(this)) revert …; (see above)" >&2
   FAIL=1
 fi
 
