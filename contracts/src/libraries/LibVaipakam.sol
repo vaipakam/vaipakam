@@ -20,7 +20,8 @@ import {LibVaultLedger} from "./LibVaultLedger.sol";
 /**
  * @title LibVaipakam
  * @author Vaipakam Developer Team
- * @notice This library provides shared storage and data structures for the Vaipakam P2P lending platform.
+ * @notice This library provides shared storage and data structures for
+ *         Vaipakam: fixed-rate, fixed-term lending and borrowing between users' own vaults.
  * @dev Used in the Diamond Standard (EIP-2535) to manage global state across facets.
  *      Storage is accessed via a specific slot to avoid collisions.
  *      Includes enums for asset types, liquidity, offer types, and loan statuses.
@@ -1155,7 +1156,7 @@ library LibVaipakam {
      *          offer), so POST is a no-op.
      *        - FOK ("Fill-or-Kill") is strictly stricter than AON —
      *          must fill in full in the same block or revert. AON is
-     *          a better fit for P2P lending's slower match cadence.
+     *          a better fit for lending's slower match cadence.
      *      Both excluded from this enum to keep the enum surface tight;
      *      can be appended later without breaking storage layout.
      */

@@ -39,7 +39,8 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 /**
  * @title ClaimFacet
  * @author Vaipakam Developer Team
- * @notice This facet implements the claim-based fund distribution model for the Vaipakam P2P lending platform.
+ * @notice This facet implements the claim-based fund distribution model for
+ *         Vaipakam: fixed-rate, fixed-term lending and borrowing between users' own vaults.
  * @dev Part of the Diamond Standard (EIP-2535). Uses shared LibVaipakam storage.
  *      After a loan is resolved (Repaid, Defaulted), funds are held in vault as "claimable".
  *      Lenders present their Vaipakam NFT to claim their principal + interest (or rental fees on default).

@@ -657,7 +657,7 @@ library LibOfferCreate {
         offer.interestRateBpsMax = params.interestRateBpsMax;
         // #400 — NOTE: the rate a human creator types is BINDING and is NOT
         // transformed by any rate model. Vaipakam's market rate is set by the
-        // human-driven P2P order book (price discovery), not a protocol curve —
+        // human-driven order book of lenders' and borrowers' own offers (price discovery), not a protocol curve —
         // overwriting a creator's rate here would erase that differentiation.
         // The pluggable {IRateModel} is exposed as a QUOTE
         // (`RateModelFacet.quoteOfferRateBps`) for (a) dApp rate *guidance* a
