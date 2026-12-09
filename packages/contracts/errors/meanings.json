@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1348,
+  "maxErrorsWithoutEntry": 1347,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -89,6 +89,10 @@
     "CancelCooldownActive": {
       "actor": "user",
       "message": "5-minute cancel cooldown is in effect for unfilled offers. The countdown on the row shows when the offer becomes cancellable."
+    },
+    "CannotHaveVault": {
+      "actor": "user",
+      "message": "No vault can be made for this address: it is the zero address, already a vault, or one of the platform's own addresses. Nothing was created."
     },
     "CollateralAmountMaxMustBePositive": {
       "actor": "user",

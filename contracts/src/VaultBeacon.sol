@@ -345,8 +345,12 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     }
 
     /// @notice A vault's pending pin change (`executableAt` 0 = none; `target` 0 = unpin).
+    ///         A waiting pin to a version revoked since reads as none: it has
+    ///         lapsed and will never apply (VLT-231), so there is nothing to
+    ///         cancel.
     function pendingPinOf(address vault) external view returns (uint256 target, uint256 executableAt) {
-        PendingPin storage p = _pendingPin[vault];
+        PendingPin memory p = _pendingPin[vault];
+        if (_lapsed(p)) return (0, 0);
         return (p.target, p.executableAt);
     }
 
@@ -503,10 +507,12 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         delete _pendingPin[vault];
         // A version revoked while the request waited is never pinned: the
         // request lapses, so it cannot hold the vault's pin slot forever.
-        if (p.target != 0 && _versions[p.target].status != VersionStatus.Registered) {
+        if (_lapsed(p)) {
             emit VaultPinCancelled(vault, p.target, address(this));
             return;
         }
+        // The wait is checked again at the apply (VLT-231).
+        if (p.target != 0 && p.target != 1) _requireSeasoned(p.target);
         _applyPin(vault, p.target);
     }
 
@@ -516,7 +522,7 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     ///         expiry) before `expiry`. Cancelling only ever refuses a change.
     function cancelPin(address vault, uint64 expiry, bytes calldata signature) external {
         PendingPin memory p = _pendingPin[vault];
-        if (p.executableAt == 0) revert NoPinChange(vault);
+        if (p.executableAt == 0 || _lapsed(p)) revert NoPinChange(vault);
         if (msg.sender != diamond) {
             _consumeSignature(
                 vault, keccak256(abi.encode(CANCEL_PIN_TYPEHASH, vault, nonces[vault], expiry)), expiry, signature
@@ -656,6 +662,12 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         emit VaultVersionRegistered(id, impl, class_, patches, reviewNote);
     }
 
+    /// @dev A waiting pin to a version revoked since it was asked: it never
+    ///      applies. An unpin (target 0) never lapses.
+    function _lapsed(PendingPin memory p) private view returns (bool) {
+        return p.executableAt != 0 && p.target != 0 && _versions[p.target].status != VersionStatus.Registered;
+    }
+
     function _requireLive(uint256 id) private view {
         if (_versions[id].status != VersionStatus.Registered) revert VersionNotLive(id);
     }
@@ -722,7 +734,14 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     }
 
     function _requestPinChange(address vault, uint256 target, uint64 expiry, bytes calldata signature) private {
-        if (_pendingPin[vault].executableAt != 0) revert PinChangePending(vault);
+        PendingPin memory waiting = _pendingPin[vault];
+        if (waiting.executableAt != 0) {
+            // A waiting pin to a revoked version has lapsed: it is cleared
+            // here rather than blocking a new ask (VLT-231).
+            if (!_lapsed(waiting)) revert PinChangePending(vault);
+            delete _pendingPin[vault];
+            emit VaultPinCancelled(vault, waiting.target, address(this));
+        }
         _consumeSignature(
             vault, keccak256(abi.encode(PIN_CHANGE_TYPEHASH, vault, target, nonces[vault], expiry)), expiry, signature
         );
