@@ -75,7 +75,7 @@ Accept되는 순간:
   권리"를 나타냅니다
 - Loan clock이 시작됩니다
 
-Loaned amount에서 작은 **Loan Initiation Fee**(loan 기간에 따라 정해짐, 아래 fees 참고)가 차감되어 protocol
+Loaned amount에서 작은 **Loan Initiation Fee**(아래 fees 참고)가 차감되어 protocol
 treasury로 routed됩니다. 그래서 borrower는 1,000 USDC가 아니라 `{liveValue:exampleBorrowerReceives}` USDC를
 받습니다. (**VPFI**를 보유하면 이 fee가 줄어들어 borrower가 1,000 USDC 중
 더 많은 금액을 받습니다 — 할인 설정을 켜 두었고 빌려주는 asset이 유동적인
@@ -103,8 +103,8 @@ USDC가 loan settlement로 이동합니다. 여기서:
 어긋납니다. protocol은 반올림하지 않은 금액으로 settle합니다.
 
 dashboard에 **Claim** button이 보입니다. click하면 `{liveValue:exampleLenderNet}` USDC가
-settlement에서 당신의 wallet으로 이동합니다. borrower도 claim하면 WETH가
-borrower의 wallet으로 돌아갑니다. loan은 close됩니다.
+당신 자신의 vault로 이동합니다. borrower도 claim하면 WETH가
+borrower 자신의 vault로 돌아갑니다. loan은 close됩니다.
 
 ### Step 4 — Borrower가 repay하지 않으면?
 
@@ -199,11 +199,9 @@ fees는 두 가지이며, 둘 다 작습니다.
   **interest**의 비율입니다 (principal의 비율이 아닙니다). 1,000 USDC를
   30-day 8% APR로 lending하는 loan에서는 lender가 약 6.58 USDC interest를
   얻고, 그중 default rate에서 약 0.132 USDC가 이자 수수료입니다.
-- **Loan Initiation Fee** — loan 기간에 따라 정해지는 lending amount의
-  비율이며, origination 시 borrower가 pay합니다. 기간 `{liveValue:lifBaseTermDays}`일까지는
-  `{liveValue:loanInitiationFeeBps}`%, `{liveValue:lifYearDays}`일에 `{liveValue:lifYearlyBps}`%까지 고르게 오르고, 그 이후에는
-  기간 `{liveValue:lifYearDays}`일마다 `{liveValue:lifYearlyBps}`%가 비례하여 적용됩니다. 위의 30일
-  1,000 USDC loan에서는 `{liveValue:exampleInitiationFee}` USDC입니다.
+- **Loan Initiation Fee** — lending amount에 대한 일회성 fee로,
+  origination 시 borrower가 pay합니다. 요율은 launch 전에 업데이트 중입니다.
+  위의 30일 1,000 USDC loan에서는 현재 설정으로 `{liveValue:exampleInitiationFee}` USDC입니다.
 
 두 fee 모두 vault에 VPFI를 hold하면 **최대 `{liveValue:tier4DiscountBps}`%
 discount**를 받을 수 있습니다(아래 참고). default나 liquidation에서는
@@ -282,7 +280,7 @@ early users가 가장 큰 emissions를 받습니다.
 ## 지원되는 chains는 무엇인가요?
 
 Vaipakam은 각 supported chain에서 independent deployment로 실행됩니다:
-**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**.
+**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**, **BNB Chain**.
 
 Base에서 open된 loan은 Base에서 settle됩니다. Arbitrum에서 open된 loan은
 Arbitrum에서 settle됩니다. cross-chain debt는 없습니다. chains를 넘나드는 것은
@@ -309,9 +307,9 @@ VPFI token과 daily reward denominator뿐입니다(활발한 chains와 조용한
 2. **Offer Book**에서 자신의 collateral과 지불 가능한 APR에 맞는 offer를
    browse합니다.
 3. **Accept**를 click하고 두 transactions에 sign하면, loan amount가
-   wallet으로 들어옵니다(Loan Initiation Fee 차감 후).
-4. due date plus grace period 전에 repay합니다. collateral이 unlock되어
-   wallet으로 돌아옵니다.
+   당신 자신의 vault로 들어옵니다(Loan Initiation Fee 차감 후).
+4. due date plus grace period 전에 repay합니다. collateral이 당신 자신의
+   vault에서 unlock됩니다.
 
 **NFT를 rent하거나 list**하고 싶다면:
 

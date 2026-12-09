@@ -84,7 +84,7 @@ In dem Moment, in dem die Annahme erfolgt:
   Rückzahlung geschuldet"
 - Die Kreditlaufzeit-Uhr beginnt zu ticken
 
-Eine kleine **Kreditinitiierungsgebühr** (nach Laufzeit des Kredits; siehe die Gebühren unten) wird vom verliehenen
+Eine kleine **Kreditinitiierungsgebühr** (siehe die Gebühren unten) wird vom verliehenen
 Betrag abgezogen und an die Protokoll-Treasury weitergeleitet. Der
 Kreditnehmer erhält also `{liveValue:exampleBorrowerReceives}` USDC, nicht 1.000. (Wer **VPFI** hält, zahlt eine
 geringere Gebühr — sofern die Rabatt-Einstellung aktiviert ist und das
@@ -115,9 +115,9 @@ gerundete Zahl von einer anderen abzieht, landet deshalb einen Cent
 daneben — abgerechnet wird mit den ungerundeten Beträgen.
 
 In Ihrem Dashboard sehen Sie einen **Beanspruchen**-Button. Sie
-klicken, und die `{liveValue:exampleLenderNet}` USDC wandern aus der Abwicklung in Ihr
-Wallet. Der Kreditnehmer klickt auf Beanspruchen und sein WETH
-wandert in sein Wallet. Der Kredit ist abgeschlossen.
+klicken, und die `{liveValue:exampleLenderNet}` USDC wandern in Ihren eigenen
+Vault. Der Kreditnehmer klickt auf Beanspruchen und sein WETH
+wandert in seinen eigenen Vault. Der Kredit ist abgeschlossen.
 
 ### Schritt 4 — Was, wenn der Kreditnehmer nicht zurückzahlt?
 
@@ -226,13 +226,10 @@ Zwei Gebühren, beide klein:
   einem 30-Tage-Kredit zu 8 % APR über 1.000 USDC verdient der
   Kreditgeber ~6,58 USDC Zinsen, davon sind ~0,132 USDC die
   Zinsgebühr beim Standard-Satz.
-- **Kreditinitiierungsgebühr** — ein Anteil des Verleihbetrags, der
-  von der Laufzeit des Kredits abhängt, vom Kreditnehmer bei der
-  Erstellung gezahlt: `{liveValue:loanInitiationFeeBps}` % für eine Laufzeit bis
-  `{liveValue:lifBaseTermDays}` Tage, gleichmäßig steigend auf `{liveValue:lifYearlyBps}` % bei
-  `{liveValue:lifYearDays}` Tagen, darüber hinaus `{liveValue:lifYearlyBps}` % je
-  `{liveValue:lifYearDays}` Tage Laufzeit, anteilig. Beim 30-Tage-Kredit über
-  1.000 USDC oben sind das `{liveValue:exampleInitiationFee}` USDC.
+- **Kreditinitiierungsgebühr** — eine einmalige Gebühr auf den
+  Verleihbetrag, vom Kreditnehmer bei der Erstellung gezahlt. Ihr
+  Tarif wird vor dem Start überarbeitet. Beim 30-Tage-Kredit über
+  1.000 USDC oben sind das nach heutigen Einstellungen `{liveValue:exampleInitiationFee}` USDC.
 
 Beide Gebühren können um **bis zu `{liveValue:tier4DiscountBps}` %
 rabattiert** werden, indem Sie VPFI im Vault halten (siehe unten).
@@ -327,7 +324,7 @@ Zwei Wege:
 
 Vaipakam läuft als unabhängige Bereitstellung auf jeder
 unterstützten Chain: **Ethereum**, **Base**, **Arbitrum**,
-**Optimism**, **Polygon**.
+**Optimism**, **Polygon**, **BNB Chain**.
 
 Ein auf Base eröffneter Kredit wird auf Base abgewickelt. Ein auf
 Arbitrum eröffneter Kredit wird auf Arbitrum abgewickelt. Es gibt
@@ -357,10 +354,10 @@ Wenn Sie **leihen** wollen:
 2. Durchsuchen Sie das **Angebotsbuch** nach einem Angebot, das zu
    Ihrer Sicherheit und dem APR passt, den Sie zahlen können.
 3. Klicken Sie auf **Annehmen**, unterschreiben Sie zwei
-   Transaktionen, und Sie erhalten den Kreditbetrag in Ihrem Wallet
+   Transaktionen, und Sie erhalten den Kreditbetrag in Ihrem eigenen Vault
    (abzüglich der Kreditinitiierungsgebühr).
 4. Zahlen Sie vor dem Fälligkeitsdatum plus Karenzzeit zurück. Ihre
-   Sicherheit wird zurück in Ihr Wallet entsperrt.
+   Sicherheit wird in Ihrem eigenen Vault entsperrt.
 
 Wenn Sie ein NFT **mieten oder listen** wollen:
 

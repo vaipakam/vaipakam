@@ -74,7 +74,7 @@ accept ஆகிறது.
   திரும்ப கிடைக்க வேண்டும்" என்று குறிக்கும்
 - Loan clock தொடங்குகிறது
 
-Loaned amount-லிருந்து சிறிய **Loan Initiation Fee** (loan காலத்தைப் பொறுத்தது; கீழே fees பார்க்கவும்) எடுக்கப்பட்டு protocol
+Loaned amount-லிருந்து சிறிய **Loan Initiation Fee** (கீழே fees பார்க்கவும்) எடுக்கப்பட்டு protocol
 treasury-க்கு செல்கிறது. அதனால் borrower 1,000 அல்ல, `{liveValue:exampleBorrowerReceives}` USDC பெறுகிறார். (**VPFI**
 வைத்திருந்தால் இந்த fee குறையும் — borrower discount அமைப்பை இயக்கியிருக்க
 வேண்டும், கடன் கொடுக்கப்படும் asset liquid-ஆக இருக்க வேண்டும் — அதனால்
@@ -103,8 +103,8 @@ settlement-க்கு நகர்கிறது. அதிலிருந்
 செய்யாத தொகைகளில் settle செய்கிறது.
 
 உங்கள் dashboard-ல் **Claim** button தெரியும். அதை click செய்தால் `{liveValue:exampleLenderNet}` USDC
-settlement-லிருந்து உங்கள் wallet-க்கு நகர்கிறது. Borrower claim செய்தால் WETH
-அவரது wallet-க்கு திரும்பும். Loan close ஆகிறது.
+உங்கள் சொந்த vault-க்கு நகர்கிறது. Borrower claim செய்தால் WETH
+அவரது சொந்த vault-க்கு திரும்பும். Loan close ஆகிறது.
 
 ### Step 4 — Borrower repay செய்யாவிட்டால்?
 
@@ -196,12 +196,10 @@ path-ஐ விளக்குகிறது. Consent box tick செய்ய�
   **interest**-ல் (principal-ல் அல்ல). 1,000 USDC-க்கு 30-day 8% APR loan எடுத்தால்,
   lender சுமார் 6.58 USDC interest பெறுகிறார்; அதில் default rate-ல் சுமார் 0.132
   USDC வட்டிக் கட்டணம்.
-- **Loan Initiation Fee** — loan காலத்தைப் பொறுத்த lending amount-ன் ஒரு பங்கு,
-  origination நேரத்தில் borrower செலுத்துவார்: `{liveValue:lifBaseTermDays}` நாட்கள் வரையிலான
-  காலத்துக்கு `{liveValue:loanInitiationFeeBps}`%, பின்னர் `{liveValue:lifYearDays}` நாட்களில் `{liveValue:lifYearlyBps}`%
-  வரை சீராக உயர்கிறது, அதற்கு மேல் காலத்தின் ஒவ்வொரு `{liveValue:lifYearDays}`
-  நாட்களுக்கும் `{liveValue:lifYearlyBps}`%, விகிதாசாரமாக. மேலே உள்ள 30-நாள் 1,000 USDC
-  loan-க்கு இது `{liveValue:exampleInitiationFee}` USDC.
+- **Loan Initiation Fee** — lending amount மீது ஒருமுறை fee,
+  origination நேரத்தில் borrower செலுத்துவார். இதன் விகிதங்கள் launch-க்கு
+  முன் update செய்யப்படுகின்றன. மேலே உள்ள 30-நாள் 1,000 USDC loan-க்கு,
+  இன்றைய settings-ல், இது `{liveValue:exampleInitiationFee}` USDC.
 
 இரண்டு fees-மும் vault-ல் VPFI hold செய்வதன் மூலம் **`{liveValue:tier4DiscountBps}`%
 வரை discount** பெறலாம் (கீழே பார்க்கவும்). Default அல்லது liquidation நேரத்தில்
@@ -282,7 +280,7 @@ Reward pool முதல் ஆறு மாதங்களில் மிக�
 ## எந்த chains ஆதரிக்கப்படுகின்றன?
 
 Vaipakam ஒவ்வொரு supported chain-லும் independent deployment-ஆக இயங்குகிறது:
-**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**.
+**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**, **BNB Chain**.
 
 Base-ல் opened loan Base-லேயே settle ஆகும். Arbitrum-ல் opened loan Arbitrum-லேயே
 settle ஆகும். Cross-chain debt இல்லை. Chains கடக்கும் ஒரே விஷயம் VPFI token மற்றும்
@@ -308,9 +306,9 @@ daily reward denominator. அது busy chains மற்றும் quiet chai
 2. உங்கள் collateral மற்றும் நீங்கள் செலுத்தக்கூடிய APR-க்கு match ஆகும் offer-ஐ
    **Offer Book**-ல் browse செய்யுங்கள்.
 3. **Accept** click செய்து, இரண்டு transactions sign செய்யுங்கள்; loan amount
-   உங்கள் wallet-ல் கிடைக்கும் (Loan Initiation Fee கழித்த பின்).
-4. Due date plus grace period-க்கு முன் repay செய்யுங்கள். உங்கள் collateral wallet-க்கு
-   unlock ஆகும்.
+   உங்கள் சொந்த vault-ல் கிடைக்கும் (Loan Initiation Fee கழித்த பின்).
+4. Due date plus grace period-க்கு முன் repay செய்யுங்கள். உங்கள் collateral உங்கள் சொந்த
+   vault-ல் unlock ஆகும்.
 
 நீங்கள் **NFT rent செய்ய அல்லது list செய்ய** விரும்பினால்:
 

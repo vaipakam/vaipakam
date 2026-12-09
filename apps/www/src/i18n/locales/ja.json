@@ -141,7 +141,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Vault-to-Vault レンディング",
-    "titleLine2": "固定金利。固定期間。",
+    "titleLine2": "<rate>固定金利。</rate><term>固定期間。</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "では、貸し手と借り手が合意した固定の利率と期間でトークンを貸し借りでき、NFT のレンタルもできます。貸し出す資金と担保は、各ユーザー自身のノンカストディアルな vault で保管されます。すべてのポジションはそれぞれの NFT によって追跡されるため、オファーから決済までの各ステップをオンチェーンで確認できます。",
     "launchApp": "Vaipakamを開く",
@@ -482,5 +482,68 @@
   "forProjects": {
     "statement": "誰でもプラットフォーム上でどのトークンでも使えます。プラットフォームはトークンやプロジェクトの掲載、審査、推奨を行いません。",
     "statementLabel": "トークンとプロジェクトについて"
+  },
+  "pageMeta": {
+    "landing": {
+      "title": "Vaipakam — ノンカストディアルなvault間の貸し借りとNFTレンタル",
+      "description": "Vaipakamで貸す、借りる、NFTを借りる。ノンカストディアルなvault間のプロトコルです。貸し手と借り手が固定金利と固定期間を合意します。プールも仲介者もありません。EIP-2535 Diamond標準で構築。"
+    },
+    "buyVpfi": {
+      "title": "VPFI — Vaipakamのネイティブトークン",
+      "description": "自分のvaultにVPFIを加えると、プロトコル手数料が最大24%割引になります。参加するローンごとに、自分の利用に応じたVPFIのインタラクション報酬も得られます。"
+    },
+    "discord": {
+      "title": "VaipakamのDiscordに参加 — コミュニティとサポート",
+      "description": "VaipakamのDiscordに参加して、質問したり、プロトコルの最新情報を受け取ったり、貸し手・借り手・開発者と話したりできます。"
+    },
+    "terms": {
+      "title": "利用規約 — Vaipakam",
+      "description": "ノンカストディアルなvault間の貸し借りプロトコルであるVaipakamの利用条件です。walletを接続する前にお読みください。"
+    },
+    "privacy": {
+      "title": "プライバシーポリシー — Vaipakam",
+      "description": "Vaipakamがwalletアドレス、オンチェーンの活動、クライアント側の分析をどう扱うか、そしてデータに関する権利の行使方法。"
+    },
+    "dataRights": {
+      "title": "あなたのデータの権利 — Vaipakam",
+      "description": "Vaipakamがブラウザに保存するデータをダウンロード・削除したり、同意を取り消したりできます。"
+    },
+    "overview": {
+      "title": "Vaipakamの概要 — vault間の貸し借りのしくみ",
+      "description": "Vaipakamをわかりやすく紹介します。貸す、借りる、NFTレンタル、プロトコル手数料、VPFIの割引ティア、各ポジションのルール、そして残るリスク。"
+    },
+    "userGuideBasic": {
+      "title": "ユーザーガイド（基本） — Vaipakam",
+      "description": "Vaipakamで最初の貸し手・借り手のオファーを作り、合うオファーを受け入れ、進行中のローンを管理する手順を一歩ずつ説明します。"
+    },
+    "userGuideAdvanced": {
+      "title": "ユーザーガイド（応用） — Vaipakam",
+      "description": "Vaipakamの応用的な操作：ヘルスファクターの管理、一部返済、借り換え、期限前の完済、NFTレンタル、清算、keeperの承認。"
+    },
+    "whitepaper": {
+      "title": "Vaipakamホワイトペーパー — 技術仕様",
+      "description": "Vaipakamの技術仕様：Diamondプロキシ構成、オラクルのクォーラム、清算エンジン、VPFIのトークノミクス、クロスチェーンのセキュリティ。"
+    },
+    "helpSearch": {
+      "title": "検索 — Vaipakamドキュメント",
+      "description": "Vaipakamの概要、ユーザーガイド、ホワイトペーパーから、あらゆる概念・関数・機能を検索できます。"
+    },
+    "adminKnobs": {
+      "title": "Protocol Consoleドキュメント — ガバナンスパラメータのリファレンス | Vaipakam",
+      "description": "ガバナンスで調整できるVaipakamの全パラメータのリファレンス：現在の既定値、固定の上限・下限、推奨される運用範囲 — LTVティア、手数料、猶予期間など。"
+    },
+    "forProjects": {
+      "title": "プロジェクトの方へ：プラットフォームによるトークンの扱い — Vaipakam",
+      "description": "プラットフォームがあらゆるトークンやコレクションについて何を読み取り、それで何を決め、プロジェクトのために決してしないことは何か。上場も審査も推奨もしません。"
+    },
+    "notFound": {
+      "title": "ページが見つかりません — Vaipakam",
+      "description": "このアドレスはvaipakam.comのページではありません。"
+    }
+  },
+  "notFound": {
+    "title": "ページが見つかりません",
+    "body": "このアドレスにページはありません。移動したか、リンクが間違っている可能性があります。",
+    "home": "ホームページへ"
   }
 }

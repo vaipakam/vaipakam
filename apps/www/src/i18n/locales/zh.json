@@ -141,7 +141,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "vault-to-vault借贷",
-    "titleLine2": "固定利率。固定期限。",
+    "titleLine2": "<rate>固定利率。</rate><term>固定期限。</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "让您以出借人与借款人约定的固定利率和期限借出和借入代币，并租赁 NFT。出借资金和抵押品保存在每位用户自己的非托管 vault 中。每个仓位都由其专属的 NFT 跟踪，从报价到结算的每一步都可在链上查看。",
     "launchApp": "启动 Vaipakam",
@@ -482,5 +482,68 @@
   "forProjects": {
     "statement": "任何人都可以在平台上使用任何代币。平台不上架、不审核、也不认可任何代币或项目。",
     "statementLabel": "关于代币和项目"
+  },
+  "pageMeta": {
+    "landing": {
+      "title": "Vaipakam — 非托管的 vault 到 vault 借贷与 NFT 租赁",
+      "description": "在 Vaipakam 上出借、借款和租用 NFT——一个非托管的 vault 到 vault 协议。出借人和借款人约定固定利率和固定期限。没有资金池，没有中间人。基于 EIP-2535 Diamond 标准构建。"
+    },
+    "buyVpfi": {
+      "title": "VPFI — Vaipakam 的原生代币",
+      "description": "把 VPFI 加入你自己的 vault，即可享受最高 24% 的协议费用折扣。你参与的每笔贷款还会按你自己的活动获得 VPFI 互动奖励。"
+    },
+    "discord": {
+      "title": "加入 Vaipakam Discord — 社区与支持",
+      "description": "加入 Vaipakam Discord 提问、获取协议动态，并与出借人、借款人和开发者交流。"
+    },
+    "terms": {
+      "title": "服务条款 — Vaipakam",
+      "description": "你使用 Vaipakam（一个非托管的 vault 到 vault 借贷协议）所适用的条款。连接 wallet 前请先阅读。"
+    },
+    "privacy": {
+      "title": "隐私政策 — Vaipakam",
+      "description": "Vaipakam 如何处理你的 wallet 地址、链上活动和客户端分析，以及如何行使你的数据权利。"
+    },
+    "dataRights": {
+      "title": "你的数据权利 — Vaipakam",
+      "description": "下载或删除 Vaipakam 保存在你浏览器中的数据，或撤回你的同意。"
+    },
+    "overview": {
+      "title": "Vaipakam 概览 — vault 到 vault 借贷如何运作",
+      "description": "通俗介绍 Vaipakam：出借、借款、租用 NFT、协议费用、VPFI 折扣等级，以及每个仓位背后的规则，包括仍然存在的风险。"
+    },
+    "userGuideBasic": {
+      "title": "用户指南（基础） — Vaipakam",
+      "description": "一步步教你在 Vaipakam 上创建第一个出借或借款报价、接受合适的报价并管理进行中的贷款。"
+    },
+    "userGuideAdvanced": {
+      "title": "用户指南（进阶） — Vaipakam",
+      "description": "Vaipakam 的进阶操作：健康因子管理、部分还款、再融资、提前结清、NFT 租赁、清算和 keeper 授权。"
+    },
+    "whitepaper": {
+      "title": "Vaipakam 白皮书 — 技术规范",
+      "description": "Vaipakam 的技术规范：Diamond 代理架构、预言机法定数、清算引擎、VPFI 代币经济和跨链安全。"
+    },
+    "helpSearch": {
+      "title": "搜索 — Vaipakam 文档",
+      "description": "在 Vaipakam 概览、用户指南和白皮书中搜索任何概念、函数或功能。"
+    },
+    "adminKnobs": {
+      "title": "Protocol Console 文档 — 治理参数参考 | Vaipakam",
+      "description": "所有可由治理调整的 Vaipakam 参数参考：当前默认值、固定上下限和建议运行区间——LTV 等级、费用、宽限期等。"
+    },
+    "forProjects": {
+      "title": "面向项目：平台如何对待任何代币 — Vaipakam",
+      "description": "平台读取任何代币或合集的哪些信息、每项读数决定什么，以及平台从不为项目做的事。不上架、不审核、不背书。"
+    },
+    "notFound": {
+      "title": "页面未找到 — Vaipakam",
+      "description": "此地址不是 vaipakam.com 上的页面。"
+    }
+  },
+  "notFound": {
+    "title": "页面未找到",
+    "body": "此地址没有页面。它可能已被移动，或链接输入有误。",
+    "home": "前往首页"
   }
 }

@@ -141,7 +141,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Préstamos vault-to-vault",
-    "titleLine2": "Tasa fija. Plazo fijo.",
+    "titleLine2": "<rate>Tasa fija.</rate> <term>Plazo fijo.</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "te permite prestar y pedir prestados tokens a una tasa y un plazo fijos acordados entre prestamista y prestatario, y alquilar NFT. Los fondos para prestar y la garantía esperan en el vault propio y sin custodia de cada usuario. Cada posición se rastrea mediante su propio NFT, de modo que cada paso desde la oferta hasta la liquidación es visible en cadena.",
     "launchApp": "Abrir Vaipakam",
@@ -482,5 +482,68 @@
   "forProjects": {
     "statement": "Cualquier persona puede usar cualquier token en la plataforma. La plataforma no lista, revisa ni respalda tokens ni proyectos.",
     "statementLabel": "Sobre tokens y proyectos"
+  },
+  "pageMeta": {
+    "landing": {
+      "title": "Vaipakam — Préstamos de bóveda a bóveda sin custodia y alquiler de NFT",
+      "description": "Presta, pide prestado y alquila NFT en Vaipakam, un protocolo sin custodia de bóveda a bóveda. Prestamista y prestatario acuerdan una tasa y un plazo fijos. Sin pools, sin intermediarios. Construido sobre el estándar Diamond EIP-2535."
+    },
+    "buyVpfi": {
+      "title": "VPFI — el token nativo de Vaipakam",
+      "description": "Añade VPFI a tu propia bóveda para obtener hasta un 24 % de descuento en las comisiones del protocolo. Cada préstamo en el que participas también genera recompensas de interacción en VPFI, según tu propia actividad."
+    },
+    "discord": {
+      "title": "Únete al Discord de Vaipakam — comunidad y soporte",
+      "description": "Únete al Discord de Vaipakam para hacer preguntas, recibir novedades del protocolo y hablar con prestamistas, prestatarios y desarrolladores."
+    },
+    "terms": {
+      "title": "Términos del servicio — Vaipakam",
+      "description": "Los términos que rigen tu uso de Vaipakam, un protocolo sin custodia de préstamos de bóveda a bóveda. Léelos antes de conectar una billetera."
+    },
+    "privacy": {
+      "title": "Política de privacidad — Vaipakam",
+      "description": "Cómo trata Vaipakam tu dirección de billetera, tu actividad on-chain y la analítica del lado del cliente, y cómo ejercer tus derechos sobre tus datos."
+    },
+    "dataRights": {
+      "title": "Tus derechos sobre los datos — Vaipakam",
+      "description": "Descarga o borra los datos que Vaipakam guarda en tu navegador, o retira tu consentimiento."
+    },
+    "overview": {
+      "title": "Visión general de Vaipakam — cómo funcionan los préstamos de bóveda a bóveda",
+      "description": "Un recorrido sencillo por Vaipakam: prestar, pedir prestado, alquilar NFT, comisiones del protocolo, niveles de descuento VPFI y las reglas de cada posición, incluidos los riesgos que quedan."
+    },
+    "userGuideBasic": {
+      "title": "Guía de usuario (básica) — Vaipakam",
+      "description": "Guía paso a paso para crear tu primera oferta de prestamista o prestatario, aceptar ofertas que encajen y gestionar préstamos activos en Vaipakam."
+    },
+    "userGuideAdvanced": {
+      "title": "Guía de usuario (avanzada) — Vaipakam",
+      "description": "Flujos avanzados en Vaipakam: gestión del factor de salud, pago parcial, refinanciación, cierre anticipado, alquiler de NFT, liquidaciones y autorización de keepers."
+    },
+    "whitepaper": {
+      "title": "Whitepaper de Vaipakam — especificación técnica",
+      "description": "La especificación técnica de Vaipakam: arquitectura de proxy Diamond, quórum de oráculos, motor de liquidación, tokenomics de VPFI y seguridad entre cadenas."
+    },
+    "helpSearch": {
+      "title": "Búsqueda — documentación de Vaipakam",
+      "description": "Busca en la visión general, la guía de usuario y el whitepaper de Vaipakam cualquier concepto, función o característica."
+    },
+    "adminKnobs": {
+      "title": "Documentación de la Protocol Console — referencia de parámetros de gobernanza | Vaipakam",
+      "description": "Referencia de cada parámetro de Vaipakam ajustable por gobernanza: valores actuales, límites fijos y zonas operativas recomendadas — niveles de LTV, comisiones, periodos de gracia y más."
+    },
+    "forProjects": {
+      "title": "Para proyectos: cómo trata la plataforma cualquier token — Vaipakam",
+      "description": "Qué lee la plataforma de cualquier token o colección, qué decide cada lectura y qué no hace nunca por un proyecto. Sin listado, sin revisión, sin respaldo."
+    },
+    "notFound": {
+      "title": "Página no encontrada — Vaipakam",
+      "description": "Esta dirección no es una página de vaipakam.com."
+    }
+  },
+  "notFound": {
+    "title": "Página no encontrada",
+    "body": "No hay ninguna página en esta dirección. Puede que se haya movido o que el enlace esté mal escrito.",
+    "home": "Ir a la página de inicio"
   }
 }

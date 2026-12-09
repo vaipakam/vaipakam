@@ -1,10 +1,10 @@
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { Suspense, lazy, useEffect } from 'react';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ConsentBanner from './components/ConsentBanner';
 import { ScrollToHash } from './components/ScrollToHash';
-import { LocaleResolver } from './components/LocaleResolver';
+import { LocaleResolver, isSupportedLocale } from './components/LocaleResolver';
 import { DefaultLocaleRedirect } from './components/DefaultLocaleRedirect';
 import type { ReactElement } from 'react';
 import { trackPageView } from './lib/analytics';
@@ -38,6 +38,7 @@ const Overview = lazy(() => import('./pages/Overview'));
 const UserGuide = lazy(() => import('./pages/UserGuide'));
 const Whitepaper = lazy(() => import('./pages/Whitepaper'));
 const HelpSearch = lazy(() => import('./pages/HelpSearch'));
+const NotFound = lazy(() => import('./pages/NotFound'));
 // `/for-projects` — the guide for teams behind a token or a collection (#3884).
 const ForProjects = lazy(() => import('./pages/ForProjects'));
 // `/protocol-console/docs` — canonical home for the Admin
@@ -162,6 +163,10 @@ function pageRoutes(): ReactElement {
        *  defi-side `/protocol-console` dashboard's info-icons
        *  deep-link to anchors here via `marketingUrl()`. */}
       <Route path="protocol-console/docs" element={<AdminKnobsDocs />} />
+      {/* #4397: any other path is not a page. The Worker already answers
+          it with 404.html and a 404 status; this renders the same page
+          after the app mounts. */}
+      <Route path="*" element={<NotFound />} />
     </>
   );
 }
@@ -199,6 +204,18 @@ function AnalyticsPageViews() {
   return null;
 }
 
+/**
+ * The locale-prefixed tree. Its first segment is a locale only when it is a
+ * supported one: `/zzz-not-a-page` used to match here as an unknown locale
+ * and render the home page under that address (#4397). Any other first
+ * segment is a path the site does not have.
+ */
+function LocalePrefixedTree() {
+  const { locale } = useParams<{ locale?: string }>();
+  if (!isSupportedLocale(locale)) return <NotFound />;
+  return <LocaleResolver />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -214,7 +231,7 @@ export default function App() {
           </Route>
 
           {/* Locale-prefixed tree — same shape as defi for SEO consistency. */}
-          <Route path=":locale" element={<LocaleResolver />}>
+          <Route path=":locale" element={<LocalePrefixedTree />}>
             {pageRoutes()}
           </Route>
         </Routes>

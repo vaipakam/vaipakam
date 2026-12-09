@@ -141,7 +141,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Vault-to-Vault-Kreditvergabe",
-    "titleLine2": "Fester Zins. Feste Laufzeit.",
+    "titleLine2": "<rate>Fester Zins.</rate> <term>Feste Laufzeit.</term>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "lässt Sie Token zu einem festen Zinssatz und einer festen Laufzeit verleihen und ausleihen, die Kreditgeber und Kreditnehmer vereinbaren, und NFTs vermieten. Verleihmittel und Sicherheiten liegen im eigenen, nicht verwahrenden Vault jedes Nutzers. Jede Position wird durch ein eigenes NFT verfolgt, sodass jeder Schritt vom Angebot bis zur Abwicklung on-chain sichtbar ist.",
     "launchApp": "Vaipakam öffnen",
@@ -482,5 +482,68 @@
   "forProjects": {
     "statement": "Jede Person kann jeden Token auf der Plattform verwenden. Die Plattform listet, prüft oder empfiehlt keine Token oder Projekte.",
     "statementLabel": "Über Token und Projekte"
+  },
+  "pageMeta": {
+    "landing": {
+      "title": "Vaipakam — Nicht verwahrendes Verleihen und Leihen von Vault zu Vault & NFT-Vermietung",
+      "description": "Verleihen, leihen und NFTs mieten auf Vaipakam — ein nicht verwahrendes Protokoll von Vault zu Vault. Kreditgeber und Kreditnehmer vereinbaren einen festen Zinssatz und eine feste Laufzeit. Keine Pools, keine Mittelsleute. Gebaut auf dem EIP-2535-Diamond-Standard."
+    },
+    "buyVpfi": {
+      "title": "VPFI — der native Token von Vaipakam",
+      "description": "Fügen Sie VPFI Ihrem eigenen Vault hinzu, um bis zu 24 % Rabatt auf Protokollgebühren freizuschalten. Jeder Kredit, an dem Sie teilnehmen, bringt zudem VPFI-Interaktionsprämien, bemessen an Ihrer eigenen Aktivität."
+    },
+    "discord": {
+      "title": "Dem Vaipakam-Discord beitreten — Community & Support",
+      "description": "Treten Sie dem Vaipakam-Discord bei, um Fragen zu stellen, Neuigkeiten zum Protokoll zu erhalten und sich mit Kreditgebern, Kreditnehmern und Entwicklern auszutauschen."
+    },
+    "terms": {
+      "title": "Nutzungsbedingungen — Vaipakam",
+      "description": "Die Bedingungen für Ihre Nutzung von Vaipakam, einem nicht verwahrenden Verleih- und Leihprotokoll von Vault zu Vault. Bitte lesen Sie sie, bevor Sie ein Wallet verbinden."
+    },
+    "privacy": {
+      "title": "Datenschutzerklärung — Vaipakam",
+      "description": "Wie Vaipakam mit Ihrer Wallet-Adresse, Ihrer On-Chain-Aktivität und clientseitigen Analysen umgeht — und wie Sie Ihre Datenrechte ausüben."
+    },
+    "dataRights": {
+      "title": "Ihre Datenrechte — Vaipakam",
+      "description": "Laden Sie die clientseitigen Daten herunter, die Vaipakam in Ihrem Browser speichert, löschen Sie sie oder widerrufen Sie Ihre Einwilligung."
+    },
+    "overview": {
+      "title": "Vaipakam-Überblick — so funktioniert Verleihen von Vault zu Vault",
+      "description": "Ein verständlicher Rundgang durch Vaipakam: verleihen, leihen, NFTs mieten, Protokollgebühren, VPFI-Rabattstufen und die Regeln hinter jeder Position, einschließlich der verbleibenden Risiken."
+    },
+    "userGuideBasic": {
+      "title": "Benutzerhandbuch (Einfach) — Vaipakam",
+      "description": "Schritt für Schritt zum ersten Kreditgeber- oder Kreditnehmerangebot, zum Annehmen passender Angebote und zur Verwaltung laufender Kredite auf Vaipakam."
+    },
+    "userGuideAdvanced": {
+      "title": "Benutzerhandbuch (Erweitert) — Vaipakam",
+      "description": "Fortgeschrittene Abläufe auf Vaipakam: Health Factor im Blick behalten, Teilrückzahlung, Refinanzierung, vorzeitige Schließung, NFT-Vermietung, Liquidationen und Keeper-Berechtigungen."
+    },
+    "whitepaper": {
+      "title": "Vaipakam-Whitepaper — technische Spezifikation",
+      "description": "Die technische Spezifikation von Vaipakam: Diamond-Proxy-Architektur, Oracle-Quorum, Liquidationsmechanik, VPFI-Tokenomics und Cross-Chain-Sicherheit."
+    },
+    "helpSearch": {
+      "title": "Suche — Vaipakam-Dokumentation",
+      "description": "Durchsuchen Sie Überblick, Benutzerhandbuch und Whitepaper von Vaipakam nach jedem Begriff, jeder Funktion oder jedem Feature."
+    },
+    "adminKnobs": {
+      "title": "Protocol-Console-Dokumentation — Referenz der Governance-Parameter | Vaipakam",
+      "description": "Referenz aller per Governance einstellbaren Vaipakam-Parameter: aktuelle Standardwerte, feste Grenzen und empfohlene Betriebsbereiche — LTV-Stufen, Gebühren, Karenzzeiten und mehr."
+    },
+    "forProjects": {
+      "title": "Für Projekte: wie die Plattform jeden Token behandelt — Vaipakam",
+      "description": "Was die Plattform über jeden Token oder jede Sammlung liest, was jede Angabe entscheidet und was sie für ein Projekt nie tut. Keine Listung, keine Prüfung, keine Empfehlung."
+    },
+    "notFound": {
+      "title": "Seite nicht gefunden — Vaipakam",
+      "description": "Diese Adresse ist keine Seite auf vaipakam.com."
+    }
+  },
+  "notFound": {
+    "title": "Seite nicht gefunden",
+    "body": "Unter dieser Adresse gibt es keine Seite. Sie wurde vielleicht verschoben, oder der Link ist falsch geschrieben.",
+    "home": "Zur Startseite"
   }
 }

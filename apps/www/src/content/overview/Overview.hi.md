@@ -78,7 +78,7 @@ Accept होते ही:
   वापस मिलना है"
 - Loan clock चलना शुरू हो जाता है
 
-Loaned amount से एक छोटी **Loan Initiation Fee** (loan की अवधि से तय; नीचे fees देखें) ली जाती है और
+Loaned amount से एक छोटी **Loan Initiation Fee** (नीचे fees देखें) ली जाती है और
 protocol treasury को भेजी जाती है। इसलिए borrower को 1,000 नहीं, `{liveValue:exampleBorrowerReceives}`
 USDC मिलते हैं। (**VPFI** रखने पर यह fee कम हो जाती है — बशर्ते borrower ने
 discount सेटिंग चालू कर रखी हो और उधार दिया गया asset liquid हो — इसलिए
@@ -108,8 +108,8 @@ USDC loan settlement में move होते हैं। इसमें �
 पर settle करता है।
 
 आपके dashboard पर **Claim** button दिखता है। आप click करते हैं और
-`{liveValue:exampleLenderNet}` USDC settlement से आपके wallet में move हो जाते हैं।
-Borrower claim करता है, उसका WETH उसके wallet में लौटता है, और loan
+`{liveValue:exampleLenderNet}` USDC आपके अपने vault में move हो जाते हैं।
+Borrower claim करता है, उसका WETH उसके अपने vault में लौटता है, और loan
 close हो जाता है।
 
 ### Step 4 — अगर borrower repay नहीं करता तो?
@@ -211,12 +211,10 @@ accept नहीं करने देगा।
   जो आप lender के रूप में कमाते हैं (principal का नहीं)। 1,000 USDC
   के 30-day 8% APR loan पर lender ~6.58 USDC interest कमाता है,
   जिसमें से ~0.132 USDC default rate पर ब्याज शुल्क है।
-- **Loan Initiation Fee** — lending amount का हिस्सा, जो loan की
-  अवधि से तय होता है, origination पर borrower द्वारा paid: `{liveValue:lifBaseTermDays}`
-  दिन तक की अवधि के लिए `{liveValue:loanInitiationFeeBps}`%, फिर `{liveValue:lifYearDays}` दिन पर
-  `{liveValue:lifYearlyBps}`% तक समान रूप से बढ़ती है, और उसके बाद अवधि के हर
-  `{liveValue:lifYearDays}` दिन के लिए `{liveValue:lifYearlyBps}`%, अनुपात में। ऊपर के 30-दिन
-  1,000 USDC loan पर यह `{liveValue:exampleInitiationFee}` USDC है।
+- **Loan Initiation Fee** — lending amount पर एक बार की fee, जो
+  origination पर borrower द्वारा paid होती है। इसकी दरें launch से पहले
+  update हो रही हैं। ऊपर के 30-दिन 1,000 USDC loan पर, आज की settings में,
+  यह `{liveValue:exampleInitiationFee}` USDC है।
 
 दोनों fees को vault में VPFI hold करके **`{liveValue:tier4DiscountBps}`%
 तक discount** किया जा सकता है (नीचे देखें)। Default या liquidation पर
@@ -303,7 +301,7 @@ Reward pool पहले छह महीनों में सबसे बड
 ## किन chains पर?
 
 Vaipakam हर supported chain पर independent deployment के रूप में चलता
-है: **Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**।
+है: **Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**, **BNB Chain**।
 
 Base पर open हुआ loan Base पर ही settle होता है। Arbitrum पर open हुआ
 loan Arbitrum पर ही settle होता है। Cross-chain debt नहीं है। Chains
@@ -330,9 +328,9 @@ loan Arbitrum पर ही settle होता है। Cross-chain debt न�
 2. **Offer Book** में ऐसी offer browse करें जो आपके collateral और
    आपके pay कर सकने वाले APR से match करती हो।
 3. **Accept** पर click करें, दो transactions sign करें, और loan amount
-   आपके wallet में आ जाता है (Loan Initiation Fee घटाकर)।
+   आपके अपने vault में आ जाता है (Loan Initiation Fee घटाकर)।
 4. Due date plus grace period से पहले repay करें। आपका collateral
-   unlock होकर आपके wallet में वापस आ जाता है।
+   आपके अपने vault में unlock हो जाता है।
 
 अगर आप **NFT rent या list** करना चाहते हैं:
 

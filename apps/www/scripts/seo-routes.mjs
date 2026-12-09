@@ -81,6 +81,13 @@ export const ROUTES = [
   ...(PROTOCOL_CONSOLE_PUBLIC ? ['/protocol-console/docs'] : []),
 ];
 
+/** Routes that are rendered and prerendered for visitors but never
+ *  indexed (#4397): the page declares `noindex,follow`, so it is left out
+ *  of the sitemap, and the prerender checks every snapshot of it carries
+ *  that directive. A search-results page is not a page a search engine
+ *  should list. */
+export const NOINDEX_ROUTES = ['/help/search'];
+
 /** Compose a localised URL — English at the unprefixed root, every
  *  other locale gets a `/<locale>/` prefix. Mirrors the
  *  `withLocalePrefix` helper in src/components/LocaleResolver.tsx. */
@@ -96,7 +103,9 @@ export function localizedPath(route, locale) {
  * the same declaration `src/lib/indexedLocales.ts` reads at runtime:
  *
  *   - a pattern: a locale is indexed when its body file exists;
- *   - `null`: the body is English by design, so English alone;
+ *   - `null`: English alone — the body is English by design (the legal
+ *     texts), or the page is too thin for its copies to be worth indexing
+ *     (`/discord`, #4397): its copies canonicalise to the English page;
  *   - no entry: the body is the catalogue, so every translated locale.
  *
  * Every locale still gets a prerendered copy, for visitors; a copy that

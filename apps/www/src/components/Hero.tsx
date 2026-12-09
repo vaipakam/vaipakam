@@ -1,6 +1,6 @@
 import { L as Link } from "./L";
 import { ArrowRight, Coins } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { appUrl } from "../lib/appUrl";
 import "./Hero.css";
 
@@ -16,7 +16,18 @@ export default function Hero() {
           <h1 className="hero-title">
             {t('hero.titleLine1')}
             <br />
-            <span className="hero-gradient">{t('hero.titleLine2')}</span>
+            {/* Each phrase is its own no-wrap span (from the translation
+                string), so a narrow screen breaks between the two phrases
+                and never inside one (#4397). */}
+            <span className="hero-gradient">
+              <Trans
+                i18nKey="hero.titleLine2"
+                components={{
+                  rate: <span className="hero-phrase" />,
+                  term: <span className="hero-phrase" />,
+                }}
+              />
+            </span>
           </h1>
 
           <p className="hero-subtitle">

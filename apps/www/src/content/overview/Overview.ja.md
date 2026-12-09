@@ -75,7 +75,7 @@ Acceptされた瞬間に:
   戻す権利」を表します
 - Loan clockが動き始めます
 
-Loaned amountから小さな**Loan Initiation Fee**（loanの期間で決まります。下のfeesを参照）が差し引かれ、
+Loaned amountから小さな**Loan Initiation Fee**（下のfeesを参照）が差し引かれ、
 protocol treasuryへ送られます。そのためborrowerが受け取るのは
 1,000 USDCではなく`{liveValue:exampleBorrowerReceives}` USDCです。（**VPFI**を保有していると
 このfeeが下がり、borrowerは1,000 USDCのうちより多くを受け取れます。ただし
@@ -104,8 +104,8 @@ USDCがloan settlementへ移動します。そこから:
 1 centずれます。protocolは丸める前の金額でsettleします。
 
 dashboardに**Claim** buttonが表示されます。clickすると、`{liveValue:exampleLenderNet}`
-USDCがsettlementからあなたのwalletへ移動します。borrowerもclaimすると、
-WETHが相手のwalletへ戻ります。これでloanはcloseされます。
+USDCがあなた自身のvaultへ移動します。borrowerもclaimすると、
+WETHが相手自身のvaultへ戻ります。これでloanはcloseされます。
 
 ### Step 4 — Borrowerがrepayしなかったら？
 
@@ -202,11 +202,9 @@ Feesは2つだけで、どちらも小さいものです。
   **interest**の割合です（principalの割合ではありません）。1,000 USDC、
   30-day、8% APRのloanでは、lenderは約6.58 USDCのinterestを得て、
   そのうちdefault rateで約0.132 USDCが利息手数料になります。
-- **Loan Initiation Fee** — loanの期間で決まるlending amountの割合で、
-  origination時にborrowerが支払います。期間 `{liveValue:lifBaseTermDays}` 日までは
-  `{liveValue:loanInitiationFeeBps}`%、`{liveValue:lifYearDays}` 日で `{liveValue:lifYearlyBps}`% まで均等に上がり、
-  それを超えると期間 `{liveValue:lifYearDays}` 日ごとに `{liveValue:lifYearlyBps}`% が日割りで
-  かかります。上の30日・1,000 USDC loanなら `{liveValue:exampleInitiationFee}` USDCです。
+- **Loan Initiation Fee** — lending amountにかかる一回限りのfeeで、
+  origination時にborrowerが支払います。料率はlaunch前に更新中です。
+  上の30日・1,000 USDC loanなら、現在の設定で `{liveValue:exampleInitiationFee}` USDCです。
 
 どちらのfeeも、vaultにVPFIをholdすることで**最大
 `{liveValue:tier4DiscountBps}`% discount**を受けられます（下記参照）。
@@ -287,7 +285,7 @@ Reward poolは最初の6か月が最も大きく、その後7年かけてtaper�
 ## 対応しているchainsは？
 
 Vaipakamは、supported chainごとにindependent deploymentとして動作します:
-**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**。
+**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**, **BNB Chain**。
 
 BaseでopenしたloanはBaseでsettleします。Arbitrumでopenしたloanは
 Arbitrumでsettleします。cross-chain debtはありません。chainsをまたぐ
@@ -314,9 +312,9 @@ chainsの間でrewardsをfairにするため）。
 2. **Offer Book**で、自分のcollateralと支払えるAPRに合うofferを
    browseします。
 3. **Accept**をclickし、2つのtransactionsにsignすると、loan amount
-   がwalletに入ります（Loan Initiation Feeを差し引いた額）。
-4. due date plus grace periodまでにrepayします。collateralはunlock
-   され、walletに戻ります。
+   があなた自身のvaultに入ります（Loan Initiation Feeを差し引いた額）。
+4. due date plus grace periodまでにrepayします。collateralはあなた自身の
+   vaultでunlockされます。
 
 **NFTをrentまたはlist**したい場合:
 
