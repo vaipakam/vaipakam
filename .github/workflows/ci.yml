@@ -601,7 +601,12 @@ jobs:
     # (13, 28 and 5 min), and was cancelled at 90 min with only step 4's
     # ABI parity left to run. A cancelled run saves no forge cache, so the
     # rerun is cold again and times out the same way.
-    timeout-minutes: 120
+    #
+    # 120 -> 180 (batch PR #4345, 2026-12-09): a cold run took 37 min for
+    # step 1 (456 files) and 66 min for step 2's four chunks (20, 27, 17
+    # and 0 min). Every test passed; it was cancelled at 120 min inside
+    # step 4's ABI parity, the same way, twice.
+    timeout-minutes: 180
     # #290 — every forge invocation in this job runs under the
     # narrow-scope `cifast` profile defined in `contracts/foundry.toml`.
     # It cut peak RSS from ~17.7 GB to ~3.2 GB when it was written. Growth
