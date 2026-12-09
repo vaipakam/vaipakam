@@ -2121,6 +2121,7 @@
 {"type":"event","name":"DefaultImageURIUpdated","inputs":[{"name":"isLender","type":"bool","indexed":true,"internalType":"bool"},{"name":"uri","type":"string","indexed":false,"internalType":"string"}],"anonymous":false},
 {"type":"event","name":"ExternalUrlBaseUpdated","inputs":[{"name":"newBase","type":"string","indexed":false,"internalType":"string"}],"anonymous":false},
 {"type":"event","name":"StatusImageURIUpdated","inputs":[{"name":"status","type":"uint8","indexed":true,"internalType":"enum LibVaipakam.LoanPositionStatus"},{"name":"isLender","type":"bool","indexed":true,"internalType":"bool"},{"name":"uri","type":"string","indexed":false,"internalType":"string"}],"anonymous":false},
+{"type":"error","name":"ExternalUrlBaseInvalid","inputs":[{"name":"base","type":"string","internalType":"string"},{"name":"at","type":"uint256","internalType":"uint256"}]},
 {"type":"error","name":"StringsInsufficientHexLength","inputs":[{"name":"value","type":"uint256","internalType":"uint256"},{"name":"length","type":"uint256","internalType":"uint256"}]},
 {"type":"function","name":"approveKeeper","inputs":[{"name":"keeper","type":"address","internalType":"address"},{"name":"actions","type":"uint16","internalType":"uint16"}],"outputs":[],"stateMutability":"nonpayable"},
 {"type":"function","name":"enforcePositionMoveNotSanctioned","inputs":[{"name":"from","type":"address","internalType":"address"},{"name":"to","type":"address","internalType":"address"}],"outputs":[],"stateMutability":"nonpayable"},

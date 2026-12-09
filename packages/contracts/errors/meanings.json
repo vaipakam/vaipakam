@@ -964,6 +964,10 @@
       "actor": "user",
       "message": "The loan is past its grace period, so the exit instruction can no longer run. The loan now follows the default route. Nothing was sold."
     },
+    "ExternalUrlBaseInvalid": {
+      "actor": "operator",
+      "message": "The link base for position tokens was refused. It must be the app origin only: start with https://, use plain printable characters with no quote, backslash or space, and not end in a slash. The position shown is the first character at fault. Nothing was changed."
+    },
     "FallbackEndNotReached": {
       "actor": "user",
       "message": "This loan's fallback period has not ended yet, so it cannot be finished in kind. Try again after the date shown, which moves later while the platform is paused. Nothing was changed."
