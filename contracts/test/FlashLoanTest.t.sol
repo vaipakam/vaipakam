@@ -862,6 +862,12 @@ contract FlashLoanTest is InstantMarketBase {
         vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, address(this)));
         _flash(100 ether, _one(lender2));
         m.setFlagged(address(this), false);
+        // PLT-065: the borrower's step opens exposure, so an unreadable
+        // screen refuses it rather than passing it.
+        m.setRevertOnRead(true);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _flash(100 ether, _one(lender2));
+        m.setRevertOnRead(false);
 
         LegalFacet(address(diamond)).setNetworkClosing(true);
         (, uint64 since) = LegalFacet(address(diamond)).getNetworkClosing();

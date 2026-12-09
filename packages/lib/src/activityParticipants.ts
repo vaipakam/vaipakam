@@ -84,14 +84,18 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['AdvanceShortfallRaised', ['slotOwner']],
   ['AdvanceSlotSet', ['owner']],
   ['BuyingSlotSet', ['owner']],
+  ['SwapInSlotSet', ['owner']],
   ['SaleInstructionSet', ['holder']],
   ['SaleInstructionCleared', ['holder']],
   ['SettlementLegReleased', ['payer']],
   ['TreasuryShareParked', ['owner']],
   ['TreasuryShareReleased', ['owner']],
   ['AutoListOptOutCleared', ['clearedBy']],
+  ['AutoListOptedOut', ['optedOutBy']],
   ['LenderBackstopOptInSet', ['lenderNftOwner']],
   ['CollateralAdded', ['borrower']],
+  // #4191 — the vault owner, the wallet that called and the consenting lender.
+  ['CollateralSwapped', ['vaultOwner', 'actor', 'consentingLender']],
   ['PartialCollateralWithdrawn', ['borrower']],
   // `from` is the side's previous holder, `to` its current one.
   ['CollateralConsolidated', ['from', 'to']],
@@ -206,6 +210,10 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['SignedOfferMatched', ['signer', 'matcher']],
   ['SignedOfferCancelled', ['signer']],
   ['SignedOfferNonceBurned', ['signer']],
+  // #3973 — the account voided one of its own accept-terms or adoption
+  // nonces, so a signature it gave can no longer be used.
+  ['AcceptNonceVoided', ['account']],
+  ['AdoptionNonceVoided', ['account']],
   ['SignedOfferCancelFloorRaised', ['signer']],
   // ── Lender intents.
   ['LenderIntentSet', ['owner']],
@@ -223,6 +231,11 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // A slot's own live principal on the common ledger, stated at each fill,
   // repayment and release of one of its loans.
   ['SlotLedgerSet', ['owner']],
+  // #4163 — how long the owner's lending balance has waited, moved by money
+  // that arrived; and the time a fill from one of the lender's slots counts
+  // as having waited.
+  ['LendingBalanceWaitingSince', ['owner']],
+  ['SlotFillWaitingSince', ['lender']],
   ['LenderIntentPrioritySet', ['owner']],
   ['LenderIntentCancelled', ['owner']],
   ['IntentCalmCheckSet', ['owner']],
@@ -250,7 +263,6 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // the step pays the caller nothing, it is the actor.
   ['FallbackFinishedInKind', ['caller']],
   // ── A wallet's own settings and consents.
-  ['AutoLendConsentChanged', ['user']],
   ['AutoOptInOnNewLoanChanged', ['user']],
   ['DefaultAutoRefinanceCapsChanged', ['user']],
   ['KeeperAccessUpdated', ['user']],
@@ -290,6 +302,12 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['UntrackedDisowned', ['account']],
   ['PayoutQueued', ['account']],
   ['PayoutReleased', ['account']],
+  // #3206 — the withdrawal limit let part of a queued payout go.
+  ['PayoutPartlyReleased', ['account']],
+  // #3206 — a payment to a wallet counted by the account's withdrawal limit,
+  // and one the limit made wait (with the time it may be released).
+  ['OutflowMetered', ['account']],
+  ['OutflowQueuedByLimit', ['account']],
   ['PayoutCancelled', ['account']],
   ['PayoutHeldInVault', ['account']],
   ['PaymentCreditedToVault', ['account']],
@@ -444,6 +462,7 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['VaultWithdrawRequested', { recipient: "the owner's wallet or an allowlisted address" }],
   ['PayoutQueued', { recipient: "the owner's wallet or an allowlisted address" }],
   ['PayoutReleased', { recipient: "the owner's wallet or an allowlisted address" }],
+  ['PayoutPartlyReleased', { recipient: "the owner's wallet or an allowlisted address" }],
   ['PayoutCancelled', { by: 'the wallet that cancelled (the owner or one of its signers, acting on the account)' }],
   ['SettingChangeCancelled', { by: 'the wallet that cancelled (the owner or one of its signers, acting on the account)' }],
   ['ReadyTopUpCancelled', { by: 'the wallet that cancelled (the owner or one of its signers, acting on the account)' }],
@@ -453,6 +472,8 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['LoanKeeperEnabled', { keeper: 'the keeper being permitted on the loan' }],
   ['OfferKeeperEnabled', { keeper: 'the keeper being permitted on the offer' }],
   ['SwapToRepayIntentForceCancelled', { source: 'the Diamond itself' }],
+  // #4191 — the collateral sold and bought.
+  ['CollateralSwapped', { oldAsset: 'an asset', newAsset: 'an asset' }],
   ['HourlyPriceCheckpointed', { guard: 'the price guard the price was read from' }],
   ['VaultOutflow', { vault: "the owner's own vault contract; the owner is a party" }],
   ['VaultGrantSettled', {
@@ -525,6 +546,9 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'IntegratorRestored',
       'IntegratorSet',
       'IntegratorSuspended',
+      // #4325 — a keeper stopped or released for every account by the admin
+      // or the pauser. The keeper is configured, not acting; `by` is a role.
+      'KeeperStopSet',
       'RateModelSet',
       'RepatriationEndpointsSet',
       'RepatriationTokenAdminRegistrySet',

@@ -89,6 +89,7 @@ export const PIN_DELAY_TYPES = {
     { name: 'vault', type: 'address' },
     { name: 'delay', type: 'uint256' },
     { name: 'nonce', type: 'uint256' },
+    { name: 'expiry', type: 'uint64' },
   ],
 } as const;
 
@@ -100,11 +101,12 @@ export interface DelayCall {
 }
 
 /** The registry call that carries an action: `setPinDelay` with the owner's
- *  signature, or `executePinDelay`. Both go to the registry itself. */
-export function delayCall(a: DelayAction, beacon: Hex, vault: Hex, delay: number | null, signature: Hex | null): DelayCall {
+ *  signature and the expiry it signed, or `executePinDelay`. Both go to the
+ *  registry itself. */
+export function delayCall(a: DelayAction, beacon: Hex, vault: Hex, delay: number | null, signature: Hex | null, expiry: bigint | null): DelayCall {
   if (a.kind === 'apply') return { address: beacon, abi: BEACON, functionName: 'executePinDelay', args: [vault] };
-  if (delay === null || signature === null) throw new Error('a delay change needs its delay and signature');
-  return { address: beacon, abi: BEACON, functionName: 'setPinDelay', args: [vault, BigInt(delay), signature] };
+  if (delay === null || signature === null || expiry === null) throw new Error('a delay change needs its delay, expiry and signature');
+  return { address: beacon, abi: BEACON, functionName: 'setPinDelay', args: [vault, BigInt(delay), expiry, signature] };
 }
 
 /** The vault's delay and waiting lowering, read at the receipt's block. */

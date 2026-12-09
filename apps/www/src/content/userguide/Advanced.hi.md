@@ -1420,32 +1420,34 @@ Push channel publishing अभी channel creation तक stubbed है।
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## Position खोजें
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### NFT verify करें
+### किसी position की जाँच करें
 
-NFT contract address और token id देने पर verifier fetch करता
-है:
+Vaipakam positions token होते हैं, और ये marketplaces पर दिख सकते हैं। कोई
+खरीदने से पहले, या यह देखने के लिए कि किसी wallet के पास क्या है, app में
+**Position खोजें** (`app.vaipakam.com/lookup`) खोलें। Wallet की ज़रूरत नहीं
+है, और वहाँ कुछ भी sign करने को नहीं कहता।
 
-- मौजूदा owner (या burn signal, यदि token पहले से burn हो
-  चुका है)।
-- on-chain JSON metadata।
-- Protocol cross-check: metadata से underlying loan id derive
-  करता है और state confirm करने के लिए protocol से loan
-  details पढ़ता है।
+इन दो में से एक paste करें:
 
-यह दिखाता है: क्या Vaipakam ने mint किया था? कौन सी chain?
-Loan की status क्या है? मौजूदा holder कौन है? इससे आप fake
-position, पहले से claimed (burned) position, या ऐसी position
-पहचान सकते हैं जिसका loan settle हो चुका है और जो mid-claim
-state में है।
+- **Token का marketplace या explorer link।** App उस token को blockchain पर
+  पढ़ता है और बताता है कि वह Vaipakam position है या नहीं, किस network पर
+  है, उसके loan या offer की स्थिति क्या है, और अभी उसे कौन रखता है। किसी और
+  contract का link हमारा नहीं बताया जाता है।
+- **Wallet address।** App उन Vaipakam positions की सूची दिखाता है जो वह
+  wallet हमारे हर network पर रखता है, और हर एक को दिखाने से पहले blockchain
+  पर फिर से पढ़ता है। यह सूची हमारे record से आती है, जो blockchain से कुछ
+  मिनट पीछे हो सकता है, इसलिए किसी एक token को पक्का करने के लिए उसका link
+  paste करें।
 
-position NFT bearer instrument है — secondary market पर ख़रीदने
-से पहले verify करें।
+Position token उसके loan से claim करने का अधिकार है। Vaipakam किसी position
+को खोजने के लिए कभी wallet जोड़ने या कुछ sign करने को नहीं कहता। जो lookup
+page ऐसा कहे, वह नकली है।
 
 ---
 
@@ -1799,7 +1801,7 @@ permission हो; initiate step खुद user-only ही रहता है�
 
 ### रिकवरी फ्लो (Recovery flow)
 
-1. [रिकवरी पेज](https://defi.vaipakam.com/recover) पर जाएं।
+1. [रिकवरी पेज](https://app.vaipakam.com/recover) पर जाएं।
 2. टोकन कॉन्ट्रैक्ट एड्रेस, वह सोर्स जिससे आपने भेजा था, और राशि दर्ज करें।
 3. स्क्रीन पर दी गई पावती (acknowledgment) को ध्यान से पढ़ें।
 4. साइनिंग सक्षम करने के लिए "CONFIRM" टाइप करें।
@@ -2719,7 +2721,7 @@ Vaipakam वॉलेट न बनाता है, न रखता है। 
 
 ### प्रोटोकॉल कंसोल: कौन से स्विच पढ़े जाते हैं
 
-सेटिंग्स से पढ़े जाते हैं: `partialFillEnabled`, `lenderIntentEnabled`, `autoLendEnabled` और `periodicInterestEnabled` (श्रेणी 1a), `autoExtendEnabled` और `autoRefinanceEnabled` (श्रेणी 1b), और `keepersPaused` (श्रेणी 4)। इस संस्करण में नाम दिया गया पर पढ़ा नहीं गया: पूर्ण शुल्क टैरिफ़, सॉल्वर क्षमता सीमा, आंतरिक-मिलान और छूट वाला परिसमापन, संपार्श्विक-बिक्री सूची, बैकस्टॉप ऑप्ट-इन, कीपर पुरस्कार, जोखिम-पहुँच गेट, शुल्क-छूट मूल्य स्रोत, पुरस्कार कस्टडी कटओवर और पुरस्कार क्लेम क्षितिज। मान प्रभावी गेटरों से आते हैं, इसलिए जहाँ गवर्नेंस ने कुछ सेट नहीं किया वहाँ डिफ़ॉल्ट लागू होता है; शून्य रेट मॉडल, पता, सिंबल या id ‘अनसेट’ लिखा जाता है, शून्य डस्ट फ़्लोर ‘बंद’, खाली ग्रेस शेड्यूल अंतर्निहित डिफ़ॉल्ट, और शून्य `autoPauseAvailableAt` ‘कभी नहीं’। जिस सेटिंग का बदलाव इंडेक्स नहीं सुन सकता, स्नैपशॉट से दिखाए जाने पर उस पर चिह्न होता है।
+सेटिंग्स से पढ़े जाते हैं: `partialFillEnabled`, `lenderIntentEnabled` और `periodicInterestEnabled` (श्रेणी 1a), `autoExtendEnabled` और `autoRefinanceEnabled` (श्रेणी 1b), और `keepersPaused` (श्रेणी 4)। इस संस्करण में नाम दिया गया पर पढ़ा नहीं गया: पूर्ण शुल्क टैरिफ़, सॉल्वर क्षमता सीमा, आंतरिक-मिलान और छूट वाला परिसमापन, संपार्श्विक-बिक्री सूची, बैकस्टॉप ऑप्ट-इन, कीपर पुरस्कार, जोखिम-पहुँच गेट, शुल्क-छूट मूल्य स्रोत, पुरस्कार कस्टडी कटओवर और पुरस्कार क्लेम क्षितिज। मान प्रभावी गेटरों से आते हैं, इसलिए जहाँ गवर्नेंस ने कुछ सेट नहीं किया वहाँ डिफ़ॉल्ट लागू होता है; शून्य रेट मॉडल, पता, सिंबल या id ‘अनसेट’ लिखा जाता है, शून्य डस्ट फ़्लोर ‘बंद’, खाली ग्रेस शेड्यूल अंतर्निहित डिफ़ॉल्ट, और शून्य `autoPauseAvailableAt` ‘कभी नहीं’। जिस सेटिंग का बदलाव इंडेक्स नहीं सुन सकता, स्नैपशॉट से दिखाए जाने पर उस पर चिह्न होता है।
 
 <a id="recover-adopt"></a>
 

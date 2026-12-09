@@ -50,22 +50,52 @@ contract GasSuiteInstructionsTest is GasSuiteBase {
         startTs = vm.getBlockTimestamp();
     }
 
-    function test_gas_reserve_fund() public {
+    /// @dev The first fund on a loan that belongs to no borrowing yet: the
+    ///      step opens the loan's borrowing (Borrowing A), a one-time cost
+    ///      measured apart from the fund itself below.
+    function test_gas_reserve_fund_opens_borrowing() public {
         _mintApprove(mockERC20, 50 ether);
         _measure(
-            "instruction_reserve_fund",
+            "instruction_reserve_fund_opens_borrowing",
             borrower,
             abi.encodeCall(StandingInstructionFacet.fundBorrowingReserve, (0, loanId, PAYMENT, 50 ether))
         );
     }
 
+    /// @dev A fund on the loan's existing borrowing.
+    function test_gas_reserve_fund() public {
+        _set(0, 0, true, false, 0); // opens the borrowing
+        _mintApprove(mockERC20, 50 ether);
+        _measure(
+            "instruction_reserve_fund",
+            borrower,
+            abi.encodeCall(StandingInstructionFacet.fundBorrowingReserve, (_borrowing(), 0, PAYMENT, 50 ether))
+        );
+    }
+
+    /// @dev The first set on a loan that belongs to no borrowing yet: the
+    ///      step opens the loan's borrowing, a one-time cost measured apart
+    ///      from the set itself below.
+    function test_gas_instruction_set_opens_borrowing() public {
+        _measure(
+            "instruction_set_opens_borrowing",
+            borrower,
+            abi.encodeCall(
+                StandingInstructionFacet.setStandingInstructions,
+                (0, loanId, StandingInstructionFacet.InstructionInput(1.3e18, 1.6e18, true, false, 0))
+            )
+        );
+    }
+
+    /// @dev A set on the loan's existing borrowing, changing every field.
     function test_gas_instruction_set() public {
+        _set(0, 0, true, false, 0); // opens the borrowing
         _measure(
             "instruction_set",
             borrower,
             abi.encodeCall(
                 StandingInstructionFacet.setStandingInstructions,
-                (0, loanId, StandingInstructionFacet.InstructionInput(1.3e18, 1.6e18, true, false, 0))
+                (_borrowing(), 0, StandingInstructionFacet.InstructionInput(1.3e18, 1.6e18, true, false, 0))
             )
         );
     }

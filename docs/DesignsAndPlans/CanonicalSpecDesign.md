@@ -666,6 +666,14 @@ kind has an empty key. The key is made from the content of the row, so it
 is stable while the statement and the model are, and a changed model shows
 as obligations added and removed, by name.
 
+**A party that cannot exist at a place owes no test there** (owner
+decision 2026-12-09). Where a party cannot exist in a state, a refusal's
+test for that party would show the state and not the party. The glossary
+names each such place with the statements that rule the party out. The
+catalogue drops those tests and owes one per row instead: that none of the
+row's parties can be brought into being there. A role is ruled out only by
+a cited statement, never by a list beside the generator.
+
 **A statement that cites two models owes a joint path.** A loan that
 closes while its lender's position is listed for sale, or a vault that is
 locked while a loan it backs falls due, is governed by a statement that

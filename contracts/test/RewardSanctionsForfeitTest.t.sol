@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Test} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {VPFIToken} from "../src/token/VPFIToken.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
@@ -1029,10 +1030,7 @@ contract RewardSanctionsForfeitTest is RewardSanctionsTestBase {
     function setUp() public {
         setupHelper();
         VPFIToken impl = new VPFIToken();
-        ERC1967Proxy proxy = new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(VPFIToken.initialize, (address(this), address(this), address(this)))
-        );
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(VPFIToken.initialize, (address(this), address(this), address(this)))))));
         vpfi = VPFIToken(address(proxy));
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
         VPFITokenFacet(address(diamond)).setVPFIToken(address(vpfi));
@@ -2429,10 +2427,7 @@ abstract contract RewardSanctionsMirrorBase is RewardSanctionsTestBase {
     function _setUpMirror(bool activate) internal {
         setupHelper();
         VPFIToken impl = new VPFIToken();
-        ERC1967Proxy proxy = new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(VPFIToken.initialize, (address(this), address(this), address(this)))
-        );
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(VPFIToken.initialize, (address(this), address(this), address(this)))))));
         vpfi = VPFIToken(address(proxy));
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
         VPFITokenFacet(address(diamond)).setVPFIToken(address(vpfi));

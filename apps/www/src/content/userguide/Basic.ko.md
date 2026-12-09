@@ -648,22 +648,32 @@ watcher가 사용하는 danger bands입니다. 더 위험한 band로 들어가�
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## 포지션 조회
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### NFT 검증
+### 포지션 확인하기
 
-Vaipakam의 position NFTs는 가끔 secondary markets에 등장합니다. 다른
-holder에게서 사기 전에 NFT contract address와 token ID를 여기에 붙여
-넣으세요. verifier는 (a) 정말 Vaipakam이 mint한 것인지, (b) underlying
-loan이 어느 chain에 있는지, (c) 그 loan이 어떤 state인지, (d) NFT를
-현재 누가 on-chain에서 보유하는지 확인합니다.
+Vaipakam 포지션은 토큰이며 마켓플레이스에 나타날 수 있습니다. 구매하기 전이나
+어떤 지갑이 무엇을 보유하는지 보려면 앱에서 **포지션 조회**
+(`app.vaipakam.com/lookup`)를 여십시오. 지갑은 필요 없으며, 서명을 요구하는
+것도 없습니다.
 
-position NFT _자체_ 가 loan에서 claim할 권리입니다. fake이거나 이미
-settled된 position을 알아차리면 나쁜 trade를 피할 수 있습니다.
+다음 두 가지 중 하나를 붙여 넣으십시오.
+
+- **토큰의 마켓플레이스 또는 익스플로러 링크.** 앱이 블록체인에서 그 토큰을 읽어
+  Vaipakam 포지션인지, 어느 네트워크에 있는지, 대출 또는 오퍼의 상태, 현재
+  보유자를 알려 줍니다. 다른 컨트랙트로 연결되는 링크는 당사 것이 아니라고
+  표시됩니다.
+- **지갑 주소.** 앱이 그 지갑이 당사의 모든 네트워크에서 보유한 Vaipakam 포지션을
+  나열하고, 표시하기 전에 각각을 블록체인에서 다시 읽습니다. 목록은 당사 기록에서
+  오며 블록체인보다 몇 분 늦을 수 있으므로, 토큰 하나를 확정하려면 그 링크를
+  붙여 넣으십시오.
+
+포지션 토큰은 그 대출에서 받을 권리입니다. Vaipakam은 포지션을 조회하기 위해 지갑
+연결이나 서명을 요구하지 않습니다. 그렇게 요구하는 조회 페이지는 가짜입니다.
 
 ---
 

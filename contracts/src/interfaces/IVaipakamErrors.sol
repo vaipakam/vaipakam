@@ -32,6 +32,12 @@ interface IVaipakamErrors {
     error RewardMigrationFailed();
     error NFTMintFailed();
     error NFTStatusUpdateFailed();
+    /// @notice #4325 — the self-call that latches an offer's keepers onto
+    ///         its new loan failed without a reason of its own.
+    error KeeperLatchFailed();
+    /// @notice The self-call that records an opened loan and emits its
+    ///         details event failed without a reason (W6b seam move).
+    error OpenedLoanRecordFailed();
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();
     error VaultResolutionFailed();
@@ -81,6 +87,10 @@ interface IVaipakamErrors {
     ///      unset OR returned an error. Fail-safe: refuse to execute
     ///      until the oracle is reachable.
     error SanctionsOracleUnavailable();
+    /// @notice #3929 — `setSanctionsOracle` was given a non-zero address
+    ///         that does not answer a sanctions read (no code, a failed probe,
+    ///         or a return that is not one well-formed bool).
+    error SanctionsOracleInvalid(address oracle);
     /// @dev Stuck-token recovery: caller's vault is already locked
     ///      under a previously-recorded sanctioned-source ban; the
     ///      ban hasn't lifted (oracle still flags the source).
@@ -214,6 +224,10 @@ interface IVaipakamErrors {
     ///         {LibAuth.requireActiveKeeper}, the one gate every such entry
     ///         point uses.
     error KeepersPaused();
+    /// @notice #4325 — governance stopped this keeper address for every
+    ///         account (`AdminFacet.stopKeeper`), so it may not act as a
+    ///         keeper, and no one may newly approve it.
+    error KeeperStopped(address keeper);
     error KeeperAlreadyApproved();
     error KeeperNotApproved();
     error KeeperWhitelistFull();

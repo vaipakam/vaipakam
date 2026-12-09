@@ -72,6 +72,10 @@
     "LenderCashOutFacet",
     "PositionWorthFacet",
     "FallbackMatchLegFacet",
+    "OutflowLimitFacet",
+    "SwapToRepaySettleFacet",
+    "CollateralSwapFacet",
+    "CollateralSwapCheckFacet",
     "LenderAdvanceFacet",
     "LenderSideFacet",
     "ExitInstructionFacet",
@@ -162,6 +166,7 @@
     "VaipakamDiamond"
   ],
   "standalone": [
+    "OutflowLimitConfig",
     "AggregatorAdapterImplementation",
     "BackstopVaultImplementation",
     "FlashLoanLiquidator",

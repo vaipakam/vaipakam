@@ -640,6 +640,8 @@ library Deployments {
     /// @notice #3272 — the chain's PriceGuard, the one price source the
     ///         Diamond and the vaults read (through the registry pointer).
     function writePriceGuard(address a) internal { _writeAddr(".priceGuard", a); }
+    /// @dev #3206 — the withdrawal limit settings.
+    function writeOutflowLimitConfig(address a) internal { _writeAddr(".outflowLimitConfig", a); }
     /// @notice #3437 — the reader whose code answers that guard's price reads.
     function writePriceGuardReader(address a) internal { _writeAddr(".priceGuardReader", a); }
     /// @notice #3893 — the aggregator adapter feature's shared implementation,

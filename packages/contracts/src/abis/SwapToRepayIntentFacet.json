@@ -2152,8 +2152,24 @@
   },
   {
     "type": "error",
+    "name": "KeeperLatchFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "KeeperNotApproved",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "KeeperStopped",
+    "inputs": [
+      {
+        "name": "keeper",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",
@@ -2510,6 +2526,11 @@
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "OpenedLoanRecordFailed",
+    "inputs": []
   },
   {
     "type": "error",
@@ -4320,6 +4341,17 @@
     "inputs": [
       {
         "name": "who",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SanctionsOracleInvalid",
+    "inputs": [
+      {
+        "name": "oracle",
         "type": "address",
         "internalType": "address"
       }

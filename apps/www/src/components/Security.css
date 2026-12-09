@@ -65,10 +65,10 @@
 }
 
 
-/* The verifier warning under the cards: one plain line with the link to
- * the real verifier. Bordered, not filled, so it reads as a note rather
+/* The position-check note under the cards: one plain line with the link
+ * to the app's position lookup. Bordered, not filled, so it reads as a note rather
  * than as another card. */
-.security-verifier-note {
+.security-position-note {
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -80,12 +80,12 @@
   font-size: 0.92rem;
   line-height: 1.6;
 }
-.security-verifier-note-icon {
+.security-position-note-icon {
   flex-shrink: 0;
   margin-top: 2px;
   color: var(--brand);
 }
-.security-verifier-note a {
+.security-position-note a {
   color: var(--brand);
   font-weight: 500;
   white-space: nowrap;

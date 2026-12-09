@@ -8,6 +8,7 @@
  *   lender  + repaid   → Claim principal + interest
  *   lender  + defaulted→ Claim the collateral
  */
+import { PositionTokenShort } from '../components/PositionTokenShort';
 import {
   useCallback,
   useEffect,
@@ -3274,6 +3275,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                 >
                   #{role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}
                 </Link>{' '}
+                <PositionTokenShort
+                  tokenId={role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}
+                  chainId={readChain.chainId}
+                  networkName={readChain.name}
+                />{' '}
                 <span className="muted">
                   {copy.positionLookup.positionRowNote(role)}
                 </span>

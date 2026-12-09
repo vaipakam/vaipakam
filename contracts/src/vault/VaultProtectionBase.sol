@@ -259,6 +259,16 @@ abstract contract VaultProtectionBase {
     event RecoveryClaimSettingChanged(address indexed account, bool allowed, uint32 wait);
     /// @notice The owner or a signer cancelled the pending claim setting.
     event RecoveryClaimSettingCancelled(address indexed account, uint64 at, address by);
+    /// @notice #3350 — the replacement delay in the record changed (0 =
+    ///         unset): a raise at once, or a lowering written once matured.
+    event ReplacementDelaySet(address indexed account, uint32 previous, uint32 delay);
+    /// @notice #3350 — the owner asked to lower the replacement delay to
+    ///         `delay` (0 = unset), in force from `at`.
+    event ReplacementDelayRequested(address indexed account, uint32 delay, uint64 at);
+    /// @notice #3350 — the owner withdrew a pending lowering (a raise, or
+    ///         the value in force). One a lock, a replacement, a switch-off or
+    ///         a clawback ends dies with the epoch, as every pending change.
+    event ReplacementDelayLoweringDropped(address indexed account, uint32 delay);
     /// @notice The recovery address asked for the account. The claim may run
     ///         from `runnableAt` until `lapsesAt`; neither date ever moves.
     event RecoveryClaimRequested(
@@ -354,6 +364,11 @@ abstract contract VaultProtectionBase {
     error NotRecovery(address key);
     /// @notice The setting asked for is the one already in force.
     error ClaimSettingUnchanged();
+    /// @notice #3350 — a replacement delay outside 0 (unset) or the bounds.
+    error BadReplacementDelay(uint32 delay);
+    /// @notice #3350 — the replacement delay does not change while a
+    ///         replacement is proposed.
+    error ReplacementOpen();
 
     constructor() {
         SELF = address(this);
@@ -481,6 +496,19 @@ abstract contract VaultProtectionBase {
         emit RecoveryClaimSettingChanged(_account(), true, w);
     }
 
+    /// @dev #3350 — write a matured lowering of the replacement delay, as
+    ///      {_settleClaimSetting} does: one still waiting is left as it is and
+    ///      dies with the epoch the caller is about to advance (the advance's
+    ///      own event names that change), so it costs no write here.
+    function _settleReplaceDelay(P.Layout storage l) internal {
+        uint64 at = l.pendingReplaceDelayAt;
+        if (at == 0 || l.pendingReplaceDelayEpoch != l.epoch || block.timestamp < at) return;
+        uint32 d = l.pendingReplaceDelay;
+        emit ReplacementDelaySet(_account(), l.replaceDelay, d);
+        l.replaceDelay = d;
+        l.pendingReplaceDelayAt = 0;
+    }
+
     function _clearPendingClaimSetting(P.Layout storage l) internal {
         l.pendingClaimWait = 0;
         l.pendingClaimAt = 0;
@@ -521,6 +549,7 @@ abstract contract VaultProtectionBase {
         // address; a still-waiting one dies with the epoch. An open claim ends
         // through the one helper, so the pause starts and the event names it.
         _settleClaimSetting(l);
+        _settleReplaceDelay(l);
         _endClaim(l, by, reason);
         address p = l.pendingRecovery;
         if (p != address(0)) {
@@ -640,7 +669,9 @@ abstract contract VaultProtectionBase {
         (uint256 approvals, uint256 threshold) = _tally(l);
         emit ReplacementApproved(_account(), l.nominee, signerKey, approvals, threshold);
         if (l.readyAt == 0 && approvals >= threshold) {
-            l.readyAt = _later(l);
+            // #3350 — a signer-majority replacement waits the replacement
+            // delay (the payout delay when unset).
+            l.readyAt = uint64(block.timestamp) + P.replacementWait(l);
             emit ReplacementScheduled(_account(), l.nominee, l.readyAt);
         }
     }
@@ -726,5 +757,11 @@ abstract contract VaultProtectionBase {
         // #3246 part 2 — the recovery address in force is kept (ruling 7,
         // 2026-11-18); a pending one is dropped with every other change.
         _advanceEpoch(l, address(0), CLAIM_END_PROTECTION_OFF);
+        // #3350 — the replacement delay returns to unset (the epoch advance
+        // above already settled or dropped a pending lowering).
+        if (l.replaceDelay != 0) {
+            emit ReplacementDelaySet(_account(), l.replaceDelay, 0);
+            l.replaceDelay = 0;
+        }
     }
 }

@@ -1376,31 +1376,34 @@ Push channel publishing は現時点では channel creation まで stubbed
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## ポジションを調べる
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### NFT を検証する
+### ポジションを確認する
 
-NFT contract address と token id を指定すると、verifier は次を
-fetch します:
+Vaipakam のポジションはトークンで、マーケットプレイスに出てくることがあります。
+購入する前や、あるウォレットが何を持っているか知りたいときは、アプリの
+**ポジションを調べる**（`app.vaipakam.com/lookup`）を開いてください。
+ウォレットは不要で、署名を求められることもありません。
 
-- 現在の owner (または token がすでに burn されている場合は burn
-  signal)。
-- on-chain JSON metadata。
-- Protocol cross-check: metadata から underlying loan id を derive
-  し、state を confirm するために protocol から loan details を
-  読み取ります。
+次のどちらかを貼り付けます。
 
-表示される内容: Vaipakam が mint したものか? どの chain か?
-loan の status は? 現在の holder は? fake、すでに claimed (burned)
-の position、または loan が settled 済みで mid-claim の position
-を見分けられます。
+- **トークンへのマーケットプレイスまたはエクスプローラーのリンク。** アプリはその
+  トークンをブロックチェーン上で読み取り、Vaipakam のポジションかどうか、どの
+  ネットワークにあるか、そのローンやオファーの状態、現在の保有者を表示します。
+  ほかのコントラクトへのリンクは、当社のものではないと表示されます。
+- **ウォレットアドレス。** アプリは、そのウォレットが当社のすべてのネットワークで
+  保有する Vaipakam のポジションを一覧にし、表示する前にそれぞれをブロック
+  チェーン上で読み直します。一覧は当社の記録に基づき、ブロックチェーンより数分
+  遅れることがあります。1 つのトークンを確かめるには、そのリンクを貼り付けて
+  ください。
 
-position NFT は bearer instrument です — secondary market で購入
-する前に verify してください。
+ポジショントークンは、そのローンから受け取る権利そのものです。Vaipakam が
+ポジションを調べるためにウォレットの接続や署名を求めることはありません。
+それを求める照会ページは偽物です。
 
 ---
 
@@ -1747,7 +1750,7 @@ keeper に delegate することもできます。ただし initiate step
 
 ### リカバリのフロー
 
-1. [リカバリページ](https://defi.vaipakam.com/recover) にアクセスします。
+1. [リカバリページ](https://app.vaipakam.com/recover) にアクセスします。
 2. トークンのコントラクトアドレス、送金元のソースアドレス、および金額を入力します。
 3. 画面上の同意事項をよく読みます。
 4. "CONFIRM" と入力して、署名を有効にします。
@@ -2633,7 +2636,7 @@ NFTはレンタルの間ずっとあなたのボールトに留まり、レン�
 
 ### プロトコルコンソール：読み取るスイッチ
 
-設定から読むもの：`partialFillEnabled`、`lenderIntentEnabled`、`autoLendEnabled`、`periodicInterestEnabled`（クラス 1a）、`autoExtendEnabled`、`autoRefinanceEnabled`（クラス 1b）、`keepersPaused`（クラス 4）。このバージョンでは名前のみで読まないもの：フル手数料タリフ、ソルバーの容量制限、内部マッチング清算と割引清算、担保売却のリスティング、バックストップへの参加、キーパー報酬、リスクアクセスゲート、手数料割引の価格ソース、報酬保管の切り替え、報酬請求の期限。値は実効値のゲッターから得るため、ガバナンスが設定していない箇所には既定値が適用されます。ゼロの金利モデル、アドレス、シンボル、ID は未設定、ゼロのダスト下限はオフ、空の猶予スケジュールは組み込みの既定、ゼロの `autoPauseAvailableAt` は「なし」と表示します。インデックスが変更を検知できない設定は、スナップショットから表示する際に注記されます。
+設定から読むもの：`partialFillEnabled`、`lenderIntentEnabled`、`periodicInterestEnabled`（クラス 1a）、`autoExtendEnabled`、`autoRefinanceEnabled`（クラス 1b）、`keepersPaused`（クラス 4）。このバージョンでは名前のみで読まないもの：フル手数料タリフ、ソルバーの容量制限、内部マッチング清算と割引清算、担保売却のリスティング、バックストップへの参加、キーパー報酬、リスクアクセスゲート、手数料割引の価格ソース、報酬保管の切り替え、報酬請求の期限。値は実効値のゲッターから得るため、ガバナンスが設定していない箇所には既定値が適用されます。ゼロの金利モデル、アドレス、シンボル、ID は未設定、ゼロのダスト下限はオフ、空の猶予スケジュールは組み込みの既定、ゼロの `autoPauseAvailableAt` は「なし」と表示します。インデックスが変更を検知できない設定は、スナップショットから表示する際に注記されます。
 
 <a id="recover-adopt"></a>
 

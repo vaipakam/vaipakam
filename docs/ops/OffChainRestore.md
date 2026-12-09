@@ -1580,6 +1580,7 @@ DELETE FROM keeper_decision_history; \
 DELETE FROM keeper_send; \
 DELETE FROM keeper_switch_history; \
 DELETE FROM keeper_tier_evidence; \
+DELETE FROM keeper_tier_alert; \
 DELETE FROM keeper_market_source_answer; \
 DELETE FROM keeper_nonce_takeover; \
 DELETE FROM keeper_sanctions_freshness; \

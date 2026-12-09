@@ -674,24 +674,35 @@ don't tune them separately.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## Look up a position
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Verify an NFT
+### Check a position
 
-Vaipakam position NFTs sometimes show up on secondary markets.
-Before you buy one off another holder, paste the NFT contract
-address and token ID here. The verifier confirms (a) that it
-really was minted by Vaipakam, (b) which chain the underlying
-loan lives on, (c) what state that loan is in, and (d) who
-currently holds the NFT on-chain.
+Vaipakam positions are tokens, and they can turn up on marketplaces.
+Before you buy one, or to see what a wallet holds, open **Look up a
+position** in the app (`app.vaipakam.com/lookup`). You do not need a
+wallet, and nothing there asks you to sign.
 
-The position NFT _is_ the right to claim from the loan. Spotting
-a fake — or a position that already settled — saves you the bad
-trade.
+Paste one of two things:
+
+- **A marketplace or explorer link to the token.** The app reads that
+  token on the blockchain and tells you whether it is a Vaipakam
+  position, which network it is on, the state of its loan or offer,
+  and who holds it now. A link to any other contract is named as not
+  ours.
+- **A wallet address.** The app lists the Vaipakam positions that
+  wallet holds on every network we run, and re-reads each one on the
+  blockchain before showing it. The list comes from our record, which
+  can trail the blockchain by a few minutes, so to settle one token,
+  paste its link.
+
+The position token is the right to claim from its loan. Vaipakam never
+asks you to connect a wallet or sign anything to look up a position.
+A lookup page that does is fake.
 
 ---
 

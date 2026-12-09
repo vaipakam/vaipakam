@@ -1291,27 +1291,32 @@ channel creation까지 stub 상태입니다.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## 포지션 조회
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### NFT 검증
+### 포지션 확인하기
 
-NFT contract address와 token id가 주어지면 verifier는 다음을 fetch합니다:
+Vaipakam 포지션은 토큰이며 마켓플레이스에 나타날 수 있습니다. 구매하기 전이나
+어떤 지갑이 무엇을 보유하는지 보려면 앱에서 **포지션 조회**
+(`app.vaipakam.com/lookup`)를 여십시오. 지갑은 필요 없으며, 서명을 요구하는
+것도 없습니다.
 
-- 현재 owner(또는 token이 이미 burn된 경우 burn signal).
-- on-chain JSON metadata.
-- Protocol cross-check: metadata에서 underlying loan id를 derive하고,
-  state를 confirm하기 위해 protocol에서 loan details를 읽습니다.
+다음 두 가지 중 하나를 붙여 넣으십시오.
 
-표시되는 내용: Vaipakam이 mint한 것인가? 어느 chain인가? loan status는?
-현재 holder는 누구인가? fake, 이미 claimed된(burned) position, 또는 loan이
-settled되었고 claim 진행 중인 position을 식별할 수 있습니다.
+- **토큰의 마켓플레이스 또는 익스플로러 링크.** 앱이 블록체인에서 그 토큰을 읽어
+  Vaipakam 포지션인지, 어느 네트워크에 있는지, 대출 또는 오퍼의 상태, 현재
+  보유자를 알려 줍니다. 다른 컨트랙트로 연결되는 링크는 당사 것이 아니라고
+  표시됩니다.
+- **지갑 주소.** 앱이 그 지갑이 당사의 모든 네트워크에서 보유한 Vaipakam 포지션을
+  나열하고, 표시하기 전에 각각을 블록체인에서 다시 읽습니다. 목록은 당사 기록에서
+  오며 블록체인보다 몇 분 늦을 수 있으므로, 토큰 하나를 확정하려면 그 링크를
+  붙여 넣으십시오.
 
-position NFT는 bearer instrument입니다 — secondary market에서 매수하기 전에
-verify하세요.
+포지션 토큰은 그 대출에서 받을 권리입니다. Vaipakam은 포지션을 조회하기 위해 지갑
+연결이나 서명을 요구하지 않습니다. 그렇게 요구하는 조회 페이지는 가짜입니다.
 
 ---
 
@@ -1637,7 +1642,7 @@ user-only로 남습니다.
 
 ### 복구 흐름
 
-1. [복구 페이지](https://defi.vaipakam.com/recover)를 방문하십시오.
+1. [복구 페이지](https://app.vaipakam.com/recover)를 방문하십시오.
 2. 토큰 컨트랙트 주소, 보낸 소스, 금액을 입력하십시오.
 3. 화면의 안내를 주의 깊게 검토하십시오.
 4. "CONFIRM"을 입력하여 서명을 활성화하십시오.
@@ -2525,7 +2530,7 @@ NFT는 대여 기간 내내 내 볼트에 머물며, 대여가 열려 있는 동
 
 ### 프로토콜 콘솔: 읽는 스위치
 
-설정에서 읽는 것: `partialFillEnabled`, `lenderIntentEnabled`, `autoLendEnabled`, `periodicInterestEnabled`(1a 등급), `autoExtendEnabled`, `autoRefinanceEnabled`(1b 등급), `keepersPaused`(4 등급). 이번 버전에서 이름만 표시하고 읽지 않는 것: 전체 수수료 요율, 솔버 용량 제한, 내부 매칭 청산과 할인 청산, 담보 매각 리스팅, 백스톱 참여, 키퍼 보상, 위험 접근 게이트, 수수료 할인 가격 출처, 보상 보관 전환, 보상 청구 기한. 값은 실효 게터에서 오므로 거버넌스가 정하지 않은 곳에는 기본값이 적용됩니다. 0인 금리 모델, 주소, 심볼, ID는 미설정으로, 0인 더스트 하한은 꺼짐으로, 빈 유예 일정은 내장 기본값으로, 0인 `autoPauseAvailableAt`은 없음으로 표시합니다. 인덱스가 변경을 들을 수 없는 설정은 스냅샷에서 보여 줄 때 표시가 붙습니다.
+설정에서 읽는 것: `partialFillEnabled`, `lenderIntentEnabled`, `periodicInterestEnabled`(1a 등급), `autoExtendEnabled`, `autoRefinanceEnabled`(1b 등급), `keepersPaused`(4 등급). 이번 버전에서 이름만 표시하고 읽지 않는 것: 전체 수수료 요율, 솔버 용량 제한, 내부 매칭 청산과 할인 청산, 담보 매각 리스팅, 백스톱 참여, 키퍼 보상, 위험 접근 게이트, 수수료 할인 가격 출처, 보상 보관 전환, 보상 청구 기한. 값은 실효 게터에서 오므로 거버넌스가 정하지 않은 곳에는 기본값이 적용됩니다. 0인 금리 모델, 주소, 심볼, ID는 미설정으로, 0인 더스트 하한은 꺼짐으로, 빈 유예 일정은 내장 기본값으로, 0인 `autoPauseAvailableAt`은 없음으로 표시합니다. 인덱스가 변경을 들을 수 없는 설정은 스냅샷에서 보여 줄 때 표시가 붙습니다.
 
 <a id="recover-adopt"></a>
 

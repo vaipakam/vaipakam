@@ -2,8 +2,8 @@
  * Cross-domain URL builder for the connected-app surface.
  *
  * The marketing site links to a handful of public-read tools that live
- * on the connected-app domain — analytics, NFT verifier, protocol
- * console — plus the "Launch App" CTA. None are co-located here
+ * on the connected-app domain — analytics, the position lookup,
+ * protocol console — plus the "Launch App" CTA. None are co-located here
  * because the industry pattern (Uniswap, Morpho, dYdX, ...) keeps
  * read-only public dashboards on the app subdomain alongside the
  * wallet-bearing write flows.
@@ -34,8 +34,8 @@
  *
  * The half that was easy to miss, and still is: the two surfaces do not
  * agree on paths. The
- * verifier is `/nft-verifier` on the legacy app and `/nft` on the new
- * one; the VPFI vault is `/vpfi-vault` and `/vpfi`. Deferring the host
+ * position lookup is `/nft-verifier` on the legacy app and `/lookup` on
+ * the new one; the VPFI vault is `/vpfi-vault` and `/vpfi`. Deferring the host
  * while leaving new-app paths in the call sites produces exactly the
  * same breakage as flipping the host too early — an earlier revision
  * of this file did precisely that.
@@ -60,44 +60,34 @@
  *      OUT. That direction matters — an unset or typo'd value must land
  *      on the surface users are meant to be on, and after the flip that
  *      is the app.
- *   4. Repoint the hard-coded recovery links in the ten
- *      `src/content/userguide/Advanced.*.md` files, which cannot call
- *      this helper — markdown has no access to it, so they are moved by
- *      hand and do NOT travel with `APP_TARGET`.
+ *   4. DONE — the hard-coded recovery links in the ten
+ *      `src/content/userguide/Advanced.*.md` files point at
+ *      `https://app.vaipakam.com/recover`. Markdown cannot call this
+ *      helper, so they were moved by hand and do NOT travel with
+ *      `APP_TARGET`.
  *
- *      THESE MOVE LAST, WITH THE HOST RETIREMENT — not with the binding,
- *      and not with the rest of this list. `/recover` is the one flow
- *      carrying durable PER-ORIGIN safety state: `Recover.tsx`'s
- *      `pendingRecoveryStore` is browser storage, and its own comment
- *      calls the pending card the only safe landing for a broadcast
- *      whose receipt could not be read. Browser storage is same-origin,
- *      so a user mid-recovery on the legacy host who follows a repointed
- *      link arrives where that marker cannot be seen, meets a blank
- *      form, and can broadcast a SECOND recovery — the exact
- *      double-recovery the pending card exists to prevent.
- *
- *      The risk is asymmetric, which is what settles the ordering: a
- *      fresh user sent to the still-served legacy host loses nothing,
- *      while a mid-recovery user sent to the new one can lose real
- *      value. Confirming `/recover` RENDERS on the new host — it does —
- *      is not evidence of state continuity, and must not be read as it.
- *
- *      REDIRECTING THE LEGACY HOST IS NOT THE CONDITION EITHER, and an
- *      earlier revision of this note wrongly said it was. A redirect
- *      lands the user on the new origin, which still cannot read the old
- *      origin's storage — the identical blank form, the identical second
- *      broadcast. Two recoveries racing the same nonce means whichever
- *      mines first decides what executes and the other reverts having
- *      spent gas.
- *
- *      The condition is that no legacy attempt can still be in flight:
- *      every pending marker and every signed deadline on that origin has
- *      DRAINED and the legacy recovery flow is DISABLED — or a real
- *      cross-origin handoff exists. Host retirement is what that permits,
- *      not what proves it.
- *   5. Move the agent's `FRONTEND_ORIGIN` entry zero to the app host,
- *      together with the Frame paths in `frames.ts` — that CSV's first
- *      entry and those paths are the same coupling this file models.
+ *      They moved WITH THE HOST RETIREMENT (defi.vaipakam.com redirects
+ *      to the app host path for path), because `/recover` is the one flow
+ *      carrying PER-ORIGIN safety state: `Recover.tsx`'s pending-recovery
+ *      marker is browser storage, which the new origin cannot read, and a
+ *      redirect does not change that. What retired the condition is the
+ *      signature itself. Every recovery the legacy form signed carries a
+ *      deadline 30 minutes out (`RECOVERY_DEADLINE_SECONDS` in its last
+ *      source, apps/defi `VaultRecover.tsx` at 67addd7f, the same value
+ *      `apps/app` signs), and the redirect DISABLES the legacy form. So
+ *      every legacy attempt is dead on chain within 30 minutes of the
+ *      redirect, whatever its marker says. The residual case is a user
+ *      who signed on the old host in those 30 minutes and then signs a
+ *      second recovery on the new one: both carry the same nonce, so
+ *      whichever mines first is the recovery and the other reverts,
+ *      costing its gas and nothing else. That was accepted as the price
+ *      of retiring the host (testnet, prelive), with the switch made at a
+ *      quiet hour, rather than built a cross-origin handoff for.
+ *   5. DONE — the agent's `FRONTEND_ORIGIN` entry zero is the app host,
+ *      moved together with the Frame paths in `frames.ts` (`/` and
+ *      `/positions/wallet/<address>`). `apps/app` also answers the legacy
+ *      `/app/*` and `/nft-verifier` shapes, so links already sent keep
+ *      working through the redirect.
  *   6. DONE — the discovery links in `apps/indexer/src/apiIndex.ts` and
  *      `apps/www/scripts/generate-llms.mjs`, which automated consumers
  *      read, now advertise `app.vaipakam.com`.
@@ -127,11 +117,8 @@
  *     destinations travel through `appUrl`. This was the last thing
  *     keeping `defi.vaipakam.com` alive for LINK reasons.
  *
- * WHAT REMAINS: steps 4 and 5. Step 4 (the ten `/recover` guide links)
- * is NOT unblocked by the port — it turns on cross-origin pending state,
- * not on a missing route, and a redirect does not satisfy it either.
- * Step 5 (the agent's `FRONTEND_ORIGIN` entry zero) is coupled to the
- * `frames.ts` paths and changes live notification deep links.
+ * Nothing on this list remains. Every step is done and
+ * defi.vaipakam.com redirects to the app host.
  */
 type AppTarget = 'legacy' | 'app';
 
@@ -174,7 +161,7 @@ const APP_TARGET: AppTarget =
 const ROUTES: Record<AppTarget, Record<AppDestination, string>> = {
   legacy: {
     home: '/',
-    nftVerifier: '/nft-verifier',
+    positionLookup: '/nft-verifier',
     vpfiVault: '/vpfi-vault#step-2',
     analytics: '/analytics',
     analyticsTransparency: '/analytics#transparency',
@@ -182,7 +169,9 @@ const ROUTES: Record<AppTarget, Record<AppDestination, string>> = {
   },
   app: {
     home: '/',
-    nftVerifier: '/nft',
+    // #4358 / #4366: the public, read-only position lookup (no
+    // "verifier" naming). `/nft` still redirects here for old links.
+    positionLookup: '/lookup',
     // The app's deposit card carries `id="deposit"`; the legacy name
     // `step-2` was an artifact of a card that rendered as "Step 1".
     vpfiVault: '/vpfi#deposit',
@@ -195,7 +184,7 @@ const ROUTES: Record<AppTarget, Record<AppDestination, string>> = {
 /** Where a link can point. Add a member here, not a raw path at a call site. */
 export type AppDestination =
   | 'home'
-  | 'nftVerifier'
+  | 'positionLookup'
   | 'vpfiVault'
   | 'analytics'
   | 'analyticsTransparency'
@@ -228,13 +217,7 @@ export function appUrl(destination: AppDestination): string {
  * That was also the last thing keeping `defi.vaipakam.com` alive: it can
  * now be retired or redirected as far as THESE links are concerned.
  *
- * ONE EXCEPTION, and it is not about links. The ten user-guide
- * `/recover` links still point at the legacy host, and repointing them
- * is NOT unblocked by this change. `/recover` carries durable
- * per-origin browser state — the pending-recovery marker — and a user
- * mid-recovery who follows a repointed link arrives where that marker
- * cannot be read, meets a blank form, and can broadcast a SECOND
- * recovery racing the first. A redirect does not help: it lands on the
- * new origin, which still cannot read the old one's storage. Those links
- * move only when no legacy attempt can still be in flight. See step 4.
+ * The ten user-guide `/recover` links were the last exception, held
+ * back for the per-origin pending-recovery state; they moved with the
+ * host retirement, for the reasons in step 4.
  */

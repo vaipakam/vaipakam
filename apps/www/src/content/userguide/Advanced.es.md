@@ -1481,31 +1481,34 @@ pendiente de la creación del canal.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## Verificador de NFTs
+## Buscar una posición
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Verificar un NFT
+### Comprobar una posición
 
-Dada una dirección de contrato de NFT y un id de token, el
-verificador obtiene:
+Las posiciones de Vaipakam son tokens y pueden aparecer en mercados.
+Antes de comprar una, o para ver qué tiene una wallet, abre **Buscar
+una posición** en la app (`app.vaipakam.com/lookup`). No necesitas
+wallet y nada ahí te pide firmar.
 
-- El propietario actual (o una señal de quemado si el token ya
-  está quemado).
-- Los metadatos JSON on-chain.
-- Una verificación cruzada del protocolo: deriva el id de
-  préstamo subyacente desde los metadatos y lee los detalles del
-  préstamo desde el protocolo para confirmar el estado.
+Pega una de estas dos cosas:
 
-Muestra: ¿minteado por Vaipakam? ¿qué cadena? ¿estado del
-préstamo? ¿poseedor actual? Te permite detectar una falsificación,
-una posición ya reclamada (quemada), o una posición cuyo préstamo
-se liquidó y está en medio del proceso de reclamación.
+- **Un enlace de mercado o de explorador al token.** La app lee ese
+  token en la blockchain y te dice si es una posición de Vaipakam, en
+  qué red está, el estado de su préstamo u oferta y quién lo tiene
+  ahora. Un enlace a cualquier otro contrato se indica como no nuestro.
+- **Una dirección de wallet.** La app muestra las posiciones de
+  Vaipakam que esa wallet tiene en todas nuestras redes y vuelve a
+  leer cada una en la blockchain antes de mostrarla. La lista sale de
+  nuestro registro, que puede ir unos minutos por detrás de la
+  blockchain; para confirmar un token concreto, pega su enlace.
 
-El NFT de posición es el instrumento al portador —verifica antes
-de comprar en un mercado secundario.
+El token de posición es el derecho a cobrar de su préstamo. Vaipakam
+nunca te pide conectar una wallet ni firmar nada para buscar una
+posición. Una página de búsqueda que lo haga es falsa.
 
 ---
 
@@ -1875,7 +1878,7 @@ Enviaste los tokens tú mismo por error, controlas la billetera de origen y sabe
 
 ### Flujo de recuperación
 
-1. Visita la [página de recuperación](https://defi.vaipakam.com/recover).
+1. Visita la [página de recuperación](https://app.vaipakam.com/recover).
 2. Ingresa la dirección del contrato del token, el origen desde el que enviaste y el monto.
 3. Revisa cuidadosamente el reconocimiento en pantalla.
 4. Escribe "CONFIRM" para habilitar la firma.
@@ -2812,7 +2815,7 @@ La Consola lee `GET /config/:chainId` del indexador. Usa la instantánea solo cu
 
 ### Consola del protocolo: qué interruptores se leen
 
-Se leen de los ajustes: `partialFillEnabled`, `lenderIntentEnabled`, `autoLendEnabled` y `periodicInterestEnabled` (clase 1a), `autoExtendEnabled` y `autoRefinanceEnabled` (clase 1b), y `keepersPaused` (clase 4). Se nombran pero no se leen en esta versión: la tarifa completa, el límite de capacidad del solver, la liquidación por emparejamiento interno y con descuento, la venta de garantía en lista, la adhesión al respaldo, la recompensa de keepers, la puerta de acceso por riesgo, la fuente de precio del descuento, el traspaso de custodia de recompensas y el horizonte de reclamo. Los valores vienen de getters efectivos, así que rige un valor por defecto donde la gobernanza no fijó ninguno; un modelo de tasa, dirección, símbolo o id en cero se escribe sin definir, un umbral de polvo en cero como desactivado, un calendario de gracia vacío como el predeterminado, y un `autoPauseAvailableAt` en cero como nunca. Un ajuste cuyo cambio el índice no oye se marca al mostrarse desde la instantánea.
+Se leen de los ajustes: `partialFillEnabled`, `lenderIntentEnabled` y `periodicInterestEnabled` (clase 1a), `autoExtendEnabled` y `autoRefinanceEnabled` (clase 1b), y `keepersPaused` (clase 4). Se nombran pero no se leen en esta versión: la tarifa completa, el límite de capacidad del solver, la liquidación por emparejamiento interno y con descuento, la venta de garantía en lista, la adhesión al respaldo, la recompensa de keepers, la puerta de acceso por riesgo, la fuente de precio del descuento, el traspaso de custodia de recompensas y el horizonte de reclamo. Los valores vienen de getters efectivos, así que rige un valor por defecto donde la gobernanza no fijó ninguno; un modelo de tasa, dirección, símbolo o id en cero se escribe sin definir, un umbral de polvo en cero como desactivado, un calendario de gracia vacío como el predeterminado, y un `autoPauseAvailableAt` en cero como nunca. Un ajuste cuyo cambio el índice no oye se marca al mostrarse desde la instantánea.
 
 <a id="recover-adopt"></a>
 

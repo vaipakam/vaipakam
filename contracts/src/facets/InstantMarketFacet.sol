@@ -332,7 +332,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         if (fills || renewal || takeover) {
             if (!riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
             if (!s.instantCfg.enabled) revert InstantMarketDisabled();
-            LibVaipakam._assertNotSanctioned(msg.sender);
+            LibVaipakam.assertMayOpenScreen(msg.sender);
             LibProtectedAccount.requireCanOpen(msg.sender);
             _requireEligiblePair(lendingAsset, collateralAsset);
             LibVaipakam.LenderIntent storage intent =
@@ -605,7 +605,7 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         uint256 nSources = sources.length;
         if (!s.instantCfg.enabled) revert InstantMarketDisabled();
         if (!req.riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
-        LibVaipakam._assertNotSanctioned(borrower);
+        LibVaipakam.assertMayOpenScreen(borrower);
         LibProtectedAccount.requireCanOpen(borrower);
         // The fill path's own pre-requisites, named here rather than as a
         // skip of every source.

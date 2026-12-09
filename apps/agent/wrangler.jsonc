@@ -572,17 +572,16 @@
     // notification deep links the same way, so the FIRST entry must be a
     // host that actually SERVES those paths.
     //
-    // It is `defi.` today, not `app.`. NOT because `app.vaipakam.com` is
-    // unbound — it is bound and serving (see apps/app/wrangler.jsonc).
-    // The reason is the coupling: entry zero and the paths in frames.ts
-    // are ONE decision, since the legacy app serves `/app` and
-    // `/nft-verifier` while the new one serves `/` and `/nft`. Moving
-    // entry zero alone points notification deep links at paths the new
-    // host does not serve. They move together — same coupling `appUrl`'s
-    // APP_TARGET models on the marketing side — or the links break in
-    // whichever direction you half-changed. That paired move is deferred
-    // to its own change because it alters LIVE notification deep links
-    // and wants its own review.
+    // It is `app.` (the defi retirement, #4358 follow-up). Entry zero and
+    // the paths in frames.ts are ONE decision, so they moved together in
+    // that change: frames.ts links `/` and `/positions/wallet/<address>`,
+    // both served by apps/app, and every deep link periodicPreNotify.ts
+    // and index.ts build (`/loans/<id>`, `/vault`) is an alias route
+    // apps/app serves too. While entry zero was `defi.`, the paths were
+    // the legacy app's `/app` and `/nft-verifier`; apps/app also answers
+    // those now (`/app/*` strips the prefix, `/nft-verifier` goes to
+    // `/lookup`), so a link already sent keeps working after the old host
+    // redirects here path for path.
     //
     // `defi.` and `alpha02.` are RETAINED past the #1854 rename on
     // purpose: their Workers still serve real users until the operator
@@ -604,7 +603,7 @@
     // would break the very smoke test the staging plan prescribes — so
     // it is withdrawn rather than acted on. Retire this entry only if
     // the review target itself stops being the workers.dev URL.
-    "FRONTEND_ORIGIN": "https://defi.vaipakam.com,https://app.vaipakam.com,https://labs.vaipakam.com,https://www.vaipakam.com,https://vaipakam.com,https://alpha02.vaipakam.com,https://vaipakam-app.dawn-fire-139e.workers.dev,https://alpha05.vaipakam.com,https://vaipakam-alpha05.dawn-fire-139e.workers.dev",
+    "FRONTEND_ORIGIN": "https://app.vaipakam.com,https://defi.vaipakam.com,https://labs.vaipakam.com,https://www.vaipakam.com,https://vaipakam.com,https://alpha02.vaipakam.com,https://vaipakam-app.dawn-fire-139e.workers.dev,https://alpha05.vaipakam.com,https://vaipakam-alpha05.dawn-fire-139e.workers.dev",
     "DIAG_SAMPLE_RATE": "1.0",
     "DIAG_RETENTION_DAYS": "90",
   },

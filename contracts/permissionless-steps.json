@@ -37,10 +37,6 @@
       "class": "user",
       "why": "an ERC-20 transfer the holder approved"
     },
-    "AutoLifecycleSettingsFacet.setAutoLendConsent(bool)": {
-      "class": "user",
-      "why": "the user's own consent"
-    },
     "AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan(bool)": {
       "class": "user",
       "why": "the user's own setting"
@@ -250,7 +246,7 @@
       "pass": "expiredTeardown",
       "flag": "EXPIRED_TEARDOWN_ENABLED",
       "evidence": "apps/keeper/src/expiredTeardown.ts",
-      "why": "the creator cancels its own offer; anyone may cancel an expired offer (refund to the creator, no keeper owed) or a vehicle offer whose route is dead (#3336: its position moved; #3753: an offset or refinance request whose loan closed), which the keeper sweeps; anyone may also cancel a recovered account's offer (#3246 part 2: refund to the account's vault, swept on from there)"
+      "why": "the creator cancels its own offer; anyone may cancel an expired offer (refund to the creator, no keeper owed, except a preclose offset past its window, which the keeper sweeps because it locks the borrower position and refuses the lender exits, #3188) or a vehicle offer whose route is dead (#3336: its position moved; #3753: an offset or refinance request whose loan closed), which the keeper sweeps; anyone may also cancel a recovered account's offer (#3246 part 2: refund to the account's vault, swept on from there)"
     },
     "OfferCancelFacet.teardownStaleSaleListing(uint256)": {
       "class": "keeper",
@@ -480,6 +476,10 @@
     "PriceGuard.executeSecondaryRemoval(enum:PriceGuardState.Source)": {
       "class": "user",
       "why": "the owner or the guardian applies a secondary-source removal it proposed once the fixed 48-hour wait has passed; a removal nobody executes leaves the source muted, still able to refuse a price"
+    },
+    "OutflowLimitConfig.execute(enum:OutflowLimitConfig.Param)": {
+      "class": "user",
+      "why": "governance applies a loosening of the withdrawal limit it proposed through the Timelock once the settings' own delay has passed; a change nobody executes leaves the current, tighter setting in place"
     },
     "ProtocolRegistry.executeAdd(bytes32,address)": {
       "class": "user",
@@ -885,6 +885,14 @@
       "class": "user",
       "why": "the signer cancels its own signed offers below a floor"
     },
+    "SignedOfferFacet.voidAcceptNonce(uint256)": {
+      "class": "user",
+      "why": "the signer's own action, no keeper owed: it voids one of its own unused accept signatures"
+    },
+    "SignedOfferFacet.voidAdoptionNonce()": {
+      "class": "user",
+      "why": "the signer's own action, no keeper owed: it voids its own unused adoption acknowledgement"
+    },
     "StandingInstructionFacet.runCollateralTopUp(uint256)": {
       "class": "keeper",
       "pass": "standingInstructions",
@@ -944,6 +952,10 @@
       "class": "gated"
     },
     "VaultRecovery.setRecoveryClaim(bool,uint32,struct:VaultProtectionBase.Auth)": {
+      "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
+      "class": "gated"
+    },
+    "VaultRecovery.setReplacementDelay(uint32,struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
@@ -1007,9 +1019,9 @@
       "class": "gated",
       "gate": "runs only the vault's fixed VaultLedger code (#3379 B3), whose every write refuses any caller but the Diamond (`LedgerNotDiamond`) and any call not made by delegatecall from the vault (`NotDelegateCall`); the vault's balance record changes only through the platform's bookings"
     },
-    "VaultBeacon.cancelPin(address,bytes)": {
+    "VaultBeacon.cancelPin(address,uint64,bytes)": {
       "class": "gated",
-      "gate": "the Diamond (its protected-mode cancel path), or the vault owner's EIP-712 CancelPin signature over (vault, nonce) verified at the beacon against the owner wallet the vault recorded; cancelling only ever refuses a change"
+      "gate": "the Diamond (its protected-mode cancel path), or the vault owner's EIP-712 CancelPin signature over (vault, nonce, expiry), refused after its expiry, verified at the beacon against the owner wallet the vault recorded; cancelling only ever refuses a change"
     },
     "VaultBeacon.executeCurrentVersion()": {
       "class": "keeper",
@@ -1035,9 +1047,9 @@
       "flag": "VAULT_BEACON_UPKEEP_ENABLED",
       "evidence": "apps/keeper/src/vaultBeaconUpkeep.ts"
     },
-    "VaultBeacon.setPinDelay(address,uint256,bytes)": {
+    "VaultBeacon.setPinDelay(address,uint256,uint64,bytes)": {
       "class": "gated",
-      "gate": "the vault owner's EIP-712 PinDelay signature over (vault, delay, nonce), verified at the beacon against the owner wallet the vault recorded; a lowering then waits the current delay"
+      "gate": "the vault owner's EIP-712 PinDelay signature over (vault, delay, nonce, expiry), refused after its expiry, verified at the beacon against the owner wallet the vault recorded; a lowering then waits the current delay"
     },
     "VaultDepositoryFacet.disownUntracked(uint8,address,uint256)": {
       "class": "user",
@@ -1204,6 +1216,18 @@
     "LenderAdvanceFacet.takeAdvance(uint256,address,uint8,uint256,uint256,uint256,uint64)": {
       "class": "user",
       "why": "the lender position's holder borrows against its own position (refused for anyone else by the rule the entry runs); no step waits on it"
+    },
+    "CollateralSwapCheckFacet.setSwapInSlot(address,address,uint8,bool)": {
+      "class": "user",
+      "why": "a slot owner sets or clears its own slot's consent to collateral swaps onto the slot's collateral asset; no step waits on it"
+    },
+    "CollateralSwapCheckFacet.previewSwapCollateral(uint256,address,address,uint8)": {
+      "class": "user",
+      "why": "a preview read by eth_call: it runs the step without the sale and unwinds it, so nothing it does remains"
+    },
+    "CollateralSwapFacet.swapCollateral(uint256,address,uint8,uint256,struct:LibSwap.AdapterCall[],uint64)": {
+      "class": "user",
+      "why": "the borrower position's manager swaps its own loan's collateral into an asset the lender position holder's slot agreed to (the manager check runs first, in CollateralSwapCheckFacet.requireSwapOpen); no step waits on it"
     },
     "LenderCashOutFacet.setBuyingSlot(address,address,uint8,bool)": {
       "class": "user",

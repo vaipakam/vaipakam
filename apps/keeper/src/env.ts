@@ -383,6 +383,10 @@ interface BaseEnv {
    *  addition to KEEPER_ENABLED). The pass measures and keeps its evidence
    *  either way. */
   LIQUIDITY_TIER_ENABLED?: string;
+  /** 'true' arms the confidence-tier pass's ops alert (#4075): a keeperTier
+   *  change on chain, or a tier out of step with its evidence for longer than
+   *  the rule needs. Read-only; ships off. */
+  LIQUIDITY_TIER_ALERT_ENABLED?: string;
 
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the protocol upkeep pass (in addition to KEEPER_ENABLED):
@@ -728,6 +732,7 @@ export const PLAIN_VAR_KEYS = [
   'MARKET_DATA_COINPAPRIKA_ENABLED',
   'MARKET_DATA_DEFILLAMA_ENABLED',
   'LIQUIDITY_TIER_ENABLED',
+  'LIQUIDITY_TIER_ALERT_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
   'REWARD_ZEROED_DAY_WINDOW_DAYS',
@@ -962,6 +967,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     MARKET_DATA_COINPAPRIKA_ENABLED: raw.MARKET_DATA_COINPAPRIKA_ENABLED,
     MARKET_DATA_DEFILLAMA_ENABLED: raw.MARKET_DATA_DEFILLAMA_ENABLED,
     LIQUIDITY_TIER_ENABLED: raw.LIQUIDITY_TIER_ENABLED,
+    LIQUIDITY_TIER_ALERT_ENABLED: raw.LIQUIDITY_TIER_ALERT_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
     REWARD_ZEROED_DAY_WINDOW_DAYS: raw.REWARD_ZEROED_DAY_WINDOW_DAYS,

@@ -68,6 +68,11 @@ export const VAULT_ACCOUNT_KINDS: readonly string[] = [
   'RecoveryClaimSettingRequested',
   'ReplacementApproved',
   'ReplacementCancelled',
+  // #3350 — the account's replacement delay: set, a lowering asked for, and
+  // a pending lowering withdrawn.
+  'ReplacementDelayLoweringDropped',
+  'ReplacementDelayRequested',
+  'ReplacementDelaySet',
   'ReplacementProposed',
   'ReplacementScheduled',
   'SignerAccepted',

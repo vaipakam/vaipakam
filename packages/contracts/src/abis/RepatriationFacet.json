@@ -1299,6 +1299,17 @@
   },
   {
     "type": "error",
+    "name": "KeeperStopped",
+    "inputs": [
+      {
+        "name": "keeper",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "KeepersPaused",
     "inputs": []
   },

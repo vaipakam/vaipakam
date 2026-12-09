@@ -86,3 +86,23 @@ test('retired app links land on the page that does what they were for', async ({
   await expect(page).toHaveURL(new RegExp(`/positions/${loanId}#lender-exit-options$`));
   await expect(page.locator('#lender-exit-options')).toBeInViewport({ timeout: 60_000 });
 });
+
+/** The retired host's `/app` prefix (the defi.vaipakam.com retirement):
+ *  once that host redirects here path for path, its `/app/...` links and
+ *  the agent Frame's bare `/app` must still land. The prefix is stripped
+ *  and the router re-entered, so the alias table above still applies. */
+test('the retired host /app prefix strips and re-enters the router', async ({ launchWallet }) => {
+  const { page } = await launchWallet('borrower');
+
+  await page.goto('/app', { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(/\/$/);
+
+  // An alias behind the prefix still resolves through its own line.
+  await page.goto('/app/nft-verifier', { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(/\/lookup$/);
+
+  // The query and the hash travel with the path.
+  await page.goto('/app/lookup?from=old#top', { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(/\/lookup\?from=old#top$/);
+  await expect(page.getByRole('heading', { name: copy.positionLookup.title })).toBeVisible();
+});

@@ -329,6 +329,25 @@ else
   FAIL=1
 fi
 
+# ── 1d3s. Sanctions screen guard (PLT-065, VLT-173) ───────────────────
+# A step that opens a position asks the strict opening screen, which refuses
+# while the screen is set and cannot be read. Every read of the fail-open
+# gate or the raw status is listed with why it may pass on an outage, and the
+# confirmed-flag registry is read for an account only through
+# confirmedFlagged. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d3s/4] sanctions screen guard (PLT-065)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-sanctions-screens.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ sanctions screen guard failed — an opening step asks assertMayOpenScreen," >&2
+  echo "    or list the read with its reason (see above)" >&2
+  FAIL=1
+fi
+
 # ── 1d3b. Wallet payout guard ─────────────────────────────────────────
 # The payout rule (owner decision 2026-11-19): a party is paid into its
 # vault; only the one Withdraw and the protected payout queue reach a
@@ -522,6 +541,24 @@ elif node "$SCRIPT_DIR/check-oracle-outside-reads.mjs"; then
 else
   echo "  ✗ oracle outside-read guard failed — read through src/oracle/LibSafeRead.sol" >&2
   echo "    (see above), or allow the call with its reason" >&2
+  FAIL=1
+fi
+
+# ── 1g3. Test proxy deploy guard (#2789) ───────────────────────────────
+# No test deploys a proxy with `new`: that compiles the proxy's creation code
+# into every test contract that inherits the one saying it, and a large enough
+# test contract then stops compiling. Tests deploy proxies from the artifact
+# (ArtifactDeploy). Parser AST of test/ only, like 1g.
+echo
+echo "[predeploy 1g3/4] test proxy deploy guard (#2789)"
+if [ "$BUILD_OK" -ne 1 ]; then
+  echo "  ✗ skipped — step 1 failed, so the pinned solc may be missing" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-test-proxy-deploy.mjs"; then
+  : # the script prints its own line
+else
+  echo "  ✗ test proxy deploy guard failed — deploy the proxy with" >&2
+  echo "    ArtifactDeploy.deploy(type(X).name, abi.encode(...)) (see above)" >&2
   FAIL=1
 fi
 

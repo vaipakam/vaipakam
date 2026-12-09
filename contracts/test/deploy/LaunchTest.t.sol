@@ -14,6 +14,8 @@ import {OracleAdminFacet} from "../../src/facets/OracleAdminFacet.sol";
 import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {RewardReporterFacet} from "../../src/facets/RewardReporterFacet.sol";
+import {RewardCustodyFacet} from "../../src/facets/RewardCustodyFacet.sol";
+import {ERC20Mock} from "../mocks/ERC20Mock.sol";
 import {RewardCommitmentFacet} from "../../src/facets/RewardCommitmentFacet.sol";
 import {RewardAggregatorFacet} from "../../src/facets/RewardAggregatorFacet.sol";
 import {InteractionRewardsFacet} from "../../src/facets/InteractionRewardsFacet.sol";
@@ -1233,7 +1235,12 @@ contract LaunchTest is Test {
     function test_Testnet_RefusesAnOracleThatIsNoSanctionsList() public {
         vm.chainId(84532);
         vm.startPrank(admin);
-        ProfileFacet(diamond).setSanctionsOracle(address(new LaunchCodeStub()));
+        // #3929: the setter refuses a screen that cannot answer, so set an
+        // answering one and then replace its code: the launch probe must
+        // still catch a screen that stopped being a sanctions list.
+        address screen = address(new MockSanctionsList());
+        ProfileFacet(diamond).setSanctionsOracle(screen);
+        vm.etch(screen, address(new LaunchCodeStub()).code);
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.EthNumeraireFeed, address(new LaunchFeedStub()));
         LibTestPriceGuard.setAddress(diamond, PriceGuardState.Kind.Weth, weth);
         _addAdapter(address(new LaunchAdapterStub()));
@@ -2755,6 +2762,73 @@ contract LaunchTest is Test {
         );
         _gate().assertReady(diamond, d, _h());
     }
+
+    // ─── #3971: reward custody is active ─────────────────────────────
+
+    /// @dev #3971 — a Diamond that keeps no reward custody (Unconfigured,
+    ///      Detached) is outside the check, and the detail names the role.
+    function test_RewardCustody_DoesNotApplyWithoutAReward() public {
+        _configure();
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertEq(c.length, 14);
+        assertEq(c[13].label, "reward custody is active");
+        assertTrue(c[13].checkable && c[13].met);
+        assertEq(c[13].detail, "does not apply: the reward role is Unconfigured, which keeps no reward custody");
+    }
+
+    /// @dev A reward chain's configure sets a real VPFI token before the
+    ///      role: activation reads the custody balance from it, so the
+    ///      fixture's VPFI address gets token code.
+    function _realVpfi() internal {
+        vm.etch(VPFI, address(new ERC20Mock("VPFI", "VPFI", 18)).code);
+    }
+
+    /// @dev #3971 — a canonical Diamond whose custody was never activated is
+    ///      NOT MET, and a testnet launch refuses; the configure step's
+    ///      activation makes it met.
+    function test_RewardCustody_CanonicalNotMetUntilActivated() public {
+        vm.chainId(84532);
+        _configure();
+        _realVpfi();
+        vm.prank(admin);
+        RewardReporterFacet(diamond).setIsCanonicalRewardChain(true);
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[13].checkable);
+        assertFalse(c[13].met);
+        assertEq(
+            c[13].detail,
+            "the Canonical chain's reward custody is not active: reward reads and debits would run on the Diamond's own balance; run the configure step's activation (ActivateRewardCustody fresh) while the Diamond is paused"
+        );
+        LibLaunchReadiness.Declared memory d = _d(address(0));
+        d.rewardRole = LibLaunchReadiness.RewardRoleIntent.Canonical;
+        vm.expectRevert(bytes("Launch: a readiness check is NOT MET - complete the deploy phase it names, then re-run"));
+        launcher.launch(diamond, d, address(0), admin, ADMIN_KEY);
+
+        uint64 epoch = _epoch();
+        vm.prank(admin);
+        RewardCustodyFacet(diamond).activateRewardCustody(epoch, false);
+        c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[13].checkable && c[13].met);
+        assertEq(c[13].detail, "the Canonical chain's reward custody is active");
+    }
+
+    /// @dev #3971 — a mirror follows the same rule.
+    function test_RewardCustody_MirrorNotMetUntilActivated() public {
+        _configure();
+        _realVpfi();
+        vm.prank(admin);
+        RewardReporterFacet(diamond).setBaseChainId(84532);
+        LibLaunchReadiness.Check[] memory c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[13].checkable);
+        assertFalse(c[13].met);
+        uint64 epoch = _epoch();
+        vm.prank(admin);
+        RewardCustodyFacet(diamond).activateRewardCustody(epoch, false);
+        c = _gate().checks(diamond, _d(address(0)));
+        assertTrue(c[13].met);
+        assertEq(c[13].detail, "the Mirror chain's reward custody is active");
+    }
+
 }
 
 interface PrepayListingExecutorView {

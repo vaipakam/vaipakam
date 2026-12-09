@@ -6,8 +6,8 @@ Every test the PLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-43 statements and 0 models owe 213 obligations:
-15 abuse, 28 extra, 80 functional, 10 invariant, 27 path, 26 process, 25 unit, 2 walk.
+43 statements and 0 models owe 212 obligations:
+15 abuse, 29 extra, 78 functional, 10 invariant, 27 path, 26 process, 25 unit, 2 walk.
 
 ## Statements
 
@@ -23,6 +23,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-003 unit` |  |
 | `PLT-003 functional` |  |
 | `PLT-003 process` | on at least one path |
+| `PLT-003 extra` | with a flagged inviter and a flagged integrator at a loan's opening, and where each part goes |
 | `PLT-004 invariant` | held through random walks |
 | `PLT-004 abuse PLT-T01` |  |
 | `PLT-004 abuse PLT-T02` |  |
@@ -103,8 +104,6 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-060 functional flagged-filler` | refused, and nothing changed |
 | `PLT-060 functional flagged-liquidator` | refused, and nothing changed |
 | `PLT-060 functional flagged-matcher` | refused, and nothing changed |
-| `PLT-060 functional flagged-inviter` | refused, and nothing changed |
-| `PLT-060 functional flagged-integrator` | refused, and nothing changed |
 | `PLT-060 functional flagged-recovery-address` | refused, and nothing changed |
 | `PLT-060 extra` | on every such step |
 | `PLT-060 process joint.queued-payout+vault+withdrawal-held-by-the-limit` | one path through both lives |

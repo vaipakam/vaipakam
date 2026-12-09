@@ -115,7 +115,6 @@ export const PROTOCOL_KNOB_GETTERS = [
   { key: 'minPrincipalForFinerCadence', getter: 'getMinPrincipalForFinerCadence', setterEvents: ['MinPrincipalForFinerCadenceSet'] },
   { key: 'preNotifyDays', getter: 'getPreNotifyDays', setterEvents: ['PreNotifyDaysSet'] },
   // Automation and pauses
-  { key: 'autoLendEnabled', getter: 'getAutoLendEnabled', setterEvents: ['AutoLendEnabledSet'] },
   { key: 'autoRefinanceEnabled', getter: 'getAutoRefinanceEnabled', setterEvents: ['AutoRefinanceEnabledSet'] },
   { key: 'autoExtendEnabled', getter: 'getAutoExtendEnabled', setterEvents: ['AutoExtendEnabledSet'] },
   { key: 'keepersPaused', getter: 'keepersPaused', setterEvents: ['KeepersPausedSet'] },

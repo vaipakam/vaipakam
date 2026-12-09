@@ -5,9 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
-import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 
 /**
  * @title AutoLifecycleFacetTest
@@ -24,7 +22,6 @@ contract AutoLifecycleFacetTest is SetupTest {
         // every test so the existing Phase 1 / Phase 3 happy paths
         // pass without changes. Per-test overrides exercise the
         // disabled paths.
-        AdminFacet(address(diamond)).setAutoLendEnabled(true);
         AdminFacet(address(diamond)).setAutoRefinanceEnabled(true);
         AdminFacet(address(diamond)).setAutoExtendEnabled(true);
     }
@@ -36,35 +33,6 @@ contract AutoLifecycleFacetTest is SetupTest {
     /// @dev The consent and caps surface (#3410: AutoLifecycleSettingsFacet).
     function _s() internal view returns (AutoLifecycleSettingsFacet) {
         return AutoLifecycleSettingsFacet(address(diamond));
-    }
-
-    // ─── Auto-lend flag ──────────────────────────────────────────────
-
-    function test_SetAutoLendConsent_HappyPath() public {
-        address user = makeAddr("user");
-        vm.prank(user);
-        _s().setAutoLendConsent(true);
-        assertTrue(_s().getAutoLendConsent(user));
-        vm.prank(user);
-        _s().setAutoLendConsent(false);
-        assertFalse(_s().getAutoLendConsent(user));
-    }
-
-    function test_SetAutoLendConsent_SanctionedReverts() public {
-        MockSanctionsList oracle = new MockSanctionsList();
-        address bob = makeAddr("bob");
-        oracle.setFlagged(bob, true);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setSanctionsOracle(address(oracle));
-
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                LibVaipakam.SanctionedAddress.selector,
-                bob
-            )
-        );
-        vm.prank(bob);
-        _s().setAutoLendConsent(true);
     }
 
     // ─── Auto-opt-in convenience ─────────────────────────────────────
@@ -156,26 +124,6 @@ contract AutoLifecycleFacetTest is SetupTest {
     // Phase 2 redesign integration test.
 
     // ─── T-092 #508 — admin kill switches ─────────────────────────────
-
-    function test_AutoLendKillSwitch_BlocksEnable() public {
-        // Disable + try to opt in → reverts.
-        AdminFacet(address(diamond)).setAutoLendEnabled(false);
-        address user = makeAddr("kskUser");
-        vm.expectRevert(AutoLifecycleSettingsFacet.AutoLendDisabled.selector);
-        vm.prank(user);
-        _s().setAutoLendConsent(true);
-    }
-
-    function test_AutoLendKillSwitch_AllowsRevocation() public {
-        // Enable, consent, then disable feature, then revoke → succeeds.
-        address user = makeAddr("kskRevoke");
-        vm.prank(user);
-        _s().setAutoLendConsent(true);
-        AdminFacet(address(diamond)).setAutoLendEnabled(false);
-        vm.prank(user);
-        _s().setAutoLendConsent(false);
-        assertFalse(_s().getAutoLendConsent(user));
-    }
 
     // ─── T-092 Phase 2b (#506) — refinance-target cap enforcement ────
 

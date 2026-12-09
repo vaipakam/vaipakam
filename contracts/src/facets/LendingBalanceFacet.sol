@@ -9,6 +9,7 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -77,7 +78,7 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         is current on the Terms on an open network (#3864), and the lending asset is not paused. A
     ///         collateral asset's pause is a matter for the slot and the fill.
     function addLendingBalance(address lendingAsset, uint256 amount) external nonReentrant whenNotPaused {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibProtectedAccount.requireCanOpen(msg.sender);
         LibTerms.requireMayOpen(msg.sender); // #3734 / #3864
         if (amount == 0 || lendingAsset == address(0)) revert LendingBalanceInvalidAmount();
@@ -142,6 +143,33 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice `owner`'s lending balance in `lendingAsset`.
     function getLendingBalance(address owner, address lendingAsset) external view returns (uint256) {
         return LibVaipakam.storageSlot().lendingBalance[owner][lendingAsset];
+    }
+
+    /// @notice #4163 — how long `owner`'s lending balance in `lendingAsset`
+    ///         has waited to lend: the weighted average of the arrival times
+    ///         of the money in it (rounded up), unix seconds; 0 when it was
+    ///         never funded. Money that arrives moves it forward in
+    ///         proportion; a draw or a withdrawal leaves it as it is. A fill
+    ///         states the later of this and its slot's terms time
+    ///         (`LibLendingBalance.SlotFillWaitingSince`).
+    function getLendingWaitingSince(address owner, address lendingAsset) external view returns (uint64) {
+        return LibVaipakam.storageSlot().lendingWaitingSince[owner][lendingAsset];
+    }
+
+    /// @notice #4163 — the waiting-since time a fill from `owner`'s slot
+    ///         `slot` on (`lendingAsset`, `collateralAsset`) would state now:
+    ///         the later of the lending balance's waiting-since
+    ///         ({getLendingWaitingSince}) and the slot's terms time, so a slot
+    ///         whose terms changed waits from that change. The same rule
+    ///         `SlotFillWaitingSince` reports at a fill, read from the one
+    ///         place it lives. Unix seconds; 0 when neither was ever set. It
+    ///         does not say whether the slot is live or funded.
+    function getSlotWaitingSince(address owner, address lendingAsset, address collateralAsset, uint8 slot)
+        external
+        view
+        returns (uint64)
+    {
+        return LibLendingBalance.fillWaitingSince(owner, lendingAsset, collateralAsset, slot);
     }
 
     /// @notice A page of the lending assets on which `owner` has a balance

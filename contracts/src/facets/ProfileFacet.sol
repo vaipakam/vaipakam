@@ -565,10 +565,21 @@ contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (s.approvedKeeperActions[msg.sender][keeper] != 0)
             revert KeeperAlreadyApproved();
-        if (s.approvedKeepersList[msg.sender].length >= LibVaipakam.MAX_APPROVED_KEEPERS)
-            revert KeeperWhitelistFull();
+        // #4325 — no one newly approves a stopped keeper, and a stopped
+        // address left on the list does not count toward the live cap. The
+        // list as a whole stays bounded (MAX_KEEPER_LIST_ENTRIES).
+        if (s.keeperStopped[keeper]) revert KeeperStopped(keeper);
+        address[] storage list = s.approvedKeepersList[msg.sender];
+        uint256 len = list.length;
+        if (len >= LibVaipakam.MAX_KEEPER_LIST_ENTRIES) revert KeeperWhitelistFull();
+        uint256 live;
+        for (uint256 i; i < len; ) {
+            if (!s.keeperStopped[list[i]]) ++live;
+            unchecked { ++i; }
+        }
+        if (live >= LibVaipakam.MAX_APPROVED_KEEPERS) revert KeeperWhitelistFull();
         s.approvedKeeperActions[msg.sender][keeper] = actions;
-        s.approvedKeepersList[msg.sender].push(keeper);
+        list.push(keeper);
         emit KeeperActionsUpdated(msg.sender, keeper, actions, 0);
     }
 
@@ -748,6 +759,22 @@ contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors 
         return LibVaipakam.storageSlot().sanctionsOracle;
     }
 
+    /// @notice Whether this Diamond screens opening steps by the strict rule
+    ///         (PLT-065, #3974): a screen it cannot read refuses every new
+    ///         position, while close-outs stay open. Always true on code that
+    ///         carries the rule.
+    /// @dev    The strict rule is compiled into many facets and adds no
+    ///         selector of its own, so this marker is how a deploy script or
+    ///         the launch check tells a Diamond built with it from an older
+    ///         one. On an older Diamond the selector is not routed and the
+    ///         call reverts `FunctionDoesNotExist`. A sanctions list that
+    ///         reads an outside screen may be set only where this reads true:
+    ///         before the strict rule, an unreadable screen read as "not
+    ///         flagged".
+    function sanctionsOpeningScreenStrict() external pure returns (bool) {
+        return true;
+    }
+
     /**
      * @notice Returns true iff the configured sanctions oracle reports
      *         `who` as currently flagged. Returns false when no oracle
@@ -855,6 +882,26 @@ contract ProfileFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors 
     function enforcePositionSaleMove(address seller, address buyer) external {
         if (msg.sender != address(this)) revert OnlyDiamondInternal();
         LibVaipakam.assertPositionSaleMoveNotSanctioned(seller, buyer);
+    }
+
+    /// @notice #4325 — Diamond-internal host for loan creation's keeper latch:
+    ///         copies the offer's per-keeper enables onto the new loan, from
+    ///         the offer holder's own approved list (at most
+    ///         `MAX_KEEPER_LIST_ENTRIES` entries), skipping any keeper on the
+    ///         stop list. Hosted here, beside the lists it reads, because
+    ///         LoanFacet has no EIP-170 room. Self-only.
+    function latchOfferKeepersToLoan(uint256 loanId, uint256 offerId, address offerHolder) external {
+        if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        address[] storage keepers = s.approvedKeepersList[offerHolder];
+        uint256 len = keepers.length;
+        for (uint256 i; i < len; ) {
+            address k = keepers[i];
+            if (s.offerKeeperEnabled[offerId][k] && !s.keeperStopped[k]) {
+                s.loanKeeperEnabled[loanId][k] = true;
+            }
+            unchecked { ++i; }
+        }
     }
 
     /// @notice Mirror of the `onlyDiamondInternal` pattern used by

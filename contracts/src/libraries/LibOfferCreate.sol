@@ -71,9 +71,8 @@ library LibOfferCreate {
         // governance has not configured the oracle address. Use the
         // resolved `creator` (= msg.sender on classic paths, but the
         // on-behalf-of address on `createOfferInternal`).
-        if (LibVaipakam.isSanctionedAddress(creator)) {
-            revert ProfileFacet.SanctionedAddress(creator);
-        }
+        // PLT-065: strict — refused while the screen is set but unreadable.
+        LibVaipakam.assertMayOpenScreen(creator);
 
         // Self-lending guard: principal and collateral must reference
         // distinct asset contracts.

@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-273 statements and 16 models owe 7832 obligations:
-50 abuse, 3 deploy, 5301 dimension-pair, 236 extra, 420 functional, 43 invariant, 551 pair, 23 path, 286 process, 434 refused, 112 route, 166 step, 205 unit, 2 walk.
+273 statements and 16 models owe 7827 obligations:
+50 abuse, 4 cannot, 3 deploy, 5301 dimension-pair, 236 extra, 411 functional, 43 invariant, 551 pair, 23 path, 286 process, 434 refused, 112 route, 166 step, 205 unit, 2 walk.
 
 ## Statements
 
@@ -856,12 +856,13 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-403 unit` |  |
 | `VLT-403 functional` |  |
 | `VLT-403 process` | on at least one path |
-| `VLT-403 extra` | with a payout asked while the switch-off waits, a switch-off cancelled by a signer, and the account's state straight after it is applied |
+| `VLT-403 extra` | with a payout asked while the switch-off waits, a switch-off cancelled by a signer, the account's state straight after it is applied, and a switch-off asked on a replaced account after its cool-down |
 | `VLT-410 unit` |  |
 | `VLT-410 functional` |  |
 | `VLT-410 process delayed-change.ask` |  |
 | `VLT-410 extra` | with each loosening change asked, each tightening change applied at once, and each loosening change asked while locked and in a cool-down |
 | `VLT-410 process joint.delayed-change+ready-balance+scheduled-payment` | one path through both lives |
+| `VLT-410 cannot vault.locked.nominee+waiting-destination+waiting-recovery-address` | none of nominee, waiting-destination, waiting-recovery-address can be brought into being here (VLT-410, VLT-412, VLT-414, VLT-605) |
 | `VLT-411 unit` |  |
 | `VLT-411 functional` |  |
 | `VLT-411 process delayed-change.apply-after-the-wait` |  |
@@ -936,6 +937,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-452 invariant` | held through random walks |
 | `VLT-452 abuse VLT-T36` |  |
 | `VLT-452 extra` | with each right tried by the replaced wallet and by a keeper it approved straight after completion, the vault's address and records compared, the destinations read straight after completion, and a payout queued to a destination before it |
+| `VLT-452 cannot vlt-458.destination+waiting-destination` | none of destination, waiting-destination can be brought into being here (VLT-452, VLT-456, VLT-457) |
 | `VLT-453 unit` |  |
 | `VLT-453 functional` |  |
 | `VLT-453 process` | on at least one path |
@@ -957,14 +959,12 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-457 extra` | with the move run by a third party an instant before and after it has waited and it lapses, by a flagged caller, and a second replacement while it waits |
 | `VLT-458 functional signer` | refused, and nothing changed |
 | `VLT-458 functional nominee` | refused, and nothing changed |
-| `VLT-458 functional destination` | refused, and nothing changed |
 | `VLT-458 functional recovery-address` | refused, and nothing changed |
 | `VLT-458 functional lock-keeper` | refused, and nothing changed |
 | `VLT-458 functional clawback-keeper` | refused, and nothing changed |
 | `VLT-458 functional waiting-owner` | refused, and nothing changed |
 | `VLT-458 functional former-owner` | refused, and nothing changed |
 | `VLT-458 functional former-signer` | refused, and nothing changed |
-| `VLT-458 functional waiting-destination` | refused, and nothing changed |
 | `VLT-458 functional former-destination` | refused, and nothing changed |
 | `VLT-458 functional waiting-recovery-address` | refused, and nothing changed |
 | `VLT-458 functional former-recovery-address` | refused, and nothing changed |
@@ -1089,6 +1089,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-604 functional` |  |
 | `VLT-604 process recovery-address.clear` |  |
 | `VLT-604 extra` | with a clear tried with protection on, with a signer whose addition waits, after a switch-off, and on a recovered account |
+| `VLT-604 cannot recovery-address.in-force.clear.signer+nominee+waiting-destination` | none of signer, nominee, waiting-destination can be brought into being here (VLT-604, VLT-403, VLT-412, VLT-430, VLT-440) |
+| `VLT-604 cannot recovery-address.in-force.clear.waiting-recovery-address` | no waiting-recovery-address can be brought into being here (VLT-604, VLT-600) |
 | `VLT-605 functional recovery-address.none.set.signer` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.nominee` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.destination` | refused, and nothing changed |
@@ -1119,8 +1121,6 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-605 functional recovery-address.in-force.ask-a-change.former-recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.stranger` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.owner` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.signer` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.nominee` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.destination` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.lock-keeper` | refused, and nothing changed |
@@ -1128,9 +1128,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-605 functional recovery-address.in-force.clear.waiting-owner` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-owner` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-signer` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.waiting-destination` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-destination` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.waiting-recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.stranger` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.owner` | refused, and nothing changed |
@@ -1166,16 +1164,13 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-623 functional vault.open.claw-back.flagged-signer` | refused, and nothing changed |
 | `VLT-623 functional vault.open.claw-back.flagged-clawback-keeper` | refused, and nothing changed |
 | `VLT-623 functional vault.open.claw-back.flagged-recovery-address` | refused, and nothing changed |
-| `VLT-623 functional vault.locked.claw-back.nominee` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.destination` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.recovery-address` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.lock-keeper` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.waiting-owner` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.former-owner` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.former-signer` | refused, and nothing changed |
-| `VLT-623 functional vault.locked.claw-back.waiting-destination` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.former-destination` | refused, and nothing changed |
-| `VLT-623 functional vault.locked.claw-back.waiting-recovery-address` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.former-recovery-address` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.stranger` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.owner` | refused, and nothing changed |

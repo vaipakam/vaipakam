@@ -656,6 +656,22 @@
       "from": "offerValueOut",
       "to": "retiredOfferValueOut",
       "reason": "#3710 (design approved 2026-11-17): the per-loan and per-offer value-out stamps were replaced by the per-token position state, so the mapping is retired; it keeps its slot and is no longer read or written."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 136,
+      "offset": 6,
+      "from": "protocolCfg.cfgAutoLendEnabled",
+      "to": "protocolCfg.retiredAutoLendEnabled",
+      "reason": "#3691 (fresh deploy only): the old auto-lend opt-in marker and its switch are retired; Auto-lend is the funded standing intent. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 243,
+      "offset": 0,
+      "from": "autoLendConsent",
+      "to": "retiredAutoLendConsent",
+      "reason": "#3691 (fresh deploy only): the old auto-lend opt-in marker and its switch are retired; Auto-lend is the funded standing intent. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
     }
   ]
 }

@@ -508,6 +508,13 @@ export const CLASSIFICATION = {
       'keeper decision record, the arming switches on or off by name (#3920); the next process start writes ' +
       'every switch again, and nothing acts on the history',
   },
+  keeper_tier_alert: {
+    class: 'replay-derived',
+    reason:
+      'confidence-tier alert state (#4075), keeper-PRIVATE (keeper migration 0021); an empty table ' +
+      'takes each asset\'s current keeperTier as a new baseline (no change alert for it) and restarts ' +
+      'each out-of-step wait, and the chain\'s keeperTier is the record of every tier held',
+  },
   keeper_tier_evidence: {
     class: 'replay-derived',
     reason:

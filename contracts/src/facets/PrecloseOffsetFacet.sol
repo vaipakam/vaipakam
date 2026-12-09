@@ -169,7 +169,7 @@ contract PrecloseOffsetFacet is
         // holder; a controller acting for a retired holder is screened here — the
         // sibling entry points (`precloseDirect`,
         // `transferObligationViaOffer`) all screen the caller here, so match them.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         // Cache the storage pointer once (EIP-170: PrecloseFacet is size-tight —
         // three separate `storageSlot()` inlines here cost bytecode).
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();

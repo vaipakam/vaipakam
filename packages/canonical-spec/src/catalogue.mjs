@@ -26,6 +26,13 @@
  *   never            invariant · abuse <threat> for each threat it is against
  *   always possible  path · functional · walk
  *
+ * A party that cannot exist at a place (the glossary's "Where | Cannot be |
+ * Ruled out by" table, owner decision 2026-12-09) owes no refusal test there:
+ * such a test would prove the place, not the party. The catalogue drops those
+ * obligations and owes one `cannot <place>.<parties>` per row instead, under
+ * the first statement the row cites: a test that none of the row's parties
+ * can be brought into being at that place.
+ *
  * A statement cited by the rows of two models also owes a joint path
  * (`process joint.<a>+<b>`), since neither model's own paths reach it. Text in
  * **Tests owed** beyond "the defaults for a <kind>" is one more obligation,
@@ -41,6 +48,8 @@
  * a statement id.
  */
 import { ANY_ROLE, ID_RE, QUALIFIER_ONLY, citedIds, STRANGER, THREAT_ID_RE, glossaryOf, modelDomain, readHoldsThrough, readPartyEntry, readRefusedFor, refusedFrom, rowParties } from './parse.mjs';
+
+const STATEMENT_ID = /^[A-Z]{3}-\d{3}$/;
 
 /** A short, stable key part: lower case, words joined by hyphens, no articles in front. */
 export function slug(text) {
@@ -363,22 +372,130 @@ export function modelObligations(m, fundIds = new Set()) {
 export const obligationId = (o) => [o.id, o.kind, o.key].filter(Boolean).join(' ');
 
 /**
+ * The glossary's places where a role cannot exist, read against the models
+ * and the statements. Each row resolves to a place, its parties' keys, the
+ * statement that owes its one test (the first the row cites) and a matcher
+ * for the refusal tests it rules out. Rows that do not resolve are reported in
+ * `errors` and rule nothing out.
+ *
+ * A place is "<model>: <state>" (every step refused from that state),
+ * "<model>: <state>, <step>" (that step alone), or the id of a refusal no
+ * model cites (its tests keyed by party alone).
+ */
+export function readImpossible(glossary, models, statements) {
+  const rows = [];
+  const errors = [];
+  const byId = new Map(statements.filter((s) => !s.held).map((s) => [s.id, s]));
+  const fail = (r, message) => errors.push({ file: r.file, line: r.line, message: `"${r.where}": ${message}` });
+  const seen = new Map();
+  const inModels = citations(models);
+  for (const r of glossary.impossible ?? []) {
+    const where = r.where.trim();
+    let place;
+    if (STATEMENT_ID.test(where)) {
+      const s = byId.get(where);
+      if (!s) { fail(r, `${where} is not a statement of the checked set`); continue; }
+      if (s.kind !== 'refusal') { fail(r, `${where} is a ${s.kind}; a place by id is a refusal`); continue; }
+      const citing = uniq((inModels.get(where) ?? []).map((c) => c.model.name));
+      if (citing.length) { fail(r, `${where} is cited by the model${citing.length > 1 ? 's' : ''} ${citing.map((x) => `"${x}"`).join(', ')}; name the place as "<model>: <state>" there, for a place by id is a refusal no model cites`); continue; }
+      place = { key: where.toLowerCase(), matches: (o, party) => o.id === where && o.kind === 'functional' && o.key === party };
+    } else {
+      const m = /^(.+?):\s*([^,]+?)(?:,\s*(.+))?$/.exec(where);
+      const model = m && models.find((x) => x.name.toLowerCase() === m[1].trim().toLowerCase());
+      if (!model) { fail(r, 'names no model; a place is "<model>: <state>", "<model>: <state>, <step>" or a refusal\'s id'); continue; }
+      const state = model.states.find((x) => x.toLowerCase() === m[2].trim().toLowerCase());
+      if (!state) { fail(r, `the model "${model.name}" has no state "${m[2].trim()}"`); continue; }
+      const step = m[3] ? model.steps.find((x) => x.Step.toLowerCase() === m[3].trim().toLowerCase())?.Step : null;
+      if (m[3] && !step) { fail(r, `the model "${model.name}" has no step "${m[3].trim()}"`); continue; }
+      const key = [modelKey(model), slug(state), step && slug(step)].filter(Boolean).join('.');
+      place = {
+        key,
+        matches: (o, party) => {
+          if (o.kind !== 'functional' || !o.key.startsWith(`${key}.`)) return false;
+          const rest = o.key.slice(key.length + 1).split('.');
+          return step ? rest.length === 1 && rest[0] === party : rest.length === 2 && rest[1] === party;
+        },
+      };
+    }
+    const entries = r.cannot.split(';').map((e) => e.trim().replace(/\.$/, '')).filter(Boolean);
+    if (!entries.length) { fail(r, 'names no party'); continue; }
+    const read = entries.map((e) => readPartyEntry(e, glossary));
+    const bad = read.filter((x) => x.error);
+    if (bad.length) { for (const x of bad) fail(r, x.error); continue; }
+    const parties = read.map((x) => x.key);
+    const cited = citedIds(r.by);
+    if (!cited.length) { fail(r, 'cites no statement that rules it out'); continue; }
+    if (!byId.has(cited[0])) { fail(r, `its first statement, ${cited[0]}, is not a statement of the checked set; that statement owes the row's test`); continue; }
+    const twice = parties.find((p) => (seen.get(place.key) ?? []).includes(p) || parties.indexOf(p) !== parties.lastIndexOf(p));
+    if (twice) { fail(r, `${twice} is named twice for this place`); continue; }
+    seen.set(place.key, [...(seen.get(place.key) ?? []), ...parties]);
+    rows.push({ ...r, place, parties, owner: cited[0], cited, key: `${place.key}.${parties.join('+')}` });
+  }
+  return { rows, errors };
+}
+
+/**
+ * Drops from `entries` ({statement, obligations}[]) every refusal test the
+ * rows rule out, and adds each row's one `cannot` test to the statement that
+ * owes it. Records on each row, per party, the obligation ids it dropped.
+ */
+export function applyImpossible(entries, rows) {
+  const dropped = new Set();
+  for (const r of rows) {
+    r.drops = r.parties.map((party) => {
+      const ids = [];
+      for (const e of entries) for (const o of e.obligations) if (r.place.matches(o, party)) { ids.push(obligationId(o)); dropped.add(o); }
+      return { party, ids };
+    });
+  }
+  for (const e of entries) e.obligations = e.obligations.filter((o) => !dropped.has(o));
+  const byId = new Map(entries.map((e) => [e.statement.id, e]));
+  for (const r of rows) {
+    const owner = byId.get(r.owner);
+    if (owner) owner.obligations.push({ id: r.owner, kind: 'cannot', key: r.key, note: `${r.parties.length === 1 ? `no ${r.parties[0]}` : `none of ${r.parties.join(', ')}`} can be brought into being here (${r.cited.join(', ')})`, file: r.file, line: r.line });
+  }
+}
+
+/** Each statement's obligations, after the places where a role cannot exist. */
+function statementEntries(parsed) {
+  const statements = parsed.flatMap((p) => p.statements).filter((s) => !s.held);
+  const models = parsed.flatMap((p) => p.models);
+  const at = citations(models);
+  const glossary = glossaryOf(parsed);
+  const entries = statements.map((s) => ({ statement: s, obligations: statementObligations(s, at.get(s.id) ?? [], glossary) }));
+  const impossible = readImpossible(glossary, models, statements);
+  applyImpossible(entries, impossible.rows);
+  return { statements, models, entries, impossible };
+}
+
+/**
+ * What the folder check reports on the places where a role cannot exist:
+ * every row that does not resolve, and every party a row names that rules out
+ * no test (a stale or misplaced entry).
+ */
+export function impossibleFindings(parsed) {
+  const { impossible } = statementEntries(parsed);
+  const out = [...impossible.errors];
+  for (const r of impossible.rows) {
+    for (const d of r.drops) if (!d.ids.length) out.push({ file: r.file, line: r.line, message: `"${r.where}": no refusal owes a test for ${d.party} there, so the entry rules nothing out` });
+  }
+  return out;
+}
+
+/**
  * Every obligation of the parsed files, grouped by domain code. Held
  * statements are left out: they are kept in the private records, and so are
  * the tests that answer them.
  */
 export function catalogue(parsed) {
-  const statements = parsed.flatMap((p) => p.statements).filter((s) => !s.held);
-  const models = parsed.flatMap((p) => p.models);
-  const at = citations(models);
+  const { statements, models, entries } = statementEntries(parsed);
   const fundIds = new Set(statements.filter((s) => s.kind === 'fund movement').map((s) => s.id));
   const domains = new Map();
   const into = (code, file) => {
     if (!domains.has(code)) domains.set(code, { code, file, statements: [], models: [] });
     return domains.get(code);
   };
-  const glossary = glossaryOf(parsed);
-  for (const s of statements) into(s.code, s.file).statements.push({ statement: s, obligations: statementObligations(s, at.get(s.id) ?? [], glossary) });
+  for (const e of entries) into(e.statement.code, e.statement.file).statements.push(e);
   // A model belongs to the domain of the statements beside it, or, in a file
   // of its own, to the domain most of its guards come from (the check's rule).
   for (const m of models) {

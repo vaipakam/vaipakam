@@ -92,8 +92,6 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
 
     /// @notice T-092 (#508) — auto-lifecycle admin kill switches.
     /// @custom:event-category informational/config
-    event AutoLendEnabledSet(bool enabled);
-    /// @custom:event-category informational/config
     event AutoRefinanceEnabledSet(bool enabled);
     /// @custom:event-category informational/config
     event AutoExtendEnabledSet(bool enabled);
@@ -278,6 +276,9 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     event AggregatorAdaptersPausedSet(bool paused);
     /// @notice Emitted when the global delegated-keeper pause is toggled.
     event KeepersPausedSet(bool paused);
+    /// @notice #4325 — `keeper` was stopped (true) or released (false) for
+    ///         every account, by `by`.
+    event KeeperStopSet(address indexed keeper, bool stopped, address indexed by);
     /// @notice Emitted when peer-protocol LTV reads are paused/unpaused.
     event PeerLtvReadsPausedSet(bool paused);
 
@@ -299,6 +300,34 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     {
         LibVaipakam.storageSlot().protocolCfg.keepersPaused = value;
         emit KeepersPausedSet(value);
+    }
+
+    /// @notice #4325 — stop one keeper address for every account (VLT-420):
+    ///         it passes no delegated keeper check (every loan step, every
+    ///         principal step and the vault's lock-only approval), no
+    ///         `KEEPER_ROLE` gate and no aggregator adapter's keeper gate, and
+    ///         no one may newly approve it. Users' own approvals stay recorded,
+    ///         so the app can say the keeper they approved is stopped.
+    /// @dev    Protective, so the pause Safe may do it at once (PAUSER_ROLE),
+    ///         as may the admin. Releasing is {unstopKeeper}, admin only.
+    ///         A stop is a public transaction a thief can see coming: where
+    ///         the network has a public mempool, send it privately.
+    function stopKeeper(address keeper) external onlyAdminOrPauser {
+        if (keeper == address(0)) revert InvalidAddress();
+        LibVaipakam.storageSlot().keeperStopped[keeper] = true;
+        emit KeeperStopSet(keeper, true, msg.sender);
+    }
+
+    /// @notice #4325 — release a stopped keeper address. A loosening, so
+    ///         admin only: after handover it waits the Timelock.
+    function unstopKeeper(address keeper) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        LibVaipakam.storageSlot().keeperStopped[keeper] = false;
+        emit KeeperStopSet(keeper, false, msg.sender);
+    }
+
+    /// @notice #4325 — whether governance stopped `keeper` for every account.
+    function isKeeperStopped(address keeper) external view returns (bool) {
+        return LibVaipakam.storageSlot().keeperStopped[keeper];
     }
 
     /// @notice #633 — the global delegated-keeper pause flag. External so the
@@ -597,22 +626,10 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     }
 
     /// ─── T-092 (#508) — auto-lifecycle admin kill switches ──────────
-    /// All three default `false` on a fresh deploy. Setters live on
+    /// Both default `false` on a fresh deploy (#3691 retired the auto-lend
+    /// switch: Auto-lend is the funded standing intent). Setters live on
     /// AdminFacet (not ConfigFacet) because ConfigFacet's runtime
     /// bytecode is already near the EIP-170 24,576-byte ceiling.
-
-    /// @notice Toggle whether users may opt INTO auto-lend
-    ///         (`AutoLifecycleFacet.setAutoLendConsent(true)`).
-    ///         When `false`, attempting to enable consent reverts;
-    ///         already-consented users stay consented but the dapp
-    ///         gates the auto-post behaviour on this flag too.
-    function setAutoLendEnabled(bool enabled)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.storageSlot().protocolCfg.cfgAutoLendEnabled = enabled;
-        emit AutoLendEnabledSet(enabled);
-    }
 
     /// @notice Toggle the AUTOMATED refinance completion route. When
     ///         `false`, the range-order matcher filling a refinance-tagged
@@ -646,16 +663,12 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
         emit AutoExtendEnabledSet(enabled);
     }
 
-    /// @notice Codex round-1 P2 — getter trio so the dapp + keeper
+    /// @notice Codex round-1 P2 — getter pair so the dapp + keeper
     ///         bots can decide whether to surface / submit the
     ///         relevant auto-lifecycle action. Matches the
     ///         `getPartialFillEnabled` precedent (write-only flags
     ///         would force consumers to simulate failed sends to
     ///         discover state).
-    function getAutoLendEnabled() external view returns (bool) {
-        return LibVaipakam.storageSlot().protocolCfg.cfgAutoLendEnabled;
-    }
-
     function getAutoRefinanceEnabled() external view returns (bool) {
         return LibVaipakam.storageSlot().protocolCfg.cfgAutoRefinanceEnabled;
     }

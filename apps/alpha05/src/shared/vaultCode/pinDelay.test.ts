@@ -8,6 +8,7 @@ type Hex = `0x${string}`;
 const VAULT: Hex = '0x00000000000000000000000000000000000000b2';
 const BEACON_AT: Hex = '0x00000000000000000000000000000000000000c3';
 const SIG: Hex = '0x1234';
+const EXP = 1_900_000_000n;
 const copy = { text: (k: string) => k, format: (k: string, v: Record<string, string>) => `${k}:${JSON.stringify(v)}` } as never;
 const DAY = 86_400;
 
@@ -86,12 +87,13 @@ describe('delayCall', () => {
     expect(delaySigned({ kind: 'withdraw' }, facts({ pinDelay: null }))).toBeNull();
   });
   it('sends setPinDelay and executePinDelay to the registry', () => {
-    const set = delayCall({ kind: 'set', delay: 3600 }, BEACON_AT, VAULT, 3600, SIG);
+    const set = delayCall({ kind: 'set', delay: 3600 }, BEACON_AT, VAULT, 3600, SIG, EXP);
     expect(set.address).toBe(BEACON_AT);
-    expect(decodeFunctionData({ abi: BEACON, data: encode(set) }).args).toEqual([VAULT, 3600n, SIG]);
-    const apply = delayCall({ kind: 'apply' }, BEACON_AT, VAULT, null, null);
+    expect(decodeFunctionData({ abi: BEACON, data: encode(set) }).args).toEqual([VAULT, 3600n, EXP, SIG]);
+    const apply = delayCall({ kind: 'apply' }, BEACON_AT, VAULT, null, null, null);
     expect(apply.functionName).toBe('executePinDelay');
-    expect(() => delayCall({ kind: 'set', delay: 1 }, BEACON_AT, VAULT, null, SIG)).toThrow();
+    expect(() => delayCall({ kind: 'set', delay: 1 }, BEACON_AT, VAULT, null, SIG, EXP)).toThrow();
+    expect(() => delayCall({ kind: 'set', delay: 1 }, BEACON_AT, VAULT, 1, SIG, null)).toThrow();
   });
 });
 

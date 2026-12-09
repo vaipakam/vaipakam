@@ -60,7 +60,7 @@ contract RefinancePayoffFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
         uint256 deadline,
         bytes calldata signature
     ) external nonReentrant whenNotPaused {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibRefinancePayoff.set(offerId, maxAmount, nonce, deadline, signature);
     }
 

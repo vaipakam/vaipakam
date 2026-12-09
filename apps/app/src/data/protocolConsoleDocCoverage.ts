@@ -191,7 +191,6 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
     notShown: 'per-asset-or-chain',
   },
   'Sanctions oracle address': { notShown: 'not-on-retail' },
-  '`cfgAutoLendEnabled`': { shown: ['autoLendEnabled'] },
   '`cfgAutoRefinanceEnabled`': { shown: ['autoRefinanceEnabled'] },
   '`cfgAutoExtendEnabled`': { shown: ['autoExtendEnabled'] },
   'Independence from per-user consent': { notShown: 'explanatory' },

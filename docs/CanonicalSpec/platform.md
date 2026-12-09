@@ -43,12 +43,14 @@ A caller's unspent network fee, sent with a call, is returned to that caller in 
 The caller is paid at their wallet, in the same step:
 one who liquidates, one who buys at a liquidation, one who matches, one who runs a keeper step.
 An inviter is paid a stated part of that one loan's opening fee, once, in the lending asset,
-at their wallet.
-An integrator's part of that fee is paid once into a vault.
+at their wallet. An integrator's part of that fee is paid once into a vault.
 An invited borrower's part is a reduction of the fee charged, and nothing is paid.
+A flagged inviter or integrator is paid nothing: its part stays with the platform's part of the
+fee, and the fee charged is the same.
 A payee whose account has protection on is credited in its vault instead.
 
-- **Tests owed:** the defaults for a rule.
+- **Tests owed:** the defaults for a rule, with a flagged inviter and a flagged integrator at a
+  loan's opening, and where each part goes.
 
 ### PLT-004 · never
 
@@ -255,13 +257,12 @@ the wallet acted for, the payer, the recipient and the position's holder are eac
 A flagged wallet that sends the step is refused as PLT-066 states.
 On a step that PLT-061 keeps open, PLT-062 and PLT-063 apply in place of this refusal.
 The platform's own issue, retirement and settlement of a position token that finish a loan
-still happen.
+still happen. A flagged inviter or integrator refuses no loan, and is paid nothing (PLT-003).
 
 - **Refused as:** the wallet is flagged, naming the wallet.
 - **Refused for:** flagged caller; flagged owner; flagged holder; flagged lender; flagged borrower;
   flagged seller; flagged incoming-lender; flagged leaving-holder; flagged filler; flagged
-  liquidator; flagged matcher; flagged inviter; flagged integrator; flagged destination; flagged
-  recovery-address.
+  liquidator; flagged matcher; flagged destination; flagged recovery-address.
 - **Tests owed:** the defaults for a refusal, on every such step.
 
 ### PLT-061 · always possible

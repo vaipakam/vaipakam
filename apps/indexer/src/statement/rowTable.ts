@@ -1408,6 +1408,26 @@ export const ROW_RULES: readonly RowRule[] = [
     counter: { asset: { loan: 'principal' }, amount: { arg: 'principalOut' } },
     legs: [{ party: { arg: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
   },
+  // #4191 — the loan's whole collateral sold for another asset inside the
+  // vault of the wallet the loan record names as borrower; the loan holds
+  // what reached the vault from then on. Nothing goes to the lender side or
+  // the platform.
+  {
+    id: 'CollateralSwapped.oldAsset',
+    event: 'CollateralSwapped',
+    amount: { arg: 'oldAmount' },
+    asset: { arg: 'oldAsset' },
+    counter: { asset: { arg: 'newAsset' }, amount: { arg: 'newAmount' } },
+    legs: [{ party: { arg: 'vaultOwner' }, direction: 'out', kind: 'Collateral sold for new collateral', side: 'borrower' }],
+  },
+  {
+    id: 'CollateralSwapped.newAsset',
+    event: 'CollateralSwapped',
+    amount: { arg: 'newAmount' },
+    asset: { arg: 'newAsset' },
+    counter: { asset: { arg: 'oldAsset' }, amount: { arg: 'oldAmount' } },
+    legs: [{ party: { arg: 'vaultOwner' }, direction: 'in', kind: 'New collateral bought', side: 'borrower' }],
+  },
   {
     id: 'SwapToRepayPartialExecuted.collateralIn',
     event: 'SwapToRepayPartialExecuted',
@@ -2218,6 +2238,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   InternalMatchRefusedShortDelivery: 'A match that did not happen.',
   // Listings.
   AutoListOptOutCleared: 'A setting; moves nothing.',
+  AutoListOptedOut: 'A setting; moves nothing.',
   PrepayListingPosted: 'A listing; moves nothing.',
   PrepayListingUpdated: 'A listing; moves nothing.',
   PrepayListingCanceled: 'A listing removed; moves nothing.',
@@ -2258,6 +2279,9 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   RecoveredBalanceSwept: 'Its per-asset moves are stated by the VaultOutflow events of the same transaction.',
   PayoutQueued: 'A queued withdrawal; what left the vault is stated by VaultOutflow when it is released.',
   PayoutReleased: 'A released withdrawal; what left the vault is stated by VaultOutflow.',
+  PayoutPartlyReleased: 'Part of a queued withdrawal released; what left the vault is stated by VaultOutflow.',
+  OutflowMetered: 'A payment counted by the withdrawal limit; what left the vault is stated by VaultOutflow.',
+  OutflowQueuedByLimit: 'A withdrawal the limit made wait; nothing has left the vault yet.',
   PayoutCancelled: 'A queued withdrawal cancelled; nothing left the vault.',
   PayoutCosigned: 'A co-signature; moves nothing.',
   PayoutHeldInVault: 'A payout kept in the account’s own vault; the payment is stated by its settlement.',
@@ -2276,6 +2300,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   LendingBalanceWithdrawn: 'Money released from the lender’s own lending balance; a move to another wallet is stated by its VaultOutflow.',
   LendingBalanceSet: 'A ledger figure after a step; moves nothing.',
   SlotLedgerSet: 'A ledger figure after a step; moves nothing.',
+  LendingBalanceWaitingSince: 'A waiting time after money arrived; moves nothing.',
+  SlotFillWaitingSince: 'The waiting time a fill counted; the fill moves value in its own events.',
   InstantBorrowed: 'Opens the loans whose LoanInitiated states the amounts; its collateral comes from the borrower’s own holdings.',
   PerkCreditConsumed: 'A perk unit used; the VPFI was stated when the perk was bought.',
   // Position tokens: holders are read from the acquisition history.
@@ -2302,6 +2328,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SignedOfferCancelled: 'A signed offer cancelled; moves nothing.',
   SignedOfferCancelFloorRaised: 'Signed offers cancelled; moves nothing.',
   SignedOfferNonceBurned: 'A signed offer cancelled; moves nothing.',
+  AcceptNonceVoided: 'An accept-terms signature voided; moves nothing.',
+  AdoptionNonceVoided: 'An adoption signature voided; moves nothing.',
   PostParallelSaleListing: 'A listing; moves nothing.',
   ParallelSaleLockReleased: 'A listing removed; moves nothing.',
   PrepaySaleOfferSynced: 'A check; moves nothing.',
@@ -2313,6 +2341,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   InstantSlotSet: 'A setting; moves nothing.',
   AdvanceSlotSet: 'A setting; moves nothing.',
   BuyingSlotSet: 'A setting; moves nothing.',
+  SwapInSlotSet: 'A setting; moves nothing.',
   SaleInstructionSet: 'A consent setting; moves nothing.',
   SaleInstructionCleared: 'A setting; moves nothing.',
   TakeoverOfferPosted: 'An offer; moves nothing until accepted.',
@@ -2322,7 +2351,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SellNowSourceSkipped: 'A buyer that did not fill; nothing moved.',
   SellNowFilled: 'Names which buyer filled a sale; the sale’s own event in the same transaction (LoanSold, LoanSoldToSlot or InstantTakenOver) states the amounts.',
   // Consents and settings.
-  AutoLendConsentChanged: 'A consent; moves nothing.',
   AutoOptInOnNewLoanChanged: 'A setting; moves nothing.',
   CosignRequirementSet: 'A setting; moves nothing.',
   DefaultAutoRefinanceCapsChanged: 'A setting; moves nothing.',
@@ -2376,6 +2404,9 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   ReplacementApproved: 'A protected-account setting; moves nothing.',
   ReplacementCancelled: 'A protected-account setting; moves nothing.',
   ReplacementProposed: 'A protected-account setting; moves nothing.',
+  ReplacementDelaySet: 'A protected-account setting; moves nothing.',
+  ReplacementDelayRequested: 'A protected-account setting; moves nothing.',
+  ReplacementDelayLoweringDropped: 'A protected-account setting; moves nothing.',
   ReplacementScheduled: 'A protected-account setting; moves nothing.',
   SignerAccepted: 'A protected-account setting; moves nothing.',
   SignerAddRequested: 'A protected-account setting; moves nothing.',

@@ -34,11 +34,15 @@ export function effectSentence(e: ProposalEffect, copy: Pick<Copy, 'format'>): s
     case 'follows':
       return copy.format('vaultCode.effFollows', { to: String(e.to), at });
     case 'staysPinned':
-      return copy.format('vaultCode.effStaysPinned', { to: String(e.to), on: String(e.on), at });
-    case 'pinWithdrawn':
+      return copy.format(e.patch ? 'vaultCode.effStaysOnPatch' : 'vaultCode.effStaysPinned', { to: String(e.to), on: String(e.on), at });
+    case 'pinWithdrawn': {
+      const what = e.patch ? 'vaultCode.effPatchWithdrawn' : 'vaultCode.effPinWithdrawn';
       return e.to === null
-        ? copy.format('vaultCode.effPinWithdrawnCurrent', { from: String(e.from), at })
-        : copy.format('vaultCode.effPinWithdrawn', { from: String(e.from), to: String(e.to), at });
+        ? copy.format(`${what}Current`, { from: String(e.from), at })
+        : copy.format(what, { from: String(e.from), to: String(e.to), at });
+    }
+    case 'uncertain':
+      return copy.format('vaultCode.effUncertain', { at });
     case 'currentWithdrawn':
       return copy.format('vaultCode.effCurrentWithdrawn', { from: String(e.from), to: String(e.to), at });
     default:
@@ -53,7 +57,7 @@ export function needsAttention(f: VaultCodeFacts, now: number): boolean {
   const e = proposalEffect(f);
   // A proposal whose effect on this vault is unknown is shown, not hidden.
   if (f.proposal !== null && f.proposal !== undefined && e === null) return true;
-  if (e !== null && (e.kind === 'follows' || e.kind === 'pinWithdrawn' || e.kind === 'currentWithdrawn')) return true;
+  if (e !== null && (e.kind === 'follows' || e.kind === 'pinWithdrawn' || e.kind === 'currentWithdrawn' || e.kind === 'uncertain')) return true;
   if (f.pinned !== null && f.pinned !== 0 && f.pinnedStatus === 'registered' && f.current !== null && f.current !== f.pinned) return true;
   return f.pendingPin !== null && f.pendingPin !== undefined && now >= f.pendingPin.executableAt;
 }

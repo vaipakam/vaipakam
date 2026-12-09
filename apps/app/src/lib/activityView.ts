@@ -193,6 +193,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   FlashLoan: { label: 'Flash loan taken and repaid', category: 'other', priority: 60 },
   FlashLoanSource: { label: 'Your balance lent in a flash loan', category: 'other', priority: 60 },
   InstantTakenOver: { label: 'Loan taken over by another lender', category: 'loan-modify', priority: 82 },
+  CollateralSwapped: { label: 'Collateral swapped for another asset', category: 'collateral', priority: 80 },
   LoanSoldToSlot: { label: 'Loan sold to an Auto-lend buyer', category: 'loan-modify', priority: 82 },
   // #3344 — the account's Ready balance (protected mode).
   ReadyMoved: { label: 'Ready balance updated', category: 'other', priority: 50 },
@@ -214,6 +215,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   SignedOfferMatched: { label: 'Signed offers matched', category: 'loan-open', priority: 80 },
   SignedOfferCancelled: { label: 'Signed offer cancelled', category: 'offer', priority: 55 },
   SignedOfferNonceBurned: { label: 'Signed offer voided', category: 'offer', priority: 30 },
+  AcceptNonceVoided: { label: 'Signed acceptance voided', category: 'offer', priority: 30 },
+  AdoptionNonceVoided: { label: 'Signed approval to add tokens voided', category: 'other', priority: 30 },
   SignedOfferCancelFloorRaised: { label: 'Older signed offers cancelled', category: 'offer', priority: 30 },
   // VPFI / rewards / vault — surfaced in the wallet's OWN feed (the
   // indexer's pluckActivityRefs attributes these to the acting wallet;
@@ -248,6 +251,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // Emitted even when the opt-out was already clear (a documented no-op
   // confirmation), so the label states the resulting setting, not a change.
   AutoListOptOutCleared: { label: 'Automatic grace-period listing on', category: 'loan-modify', priority: 40 },
+  AutoListOptedOut: { label: 'Automatic grace-period listing off', category: 'loan-modify', priority: 40 },
   AutoRefinanceCapsChanged: { label: 'Automatic refinance limits updated', category: 'loan-modify', priority: 40 },
   // #2814 — the borrower's earmarked top-up for an extension. The draw is
   // the companion of `LoanExtended` in the same transaction, so it rides
@@ -265,6 +269,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   AdvanceInKindSplit: { label: 'Collateral split with an advance', category: 'loan-default', priority: 30 },
   AdvanceSlotSet: { label: 'Advance consent updated', category: 'other', priority: 40 },
   BuyingSlotSet: { label: 'Loan-buying consent updated', category: 'other', priority: 40 },
+  SwapInSlotSet: { label: 'Collateral-swap consent updated', category: 'other', priority: 40 },
   SaleInstructionSet: { label: 'Sale instruction set', category: 'other', priority: 40 },
   SaleInstructionCleared: { label: 'Sale instruction cleared', category: 'other', priority: 40 },
   AdvancesEnabledSet: { label: 'Advances switched on or off', category: 'other', priority: 20 },
@@ -404,6 +409,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   UntrackedDisowned: { label: 'Unsolicited tokens disowned', category: 'other', priority: 40 },
   PayoutQueued: { label: 'Payout queued', category: 'other', priority: 55 },
   PayoutReleased: { label: 'Payout released', category: 'other', priority: 60 },
+  PayoutPartlyReleased: { label: 'Payout partly released', category: 'other', priority: 60 },
+  OutflowMetered: { label: 'Payout counted toward the 24-hour limit', category: 'other', priority: 40 },
+  OutflowQueuedByLimit: { label: 'Payout held by the 24-hour limit', category: 'other', priority: 55 },
   PayoutCancelled: { label: 'Payout cancelled', category: 'other', priority: 40 },
   PayoutHeldInVault: { label: 'Payout kept in vault', category: 'other', priority: 55 },
   PaymentCreditedToVault: { label: 'Payment credited to vault', category: 'other', priority: 55 },
@@ -435,6 +443,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ReplacementApproved: { label: 'Wallet replacement approved', category: 'other', priority: 40 },
   ReplacementScheduled: { label: 'Wallet replacement scheduled', category: 'other', priority: 40 },
   ReplacementCancelled: { label: 'Wallet replacement cancelled', category: 'other', priority: 40 },
+  ReplacementDelaySet: { label: 'Wallet replacement wait changed', category: 'other', priority: 40 },
+  ReplacementDelayRequested: { label: 'Shorter wallet replacement wait requested', category: 'other', priority: 40 },
+  ReplacementDelayLoweringDropped: { label: 'Shorter wallet replacement wait withdrawn', category: 'other', priority: 40 },
   PrimaryReplaced: { label: 'Wallet replaced', category: 'other', priority: 70 },
   // The events a protected account's own vault emits (read by the indexer by
   // topic, emitter-checked). A recovery claim or completed recovery is high so
@@ -461,7 +472,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   RecoveryClaimSettingCancelled: { label: 'Recovery claim setting change cancelled', category: 'other', priority: 40 },
   RecoveryClaimSettingChanged: { label: 'Recovery claim setting changed', category: 'other', priority: 40 },
   SignerChangeCancelled: { label: 'Signer change cancelled', category: 'other', priority: 40 },
-  AutoLendConsentChanged: { label: 'Auto-lend setting updated', category: 'other', priority: 40 },
   AutoOptInOnNewLoanChanged: { label: 'Automatic refinance setting for new loans updated', category: 'other', priority: 40 },
   DefaultAutoRefinanceCapsChanged: { label: 'Default automatic refinance limits updated', category: 'other', priority: 40 },
   KeeperAccessUpdated: { label: 'Keeper access setting updated', category: 'other', priority: 40 },
@@ -476,6 +486,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LendingBalanceSet: { label: 'Auto-lend balance updated', category: 'offer', priority: 50 },
   LendingBalanceWithdrawn: { label: 'Withdrawn from Auto-lend balance', category: 'offer', priority: 50 },
   SlotLedgerSet: { label: 'Amount an Auto-lend slot has lent updated', category: 'offer', priority: 50 },
+  LendingBalanceWaitingSince: { label: 'Auto-lend balance waiting time updated', category: 'offer', priority: 50 },
+  SlotFillWaitingSince: { label: 'Auto-lend slot lent, with how long its money waited', category: 'offer', priority: 50 },
   PerkPurchased: { label: 'Perk bought with VPFI', category: 'other', priority: 60 },
   PerkCreditConsumed: { label: 'Perk credit used', category: 'other', priority: 12 },
   RewardEntryHorizonStamped: { label: 'Reward claim window started', category: 'other', priority: 30 },
