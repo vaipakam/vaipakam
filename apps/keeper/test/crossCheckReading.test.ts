@@ -5,11 +5,16 @@
  * only while `waitNoteable`; a divergence note records its start while one
  * diverges and clears it once none does).
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ContractFunctionRevertedError, type Address, type Hex, type PublicClient } from 'viem';
 import {
   ABI,
   ASSETS_PER_RUN,
+  RATE_BINDING_KIND,
+  dedupeWatched,
+  tokenSubject,
   alertTexts,
   describeReport,
   noteOnce,
@@ -51,6 +56,10 @@ class Fake {
     [USDC, state()],
   ]);
   guardRefuses = false;
+  /** Rate bindings: token -> hash, hash -> underlying. */
+  bindings = new Map<string, Hex>();
+  underlyings = new Map<Hex, Address>();
+  bindingUnreadable = new Set<string>();
   sent: string[] = [];
 
   /** The guard's rule: a silence may be noted while a step needs a counting
@@ -63,6 +72,16 @@ class Fake {
     if (address === DIAMOND && functionName === 'getPriceGuard') return this.guard;
     if (address !== GUARD) throw new Error(`read from unexpected ${address}`);
     if (this.guardRefuses) throw new ContractFunctionRevertedError({ abi: ABI, data: '0x', functionName });
+    if (functionName === 'config') {
+      expect(args?.[0]).toBe(RATE_BINDING_KIND);
+      const token = `0x${(args?.[1] as string).slice(26)}`.toLowerCase();
+      if (this.bindingUnreadable.has(token)) throw new Error('rpc timeout');
+      return this.bindings.get(token) ?? NO_FEED;
+    }
+    if (functionName === 'rateBindingOf') {
+      const u = this.underlyings.get(args?.[0] as Hex);
+      return { underlying: u ?? ZERO, source: ZERO, sourceIsReader: false, rateHeartbeat: 0, marketFeed: ZERO, marketHeartbeat: 0, maxRiseBpsPerDay: 0, maxFallBps: 0 };
+    }
     const s = this.assets.get(args?.[0] as Address);
     if (!s) throw new Error('unknown asset');
     switch (functionName) {
@@ -216,7 +235,7 @@ describe('crossCheckReading run', () => {
     g.guardRefuses = true;
     const r = await noteOnce(CHAIN, DIAMOND, g.deps());
     expect(r.outcomes).toEqual([]);
-    expect([...r.unread.values()][0]).toMatch(/refuses the cross-check reads/);
+    expect([...r.unread.values()][0]).toMatch(/refuses the rate binding reads/);
     expect(g.sent).toEqual([]);
   });
 
@@ -233,5 +252,66 @@ describe('crossCheckReading run', () => {
     expect(r2.outcomes).toHaveLength(ASSETS_PER_RUN);
     expect(r2.outcomes[0].asset).toBe(many[ASSETS_PER_RUN]);
     expect(r2.watched).toBe(many.length);
+  });
+});
+
+describe('crossCheckReading rate-priced collateral', () => {
+  const WSTETH: Address = '0x00000000000000000000000000000000000000f1';
+  const RETH: Address = '0x00000000000000000000000000000000000000f2';
+  const H1: Hex = `0x${'11'.repeat(32)}`;
+  const H2: Hex = `0x${'22'.repeat(32)}`;
+
+  it('pins the RateBinding kind to the guard enum order', () => {
+    const src = readFileSync(resolve(__dirname, '../../../contracts/src/oracle/PriceGuardState.sol'), 'utf8');
+    const body = src.slice(src.indexOf('enum Kind {') + 'enum Kind {'.length);
+    const names = body
+      .slice(0, body.indexOf('}'))
+      .split('\n')
+      .map((l) => l.replace(/\/\/.*$/, '').trim().replace(/,$/, ''))
+      .filter((l) => l.length > 0);
+    expect(names.indexOf('RateBinding')).toBe(RATE_BINDING_KIND);
+    expect(tokenSubject(WSTETH)).toBe(`0x${'0'.repeat(62)}f1`);
+  });
+
+  it('watches the underlying of a rate-priced token, never the token', async () => {
+    const f = new Fake();
+    f.assets.set(WETH, state({ needed: true, readingCounts: false }));
+    f.bindings.set(WSTETH, H1);
+    f.underlyings.set(H1, WETH);
+    const r = await noteOnce(CHAIN, DIAMOND, f.deps([WSTETH]));
+    expect(r.outcomes.map((o) => o.asset)).toEqual([WETH]);
+    expect(r.outcomes[0].via).toEqual([WSTETH]);
+    expect(f.sent).toEqual([`noteCrossCheckWait:${WETH}`]);
+    expect(describeReport(r)).toContain(`via=${WETH}<-${WSTETH}`);
+    expect(alertTexts(r)[0].text).toContain(`it also prices ${WSTETH}, by rate`);
+  });
+
+  it('watches a shared underlying once for several wrappers and the plain asset', async () => {
+    const f = new Fake();
+    f.bindings.set(WSTETH, H1);
+    f.bindings.set(RETH, H2);
+    f.underlyings.set(H1, WETH);
+    f.underlyings.set(H2, WETH);
+    const r = await noteOnce(CHAIN, DIAMOND, f.deps([WSTETH, USDC, WETH, RETH]));
+    expect(r.outcomes.map((o) => o.asset)).toEqual([WETH, USDC]);
+    expect(r.outcomes[0].via).toEqual([WSTETH, RETH]);
+    expect(r.outcomes[1].via).toEqual([]);
+    expect(
+      dedupeWatched([
+        { nominated: WETH, checked: WETH },
+        { nominated: WSTETH, checked: WETH },
+        { nominated: WSTETH, checked: WETH },
+      ]),
+    ).toEqual([{ asset: WETH, via: [WSTETH] }]);
+  });
+
+  it('names a binding it cannot read and does not watch the wrapper in its place', async () => {
+    const f = new Fake();
+    f.bindingUnreadable.add(WSTETH);
+    f.bindings.set(RETH, H2); // a hash with no underlying recorded
+    const r = await noteOnce(CHAIN, DIAMOND, f.deps([WSTETH, RETH, USDC]));
+    expect(r.outcomes.map((o) => o.asset)).toEqual([USDC]);
+    expect(r.unread.get(`bind:${WSTETH}`)).toMatch(/rate binding could not be read/);
+    expect(r.unread.get(`bind:${RETH}`)).toMatch(/names no underlying asset/);
   });
 });
