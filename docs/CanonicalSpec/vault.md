@@ -1009,6 +1009,7 @@ Any figure the platform gives for a vault's balance is a read of the vault.
 | Locked | Unlock | As section 5 states | Section 5, VLT-184 | Open |
 | Open | Claw back | The owner, a signer, or the recovery address by its claim | VLT-620, VLT-621, VLT-622, VLT-644 | Recovered |
 | Locked | Claw back | The owner, a signer, or the recovery address by its claim | VLT-620, VLT-621, VLT-622, VLT-644 | Recovered |
+| Recovered | Claw back | The owner, a signer, or the recovery address by its claim | VLT-620, VLT-621, VLT-622, VLT-630, VLT-644 | Recovered |
 
 **Refusals out of state:**
 
@@ -3501,18 +3502,19 @@ now in force, each counted from when it was asked. Lowering the delay never shor
 **Who:** a vault's owner.
 **When:** the owner asks to switch protection off.
 
-Switching protection off is a loosening change (VLT-410). Only the owner asks for it.
-Until it is applied the account counts as protected in every rule.
-When it is applied the account has no signers, and nothing asks for a co-signature. The Ready
-balance ends (VLT-328), and every waiting change of a destination or a signer ends (VLT-412).
-The recovery address in force stays set, and a setting or a change of it that waits ends
-(VLT-602). What happens to payouts that wait is stated with them (VLT-515).
-It is refused for good on an account whose owner wallet was replaced, whose payouts stay under
-its protection (VLT-454), and on a recovered account (VLT-630).
+Switching protection off is a loosening change (VLT-410). Only the owner asks for it. Until it is
+applied the account counts as protected in every rule. When it is applied the account has no signers
+and no destinations, and nothing asks for a co-signature. The Ready balance ends (VLT-328), every
+waiting change of a destination or a signer ends (VLT-412), and so does a replacement of the owner
+wallet that waits (VLT-450). The recovery address in force stays set, and a setting or a change of
+it that waits ends (VLT-602). What happens to payouts that wait is stated with them (VLT-515). It is
+refused for good on an account whose owner wallet was replaced, whose payouts stay under its
+protection (VLT-454), and on a recovered account (VLT-630).
 
 - **Tests owed:** the defaults for a rule, with a payout asked while the switch-off waits, a
-  switch-off cancelled by a signer, the account's state straight after it is applied, and a
-  switch-off asked on a replaced account after its cool-down.
+  switch-off cancelled by a signer, the account's state straight after it is applied with a
+  destination in force and a replacement waiting before it, protection switched on again with no
+  destination back, and a switch-off asked on a replaced account after its cool-down.
 
 ## 5.2 Delayed changes
 

@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-273 statements and 16 models owe 7827 obligations:
-50 abuse, 4 cannot, 3 deploy, 5301 dimension-pair, 236 extra, 411 functional, 43 invariant, 551 pair, 23 path, 286 process, 434 refused, 112 route, 166 step, 205 unit, 2 walk.
+273 statements and 16 models owe 7848 obligations:
+50 abuse, 6 cannot, 3 deploy, 5301 dimension-pair, 236 extra, 426 functional, 43 invariant, 554 pair, 23 path, 287 process, 433 refused, 112 route, 167 step, 205 unit, 2 walk.
 
 ## Statements
 
@@ -856,7 +856,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-403 unit` |  |
 | `VLT-403 functional` |  |
 | `VLT-403 process` | on at least one path |
-| `VLT-403 extra` | with a payout asked while the switch-off waits, a switch-off cancelled by a signer, the account's state straight after it is applied, and a switch-off asked on a replaced account after its cool-down |
+| `VLT-403 extra` | with a payout asked while the switch-off waits, a switch-off cancelled by a signer, the account's state straight after it is applied with a destination in force and a replacement waiting before it, protection switched on again with no destination back, and a switch-off asked on a replaced account after its cool-down |
 | `VLT-410 unit` |  |
 | `VLT-410 functional` |  |
 | `VLT-410 process delayed-change.ask` |  |
@@ -1090,6 +1090,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-604 process recovery-address.clear` |  |
 | `VLT-604 extra` | with a clear tried with protection on, with a signer whose addition waits, after a switch-off, and on a recovered account |
 | `VLT-604 cannot recovery-address.in-force.clear.signer+nominee+waiting-destination` | none of signer, nominee, waiting-destination can be brought into being here (VLT-604, VLT-403, VLT-412, VLT-430, VLT-440) |
+| `VLT-604 cannot recovery-address.in-force.clear.destination+waiting-owner` | none of destination, waiting-owner can be brought into being here (VLT-604, VLT-403, VLT-440, VLT-450) |
 | `VLT-604 cannot recovery-address.in-force.clear.waiting-recovery-address` | no waiting-recovery-address can be brought into being here (VLT-604, VLT-600) |
 | `VLT-605 functional recovery-address.none.set.signer` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.nominee` | refused, and nothing changed |
@@ -1121,11 +1122,9 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-605 functional recovery-address.in-force.ask-a-change.former-recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.stranger` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.owner` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.destination` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.lock-keeper` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.clawback-keeper` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.waiting-owner` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-owner` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-signer` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-destination` | refused, and nothing changed |
@@ -1180,14 +1179,33 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-623 functional vault.locked.claw-back.flagged-signer` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.flagged-clawback-keeper` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.flagged-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.destination` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.lock-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.waiting-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.former-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.former-signer` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.former-destination` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.former-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.stranger` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.owner` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.signer` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.clawback-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.flagged-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.flagged-signer` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.flagged-clawback-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.flagged-recovery-address` | refused, and nothing changed |
 | `VLT-623 extra` | with each case, and a clawback asked in the block in which protection was switched on and a first setting asked |
 | `VLT-624 invariant` | held through random walks |
 | `VLT-624 abuse VLT-T42` |  |
 | `VLT-624 extra` | with a change of address waiting at the clawback, the sweep and the escape, a flagged recovery address, the screen unreadable at a sweep and at a claim's run, and each kind of amount that is not free |
 | `VLT-630 unit` |  |
 | `VLT-630 functional` |  |
-| `VLT-630 process` | on at least one path |
+| `VLT-630 process vault.claw-back` |  |
 | `VLT-630 extra` | with an unlock and a switch-off tried, a new position, a fill of its open offer, a repayment and a collection on each side, a setting of each kind run after the clawback, a change of address and its cancel by the recovery address |
+| `VLT-630 process joint.recovery-address+vault` | one path through both lives |
+| `VLT-630 cannot vault.recovered.nominee+waiting-destination` | none of nominee, waiting-destination can be brought into being here (VLT-630, VLT-622, VLT-410, VLT-412) |
 | `VLT-631 unit` |  |
 | `VLT-631 functional` |  |
 | `VLT-631 process` | on at least one path |
@@ -1296,7 +1314,7 @@ Owed to the path runner: 10 obligations.
 
 ## Model: a vault
 
-Owed to the path runner: 24 obligations.
+Owed to the path runner: 27 obligations.
 
 | Obligation |
 | --- |
@@ -1305,6 +1323,7 @@ Owed to the path runner: 24 obligations.
 | `model:vault step locked.unlock` |
 | `model:vault step open.claw-back` |
 | `model:vault step locked.claw-back` |
+| `model:vault step recovered.claw-back` |
 | `model:vault refused open.create` |
 | `model:vault refused locked.create` |
 | `model:vault refused recovered.create` |
@@ -1315,13 +1334,15 @@ Owed to the path runner: 24 obligations.
 | `model:vault refused open.unlock` |
 | `model:vault refused recovered.unlock` |
 | `model:vault refused not-created.claw-back` |
-| `model:vault refused recovered.claw-back` |
 | `model:vault pair not-created.create>open.lock` |
 | `model:vault pair not-created.create>open.claw-back` |
 | `model:vault pair open.lock>locked.unlock` |
 | `model:vault pair open.lock>locked.claw-back` |
 | `model:vault pair locked.unlock>open.lock` |
 | `model:vault pair locked.unlock>open.claw-back` |
+| `model:vault pair open.claw-back>recovered.claw-back` |
+| `model:vault pair locked.claw-back>recovered.claw-back` |
+| `model:vault pair recovered.claw-back>recovered.claw-back` |
 | `model:vault route not-created.create>open.lock>locked.claw-back` |
 | `model:vault route not-created.create>open.claw-back` |
 

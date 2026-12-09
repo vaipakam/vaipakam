@@ -144,7 +144,9 @@ condition "flagged-caller" and the party "flagged caller" are two entries of two
 | Where | Cannot be | Ruled out by |
 | --- | --- | --- |
 | a vault: Locked | nominee; waiting destination; waiting recovery-address | A lock refuses adding a signer or a destination, and setting or changing the recovery address, and ends any such change that waits (VLT-410, VLT-412, VLT-414, VLT-605) |
+| a vault: Recovered | nominee; waiting destination | A recovered account stays locked for good (VLT-630), with every effect of a lock (VLT-622). A lock refuses adding a signer or a destination, and ends any such change that waits (VLT-410, VLT-412) |
 | a recovery address: In force, Clear | signer; nominee; waiting destination | A clear runs only while protection is off (VLT-604). Switching it off leaves no signer and ends every change of a signer or a destination that waits, and only a protected account adds either (VLT-403, VLT-412, VLT-430, VLT-440) |
+| a recovery address: In force, Clear | destination; waiting owner | A clear runs only while protection is off (VLT-604). Switching it off leaves no destination and ends a replacement of the owner wallet that waits, and only a protected account adds a destination or has its owner wallet replaced (VLT-403, VLT-440, VLT-450) |
 | a recovery address: In force, Clear | waiting recovery-address | While the address is in force, no change of it waits. One that waits is the state Changing, and no clear runs from there (VLT-604, VLT-600) |
 | VLT-458 | destination; waiting destination | A replacement removes every destination and ends every change that waits, and the account adds none after it (VLT-452, VLT-456). The move is asked only on a replaced account (VLT-457) |
 
@@ -168,3 +170,7 @@ The owner approved, on 2026-12-09 at 03:28 UTC, that a place where a party canno
 in this glossary with the statements that rule it out, and that the catalogue then owes one test
 for each row in place of a refusal's test for each such party. The rows were raised by the tests
 of the vault's refusals.
+The rows for a recovered account, and for a destination and a waiting owner at a clear of the
+recovery address, follow from two changes the owner approved on 2026-12-09 at 04:19 UTC: the
+clawback from Recovered in the model "a vault", and VLT-403's switch-off that leaves no
+destination and ends a waiting replacement.
