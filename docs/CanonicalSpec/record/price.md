@@ -195,11 +195,11 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-519 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | cdafb7479c2000aa |
 | PRC-520 | K | PR, risk model, and MR decision 5: no tier or one of three, each size passed in turn, and a larger size never makes up for a smaller one. | e0b8619b429638f2 |
 | PRC-521 | C | MR decision 9 and section 9.ii, replaced by the design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`: the confidence tier is earned on the chain from readings, a step at a time, and no keeper raises or lowers it. Approved by the owner on 2026-11-29, 14:02 UTC. | 04402d2c67f7162d |
-| PRC-522 | C | PR, risk model. Changed with PRC-521: the effective tier is the lowest of the measured tier, the confidence tier and any hold. Approved by the owner on 2026-11-29, 14:02 UTC. | 7127f9dd3e5cba95 |
+| PRC-522 | C | PR, risk model. Changed with PRC-521: the effective tier is the lowest of the measured tier, the confidence tier and any hold. Approved by the owner on 2026-11-29, 14:02 UTC. Changed with PRC-630: the size concentration is measured against reads the measured and the proven tier, as the exposure limit does; the cap the graded response lowers still reads the effective tier. Raised by the review of PRC-630's change; it follows from the owner's approval of 2026-12-09, 08:26 UTC. | ec739eb355f1c1b5 |
 | PRC-523 | N | New. Raised by threat PRC-T23. Approved by the owner on 2026-11-22, 15:05 UTC. | 9a18ede0bd3fb72d |
 | PRC-524 | C | Raised by threats PRC-T22, PRC-T28, PRC-T29, PRC-T43. Changed with PRC-521: credit is earned only by ended hours with a clearing verdict. Approved by the owner on 2026-11-29, 14:02 UTC. | 56d9a967632a5456 |
 | PRC-525 | K | PR, "Discount Fixed at Loan Start", and CC section 3: a loan records its tier at opening, and nothing later changes an open loan. | 22f9b2cf510913ec |
-| PRC-526 | N | New. Raised by threats PRC-T28, PRC-T29; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 0c1251f63f9b9301 |
+| PRC-526 | N | New. Raised by threats PRC-T28, PRC-T29; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. Changed with PRC-630: the size for concentration is no longer a figure an asset with no tier is held to the smallest of; it does not lapse. Raised by the review of PRC-630's change; it follows from the owner's approval of 2026-12-09, 08:26 UTC. | 2d572b4e468e3552 |
 | PRC-527 | C | Raised by the conflict read; the security reviews of 2026-11-22 and 2026-11-29. Changed: a lapse follows silence of readings, and a restoring needs as many clearing hours as a loss. Approved by the owner on 2026-11-29, 14:02 UTC. | 9bc2d76aea1cb2ac |
 | PRC-528 | C | Raised by the conflict read. Changed with PRC-521: the keeper's pass records readings and has no power a stranger lacks. Approved by the owner on 2026-11-29, 14:02 UTC. | c6401359940fcb43 |
 | PRC-529 | C | Raised by the conflict read. Changed with PRC-521: readings are recorded under a pause and before a launch, and silence raises an alert. Approved by the owner on 2026-11-29, 14:02 UTC. | 257d3a6adab287f9 |
@@ -226,12 +226,12 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-602 | K | PR, the valuing rule: a bound a preview derives is one the binding check accepts. | b98a18542228fdcc |
 | PRC-603 | N | New. Raised by threat PRC-T33; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | 3c8d93f99b502d35 |
 | PRC-609 | N | New. The owner's decision of 2026-11-29, 11:46 UTC: every default is safe with no peer reading and no outside source. Approved by the owner on 2026-11-29, 14:02 UTC. | 029982db4c76ac30 |
-| PRC-610 | K | PR, risk model, "Per-Tier Liquidation Thresholds", "Per-Tier Discount Bounds" and the forced-sale floor: what a tier gives, set for all tiers in one step with the order kept. PRC-522 for the effective tier. | 0efcda3d3564d2ab |
+| PRC-610 | K | PR, risk model, "Per-Tier Liquidation Thresholds", "Per-Tier Discount Bounds" and the forced-sale floor: what a tier gives, set for all tiers in one step with the order kept. PRC-522 for the effective tier. Changed with PRC-630: the size is read from the measured and the proven tier, the other four figures from the effective tier. Raised by the review of PRC-630's change; it follows from the owner's approval of 2026-12-09, 08:26 UTC. | 554cdd9a051845c4 |
 | PRC-611 | C | PR, risk model: the switch, the health floor and the lower floor while the caps are on. Changed by the owner's approval of liquidity point 2 on 2026-11-22: collateral with no tier is no longer refused while the caps are on (PRC-615). Changed again by the owner's approval of point 4 (M1, option b) on 2026-11-22: with the caps off the tier's cap still holds and the higher health floor is added, where PR says no tier cap applies. | 784619a83314e797 |
 | PRC-612 | C | PR, risk model: a default and a ceiling for each tier, a usable peer reading in place of the default, cut to the ceiling at the read, the notice for an ageing reading. Changed by the owner's approval of point 4 (M1, option b): a reading that stops being usable leaves the lower of it and the default, where PR returns to the default. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | dc9a1c59d58033a5 |
 | PRC-613 | K | PR, risk model: the refresh open to anyone, two platforms agreeing within the band, the lowest of those that agree, two reference assets, the median less the haircut. | 847bc4b50aeb5c82 |
 | PRC-614 | K | PR, "Per-Tier Liquidation Thresholds" and "LTV Breach": the line of each tier, recorded on the loan at its opening. | ad534585ac75f970 |
-| PRC-615 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | b4113fb6d9dab986 |
+| PRC-615 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. Changed with PRC-630: collateral with no effective tier is measured as any asset is, against the floor size only where its measured or proven tier is none. Raised by the review of PRC-630's change; it follows from the owner's approval of 2026-12-09, 08:26 UTC. | 9b7a25cb3ea79a8f |
 | PRC-616 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | a2d3ca41a950c0fd |
 | PRC-617 | N | New. Raised by threats PRC-T32, PRC-T39; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | 491822fa9e536616 |
 | PRC-618 | N | New. Raised by the security review. Approved by the owner on 2026-11-22, 16:24 UTC. | 6b1e73dfc96b1e98 |
@@ -316,9 +316,10 @@ owner's confirmation. Each was read for conflict before it was entered.
 - PRC-630 measures concentration against the size the exposure limit uses (PRC-540), the lower of
   the measured and proven tiers, which does not lapse. It had used the size of the effective tier,
   so the recorded level (PRC-631) and the high lowering (PRC-632) were on two scales, and a lapse
-  lowered a new loan's cap twice. PRC-541 names the obligation handover as new exposure that counts
-  only the increase. Raised by the exposure limit's build (#4164); the owner approved on
-  2026-12-09, 08:26 UTC.
+  lowered a new loan's cap twice. PRC-522, PRC-526, PRC-610 and PRC-615 say the same of the size,
+  so the folder has one measure of concentration. PRC-541 names the obligation handover as new
+  exposure that counts only the increase. Raised by the exposure limit's build (#4164); the owner
+  approved on 2026-12-09, 08:26 UTC.
 
 ## Dropped
 

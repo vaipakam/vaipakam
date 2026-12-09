@@ -3151,9 +3151,9 @@ No keeper raises or lowers a confidence tier (PRC-528).
 The effective tier is the lowest of the measured tier, the confidence tier as it reads then
 (PRC-527, PRC-546), and any hold in force (PRC-547).
 These read the effective tier: the cap on a new loan, the line and the discount of a liquidation,
-the floor of a forced sale, the graded response to concentration, and the class of assets an
-account admits.
-The exposure limit reads the measured and the proven tier instead (PRC-540, PRC-542).
+the floor of a forced sale, the cap the graded response to concentration lowers, and the class of
+assets an account admits. The exposure limit, and the size concentration is measured against, read
+the measured and the proven tier instead (PRC-540, PRC-542, PRC-630).
 With no reading for longer than the confidence age, an asset reads with no tier. It stays liquid
 by PRC-500, which asks nothing of anyone.
 
@@ -3220,14 +3220,13 @@ the risk figures
 **Who:** any step that reads a tier.
 **When:** an asset has no confidence tier, or its confidence tier reads as none.
 
-An asset with no tier is given figures no better than the most conservative tier's, in every
-figure.
-That is judged figure by figure, whatever the order of the tiers: the lowest cap on a new loan,
-the widest floor of a forced sale, the smallest size for the graded response to concentration.
-They are terms a loan can open on, and they are stated with the risk figures
-(PRC-615).
-Such an asset is liquid only by the floor test, which is measured live and asks nothing of
-anyone (PRC-500). Silence takes credit away, and never adds any.
+An asset with no tier is given figures no better than the most conservative tier's, in every figure.
+That is judged figure by figure, whatever the order of the tiers: the lowest cap on a new loan and
+the widest floor of a forced sale. The size concentration is measured against does not lapse, and is
+the floor size where the measured or proven tier is none (PRC-630). They are terms a loan can open
+on, and they are stated with the risk figures (PRC-615). Such an asset is liquid only by the floor
+test, which is measured live and asks nothing of anyone (PRC-500). Silence takes credit away, and
+never adds any.
 
 - **Against:** PRC-T28, PRC-T29.
 - **Watch:** no loan on an asset with no tier recorded a figure better than the most conservative
@@ -3771,13 +3770,13 @@ An outside source of a tier (PRC-548) only holds an asset back.
 **Who:** the platform.
 **When:** a step asks what an asset's tier gives.
 
-A tier gives a loan five figures: the cap on its loan-to-value at opening (PRC-612), its
-liquidation line (PRC-614), the tight floor of a forced sale (PRC-650), the size its concentration
-is measured against (PRC-630), and the discount of the discounted route
-(FCL owed: the discount of each tier).
-A deeper tier is never held to a more careful figure than a shallower one. Governance sets one
-kind of figure for all tiers in one step, and a step that breaks that order is refused.
-Each is read from the effective tier (PRC-522).
+A tier gives a loan five figures: the cap on its loan-to-value at opening (PRC-612), its liquidation
+line (PRC-614), the tight floor of a forced sale (PRC-650), the size its concentration is measured
+against (PRC-630), and the discount of the discounted route (FCL owed: the discount of each tier). A
+deeper tier is never held to a more careful figure than a shallower one. Governance sets one kind of
+figure for all tiers in one step, and a step that breaks that order is refused. Each but the size is
+read from the effective tier (PRC-522). The size is read from the measured and the proven tier, as
+the exposure limit reads them (PRC-540, PRC-630).
 
 - **Tests owed:** the defaults for a rule, with each kind of figure set out of order, and each
   figure read for an asset whose measured tier and confidence tier differ.
@@ -3857,14 +3856,13 @@ The line applies whether the tier caps are on or off.
 **Who:** any step that opens a priced loan on collateral with no effective tier.
 **When:** it reads the loan's figures.
 
-Its figures are these, each no better than any tier's (PRC-526).
-The cap is the lowest cap that applies to any tier then (PRC-612) less the step [PRM-077], never
-below the least cap [PRM-083] and never above that lowest cap. The health floor is the higher one
-[PRM-069], also with the caps on. The line is the lowest any tier has.
-While the asset has no tier a forced sale has the full floor (PRC-650). The discounted route is
-closed for the loan's life (PRC-535).
-Its concentration is measured against the floor size [PRM-058]. The loan records that it had no
-tier, with its cap, its health floor and its line.
+Its figures are these, each no better than any tier's (PRC-526). The cap is the lowest cap that
+applies to any tier then (PRC-612) less the step [PRM-077], never below the least cap [PRM-083] and
+never above that lowest cap. The health floor is the higher one [PRM-069], also with the caps on.
+The line is the lowest any tier has. While the asset has no tier a forced sale has the full floor
+(PRC-650). The discounted route is closed for the loan's life (PRC-535). Its concentration is
+measured as for any asset (PRC-630): against the floor size [PRM-058] where its measured or proven
+tier is none. The loan records that it had no tier, with its cap, its health floor and its line.
 
 - **Tests owed:** the defaults for a rule, with the tiers' figures set so that each tier in turn
   is the most conservative, a peer reading below the default, a cap at the least, a lowest tier
