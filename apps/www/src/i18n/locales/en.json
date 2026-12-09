@@ -557,10 +557,19 @@
     "forProjects": {
       "title": "For projects: how the platform treats any token — Vaipakam",
       "description": "What the platform reads about any token or collection, what each reading decides, and what it never does for a project. No listing, no review, no endorsement."
+    },
+    "notFound": {
+      "title": "Page not found — Vaipakam",
+      "description": "This address is not a page on vaipakam.com."
     }
   },
   "forProjects": {
     "statement": "Anyone can use any token on the platform. The platform does not list, review or endorse tokens or projects.",
     "statementLabel": "About tokens and projects"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "There is no page at this address. It may have moved, or the link may be mistyped.",
+    "home": "Go to the home page"
   }
 }

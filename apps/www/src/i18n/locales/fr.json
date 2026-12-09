@@ -482,5 +482,68 @@
   "forProjects": {
     "statement": "Tout le monde peut utiliser n’importe quel jeton sur la plateforme. La plateforme ne liste, n’examine ni ne recommande aucun jeton ni aucun projet.",
     "statementLabel": "À propos des jetons et des projets"
+  },
+  "pageMeta": {
+    "landing": {
+      "title": "Vaipakam — Prêts et emprunts non dépositaires de coffre à coffre et location de NFT",
+      "description": "Prêtez, empruntez et louez des NFT sur Vaipakam, un protocole non dépositaire de coffre à coffre. Prêteur et emprunteur conviennent d'un taux et d'une durée fixes. Pas de pools, pas d'intermédiaires. Construit sur le standard Diamond EIP-2535."
+    },
+    "buyVpfi": {
+      "title": "VPFI — le jeton natif de Vaipakam",
+      "description": "Ajoutez des VPFI à votre propre coffre pour obtenir jusqu'à 24 % de réduction sur les frais du protocole. Chaque prêt auquel vous participez rapporte aussi des récompenses d'interaction en VPFI, selon votre propre activité."
+    },
+    "discord": {
+      "title": "Rejoindre le Discord de Vaipakam — communauté et assistance",
+      "description": "Rejoignez le Discord de Vaipakam pour poser vos questions, suivre les nouvelles du protocole et échanger avec prêteurs, emprunteurs et développeurs."
+    },
+    "terms": {
+      "title": "Conditions d'utilisation — Vaipakam",
+      "description": "Les conditions qui régissent votre utilisation de Vaipakam, un protocole non dépositaire de prêt de coffre à coffre. À lire avant de connecter un portefeuille."
+    },
+    "privacy": {
+      "title": "Politique de confidentialité — Vaipakam",
+      "description": "Comment Vaipakam traite votre adresse de portefeuille, votre activité on-chain et l'analyse côté client, et comment exercer vos droits sur vos données."
+    },
+    "dataRights": {
+      "title": "Vos droits sur vos données — Vaipakam",
+      "description": "Téléchargez ou supprimez les données que Vaipakam conserve dans votre navigateur, ou retirez votre consentement."
+    },
+    "overview": {
+      "title": "Présentation de Vaipakam — le prêt de coffre à coffre expliqué",
+      "description": "Une visite simple de Vaipakam : prêter, emprunter, louer des NFT, frais du protocole, niveaux de réduction VPFI et les règles de chaque position, y compris les risques qui demeurent."
+    },
+    "userGuideBasic": {
+      "title": "Guide utilisateur (simple) — Vaipakam",
+      "description": "Guide pas à pas pour créer votre première offre de prêteur ou d'emprunteur, accepter des offres qui conviennent et gérer vos prêts actifs sur Vaipakam."
+    },
+    "userGuideAdvanced": {
+      "title": "Guide utilisateur (avancé) — Vaipakam",
+      "description": "Parcours avancés sur Vaipakam : suivi du facteur de santé, remboursement partiel, refinancement, clôture anticipée, location de NFT, liquidations et autorisation des keepers."
+    },
+    "whitepaper": {
+      "title": "Livre blanc de Vaipakam — spécification technique",
+      "description": "La spécification technique de Vaipakam : architecture proxy Diamond, quorum d'oracles, moteur de liquidation, tokenomics du VPFI et sécurité inter-chaînes."
+    },
+    "helpSearch": {
+      "title": "Recherche — documentation de Vaipakam",
+      "description": "Cherchez dans la présentation, le guide utilisateur et le livre blanc de Vaipakam tout concept, fonction ou fonctionnalité."
+    },
+    "adminKnobs": {
+      "title": "Documentation de la Protocol Console — référence des paramètres de gouvernance | Vaipakam",
+      "description": "Référence de chaque paramètre de Vaipakam réglable par la gouvernance : valeurs actuelles, limites fixes et plages de fonctionnement recommandées — niveaux de LTV, frais, délais de grâce et plus."
+    },
+    "forProjects": {
+      "title": "Pour les projets : comment la plateforme traite tout jeton — Vaipakam",
+      "description": "Ce que la plateforme lit sur tout jeton ou toute collection, ce que décide chaque lecture et ce qu'elle ne fait jamais pour un projet. Pas de listage, pas d'examen, pas de recommandation."
+    },
+    "notFound": {
+      "title": "Page introuvable — Vaipakam",
+      "description": "Cette adresse n'est pas une page de vaipakam.com."
+    }
+  },
+  "notFound": {
+    "title": "Page introuvable",
+    "body": "Il n'y a aucune page à cette adresse. Elle a peut-être été déplacée, ou le lien est mal saisi.",
+    "home": "Aller à la page d'accueil"
   }
 }

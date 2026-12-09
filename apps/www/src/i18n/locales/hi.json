@@ -482,5 +482,68 @@
   "forProjects": {
     "statement": "कोई भी व्यक्ति प्लेटफ़ॉर्म पर कोई भी टोकन इस्तेमाल कर सकता है। प्लेटफ़ॉर्म टोकन या प्रोजेक्ट को सूचीबद्ध नहीं करता, उनकी समीक्षा नहीं करता और उनका समर्थन नहीं करता।",
     "statementLabel": "टोकन और प्रोजेक्ट के बारे में"
+  },
+  "pageMeta": {
+    "landing": {
+      "title": "Vaipakam — नॉन-कस्टोडियल vault-से-vault उधार देना, लेना और NFT किराया",
+      "description": "Vaipakam पर उधार दें, उधार लें और NFT किराए पर लें — एक नॉन-कस्टोडियल vault-से-vault प्रोटोकॉल। Lender और borrower एक तय दर और तय अवधि पर सहमत होते हैं। न कोई pool, न कोई बिचौलिया। EIP-2535 Diamond मानक पर बना।"
+    },
+    "buyVpfi": {
+      "title": "VPFI — Vaipakam का मूल टोकन",
+      "description": "अपने vault में VPFI जोड़ें और प्रोटोकॉल फ़ीस पर 24% तक की छूट पाएँ। जिस भी loan में आप भाग लेते हैं, उस पर आपकी अपनी गतिविधि के अनुसार VPFI इंटरैक्शन रिवॉर्ड भी मिलते हैं।"
+    },
+    "discord": {
+      "title": "Vaipakam Discord से जुड़ें — समुदाय और सहायता",
+      "description": "सवाल पूछने, प्रोटोकॉल की खबरें पाने और lenders, borrowers व developers से बात करने के लिए Vaipakam Discord से जुड़ें।"
+    },
+    "terms": {
+      "title": "सेवा की शर्तें — Vaipakam",
+      "description": "Vaipakam, एक नॉन-कस्टोडियल vault-से-vault उधार प्रोटोकॉल, के उपयोग पर लागू शर्तें। wallet जोड़ने से पहले पढ़ें।"
+    },
+    "privacy": {
+      "title": "गोपनीयता नीति — Vaipakam",
+      "description": "Vaipakam आपके wallet पते, on-chain गतिविधि और क्लाइंट-साइड analytics को कैसे संभालता है — और अपने डेटा अधिकारों का उपयोग कैसे करें।"
+    },
+    "dataRights": {
+      "title": "आपके डेटा अधिकार — Vaipakam",
+      "description": "Vaipakam आपके ब्राउज़र में जो डेटा रखता है, उसे डाउनलोड करें, मिटाएँ या अपनी सहमति वापस लें।"
+    },
+    "overview": {
+      "title": "Vaipakam अवलोकन — vault-से-vault उधार कैसे काम करता है",
+      "description": "Vaipakam का सरल परिचय: उधार देना, उधार लेना, NFT किराया, प्रोटोकॉल फ़ीस, VPFI छूट स्तर और हर position के नियम, साथ में बचे हुए जोखिम भी।"
+    },
+    "userGuideBasic": {
+      "title": "उपयोगकर्ता गाइड (बेसिक) — Vaipakam",
+      "description": "Vaipakam पर अपना पहला lender या borrower offer बनाने, मेल खाते offers स्वीकार करने और चालू loans संभालने की चरण-दर-चरण गाइड।"
+    },
+    "userGuideAdvanced": {
+      "title": "उपयोगकर्ता गाइड (एडवांस्ड) — Vaipakam",
+      "description": "Vaipakam पर उन्नत प्रक्रियाएँ: health factor प्रबंधन, आंशिक भुगतान, refinance, preclose, NFT किराया, liquidation और keeper अनुमति।"
+    },
+    "whitepaper": {
+      "title": "Vaipakam व्हाइटपेपर — तकनीकी विनिर्देश",
+      "description": "Vaipakam का तकनीकी विनिर्देश: Diamond proxy संरचना, oracle quorum, liquidation इंजन, VPFI tokenomics और cross-chain सुरक्षा।"
+    },
+    "helpSearch": {
+      "title": "खोज — Vaipakam दस्तावेज़",
+      "description": "Vaipakam के अवलोकन, उपयोगकर्ता गाइड और व्हाइटपेपर में कोई भी अवधारणा, function या feature खोजें।"
+    },
+    "adminKnobs": {
+      "title": "Protocol Console दस्तावेज़ — governance पैरामीटर संदर्भ | Vaipakam",
+      "description": "governance से बदले जा सकने वाले हर Vaipakam पैरामीटर का संदर्भ: मौजूदा डिफ़ॉल्ट, तय सीमाएँ और सुझाए गए संचालन दायरे — LTV स्तर, फ़ीस, grace period और बहुत कुछ।"
+    },
+    "forProjects": {
+      "title": "प्रोजेक्ट्स के लिए: प्लेटफ़ॉर्म किसी भी टोकन से कैसे पेश आता है — Vaipakam",
+      "description": "प्लेटफ़ॉर्म किसी भी टोकन या collection के बारे में क्या पढ़ता है, हर रीडिंग क्या तय करती है, और वह किसी प्रोजेक्ट के लिए क्या कभी नहीं करता। न listing, न समीक्षा, न समर्थन।"
+    },
+    "notFound": {
+      "title": "पेज नहीं मिला — Vaipakam",
+      "description": "यह पता vaipakam.com का कोई पेज नहीं है।"
+    }
+  },
+  "notFound": {
+    "title": "पेज नहीं मिला",
+    "body": "इस पते पर कोई पेज नहीं है। हो सकता है वह हट गया हो, या लिंक गलत लिखा गया हो।",
+    "home": "होम पेज पर जाएँ"
   }
 }

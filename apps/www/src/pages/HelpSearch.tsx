@@ -48,6 +48,9 @@ export default function HelpSearch() {
   usePageMeta({
     titleKey: 'pageMeta.helpSearch.title',
     descriptionKey: 'pageMeta.helpSearch.description',
+    // #4397: a results page is not a page to index. Kept out of the
+    // sitemap too (seo-routes.mjs NOINDEX_ROUTES); its links are followed.
+    robots: 'noindex,follow',
   });
   const [params, setParams] = useSearchParams();
   const location = useLocation();

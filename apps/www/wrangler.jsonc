@@ -75,7 +75,11 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application",
+    // #4397: a path with no file of its own is answered with dist/404.html
+    // and a 404 status, never with the home page under that address. Every
+    // page that must answer 200 has its own prerendered snapshot
+    // (scripts/prerender.mjs); the not-found page is one of them.
+    "not_found_handling": "404-page",
     // The prerender pass (scripts/prerender.mjs) writes each route's
     // snapshot as `<route>/index.html`, while every advertised URL —
     // sitemap, canonicals, hreflang — is SLASHLESS (`/help/basic`).

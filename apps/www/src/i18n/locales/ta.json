@@ -482,5 +482,68 @@
   "forProjects": {
     "statement": "யார் வேண்டுமானாலும் தளத்தில் எந்த டோக்கனையும் பயன்படுத்தலாம். தளம் டோக்கன்களையோ திட்டங்களையோ பட்டியலிடுவதில்லை, மதிப்பாய்வு செய்வதில்லை, ஆதரிப்பதில்லை.",
     "statementLabel": "டோக்கன்கள் மற்றும் திட்டங்கள் பற்றி"
+  },
+  "pageMeta": {
+    "landing": {
+      "title": "Vaipakam — non-custodial vault-இலிருந்து vault கடன் கொடுத்தல், பெறுதல் & NFT வாடகை",
+      "description": "Vaipakam-ல் கடன் கொடுங்கள், கடன் பெறுங்கள், NFT-களை வாடகைக்கு எடுங்கள் — ஒரு non-custodial vault-இலிருந்து vault protocol. கடன் கொடுப்பவரும் பெறுபவரும் நிலையான வட்டி விகிதம் மற்றும் நிலையான காலத்தை ஒப்புக்கொள்கிறார்கள். pool இல்லை, இடைத்தரகர் இல்லை. EIP-2535 Diamond தரநிலையில் கட்டப்பட்டது."
+    },
+    "buyVpfi": {
+      "title": "VPFI — Vaipakam-ன் சொந்த token",
+      "description": "உங்கள் சொந்த vault-ல் VPFI சேர்த்து protocol கட்டணங்களில் 24% வரை தள்ளுபடி பெறுங்கள். நீங்கள் பங்கேற்கும் ஒவ்வொரு loan-க்கும் உங்கள் சொந்தச் செயல்பாட்டின் அளவில் VPFI interaction rewards கிடைக்கும்."
+    },
+    "discord": {
+      "title": "Vaipakam Discord-ல் சேருங்கள் — சமூகம் & உதவி",
+      "description": "கேள்விகள் கேட்க, protocol செய்திகளைப் பெற, lenders, borrowers, developers உடன் பேச Vaipakam Discord-ல் சேருங்கள்."
+    },
+    "terms": {
+      "title": "சேவை விதிமுறைகள் — Vaipakam",
+      "description": "non-custodial vault-இலிருந்து vault கடன் protocol ஆன Vaipakam-ஐ நீங்கள் பயன்படுத்துவதற்கான விதிமுறைகள். wallet இணைப்பதற்கு முன் படியுங்கள்."
+    },
+    "privacy": {
+      "title": "தனியுரிமைக் கொள்கை — Vaipakam",
+      "description": "உங்கள் wallet முகவரி, on-chain செயல்பாடு, client-side analytics ஆகியவற்றை Vaipakam எப்படிக் கையாள்கிறது — உங்கள் தரவு உரிமைகளை எப்படிப் பயன்படுத்துவது."
+    },
+    "dataRights": {
+      "title": "உங்கள் தரவு உரிமைகள் — Vaipakam",
+      "description": "Vaipakam உங்கள் browser-ல் சேமிக்கும் தரவைப் பதிவிறக்குங்கள், நீக்குங்கள், அல்லது உங்கள் ஒப்புதலைத் திரும்பப் பெறுங்கள்."
+    },
+    "overview": {
+      "title": "Vaipakam கண்ணோட்டம் — vault-இலிருந்து vault கடன் எப்படி வேலை செய்கிறது",
+      "description": "Vaipakam பற்றிய எளிய அறிமுகம்: கடன் கொடுத்தல், பெறுதல், NFT வாடகை, protocol கட்டணங்கள், VPFI தள்ளுபடி நிலைகள், ஒவ்வொரு position-ன் விதிகள், மீதமுள்ள அபாயங்கள் உட்பட."
+    },
+    "userGuideBasic": {
+      "title": "பயனர் வழிகாட்டி (அடிப்படை) — Vaipakam",
+      "description": "Vaipakam-ல் உங்கள் முதல் lender அல்லது borrower offer உருவாக்க, பொருந்தும் offers-ஐ ஏற்க, செயலில் உள்ள loans-ஐ நிர்வகிக்க படிப்படியான வழிகாட்டி."
+    },
+    "userGuideAdvanced": {
+      "title": "பயனர் வழிகாட்டி (மேம்பட்டது) — Vaipakam",
+      "description": "Vaipakam-ல் மேம்பட்ட செயல்கள்: health factor நிர்வாகம், பகுதித் திருப்பிச் செலுத்தல், refinance, preclose, NFT வாடகை, liquidation, keeper அனுமதி."
+    },
+    "whitepaper": {
+      "title": "Vaipakam வெள்ளை அறிக்கை — தொழில்நுட்ப விவரக்குறிப்பு",
+      "description": "Vaipakam-ன் தொழில்நுட்ப விவரக்குறிப்பு: Diamond proxy கட்டமைப்பு, oracle quorum, liquidation இயந்திரம், VPFI tokenomics, cross-chain பாதுகாப்பு."
+    },
+    "helpSearch": {
+      "title": "தேடல் — Vaipakam ஆவணங்கள்",
+      "description": "Vaipakam கண்ணோட்டம், பயனர் வழிகாட்டி, வெள்ளை அறிக்கை ஆகியவற்றில் எந்தக் கருத்து, function அல்லது feature-ஐயும் தேடுங்கள்."
+    },
+    "adminKnobs": {
+      "title": "Protocol Console ஆவணங்கள் — governance அளவுருக்கள் குறிப்பு | Vaipakam",
+      "description": "governance மூலம் மாற்றக்கூடிய ஒவ்வொரு Vaipakam அளவுருவின் குறிப்பு: தற்போதைய இயல்புநிலைகள், நிலையான வரம்புகள், பரிந்துரைக்கப்பட்ட இயக்க வரம்புகள் — LTV நிலைகள், கட்டணங்கள், grace periods மற்றும் பல."
+    },
+    "forProjects": {
+      "title": "திட்டங்களுக்கு: தளம் எந்த token-ஐயும் எப்படி நடத்துகிறது — Vaipakam",
+      "description": "எந்த token அல்லது collection பற்றியும் தளம் எதைப் படிக்கிறது, ஒவ்வொரு அளவீடும் எதைத் தீர்மானிக்கிறது, ஒரு திட்டத்துக்காக தளம் ஒருபோதும் செய்யாதது எது. listing இல்லை, மதிப்பாய்வு இல்லை, பரிந்துரை இல்லை."
+    },
+    "notFound": {
+      "title": "பக்கம் கிடைக்கவில்லை — Vaipakam",
+      "description": "இந்த முகவரி vaipakam.com-ல் உள்ள பக்கம் அல்ல."
+    }
+  },
+  "notFound": {
+    "title": "பக்கம் கிடைக்கவில்லை",
+    "body": "இந்த முகவரியில் பக்கம் இல்லை. அது இடம் மாறியிருக்கலாம், அல்லது இணைப்பு தவறாக எழுதப்பட்டிருக்கலாம்.",
+    "home": "முகப்புப் பக்கத்துக்குச் செல்லுங்கள்"
   }
 }

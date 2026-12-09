@@ -6,5 +6,6 @@
   "/for-projects": "forprojects/AnyToken.{locale}.md",
   "/protocol-console/docs": "admin/AdminConfigurableKnobsAndSwitches.{locale}.md",
   "/terms": null,
-  "/privacy": null
+  "/privacy": null,
+  "/discord": null
 }

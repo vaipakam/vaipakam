@@ -482,5 +482,68 @@
   "forProjects": {
     "statement": "누구나 플랫폼에서 어떤 토큰이든 사용할 수 있습니다. 플랫폼은 토큰이나 프로젝트를 상장하거나 검토하거나 보증하지 않습니다.",
     "statementLabel": "토큰과 프로젝트에 관하여"
+  },
+  "pageMeta": {
+    "landing": {
+      "title": "Vaipakam — 비수탁형 vault 간 대출·차입과 NFT 대여",
+      "description": "Vaipakam에서 빌려주고, 빌리고, NFT를 대여하세요. 비수탁형 vault 간 프로토콜입니다. 대출자와 차입자가 고정 금리와 고정 기간에 합의합니다. 풀도 중개자도 없습니다. EIP-2535 Diamond 표준으로 구축되었습니다."
+    },
+    "buyVpfi": {
+      "title": "VPFI — Vaipakam의 기본 토큰",
+      "description": "자신의 vault에 VPFI를 추가하면 프로토콜 수수료를 최대 24% 할인받을 수 있습니다. 참여하는 모든 대출에서 자신의 활동에 따라 VPFI 상호작용 보상도 받습니다."
+    },
+    "discord": {
+      "title": "Vaipakam Discord 참여 — 커뮤니티와 지원",
+      "description": "Vaipakam Discord에 참여해 질문하고, 프로토콜 소식을 받고, 대출자·차입자·개발자와 이야기하세요."
+    },
+    "terms": {
+      "title": "서비스 약관 — Vaipakam",
+      "description": "비수탁형 vault 간 대출 프로토콜인 Vaipakam 이용에 적용되는 약관입니다. wallet을 연결하기 전에 읽어 주세요."
+    },
+    "privacy": {
+      "title": "개인정보 처리방침 — Vaipakam",
+      "description": "Vaipakam이 wallet 주소, 온체인 활동, 클라이언트 측 분석을 어떻게 다루는지, 그리고 데이터 권리를 행사하는 방법."
+    },
+    "dataRights": {
+      "title": "나의 데이터 권리 — Vaipakam",
+      "description": "Vaipakam이 브라우저에 저장한 데이터를 내려받거나 삭제하고, 동의를 철회할 수 있습니다."
+    },
+    "overview": {
+      "title": "Vaipakam 개요 — vault 간 대출의 작동 방식",
+      "description": "Vaipakam을 쉽게 소개합니다. 빌려주기, 빌리기, NFT 대여, 프로토콜 수수료, VPFI 할인 등급, 모든 포지션의 규칙과 남아 있는 위험까지."
+    },
+    "userGuideBasic": {
+      "title": "사용자 가이드(기본) — Vaipakam",
+      "description": "Vaipakam에서 첫 대출자 또는 차입자 오퍼를 만들고, 맞는 오퍼를 수락하고, 진행 중인 대출을 관리하는 단계별 가이드."
+    },
+    "userGuideAdvanced": {
+      "title": "사용자 가이드(고급) — Vaipakam",
+      "description": "Vaipakam의 고급 흐름: 헬스 팩터 관리, 부분 상환, 리파이낸스, 조기 상환, NFT 대여, 청산, keeper 권한 부여."
+    },
+    "whitepaper": {
+      "title": "Vaipakam 백서 — 기술 사양",
+      "description": "Vaipakam의 기술 사양: Diamond 프록시 구조, 오라클 쿼럼, 청산 엔진, VPFI 토크노믹스, 크로스체인 보안."
+    },
+    "helpSearch": {
+      "title": "검색 — Vaipakam 문서",
+      "description": "Vaipakam 개요, 사용자 가이드, 백서에서 모든 개념, 함수, 기능을 검색하세요."
+    },
+    "adminKnobs": {
+      "title": "Protocol Console 문서 — 거버넌스 파라미터 참조 | Vaipakam",
+      "description": "거버넌스로 조정할 수 있는 모든 Vaipakam 파라미터 참조: 현재 기본값, 고정 한도, 권장 운영 범위 — LTV 등급, 수수료, 유예 기간 등."
+    },
+    "forProjects": {
+      "title": "프로젝트를 위해: 플랫폼이 모든 토큰을 다루는 방식 — Vaipakam",
+      "description": "플랫폼이 모든 토큰이나 컬렉션에 대해 무엇을 읽고, 각 판독값이 무엇을 결정하며, 프로젝트를 위해 절대 하지 않는 일은 무엇인지. 상장도, 심사도, 보증도 없습니다."
+    },
+    "notFound": {
+      "title": "페이지를 찾을 수 없음 — Vaipakam",
+      "description": "이 주소는 vaipakam.com의 페이지가 아닙니다."
+    }
+  },
+  "notFound": {
+    "title": "페이지를 찾을 수 없습니다",
+    "body": "이 주소에는 페이지가 없습니다. 페이지가 옮겨졌거나 링크가 잘못 입력되었을 수 있습니다.",
+    "home": "홈페이지로 가기"
   }
 }

@@ -15,8 +15,9 @@
  *
  *   - a pattern (`overview/Overview.{locale}.md`, under `src/content/`):
  *     the body is that file, so a locale is indexed when its file exists;
- *   - `null`: the body is written in English only (the legal texts), so
- *     only the English page is indexed;
+ *   - `null`: only the English page is indexed — the body is written in
+ *     English only (the legal texts), or the page is too thin for its
+ *     copies to be worth indexing (`/discord`, #4397);
  *   - no entry: the body is the page's catalogue strings, translated with
  *     the locale's bundle, so every translated locale is indexed.
  */
