@@ -132,6 +132,11 @@ let scriptAdded = false;
 let firstReferrerSent = false;
 let lastPathSent: string | null = null;
 let lastSearchSent: string | null = null;
+/** A help search made while analytics was off, kept in this page's memory
+ *  only (never sent, never stored) so that turning Analytics on while the
+ *  results are showing reports that search. Dropped on any route change and
+ *  when analytics is turned off. */
+let pendingSearch: { raw: string; hasResults: boolean; path: string } | null = null;
 
 function measurementIdForBuild(): string | null {
   // `import.meta.env` is undefined outside Vite (the build's own scripts),
@@ -201,6 +206,13 @@ export function startAnalytics(): void {
   }
   activeId = id;
   trackPageView(window.location.pathname);
+  // The visitor may have opened a help-results page before turning
+  // Analytics on: report that search now, once, for the page still shown.
+  const pending = pendingSearch;
+  pendingSearch = null;
+  if (pending && pending.path === window.location.pathname) {
+    trackHelpSearch(pending.raw, pending.hasResults);
+  }
 }
 
 /**
@@ -219,6 +231,7 @@ export function stopAnalytics(): void {
   activeId = null;
   lastPathSent = null;
   lastSearchSent = null;
+  pendingSearch = null;
   deleteAnalyticsCookies(id);
 }
 
@@ -245,6 +258,7 @@ export function trackPageView(pathname: string): void {
   if (typeof w.gtag !== 'function') return;
   if (pathname === lastPathSent) return;
   lastPathSent = pathname;
+  if (pendingSearch && pendingSearch.path !== pathname) pendingSearch = null;
   const fields = pageFields(pathname);
   firstReferrerSent = true;
   // `set` keeps every later event (engagement, scroll) on the same
@@ -271,9 +285,18 @@ function deleteAnalyticsCookies(id: string | null): void {
  * Report a help search, if analytics is on: the cleaned term and whether it
  * found anything. The same term twice in a row is one search (a re-render
  * of the results page, or its results settling, is not a new search).
+ * While analytics is off nothing is sent; the latest search is held in
+ * memory for the page showing it and reported if Analytics is turned on
+ * there.
  */
 export function trackHelpSearch(rawTerm: string, hasResults: boolean): void {
-  if (!activeId || typeof window === 'undefined') return;
+  if (typeof window === 'undefined') return;
+  if (!activeId) {
+    // Off: send nothing. Remember the latest search on this page only, so
+    // a later consent while it is still showing reports it (startAnalytics).
+    pendingSearch = { raw: rawTerm, hasResults, path: window.location.pathname };
+    return;
+  }
   const w = window as unknown as AnalyticsWindow;
   if (typeof w.gtag !== 'function') return;
   const term = cleanSearchTerm(rawTerm);
