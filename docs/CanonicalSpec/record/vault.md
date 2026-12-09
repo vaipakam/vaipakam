@@ -141,7 +141,7 @@ section 8 at commit `fd82367df8`.
 | VLT-149 | N | New id. The cure of a split lien, and collateral added short of a cure, moved here from VLT-147 with no change of rule. PR "Liquidation fallback": "if the borrower adds collateral .. and the loan again satisfies the required LTV and Health Factor thresholds, the loan may continue as an active loan". The owner approved these sentences in VLT-147 on 2026-11-22, 09:56 UTC. As a statement of its own it is entered for his confirmation with this folder. | f6c68ddd2eb91a74 |
 | VLT-155 | N | New. The refusal of a part repayment while a lien is split, raised by the review of this folder and by the conflict read of VLT-147; mistake VLT-M51. PR "Liquidation fallback": the borrower "may still either add collateral or fully repay the loan". Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:56 UTC. | 0851b0ee46f4f4a8 |
 | VLT-156 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | a67ba36bc4048e47 |
-| VLT-157 | N | New. The wait and the lock apply to every step at the holder's own choice that pays the lender's side from the holder's vault, by its free balance or by a sale of the collateral. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. Changed before it was merged: every such step waits by whatever route it is taken, a listing of NFT collateral named among them, and the steps that never wait are every step the platform takes to settle the loan, a periodic settlement included. Approved by the owner on 2026-12-08, 02:56 UTC. Changed: rent from a rental's prepayment paid before its day is such a step, and a rental's return, which pays only the rent then owed (VLT-148), and a day's rent never wait. Raised by the build of #4211; approved by the owner on 2026-12-08, 05:12 UTC. | 8c3828c524a9921f |
+| VLT-157 | N | New. The wait and the lock apply to every step at the holder's own choice that pays the lender's side from the holder's vault, by its free balance or by a sale of the collateral. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. Changed before it was merged: every such step waits by whatever route it is taken, a listing of NFT collateral named among them, and the steps that never wait are every step the platform takes to settle the loan, a periodic settlement included. Approved by the owner on 2026-12-08, 02:56 UTC. Changed: rent from a rental's prepayment paid before its day is such a step, and a rental's return, which pays only the rent then owed (VLT-148), and a day's rent never wait. Raised by the build of #4211; approved by the owner on 2026-12-08, 05:12 UTC. Changed: a sale of the collateral for another asset (the swap of a loan's collateral, #4191) is such a step, so it waits while the side is newly held and a lock refuses it (VLT-422). Raised by the build of #4211; the owner approved on 2026-12-09, 12:32 UTC. | 174b1b4bdab30364 |
 | VLT-158 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | 7c573c95e41cffc5 |
 | VLT-150 | K | OP "3.7.2", item 4, first paragraph. The backstop's vault as a payer: OI "The backstop's buyout" "The backstop's fixed address": as a lender the backstop acts through an ordinary vault it owns (VLT-210, the re-read's E1). | 60aa67d617db94ce |
 | VLT-151 | K | OP "3.7.2", item 4, "The purpose is set by the paying vault". | 20ddbb8a46e333f5 |
@@ -461,6 +461,10 @@ owner's confirmation. Each was read for conflict before it was entered.
   address (VLT-091) do not treat the owner as flagged for it. Each pays only an address fixed in
   advance and screened itself, and the asset the adoption named stays untracked. The code follows
   in #4379. Raised by the vault's tag pass; the owner approved on 2026-12-09, 08:26 UTC.
+- VLT-157 names a sale of the loan's collateral for another asset, the swap of a loan's
+  collateral (#4191), among the steps that wait, and a lock refuses it as VLT-422 says. The swap
+  itself is owed to the loan rules. Raised by the build of #4211; the owner approved on
+  2026-12-09, 12:32 UTC.
 
 ## Mistakes answered
 
@@ -578,6 +582,7 @@ when that domain is entered.
 | KPR owed: the pause watcher | VLT-721 |
 | LON owed: a standing instruction's skip | VLT-155, VLT-157 |
 | LON owed: the borrower's sale of collateral to repay | VLT-157 |
+| LON owed: the swap of a loan's collateral | VLT-157 |
 | LON owed: what a lock ends of a plan | VLT-425 |
 | LON owed: what such a fall does to a lien | VLT-113 |
 | MKT owed: a recovered account's lending slot | VLT-631 |
