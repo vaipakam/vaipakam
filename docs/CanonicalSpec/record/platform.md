@@ -22,7 +22,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | --- | --- | --- | --- |
 | PLT-001 | K | Owner decision 2026-11-19 ("all to the vault, one Withdraw"). PD "2. The rule", item 1, and "4.2 Own action, or someone else's", including its third case (an offer's leftover, #3744, owner decision 2026-11-18). The offer sentence added with text approved by the owner on 2026-12-06, 03:10 UTC. | dbf21e15dcf21bb3 |
 | PLT-002 | K | PD "2. The rule", item 2; "4.3 One door to a wallet"; "4.6", the rows for the recovery address and a caller's unspent fee. Changed with section 7: an account's recovery address is paid from that account only by the steps of a recovery, which it cites (VLT-624). Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. | 43ff89d54575a440 |
-| PLT-003 | K | PD "2. The rule", item 3, and "4.6" (the last paragraph for the protected payee). OP "3.7.4", the row for an integrator's or a referred user's share: a budget set from the opening fee, paid to a vault. Changed by the owner decision of 2026-12-02 (15:26 UTC) on the opening fee: the invited borrower's part is a reduction of the fee charged, not a payment. Text approved by the owner on 2026-12-06, 00:12 UTC. | 6b6b7aa83a52cc1a |
+| PLT-003 | K | PD "2. The rule", item 3, and "4.6" (the last paragraph for the protected payee). OP "3.7.4", the row for an integrator's or a referred user's share: a budget set from the opening fee, paid to a vault. Changed by the owner decision of 2026-12-02 (15:26 UTC) on the opening fee: the invited borrower's part is a reduction of the fee charged, not a payment. Text approved by the owner on 2026-12-06, 00:12 UTC. Changed: a flagged inviter or integrator is paid nothing, its part stays with the platform's part of the fee and the fee charged is the same, as built (LibReferral, LibIntegrator) and as the integrator share design states. Raised by the PLT-060 tests; the owner approved on 2026-12-09, 03:27 UTC. | 3f36852cd35b2671 |
 | PLT-004 | K | PD "4.1": "No step names a payee" | edc27ee9cfde63fe |
 | PLT-010 | C | Kept: owner decision 2026-11-19 (idle funds are never routed outside, except a loan that completes in one transaction). FL "2. The rule", item 1, as amended 2026-11-19 (the part not lent of a lending balance). For the treasury: the repository's architecture notes, the treasury row ("deploys nothing into external yield venues"). Changed: a second exception, a holding in a venue from the platform's published list that the owner of an amount set aside to lend chose, with the shares in the owner's own vault; and a sentence that the treasury's balance is never placed. `docs/DesignsAndPlans/OutsideVenueHoldingDesign.md` "2. The rule". The owner approved the text on 2026-12-02, 06:58 UTC. Built by #4168. | 507a5256fc88ff4c |
 | PLT-011 | K | Owner decisions 2026-11-19 and 2026-11-20. `docs/DesignsAndPlans/BorrowingDesign.md`. OP "3.7.2", "A borrowing holds no lien" | aaa92e54580d28b5 |
@@ -36,7 +36,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-043 | K | D2 "5. What the credit does not cover". OP "3.7.2", item 3: interest accrues for as long as a loan is open. | a1e4a0fee4436c9f |
 | PLT-050 | K | PK "8. The guards", item 3, the fourth and sixth points (cards #3880, #3887, #3909) | 3fe11b592f290eee |
 | PLT-051 | K | PK "8. The guards", item 3, the fourth and fifth points. Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. | def67bb3bd0abae0 |
-| PLT-060 | C | PR "16. Regulatory Compliance Considerations": "Address-Level Sanctions Screening", and "Sanctioned Proceeds and Position Freeze" for the position token. Changed: a flagged wallet that sends a step is refused as PLT-066 states. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | 253e4da6ba12281d |
+| PLT-060 | C | PR "16. Regulatory Compliance Considerations": "Address-Level Sanctions Screening", and "Sanctioned Proceeds and Position Freeze" for the position token. Changed: a flagged wallet that sends a step is refused as PLT-066 states. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. Changed: a flagged inviter or integrator refuses no loan (PLT-003), and the two leave its "Refused for:". Raised by the PLT-060 tests; the owner approved on 2026-12-09, 03:27 UTC. | 5193747227b652a6 |
 | PLT-061 | K | PR same section, "Sanctions Wind-Down Carve-Out". Changed: one exception, for a part repayment while the loan's lien is split. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:17 UTC. | 019328d7bcf6ebe3 |
 | PLT-062 | K | PR same section, "Sanctioned Proceeds and Position Freeze" and "Central Freeze Enforcement" | 046519acf50e53fa |
 | PLT-063 | K | PR same section, "Sanctions Wind-Down Carve-Out", its last sentence. | 8d9f8e111aa5acaa |
@@ -110,6 +110,10 @@ owner's confirmation. Each was read for conflict before it was entered.
   may wait (VLT-157), and a repayment or collateral added from that vault while the account is
   locked (VLT-422). From a wallet both stay open. Raised by the review of #4211; the owner
   approved on 2026-12-08, 02:56 UTC.
+- PLT-060 no longer refuses a loan whose inviter or integrator is flagged, and PLT-003 says that
+  part stays with the platform's part of the fee, the fee charged unchanged. The code and the
+  integrator share design already did so. Raised by the PLT-060 tests; the owner approved on
+  2026-12-09, 03:27 UTC.
 
 ## Mistakes answered
 
