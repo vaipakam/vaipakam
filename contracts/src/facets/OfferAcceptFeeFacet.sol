@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
@@ -76,9 +77,9 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     /// @notice Diamond-internal: emits {LoanFacet.LoanInitiatedDetails} for a
     ///         loan `LoanFacet.initiateLoan` has just opened, and settles the
     ///         acceptance charge's hand-over to it (the charged loan id must be
-    ///         this loan; the integrator named on the accept is recorded and
-    ///         cleared). Moved here whole from LoanFacet for EIP-170 room (W6b),
-    ///         beside the charge that sets those two fields; LoanFacet keeps the
+    ///         this loan; the integrator named on the accept is recorded). Moved
+    ///         here whole from LoanFacet for EIP-170 room (W6b), beside the
+    ///         charge that returns those two values (#3851); LoanFacet keeps the
     ///         event and payload declarations, so the topic is unchanged.
     ///         Moves no token.
     /// @dev    Kept out of `initiateLoan`'s frame for stack depth too. The 22-field payload travels as a single
@@ -86,7 +87,12 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     ///      `LoanInitDetails({...})` constructor form pushes every
     ///      field onto the stack simultaneously and trips viaIR's
     ///      stack-too-deep at this depth.
-    function recordOpenedLoan(uint256 loanId) external {
+    /// @param loanId     The loan just opened.
+    /// @param chargedFor The loan id the acceptance charge's settlement events
+    ///        named (0 when no charge ran); it must be this loan (#3722).
+    /// @param integrator The integrator named on the accept, as the charge
+    ///        returned it (0 when none). Both travel as values (#3851).
+    function recordOpenedLoan(uint256 loanId, uint256 chargedFor, address integrator) external {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
 
@@ -128,26 +134,21 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         d.treasuryFeeBpsAtInit = loan.treasuryFeeBpsAtInit;
         d.loanInitiationFeeBpsAtInit = loan.loanInitiationFeeBpsAtInit;
         // #3682 / #3719 — the integrator named on this accept, handed over by
-        // the acceptance charge: recorded on the loan (a registered entry's
-        // public count rises once) and cleared.
+        // the acceptance charge as a value: recorded on the loan (a
+        // registered entry's public count rises once).
         {
-            LibVaipakam.Storage storage st = LibVaipakam.storageSlot();
             // #3722 — the charge's settlement events (the integrator's and
             // the referral's) named the next loan id; it must be this loan,
             // whatever the route.
-            uint256 chargedFor = st.acceptChargeLoanId;
-            if (chargedFor != 0) {
-                if (chargedFor != loanId) revert LoanFacet.AcceptChargeLoanMismatch(chargedFor, loanId);
-                delete st.acceptChargeLoanId;
+            if (chargedFor != 0 && chargedFor != loanId) {
+                revert LoanFacet.AcceptChargeLoanMismatch(chargedFor, loanId);
             }
             // #3719 / #3713 — the warnings the loan opened with, from the
             // rate-link host, before the integrator record so a warned loan
             // counts on the integrator's public record.
             d.warnings = RateLinkFacet(address(this)).loanRateWarnings(loanId);
             d.rateFromLink = loan.rateFromLink;
-            address integrator = st.acceptIntegratorPending;
             if (integrator != address(0)) {
-                delete st.acceptIntegratorPending;
                 LibIntegrator.recordLoan(loanId, integrator, d.warnings != 0);
                 d.integrator = integrator;
             }
@@ -189,32 +190,35 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     ///         delivers `principal − fee` to the borrower — except on a
     ///         refinance accept, where it parks that amount in the new
     ///         lender's vault for the payoff instead (#3042,
-    ///         {LibRefinanceNetting}). Matcher resolves to
-    ///         the matchOverride bot / injected signed-offer filler /
-    ///         msg.sender — read at the ORIGINAL call's context via the stored
-    ///         match/signed-offer slots (this method's own `msg.sender` is the
-    ///         diamond).
-    /// @param  offerId            The offer being accepted.
+    ///         {LibRefinanceNetting}). The matcher is resolved by the
+    ///         accept in the ORIGINAL call's context (a match fill's matcher,
+    ///         an injected signed-offer filler, or the accept's caller) and
+    ///         passed in, since this method's own `msg.sender` is the Diamond.
+    /// @param  t                  The accepted offer's figures the charge reads
+    ///                            (#3851: carried, the offer may not be stored).
     /// @param  lendingAsset       The ERC-20 principal asset.
     /// @param  lender             The offer's lender (funds the principal + fee).
     /// @param  borrower           The borrowing party (LIF discount + net recipient).
     /// @param  effectivePrincipal The loan principal in lending-asset wei.
     /// @param  isLiquid           Accept-time liquidity of the principal asset.
-    /// @param originalCaller The ORIGINAL accept caller (`msg.sender` in
-    ///        `_acceptOffer`). It is threaded in because this method runs
+    /// @param matcher The match-share recipient the accept resolved: the
+    ///        carried fill's matcher on a match (zero for none, #3656), else
+    ///        the carried taker of a signed-offer or collection accept, else
+    ///        the accept's own caller. Threaded in because this method runs
     ///        behind an `address(this).call`, so its own `msg.sender` is the
-    ///        diamond — using that as the direct-path matcher would send the
-    ///        1% LIF kickback to the diamond instead of the caller who brought
-    ///        the fill on-chain.
+    ///        Diamond.
+    /// @return charge The loan id the charge named and the integrator it
+    ///         settled for (zero when no fee was charged), which the accept
+    ///         hands to the loan's creation (#3851).
     function chargeBorrowerLifAndDeliver(
-        uint256 offerId,
+        LibCarried.FeeOfferTerms calldata t,
         address lendingAsset,
         address lender,
         address borrower,
         uint256 effectivePrincipal,
         bool isLiquid,
-        address originalCaller
-    ) external {
+        address matcher
+    ) external returns (LibCarried.Charge memory charge) {
         if (msg.sender != address(this)) {
             revert UnauthorizedCrossFacetCall();
         }
@@ -230,8 +234,8 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         // {FeeEntitlementFacet.chargeFullTariff} re-derives against the same
         // (same-tx, unchanged) storage, so the bump is never granted without the
         // tariff being taken.
-        LibVaipakam.Offer storage offer = s.offers[offerId];
-        bool isLenderOffer = offer.offerType == LibVaipakam.OfferType.Lender;
+        uint256 offerId = t.offerId;
+        bool isLenderOffer = t.isLenderOffer;
         bool borrowerFull = LibFeeEntitlement.fullOptInConfirmed(
             borrower,
             isLenderOffer
@@ -239,10 +243,10 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
                 : LibFeeEntitlement.offerFullConsented(offerId, borrower),
             isLenderOffer
                 ? s.acceptAckAcceptorMaxCStar
-                : offer.creatorMaxCStar,
+                : t.creatorMaxCStar,
             lendingAsset,
             effectivePrincipal,
-            offer.durationDays,
+            t.durationDays,
             // Accept-time liquidity — the same value `holdOnlyBorrowerLif` gates
             // the +10% bump on, so the pre-mint confirm agrees with the post-mint
             // charge (Full requires a liquid principal, not just a priceable one).
@@ -260,14 +264,14 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         LibReferral.Quote memory q = LibReferral.quote(
             borrower,
             effectivePrincipal,
-            offer.durationDays, // #3649 — the accepted offer's term is the loan's
+            t.durationDays, // #3649 — the accepted offer's term is the loan's
             isLiquid,
             borrowerFull
         );
         uint256 initiationFee = q.fee;
 
         if (initiationFee > 0) {
-            _chargeFee(
+            charge = _chargeFee(
                 ChargeCtx({
                     offerId: offerId,
                     lendingAsset: lendingAsset,
@@ -284,10 +288,8 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
                     // its own offer. A lender's action never names one.
                     integrator: isLenderOffer
                         ? (s.acceptAckActive ? s.acceptAckIntegrator : address(0))
-                        : offer.integrator,
-                    matcher: s.matchOverride.active
-                        ? s.matchOverride.matcher
-                        : (s.signedOfferAcceptor != address(0) ? s.signedOfferAcceptor : originalCaller)
+                        : t.integrator,
+                    matcher: matcher
                 })
             );
         }
@@ -297,14 +299,14 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
         // in this same transaction (`RefinanceFacet` takes the record parked
         // here). Same predicate as the chain into `RefinanceFacet`, so a park
         // is always consumed or the accept reverts.
-        if (LibRefinanceNetting.isRefinanceAccept(offer)) {
+        if (t.isRefinanceAccept) {
             LibRefinanceNetting.park(
                 offerId,
                 lender,
                 lendingAsset,
                 effectivePrincipal - initiationFee
             );
-            return;
+            return charge;
         }
 
         // Deliver the net principal (principal − fee) to the borrower. #2440 —
@@ -387,13 +389,15 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     ///      isolated step that may fail alone: a failure or a short delivery
     ///      is undone and the share joins the treasury leg, above the floor,
     ///      so it is the reserve's.
-    function _chargeFee(ChargeCtx memory c) private {
+    function _chargeFee(ChargeCtx memory c) private returns (LibCarried.Charge memory charge) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.acceptIntegratorPending = c.integrator;
         // The loan this accept creates takes the next id; the loan's creation
-        // checks it, so this event joins exactly one loan on every route.
+        // checks it, so this event joins exactly one loan on every route. The
+        // id and the integrator go back to the accept, which hands them to
+        // the loan's creation as an argument (#3851).
         uint256 loanId = s.nextLoanId + 1;
-        s.acceptChargeLoanId = loanId;
+        charge.loanId = loanId;
+        charge.integrator = c.integrator;
         (uint256 rateBps, LibIntegrator.Refusal refusal) = LibIntegrator.rateFor(c.integrator, c.borrower);
         // Instant market (#3656) — a match that names no matcher (the
         // borrower's own instant borrow) pays no match share; that part stays

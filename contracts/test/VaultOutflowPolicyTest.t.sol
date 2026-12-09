@@ -130,7 +130,11 @@ contract VaultOutflowPolicyTest is SetupTest {
         uint8[3] memory entries = [uint8(0), 1, 3];
         for (uint256 i; i < entries.length; ++i) {
             uint256 before = token.balanceOf(address(diamond));
-            _run(entries[i], alice, _outflow(VaultOutflowTypes.OutflowClass.DiamondTransient, stranger, 2 ether));
+            VaultOutflowTypes.Outflow memory o = _outflow(VaultOutflowTypes.OutflowClass.DiamondTransient, stranger, 2 ether);
+            // #4211 — a move into the Diamond names what it is for; an id
+            // no loan carries stands for a step that concerns none here.
+            o.ref = type(uint256).max;
+            _run(entries[i], alice, o);
             assertEq(token.balanceOf(address(diamond)) - before, 2 ether, "the Diamond received it");
             assertEq(token.balanceOf(stranger), 0, "the named recipient is ignored");
         }
@@ -471,6 +475,9 @@ contract VaultOutflowPolicyTest is SetupTest {
             _outflow(VaultOutflowTypes.OutflowClass.ClaimCustody, address(0), 5 ether);
         park.ref = loanId;
         park.positionToken = lenderToken;
+        // #4211 — a default's settlement, a forced step: it never waits on
+        // the borrower side's holding time.
+        park.reason = OutflowReason.DEFAULT_TRANSFER;
         _run(0, alice, park);
         assertEq(token.balanceOf(_vault(storedLender)), 5 ether, "parked in the stored lender's vault");
         assertEq(
@@ -540,6 +547,8 @@ contract VaultOutflowPolicyTest is SetupTest {
             _outflow(VaultOutflowTypes.OutflowClass.MatchedCounterparty, stranger, 6 ether);
         leg.ref = payingId;
         leg.counterRef = receivingId;
+        // #4211 — a matched liquidation's leg, a forced step.
+        leg.reason = OutflowReason.LIQUIDATION;
         _run(0, alice, leg);
         assertEq(token.balanceOf(_vault(storedLender)), 6 ether, "parked with the receiving loan's stored lender");
         assertEq(token.balanceOf(stranger), 0, "the named recipient is ignored");

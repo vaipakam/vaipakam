@@ -169,34 +169,46 @@ contract PriceGuardParityTest is Test {
         uint256 noSource;
         for (uint256 seed; seed < 200; ++seed) {
             uint256 snap = vm.snapshotState();
-            World memory w = _seeded(seed);
-            _normalise(w);
-            // One world in three is a quorum world: no Pyth and no sequencer
-            // to stop the read first, and every secondary an echo of the
-            // direct feed, so the secondary tolerance alone decides. Without
-            // it a seeded world rarely reaches the quorum at all.
-            if (seed % 3 == 0) {
-                w.pythMode = 0;
-                w.seqMode = seed % 2 == 0 ? 0 : 1;
-                w.secondaryMode = [uint8(5), 5, 5];
-            }
-            PriceGuard guard = _configure(w);
-            _arrange(w);
-            address[5] memory assets = [weth, assetDirect, assetPivot, assetNone, assetOverride];
-            for (uint256 i; i < assets.length; ++i) _assertSame(guard, assets[i]);
-            (IPriceGuard.PriceStatus st,,) = guard.getAssetPriceStatus(assetDirect);
-            seen[uint8(st)]++;
-            (st,,) = guard.getAssetPriceStatus(assetNone);
-            assertTrue(st != IPriceGuard.PriceStatus.Priced, "an asset with no source is never priced");
-            // A world whose sequencer stops the read first distrusts every
-            // price, an asset with no source's included.
-            if (st == IPriceGuard.PriceStatus.Unavailable) noSource++;
+            // Each world runs in its own call, so the memory one world's
+            // deploys take (the guard and reader artifacts) is freed before
+            // the next: 200 worlds in one frame pass the memory limit.
+            (uint8 direct, bool unavailable) = this.runSeededWorld(seed);
+            seen[direct]++;
+            if (unavailable) noSource++;
             vm.revertToState(snap);
         }
         assertGt(seen[0], 10, "Priced reached");
         assertEq(seen[1], 0, "a source the asset has never reads as no price");
         assertGt(noSource, 10, "Unavailable reached, by the asset with no source");
         assertGt(seen[2], 10, "Divergent reached");
+    }
+
+    /// @dev One seeded world of {test_GuardMatchesTheDiamondAcrossSeededWorlds}:
+    ///      the direct asset's status, and whether the asset with no source
+    ///      read as unavailable. External only so the loop frees its memory.
+    function runSeededWorld(uint256 seed) external returns (uint8 direct, bool unavailable) {
+        World memory w = _seeded(seed);
+        _normalise(w);
+        // One world in three is a quorum world: no Pyth and no sequencer
+        // to stop the read first, and every secondary an echo of the
+        // direct feed, so the secondary tolerance alone decides. Without
+        // it a seeded world rarely reaches the quorum at all.
+        if (seed % 3 == 0) {
+            w.pythMode = 0;
+            w.seqMode = seed % 2 == 0 ? 0 : 1;
+            w.secondaryMode = [uint8(5), 5, 5];
+        }
+        PriceGuard guard = _configure(w);
+        _arrange(w);
+        address[5] memory assets = [weth, assetDirect, assetPivot, assetNone, assetOverride];
+        for (uint256 i; i < assets.length; ++i) _assertSame(guard, assets[i]);
+        (IPriceGuard.PriceStatus st,,) = guard.getAssetPriceStatus(assetDirect);
+        direct = uint8(st);
+        (st,,) = guard.getAssetPriceStatus(assetNone);
+        assertTrue(st != IPriceGuard.PriceStatus.Priced, "an asset with no source is never priced");
+        // A world whose sequencer stops the read first distrusts every
+        // price, an asset with no source's included.
+        unavailable = st == IPriceGuard.PriceStatus.Unavailable;
     }
 
     function _seeded(uint256 seed) internal pure returns (World memory w) {

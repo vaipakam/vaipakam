@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -233,7 +234,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         if (held == OriginationRefusal.None && otherOfferId != 0) held = _holderRefusal(s, otherOfferId);
         if (held != OriginationRefusal.None) return held;
         if (blocked != address(0)) return OriginationRefusal.TermsNotAccepted;
-        try OfferPreviewFacet(address(this)).requireOriginationCadenceAdmitted(offerId, principal) {} catch {
+        try OfferPreviewFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(s.offers[offerId], principal)) {} catch {
             return OriginationRefusal.CadenceNotAdmitted;
         }
         if (s.offerPriceGuard[offerId].maxMoveBps != 0 || s.offerPriceGuard[otherOfferId].maxMoveBps != 0) {
@@ -242,6 +243,24 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
             }
         }
         return OriginationRefusal.None;
+    }
+
+    /// @dev The cadence figures of stored offer `o` for a loan funding
+    ///      `principal` (#3851: the rule takes figures, not an offer id).
+    function _cadenceTerms(LibVaipakam.Offer storage o, uint256 principal)
+        private
+        view
+        returns (LibCarried.CadenceTerms memory)
+    {
+        return LibCarried.CadenceTerms({
+            lendingAsset: o.lendingAsset,
+            assetType: o.assetType,
+            collateralAsset: o.collateralAsset,
+            collateralAssetType: o.collateralAssetType,
+            durationDays: o.durationDays,
+            cadence: o.periodicInterestCadence,
+            principal: principal
+        });
     }
 
     /// @dev #3744 — the screens on the holder of `offerId`'s token, which

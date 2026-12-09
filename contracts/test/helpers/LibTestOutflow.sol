@@ -16,6 +16,9 @@ import {LibTestGuard} from "./LibTestGuard.sol";
 ///         the Diamond, as before; the call runs with the Diamond's guard
 ///         marked held, as every real vault move does (#3432).
 library LibTestOutflow {
+    /// @notice The `ref` a fixture's move carries: no loan has this id.
+    uint256 internal constant NO_LOAN = type(uint256).max;
+
     function withdrawERC20(address diamond, address user, address token, address recipient, uint256 amount)
         internal
         returns (uint256)
@@ -55,7 +58,10 @@ library LibTestOutflow {
                 amount: amount,
                 to: recipient,
                 class_: c,
-                ref: 0,
+                // #4211 — a move into the Diamond must name what it is for
+                // (ref 0 is refused there). A fixture's move stands for no
+                // real loan, so it names an id no loan carries.
+                ref: NO_LOAN,
                 positionToken: 0,
                 reason: OutflowReason.WITHDRAW,
                 counterRef: 0

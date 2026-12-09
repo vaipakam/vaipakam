@@ -538,13 +538,14 @@ contract ForcedSaleFacet is IVaipakamErrors {
         ForcedSaleOutcome memory out,
         uint256 debt
     ) private {
-        // The treasury accrues what reached it (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(loan.principalAsset, sp.fee);
+        // The treasury accrues what reached it (TreasuryFeeFacet). #3396 — a
+        // refused share waits in the borrower's vault (Diamond source 2).
+        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, sp.fee);
         (out.lenderPaid, ) = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
                     IInterestPaymentHost.bookInterestPayment,
-                    (loanId, debt, sp.lender, LibInterestPayment.SOURCE_PERIODIC_SALE)
+                    (loanId, debt, sp.lender, LibInterestPayment.SOURCE_PERIODIC_SALE, loan.borrower)
                 ),
                 bytes4(0)
             ),
@@ -613,7 +614,17 @@ contract ForcedSaleFacet is IVaipakamErrors {
         (lenderNet, parked) = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeWithSelector(
-                    SettlementLegFacet.depositLenderShareOrPark.selector, loanId, loan.principalAsset, lenderNet
+                    SettlementLegFacet.depositLenderShareOrPark.selector,
+                    // #3268 — principal first, as booked above.
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        loan.lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        loan.principalAsset,
+                        lenderNet,
+                        sp.lender < loan.principal ? sp.lender : loan.principal
+                    ),
+                    loan.borrower
                 ),
                 VaultDepositFailed.selector
             ),

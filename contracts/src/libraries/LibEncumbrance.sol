@@ -6,6 +6,7 @@ import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibRevert} from "./LibRevert.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibRefinanceNetting} from "./LibRefinanceNetting.sol";
 import {LibLendingBalance} from "./LibLendingBalance.sol";
 
@@ -741,6 +742,17 @@ library LibEncumbrance {
     ///         this filled.
     function encumberParkedLeg(address payer, address asset, uint256 amount) internal {
         if (amount == 0) return;
+        // #3396 PK-1 — the backstop at the one writer of a parked leg's lien:
+        // a park never takes the vault's liened figure above what it holds
+        // (the lesser of its record and its token balance), whatever the
+        // site. Every park site checks the free balance first, so this only
+        // fails closed on a sizing slip.
+        (uint256 holding, uint256 liened,) = LibVaultLedger.figures(payer, asset, 0);
+        uint256 raw = IERC20(asset).balanceOf(LibVaipakam.storageSlot().userVaipakamVaults[payer]);
+        if (raw < holding) holding = raw;
+        if (liened + amount > holding) {
+            revert IVaipakamErrors.ParkedLegOverLiened(payer, asset, amount, liened, holding);
+        }
         _lien(payer, asset, 0, amount);
     }
 

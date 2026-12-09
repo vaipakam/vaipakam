@@ -129,6 +129,11 @@ library LibStandingInstructions {
     ///         would lift the health factor to the exit level, so it acts
     ///         first.
     uint8 internal constant SKIP_TOP_UP_FIRST = 14;
+    /// @notice #4211 — the run would pay the lender's side by selling the
+    ///         collateral while the borrower side is newly held: it waits
+    ///         for the withdrawal delay in force after the holder took that
+    ///         side (`LibHolderStepGuard`).
+    uint8 internal constant SKIP_NEWLY_HELD = 15;
 
     /// @notice The governed least gap between two health-factor settings
     ///         (the top-up's trigger and target; the exit's level and the
@@ -192,44 +197,6 @@ library LibStandingInstructions {
             LibRefinanceRequest.live(loanId) != 0
         ) return SKIP_LOAN_BUSY;
         return 0;
-    }
-
-    /// @dev Transient slots binding the next self-called repayment of one
-    ///      loan to one holder's payment reserve (#3681).
-    bytes32 private constant REPAY_LOAN_SLOT = keccak256("vaipakam.standingInstructions.reserveRepay.loan");
-    bytes32 private constant REPAY_HOLDER_SLOT = keccak256("vaipakam.standingInstructions.reserveRepay.holder");
-
-    /// @notice Bind the next self-called `RepayFacet.repayLoan(loanId)` in
-    ///         this transaction to `holder`'s payment reserve as payer.
-    /// @dev    `StandingInstructionFacet.runDueRepayment` binds, self-calls
-    ///         the ordinary repayment, and the repayment consumes the binding
-    ///         with {takeReserveRepayer}. One entry point and one body for
-    ///         both payers: a second external entry into the repayment body
-    ///         compiled the body twice and put RepayFacet over EIP-170.
-    function bindReserveRepayer(uint256 loanId, address holder) internal {
-        bytes32 a = REPAY_LOAN_SLOT;
-        bytes32 b = REPAY_HOLDER_SLOT;
-        assembly {
-            tstore(a, loanId)
-            tstore(b, holder)
-        }
-    }
-
-    /// @notice The holder bound to repay `loanId` from its reserve, or zero
-    ///         (the caller pays from its wallet). Clears the binding.
-    function takeReserveRepayer(uint256 loanId) internal returns (address holder) {
-        bytes32 a = REPAY_LOAN_SLOT;
-        bytes32 b = REPAY_HOLDER_SLOT;
-        uint256 bound;
-        assembly {
-            bound := tload(a)
-        }
-        if (bound != loanId) return address(0);
-        assembly {
-            holder := tload(b)
-            tstore(a, 0)
-            tstore(b, 0)
-        }
     }
 
     /// @notice True when the "repay at the due date" instruction of the

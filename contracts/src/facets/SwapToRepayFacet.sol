@@ -17,6 +17,7 @@ import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
@@ -392,7 +393,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibDelivery.requireFull(
             loan.collateralAsset,
             sellAmount,
-            LibSanctionedLock.pullToDiamond(s, loan.borrower, loan.collateralAsset, sellAmount, loanId, OutflowReason.SWAP)
+            LibSanctionedLock.pullToDiamond(s, loan.borrower, loan.collateralAsset, sellAmount, loanId, OutflowReason.HOLDER_SALE)
         );
 
         (bool success, uint256 outputAmount, uint256 adapterUsed, uint256 actualCollateralConsumed) =
@@ -436,22 +437,36 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
 
         // ── Settlement waterfall — diamond-held proceeds pattern
         //    (Codex round-1 P1 #3 — mirrors RiskFacet:702-712) ────────
-        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(
-            loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet). #3396 —
+        // a refused share waits in the stored borrower's vault (source 2).
+        LibFacet.treasuryShareOrPark(
+            2, loan.borrower, loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan)));
 
         // #954 (§1.1) — deposit the lender proceeds behind the receive-side
         // sanctions exemption (so a lender flagged after init doesn't brick the
-        // close-out), write the lender claim row, reserve the proceeds against
-        // the stored lender's spend paths for EVERY ERC20, and tier-exclude a
-        // transferred-and-sanctioned holder's VPFI. Routed through
-        // `EncumbranceMutateFacet` (which calls the shared `LibCloseoutFreeze`)
-        // via crossFacetCall so this facet stays under EIP-170 after the #959
-        // merge — the Fusion intent path inlines the same helper directly.
-        _callEncumb2(
-            EncumbranceMutateFacet.freezeLenderProceeds.selector,
-            loanId,
-            plan.lenderDue
+        // close-out), write the lender claim row and reserve the proceeds
+        // against the stored lender's spend paths for EVERY ERC20. #3396 —
+        // through `SettlementLegFacet`, the one host of a refused lender leg:
+        // when the token refuses the lender's vault, the proceeds wait in the
+        // stored borrower's vault under a lien for the lender side, and the
+        // close-out still completes. The intent fill and the collateral sale
+        // reach the same entry.
+        LibFacet.crossFacetCall(
+            abi.encodeCall(
+                SettlementLegFacet.freezeLenderProceedsOrPark,
+                // #3268 — the close-out repays the principal outstanding.
+                (
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        loan.lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        loan.principalAsset,
+                        plan.lenderDue,
+                        plan.principal
+                    )
+                )
+            ),
+            bytes4(0)
         );
 
         // Surplus principal → CURRENT borrower-position NFT holder's

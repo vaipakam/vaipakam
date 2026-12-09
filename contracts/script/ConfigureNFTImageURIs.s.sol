@@ -38,8 +38,11 @@ import {Signers, Signer} from "./lib/Signers.sol";
  *          / _LIQUIDATED / _FALLBACK_PENDING / _OFFER_CREATED
  *        - NFT_IMAGE_BORROWER_*  (same suffixes)
  *
- *      External URL base (for OpenSea deep-links):
- *        - NFT_EXTERNAL_URL_BASE  (string; e.g. "https://vaipakam.com")
+ *      External URL base (the metadata's `external_url` deep links):
+ *        - NFT_EXTERNAL_URL_BASE  (string; the app origin that serves the
+ *          deep links, with no path and no trailing "/", e.g.
+ *          "https://app.vaipakam.com"). The facet refuses anything but
+ *          `https://` + printable ASCII without a quote or a backslash.
  *
  *      Reads the Diamond address from `deployments/<chain>/addresses.json`
  *      via `Deployments.readDiamond()` (with `<CHAIN>_DIAMOND_ADDRESS`

@@ -431,7 +431,9 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
         // mark above already did when it became a loan token).
         if (!becomesLoanToken) LibPositionNFT.refreshTokens(tokenId, 0);
         // #3562 — the offer's holder takes the loan's lender position here.
-        if (becomesLoanToken) _stampLenderEntry(tokenId, LibPositionNFT.core().holderOf(tokenId), false);
+        if (becomesLoanToken) {
+            _stampLenderEntry(tokenId, LibPositionNFT.core().holderOf(tokenId), false);
+        }
 
         emit NFTStatusUpdated(tokenId, newStatus);
     }

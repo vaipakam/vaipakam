@@ -124,7 +124,10 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         if (minOut > floor) floor = minOut;
 
         _releaseLien(loanId);
-        LibVaultOutflow.toDiamondExact(loan.borrower, oldAsset, oldAmount, loanId, OutflowReason.SWAP);
+        // #4211 — the holder's own choice to sell the collateral, so it moves
+        // under the holder-sale reason the holder-step guard judges: it waits
+        // while the borrower side is newly held and is refused under a lock.
+        LibVaultOutflow.toDiamondExact(loan.borrower, oldAsset, oldAmount, loanId, OutflowReason.HOLDER_SALE);
         (bool success, uint256 out, uint256 adapterUsed, uint256 spent) = LibSwap.swapWithFailoverUpTo(
             loanId, oldAsset, newAsset, oldAmount, floor, address(this), adapterCalls
         );

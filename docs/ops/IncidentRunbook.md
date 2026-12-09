@@ -1966,9 +1966,11 @@ is open until someone records it as done:
   an admin sets a base URL (`VaipakamNFTMetadataFacet.setExternalUrlBase`; the
   configuration script reads `NFT_EXTERNAL_URL_BASE` and leaves it unset by
   default). A link inside an NFT teaches buyers to follow links found in NFTs,
-  which is how a counterfeit sends them to a clone. Leave it unset, or point it
-  only at the canonical app host. Decide before mainnet. It is configuration,
-  not a contract change.
+  which is how a counterfeit sends them to a clone. Point it only at the
+  canonical app origin (no path). The description of every token names the
+  position token contract whatever the base (#4362), so a copy that reuses the name and
+  pictures still cannot carry that address, and the setter refuses a base that
+  is not plain `https://` ASCII.
 
 ### Decision recorded (#745)
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
-import { FALLBACK_CUSTODY, SETTLEMENT_LEG, fallbackEndState, finishBlockers, finishChanged, finishReceipt, finishedInKind, measureFinish, type FallbackEnd, type FinishReview } from './fallbackEnd';
+import { FALLBACK_CUSTODY, SETTLEMENT_LEG, TREASURY_PARK, fallbackEndState, finishBlockers, finishChanged, finishReceipt, finishedInKind, measureFinish, type FallbackEnd, type FinishReview } from './fallbackEnd';
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
@@ -23,7 +23,7 @@ function eventLog(abi: Abi, eventName: string, args: Record<string, unknown>, ad
 function finishedLog(loanId: bigint, lenderPart: bigint, treasuryPart: bigint, borrowerPart: bigint, address: Hex = DIAMOND): Log {
   return eventLog(FALLBACK_CUSTODY, 'FallbackFinishedInKind', { loanId, lenderPart, treasuryPart, borrowerPart, caller: CALLER }, address);
 }
-const treasuryParkedLog = (asset: Hex, amount: bigint) => eventLog(SETTLEMENT_LEG, 'TreasuryShareParked', { owner: BORROWER, asset, amount });
+const treasuryParkedLog = (asset: Hex, amount: bigint) => eventLog(TREASURY_PARK, 'TreasuryShareParked', { owner: BORROWER, asset, amount });
 const lenderParkedLog = (loanId: bigint, amount: bigint) =>
   eventLog(SETTLEMENT_LEG, 'SettlementLegParked', { loanId, payer: BORROWER, asset: COLL, assetType: 0, tokenId: 0n, amount });
 

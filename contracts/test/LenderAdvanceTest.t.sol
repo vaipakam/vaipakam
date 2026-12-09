@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {InstantMarketBase} from "./InstantMarketTest.t.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
@@ -222,6 +223,40 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(a.slotOwner, lender2);
     }
 
+    /// @dev #3396 second treasury-legs ruling — the advance's opening fee,
+    ///      refused by the treasury, stays in the slot owner's vault for it,
+    ///      and the advance opens.
+    function test_openingFee_treasuryRefuses_parksWithSlotOwner() public {
+        _open();
+        uint256 amount = 500 ether;
+        LenderAdvanceFacet.AdvancePreview memory p =
+            LenderAdvanceFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
+        assertGt(p.fee, 0, "the fixture charges a fee");
+        RefuseTreasury.refuse(address(diamond));
+        _take(amount);
+        vm.clearMockedCalls();
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertTrue(a.open, "open");
+        assertEq(RefuseTreasury.parked(address(diamond), lender2, mockERC20), p.fee, "the fee parked");
+    }
+
+    /// @dev #3396 second treasury-legs ruling — the treasury's cut of an
+    ///      advance payment, refused, stays in the custody vault for it, and
+    ///      the payment goes through.
+    function test_paymentCut_treasuryRefuses_parksInCustody() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        (, uint256 interest) = _advance();
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(lender);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, interest + 100 ether);
+        vm.clearMockedCalls();
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertEq(a.principalOwed, 200 ether, "the payment went through");
+        assertGt(RefuseTreasury.parked(address(diamond), lender, mockERC20), 0, "the cut parked in the custody vault");
+    }
+
     function test_refusedWhileSwitchOff() public {
         _open();
         vm.prank(owner);
@@ -323,6 +358,46 @@ contract LenderAdvanceTest is InstantMarketBase {
         LenderCashOutFacet.CashOptions memory o =
             LenderCashOutFacet(address(diamond)).cashOptions(tokenId, lender, 0);
         assertEq(uint8(o.openRoute), uint8(LenderCashOutFacet.OpenRoute.None), "the lock lifted");
+    }
+
+    /// @dev A second advance on the same loan starts a fresh record; the
+    ///      first one's figures stay readable from state, summed in
+    ///      {LenderSideFacet.getPastAdvances}, not only in its events.
+    function test_secondAdvanceKeepsTheFirstOnesFigures() public {
+        _open();
+        uint256 amount = 300 ether;
+        _take(amount);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        (, uint256 interest) = _advance();
+        assertGt(interest, 0, "interest accrued");
+        ERC20Mock(mockERC20).mint(lender, amount + interest);
+        vm.prank(lender);
+        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        vm.prank(lender);
+        VaultDepositoryFacet(address(diamond)).depositToVault(
+            uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, amount + interest
+        );
+        vm.prank(lender);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, type(uint256).max);
+        (LibVaipakam.Advance memory first,) = _advance();
+        assertFalse(first.open, "first closed");
+        LibVaipakam.AdvancePast memory none = LenderSideFacet(address(diamond)).getPastAdvances(loanId);
+        assertEq(none.count, 0, "nothing past while the first is the latest");
+
+        vm.roll(block.number + 1);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+        _take(100 ether);
+
+        (LibVaipakam.Advance memory second,) = _advance();
+        assertTrue(second.open, "second open");
+        assertEq(second.advanced, 100 ether, "fresh record");
+        assertEq(second.interestPaid, 0, "fresh interest");
+        LibVaipakam.AdvancePast memory past = LenderSideFacet(address(diamond)).getPastAdvances(loanId);
+        assertEq(past.count, 1, "one earlier advance");
+        assertEq(past.advanced, amount, "its principal kept");
+        assertEq(past.interestPaid, first.interestPaid, "its interest kept");
+        assertEq(past.shortfall, first.shortfall, "its shortfall kept");
     }
 
     // ─── §10.5 / §10.9 The order of payment at the loan's end ───────────

@@ -162,6 +162,12 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     mapping(Component => PendingComponent) private _pendingComponent;
     /// @notice How many times each token has moved since it was minted.
     mapping(uint256 => uint256) public transferCount;
+    /// @notice #4211 — when each token's current holder took it: written
+    ///         here, in the one transfer hook, on its mint, every transfer
+    ///         and every {recover} move. A step its borrower-side holder
+    ///         chooses that pays from a vault waits the withdrawal delay from
+    ///         the later of this and the loan's opening.
+    mapping(uint256 => uint64) public heldSince;
     mapping(address => HolderLock) private _locks;
     /// @dev The approval epoch a per-token approval was granted in.
     mapping(uint256 => uint64) private _tokenApprovalEpoch;
@@ -635,6 +641,9 @@ contract PositionNFT is ERC721Enumerable, IERC2981, Ownable2Step {
     ///      no entry.
     function _update(address to, uint256 tokenId, address auth) internal override returns (address from) {
         from = super._update(to, tokenId, auth);
+        // #4211 — the holding starts with every arrival (mint, transfer,
+        // recovery), so a replacement wallet waits again.
+        if (to != address(0)) heldSince[tokenId] = uint64(block.timestamp);
         if (from != address(0)) {
             if (_locks[from].locked && !_recovering) revert HolderIsLocked(from);
             unchecked {

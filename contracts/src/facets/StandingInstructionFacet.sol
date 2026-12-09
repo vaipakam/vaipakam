@@ -11,6 +11,7 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibLienDraw} from "../libraries/LibLienDraw.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -19,6 +20,7 @@ import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
+import {LibRepaymentPayer} from "../libraries/LibRepaymentPayer.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibInterestPayment, IInterestPaymentHost} from "../libraries/LibInterestPayment.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -28,6 +30,7 @@ import {RiskFacet} from "./RiskFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
+import {TreasuryParkFacet} from "./TreasuryParkFacet.sol";
 import {StandingInstructionPlanFacet as Plan} from "./StandingInstructionPlanFacet.sol";
 import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
 
@@ -584,7 +587,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
                     IInterestPaymentHost.bookInterestPayment,
-                    (loanId, amount, amount, LibInterestPayment.SOURCE_PAYMENT_RESERVE)
+                    (loanId, amount, amount, LibInterestPayment.SOURCE_PAYMENT_RESERVE, holder)
                 ),
                 bytes4(0)
             ),
@@ -608,29 +611,36 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///         reserve path, which computed both amounts and books the
     ///         repayment. The borrowing is the loan's: the walk bound the
     ///         repayment only to a loan that counts in it.
+    /// @param  t     #3268 — the lender's due as a lender leg: its amount is
+    ///               the due and its principal part what it repays.
     /// @param  basis The treasury share's fee basis (#3649 stage 3).
     /// @return lenderParked Whether the lender's due was parked.
     function payRepaymentFromReserve(
-        uint256 loanId,
+        LibVaipakam.LegTerms calldata t,
         address holder,
         uint256 treasuryShare,
-        uint256 lenderDue,
         ITreasuryFeeHost.FeeBasis calldata basis
     ) external returns (bool lenderParked) {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address asset = s.loans[loanId].principalAsset;
+        uint256 loanId = t.loanId;
+        address asset = t.asset;
+        uint256 lenderDue = t.amount;
         // The reserve is reduced by the whole amount whatever happens next,
         // so a parked leg is never "unused reserve" its depositor could take.
         LibEncumbrance.unlienBorrowingReserve(
             s.borrowingOf[loanId], holder, RESERVE_PAYMENT, asset, treasuryShare + lenderDue
         );
+        // #4211 (S5) — the proof that the lender's due draws the reserve's
+        // lien, consumed by the outflow policy's guard on the delivery. The
+        // treasury share names no loan and needs none.
+        LibLienDraw.credit(holder, asset, lenderDue);
         bool treasuryParked;
         if (treasuryShare != 0) {
             (, treasuryParked) = abi.decode(
                 LibFacet.crossFacetCallReturn(
                     abi.encodeCall(
-                        SettlementLegFacet.treasuryShareOrPark, (FROM_VAULT, holder, asset, treasuryShare, basis)
+                        TreasuryParkFacet.treasuryShareOrPark, (FROM_VAULT, holder, asset, treasuryShare, basis)
                     ),
                     IVaipakamErrors.TreasuryTransferFailed.selector
                 ),
@@ -639,7 +649,7 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
         }
         lenderParked = abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeCall(SettlementLegFacet.deliverLenderDueFromVaultOrPark, (loanId, holder, asset, lenderDue)),
+                abi.encodeCall(SettlementLegFacet.deliverLenderDueFromVaultOrPark, (t, holder)),
                 IVaipakamErrors.VaultDepositFailed.selector
             ),
             (bool)
@@ -721,11 +731,11 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     function _payRepayment(LibVaipakam.Storage storage s, uint256 b, address holder, Plan.PaymentItem memory it) private {
         // The ordinary repayment, bound to the owner's payment reserve as
         // payer; it draws exactly what it charges.
-        LibStandingInstructions.bindReserveRepayer(it.loanId, holder);
+        LibRepaymentPayer.bind(it.loanId, holder, LibRepaymentPayer.FROM_RESERVE);
         (bool ok, bytes memory ret) = _attempt(abi.encodeWithSignature("repayLoan(uint256)", it.loanId));
         // A failed repayment never consumed the binding; clear it so nothing
         // later in this transaction can use it.
-        LibStandingInstructions.takeReserveRepayer(it.loanId);
+        LibRepaymentPayer.clear();
         if (!ok) {
             _failed(it.loanId, INSTRUCTION_REPAY_AT_DUE, ret);
             return;
@@ -810,6 +820,8 @@ contract StandingInstructionFacet is DiamondAccessControl, DiamondReentrancyGuar
     ///      unless all of it arrives.
     function _drawPayment(uint256 b, uint256 loanId, address holder, address asset, uint256 amount) private {
         LibEncumbrance.unlienBorrowingReserve(b, holder, RESERVE_PAYMENT, asset, amount);
+        // #4211 (S5) — the proof that this draw is the reserve's.
+        LibLienDraw.credit(holder, asset, amount);
         // Paying interest stays open to a flagged owner, as repaying does.
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibSanctionedLock.beginMoveOut(s, holder);

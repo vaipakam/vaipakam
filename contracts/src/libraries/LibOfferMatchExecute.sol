@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibCarried} from "./LibCarried.sol";
 import {LibInitiationFee} from "./LibInitiationFee.sol";
 import {LibTiming} from "./LibTiming.sol";
 import {RateLinkFacet} from "../facets/RateLinkFacet.sol";
@@ -31,7 +32,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *         initiation through the accept path, the excess-collateral refund, the
  *         lender dust-close and the matcher kickback. It is an INTERNAL library
  *         function, inlined into each host, so `msg.sender` is the host's own
- *         caller: the `matchOverride.matcher`, the `OfferMatched` matcher and
+ *         caller: the fill's `matcher`, the `OfferMatched` matcher and
  *         the LIF split resolve to the original external caller in every host.
  * @dev    #1219 (S-4) — extracted from `OfferMatchFacet` when `matchIntent`
  *         moved to its own facet (EIP-170): one source, two hosts. The events
@@ -143,7 +144,7 @@ library LibOfferMatchExecute {
     ///         `matchSignedOffer` and `matchIntent`. `msg.sender` (the matcher /
     ///         LIF recipient) is preserved because this is an internal call from
     ///         every entry — there is no `address(this)` cross-facet hop, so the
-    ///         `matchOverride.matcher`, the `OfferMatched` `msg.sender`, and
+    ///         the fill's `matcher`, the `OfferMatched` `msg.sender`, and
     ///         the LIF split all resolve to the original external caller.
     /// @param lenderOfferId    The lender (lend) offer being matched.
     /// @param borrowerOfferId  The borrower (borrow) offer being matched.
@@ -382,27 +383,27 @@ library LibOfferMatchExecute {
         // ack on this path). No-op unless the kill-switch is on.
         _assertMatchCreatorsRiskAccess(lenderOfferId, borrowerOfferId);
 
-        // ── State mutation: install the match override. See the
-        // matching docstring on `OfferFacet._acceptOffer` for the
-        // override-slot consumer side. `mr.reqCollateral` already reflects the
-        // signed-borrower floor (threaded into previewMatch above), so the
-        // override, the offer-lien decrement, and the dust-close refund all
-        // key off the SAME value and stay consistent.
-        LibVaipakam.MatchOverride storage mo = s.matchOverride;
-        mo.amount = mr.matchAmount;
-        mo.rateBps = mr.matchRateBps;
-        mo.rateFromLink = mr.rateFromLink; // #3635 A
-        mo.collateralAmount = mr.reqCollateral;
-        mo.counterparty = s.offers[lenderOfferId].creator;
-        mo.matcher = matcher;
-        mo.active = true;
-        // #1369 — the lender's Full-tariff authorization lives on THEIR offer,
-        // which `acceptOfferInternal` never sees (it is handed the borrower
-        // offer). Carry the id so `FeeEntitlementFacet.chargeFullTariff` can
-        // resolve the lender side from the artifact that party signed, instead
-        // of falling through to the direct-accept transient and resolving a
-        // Full lender as non-Full. Read is gated on `mo.active`, cleared below.
-        s.matchLenderAuthOfferId = lenderOfferId;
+        // ── The fill's agreed figures (#3851 stage 1): carried as a value
+        // into the accept and loan creation, never stored. `mr.reqCollateral`
+        // already reflects the signed-borrower floor (threaded into
+        // previewMatch above), so the loan, the offer-lien decrement and the
+        // dust-close refund all key off the SAME value and stay consistent.
+        // The lender offer's id travels with them: its creator's Full-tariff
+        // authorization (#1369) and its token's holder (#3744) belong to the
+        // loan's lender side, and the accept is handed the borrower offer.
+        LibCarried.Fill memory fill = LibCarried.Fill({
+            isMatch: true,
+            amount: mr.matchAmount,
+            rateBps: mr.matchRateBps,
+            rateFromLink: mr.rateFromLink, // #3635 A
+            collateralAmount: mr.reqCollateral,
+            counterparty: s.offers[lenderOfferId].creator,
+            matcher: matcher,
+            lenderOfferId: lenderOfferId,
+            taker: address(0),
+            chargeLoanId: 0,
+            integrator: address(0)
+        });
 
         // T-407-C (#566) — decrement the lender's offer-principal lock
         // by this fill BEFORE `acceptOfferInternal` withdraws the same
@@ -434,7 +435,7 @@ library LibOfferMatchExecute {
                 OfferAcceptFacet.acceptOfferInternal.selector,
                 borrowerOfferId,
                 /* acceptorRiskAndTermsConsent */ true,
-                /* usePermit */ false
+                fill
             ),
             // Surface a clear typed revert on cross-facet failure;
             // the inner revert reason still bubbles via the helper.
@@ -465,13 +466,6 @@ library LibOfferMatchExecute {
             ),
             bytes4(0)
         );
-
-        // Clear the override now that the loan is initiated. Critical:
-        // any subsequent same-tx initiateLoan calls (e.g., a follow-up
-        // strategic flow) MUST fall through to the legacy field-read
-        // path.
-        delete s.matchOverride;
-        delete s.matchLenderAuthOfferId;
 
         // ── Borrower-side excess-collateral refund (Range Orders
         // Phase 1, symmetric with the lender-side dust-close below).

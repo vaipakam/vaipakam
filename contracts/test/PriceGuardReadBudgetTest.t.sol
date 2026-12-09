@@ -52,7 +52,9 @@ contract PriceGuardReadBudgetTest is Test {
     /// @dev The most reads one price read can make: the sequencer's state;
     ///      two registry lookups; two feeds each walking every peg reference
     ///      (the industrial route's two parts); a rate source with its market
-    ///      feed; two pair-name lookups and the three secondaries.
+    ///      feed; two pair-name lookups; the three secondaries; the
+    ///      cross-check reading and, on a close-out's announced silence, the
+    ///      sequencer's state and its previous round (#4009).
     function test_TheBoundsOfTheMostReadsFitTheReadBudget() public view {
         uint256 feed = g.FEED_ROUND_GAS() + g.FEED_DECIMALS_GAS();
         uint256 walkedFeed = feed * (1 + g.MAX_STABLE_REFS());
@@ -61,8 +63,10 @@ contract PriceGuardReadBudgetTest is Test {
             + 2 * walkedFeed // two feeds, each walking every peg reference
             + g.RATE_READ_GAS() + feed // a rate source and its market feed
             + 2 * g.REGISTRY_READ_GAS() // two pair-name lookups
-            + g.TELLOR_READ_GAS() + g.API3_READ_GAS() + g.DIA_READ_GAS();
-        assertEq(most, 775_000, "the worst path the docs state");
+            + g.TELLOR_READ_GAS() + g.API3_READ_GAS() + g.DIA_READ_GAS()
+            + g.PYTH_READ_GAS() // the cross-check reading
+            + 2 * g.FEED_ROUND_GAS(); // the silence's outage check: state and previous round
+        assertEq(most, 855_000, "the worst path the docs state");
         assertLt(most, g.PRICE_READ_GAS(), "the bounds fit the read budget");
     }
 
@@ -70,7 +74,8 @@ contract PriceGuardReadBudgetTest is Test {
 
     /// @dev The retail ETH route with every check: sequencer, two registry
     ///      lookups, the asset/ETH feed, the ETH anchor, the Pyth
-    ///      cross-check, two pair-name lookups and the three secondaries,
+    ///      cross-check, the asset's own cross-check reading (#4009), two
+    ///      pair-name lookups and the three secondaries,
     ///      each spending its whole bound.
     function test_EverySourceSpendingItsBound_TheEthRouteStillAnswers() public {
         GasHogPriceSource perEth = _hogFeed(int256(5e15), 18);
@@ -95,6 +100,15 @@ contract PriceGuardReadBudgetTest is Test {
         );
         LibTestPriceGuard.setOn(g, PriceGuardState.Kind.PythFeedId, bytes32(0), bytes32("ETH/USD"));
         LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.PythOracle, address(pyth));
+        // The asset's own cross-check reading (#4009), agreeing at $20.
+        pyth.answerCall(
+            abi.encodeWithSelector(bytes4(keccak256("getPriceUnsafe(bytes32)")), bytes32("LINK/USD")),
+            abi.encode(int64(20e8), uint64(0), int32(-8), block.timestamp)
+        );
+        vm.etch(asset, hex"00"); // a cross-check is set for a token, a contract
+        LibTestPriceGuard.setOn(
+            g, PriceGuardState.Kind.CrossCheckFeed, bytes32(uint256(uint160(asset))), bytes32("LINK/USD")
+        );
 
         GasHogPriceSource tellor = _hog();
         tellor.answerSelector(
@@ -127,11 +141,11 @@ contract PriceGuardReadBudgetTest is Test {
         // The read's own work beside the bounds it spent must fit the room
         // the budget leaves above the longest path's bounds.
         uint256 bounds = g.FEED_ROUND_GAS() + 4 * g.REGISTRY_READ_GAS()
-            + 2 * (g.FEED_ROUND_GAS() + g.FEED_DECIMALS_GAS()) + g.PYTH_READ_GAS() + g.TELLOR_READ_GAS()
+            + 2 * (g.FEED_ROUND_GAS() + g.FEED_DECIMALS_GAS()) + 2 * g.PYTH_READ_GAS() + g.TELLOR_READ_GAS()
             + g.API3_READ_GAS() + g.DIA_READ_GAS();
         emit log_named_uint("gas used, every bound spent", used);
         emit log_named_uint("own work beside the bounds", used - bounds);
-        assertLt(used - bounds, g.PRICE_READ_GAS() - 775_000, "own work fits the budget's room");
+        assertLt(used - bounds, g.PRICE_READ_GAS() - 855_000, "own work fits the budget's room");
     }
 
     /// @dev A stable feed's aged answer off every peg walks every peg

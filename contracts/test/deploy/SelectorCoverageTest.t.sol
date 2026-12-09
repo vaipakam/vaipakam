@@ -78,11 +78,11 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     function test_DeployDiamond_RoutesEveryFacetSelector() public {
         _populateRoutedSet();
 
-        string[159] memory facets = cutFacetNames();
+        string[161] memory facets = cutFacetNames();
         uint256 missing;
         for (uint256 i; i < facets.length; ++i) {
             string memory name = facets[i];
-            string[] memory sigs = _facetSelectorSignatures(name);
+            string[] memory sigs = this.facetSelectorSignatures(name);
             for (uint256 j; j < sigs.length; ++j) {
                 bytes4 sel = bytes4(keccak256(bytes(sigs[j])));
                 if (!_routed[sel]) {
@@ -108,7 +108,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///         4-byte selector — such a collision makes `diamondCut`
     ///         revert and the Diamond undeployable.
     function test_NoSelectorCollisionAcrossFacets() public {
-        string[159] memory facets = cutFacetNames();
+        string[161] memory facets = cutFacetNames();
         uint256 collisions;
         for (uint256 i; i < facets.length; ++i) {
             collisions += _recordAndCountCollisions(facets[i]);
@@ -136,7 +136,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         private
         returns (uint256 found)
     {
-        string[] memory sigs = _facetSelectorSignatures(facet);
+        string[] memory sigs = this.facetSelectorSignatures(facet);
         for (uint256 j; j < sigs.length; ++j) {
             bytes4 sel = bytes4(keccak256(bytes(sigs[j])));
             string memory seen = _firstSigFor[sel];
@@ -158,8 +158,13 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///      compiled artifact. forge writes one artifact per source file
     ///      at `out/<File>.sol/<Contract>.json`; for every facet the file
     ///      basename equals the contract name.
-    function _facetSelectorSignatures(string memory facet)
-        private
+    ///      Read through an external self-call (#4211): the artifact JSON is
+    ///      large and EVM memory is never freed within a frame, so reading
+    ///      all of the facets in the test's own frame ran past the memory
+    ///      limit once the facet count grew. Each read now lives in its own
+    ///      call frame and only the signatures come back.
+    function facetSelectorSignatures(string memory facet)
+        external
         view
         returns (string[] memory)
     {
@@ -238,6 +243,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getAggregatorAdapterFactorySelectors());
         _addAll(_getBackstopFacetSelectors());
         _addAll(_getFlashLoanFacetSelectors());
+        _addAll(_getVaultRepaySelectors());
         // #594 — consolidation primitive: Diamond NFT receiver hooks +
         // standalone holder-only entry points.
         _addAll(_getReceiverFacetSelectors());
@@ -364,6 +370,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         _addAll(_getSwapToRepaySettleSelectors());
         _addAll(_getCollateralSwapSelectors());
         _addAll(_getCollateralSwapCheckSelectors());
+        _addAll(_getTreasuryParkSelectors());
         // T-086 step 5 — `PrepayListingFacet` (executor↔diamond trust
         // boundary for Seaport prepay collateral sales). Selector
         // helper lives on `DeployDiamond.s.sol` like every other facet.

@@ -19,6 +19,7 @@ interface IPositionMarkHost {
 interface IPositionNFTCore {
     function holderOf(uint256 tokenId) external view returns (address);
     function transferCount(uint256 tokenId) external view returns (uint256);
+    function heldSince(uint256 tokenId) external view returns (uint64);
     function isLocked(address holder) external view returns (bool);
     function lockEpochOf(address holder) external view returns (uint256);
     function balanceOf(address holder) external view returns (uint256);
@@ -402,6 +403,14 @@ library LibPositionNFT {
     /// @notice Whether `tokenId` was retired (its position closed).
     function isRetired(uint256 tokenId) internal view returns (bool) {
         return _storage().retired[tokenId];
+    }
+
+    /// @notice #4211 — when `tokenId`'s current holder took it, as the core
+    ///         records it in its one transfer hook (every mint, transfer and
+    ///         recovery). 0 with no core installed.
+    function heldSince(uint256 tokenId) internal view returns (uint64) {
+        address a = _storage().core;
+        return a == address(0) ? 0 : IPositionNFTCore(a).heldSince(tokenId);
     }
 
     /// @notice How many times `tokenId` has been transferred (the core's
