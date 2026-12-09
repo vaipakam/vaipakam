@@ -394,6 +394,7 @@ contract IntegratorShareTest is SetupTest {
     /// the same, and the event names the refusal (design ruling 2026-12-08:
     /// the code is right, PLT-060's "flagged integrator" changes).
     /// @custom:spec PLT-003 functional
+    /// @custom:spec PLT-003 extra
     function test_flaggedIntegrator_loanOpens_shareKeptByThePlatform_feeUnchanged() public {
         _register(integ, payout, 0, "Acme");
         _flagOnly(integ);
@@ -411,6 +412,7 @@ contract IntegratorShareTest is SetupTest {
 
     /// The same when only the integrator's payout account is flagged.
     /// @custom:spec PLT-003 functional
+    /// @custom:spec PLT-003 extra
     function test_flaggedIntegratorPayout_loanOpens_shareKeptByThePlatform_feeUnchanged() public {
         _register(integ, payout, 0, "Acme");
         _flagOnly(payout);

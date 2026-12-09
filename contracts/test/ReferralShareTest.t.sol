@@ -581,6 +581,7 @@ contract ReferralShareTest is SetupTest {
     /// with the platform's part, the invited reduction still applies and the
     /// event names the outcome (design ruling 2026-12-08).
     /// @custom:spec PLT-003 functional
+    /// @custom:spec PLT-003 extra
     function test_flaggedInviter_shareToTheReserve_cutUnchanged() public {
         address oracle = makeAddr("sanctionsOracle");
         vm.etch(oracle, hex"00"); // #3929: the setter needs code at the screen
