@@ -3151,9 +3151,9 @@ No keeper raises or lowers a confidence tier (PRC-528).
 The effective tier is the lowest of the measured tier, the confidence tier as it reads then
 (PRC-527, PRC-546), and any hold in force (PRC-547).
 These read the effective tier: the cap on a new loan, the line and the discount of a liquidation,
-the floor of a forced sale, the graded response to concentration, and the class of assets an
-account admits.
-The exposure limit reads the measured and the proven tier instead (PRC-540, PRC-542).
+the floor of a forced sale, the cap the graded response to concentration lowers, and the class of
+assets an account admits. The exposure limit, and the size concentration is measured against, read
+the measured and the proven tier instead (PRC-540, PRC-542, PRC-630).
 With no reading for longer than the confidence age, an asset reads with no tier. It stays liquid
 by PRC-500, which asks nothing of anyone.
 
@@ -3220,14 +3220,13 @@ the risk figures
 **Who:** any step that reads a tier.
 **When:** an asset has no confidence tier, or its confidence tier reads as none.
 
-An asset with no tier is given figures no better than the most conservative tier's, in every
-figure.
-That is judged figure by figure, whatever the order of the tiers: the lowest cap on a new loan,
-the widest floor of a forced sale, the smallest size for the graded response to concentration.
-They are terms a loan can open on, and they are stated with the risk figures
-(PRC-615).
-Such an asset is liquid only by the floor test, which is measured live and asks nothing of
-anyone (PRC-500). Silence takes credit away, and never adds any.
+An asset with no tier is given figures no better than the most conservative tier's, in every figure.
+That is judged figure by figure, whatever the order of the tiers: the lowest cap on a new loan and
+the widest floor of a forced sale. The size concentration is measured against does not lapse, and is
+the floor size where the measured or proven tier is none (PRC-630). They are terms a loan can open
+on, and they are stated with the risk figures (PRC-615). Such an asset is liquid only by the floor
+test, which is measured live and asks nothing of anyone (PRC-500). Silence takes credit away, and
+never adds any.
 
 - **Against:** PRC-T28, PRC-T29.
 - **Watch:** no loan on an asset with no tier recorded a figure better than the most conservative
@@ -3576,18 +3575,18 @@ Below the limit the graded response to concentration applies
 **Who:** the platform.
 **When:** it decides whether a step takes on new exposure.
 
-New exposure is every step that pledges collateral for a loan that was not open before, or on
-terms that were not agreed before.
-Among them are a new loan, a refinance, an extension on new terms, and every fill or slice: of an
-Auto-lend slot, of the instant market, of a signed offer and of a collection offer.
-A loan that replaces a loan in one transaction counts only the increase in what is pledged. An
-extension pledges nothing new, and counts only collateral added with it.
-A top-up of collateral, a cure and a repayment are never refused by the limit, at any level of
-what is pledged.
+New exposure is every step that pledges collateral for a loan that was not open before, or on terms
+that were not agreed before. Among them are a new loan, a refinance, an obligation handover, an
+extension on new terms, and every fill or slice: of an Auto-lend slot, of the instant market, of a
+signed offer and of a collection offer. A loan that replaces a loan, and a handover to a new
+borrower, count only the increase in what is pledged in that transaction. An extension pledges
+nothing new, and counts only collateral added with it. A top-up of collateral, a cure and a
+repayment are never refused by the limit, at any level of what is pledged.
 
 - **Tests owed:** the defaults for a rule, with each kind of step at the limit, a refinance past
-  the limit that pledges no more and one that pledges more, an extension past the limit with and
-  without added collateral, and a top-up, a cure and a repayment far past it.
+  the limit that pledges no more and one that pledges more, a handover past the limit that pledges
+  no more and one that pledges more, an extension past the limit with and without added
+  collateral, and a top-up, a cure and a repayment far past it.
 
 ### PRC-542 · never
 
@@ -3771,13 +3770,13 @@ An outside source of a tier (PRC-548) only holds an asset back.
 **Who:** the platform.
 **When:** a step asks what an asset's tier gives.
 
-A tier gives a loan five figures: the cap on its loan-to-value at opening (PRC-612), its
-liquidation line (PRC-614), the tight floor of a forced sale (PRC-650), the size its concentration
-is measured against (PRC-630), and the discount of the discounted route
-(FCL owed: the discount of each tier).
-A deeper tier is never held to a more careful figure than a shallower one. Governance sets one
-kind of figure for all tiers in one step, and a step that breaks that order is refused.
-Each is read from the effective tier (PRC-522).
+A tier gives a loan five figures: the cap on its loan-to-value at opening (PRC-612), its liquidation
+line (PRC-614), the tight floor of a forced sale (PRC-650), the size its concentration is measured
+against (PRC-630), and the discount of the discounted route (FCL owed: the discount of each tier). A
+deeper tier is never held to a more careful figure than a shallower one. Governance sets one kind of
+figure for all tiers in one step, and a step that breaks that order is refused. Each but the size is
+read from the effective tier (PRC-522). The size is read from the measured and the proven tier, as
+the exposure limit reads them (PRC-540, PRC-630).
 
 - **Tests owed:** the defaults for a rule, with each kind of figure set out of order, and each
   figure read for an asset whose measured tier and confidence tier differ.
@@ -3857,14 +3856,13 @@ The line applies whether the tier caps are on or off.
 **Who:** any step that opens a priced loan on collateral with no effective tier.
 **When:** it reads the loan's figures.
 
-Its figures are these, each no better than any tier's (PRC-526).
-The cap is the lowest cap that applies to any tier then (PRC-612) less the step [PRM-077], never
-below the least cap [PRM-083] and never above that lowest cap. The health floor is the higher one
-[PRM-069], also with the caps on. The line is the lowest any tier has.
-While the asset has no tier a forced sale has the full floor (PRC-650). The discounted route is
-closed for the loan's life (PRC-535).
-Its concentration is measured against the floor size [PRM-058]. The loan records that it had no
-tier, with its cap, its health floor and its line.
+Its figures are these, each no better than any tier's (PRC-526). The cap is the lowest cap that
+applies to any tier then (PRC-612) less the step [PRM-077], never below the least cap [PRM-083] and
+never above that lowest cap. The health floor is the higher one [PRM-069], also with the caps on.
+The line is the lowest any tier has. While the asset has no tier a forced sale has the full floor
+(PRC-650). The discounted route is closed for the loan's life (PRC-535). Its concentration is
+measured as for any asset (PRC-630): against the floor size [PRM-058] where its measured or proven
+tier is none. The loan records that it had no tier, with its cap, its health floor and its line.
 
 - **Tests owed:** the defaults for a rule, with the tiers' figures set so that each tier in turn
   is the most conservative, a peer reading below the default, a cap at the least, a lowest tier
@@ -4043,16 +4041,16 @@ opened on.
 **When:** it measures how much of one asset is pledged.
 
 For each asset the platform keeps the amount pledged under the live collateral liens of priced
-loans. Collateral held after a failed sale counts until it is claimed or sold.
-Every step that makes, changes or ends such a lien moves the amount in that step, so it always
-equals the sum of those liens.
-Concentration is the value of that amount (PRC-600) over the size the asset's effective tier is
-tested at [PRM-060], or the floor size [PRM-058] with no tier (PRC-414).
-Anyone can read the amount, the size, the ratio and the thresholds, for every asset and at all
-times.
+loans. Collateral held after a failed sale counts until it is claimed or sold. Every step that
+makes, changes or ends such a lien moves the amount in that step, so it always equals the sum of
+those liens. Concentration is the value of that amount (PRC-600) over the size the exposure limit
+uses (PRC-540): that of the lower of the asset's measured tier and its proven tier [PRM-060], or the
+floor size [PRM-058] where either is none. It does not lapse, so silence raises no ratio. Anyone can
+read the amount, the size, the ratio and the thresholds, for every asset and at all times.
 
 - **Tests owed:** the defaults for a rule, with the amount set against the sum of liens after
-  every step that touches a lien, collateral held after a failed sale, and an asset with no tier.
+  every step that touches a lien, collateral held after a failed sale, an asset with no tier, and
+  an asset whose tiers have lapsed.
 
 ### PRC-631 · rule
 
@@ -4083,8 +4081,9 @@ Where the lowered cap is not below what the loan is held to already, nothing is 
 reading and the interface say so.
 
 - **Tests owed:** the defaults for a rule, with a loan one smallest part below and at the
-  threshold, a tier of each depth and none, each state of the switch, a lowered cap that does not
-  bind, one that would fall below the least cap, and a cap already below the least cap.
+  threshold, a tier of each depth and none, a loan opened while every tier had lapsed, each state
+  of the switch, a lowered cap that does not bind, one that would fall below the least cap, and a
+  cap already below the least cap.
 
 ### PRC-633 · rule
 

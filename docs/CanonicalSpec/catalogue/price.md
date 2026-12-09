@@ -778,7 +778,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-541 unit` |  |
 | `PRC-541 functional` |  |
 | `PRC-541 process` | on at least one path |
-| `PRC-541 extra` | with each kind of step at the limit, a refinance past the limit that pledges no more and one that pledges more, an extension past the limit with and without added collateral, and a top-up, a cure and a repayment far past it |
+| `PRC-541 extra` | with each kind of step at the limit, a refinance past the limit that pledges no more and one that pledges more, a handover past the limit that pledges no more and one that pledges more, an extension past the limit with and without added collateral, and a top-up, a cure and a repayment far past it |
 | `PRC-542 invariant` | held through random walks |
 | `PRC-542 abuse PRC-T22` |  |
 | `PRC-542 abuse PRC-T23` |  |
@@ -878,7 +878,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-630 unit` |  |
 | `PRC-630 functional` |  |
 | `PRC-630 process` | on at least one path |
-| `PRC-630 extra` | with the amount set against the sum of liens after every step that touches a lien, collateral held after a failed sale, and an asset with no tier |
+| `PRC-630 extra` | with the amount set against the sum of liens after every step that touches a lien, collateral held after a failed sale, an asset with no tier, and an asset whose tiers have lapsed |
 | `PRC-631 unit` |  |
 | `PRC-631 functional` |  |
 | `PRC-631 process` | on at least one path |
@@ -886,7 +886,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-632 unit` |  |
 | `PRC-632 functional` |  |
 | `PRC-632 process` | on at least one path |
-| `PRC-632 extra` | with a loan one smallest part below and at the threshold, a tier of each depth and none, each state of the switch, a lowered cap that does not bind, one that would fall below the least cap, and a cap already below the least cap |
+| `PRC-632 extra` | with a loan one smallest part below and at the threshold, a tier of each depth and none, a loan opened while every tier had lapsed, each state of the switch, a lowered cap that does not bind, one that would fall below the least cap, and a cap already below the least cap |
 | `PRC-633 unit` |  |
 | `PRC-633 functional` |  |
 | `PRC-633 process` | on at least one path |
