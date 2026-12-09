@@ -24,6 +24,12 @@
  *     search and history-based page changes are OFF in the property: the
  *     first reads the real address bar's `?q=`, and the site reports its
  *     own route changes.
+ *   - What visitors search for in the help, sent by the site itself
+ *     (`trackHelpSearch`, owner 2026-12-09) as `view_search_results`, with
+ *     the term cleaned first (`cleanSearchTerm`: addresses, long tokens,
+ *     anything with `@` and long digit runs removed, capped at 60
+ *     characters). Google's own site-search measurement stays off: it
+ *     would read the raw `?q=`.
  *   - The `_ga` cookies are host-only on this site (not shared with the
  *     app's subdomain) and are deleted when the visitor turns Analytics off.
  *
@@ -86,6 +92,33 @@ export function analyticsReferrer(referrer: string, ownOrigin: string): string {
   }
 }
 
+const SEARCH_TERM_MAX = 60;
+const REMOVED = '[removed]';
+
+/**
+ * A help-search term as it may be sent: trimmed, lowercased, spaces
+ * collapsed, then every word that could identify someone or something they
+ * hold replaced with `[removed]` (a `0x` hex run of 8 or more, a letters-and-
+ * digits token of 26 or more such as a base58 address, anything with `@`, a
+ * run of 6 or more digits), capped at 60 characters. Null for a term
+ * shorter than 2 characters, which is never searched.
+ */
+export function cleanSearchTerm(raw: string): string | null {
+  const term = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (term.length < 2) return null;
+  const cleaned = term
+    .split(' ')
+    .map((word) => {
+      if (word.includes('@')) return REMOVED;
+      if (/0x[0-9a-f]{8,}/.test(word)) return REMOVED;
+      if (/[a-z0-9]{26,}/.test(word)) return REMOVED;
+      if (/[0-9]{6,}/.test(word)) return REMOVED;
+      return word;
+    })
+    .join(' ');
+  return cleaned.slice(0, SEARCH_TERM_MAX);
+}
+
 type GtagFn = (...args: unknown[]) => void;
 
 interface AnalyticsWindow {
@@ -98,6 +131,7 @@ let activeId: string | null = null;
 let scriptAdded = false;
 let firstReferrerSent = false;
 let lastPathSent: string | null = null;
+let lastSearchSent: string | null = null;
 
 function measurementIdForBuild(): string | null {
   // `import.meta.env` is undefined outside Vite (the build's own scripts),
@@ -184,6 +218,7 @@ export function stopAnalytics(): void {
   }
   activeId = null;
   lastPathSent = null;
+  lastSearchSent = null;
   deleteAnalyticsCookies(id);
 }
 
@@ -230,4 +265,24 @@ function deleteAnalyticsCookies(id: string | null): void {
     document.cookie = `${name}=; ${expired}; domain=${host}`;
     if (parent !== host) document.cookie = `${name}=; ${expired}; domain=.${parent}`;
   }
+}
+
+/**
+ * Report a help search, if analytics is on: the cleaned term and whether it
+ * found anything. The same term twice in a row is one search (a re-render
+ * of the results page, or its results settling, is not a new search).
+ */
+export function trackHelpSearch(rawTerm: string, hasResults: boolean): void {
+  if (!activeId || typeof window === 'undefined') return;
+  const w = window as unknown as AnalyticsWindow;
+  if (typeof w.gtag !== 'function') return;
+  const term = cleanSearchTerm(rawTerm);
+  if (term === null) return;
+  if (term === lastSearchSent) return;
+  lastSearchSent = term;
+  w.gtag('event', 'view_search_results', {
+    search_term: term,
+    has_results: hasResults,
+    send_to: activeId,
+  });
 }

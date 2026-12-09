@@ -9,9 +9,12 @@
  *
  * Below the results, a "Search the web ↗" link opens a Google
  * site-search for vaipakam.com. That's the hybrid escape hatch — the
- * primary path is the in-app index (instant, anchor-aware, no
- * tracking), but users who want web-style search across the live site
- * get one click to it without any embed cost.
+ * primary path is the in-app index (instant, anchor-aware), but users
+ * who want web-style search across the live site get one click to it
+ * without any embed cost.
+ *
+ * Analytics (#4389): with the visitor's consent, a search is reported as
+ * its cleaned term and whether it found anything (`trackHelpSearch`).
  */
 
 import { useMemo, useEffect, useRef, type ReactNode } from 'react';
@@ -29,6 +32,7 @@ import {
   type SearchHit,
 } from '../lib/docSearch';
 import { usePageMeta } from '../lib/usePageMeta';
+import { trackHelpSearch } from '../lib/analytics';
 import './UserGuide.css';
 import { useActiveLocale } from '../i18n/useActiveLocale';
 
@@ -71,6 +75,14 @@ export default function HelpSearch() {
     }
     return m;
   }, [hits]);
+
+  // Report the search to analytics (#4389): only when the visitor turned
+  // Analytics on, only a term of 2 or more characters, and only after
+  // `cleanSearchTerm` has removed anything that could identify someone.
+  const hasResults = hits.length > 0;
+  useEffect(() => {
+    trackHelpSearch(query, hasResults);
+  }, [query, hasResults]);
 
   // Auto-focus the in-page search input when the page loads, so the
   // user can refine their query immediately without reaching for the
@@ -199,20 +211,31 @@ export default function HelpSearch() {
 
             {query.length >= 2 && (
               <p style={{ marginTop: 32, opacity: 0.85 }}>
-                <a
-                  href={googleSiteSearchUrl(query)}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                {/* A button, not a link (#4389): Google Analytics records
+                 *  the address of every outside link clicked, and this one
+                 *  carries the raw search text. Opening it from script keeps
+                 *  the typed words out of analytics. */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    window.open(googleSiteSearchUrl(query), '_blank', 'noopener,noreferrer')
+                  }
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 6,
                     color: 'var(--brand)',
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    font: 'inherit',
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
                   }}
                 >
                   {t('helpSearch.searchTheWeb', { query })}
                   <ExternalLink size={13} />
-                </a>
+                </button>
               </p>
             )}
           </article>
