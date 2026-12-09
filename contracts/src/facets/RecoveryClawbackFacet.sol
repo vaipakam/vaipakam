@@ -8,6 +8,7 @@ import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {VaultOutflowTypes, OutflowReason} from "../vault/VaultOutflowTypes.sol";
 
@@ -130,6 +131,11 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
         if (role == TRIGGER_RECOVERY_CLAIM) _requireClaimRunOpen();
         (address recovery, bool recovered) = _recoveryOf(account);
         if (!recovered) revert AccountNotRecovered(account);
+        // #4379 (VLT-621, VLT-623) — a flagged owner or trigger is refused,
+        // as the recovery address is in {_move}. While the screen cannot be
+        // read, only a wallet confirmed flagged is refused (PLT-065).
+        LibVaipakam.assertRecipientNotBarred(LibProtectedAccount.manager(account));
+        LibVaipakam.assertRecipientNotBarred(by);
         uint256[] memory amounts = _move(account, recovery, assets, OutflowReason.CLAWBACK);
         emit AccountClawedBack(account, recovery, by, role, assets, amounts);
     }
@@ -148,6 +154,11 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
     {
         (address recovery, bool recovered) = _recoveryOf(account);
         if (!recovered) revert AccountNotRecovered(account);
+        // #4379 (VLT-632) — a flagged owner, recovery address or caller is
+        // refused, and every sweep while the screen is set and cannot be read.
+        _requireScreenClear(LibProtectedAccount.manager(account));
+        _requireScreenClear(recovery);
+        _requireScreenClear(msg.sender);
         uint256[] memory amounts = _move(account, recovery, assets, OutflowReason.RECOVERY_SWEEP);
         bool any;
         for (uint256 i; i < amounts.length; ++i) {
@@ -195,6 +206,18 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
         if (windowEnd != 0 && block.timestamp < windowEnd + CLAIM_OUTAGE_WAIT) {
             revert ClaimRunAfterOutage(windowEnd + CLAIM_OUTAGE_WAIT);
         }
+    }
+
+    /// @dev #4379 — the sweep's screen: no screen set refuses nothing; a
+    ///      flagged wallet is refused by name; a screen that is set and cannot
+    ///      be read refuses every sweep (the glossary's screen-unreadable
+    ///      condition). The clawback keeps the payee's softer read
+    ///      ({LibVaipakam.assertRecipientNotBarred}), as VLT-621 states.
+    function _requireScreenClear(address who) private view {
+        if (LibVaipakam.storageSlot().sanctionsOracle == address(0)) return;
+        LibVaipakam.SanctionsRead st = LibVaipakam.sanctionsStatus(who);
+        if (st == LibVaipakam.SanctionsRead.Flagged) revert LibVaipakam.SanctionedAddress(who);
+        if (st == LibVaipakam.SanctionsRead.Unavailable) revert IVaipakamErrors.SanctionsOracleUnavailable();
     }
 
     function _recoveryOf(address account) private view returns (address recovery, bool recovered) {

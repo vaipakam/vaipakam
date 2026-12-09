@@ -354,6 +354,39 @@ contract PositionMoveTest is SetupTest {
         _pastCooldown();
     }
 
+    /// Where the move is asked (a replaced account) no destination and no
+    /// waiting destination exists: the replacement removes the one in force
+    /// and ends the one waiting, and the account adds none after it.
+    /// @custom:spec VLT-452 cannot vlt-458.destination+waiting-destination
+    function testVlt452_noDestinationOrWaitingDestinationWhereTheMoveIsAsked() public {
+        address dest = makeAddr("inForce");
+        address waiting = makeAddr("waiting");
+        P.allow(address(diamond), lender, lender, dest, DELAY);
+        P.call(address(diamond), lender, lender, abi.encodeCall(VaultProtection.addAllowlisted, (waiting, P.direct(lender))));
+        assertTrue(_vault().allowEntry(dest).active, "a destination in force");
+        assertGt(_vault().allowEntry(waiting).readyAt, 0, "a destination waiting");
+
+        _replacedPastCooldown();
+        (, , , , , , address[] memory allowlist) = _vault().protectionState();
+        assertEq(allowlist.length, 0, "none in force");
+        assertFalse(_vault().allowEntry(dest).active);
+        assertEq(_vault().allowEntry(waiting).readyAt, 0, "none waiting");
+
+        bytes memory retired = abi.encodeWithSelector(VaultProtectionBase.RetiredAccount.selector);
+        address[3] memory tries = [dest, waiting, makeAddr("fresh")];
+        VaipakamVaultImplementation v = _vault();
+        for (uint256 i; i < 3; ++i) {
+            bytes memory ask = abi.encodeCall(VaultProtection.addAllowlisted, (tries[i], P.direct(nominee)));
+            vm.prank(nominee);
+            vm.expectRevert(retired);
+            v.protect(ask);
+        }
+        // The place itself is reached: the new owner asks the move.
+        _request(nominee);
+        (, uint64 at) = _vault().positionMoveState();
+        assertGt(at, 0, "the move is asked on the replaced account");
+    }
+
     /// A destination in force before the replacement is removed at completion
     /// (VLT-452); past the cool-down, the former destination cannot ask.
     /// @custom:spec VLT-458 functional former-destination
