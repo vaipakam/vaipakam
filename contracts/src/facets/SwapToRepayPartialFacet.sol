@@ -340,12 +340,12 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
                 loan.collateralAsset,
                 collateralSwapAmount,
                 LibSanctionedLock.pullToDiamond(
-                    s, loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.SWAP
+                    s, loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.HOLDER_SALE
                 )
             );
         } else {
             LibVaultOutflow.toDiamondExact(
-                loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.SWAP
+                loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.HOLDER_SALE
             );
         }
 

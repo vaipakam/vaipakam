@@ -35,6 +35,7 @@ import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
  // For NFT updates/burns
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
  // For transfers
 import {ProfileFacet} from "./ProfileFacet.sol";
@@ -1034,8 +1035,9 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
         // #3649 stage 3 — two legs: the handling fee is the treasury's whole,
         // the interest share is split at its floor.
-        LibFacet.transferToTreasury(loan.principalAsset, handlingFee);
-        LibFacet.transferToTreasury(loan.principalAsset, treasuryInterestFee, LibFeeFloor.interest(interestPortion, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // #3396 — a refused share waits in the borrower's vault (Diamond source 2).
+        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, handlingFee);
+        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, treasuryInterestFee, LibFeeFloor.interest(interestPortion, LibVaipakam.effectiveTreasuryFeeBps(loan)));
 
         // Lender's share goes directly to their vault. We deliberately
         // do NOT write `s.lenderClaims[loanId]` — claims are reserved
@@ -1049,7 +1051,9 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
         // held balance follows the position, so a stale `loan.lender` (the
         // skip-not-block consolidation, #1383) only names the custody vault and
         // can no longer take the principal and interest for itself. Hosted on
-        // `EncumbranceMutateFacet` for size.
+        // `SettlementLegFacet` (#3396), which parks the share in the stored
+        // borrower's vault, under a lien for the lender side, when the token
+        // refuses the lender's vault.
         uint256 lenderProceeds = afterFees + lateFee - treasuryInterestFee;
         // #2440 — a partial liquidation leaves the loan ACTIVE and books this
         // payout as received in full: the interest settled from it, the
@@ -1063,10 +1067,17 @@ contract RiskFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCont
             LibDelivery.requireFull(loan.principalAsset, lenderProceeds, abi.decode(
                 LibFacet.crossFacetCallReturn(
                     abi.encodeWithSelector(
-                        EncumbranceMutateFacet.holdActiveLenderResident.selector,
-                        loanId,
-                        loan.principalAsset,
-                        lenderProceeds,
+                        SettlementLegFacet.holdLenderResidentOrPark.selector,
+                        // #3268 — the principal reduction this step books.
+                        LibVaipakam.LegTerms(
+                            loanId,
+                            loan.lenderTokenId,
+                            LibVaipakam.LegPurpose.Repayment,
+                            loan.principalAsset,
+                            lenderProceeds,
+                            principalRepaid
+                        ),
+                        loan.borrower,
                         // #1209 / #1808 — the interest in the payout, gross and
                         // net of the fee: open seller claims are paid first.
                         interestPortion,

@@ -876,15 +876,6 @@ contract ClaimFacet is
         LibVaipakam.ClaimInfo storage claim = s.lenderClaims[loanId];
         if (claim.claimed) revert AlreadyClaimed();
 
-        // #3669 — a lender leg the token refused at settlement waits, liened,
-        // in the payer's vault. Move it to the lender side's vault first; while
-        // the token still refuses, this reverts and the claim stays open for a
-        // later retry. No-op when nothing is parked.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(SettlementLegFacet.releaseParkedLeg.selector, loanId),
-            InvalidLoanStatus.selector
-        );
-
         // #998 S10 (#1006) — fail-closed release of sanctioned-LOCKED proceeds.
         // If this lender side was frozen at close-out because the intended
         // recipient (the current holder then) was affirmatively sanctions-flagged,
@@ -1051,6 +1042,18 @@ contract ClaimFacet is
                 LibSanctionedLock.clearFrozenClaimant(s, loanId, true);
             }
         }
+
+        // #3669 — a lender leg the token refused at settlement waits, liened,
+        // in the payer's vault. Move it to the lender side's vault before the
+        // payout; while the token still refuses, this reverts and the claim
+        // stays open for a later retry. No-op when nothing is parked. It runs
+        // AFTER the claim-time fallback resolution (#3268) so a lender share
+        // the retry distribution parked in this same claim is moved too,
+        // rather than leaving the payout to read a vault that does not hold it.
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(SettlementLegFacet.releaseParkedLeg.selector, loanId),
+            InvalidLoanStatus.selector
+        );
 
         // Claimable if a close-out recorded a claim, or heldForLender funds, or an NFT rental to
         // return, or an NFT collateral claim (for ERC-20 loans defaulting into NFT collateral).

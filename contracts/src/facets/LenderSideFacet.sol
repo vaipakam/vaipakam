@@ -24,6 +24,8 @@ import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibGasRefusal} from "../libraries/LibGasRefusal.sol";
+import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
+import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 
 /**
  * @title  LenderSideFacet
@@ -164,6 +166,55 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         _onlySelf();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         return _book(s, loanId, s.loans[loanId], s.loans[loanId].lender, asset, amount, true);
+    }
+
+    /**
+     * @notice #3396 — the sellers' part of an open-loan lender payment, paid
+     *         before the holder's: every open-loan interest payout passes the
+     *         interest ledger's seam once (`LibInterestLedger.paySellersFirst`:
+     *         the ledger's touch, the lifetime counter, then open seller
+     *         claims straight from `payer`, or from what the Diamond holds
+     *         when `payer` is zero). Hosted beside the held store's booking
+     *         so the leg host carries neither.
+     * @return sellersGross The gross interest the claims took.
+     * @return sellersNet   What left the payment for the sellers.
+     */
+    function paySellersFirstOpen(
+        uint256 loanId,
+        address payer,
+        address asset,
+        uint256 interestGross,
+        uint256 interestNet
+    ) external returns (uint256 sellersGross, uint256 sellersNet) {
+        _onlySelf();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        return LibInterestLedger.paySellersFirst(s, s.loans[loanId], payer, asset, interestGross, interestNet);
+    }
+
+    /**
+     * @notice #3396 — book an open-loan lender payment that reached the
+     *         stored lender's vault (`amount`) into the held store for the
+     *         lender position holder's claim, as every delivered open-loan
+     *         payment is: an open advance takes its part first, the holder's
+     *         part is held and reserved, and the holder's interest in it
+     *         (`interestGross`, `interestNet`; zero when it carries none) is
+     *         recorded against what arrived. The one booking for a held
+     *         payment, whether delivered at once or released later from a
+     *         payer's vault (`SettlementLegFacet`).
+     * @return kept The holder's part.
+     */
+    function bookHeldArrival(
+        uint256 loanId,
+        address asset,
+        uint256 amount,
+        uint256 interestGross,
+        uint256 interestNet
+    ) external returns (uint256 kept) {
+        _onlySelf();
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        kept = LibCloseoutFreeze.holdActiveLenderShare(s, loanId, loan, asset, amount);
+        LibInterestLedger.holderParked(s, loan, interestGross, interestNet, amount, kept, true);
     }
 
     /// @inheritdoc ILenderSideHost
@@ -371,6 +422,16 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
     {
         a = LibVaipakam.storageSlot().advances[loanId];
         interestOwedNow = a.interestOwed + _accrued(a);
+    }
+
+    /**
+     * @notice The earlier advances on `loanId`, summed: those closed and
+     *         followed by a new one. {getAdvance} is the latest advance;
+     *         this is the rest, so every advance a loan has had stays
+     *         readable from state.
+     */
+    function getPastAdvances(uint256 loanId) external view returns (LibVaipakam.AdvancePast memory) {
+        return LibVaipakam.storageSlot().advancePast[loanId];
     }
 
     /**
@@ -718,7 +779,9 @@ contract LenderSideFacet is DiamondReentrancyGuard, DiamondPausable, ILenderSide
         LibSanctionedLock.beginMoveOut(s, custody);
         uint256 cutPaid = cut == 0
             ? 0
-            : LibFacet.vaultFeeToTreasury(custody, asset, cut, LibFeeFloor.interest(interest, a.treasuryFeeBps));
+            // #3396 — a cut the treasury refuses stays in the custody vault
+            // under a lien for the treasury; `cutPaid` is then 0.
+            : LibFacet.treasuryShareOrPark(1, custody, asset, cut, LibFeeFloor.interest(interest, a.treasuryFeeBps));
         LibAdvancePayAuth.authorize(loanId, LibAdvancePayAuth.REPAYMENT, amount - cut);
         uint256 delivered = LibVaultOutflow.toAdvanceLender(custody, asset, amount - cut, loanId);
         LibAdvancePayAuth.clear(loanId, LibAdvancePayAuth.REPAYMENT);

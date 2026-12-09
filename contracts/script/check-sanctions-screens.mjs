@@ -150,9 +150,9 @@ export const LENIENT_SITES = [
     reason: "Withdrawals from the adapter: a withdrawal stays open on an outage.",
   },
   {
-    site: "src/facets/AddCollateralFacet.sol:AddCollateralFacet.addCollateral",
+    site: "src/facets/AddCollateralFacet.sol:AddCollateralFacet._addCollateral",
     uses: 1,
-    reason: "A cure of an open loan, which must stay possible on an outage.",
+    reason: "A cure of an open loan, from the wallet or the vault (#4211), which must stay possible on an outage.",
   },
   {
     site: "src/facets/BorrowingFacet.sol:BorrowingFacet.gather",

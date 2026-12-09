@@ -13,7 +13,7 @@ import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestSettlementLeg} from "./helpers/LibTestSettlementLeg.sol";
-import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
+import {VaultOutflowTypes, OutflowReason} from "../src/vault/VaultOutflowTypes.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {Test} from "forge-std/Test.sol";
@@ -46,6 +46,7 @@ import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -70,6 +71,7 @@ import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {InteractionRewardsFacet} from "../src/facets/InteractionRewardsFacet.sol";
@@ -547,6 +549,22 @@ contract PrecloseFacetTest is Test {
 
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid));
+    }
+
+    /// @dev #3396 treasury-legs ruling — a direct early close's treasury
+    ///      share the treasury refuses waits in the payer's vault, and the
+    ///      loan still closes.
+    function testPreclosedDirect_TreasuryShareParks() public {
+        vm.warp(block.timestamp + 5 days);
+        MockVaultWithdraw.deliversAll(address(diamond));
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector), "");
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(borrower);
+        PrecloseFacet(address(diamond)).precloseDirect(activeLoanId);
+        vm.clearMockedCalls();
+        assertEq(uint8(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).status), uint8(LibVaipakam.LoanStatus.Repaid));
+        assertGt(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "the treasury share parked");
     }
 
     /// @dev #1124 — a sanctions flag on the STORED lender must not block the
@@ -1667,6 +1685,18 @@ contract PrecloseFacetTest is Test {
     }
 
     function testTransferObligationWithShortfall() public {
+        _handoverWithShortfall(false);
+    }
+
+    /// @dev #3396 treasury-legs ruling — the handover's interest treasury
+    ///      share the treasury refuses waits in the payer's vault, and the
+    ///      handover completes.
+    function testTransferObligation_TreasuryShareParks() public {
+        _handoverWithShortfall(true);
+        assertGt(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "the treasury share parked");
+    }
+
+    function _handoverWithShortfall(bool refuseTreasury) internal {
         // Warp a few days so accrued > 0, use higher rate so shortfall exists
         vm.warp(block.timestamp + 5 days);
 
@@ -1716,6 +1746,7 @@ contract PrecloseFacetTest is Test {
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
         vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector), abi.encode(2e18));
         LibTestTiming.backdateTerms(address(diamond), highRateOffer); // #3443
+        if (refuseTreasury) RefuseTreasury.refuse(address(diamond));
 
         vm.prank(borrower);
         PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, highRateOffer, type(uint64).max);
@@ -2180,6 +2211,28 @@ contract PrecloseFacetTest is Test {
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid));
         vm.clearMockedCalls();
+    }
+
+    /// @dev #3396 treasury-legs ruling — the offset completion's treasury
+    ///      share the treasury refuses waits in the original borrower's vault,
+    ///      and the old loan still closes.
+    function testCompleteOffset_TreasuryShareParks() public {
+        vm.warp(block.timestamp + 5 days);
+        vm.mockCall(address(diamond), abi.encodeWithSelector(OfferCreateFacet.createOfferInternal.selector), abi.encode(uint256(99)));
+        vm.prank(borrower);
+        PrecloseOffsetFacet(address(diamond)).offsetWithNewOffer(activeLoanId, 500, 25, mockCollateralERC20, COLLATERAL, true, mockERC20, false, type(uint64).max);
+        vm.clearMockedCalls();
+
+        _setOfferAccepted(99);
+        vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.updateNFTStatus.selector), "");
+        RefuseTreasury.refuse(address(diamond));
+
+        vm.prank(address(diamond));
+        PrecloseOffsetFacet(address(diamond)).completeOffsetInternal(activeLoanId);
+        vm.clearMockedCalls();
+
+        assertEq(uint8(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).status), uint8(LibVaipakam.LoanStatus.Repaid));
+        assertGt(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "the treasury share parked");
     }
 
     /// @dev #1032 (L-c, Codex #1069 round-3) — the acceptance-time anti-drift
@@ -3045,6 +3098,19 @@ contract PrecloseFacetTest is Test {
     ///      lender-position holder from the prepay vault, exactly as the daily
     ///      deduction (`autoDeductDaily`) does.
     function testTransferObligationNFTRental_SettlesUndeductedRentToLender() public {
+        _handoverRentalCatchUp(false);
+    }
+
+    /// @dev #3396 treasury-legs ruling — the handover's rent treasury share
+    ///      the treasury refuses stays in the exiting renter's vault for it,
+    ///      and the handover completes.
+    function testTransferObligationNFTRental_TreasuryShareParks() public {
+        _handoverRentalCatchUp(true);
+        assertEq(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 7 ether, "the rent treasury share parked");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).borrower, newBorrower, "handed over");
+    }
+
+    function _handoverRentalCatchUp(bool refuseTreasury) internal {
         uint256 perDay = 100 ether;
         uint256 fullPrepay = perDay * 30;
 
@@ -3113,7 +3179,7 @@ contract PrecloseFacetTest is Test {
         uint256 expLender = catchUpRent - expTreasury;       // 693e
 
         MockVaultWithdraw.deliversAll(address(diamond));
-        vm.mockCall(address(diamond), abi.encodeWithSelector(EncumbranceMutateFacet.holdActiveLenderFromVault.selector), "");
+        vm.mockCall(address(diamond), abi.encodeWithSelector(SettlementLegFacet.holdLenderFromVaultOrPark.selector), "");
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaultFactoryFacet.vaultSetRentalUser.selector), abi.encode(true));
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector), "");
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector), "");
@@ -3124,15 +3190,27 @@ contract PrecloseFacetTest is Test {
         // lender-position holder, funded from the exiting borrower's prepay vault.
         vm.expectCall(
             address(diamond),
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderFromVault.selector,
-                activeLoanId,
-                borrower,
-                mockERC20,
-                expLender
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        activeLoanId,
+                        LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        mockERC20,
+                        expLender,
+                        0
+                    ),
+                    borrower,
+                    OutflowReason.REPAYMENT
+                )
             )
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
+        if (refuseTreasury) {
+            ERC20Mock(mockERC20).mint(VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower), expTreasury);
+            RefuseTreasury.refuse(address(diamond));
+        }
 
         vm.prank(borrower);
         PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, validOffer, type(uint64).max);
@@ -3167,12 +3245,20 @@ contract PrecloseFacetTest is Test {
         _mockRentalTransferCalls();
         vm.expectCall(
             address(diamond),
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderFromVault.selector,
-                activeLoanId,
-                borrower,
-                mockERC20,
-                expLender
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        activeLoanId,
+                        LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        mockERC20,
+                        expLender,
+                        0
+                    ),
+                    borrower,
+                    OutflowReason.REPAYMENT
+                )
             )
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
@@ -3254,9 +3340,20 @@ contract PrecloseFacetTest is Test {
         _mockRentalTransferCalls();
         vm.expectCall(
             address(diamond),
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderFromVault.selector,
-                activeLoanId, borrower, mockERC20, uint256(500 ether)
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        activeLoanId,
+                        LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        mockERC20,
+                        uint256(500 ether),
+                        0
+                    ),
+                    borrower,
+                    OutflowReason.REPAYMENT
+                )
             )
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
@@ -3297,9 +3394,20 @@ contract PrecloseFacetTest is Test {
         _mockRentalTransferCalls();
         vm.expectCall(
             address(diamond),
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderFromVault.selector,
-                activeLoanId, borrower, mockERC20, uint256(693 ether)
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        activeLoanId,
+                        LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        mockERC20,
+                        uint256(693 ether),
+                        0
+                    ),
+                    borrower,
+                    OutflowReason.REPAYMENT
+                )
             )
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
@@ -3340,9 +3448,20 @@ contract PrecloseFacetTest is Test {
         _mockRentalTransferCalls();
         vm.expectCall(
             address(diamond),
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderFromVault.selector,
-                activeLoanId, borrower, mockERC20, uint256(693 ether)
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        activeLoanId,
+                        LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        mockERC20,
+                        uint256(693 ether),
+                        0
+                    ),
+                    borrower,
+                    OutflowReason.REPAYMENT
+                )
             )
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
@@ -3410,7 +3529,7 @@ contract PrecloseFacetTest is Test {
 
     function _mockRentalTransferCalls() internal {
         MockVaultWithdraw.deliversAll(address(diamond));
-        vm.mockCall(address(diamond), abi.encodeWithSelector(EncumbranceMutateFacet.holdActiveLenderFromVault.selector), "");
+        vm.mockCall(address(diamond), abi.encodeWithSelector(SettlementLegFacet.holdLenderFromVaultOrPark.selector), "");
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaultFactoryFacet.vaultSetRentalUser.selector), abi.encode(true));
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.retirePosition.selector), "");
         vm.mockCall(address(diamond), abi.encodeWithSelector(VaipakamNFTFacet.mintNFT.selector), "");
@@ -3907,14 +4026,14 @@ contract PrecloseFacetTest is Test {
 
         // T-051 — vault resolution moved inside the chokepoint.
         // #1132 (S10 central enforcement) — the lender top-up chokepoint is now
-        // `EncumbranceMutateFacet.parkLenderPayoffAndFreeze` (sanctions-locking
+        // `SettlementLegFacet.payLenderPayoffOrPark` (sanctions-locking
         // deposit + fail-closed lender register), replacing the plain
         // `vaultDepositERC20From`. Mock THAT selector to revert: the funding
         // plumbing failing must still bubble out of `transferObligationViaOffer`
         // (the cross-facet call bubbles the raw revert).
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeWithSelector(EncumbranceMutateFacet.parkLenderPayoffAndFreeze.selector),
+            abi.encodeWithSelector(SettlementLegFacet.payLenderPayoffOrPark.selector),
             "vault fail"
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
@@ -3930,7 +4049,7 @@ contract PrecloseFacetTest is Test {
     ///      a plain `vaultDepositERC20From(loan.lender)`, whose receive-side vault
     ///      resolution runs through the Tier-1 sanctions gate and REVERTED for a
     ///      flagged lender — trapping the honest borrower's transfer. It now routes
-    ///      through `parkLenderPayoffAndFreeze` (sanctions-locking deposit + a
+    ///      through `payLenderPayoffOrPark` (sanctions-locking deposit + a
     ///      fail-closed lender frozen-claimant register), so the transfer COMPLETES
     ///      and the lender share parks frozen in the stored lender's vault.
     function test_transferObligationViaOffer_FlaggedLender_ParksNotBricks() public {
@@ -4008,6 +4127,18 @@ contract PrecloseFacetTest is Test {
         // bubble the revert up. The vault resolution that used to
         // be a separate cross-facet call now lives inside the
         // chokepoint.
+        //
+        // #3396: the lender leg now leaves through
+        // `SettlementLegFacet.payLenderPayoffOrPark`, which first attempts the
+        // deposit into the lender's vault (`vaultDepositERC20From`) and parks
+        // in the payer's own vault (`vaultDeliverERC20From`) only when that
+        // attempt is refused. Both routes failing is the plumbing failure
+        // this test is about, so both are mocked to revert.
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(VaultFactoryFacet.vaultDepositERC20From.selector),
+            "vault fail"
+        );
         vm.mockCallRevert(
             address(diamond),
             abi.encodeWithSelector(VaultFactoryFacet.vaultDeliverERC20From.selector),

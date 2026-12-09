@@ -121,6 +121,30 @@ interface IVaipakamErrors {
     error NotBorrower();
     error NotLender();
     error NotNFTOwner();
+    /// @notice #4211 — a repayment or a collateral top-up from the vault was
+    ///         asked while the loan's collateral sits in
+    ///         `collateralVaultOwner`'s vault, not the caller's (the position
+    ///         was not consolidated). The wallet steps stay open.
+    error CollateralNotInCallersVault(uint256 loanId, address collateralVaultOwner);
+    /// @notice #4211 — a movement out of the vault of loan `loanId`'s
+    ///         borrower side (a repayment or renewal paid from the vault, a
+    ///         sale or listing of the collateral, any step the platform does
+    ///         not force) was asked before the holder had held the side for
+    ///         the withdrawal delay in force, counted from the later of the
+    ///         loan's opening and the holder's receipt of the side. It opens
+    ///         at `opensAt`. A repayment from a wallet, a reserve draw and
+    ///         every step the platform forces stay open.
+    error BorrowerSideNewlyHeld(uint256 loanId, uint256 opensAt);
+    /// @notice #4211 — a movement into the Diamond named no loan (`ref` 0)
+    ///         though its reason is not one that concerns no loan. Every loan
+    ///         route names its loan; should be impossible.
+    error OutflowLoanUnnamed(uint8 class_, uint8 reason);
+    /// @notice #4211 — a vault grant named no loan or offer (`ref` 0).
+    ///         Should be impossible.
+    error GrantLoanUnnamed(uint8 class_);
+    /// @notice #4211 — the every-account withdrawal delay asked is outside
+    ///         12 to 72 hours.
+    error WithdrawalDelayOutOfRange(uint256 delay);
     /// @notice #594 — a standalone consolidation was attempted on a position in
     ///         an excluded live state (e.g. FallbackPending, a live prepay
     ///         listing, or a live swap-to-repay intent). Eager hooks skip these
@@ -1962,4 +1986,18 @@ interface IVaipakamErrors {
     /// @notice `terms.nonce` was already consumed by `terms.acceptor` — a
     ///         captured acceptance signature cannot be replayed.
     error AcceptNonceUsed();
+
+    /// @notice #3396 — the lender side's terminal claim waits while `count`
+    ///         open-loan records parked on `loanId` are not yet released:
+    ///         the claim's amount is the sum of every arrival, so it pays
+    ///         only once each record has reached the held store. Release each
+    ///         with {SettlementLegFacet.releaseParkedHeldLeg}. Raised by the
+    ///         one final-claim step ({LibLenderSide.markFinalClaimed}), so
+    ///         every terminal of the lender side waits alike.
+    error HeldLenderLegsParked(uint256 loanId, uint256 count);
+    /// @notice #3396 — a parked leg's lien would take `owner`'s liened figure
+    ///         in `asset` (`liened` now, plus `amount`) above what the vault
+    ///         holds (`holding`). Every park checks the free balance first, so
+    ///         this marks a sizing fault; the step is refused and moves nothing.
+    error ParkedLegOverLiened(address owner, address asset, uint256 amount, uint256 liened, uint256 holding);
 }

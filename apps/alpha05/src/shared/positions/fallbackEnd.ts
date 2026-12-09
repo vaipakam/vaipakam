@@ -14,7 +14,7 @@
  * page therefore states it as "as it stands now", with what moves it.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { FallbackCustodyFacetABI, SettlementLegFacetABI } from '@vaipakam/contracts/abis';
+import { FallbackCustodyFacetABI, SettlementLegFacetABI, TreasuryParkFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
@@ -28,6 +28,8 @@ type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
 export const FALLBACK_CUSTODY = FallbackCustodyFacetABI as Abi;
 export const SETTLEMENT_LEG = SettlementLegFacetABI as Abi;
+/** The treasury park's host (split off SettlementLegFacet, #3268). */
+export const TREASURY_PARK = TreasuryParkFacetABI as Abi;
 
 /** The refusal `finishFallbackInKind` raises when the loan already carries
  *  a parked lender leg (a payment the token refused, held for the lender
@@ -182,7 +184,7 @@ export function finishedInKind(logs: readonly Log[], diamond: Hex, loanId: bigin
   const treasuryPart = BigInt(hit.args.treasuryPart as bigint);
   // The finish parks at most one treasury share, in the collateral asset,
   // and only when the treasury received none of it.
-  const shares = parseEventLogs({ abi: SETTLEMENT_LEG, logs: own, eventName: 'TreasuryShareParked', strict: false }) as unknown as Parsed[];
+  const shares = parseEventLogs({ abi: TREASURY_PARK, logs: own, eventName: 'TreasuryShareParked', strict: false }) as unknown as Parsed[];
   const share =
     treasuryPart === 0n ? shares.find((e) => String(e.args.asset).toLowerCase() === collateralAsset.toLowerCase()) : undefined;
   return {

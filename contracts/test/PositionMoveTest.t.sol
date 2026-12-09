@@ -161,6 +161,9 @@ contract PositionMoveTest is SetupTest {
         uint256[] memory ids = _ids();
         vm.prank(anyone);
         _core().recover(ids);
+        // #4211 — the replacement wallet holds the token from now: its
+        // holder steps wait the delay again from this moment.
+        assertEq(_core().heldSince(lenderToken), block.timestamp, "a recovery restarts the holding time");
     }
 
     function _assets() internal view returns (VaultOutflowTypes.ClawbackAsset[] memory a) {

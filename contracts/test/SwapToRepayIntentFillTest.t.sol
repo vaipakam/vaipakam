@@ -207,6 +207,8 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     uint256 internal _nextNonce = 1 << 30;
 
     function setUp() public {
+        // #4211: start two days in, so `_openKind` can open a loan a day back.
+        vm.warp(vm.getBlockTimestamp() + 2 days);
         _deployCustodyHarness();
         handler = _deployCustodyHandler();
         // A marker balance minted BEFORE the etch, read back after it: the etched code kept storage.
@@ -1072,11 +1074,19 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     ///      principal, USDC collateral) through the real offer and accept, and returns its id.
     function _openKind(uint256 seed, uint8 kind) internal returns (uint256 id) {
         uint256 before = handler.loanIds().length;
+        // #4211: open the loan a day back, so its borrower side has been held
+        // for the withdrawal delay before a fill draws the lot from the vault;
+        // the clock then returns to now, so no order's expiry moves.
+        uint256 nowTs = vm.getBlockTimestamp();
+        vm.warp(nowTs - 1 days);
         handler.openLoan(seed, 1_000e18 + (seed % 7) * 100e18, kind);
         uint256[] memory ids = handler.loanIds();
         assertEq(ids.length, before + 1, string.concat("fixture-live: a loan opened; ", _why()));
         id = ids[ids.length - 1];
         assertEq(uint8(_status(id)), uint8(LibVaipakam.LoanStatus.Active), "fixture-live: the loan is Active");
+        // The open may move the clock a few seconds; step a day on from
+        // where it left off, which is `nowTs` plus that drift.
+        vm.warp(vm.getBlockTimestamp() + 1 days);
     }
 
     /// @dev The whole fill as the taker: fund exactly the taking amount, then fill through the LOP.

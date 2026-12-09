@@ -86,6 +86,10 @@
       "actor": "user",
       "message": "The borrower wallet is flagged by the on-chain sanctions oracle, so this match can't proceed."
     },
+    "BorrowerSideNewlyHeld": {
+      "actor": "user",
+      "message": "You took this loan's borrower side recently, so a step that moves money or collateral out of your vault for this loan (repaying from the vault, renewing beyond its reserve, selling or listing the collateral) opens later, at the time shown. You can repay from your wallet now."
+    },
     "CancelCooldownActive": {
       "actor": "user",
       "message": "5-minute cancel cooldown is in effect for unfilled offers. The countdown on the row shows when the offer becomes cancellable."
@@ -105,6 +109,10 @@
     "CollateralMutationUnsupportedForShape": {
       "actor": "user",
       "message": "Collateral cannot be modified on this offer shape (borrower NFT-rental offers vault prepay, not collateral). Use modifyOffer for amount or rate only."
+    },
+    "CollateralNotInCallersVault": {
+      "actor": "user",
+      "message": "This loan's collateral is held in another vault, so it cannot be topped up from yours. Add collateral from your wallet instead."
     },
     "CountriesNotCompatible": {
       "actor": "user",
@@ -821,6 +829,14 @@
       "actor": "user",
       "message": "This configuration update is not currently allowed."
     },
+    "VaultRepayNeedsErc20Loan": {
+      "actor": "user",
+      "message": "Only a loan of an ERC-20 lending asset can be repaid from your vault. Repay this loan from your wallet."
+    },
+    "VaultOwnBalanceShort": {
+      "actor": "user",
+      "message": "Your own vault balance of this asset is too small for this payment. Money held for a loan, an offer, a reserve or another party cannot pay. Add to your vault or pay from your wallet."
+    },
     "VaultResolutionFailed": {
       "actor": "user",
       "message": "Vault resolution failed — please retry."
@@ -1525,6 +1541,38 @@
     "OracleCrossCheckDivergence": {
       "actor": "user",
       "message": "The asset's price and its cross-check source's fresh reading differ by more than the allowed limit, so the price is not trusted and the step is refused. It goes ahead once the two agree again. The values give the asset, both prices, the difference and the limit."
+    },
+    "HeldLenderLegsParked": {
+      "actor": "user",
+      "message": "A payment on this loan that the lending token refused is still waiting in the payer's vault. Release each waiting payment first, then claim again."
+    },
+    "NoParkedHeldLeg": {
+      "actor": "user",
+      "message": "There is no waiting payment from this payer on this loan to release."
+    },
+    "LegTermsRefused": {
+      "actor": "nobody",
+      "message": "A payment to the lender side was described with terms that do not match the loan (another position token, no purpose, or more principal than the payment). The platform builds these terms itself, so this is a fault in the platform, not something the caller did. Nothing moved. Please report it with the transaction.",
+      "internal": true
+    },
+    "ParkedLegOverLiened": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "This step would hold more of a vault's balance than it has. Nothing moved; this is a platform fault."
+    },
+    "GrantLoanUnnamed": {
+      "actor": "nobody",
+      "message": "A one-transaction approval on a vault named no loan or offer. The platform's own routes always name one, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "OutflowLoanUnnamed": {
+      "actor": "nobody",
+      "message": "A movement out of a vault into the platform named no loan, though its reason needs one. The platform's own routes always name their loan, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "WithdrawalDelayOutOfRange": {
+      "actor": "operator",
+      "message": "The withdrawal delay for every account must be between 12 and 72 hours."
     }
   }
 }

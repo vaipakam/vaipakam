@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {SetupTest} from "./SetupTest.t.sol";
@@ -186,6 +187,19 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         _f().extendLoanInPlace(loanId, 500, 45);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45);
+    }
+
+    /// @notice #3396 second treasury-legs ruling — a frozen treasury does
+    ///         not stop the borrower's extension: its treasury shares go back
+    ///         into the holder's vault under a lien for the treasury.
+    function test_3396_Extend_TreasuryShareParks() public {
+        uint256 loanId = _setupExtendableLoan();
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId, 500, 45);
+        vm.clearMockedCalls();
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 45, "extended");
+        assertGt(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "the treasury share parked");
     }
 
     /// @notice #3175 — with the switch off, someone holding neither position
@@ -1793,10 +1807,11 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         );
         oracle.setRevertFor(borrower, true); // outage for the holder only
 
+        // Since the strict opening screen (#3929, PLT-065) a refinance is an
+        // opening step, so an unreadable screen refuses it before the
+        // frozen-holder block is reached. Either way the holder is refused.
         vm.prank(address(diamond));
-        vm.expectRevert(
-            abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, borrower)
-        );
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
         RefinanceFacet(address(diamond))
             .refinanceLoanFromAccept(oldLoanId, taggedOfferId);
     }
@@ -1900,6 +1915,40 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         _f().extendLoanInPlace(loanId, 500, 30);
         (, uint256 reserved, , , ) = _s().getExtendFunding(loanId, borrower);
         assertEq(reserved, 1, "a refused extension takes nothing");
+    }
+
+    /// @notice #4211 — only the renewal's draw BEYOND its reserve is a
+    ///         holder payment, under the outflow policy's holder-step guard:
+    ///         a locked holder's renewal paid wholly from the reserve runs,
+    ///         and one that needs the free balance is refused by the lock.
+    function test_4211_lockedHolder_reserveOnlyRuns_beyondReserveRefused() public {
+        uint256 loan1 = _buildActiveLoan();
+        uint256 loan2 = _buildActiveLoan();
+        LibTestPayout.withdrawAllFree(address(diamond), borrower);
+        uint64 farExpiry = uint64(block.timestamp + 400 days);
+        for (uint256 i = 0; i < 2; i++) {
+            uint256 id = i == 0 ? loan1 : loan2;
+            vm.prank(borrower);
+            _s().setAutoExtendBorrowerCaps(0, id, true, 0, 1000, farExpiry, type(uint256).max);
+            vm.prank(lender);
+            _s().setAutoExtendLenderCaps(id, true, 0, 1000, farExpiry);
+        }
+        _fundReserve(loan1, borrower, EXTEND_RESERVE);
+        _fundReserve(loan2, borrower, 1);
+        ERC20Mock(mockERC20).mint(borrower, 50 ether);
+        vm.startPrank(borrower);
+        ERC20(mockERC20).approve(address(diamond), 50 ether);
+        VaultDepositoryFacet(address(diamond)).depositToVault(uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 50 ether);
+        vm.stopPrank();
+        _warpToExtendWindow(loan2);
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+        _f().extendLoanInPlace(loan2, 500, 30);
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loan1, 500, 30);
     }
 
     /// @notice #2814 — the charge at the end of the window is the most an

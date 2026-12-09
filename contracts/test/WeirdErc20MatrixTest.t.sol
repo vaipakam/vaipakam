@@ -9,6 +9,7 @@ import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
+import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
@@ -201,6 +202,9 @@ contract WeirdErc20MatrixTest is SetupTest {
         LibVaipakam.ParkedLeg memory leg = SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN);
         assertEq(leg.payer, borrower, "parked for the borrower as payer");
         assertEq(leg.amount, PRINCIPAL, "the whole leg parked");
+        assertFalse(leg.inKind, "a payment, not collateral in kind");
+        assertEq(uint8(leg.purpose), uint8(LibVaipakam.LegPurpose.Repayment), "a repayment");
+        assertEq(leg.principalPart, PRINCIPAL, "all of it principal");
         assertEq(_bal(mockERC20, bVault), PRINCIPAL, "it waits in the borrower's vault");
         assertEq(_bal(mockERC20, lVault), 0, "nothing reached the frozen vault");
 
@@ -252,6 +256,9 @@ contract WeirdErc20MatrixTest is SetupTest {
         assertEq(leg.payer, borrower, "parked in the borrower's vault");
         assertEq(leg.amount, COLLATERAL, "the whole collateral parked");
         assertTrue(leg.collateralLien, "under the loan's collateral lien");
+        assertTrue(leg.inKind, "collateral handed over in kind, not a payment");
+        assertEq(uint8(leg.purpose), uint8(LibVaipakam.LegPurpose.None), "no payment purpose");
+        assertEq(leg.principalPart, 0, "repays no principal");
         assertEq(_bal(col, bVault), COLLATERAL, "the collateral never moved");
 
         vm.prank(lender);
@@ -319,7 +326,7 @@ contract WeirdErc20MatrixTest is SetupTest {
 
         _repay();
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Repaid), "the repayment completed");
-        (uint256 parked, uint256 parkedFloor) = SettlementLegFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        (uint256 parked, uint256 parkedFloor) = TreasuryParkFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
         assertGt(parked, 0, "the treasury share parked");
         // #3649 stage 3 — the floor is fixed at parking and never above the share.
         assertLe(parkedFloor, parked, "the floor fits inside the share");
@@ -327,19 +334,19 @@ contract WeirdErc20MatrixTest is SetupTest {
         assertEq(_bal(mockERC20, bVault), parked, "it waits in the borrower's vault");
 
         vm.expectRevert();
-        SettlementLegFacet(address(diamond)).releaseParkedTreasury(borrower, mockERC20);
+        TreasuryParkFacet(address(diamond)).releaseParkedTreasury(borrower, mockERC20);
 
         w.setFrozen(treasury, false);
         uint256 before = _bal(mockERC20, treasury);
         vm.prank(makeAddr("anyone"));
-        SettlementLegFacet(address(diamond)).releaseParkedTreasury(borrower, mockERC20);
+        TreasuryParkFacet(address(diamond)).releaseParkedTreasury(borrower, mockERC20);
         assertEq(_bal(mockERC20, treasury) - before, parked, "the treasury received it");
         assertEq(
             TreasuryFeeFacet(address(diamond)).getReservePartHeldByTreasury(mockERC20) - reserveBefore,
             parked - parkedFloor,
             "the release split at the floor fixed when it parked"
         );
-        (uint256 left, uint256 leftFloor) = SettlementLegFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        (uint256 left, uint256 leftFloor) = TreasuryParkFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
         assertEq(left, 0, "row cleared");
         assertEq(leftFloor, 0, "floor cleared");
         assertEq(_bal(mockERC20, bVault), 0, "nothing left in the borrower's vault");
@@ -376,16 +383,16 @@ contract WeirdErc20MatrixTest is SetupTest {
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayLoan{gas: 30_000_000}(LOAN);
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Repaid), "the repayment completed");
-        (uint256 parked,) = SettlementLegFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        (uint256 parked,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
         assertGt(parked, 0, "the treasury share parked");
         assertEq(_bal(mockERC20, bVault), parked, "it waits in the borrower's vault");
 
         w.setGasBurn(treasury, 0);
         uint256 before = _bal(mockERC20, treasury);
         vm.prank(makeAddr("anyone"));
-        SettlementLegFacet(address(diamond)).releaseParkedTreasury(borrower, mockERC20);
+        TreasuryParkFacet(address(diamond)).releaseParkedTreasury(borrower, mockERC20);
         assertEq(_bal(mockERC20, treasury) - before, parked, "the treasury received all of it");
-        (uint256 left,) = SettlementLegFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        (uint256 left,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
         assertEq(left, 0, "row cleared");
     }
 

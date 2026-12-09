@@ -625,6 +625,15 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
 
         // The record first: the position is locked from here on.
         LibVaipakam.Advance storage a = s.advances[loanId];
+        // A closed earlier advance on this loan: keep its figures readable
+        // before the record starts again ({LibVaipakam.AdvancePast}).
+        if (a.openedAt != 0) {
+            LibVaipakam.AdvancePast storage past = s.advancePast[loanId];
+            past.count += 1;
+            past.advanced += a.advanced;
+            past.interestPaid += a.interestPaid;
+            past.shortfall += a.shortfall;
+        }
         delete s.advances[loanId];
         a.slotOwner = slotOwner;
         a.collateralAsset = coll;
@@ -643,7 +652,9 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         // comes off by the whole amount, the fee goes to the treasury from the
         // owner's vault, the rest to the holder's vault as free balance.
         LibEncumbrance.unlienLendingBalance(slotOwner, lend, p.amount);
-        uint256 feePaid = p.fee == 0 ? 0 : LibFacet.vaultFeeToTreasury(slotOwner, lend, p.fee, LibFeeFloor.initiation(p.amount));
+        // #3396 — a fee the treasury refuses stays in the slot owner's vault
+        // under a lien for the treasury; `feePaid` is then 0.
+        uint256 feePaid = p.fee == 0 ? 0 : LibFacet.treasuryShareOrPark(1, slotOwner, lend, p.fee, LibFeeFloor.initiation(p.amount));
         uint256 send = p.amount - p.fee;
         LibAdvancePayAuth.authorize(loanId, LibAdvancePayAuth.TO_HOLDER, send);
         received = LibVaultOutflow.toAdvanceHolder(slotOwner, lend, send, loanId, loan.lenderTokenId);

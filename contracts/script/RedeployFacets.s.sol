@@ -49,6 +49,7 @@ import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {PriceGuardCrossing} from "./lib/PriceGuardCrossing.sol";
 import {PayoutRuleCrossing} from "./lib/PayoutRuleCrossing.sol";
+import {HeldLegParkCrossing} from "./lib/HeldLegParkCrossing.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
@@ -213,6 +214,8 @@ contract RedeployFacets is Script {
         _requirePositionNFTDiamond(diamond);
         // #3744 - and one from before the payout and offer-holder rule.
         PayoutRuleCrossing.requireRouted(diamond);
+        // #3396 - and one from before every lender leg could be parked.
+        HeldLegParkCrossing.requireRouted(diamond);
         // #3412 - and one from before the required transaction deadlines.
         _requireValidUntilEntries(diamond);
         _requireFallbackMatchLegHost(diamond);

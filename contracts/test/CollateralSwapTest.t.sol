@@ -13,6 +13,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
+import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibIntentFill} from "../src/libraries/LibIntentFill.sol";
@@ -572,6 +573,22 @@ contract CollateralSwapTest is InstantMarketBase {
         vm.prank(taker);
         LibTestPositionNFT.core(address(diamond)).lock();
         _expectSwapRevert(taker, loanId, abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, taker));
+    }
+
+    /// @dev #4211 — a collateral swap is the holder's own choice to sell the
+    ///      collateral, so it moves under the holder-sale reason: while the
+    ///      borrower side is newly held (inside the withdrawal delay), the
+    ///      holder-step guard refuses it, and nothing is parked or sold.
+    function test_refusedWhileTheBorrowerSideIsNewlyHeld() public {
+        uint256 loanId = _open(true);
+        VaultOutflowFacet(address(diamond)).setWithdrawalDelay(72 hours);
+        (uint8 code, uint256 at) = VaultOutflowFacet(address(diamond)).holderStepBlocker(loanId, taker);
+        assertGt(at, vm.getBlockTimestamp(), "inside the delay");
+        assertTrue(code != 0, "the guard reports a blocker");
+        _expectSwapRevert(
+            taker, loanId, abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, loanId, at)
+        );
+        assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "nothing sold");
     }
 
     function test_refusedForAFlaggedCallerOrLender() public {

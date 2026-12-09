@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {LibGasRefusal} from "../src/libraries/LibGasRefusal.sol";
 import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
 import {LibSafeRead} from "../src/oracle/LibSafeRead.sol";
-import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
+import {LibLegAttempt} from "../src/libraries/LibLegAttempt.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {ProtocolBroadcastFacet} from "../src/facets/ProtocolBroadcastFacet.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
@@ -19,7 +19,7 @@ contract GasRefusalSelectorsTest is Test {
     function test_eachConstantIsTheErrorItNames() public pure {
         assertEq(LibGasRefusal.PRICE_READ_OUT_OF_GAS, LibPriceGuard.PriceReadOutOfGas.selector);
         assertEq(LibGasRefusal.PRICE_READ_OUT_OF_GAS, LibSafeRead.PriceReadOutOfGas.selector);
-        assertEq(LibGasRefusal.SETTLEMENT_ATTEMPT_OUT_OF_GAS, SettlementLegFacet.SettlementAttemptOutOfGas.selector);
+        assertEq(LibGasRefusal.SETTLEMENT_ATTEMPT_OUT_OF_GAS, LibLegAttempt.SettlementAttemptOutOfGas.selector);
         assertEq(LibGasRefusal.STEP_OUT_OF_GAS, StandingInstructionFacet.StepOutOfGas.selector);
         assertEq(LibGasRefusal.TIER_PUSH_OUT_OF_GAS, ProtocolBroadcastFacet.TierPushOutOfGas.selector);
         assertEq(LibGasRefusal.PLATFORM_APPLY_OUT_OF_GAS, VaultProtectionBase.PlatformApplyOutOfGas.selector);

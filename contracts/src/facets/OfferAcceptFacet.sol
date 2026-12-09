@@ -1165,7 +1165,9 @@ contract OfferAcceptFacet is
                 // #2440 — a voluntary accept: refused unless the whole price
                 // reached the Diamond, so the escrow never names more than it
                 // holds.
-                LibVaultOutflow.toDiamondExact(lender, offer.lendingAsset, effectivePrincipal, offerId, OutflowReason.SALE);
+                LibVaultOutflow.toDiamondExact(
+                    lender, offer.lendingAsset, effectivePrincipal, s.saleOfferToLoanId[offerId], OutflowReason.SALE
+                );
                 // Inlined rather than held in a local: this viaIR frame is already
                 // at its stack budget (see {OfferAcceptFeeFacet}).
                 s.saleProceedsEscrow[

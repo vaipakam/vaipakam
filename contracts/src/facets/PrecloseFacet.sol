@@ -26,6 +26,7 @@ import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
@@ -314,8 +315,9 @@ contract PrecloseFacet is
 
             // Treasury fee transferred immediately (skipped when satisfied in VPFI).
             // #1281-011 — the one payer -> treasury pull (refuses a short arrival).
-            LibFacet.transferFromPayerToTreasury(
-                msg.sender, loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+            // #3396 — a refused share waits in the payer's vault (wallet source 0).
+            LibFacet.treasuryShareOrPark(
+                0, msg.sender, loan.principalAsset, plan.treasuryShare, LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan)));
 
             // T-037 — Lender's due: direct borrower → lender's vault.
             // Routed through the cross-payer chokepoint variant so the
@@ -328,16 +330,32 @@ contract PrecloseFacet is
             // #3178 — the close-out delivery route resolves the lender's vault
             // as a RECEIVER: neither its version nor a sanctions flag on the
             // STORED lender can block the borrower's early close (#1124).
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    VaultFactoryFacet.vaultDeliverERC20From.selector,
-                    msg.sender,        // payer — borrower
-                    loan.lender,       // user — lender's vault
-                    loan.principalAsset,
-                    plan.lenderDue,
-                    loanId
+            // #3396 — nor can the token refusing the lender's vault: the due
+            // then waits in the payer's own vault under a lien for the lender
+            // side, and the lender claim releases it.
+            bool parked = abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(
+                        SettlementLegFacet.payLenderPayoffOrPark,
+                        (
+                            // #3268 — the payoff repays the loan, principal first.
+                            LibVaipakam.LegTerms(
+                                loanId,
+                                loan.lenderTokenId,
+                                LibVaipakam.LegPurpose.Repayment,
+                                loan.principalAsset,
+                                plan.lenderDue,
+                                plan.principal
+                            ),
+                            msg.sender,
+                            false,
+                            0,
+                            0
+                        )
+                    ),
+                    VaultDepositFailed.selector
                 ),
-                VaultDepositFailed.selector
+                (bool)
             );
 
             // Record lender's claimable (principal + interest)
@@ -351,8 +369,8 @@ contract PrecloseFacet is
             }));
             // #592 — reserve VPFI lender proceeds against the unstake path
             // until the current holder claims (released in ClaimFacet). No-op
-            // for non-VPFI principal.
-            if (loan.principalAsset == s.vpfiToken) {
+            // for non-VPFI principal. A parked due is reserved on its release.
+            if (!parked && loan.principalAsset == s.vpfiToken) {
                 LibEncumbrance.encumberLenderProceeds(
                     loanId, loan.lender, loan.principalAsset, lenderKept
                 );
@@ -480,7 +498,7 @@ contract PrecloseFacet is
             // #2440 — the treasury accrues what reached it.
             // #3178 — both prepay legs (the treasury's fee and the lender's
             // share) leave the renter's vault through ONE host on
-            // `EncumbranceMutateFacet`: a close-out settlement, so neither the
+            // `SettlementLegFacet`: a close-out settlement, so neither the
             // renter's vault version nor a flag on the stored renter can stop
             // it, and the lender's vault is resolved as a RECEIVER, so neither
             // its version nor a flag on the stored lender can block the
@@ -489,12 +507,22 @@ contract PrecloseFacet is
             // #2440 — the treasury accrues what reached it; the lender's share
             // is refused unless it all arrived, and is credited under
             // `loan.lender`, whose vault the claim below is paid from.
+            // #3396 — the lender's share parks in the renter's vault, under a
+            // lien for the lender side, when the token refuses the lender's
+            // vault; the claim row below names it either way. #4211 — the
+            // same entry as the return at term, so the early return is
+            // servicing too: it never waits and a lock never refuses it.
             LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    EncumbranceMutateFacet.settleRentalPrecloseShares.selector,
-                    loanId,
-                    treasuryFee,
-                    lenderShare
+                abi.encodeCall(
+                    SettlementLegFacet.payRentalLegs,
+                    (
+                        // #3268 — rent pays no principal.
+                        LibVaipakam.LegTerms(
+                            loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderShare, 0
+                        ),
+                        loan.borrower,
+                        treasuryFee
+                    )
                 ),
                 bytes4(0)
             );
@@ -876,7 +904,8 @@ contract PrecloseFacet is
 
         address payAsset = LibPreclose.paymentAsset(loan);
         // #1281-011 — the one payer -> treasury pull (refuses a short arrival).
-        LibFacet.transferFromPayerToTreasury(msg.sender, payAsset, treasuryFee, LibFeeFloor.interest(accruedInterest, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // #3396 — a refused share waits in the payer's vault (wallet source 0).
+        LibFacet.treasuryShareOrPark(0, msg.sender, payAsset, treasuryFee, LibFeeFloor.interest(accruedInterest, LibVaipakam.effectiveTreasuryFeeBps(loan)));
         // #1209 / #1808 — the open seller claims are paid first out of the
         // interest, straight from the payer into each seller's vault, and the
         // holder's part of it is recorded as held for the lender side, so a
@@ -900,8 +929,8 @@ contract PrecloseFacet is
             // chokepoint. Counter ticks up under the lender even though the
             // borrower is paying.
             // #1132 (S10 central enforcement) — route through the SAME
-            // `parkLenderPayoffAndFreeze` host the offset-completion top-up
-            // (`_settleOldLenderAtCompletion`) uses: it funds the lender's vault
+            // `payLenderPayoffOrPark` host (SettlementLegFacet, #3396) the
+            // offset-completion top-up (`_settleOldLenderAtCompletion`) uses: it funds the lender's vault
             // behind the sanctions-LOCKING receive-side exemption AND records the
             // fail-closed lender frozen-claimant marker. The guardrail surfaced
             // this held-credit site's pre-existing gap — the plain
@@ -910,16 +939,33 @@ contract PrecloseFacet is
             // through the Tier-1 gate, and (b) leave the held credit fail-open at
             // claim time (no marker). `transferObligationViaOffer` KEEPS
             // `loan.lender`, so the deposit + register key on the same account.
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    EncumbranceMutateFacet.parkLenderPayoffAndFreeze.selector,
-                    msg.sender,        // payer
-                    loanId,
-                    payAsset,
-                    lenderShare
+            // #3396 — when the token refuses the lender's vault, the payment
+            // waits in the payer's own vault on its open-loan record, under a
+            // lien for the lender side, and nothing is booked here: its
+            // release ({SettlementLegFacet.releaseParkedHeldLeg}) books it into
+            // the held store with the holder's interest.
+            if (abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(
+                        SettlementLegFacet.payLenderPayoffOrPark,
+                        (
+                            // #3268 — interest and the term top-up: no principal.
+                            LibVaipakam.LegTerms(
+                                loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, payAsset, lenderShare, 0
+                            ),
+                            msg.sender,
+                            true,
+                            parkedInterest[0],
+                            parkedInterest[1]
+                        )
+                    ),
+                    bytes4(0)
                 ),
-                bytes4(0)
-            );
+                (bool)
+            )) {
+                lenderShare = 0;
+                parkedInterest[1] = 0;
+            }
             // #3760 — through the one lender-side writer: an open advance on
             // the position takes its part first; the rest is held and reserved.
             lenderShare = LibLenderSide.addHeld(s, loanId, payAsset, lenderShare);
@@ -933,7 +979,7 @@ contract PrecloseFacet is
             // Gated on VPFI — the only asset with a user-facing tracked-withdraw
             // (composes with any terminal #592 reserve: same loanId, same VPFI
             // asset, `encumberLenderProceeds` adds).
-            if (payAsset == s.vpfiToken) {
+            if (payAsset == s.vpfiToken && lenderShare != 0) {
                 LibEncumbrance.encumberLenderProceeds(
                     loanId, loan.lender, payAsset, lenderShare
                 );
@@ -1036,16 +1082,18 @@ contract PrecloseFacet is
                 uint256 lenderTotal = (rentDue - accruedRent) + rentLenderOnAccrued;
                 LibFacet.crossFacetCall(
                     abi.encodeWithSelector(
-                        EncumbranceMutateFacet.holdActiveLenderFromVault.selector,
-                        loanId,
+                        SettlementLegFacet.holdLenderFromVaultOrPark.selector,
+                        // #3268 — rent pays no principal.
+                        LibVaipakam.LegTerms(
+                            loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderTotal, 0
+                        ),
                         loan.borrower,
-                        loan.prepayAsset,
-                        lenderTotal
+                        OutflowReason.REPAYMENT
                     ),
                     bytes4(0)
                 );
                 // #2440 — the treasury accrues what reached it.
-                LibFacet.vaultFeeToTreasury(loan.borrower, loan.prepayAsset, rentTreasury);
+                LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, rentTreasury); // #3396
                 // Reduce the tracked prepay by the settled rent. Section 5b then
                 // installs the incoming offer's prepay/buffer; the exiting
                 // borrower's remaining prepay stays in their (un-liened) vault to

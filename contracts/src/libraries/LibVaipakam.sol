@@ -1969,6 +1969,27 @@ library LibVaipakam {
         uint64 setAt;
     }
 
+    /// @notice The advances on one loan that have closed and been followed
+    ///         by a new one, summed. Opening a second advance on a loan
+    ///         starts a fresh {Advance} record, so the earlier one's figures
+    ///         are added here first and stay readable without replaying
+    ///         events (`LenderSideFacet.getPastAdvances`). The record in
+    ///         `advances` is always the latest advance; this is the rest.
+    /// @param count        How many earlier advances are summed here.
+    /// @param advanced     Their principal advanced, in the principal asset.
+    /// @param interestPaid Their interest booked as paid.
+    /// @param shortfall    Their stated shortfall. A second advance opens
+    ///                     only on an Active loan, and a shortfall is stated
+    ///                     only at the loan's end, so this stays 0 today; it
+    ///                     is carried so no figure of a closed advance is
+    ///                     ever dropped.
+    struct AdvancePast {
+        uint32 count;
+        uint256 advanced;
+        uint256 interestPaid;
+        uint256 shortfall;
+    }
+
     /// @dev #3328 — the kind of collateral set a collection offer names.
     ///      `None` marks an offer that is not a collection offer.
     enum CollateralSetKind {
@@ -9493,6 +9514,28 @@ library LibVaipakam {
         ///      `LibPositionTokenId.setBase`; `nextTokenId` is the highest id
         ///      taken, so ids run from this base + 1. Appended.
         uint256 positionTokenIdBase;
+        /// @dev #3396 — per loan and payer, an open-loan lender payment a
+        ///      token refused to deliver (a partial repayment, a periodic
+        ///      payment, a rental day, a handover's payoff, a partial sale's
+        ///      lender share), left in the payer's own vault under a lien for
+        ///      the lender side and released into the held store by its own
+        ///      call. A later payment by the same payer in the same asset adds
+        ///      to the record. Written only by `SettlementLegFacet`. Appended
+        ///      — append-only.
+        mapping(uint256 => mapping(address => ParkedLeg)) parkedHeldLeg;
+        /// @dev #3396 — per loan, how many {parkedHeldLeg} records are open.
+        ///      The lender side's terminal claim waits until it is zero.
+        mapping(uint256 => uint256) parkedHeldCount;
+        /// @dev Per loan, the earlier advances' figures ({AdvancePast}),
+        ///      added by `LenderAdvanceFacet` when a new advance replaces a
+        ///      closed one in `advances`. Appended — append-only.
+        mapping(uint256 => AdvancePast) advancePast;
+        /// @dev #4211 — the every-account withdrawal delay, in seconds, that
+        ///      governance set (0 = never set: the default, 24 hours). Read
+        ///      only through `LibWithdrawalDelay`, written only by
+        ///      `VaultOutflowFacet.setWithdrawalDelay` within 12 to 72 hours.
+        ///      Appended.
+        uint32 withdrawalDelaySec;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,
@@ -9554,6 +9597,17 @@ library LibVaipakam {
     /// @param collateralLien Whether the leg is the loan's collateral, still
     ///                      under the loan's collateral lien (an in-kind
     ///                      default), rather than a payment liened on its own.
+    /// @param reserveAll    #3396 — whether the released leg is reserved for
+    ///                      the holder in every ERC-20 (a voluntary close-out
+    ///                      that reserves all its proceeds), not only VPFI.
+    /// @param interestGross #3396 — for an open-loan record, the holder's gross
+    ///                      interest in `amount`, booked as held on release.
+    /// @param interestNet   #3396 — the same interest net of the fee.
+    /// @param purpose       #3268 — what the leg pays for (see {LegPurpose});
+    ///                      `None` for an in-kind leg, which is no payment.
+    /// @param principalPart #3268 — the part of `amount` that lowers the
+    ///                      principal still owed. A record that grows (an
+    ///                      open-loan record) adds each payment's part.
     struct ParkedLeg {
         address payer;
         address asset;
@@ -9561,6 +9615,43 @@ library LibVaipakam {
         bool collateralLien;
         uint256 tokenId;
         uint256 amount;
+        bool reserveAll;
+        uint256 interestGross;
+        uint256 interestNet;
+        LegPurpose purpose;
+        uint256 principalPart;
+        /// @dev #3268 — the leg is collateral handed over in kind (the in-kind
+        ///      default's collateral, a fallback's lender slice), never a
+        ///      payment: part 3 maps it to the in-kind hand-over, never to a
+        ///      held payment, and it repays no principal (`purpose` None,
+        ///      `principalPart` zero).
+        bool inKind;
+    }
+
+    /// @notice #3268 — what a lender leg pays for. Part 3 of the vault work
+    ///         records the same purpose on the vault's receipt or held
+    ///         record, so a leg names it where it is paid, never later.
+    ///         `Repayment` is the only purpose that lowers the principal
+    ///         still owed. A refinance payoff is the old loan's `Repayment`.
+    enum LegPurpose {
+        None,
+        Opening,
+        Repayment,
+        Purchase
+    }
+
+    /// @notice #3268 — the terms every lender leg crosses the settlement seam
+    ///         with (`SettlementLegFacet`): the loan, the lender position
+    ///         token it pays, what it pays for, the asset, the amount and the
+    ///         part of it that is principal (never more than `amount`). The
+    ///         seam refuses terms that do not name the loan's lender token.
+    struct LegTerms {
+        uint256 loanId;
+        uint256 positionTokenId;
+        LegPurpose purpose;
+        address asset;
+        uint256 amount;
+        uint256 principalPart;
     }
 
 

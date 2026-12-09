@@ -358,7 +358,10 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
         // recovery and pays the sellers out of it, never out of the stored
         // lender's unrelated balance. While the token still refuses, the
         // claims stay open (nothing is split) and resolve on a later claim.
-        if (s.parkedLenderLeg[loanId].payer != address(0)) {
+        // #3396 — an open-loan record still parked (a held payment the token
+        // refused) is part of the recovery too; the release refuses while one
+        // is open, so the claims wait for it the same way.
+        if (s.parkedLenderLeg[loanId].payer != address(0) || s.parkedHeldCount[loanId] != 0) {
             (bool released,) = address(this).call(
                 abi.encodeWithSelector(SettlementLegFacet.releaseParkedLeg.selector, loanId)
             );
@@ -436,7 +439,7 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 amount
     ) private returns (uint256 credited) {
         LibSellerPayAuth.authorize(loanId, seller, amount);
-        credited = LibSanctionedLock.depositLockedFromVault(s, fromUser, seller, loanId, asset, amount);
+        credited = LibSanctionedLock.depositLockedFromVault(fromUser, seller, loanId, asset, amount, OutflowReason.SELLER_CLAIM);
         LibSellerPayAuth.clear(loanId, seller);
     }
 

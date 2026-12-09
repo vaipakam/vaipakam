@@ -16,6 +16,7 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
 /**
@@ -172,9 +173,11 @@ contract RetiredAccountAuthorityTest is SetupTest {
     }
 
     /// After a replacement retires a rental's borrower, its controller may
-    /// repay, and the rent leaves the STORED borrower's vault, where the
-    /// prepay lives (a rental is never consolidated onto the replacement),
-    /// never the controller's own vault.
+    /// return the rental, and the rent leaves the STORED borrower's vault,
+    /// where the prepay lives (a rental is never consolidated onto the
+    /// replacement), never the controller's own vault. A return is servicing
+    /// (#4211): it pays only the rent owed, so the lock on the retired
+    /// account does not refuse it.
     function test_controllerRepaysARentalFromTheStoredBorrowersPrepay() public {
         uint256 loanId = _openRental();
         address nominee = makeAddr("borrowerReplacement");
@@ -187,17 +190,17 @@ contract RetiredAccountAuthorityTest is SetupTest {
         assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid));
     }
 
-    /// The same for a partial rental repayment: the day's rent leaves the
-    /// stored borrower's vault.
+    /// Rent paid AHEAD is a holder step, not servicing: the day's rent would
+    /// leave the stored borrower's locked vault, so it is refused (#4211).
     function test_controllerPaysARentalDayFromTheStoredBorrowersPrepay() public {
         uint256 loanId = _openRental();
         address nominee = makeAddr("borrowerReplacement");
         _retire(borrower, nominee);
         uint256 before = _prepayVaultBal();
         vm.prank(nominee);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
         RepayFacet(address(diamond)).repayPartial(loanId, 1);
-        assertEq(before - _prepayVaultBal(), 10, "one day from the prepay");
-        assertEq(_loan(loanId).lastDeductTime, _loan(loanId).startTime + 1 days, "one day paid");
+        assertEq(_prepayVaultBal(), before, "nothing left the locked prepay");
     }
 
     /// The core finds each holder's vault where the factory creates it.
