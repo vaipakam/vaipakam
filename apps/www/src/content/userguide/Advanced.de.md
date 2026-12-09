@@ -1494,6 +1494,8 @@ bis der Channel erstellt ist.
 
 ### Eine Position prüfen
 
+*Verfügbar mit der nächsten Version der App.*
+
 Vaipakam-Positionen sind Token und können auf Marktplätzen auftauchen.
 Bevor du eine kaufst, oder um zu sehen, was eine Wallet hält, öffne in
 der App **Position nachschlagen** (`app.vaipakam.com/lookup`). Du

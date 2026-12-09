@@ -2,7 +2,7 @@ import { L as Link } from './L';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
 import { openConsentBanner } from '../lib/consent';
-import { appUrl } from '../lib/appUrl';
+import { appUrl, isAppDestinationLive } from '../lib/appUrl';
 import './Footer.css';
 import { isProtocolConsolePublic } from '../lib/protocolConsoleVisibility';
 
@@ -80,13 +80,17 @@ export default function Footer() {
                 {t('footer.protocolConsole', 'Protocol Console')}
               </a>
             )}
-            <a
-              href={appUrl('positionLookup')}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t('nav.positionLookup')}
-            </a>
+            {/* Left out until the deployed app serves the page
+                (`isAppDestinationLive`, #4358). */}
+            {isAppDestinationLive('positionLookup') && (
+              <a
+                href={appUrl('positionLookup')}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t('nav.positionLookup')}
+              </a>
+            )}
             <Link to="/vpfi">{t('appNav.buyVpfi')}</Link>
           </div>
 

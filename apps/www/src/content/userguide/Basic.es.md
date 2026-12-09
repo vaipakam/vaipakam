@@ -714,6 +714,8 @@ no se ajustan por separado.
 
 ### Comprobar una posición
 
+*Disponible con la próxima versión de la app.*
+
 Las posiciones de Vaipakam son tokens y pueden aparecer en mercados.
 Antes de comprar una, o para ver qué tiene una wallet, abre **Buscar
 una posición** en la app (`app.vaipakam.com/lookup`). No necesitas

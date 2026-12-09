@@ -682,6 +682,8 @@ don't tune them separately.
 
 ### Check a position
 
+*Available with the next app release.*
+
 Vaipakam positions are tokens, and they can turn up on marketplaces.
 Before you buy one, or to see what a wallet holds, open **Look up a
 position** in the app (`app.vaipakam.com/lookup`). You do not need a
