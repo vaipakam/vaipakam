@@ -3262,7 +3262,7 @@ No surface calls the protected balance savings.
 | Pay the rest of a fee, leaving none | While the protected balance covers the fee, VLT-323 |
 | Lapse | With no idle period set, or before it has run, VLT-329, VLT-330 |
 | Return with a lock or a replacement of the owner wallet | A change applied in part, VLT-184, VLT-328 |
-| Switch protection off | While locked, in a cool-down or on a recovered account, VLT-403, VLT-410. The Ready balance returns whole or the change is refused, VLT-184, VLT-328 |
+| Switch protection off | While locked, in a cool-down, on a replaced account or on a recovered account, VLT-403, VLT-410. The Ready balance returns whole or the change is refused, VLT-184, VLT-328 |
 
 **Dimensions:**
 
@@ -3507,10 +3507,12 @@ When it is applied the account has no signers, and nothing asks for a co-signatu
 balance ends (VLT-328), and every waiting change of a destination or a signer ends (VLT-412).
 The recovery address in force stays set, and a setting or a change of it that waits ends
 (VLT-602). What happens to payouts that wait is stated with them (VLT-515).
-It is refused for good on a recovered account (VLT-630).
+It is refused for good on an account whose owner wallet was replaced, whose payouts stay under
+its protection (VLT-454), and on a recovered account (VLT-630).
 
 - **Tests owed:** the defaults for a rule, with a payout asked while the switch-off waits, a
-  switch-off cancelled by a signer, and the account's state straight after it is applied.
+  switch-off cancelled by a signer, the account's state straight after it is applied, and a
+  switch-off asked on a replaced account after its cool-down.
 
 ## 5.2 Delayed changes
 

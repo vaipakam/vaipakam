@@ -21,6 +21,7 @@ import {
   REQUIRED_PARTS,
   THREAT_ID_RE,
   approvalText,
+  citedIds,
   glossaryRows,
   glossaryOf,
   modelDomain,
@@ -33,6 +34,7 @@ import {
   recordEntries,
   statementText,
 } from './parse.mjs';
+import { impossibleFindings } from './catalogue.mjs';
 
 export const MAX_LINE = 100;
 export const MAX_BODY_LINES = 8;
@@ -248,6 +250,21 @@ export function checkSpec(parsed, opts = {}) {
     // **Holds through:** names glossary conditions, once the glossary lists them.
     if (s.parts['Holds through'] != null && parties.conditions.length)
       for (const e of readHoldsThrough(s.parts['Holds through'], parties).errors) add(s.file, s.partLines['Holds through'], 'party', `${s.id}: **Holds through:** ${e}`);
+  }
+
+  // The places where a role cannot exist (the glossary, owner decision
+  // 2026-12-09): each row names a place the models or a refusal have, parties
+  // of the glossary, and the statements that rule them out; each party it
+  // names rules out at least one test the catalogue would otherwise owe.
+  if (parties.impossible.length) {
+    for (const r of parties.impossible) {
+      for (const id of citedIds(`${r.where} ${r.by}`)) {
+        if (isHeldId(id)) add(r.file, r.line, 'impossible', 'a place where a role cannot exist cites a reserved id; the glossary is public');
+        else if (retired.has(id)) add(r.file, r.line, 'impossible', `"${r.where}" cites ${id}, which is retired`);
+        else if (missing(id)) add(r.file, r.line, 'impossible', `"${r.where}" cites ${id}, which does not exist`);
+      }
+    }
+    for (const f of impossibleFindings(parsed)) add(f.file, f.line, 'impossible', f.message);
   }
 
   // Item 9: references by id, or in the owed form. Every text that can cite a
