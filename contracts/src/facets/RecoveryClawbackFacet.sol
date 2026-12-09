@@ -213,13 +213,11 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
     }
 
     /// @dev #4379 — the one screen of the account's owner wallet in force in
-    ///      the clawback (`hard` false: the payee's softer read) and the sweep
-    ///      (`hard` true: {_requireScreenClear}). Every owner read of these two
-    ///      steps goes through here and nowhere else, so whether it reads the
-    ///      wallet's declared-source ban leg is one choice, made here.
+    ///      the clawback (`hard` false) and the sweep (`hard` true): its own
+    ///      listing only ({LibVaipakam.assertOwnerOwnListingClear}), as every
+    ///      step that pays the recovery address reads it.
     function _screenOwner(address owner, bool hard) private view {
-        if (hard) _requireScreenClear(owner);
-        else LibVaipakam.assertRecipientNotBarred(owner);
+        LibVaipakam.assertOwnerOwnListingClear(owner, hard);
     }
 
     /// @dev #4379 — the sweep's screen: no screen set refuses nothing; a

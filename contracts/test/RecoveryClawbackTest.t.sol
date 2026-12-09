@@ -1662,4 +1662,97 @@ contract RecoveryClawbackTest is SetupTest {
         assertEq(tok.balanceOf(inForce) - before, 107 ether, "adopted, the sweep moved it on");
         assertEq(tok.balanceOf(address(vault)), 0, "nothing left");
     }
+
+    // ─── #4379: the steps that pay the recovery address read the owner's own listing ─
+
+    /// @dev Bans `acct`'s vault by an adoption naming a listed source
+    ///      (VLT-173): the full read now flags the owner wallet, while the
+    ///      wallet itself is not listed.
+    function _banByAdoption(MockSanctionsList m) internal {
+        address src = makeAddr("listedSource");
+        m.setFlagged(src, true);
+        tok.mint(address(vault), 1 ether);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes32 d = _depo().adoptionDigest(
+            acct, K20, address(tok), 0, src, 1 ether, _depo().adoptionNonce(acct), deadline
+        );
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(OWNER_KEY, d);
+        vm.prank(acct);
+        _depo().adoptUntracked(K20, address(tok), 0, 1 ether, src, deadline, abi.encodePacked(r, s, v));
+        assertEq(_depo().vaultBannedSource(acct), src, "banned by the adoption");
+        assertTrue(ProfileFacet(address(diamond)).isSanctionedAddress(acct), "the full read flags the owner");
+    }
+
+    function test_aClawbackOfAVaultBannedByAnAdoptionGoesThrough() public {
+        _withRole(R_STRANGER);
+        _banByAdoption(_screenOn());
+        _clawback(acct);
+        assertEq(tok.balanceOf(rec), 100 ether, "the clawback paid the recovery address");
+    }
+
+    function test_aClawbackWithTheOwnerWalletListedIsRefused() public {
+        _withRole(R_STRANGER);
+        MockSanctionsList m = _screenOn();
+        m.setFlagged(acct, true);
+        _expectProtectRevert(
+            signerA,
+            abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(signerA))),
+            abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, acct)
+        );
+        assertEq(tok.balanceOf(address(vault)), 100 ether, "nothing moved");
+    }
+
+    function test_aSweepOfAVaultBannedByAnAdoptionGoesThrough() public {
+        MockSanctionsList m = _recoveredWithLaterBalance();
+        _banByAdoption(m);
+        vm.prank(stranger);
+        _claw().sweepRecovered(acct, _assets());
+        assertEq(tok.balanceOf(rec), 30 ether, "the sweep paid the later balance to the recovery address");
+    }
+
+    function test_aSweepWithTheOwnerWalletListedIsRefused() public {
+        MockSanctionsList m = _recoveredWithLaterBalance();
+        m.setFlagged(acct, true);
+        _sweepRefused(stranger, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, acct));
+    }
+
+    /// @dev Unprotected, `rec` in force, 50 added, then a pause past the
+    ///      escape's opening.
+    function _escapeReady() internal returns (MockSanctionsList m) {
+        P.requestRecovery(address(diamond), acct, acct, REC_KEY);
+        vm.warp(block.timestamp + 30 days);
+        (address inForce,,) = _recovery();
+        assertEq(inForce, rec, "in force");
+        _deposit(acct, 50 ether);
+        m = _screenOn();
+    }
+
+    function _escape() internal {
+        vm.prank(acct);
+        VaultPayoutFacet(address(diamond)).escapeWithdraw(K20, address(tok), 0, 50 ether);
+    }
+
+    function _pauseToTheEscape() internal {
+        AdminFacet(address(diamond)).pause();
+        vm.warp(VaultPayoutFacet(address(diamond)).escapeOpensAt());
+    }
+
+    function test_anEscapeToTheRecoveryAddressOfAVaultBannedByAnAdoptionGoesThrough() public {
+        MockSanctionsList m = _escapeReady();
+        _banByAdoption(m);
+        _pauseToTheEscape();
+        uint256 before = tok.balanceOf(address(vault));
+        _escape();
+        assertEq(before - tok.balanceOf(address(vault)), 50 ether, "the escape paid out");
+        assertEq(tok.balanceOf(acct), 950 ether, "not to the owner wallet");
+    }
+
+    function test_anEscapeToTheRecoveryAddressWithTheOwnerWalletListedIsRefused() public {
+        MockSanctionsList m = _escapeReady();
+        m.setFlagged(acct, true);
+        _pauseToTheEscape();
+        vm.prank(acct);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, acct));
+        VaultPayoutFacet(address(diamond)).escapeWithdraw(K20, address(tok), 0, 50 ether);
+    }
 }

@@ -6,7 +6,12 @@ confirmed flagged, the same rule the payee follows. The sweep of a recovered acc
 flagged owner, recovery address or caller. It also refuses every sweep while a screen is set
 and cannot be read. A network with no screen set refuses neither step. A clawback asked with no
 recovery address in force now states when the waiting one comes into force, or zero when none
-waits. Closes #4379.
+waits.
+
+The clawback, the sweep, and the escape when it pays a recovery address read the owner wallet
+on its own listing only. These steps pay an address that was fixed in advance and is screened
+itself. An owner wallet that is itself listed is refused in all three. Every other screen of an
+owner is unchanged. Closes #4379.
 
 A payout asked while the account's queue is full now states the queue's most (16), at both
 places the refusal is raised. Closes #4380.

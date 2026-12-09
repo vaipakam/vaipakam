@@ -263,7 +263,17 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
         // the account is locked, unless it returns to the owner's own side, is
         // a step the platform forces, or draws a lien committed to the lender.
         LibHolderStepGuard.checkOutflow(user, o);
-        address proxy = LibFacet.getOrCreateVault(user);
+        // A Recovery outflow pays an address fixed in advance and screened
+        // itself, from the account's existing vault: it reads that vault from
+        // the record (it never creates one), so the owner is screened only by
+        // the step that sends it.
+        address proxy;
+        if (o.class_ == VaultOutflowTypes.OutflowClass.Recovery) {
+            proxy = LibVaipakam.storageSlot().userVaipakamVaults[user];
+            if (proxy == address(0)) revert OutflowRecipientInvalid(o.class_, address(0));
+        } else {
+            proxy = LibFacet.getOrCreateVault(user);
+        }
         // Payout rule (2026-11-19) — an amount already in the account's own
         // vault, just released from its lien or reservation, becomes free
         // balance. Nothing moves, so no position mark and no payout gate.
