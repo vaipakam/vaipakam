@@ -2997,7 +2997,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      settlement leg the token refuses: deliver or park it in the
     ///      payer's vault under a lien, and release it at the claim.
     function _getSettlementLegSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](25);
+        s = new bytes4[](24);
         s[0] = SettlementLegFacet.payMatchedLeg.selector;
         s[1] = SettlementLegFacet.moveInKindCollateralOrPark.selector;
         s[2] = SettlementLegFacet.inKindMove.selector;
@@ -3018,15 +3018,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[14] = SettlementLegFacet.holdLenderFromPayerOrPark.selector;
         s[15] = SettlementLegFacet.holdLenderResidentOrPark.selector;
         s[16] = SettlementLegFacet.holdLenderFromVaultOrPark.selector;
-        s[17] = SettlementLegFacet.settleRentalPrecloseSharesOrPark.selector;
-        s[18] = SettlementLegFacet.freezeLenderProceedsOrPark.selector;
-        s[19] = SettlementLegFacet.refinancePayoffOrPark.selector;
-        s[20] = SettlementLegFacet.refinancePayoffMove.selector;
-        s[21] = SettlementLegFacet.vaultLegToStoredLenderOut.selector;
-        s[22] = SettlementLegFacet.releaseParkedHeldLeg.selector;
-        s[23] = SettlementLegFacet.getParkedHeldLeg.selector;
+        s[17] = SettlementLegFacet.freezeLenderProceedsOrPark.selector;
+        s[18] = SettlementLegFacet.refinancePayoffOrPark.selector;
+        s[19] = SettlementLegFacet.refinancePayoffMove.selector;
+        s[20] = SettlementLegFacet.vaultLegToStoredLenderOut.selector;
+        s[21] = SettlementLegFacet.releaseParkedHeldLeg.selector;
+        s[22] = SettlementLegFacet.getParkedHeldLeg.selector;
         // #3268 — an in-place extension's interest for the lender side.
-        s[24] = SettlementLegFacet.payExtensionInterest.selector;
+        s[23] = SettlementLegFacet.payExtensionInterest.selector;
     }
 
     function _getRepaySelectors() internal pure returns (bytes4[] memory s) {

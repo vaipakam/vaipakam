@@ -2208,6 +2208,17 @@
   },
   {
     "type": "error",
+    "name": "GrantLoanUnnamed",
+    "inputs": [
+      {
+        "name": "class_",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "HandoverOfferTokenMoved",
     "inputs": [
       {
@@ -3006,6 +3017,22 @@
     "type": "error",
     "name": "OpenedLoanRecordFailed",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "OutflowLoanUnnamed",
+    "inputs": [
+      {
+        "name": "class_",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ]
   },
   {
     "type": "error",
@@ -5889,6 +5916,17 @@
     "type": "error",
     "name": "VpfiNotAllowedAsRentalPrepay",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "WithdrawalDelayOutOfRange",
+    "inputs": [
+      {
+        "name": "delay",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

@@ -550,6 +550,21 @@
   },
   {
     "type": "error",
+    "name": "AcceptNonceUsed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AcceptSignatureInvalid",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AcceptorMismatch",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "AccessControlUnauthorizedAccount",
     "inputs": [
       {
@@ -563,21 +578,6 @@
         "internalType": "bytes32"
       }
     ]
-  },
-  {
-    "type": "error",
-    "name": "AcceptNonceUsed",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "AcceptSignatureInvalid",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "AcceptorMismatch",
-    "inputs": []
   },
   {
     "type": "error",
@@ -2856,17 +2856,6 @@
     "type": "error",
     "name": "PositionNFTNotSet",
     "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "PositionNftsLocked",
-    "inputs": [
-      {
-        "name": "account",
-        "type": "address",
-        "internalType": "address"
-      }
-    ]
   },
   {
     "type": "error",

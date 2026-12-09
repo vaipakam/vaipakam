@@ -6,6 +6,7 @@ import {LibTierRecord} from "./LibTierRecord.sol";
 import {LibRevert} from "./LibRevert.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 
 /// @title  LibLegAttempt
 /// @notice #3669 — the one attempt rule for a settlement leg a token may
@@ -42,17 +43,33 @@ library LibLegAttempt {
     ///      (`TokenDeliveryShort`) is not a token refusing the payee: the
     ///      payee would be paid in full later from a park the token already
     ///      shrank. It surfaces as the refusal it is, never parked.
+    ///      #4211 — the same holds for the vault outflow policy's holder-step
+    ///      guard: a step it refuses (a newly held borrower side, a lock, a
+    ///      movement or grant naming no loan) is the platform declining the
+    ///      step, not a token refusing a payee, so it surfaces and is never
+    ///      parked. Parking it would book the leg as paid and let its release
+    ///      (a lien draw the guard admits) carry the refused step through.
     function attempt(bytes memory data) internal returns (bool ok, bytes memory ret) {
         if (gasleft() < ATTEMPT_GAS + ATTEMPT_GAS / 63 + CALL_OVERHEAD_GAS) revert SettlementAttemptOutOfGas();
         LibTierRecord.beginDeferral();
         (ok, ret) = address(this).call{gas: ATTEMPT_GAS}(data);
-        if (!ok && ret.length >= 4 && bytes4(ret) == IVaipakamErrors.TokenDeliveryShort.selector) {
-            LibRevert.bubbleOnFailureTyped(false, ret, IVaipakamErrors.TokenDeliveryShort.selector);
+        if (!ok && ret.length >= 4 && _neverParked(bytes4(ret))) {
+            LibRevert.bubbleOnFailureTyped(false, ret, bytes4(ret));
         }
         address[] memory owners = LibTierRecord.endDeferral();
         for (uint256 i; i < owners.length; ++i) {
             LibTierRecord.refresh(owners[i]);
         }
+    }
+
+    /// @dev The refusals an attempt surfaces instead of parking: a short
+    ///      delivery (#3396) and the holder-step guard's refusals (#4211).
+    function _neverParked(bytes4 sel) private pure returns (bool) {
+        return sel == IVaipakamErrors.TokenDeliveryShort.selector
+            || sel == IVaipakamErrors.BorrowerSideNewlyHeld.selector
+            || sel == LibProtectedAccount.PositionNftsLocked.selector
+            || sel == IVaipakamErrors.OutflowLoanUnnamed.selector
+            || sel == IVaipakamErrors.GrantLoanUnnamed.selector;
     }
 
     /// @dev #3396 PK-1 — the one classifier for a leg held in `owner`'s own

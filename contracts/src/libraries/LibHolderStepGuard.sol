@@ -164,11 +164,35 @@ library LibHolderStepGuard {
     ///         it is open: a lock as `PositionNftsLocked(account)`, a newly
     ///         held side as `BorrowerSideNewlyHeld(loanId, opensAt)`.
     function enforce(LibVaipakam.Loan storage loan, address payer) internal view {
-        LibProtectedAccount.requirePositionNotHeld(payer);
+        bytes memory r = _refusal(loan, payer);
+        if (r.length != 0) {
+            assembly ("memory-safe") {
+                revert(add(r, 0x20), mload(r))
+            }
+        }
+    }
+
+    /// @notice What {enforce} would raise now for a holder step on `loanId`
+    ///         paid from `payer`'s vault, ABI-encoded, or empty when it is
+    ///         open or `payer` holds no borrower side of the loan. For the
+    ///         previews: the same rule, so they cannot disagree with it.
+    function refusal(uint256 loanId, address payer) internal view returns (bytes memory) {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        if (!_holdsBorrowerSide(payer, loan)) return "";
+        return _refusal(loan, payer);
+    }
+
+    /// @dev The one rule, in its order: the payer's lock, the borrower
+    ///      token holder's lock, then the wait.
+    function _refusal(LibVaipakam.Loan storage loan, address payer) private view returns (bytes memory) {
+        if (_held(payer)) return abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, payer);
         address holder = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
-        if (holder != address(0) && holder != payer) LibProtectedAccount.requirePositionNotHeld(holder);
+        if (holder != address(0) && holder != payer && _held(holder)) {
+            return abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, holder);
+        }
         uint256 at = _opensAt(loan, payer);
-        if (block.timestamp < at) revert IVaipakamErrors.BorrowerSideNewlyHeld(loan.id, at);
+        if (block.timestamp < at) return abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, loan.id, at);
+        return "";
     }
 
     /// @notice {blocker}, read through its one host (the vault outflow

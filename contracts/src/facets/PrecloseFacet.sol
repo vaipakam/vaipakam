@@ -509,15 +509,18 @@ contract PrecloseFacet is
             // `loan.lender`, whose vault the claim below is paid from.
             // #3396 — the lender's share parks in the renter's vault, under a
             // lien for the lender side, when the token refuses the lender's
-            // vault; the claim row below names it either way.
+            // vault; the claim row below names it either way. #4211 — the
+            // same entry as the return at term, so the early return is
+            // servicing too: it never waits and a lock never refuses it.
             LibFacet.crossFacetCall(
                 abi.encodeCall(
-                    SettlementLegFacet.settleRentalPrecloseSharesOrPark,
+                    SettlementLegFacet.payRentalLegs,
                     (
                         // #3268 — rent pays no principal.
                         LibVaipakam.LegTerms(
                             loanId, loan.lenderTokenId, LibVaipakam.LegPurpose.Repayment, loan.prepayAsset, lenderShare, 0
                         ),
+                        loan.borrower,
                         treasuryFee
                     )
                 ),

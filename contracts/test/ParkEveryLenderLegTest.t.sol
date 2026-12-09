@@ -323,7 +323,7 @@ contract ParkEveryLenderLegTest is SetupTest {
         _scaffold(true);
         _fundVault(borrower, 25 ether);
         vm.prank(address(diamond));
-        bool parked = SettlementLegFacet(address(diamond)).settleRentalPrecloseSharesOrPark(_t(25 ether, 0), 0);
+        bool parked = SettlementLegFacet(address(diamond)).payRentalLegs(_t(25 ether, 0), borrower, 0);
         assertTrue(parked, "parked");
         assertEq(SettlementLegFacet(address(diamond)).getParkedLenderLeg(LOAN).amount, 25 ether, "terminal record");
         assertEq(_bal(bVault), 25 ether, "stays in the renter's vault");

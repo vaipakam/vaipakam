@@ -30,6 +30,7 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {LibPartialRepay} from "../libraries/LibPartialRepay.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 
@@ -519,7 +520,9 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
     ///         the entry acts on, so the two cannot disagree. Checked here in
     ///         the entry's order: a live swap-to-repay commit
     ///         (`IntentPending`), a live refinance request
-    ///         (`RefinanceRequestOpen`), then the loan-level refusals.
+    ///         (`RefinanceRequestOpen`), then the loan-level refusals, then,
+    ///         for a rental, the holder-step guard's (#4211: a lock, or a
+    ///         borrower side newly held).
     ///         NOT covered, and stated so: who may pay (the entry checks the
     ///         caller: an ERC-20 payer not on the lender's side, a rental's
     ///         renter), the payer's balance and approval, the health-factor
@@ -548,6 +551,13 @@ contract RepayPeriodicFacet is DiamondReentrancyGuard, DiamondPausable, IVaipaka
         }
         p.refusal = LibPartialRepay.encoded(LibPartialRepay.refusal(loan, partialAmount));
         if (p.refusal.length != 0) return p;
+        // #4211 — rent paid ahead moves the lender's share out of the stored
+        // renter's vault at the holder's choice, so the holder-step guard
+        // judges it: refused under a lock, waiting while newly held.
+        if (loan.assetType != LibVaipakam.AssetType.ERC20) {
+            p.refusal = LibHolderStepGuard.refusal(loanId, loan.borrower);
+            if (p.refusal.length != 0) return p;
+        }
         if (loan.assetType == LibVaipakam.AssetType.ERC20) {
             (, p.interestCharged, p.lateFee) = LibPartialRepay.erc20Charge(loan, partialAmount);
             p.payerTotal = partialAmount + p.interestCharged;

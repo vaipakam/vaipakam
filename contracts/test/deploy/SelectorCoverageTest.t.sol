@@ -82,7 +82,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         uint256 missing;
         for (uint256 i; i < facets.length; ++i) {
             string memory name = facets[i];
-            string[] memory sigs = _facetSelectorSignatures(name);
+            string[] memory sigs = this.facetSelectorSignatures(name);
             for (uint256 j; j < sigs.length; ++j) {
                 bytes4 sel = bytes4(keccak256(bytes(sigs[j])));
                 if (!_routed[sel]) {
@@ -136,7 +136,7 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
         private
         returns (uint256 found)
     {
-        string[] memory sigs = _facetSelectorSignatures(facet);
+        string[] memory sigs = this.facetSelectorSignatures(facet);
         for (uint256 j; j < sigs.length; ++j) {
             bytes4 sel = bytes4(keccak256(bytes(sigs[j])));
             string memory seen = _firstSigFor[sel];
@@ -158,8 +158,13 @@ contract SelectorCoverageTest is Test, DeployDiamond, DiamondFacetNames {
     ///      compiled artifact. forge writes one artifact per source file
     ///      at `out/<File>.sol/<Contract>.json`; for every facet the file
     ///      basename equals the contract name.
-    function _facetSelectorSignatures(string memory facet)
-        private
+    ///      Read through an external self-call (#4211): the artifact JSON is
+    ///      large and EVM memory is never freed within a frame, so reading
+    ///      all of the facets in the test's own frame ran past the memory
+    ///      limit once the facet count grew. Each read now lives in its own
+    ///      call frame and only the signatures come back.
+    function facetSelectorSignatures(string memory facet)
+        external
         view
         returns (string[] memory)
     {

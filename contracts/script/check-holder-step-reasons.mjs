@@ -52,6 +52,8 @@ export const EXEMPT = {
     'FallbackMatchLegFacet.sol',
     'DefaultedFacet.sol',
     'ForcedSaleFacet.sol',
+    // #3268 — the internal match's principal leg (payMatchedLeg) moved here.
+    'SettlementLegFacet.sol',
   ],
   DEFAULT_TRANSFER: ['FallbackCustodyFacet.sol', 'SettlementLegFacet.sol'],
   SWAP: ['FallbackCustodyFacet.sol'],

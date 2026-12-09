@@ -723,6 +723,15 @@ contract RepayFacetTest is Test {
 
     function test_3299_previewRentalDays() public {
         helperOfferLoan();
+        // #4211 — rent paid ahead waits while the borrower side is newly
+        // held, and the preview says so with the entry's own refusal.
+        (, uint256 opensAt) = VaultOutflowFacet(address(diamond)).holderStepBlocker(2, borrower);
+        assertEq(
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(2, 3).refusal,
+            abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, 2, opensAt),
+            "the preview names the wait"
+        );
+        _pastRentalHolderWait();
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(2);
         RepayPeriodicFacet.PartialRepayPreview memory p =
             RepayPeriodicFacet(address(diamond)).previewPartialRepay(2, 3);

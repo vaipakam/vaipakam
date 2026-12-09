@@ -266,30 +266,6 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
     }
 
     /**
-     * @notice #3396 — a rental early close's two prepay legs, both from the
-     *         stored renter's vault under its move-out exemption: the
-     *         treasury's `treasuryFee` (parked in that vault when the treasury
-     *         refuses it), then the lender's `lenderShare` into the stored
-     *         lender's vault, or, when the token refuses that delivery, left
-     *         in the renter's vault under a lien for the lender side. The
-     *         caller writes the lender claim row either way.
-     * @return parked Whether the lender's share was parked.
-     */
-    function settleRentalPrecloseSharesOrPark(LibVaipakam.LegTerms calldata t, uint256 treasuryFee)
-        external
-        returns (bool parked)
-    {
-        _onlySelf();
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = _checked(s, t);
-        address renter = loan.borrower;
-        LibSanctionedLock.beginMoveOut(s, renter);
-        LibFacet.treasuryShareOrPark(FROM_VAULT, renter, t.asset, treasuryFee);
-        LibSanctionedLock.endMoveOut(s);
-        if (t.amount != 0) parked = _rentalReturnOrPark(s, t, renter);
-    }
-
-    /**
      * @notice #3396 — a voluntary close-out's lender proceeds the Diamond
      *         holds from a sale of the borrower's collateral (the full
      *         swap-to-repay, a filled intent, the collateral sale): into the
@@ -442,7 +418,9 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
      *         delivery, the share stays in `payer`'s vault under a lien for
      *         the lender side, and the caller's claim row names it. It is
      *         credited as servicing (#4211): a return pays only what is owed,
-     *         so it never waits.
+     *         so it never waits. A rental's early close (`precloseDirect`)
+     *         settles through this same entry, with the stored renter as
+     *         `payer`: one rule for both returns.
      * @return parked Whether the lender's share was parked.
      */
     function payRentalLegs(LibVaipakam.LegTerms calldata t, address payer, uint256 treasuryShare)
@@ -857,6 +835,10 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         delete s.parkedHeldLeg[loanId][payer];
         --s.parkedHeldCount[loanId];
         LibEncumbrance.releaseParkedLeg(payer, p.asset, p.amount);
+        // #4211 (S5) — the release draws the parked leg's lien (a payment the
+        // guard already admitted when it was made), so the guard lets it
+        // through; the move below consumes the credit or the step reverts.
+        LibLienDraw.credit(payer, p.asset, p.amount);
         arrived = _moveToStoredLender(
             s, s.loans[loanId], loanId, payer, p.asset, LibVaipakam.AssetType.ERC20, 0, p.amount, OutflowReason.REPAYMENT
         );
