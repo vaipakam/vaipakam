@@ -575,6 +575,8 @@ test('a model citing a range owes each statement in it its own state-keyed oblig
   const { citedIds } = await import('../src/parse.mjs');
   assert.deepEqual(citedIds('VLT-302 to VLT-304, and PRM-001; PLT-040'), ['VLT-302', 'VLT-303', 'VLT-304', 'PLT-040']);
   assert.deepEqual(citedIds('VLT-306 to VLT-302'), ['VLT-306', 'VLT-302'], 'a backward range is its two ids');
+  assert.deepEqual(citedIds('VLT-410, VLT-412 to VLT-414'), ['VLT-410', 'VLT-412', 'VLT-413', 'VLT-414'], 'in the order the text cites them, a range expanded in place');
+  assert.deepEqual(citedIds('VLT-413, VLT-412 to VLT-414'), ['VLT-413', 'VLT-412', 'VLT-414'], 'an id cited twice stays where it was first cited');
   const spec = `${SPEC.replace('| Bind | A second binding, VLT-002 |', '| Bind | A second binding, VLT-002 to VLT-008 |')}\n${STMT('VLT-008', 'refusal', '- **Refused as:** a third binding.\n')}`;
   assert.notEqual(spec, `${SPEC}\n${STMT('VLT-008', 'refusal', '- **Refused as:** a third binding.\n')}`, 'the fixture cites a range');
   const os = [...catalogue([parseFile('docs/CanonicalSpec/vault.md', spec)]).values()].flatMap((d) => d.statements.flatMap((x) => x.obligations)).filter((o) => o.id === 'VLT-008').map(obligationId);
@@ -646,6 +648,11 @@ test('a place where a party cannot exist drops its refusal tests there and owes 
   assert.match(bad(['a lien: Bound', 'stranger', '(VLT-077)'])[0], /cites VLT-077, which does not exist/);
   assert.ok(bad(['a lien: Bound', 'stranger', '(VLT-950)']).some((m) => /reserved id/.test(m)));
   assert.match(bad(['VLT-001', 'signer', '(VLT-001)'])[0], /is a rule; a place by id is a refusal/);
+  assert.match(bad(['VLT-002', 'stranger', '(VLT-001)'])[0], /VLT-002 is cited by the model "a lien"; name the place as "<model>: <state>" there/);
+  // The row's test is owed by the statement the text cites first, a later range notwithstanding.
+  const ranged = all(files([...ROWS, ['a lien: Bound', 'stranger', 'No stranger is there (VLT-006, VLT-001 to VLT-002)']]));
+  assert.ok(ranged.includes('VLT-006 cannot lien.bound.stranger'), 'owed by VLT-006, the first cited');
+  assert.ok(!ranged.some((o) => o.endsWith(' cannot lien.bound.stranger') && !o.startsWith('VLT-006 ')));
   assert.match(bad(['a lien: Bound', 'signer', '(VLT-001)'])[0], /signer is named twice for this place/);
   // No table: nothing dropped, nothing added.
   assert.deepEqual(before.filter((o) => o.includes(' cannot ')), []);

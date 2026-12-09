@@ -388,6 +388,7 @@ export function readImpossible(glossary, models, statements) {
   const byId = new Map(statements.filter((s) => !s.held).map((s) => [s.id, s]));
   const fail = (r, message) => errors.push({ file: r.file, line: r.line, message: `"${r.where}": ${message}` });
   const seen = new Map();
+  const inModels = citations(models);
   for (const r of glossary.impossible ?? []) {
     const where = r.where.trim();
     let place;
@@ -395,6 +396,8 @@ export function readImpossible(glossary, models, statements) {
       const s = byId.get(where);
       if (!s) { fail(r, `${where} is not a statement of the checked set`); continue; }
       if (s.kind !== 'refusal') { fail(r, `${where} is a ${s.kind}; a place by id is a refusal`); continue; }
+      const citing = uniq((inModels.get(where) ?? []).map((c) => c.model.name));
+      if (citing.length) { fail(r, `${where} is cited by the model${citing.length > 1 ? 's' : ''} ${citing.map((x) => `"${x}"`).join(', ')}; name the place as "<model>: <state>" there, for a place by id is a refusal no model cites`); continue; }
       place = { key: where.toLowerCase(), matches: (o, party) => o.id === where && o.kind === 'functional' && o.key === party };
     } else {
       const m = /^(.+?):\s*([^,]+?)(?:,\s*(.+))?$/.exec(where);
