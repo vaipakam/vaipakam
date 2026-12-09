@@ -57,6 +57,11 @@ Closes #4009. The keeper pass that announces silences and records
 divergences ships with it, disarmed (the cross-check reading pass, armed by
 its own switch); it reads each active loan's assets every minute, sends a
 note only when the guard's record would change, and tells the operators.
+A token priced by rate is watched through its binding: the pass reads each
+nominated token's rate binding and watches the underlying asset in its
+place, each asset once however many tokens reach it, and its alerts name
+the tokens priced from that asset. A binding it cannot read is named in the
+run's log, and the token is not watched in its place.
 Attaching the signed reading to liquidations and defaults is #4010.
 
 > Caveat: a rate-priced token is cross-checked on its underlying asset, so its cross-check is set, read and announced on the underlying.

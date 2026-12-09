@@ -38,6 +38,11 @@
 //      (the same nomination the price checkpoint pass uses). Only those loans
 //      reach a close-out that reads the cross-check. The indexer only
 //      nominates; the guard decides.
+//   2b. Per nominated token, its rate binding (`config(RateBinding, token)`,
+//      then `rateBindingOf`). A token priced by rate is cross-checked on the
+//      binding's underlying asset, never on the token itself, so the
+//      underlying is watched in its place; the watched list holds each asset
+//      once. A binding that cannot be read is named, never guessed.
 //   3. Per asset, at most ASSETS_PER_RUN in rotation: its cross-check state
 //      and divergence record. An asset with no source (`feedId` 0) is
 //      skipped. A read that fails is named, never guessed.
@@ -79,6 +84,52 @@ export const ALERT_REPEAT_SEC = 6 * 60 * 60;
 
 const ZERO = /^0x0{40}$/i;
 const ZERO_ID = /^0x0{64}$/i;
+
+/**
+ * `PriceGuardState.Kind.RateBinding`: subject = the token, value = the hash
+ * of the rate binding that prices it (0: none). Pinned against the enum's
+ * order by the test.
+ */
+export const RATE_BINDING_KIND = 20;
+
+/** A token as the guard's config subject: `bytes32(uint256(uint160(token)))`. */
+export function tokenSubject(token: Address): Hex {
+  return `0x${token.slice(2).toLowerCase().padStart(64, '0')}` as Hex;
+}
+
+/**
+ * One asset the guard actually cross-checks, with the nominated tokens it
+ * stands for. A token priced by a rate binding is cross-checked on the
+ * binding's underlying asset (the guard's rate read checks the underlying,
+ * never the wrapper), so the wrapper is watched through it.
+ */
+export interface WatchedAsset {
+  asset: Address;
+  /** Nominated rate-priced tokens this asset was reached through. */
+  via: Address[];
+}
+
+/**
+ * Merges resolved (nominated, checked) pairs into the checked assets, first
+ * appearance first, each once. Pure.
+ */
+export function dedupeWatched(pairs: { nominated: Address; checked: Address }[]): WatchedAsset[] {
+  const out: WatchedAsset[] = [];
+  const at = new Map<string, WatchedAsset>();
+  for (const { nominated, checked } of pairs) {
+    const k = checked.toLowerCase();
+    let w = at.get(k);
+    if (!w) {
+      w = { asset: checked, via: [] };
+      at.set(k, w);
+      out.push(w);
+    }
+    if (nominated.toLowerCase() !== k && !w.via.some((v) => v.toLowerCase() === nominated.toLowerCase())) {
+      w.via.push(nominated);
+    }
+  }
+  return out;
+}
 
 /** The part of `CrossCheckState` the pass reads. */
 export interface CrossCheckView {
@@ -125,6 +176,8 @@ export function notesDue(v: CrossCheckView, divergentSince: bigint): { wait: boo
 /** One asset's outcome in a run. */
 export interface AssetOutcome {
   asset: Address;
+  /** Nominated rate-priced tokens whose cross-check is this asset's. */
+  via: Address[];
   view: CrossCheckView | null;
   divergentSince: bigint;
   /** The wait note landed this run. */
@@ -187,12 +240,14 @@ export function alertTexts(r: CrossCheckReport): { key: string; text: string; cl
   for (const o of r.outcomes) {
     const v = o.view;
     if (v === null) continue;
+    const via =
+      o.via.length > 0 ? ` (it also prices ${o.via.join(', ')}, by rate, so this applies to ${o.via.length === 1 ? 'that token' : 'those tokens'} too)` : '';
     const key = `crossCheckDiverging:${r.chainId}:${o.asset.toLowerCase()}`;
     if (o.waitNoted) {
       out.push({
         key: `crossCheckWait:${r.chainId}:${o.asset.toLowerCase()}`,
         text:
-          `Chain ${r.chainId}: the cross-check source holds no counting reading for ${o.asset} (feed ${v.feedId}) while a step needs one; ` +
+          `Chain ${r.chainId}: the cross-check source holds no counting reading for ${o.asset} (feed ${v.feedId})${via} while a step needs one; ` +
           'the silence is now announced on the price guard, so a close-out may use the primary price alone once its wait has passed, until twice the wait. ' +
           'New borrowing and withdrawals on this asset stay refused until a counting reading arrives.',
         repeatSec: 0,
@@ -203,14 +258,14 @@ export function alertTexts(r: CrossCheckReport): { key: string; text: string; cl
       out.push({
         key,
         text:
-          `Chain ${r.chainId}: the cross-check reading for ${o.asset} differs from the primary by ${v.deviationBps} bps${since} ` +
+          `Chain ${r.chainId}: the cross-check reading for ${o.asset}${via} differs from the primary by ${v.deviationBps} bps${since} ` +
           `(primary ${v.primary}, reading ${v.reading}${v.muted ? ', cross-check muted' : ''}). Steps on this answer are refused while it lasts.`,
         repeatSec: ALERT_REPEAT_SEC,
       });
     } else if (o.divergenceNoted === 'end') {
       out.push({
         key: `crossCheckAgrees:${r.chainId}:${o.asset.toLowerCase()}`,
-        text: `Chain ${r.chainId}: the cross-check reading for ${o.asset} agrees with the primary again; the divergence is recorded as ended.`,
+        text: `Chain ${r.chainId}: the cross-check reading for ${o.asset}${via} agrees with the primary again; the divergence is recorded as ended.`,
         clear: key,
         repeatSec: 0,
       });
@@ -243,6 +298,9 @@ export function describeReport(r: CrossCheckReport): string {
     `guard=${r.guard}`,
     `watched=${r.watched}`,
     `read=${read.length}`,
+    ...(r.outcomes.some((o) => o.via.length > 0)
+      ? [`via=${r.outcomes.filter((o) => o.via.length > 0).map((o) => `${o.asset}<-${o.via.join('+')}`).join(',')}`]
+      : []),
     `silent=${silent.length > 0 ? silent.join(',') : 'none'}`,
     `diverging=${diverging.length > 0 ? diverging.join(',') : 'none'}`,
     `noted=${noted.length > 0 ? noted.join(',') : 'none'}`,
@@ -310,7 +368,50 @@ export async function noteOnce(chainId: number, diamond: Address, deps: CrossChe
   const take = Math.min(ASSETS_PER_RUN, nominated.length);
   const batch = Array.from({ length: take }, (_, i) => nominated[(start + i) % nominated.length]);
 
-  for (const asset of batch) {
+  // A rate-priced token is cross-checked on its binding's underlying, so the
+  // watched asset is the underlying. A binding that cannot be read is
+  // reported, never guessed at: watching the wrapper instead would read a
+  // cross-check the guard never applies to its price.
+  const pairs: { nominated: Address; checked: Address }[] = [];
+  let pastDeadline = false;
+  for (const token of batch) {
+    try {
+      const hash = (await boundedCall(cutoff, 'the rate binding', () =>
+        deps.client.readContract({
+          address: guard,
+          abi: ABI,
+          functionName: 'config',
+          args: [RATE_BINDING_KIND, tokenSubject(token)],
+        }),
+      )) as Hex;
+      if (ZERO_ID.test(hash)) {
+        pairs.push({ nominated: token, checked: token });
+        continue;
+      }
+      const binding = (await boundedCall(cutoff, 'the rate binding', () =>
+        deps.client.readContract({ address: guard, abi: ABI, functionName: 'rateBindingOf', args: [hash] }),
+      )) as { underlying: Address };
+      if (!binding || typeof binding.underlying !== 'string' || ZERO.test(binding.underlying)) {
+        sender.noteUnread(`bind:${token}`, `the rate binding ${hash} names no underlying asset`);
+        continue;
+      }
+      pairs.push({ nominated: token, checked: binding.underlying });
+    } catch (err) {
+      if (err instanceof PastRunDeadline) {
+        sender.noteUnread(`bind:${token}`, late);
+        pastDeadline = true;
+        break;
+      }
+      const c = classify(err);
+      sender.noteUnread(
+        `bind:${token}`,
+        'refused' in c ? `the guard refuses the rate binding reads (${c.refused})` : `the rate binding could not be read (${c.unread})`,
+      );
+    }
+  }
+  const watched = pastDeadline ? [] : dedupeWatched(pairs);
+
+  for (const { asset, via } of watched) {
     const key = `read:${asset}`;
     let view: CrossCheckView;
     let since: bigint;
@@ -336,7 +437,7 @@ export async function noteOnce(chainId: number, diamond: Address, deps: CrossChe
       );
       continue;
     }
-    const outcome: AssetOutcome = { asset, view, divergentSince: since, waitNoted: false, divergenceNoted: null };
+    const outcome: AssetOutcome = { asset, via, view, divergentSince: since, waitNoted: false, divergenceNoted: null };
     report.outcomes.push(outcome);
     const due = notesDue(view, since);
     if (due.wait) {
