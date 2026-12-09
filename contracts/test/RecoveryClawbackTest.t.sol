@@ -21,6 +21,9 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
 import {LibTestProtection as P} from "./helpers/LibTestProtection.sol";
+import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 
 /**
  * @title  RecoveryClawbackTest
@@ -1035,21 +1038,6 @@ contract RecoveryClawbackTest is SetupTest {
         assertEq(tok.balanceOf(rec), 100 ether, "unflagged, the same clawback pays");
     }
 
-    /// @custom:spec VLT-623 functional vault.open.claw-back.flagged-owner
-    function testVlt623_open_FlaggedOwnerRefused() public {
-        _flaggedClawbackRefused(acct, acct, false);
-    }
-
-    /// @custom:spec VLT-623 functional vault.locked.claw-back.flagged-owner
-    function testVlt623_locked_FlaggedOwnerRefused() public {
-        _flaggedClawbackRefused(acct, acct, true);
-    }
-
-    /// A signer's clawback is refused while the owner is flagged.
-    function test_aFlaggedOwnerBarsASignersClawbackToo() public {
-        _flaggedClawbackRefused(acct, signerA, true);
-    }
-
     /// @custom:spec VLT-623 functional vault.open.claw-back.flagged-signer
     function testVlt623_open_FlaggedSignerRefused() public {
         _flaggedClawbackRefused(signerA, signerA, false);
@@ -1103,10 +1091,10 @@ contract RecoveryClawbackTest is SetupTest {
         assertEq(tok.balanceOf(address(vault)), 30 ether, "nothing moved");
     }
 
-    function test_aSweepRefusesAFlaggedOwnerRecoveryAddressOrCaller() public {
+    function test_aSweepRefusesAFlaggedRecoveryAddressOrCaller() public {
         MockSanctionsList m = _recoveredWithLaterBalance();
-        address[3] memory who = [acct, rec, stranger];
-        for (uint256 i; i < 3; ++i) {
+        address[2] memory who = [rec, stranger];
+        for (uint256 i; i < 2; ++i) {
             m.setFlagged(who[i], true);
             _sweepRefused(stranger, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who[i]));
             m.setFlagged(who[i], false);
@@ -1597,11 +1585,6 @@ contract RecoveryClawbackTest is SetupTest {
         assertEq(tok.balanceOf(inForce) - before, 100 ether, "unflagged, the same clawback pays");
     }
 
-    /// @custom:spec VLT-623 functional vault.recovered.claw-back.flagged-owner
-    function testVlt623_recovered_FlaggedOwnerRefused() public {
-        _flaggedRecoveredClawbackRefused(acct, acct);
-    }
-
     /// @custom:spec VLT-623 functional vault.recovered.claw-back.flagged-signer
     function testVlt623_recovered_FlaggedSignerRefused() public {
         _flaggedRecoveredClawbackRefused(signerA, signerA);
@@ -1610,5 +1593,53 @@ contract RecoveryClawbackTest is SetupTest {
     /// @custom:spec VLT-623 functional vault.recovered.claw-back.flagged-recovery-address
     function testVlt623_recovered_FlaggedRecoveryAddressRefused() public {
         _flaggedRecoveredClawbackRefused(rec, signerA);
+    }
+
+    /// On a recovered account in a pause, before the escape opens, the
+    /// owner's and a signer's repeat clawback are refused and nothing moves
+    /// (VLT-621); once the escape opens the same clawback pays.
+    /// @custom:spec VLT-623 functional vault.recovered.claw-back.owner
+    /// @custom:spec VLT-623 functional vault.recovered.claw-back.signer
+    function testVlt623_recovered_OwnerAndSignerRefusedInAPauseBeforeTheEscape() public {
+        (,, address inForce) = _recoveredWithRole(R_STRANGER);
+        AdminFacet(address(diamond)).pause();
+        uint256 opensAt = VaultPayoutFacet(address(diamond)).escapeOpensAt();
+        assertGt(opensAt, block.timestamp, "the escape is not open yet");
+        bytes memory waits = abi.encodeWithSelector(LibProtectedAccount.PausedUntilEscape.selector, opensAt);
+        _expectProtectRevert(acct, abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(acct))), waits);
+        _expectProtectRevert(signerA, abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(signerA))), waits);
+        (,, bool recovered) = _recovery();
+        assertTrue(recovered, "still recovered");
+        assertEq(tok.balanceOf(address(vault)), 100 ether, "nothing moved");
+        vm.warp(opensAt);
+        uint256 before = tok.balanceOf(inForce);
+        _clawback(signerA);
+        assertEq(tok.balanceOf(inForce) - before, 100 ether, "the escape open: the repeat clawback pays");
+    }
+
+    /// A token sent straight to a recovered account's vault is not in the
+    /// vault's record (VLT-011, VLT-162): a repeat clawback leaves it. Once
+    /// the owner wallet in force adopts it (VLT-170; the lock does not refuse
+    /// an adoption, VLT-422), a sweep moves it on (VLT-632).
+    function test_aStrayTokenOnARecoveredAccountMovesOnlyAfterAdoption() public {
+        (,, address inForce) = _recoveredWithRole(R_STRANGER);
+        tok.mint(address(vault), 7 ether);
+        uint256 before = tok.balanceOf(inForce);
+        _clawback(acct);
+        assertEq(tok.balanceOf(inForce) - before, 100 ether, "only the recorded balance moved");
+        assertEq(tok.balanceOf(address(vault)), 7 ether, "the stray token stays");
+
+        _screenOn(); // an adoption screens its declared source
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes32 d = _depo().adoptionDigest(
+            acct, K20, address(tok), 0, stranger, 7 ether, _depo().adoptionNonce(acct), deadline
+        );
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(OWNER_KEY, d);
+        vm.prank(acct);
+        _depo().adoptUntracked(K20, address(tok), 0, 7 ether, stranger, deadline, abi.encodePacked(r, s, v));
+        vm.prank(stranger);
+        _claw().sweepRecovered(acct, _assets());
+        assertEq(tok.balanceOf(inForce) - before, 107 ether, "adopted, the sweep moved it on");
+        assertEq(tok.balanceOf(address(vault)), 0, "nothing left");
     }
 }

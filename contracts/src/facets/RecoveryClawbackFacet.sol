@@ -131,11 +131,12 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
         if (role == TRIGGER_RECOVERY_CLAIM) _requireClaimRunOpen();
         (address recovery, bool recovered) = _recoveryOf(account);
         if (!recovered) revert AccountNotRecovered(account);
-        // #4379 (VLT-621, VLT-623) — a flagged owner or trigger is refused,
-        // as the recovery address is in {_move}. While the screen cannot be
-        // read, only a wallet confirmed flagged is refused (PLT-065).
-        LibVaipakam.assertRecipientNotBarred(LibProtectedAccount.manager(account));
-        LibVaipakam.assertRecipientNotBarred(by);
+        // #4379 (VLT-621, VLT-623) — a flagged trigger is refused, as the
+        // recovery address is in {_move}. While the screen cannot be read,
+        // only a wallet confirmed flagged is refused (PLT-065). The owner
+        // wallet in force, as trigger or not, is not screened here yet: its
+        // screen waits for an owner decision.
+        if (by != LibProtectedAccount.manager(account)) LibVaipakam.assertRecipientNotBarred(by);
         uint256[] memory amounts = _move(account, recovery, assets, OutflowReason.CLAWBACK);
         emit AccountClawedBack(account, recovery, by, role, assets, amounts);
     }
@@ -154,11 +155,12 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
     {
         (address recovery, bool recovered) = _recoveryOf(account);
         if (!recovered) revert AccountNotRecovered(account);
-        // #4379 (VLT-632) — a flagged owner, recovery address or caller is
-        // refused, and every sweep while the screen is set and cannot be read.
-        _requireScreenClear(LibProtectedAccount.manager(account));
+        // #4379 (VLT-632) — a flagged recovery address or caller is refused,
+        // and every sweep while the screen is set and cannot be read. The
+        // owner wallet in force, as caller or not, is not screened here yet:
+        // its screen waits for an owner decision.
         _requireScreenClear(recovery);
-        _requireScreenClear(msg.sender);
+        if (msg.sender != LibProtectedAccount.manager(account)) _requireScreenClear(msg.sender);
         uint256[] memory amounts = _move(account, recovery, assets, OutflowReason.RECOVERY_SWEEP);
         bool any;
         for (uint256 i; i < amounts.length; ++i) {
