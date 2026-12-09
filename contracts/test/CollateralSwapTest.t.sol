@@ -12,6 +12,7 @@ import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
+import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -589,6 +590,112 @@ contract CollateralSwapTest is InstantMarketBase {
             taker, loanId, abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, loanId, at)
         );
         assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "nothing sold");
+    }
+
+    /// @dev #4211 — the wait counts from the borrower side's receipt. The
+    ///      side reaches `buyer` by `how`: 0 a sale (a market operator the
+    ///      holder approved moves it), 1 a hand-over (the holder's own
+    ///      transfer). An instant before the wait ends the swap is refused,
+    ///      and the preview names the same refusal; at the end it runs.
+    function _swapAcrossTheWait(uint8 how) internal {
+        uint256 loanId = _open(true);
+        uint256 tokenId = _loan(loanId).borrowerTokenId;
+        address buyer = makeAddr("buyer");
+        if (how == 0) {
+            address market = makeAddr("market");
+            LibTestPositionNFT.waitOutCooldown(address(diamond), tokenId);
+            vm.prank(taker);
+            LibTestPositionNFT.core(address(diamond)).approve(market, tokenId);
+            vm.prank(market);
+            LibTestPositionNFT.core(address(diamond)).transferFrom(taker, buyer, tokenId);
+        } else {
+            LibTestPositionNFT.move(address(diamond), tokenId, buyer);
+        }
+        uint256 received = vm.getBlockTimestamp();
+        assertEq(LibTestPositionNFT.core(address(diamond)).heldSince(tokenId), received, "held from the receipt");
+        (, uint256 at) = VaultOutflowFacet(address(diamond)).holderStepBlocker(loanId, buyer);
+        assertGt(at, received, "a wait from the receipt");
+
+        _calmAt(at - 1);
+        bytes memory refusal = abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, loanId, at);
+        assertEq(
+            CollateralSwapCheckFacet(address(diamond)).previewSwapCollateral(loanId, buyer, newColl, 0).refusal,
+            refusal,
+            "the preview names the wait"
+        );
+        _expectSwapRevert(buyer, loanId, refusal);
+
+        _calmAt(at);
+        assertEq(
+            CollateralSwapCheckFacet(address(diamond)).previewSwapCollateral(loanId, buyer, newColl, 0).refusal,
+            "",
+            "the preview clears with the wait"
+        );
+        _swap(buyer, loanId);
+        assertEq(_loan(loanId).collateralAsset, newColl, "swapped once the wait is over");
+        assertEq(_loan(loanId).borrower, buyer, "in the new holder's vault");
+    }
+
+    /// @dev Land the clock exactly on `t` with both pairs calm: a checkpoint
+    ///      in each of the two whole hours before `t`'s hour (one already
+    ///      passed is taken as written by an earlier call), then `t` itself.
+    ///      (LibTestCalmPair moves the clock past its own hour, so it cannot
+    ///      land on a chosen instant.)
+    function _calmAt(uint256 t) internal {
+        uint256 hourStart = (t / 1 hours) * 1 hours;
+        address[] memory assets = new address[](3);
+        (assets[0], assets[1], assets[2]) = (mockERC20, mockCollateralERC20, newColl);
+        for (uint256 back = 2; back >= 1; --back) {
+            uint256 h = hourStart - back * 1 hours;
+            uint256 now_ = vm.getBlockTimestamp();
+            if (now_ >= h + 1 hours) continue; // that hour's checkpoint is already written
+            if (now_ < h) vm.warp(h);
+            SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        }
+        vm.warp(t);
+    }
+
+    /// @custom:spec VLT-157 extra
+    function test_waitAfterASale_refusedAnInstantBefore_runsAtTheEnd() public {
+        _swapAcrossTheWait(0);
+    }
+
+    /// @custom:spec VLT-157 extra
+    function test_waitAfterAHandOver_refusedAnInstantBefore_runsAtTheEnd() public {
+        _swapAcrossTheWait(1);
+    }
+
+    /// @dev Under the holder's lock the swap is refused and the preview
+    ///      names the lock; past the wait, so the lock alone refuses.
+    /// @custom:spec VLT-422 extra
+    function test_previewNamesTheLock() public {
+        uint256 loanId = _open(true);
+        (, uint256 at) = VaultOutflowFacet(address(diamond)).holderStepBlocker(loanId, taker);
+        _calmAt(at + 3 hours);
+        vm.prank(taker);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        bytes memory refusal = abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, taker);
+        assertEq(
+            CollateralSwapCheckFacet(address(diamond)).previewSwapCollateral(loanId, taker, newColl, 0).refusal,
+            refusal,
+            "the preview names the lock"
+        );
+        _expectSwapRevert(taker, loanId, refusal);
+    }
+
+    /// @dev Inside the wait on the holder's own loan: the preview names the
+    ///      same refusal the step raises.
+    /// @custom:spec VLT-157 extra
+    function test_previewNamesTheWait() public {
+        uint256 loanId = _open(true);
+        VaultOutflowFacet(address(diamond)).setWithdrawalDelay(72 hours);
+        (, uint256 at) = VaultOutflowFacet(address(diamond)).holderStepBlocker(loanId, taker);
+        assertGt(at, vm.getBlockTimestamp(), "inside the delay");
+        assertEq(
+            CollateralSwapCheckFacet(address(diamond)).previewSwapCollateral(loanId, taker, newColl, 0).refusal,
+            abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, loanId, at),
+            "the preview names the wait"
+        );
     }
 
     function test_refusedForAFlaggedCallerOrLender() public {
