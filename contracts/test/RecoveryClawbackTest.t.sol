@@ -879,7 +879,8 @@ contract RecoveryClawbackTest is SetupTest {
         _refusedChange(R_FORMER_DESTINATION);
     }
 
-    /// @custom:spec VLT-605 functional recovery-address.in-force.ask-a-change.waiting-recovery-address
+    /// A waiting recovery address cannot ask a change itself. Untagged: with
+    /// a change waiting the state is Changing, not In force (#4387).
     function testVlt605_change_WaitingRecoveryAddressRefused() public {
         _refusedChange(R_WAITING_RECOVERY);
     }
