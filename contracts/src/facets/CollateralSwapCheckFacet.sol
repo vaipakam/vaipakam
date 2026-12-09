@@ -26,6 +26,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {CollateralSwapFacet} from "./CollateralSwapFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
+import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 
 /**
@@ -211,7 +212,15 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         uint256 ltv = RiskFacet(address(this)).calculateLTV(loanId);
         if (ltv > slotMaxLtvBps) revert SwapInLtvAboveSlot(ltv, slotMaxLtvBps);
-        LibNewLoanRisk.requireAdmissible(loanId, LibVaipakam.storageSlot().loans[loanId].collateralAsset);
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibNewLoanRisk.requireAdmissible(loanId, loan.collateralAsset);
+        // #4164 (PRC-540) — the swap pledges the loan's collateral in the new
+        // asset as an opening would, so the new asset's exposure limit
+        // admits it too. The lien has already moved the pledge, so the host
+        // asks the total as it now stands.
+        CollateralConcentrationFacet(address(this)).requirePledgedWithinLimit(
+            loan.collateralAsset, loan.collateralAmount
+        );
     }
 
     /// @notice The oracle's expected output for `amount` of `fromAsset` in

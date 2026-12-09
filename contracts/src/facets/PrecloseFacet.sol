@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
+import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
@@ -1168,6 +1169,17 @@ contract PrecloseFacet is
         // holder-change comparison read new-vs-new and never reset the
         // paid-notification flag on an obligation transfer.
         address previousBorrower = loan.borrower;
+        // #4164 (PRC-540, PRC-541) — the incoming borrower's pledge is new
+        // exposure where it is larger than the one just released: it must
+        // then fit under the collateral's exposure limit. The old lien is
+        // already released, so the whole new pledge is what is added now.
+        if (
+            loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
+            loan.collateralAssetType == LibVaipakam.AssetType.ERC20 &&
+            offer.collateralAmount > loan.collateralAmount
+        ) {
+            CollateralConcentrationFacet(address(this)).requireExposureRoom(loan.collateralAsset, offer.collateralAmount);
+        }
         loan.borrower = newBorrower;
         LibLoanCollateral.set(loan, offer.collateralAmount);
         // #569 Codex #572 P1 #2 (2026-06-13) — copy the incoming offer's

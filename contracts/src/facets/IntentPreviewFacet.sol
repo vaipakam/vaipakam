@@ -221,7 +221,9 @@ contract IntentPreviewFacet {
         // use, so the three cannot disagree about a refusal.
         {
             OfferPriceGuardFacet.OriginationRefusal refusal = OfferPriceGuardFacet(address(this))
-                .previewOriginationRefusal(counterpartyOfferId, res.matchAmount, 0, lender, s.offers[counterpartyOfferId].creator);
+                .previewOriginationRefusal(
+                    counterpartyOfferId, res.matchAmount, 0, lender, s.offers[counterpartyOfferId].creator, res.reqCollateral
+                );
             if (refusal != OfferPriceGuardFacet.OriginationRefusal.None) {
                 res.matchError = refusal == OfferPriceGuardFacet.OriginationRefusal.CadenceNotAdmitted
                     ? LibOfferMatch.MatchError.CadenceNotAdmitted
@@ -231,6 +233,8 @@ contract IntentPreviewFacet {
                             ? LibOfferMatch.MatchError.OfferHolderFlagged
                         : refusal == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing
                             ? LibOfferMatch.MatchError.NetworkClosing
+                        : refusal == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached
+                            ? LibOfferMatch.MatchError.ExposureLimitReached
                             : LibOfferMatch.MatchError.PriceGuardRefused;
                 res.ok = false;
                 return res;

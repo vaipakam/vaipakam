@@ -54,9 +54,15 @@ library LibCollateralStamp {
         uint8 effTier = ok ? abi.decode(ret, (uint8)) : 0;
         loan.liquidationLtvBpsAtInit = uint16(LibVaipakam.cfgTierLiquidationLtvBps(effTier));
         // #3685 — the cap and the concentration level from the one host the
-        // admission gate reads, so the stamp and the gate cannot differ.
-        (uint256 assetCap,, uint8 level,) =
-            CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(loan.collateralAsset);
+        // admission gate reads, so the stamp and the gate cannot differ. At
+        // origination the same call admits what the loan adds to its
+        // collateral's pledged total under the exposure limit (#4164,
+        // PRC-540); a collateral swap asks the limit in its own check
+        // (`CollateralSwapCheckFacet.requireSwapAdmissible`), after the lien
+        // has moved the pledge onto the new asset.
+        (uint256 assetCap,, uint8 level,) = fresh
+            ? CollateralConcentrationFacet(address(this)).openingCap(loan.id)
+            : CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(loan.collateralAsset);
         loan.initLtvCapBpsAtInit = uint16(assetCap);
         if (level != 0 || !fresh) LibVaipakam.storageSlot().loanConcentrationAtInit[loan.id] = level;
         _stampLiqDiscount(loan, fresh);

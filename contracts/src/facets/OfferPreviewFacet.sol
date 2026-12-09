@@ -20,7 +20,6 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
-import {LegalFacet} from "./LegalFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
@@ -518,43 +517,38 @@ contract OfferPreviewFacet {
             }
         }
 
-        // #3734 / #3864 — loan creation asks the opening rule before its
-        // cadence: the network is open (`NetworkClosing`, reported first),
-        // then both parties' Terms acceptance (the exiting seller of a sale
-        // vehicle is not asked).
+        // #3734 / #3864 / #3025 / #3358 / #4164 — loan creation then asks its
+        // origination rules: the opening rule (the network is open, then both
+        // parties' Terms; a vehicle's seller is not asked, and the offer
+        // token's holder is), the exposure limit on the loan's collateral,
+        // the cadence (a vehicle is exempt) and the offer's price-move guard.
+        // Asked of their one preview host, the one the match and intent
+        // previews ask too, so the three report the same refusal.
         {
-            OfferAcceptFacet.AcceptError opening =
-                _openingRefusal(_saleLoanId == 0 ? offer.creator : address(0), acceptor);
-            // #3744 — the holder of the offer's token takes the loan side, so
-            // it must have accepted the Terms in force too.
-            if (opening == OfferAcceptFacet.AcceptError.None && _saleLoanId == 0 && offerHolder != offer.creator) {
-                opening = _openingRefusal(offerHolder, address(0));
-            }
-            if (opening != OfferAcceptFacet.AcceptError.None) {
-                preview.errorCode = opening;
+            OfferPriceGuardFacet.OriginationRefusal r = OfferPriceGuardFacet(address(this)).previewAcceptOrigination(
+                OfferPriceGuardFacet.AcceptOrigination({
+                    offerId: offerId,
+                    saleLoanId: _saleLoanId,
+                    creator: offer.creator,
+                    holder: offerHolder,
+                    acceptor: acceptor,
+                    cadence: LibCadenceAdmission.originationTermsFromMemory(offer, preview.effectivePrincipal),
+                    collateralAsset: offer.collateralAsset,
+                    collateralAmount: preview.collateralAmount
+                })
+            );
+            if (r != OfferPriceGuardFacet.OriginationRefusal.None) {
+                preview.errorCode = r == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing
+                    ? OfferAcceptFacet.AcceptError.NetworkClosing
+                    : r == OfferPriceGuardFacet.OriginationRefusal.TermsNotAccepted
+                        ? OfferAcceptFacet.AcceptError.TermsNotAccepted
+                        : r == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached
+                            ? OfferAcceptFacet.AcceptError.ExposureLimitReached
+                            : r == OfferPriceGuardFacet.OriginationRefusal.CadenceNotAdmitted
+                                ? OfferAcceptFacet.AcceptError.CadenceNotAdmitted
+                                : OfferAcceptFacet.AcceptError.PriceGuardRefused;
                 return preview;
             }
-        }
-
-        // #3025 — loan creation re-admits the offer's cadence on the loan it
-        // opens (inside `initiateLoan`, after every check above and before the
-        // refinance hook below), so a cadence the rule no longer admits is
-        // reported here rather than discovered at signing. The lender-sale
-        // vehicle is exempt there, so it is here.
-        if (_saleLoanId == 0) {
-            try OfferPreviewFacet(address(this)).requireCadenceAdmitted(
-                LibCadenceAdmission.originationTermsFromMemory(offer, preview.effectivePrincipal)
-            ) {} catch {
-                preview.errorCode = OfferAcceptFacet.AcceptError.CadenceNotAdmitted;
-                return preview;
-            }
-        }
-
-        // #3358 — loan creation then asks the offer's price-move guard, the
-        // same entry, so a fill the guard would refuse is reported here.
-        if (!_priceGuardsClear(s, offerId, 0)) {
-            preview.errorCode = OfferAcceptFacet.AcceptError.PriceGuardRefused;
-            return preview;
         }
 
         // #3635 A — loan creation then sets a linked offer's rate, refusing
@@ -866,39 +860,6 @@ contract OfferPreviewFacet {
     function requireOriginationCadenceAdmitted(LibCarried.CadenceTerms calldata f) external view {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         LibCadenceAdmission.enforce(LibCadenceAdmission.originationTermsFromFigures(f));
-    }
-
-    /// @dev #3734 / #3864 — the opening rule's refusal for a loan between
-    ///      `a` and `b` (0 = skip), asked of the rule's one host: the closing
-    ///      state first, then the parties' Terms. A failed read refuses as
-    ///      the Terms refusal, never as an all-clear.
-    function _openingRefusal(address a, address b) private view returns (OfferAcceptFacet.AcceptError) {
-        (bool ok, bytes memory r) =
-            address(this).staticcall(abi.encodeWithSelector(LegalFacet.openingBlocker.selector, a, b));
-        if (!ok) return OfferAcceptFacet.AcceptError.TermsNotAccepted;
-        (uint64 closingSince, address wallet,) = abi.decode(r, (uint64, address, uint32));
-        if (closingSince != 0) return OfferAcceptFacet.AcceptError.NetworkClosing;
-        if (wallet != address(0)) return OfferAcceptFacet.AcceptError.TermsNotAccepted;
-        return OfferAcceptFacet.AcceptError.None;
-    }
-
-    /// @dev Whether the price-move guards on `offerId` and `otherOfferId`
-    ///      (0 = none) would let a fill through now. Loan creation asks
-    ///      `requireOfferPriceGuardsClear` only when one of them carries a
-    ///      guard, so this asks only then too.
-    function _priceGuardsClear(LibVaipakam.Storage storage s, uint256 offerId, uint256 otherOfferId)
-        private
-        view
-        returns (bool)
-    {
-        if (s.offerPriceGuard[offerId].maxMoveBps == 0 && s.offerPriceGuard[otherOfferId].maxMoveBps == 0) {
-            return true;
-        }
-        try OfferPriceGuardFacet(address(this)).requireOfferPriceGuardsClear(offerId, otherOfferId) {
-            return true;
-        } catch {
-            return false;
-        }
     }
 
     /**

@@ -1406,7 +1406,7 @@ contract HelperTest {
     /// @dev #3685 — the new-loan cap host and collateral concentration.
     ///      Mirrors `DeployDiamond._getCollateralConcentrationSelectors`.
     function getCollateralConcentrationFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](12);
         selectors[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         selectors[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         selectors[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -1414,6 +1414,11 @@ contract HelperTest {
         selectors[4] = CollateralConcentrationFacet.getConcentration.selector;
         selectors[5] = CollateralConcentrationFacet.newLoanInitLtvCapBps.selector;
         selectors[6] = CollateralConcentrationFacet.loanConcentrationAtInit.selector;
+        selectors[7] = CollateralConcentrationFacet.setExposureLimit.selector;
+        selectors[8] = CollateralConcentrationFacet.getExposure.selector;
+        selectors[9] = CollateralConcentrationFacet.previewNewExposure.selector;
+        selectors[10] = CollateralConcentrationFacet.openingCap.selector;
+        selectors[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
     }
 
     /// @dev #3681 — the loan reserve and the standing instructions.
@@ -3363,7 +3368,7 @@ contract HelperTest {
     /// #3358 — the maker's price-move guard. Mirrors
     /// `DeployDiamond._getOfferPriceGuardSelectors`.
     function getOfferPriceGuardFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](8);
+        selectors = new bytes4[](9);
         selectors[0] = OfferPriceGuardFacet.armOfferPriceGuard.selector;
         selectors[1] = OfferPriceGuardFacet.setOfferPriceGuard.selector;
         selectors[2] = OfferPriceGuardFacet.getOfferPriceGuard.selector;
@@ -3372,6 +3377,7 @@ contract HelperTest {
         selectors[5] = OfferPriceGuardFacet.setIntentCalmCheck.selector;
         selectors[6] = OfferPriceGuardFacet.intentCalmStatus.selector;
         selectors[7] = OfferPriceGuardFacet.requireIntentPairCalm.selector;
+        selectors[8] = OfferPriceGuardFacet.previewAcceptOrigination.selector;
     }
 
     /// #3359 - the forced-sale floor rule. Mirrors

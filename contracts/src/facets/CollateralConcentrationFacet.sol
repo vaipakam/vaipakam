@@ -8,6 +8,8 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
+import {LibPriceRead} from "../libraries/LibPriceRead.sol";
+import {IConfidenceTierCap} from "../interfaces/IConfidenceTierCap.sol";
 
 /**
  * @title CollateralConcentrationFacet
@@ -22,7 +24,15 @@ import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
  *         market at once. This facet measures that:
  *
  *           ratio = value of the asset pledged under open loans
- *                   / the sale size its effective liquidity tier is measured at
+ *                   / the sale size of the lower of its measured and proven
+ *                     tiers (the floor size where either is none)
+ *
+ *         #4164 — the size is the exposure limit's (PRC-540, PRC-631), not
+ *         the effective tier's: it does not lapse, so a lapse of the
+ *         confidence tier (silence) raises no ratio, lowers no cap a second
+ *         time and marks no loan for its life. A real fall in depth (the
+ *         measured tier) and a lowering by governance (the proven tier)
+ *         still reach it.
  *
  *         and answers with three steps that apply to NEW loans only, judged
  *         when a loan opens, and never refuse one:
@@ -32,6 +42,17 @@ import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
  *             next lower tier's cap; for the lowest liquid tier, that tier's
  *             cap less a governed step.
  *         An open loan is never changed by a later rise in the ratio.
+ *
+ *         #4164 (PRC-540) — above the graded response, the exposure limit:
+ *         no loan opening may take the value pledged in one asset past
+ *         [PRM-066] times the size of the lower of its MEASURED tier and its
+ *         PROVEN tier (the floor size where either is none). The measured
+ *         tier is read live and the proven tier never lapses, so silence
+ *         refuses nothing here and adds no room. A step past it reverts
+ *         `ExposureLimitReached(asset, roomLeft, pledging)`. Only what a step
+ *         adds counts: a refinance and a lender-sale vehicle count the
+ *         increase over the loan they replace, and a top-up, a cure or a
+ *         repayment never asks.
  *
  * @dev    The ONE host of the concentration rule. Every loan-opening path
  *         and every preview reads its LTV cap through {newLoanInitLtvCapBps}
@@ -51,8 +72,9 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///                     the asset's own units.
     /// @param pledgedValue Its value at the oracle, 1e18 numeraire (0 when
     ///                     unpriced).
-    /// @param tier         The asset's effective liquidity tier.
-    /// @param depthRef     The sale size that tier is measured at, 1e18
+    /// @param tier         The asset's effective liquidity tier (its caps).
+    /// @param depthRef     The sale size the ratio is measured against: that
+    ///                     of the lower of the measured and proven tiers, 1e18
     ///                     numeraire.
     /// @param ratioX100    `pledgedValue / depthRef`, in hundredths.
     /// @param cautionX100  The Caution threshold in force for the asset.
@@ -92,6 +114,47 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         bool loweredCapBinds;
     }
 
+    /// @notice One collateral asset's room under the exposure limit
+    ///         (#4164, PRC-540), as a loan opening now would see it.
+    /// @param pledged       The amount pledged under live collateral liens.
+    /// @param pledgedValue  Its value at the oracle, 1e18 numeraire (0 when
+    ///                      unpriced).
+    /// @param measuredTier  The asset's measured tier, read live (PRC-520).
+    /// @param provenTier    The asset's proven tier (PRC-542).
+    /// @param depthTier     The lower of the two: the tier the limit sizes
+    ///                      from (0 = the floor size).
+    /// @param depthRef      The size of `depthTier`, 1e18 numeraire.
+    /// @param limitX100     The exposure limit in force, hundredths of a
+    ///                      multiple of `depthRef`.
+    /// @param limitValue    `depthRef * limitX100 / 100`, 1e18 numeraire.
+    /// @param limitAmount   The limit in the asset's own units, at the
+    ///                      oracle now (rounded down): the most the pledged
+    ///                      total may reach (0 when unpriced).
+    /// @param roomValue     What may still be pledged, 1e18 numeraire (0 at
+    ///                      or past the limit).
+    /// @param roomAmount    `limitAmount - pledged`, or 0 at or past it: a
+    ///                      step adding at most this is admitted.
+    /// @param priced        False when the price could not be read: the
+    ///                      values and the room are then unknown and read 0.
+    struct Exposure {
+        uint256 pledged;
+        uint256 pledgedValue;
+        uint8 measuredTier;
+        uint8 provenTier;
+        uint8 depthTier;
+        uint256 depthRef;
+        uint16 limitX100;
+        uint256 limitValue;
+        uint256 limitAmount;
+        uint256 roomValue;
+        uint256 roomAmount;
+        bool priced;
+    }
+
+    /// @notice The exposure limit changed (#4164, PRM-066).
+    /// @custom:event-category informational/config
+    event ExposureLimitSet(uint16 limitX100);
+
     /// @notice The platform thresholds changed.
     /// @custom:event-category informational/config
     event ConcentrationConfigSet(uint16 cautionX100, uint16 highX100, uint16 lowestTierStepBps);
@@ -113,6 +176,10 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         (uint16 c, uint16 h, uint16 step) = _platform();
         _inRange("concentrationCaution", c, LibVaipakam.CONCENTRATION_CAUTION_X100_MIN, LibVaipakam.CONCENTRATION_CAUTION_X100_MAX);
         _inRange("concentrationHigh", h, uint256(c) + 1, LibVaipakam.CONCENTRATION_HIGH_X100_MAX);
+        // #4164 — High stays below the exposure limit (PRM-079).
+        if (h >= _limitX100()) {
+            revert IVaipakamErrors.ParameterOutOfRange("concentrationHigh", h, uint256(c) + 1, uint256(_limitX100()) - 1);
+        }
         _inRange("concentrationStep", step, LibVaipakam.CONCENTRATION_STEP_BPS_MIN, LibVaipakam.CONCENTRATION_STEP_BPS_MAX);
         emit ConcentrationConfigSet(c, h, step);
     }
@@ -143,6 +210,119 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         emit AssetConcentrationConfigSet(asset, cautionX100, highX100);
     }
 
+    /// @notice Set the exposure limit [PRM-066], in hundredths of a multiple
+    ///         of the depth size. Zero restores the default (20x).
+    /// @dev    Must sit above the platform High threshold and at most 100x.
+    function setExposureLimit(uint16 limitX100) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        LibVaipakam.storageSlot().exposureLimitX100 = limitX100;
+        (, uint16 h,) = _platform();
+        uint16 v = _limitX100();
+        _inRange("exposureLimit", v, uint256(h) + 1, LibVaipakam.EXPOSURE_LIMIT_X100_MAX);
+        emit ExposureLimitSet(v);
+    }
+
+    /// @notice `asset`'s room under the exposure limit now (PRC-540): what
+    ///         is pledged, the tiers the limit sizes from, the limit and what
+    ///         may still be pledged, in value and in the asset's units.
+    /// @dev    Never reverts on a missing price; it says the value is
+    ///         unknown instead (`priced == false`).
+    function getExposure(address asset) external view returns (Exposure memory e) {
+        return _exposure(asset, _measuredTier(asset), false);
+    }
+
+    /// @notice Whether pledging `amount` more of `asset` in a new loan now
+    ///         is within the exposure limit, and the room left (asset units)
+    ///         when it is not. Never reverts on a missing price: unpriced
+    ///         reads as not admitted, with no room known.
+    function previewNewExposure(address asset, uint256 amount)
+        external
+        view
+        returns (bool admitted, uint256 roomAmount)
+    {
+        Exposure memory e = _exposure(asset, _measuredTier(asset), false);
+        return (amount == 0 || (e.priced && amount <= e.roomAmount), e.roomAmount);
+    }
+
+    /// @notice The loan-opening cap for loan `loanId`'s collateral, as
+    ///         {newLoanInitLtvCapBps} gives it, after the exposure limit has
+    ///         admitted what the loan adds to the pledged total (PRC-540,
+    ///         PRC-541). What a loan adds is its collateral, less the
+    ///         collateral of the loan it replaces in the same transaction
+    ///         when that is in the same asset: a refinance's target, or the
+    ///         live loan a lender-sale vehicle sells.
+    /// @dev    The one call loan opening makes, from the stamp in
+    ///         `LoanFacet`, for liquid collateral only. Reverts
+    ///         `ExposureLimitReached` past the limit, and on an unreadable
+    ///         price as the cap read does.
+    function openingCap(uint256 loanId)
+        external
+        view
+        returns (uint256 capBps, uint8 tier, uint8 level, bool loweredCapBinds)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        address asset = loan.collateralAsset;
+        // One probe of the pools serves both the limit and the cap.
+        uint8 measured = _measuredTier(asset);
+        uint256 added = loan.collateralAssetType == LibVaipakam.AssetType.ERC20
+            ? _added(s, loan.offerId, asset, loan.collateralAmount)
+            : 0;
+        if (added != 0) {
+            Exposure memory e = _exposure(asset, measured, true);
+            if (added > e.roomAmount) {
+                revert IVaipakamErrors.ExposureLimitReached(asset, e.roomAmount, added);
+            }
+        }
+        Concentration memory c = _concentration(asset, measured, true);
+        return (c.capBps, c.tier, c.level, c.loweredCapBinds);
+    }
+
+    /// @notice Refuses when `asset`'s pledged total, which already counts
+    ///         the `added` a step has just pledged in it, is past the
+    ///         exposure limit (PRC-540). The collateral swap asks it (#4191):
+    ///         its lien moves the pledge onto the new asset before its checks
+    ///         run, so the total is read as it stands. Reverts
+    ///         `ExposureLimitReached` with the room there was before the
+    ///         step, and on an unreadable price as {openingCap} does.
+    function requirePledgedWithinLimit(address asset, uint256 added) external view {
+        if (added == 0) return;
+        Exposure memory e = _exposure(asset, _measuredTier(asset), true);
+        if (e.pledged <= e.limitAmount) return;
+        uint256 before = e.pledged > added ? e.pledged - added : 0;
+        revert IVaipakamErrors.ExposureLimitReached(asset, e.limitAmount > before ? e.limitAmount - before : 0, added);
+    }
+
+    /// @notice Whether a loan opened now from `offerId` (0 = an offer not
+    ///         yet stored), pledging `amount` of ERC-20 `asset`, would pass
+    ///         the exposure limit at loan opening, by the rule
+    ///         {openingCap} applies: only liquid collateral is asked, and only
+    ///         what the loan adds over the loan it replaces counts. The room
+    ///         left is in the asset's units. The previews ask it, so they
+    ///         report the refusal the opening would raise. Never reverts on a
+    ///         missing price: unpriced liquid collateral reads as refused,
+    ///         as the opening would refuse it.
+    function previewOpeningExposure(uint256 offerId, address asset, uint256 amount)
+        external
+        view
+        returns (bool admitted, uint256 roomAmount)
+    {
+        if (OracleFacet(address(this)).checkLiquidity(asset) != LibVaipakam.LiquidityStatus.Liquid) return (true, 0);
+        uint256 added = _added(LibVaipakam.storageSlot(), offerId, asset, amount);
+        Exposure memory e = _exposure(asset, _measuredTier(asset), false);
+        return (added == 0 || (e.priced && added <= e.roomAmount), e.roomAmount);
+    }
+
+    /// @notice Revert `ExposureLimitReached` unless `amount` more of `asset`
+    ///         fits under its exposure limit now (PRC-540). For a step that
+    ///         re-pledges a loan's collateral after releasing the old pledge
+    ///         in the same transaction (the obligation handover), which asks
+    ///         only when the new pledge is the larger (PRC-541).
+    /// @dev    Reverts on an unreadable price, as loan opening does.
+    function requireExposureRoom(address asset, uint256 amount) external view {
+        Exposure memory e = _exposure(asset, _measuredTier(asset), true);
+        if (amount > e.roomAmount) revert IVaipakamErrors.ExposureLimitReached(asset, e.roomAmount, amount);
+    }
+
     /// @notice The platform thresholds in force (defaults where unset).
     function getConcentrationConfig()
         external
@@ -167,7 +347,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     /// @dev    Never reverts on a missing price; it says the value is
     ///         unknown instead (`priced == false`).
     function getConcentration(address asset) external view returns (Concentration memory c) {
-        return _concentration(asset, false);
+        return _concentration(asset, _measuredTier(asset), false);
     }
 
     /// @notice The LTV cap a loan opening now against `collateralAsset` is
@@ -186,7 +366,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         view
         returns (uint256 capBps, uint8 tier, uint8 level, bool loweredCapBinds)
     {
-        Concentration memory c = _concentration(collateralAsset, true);
+        Concentration memory c = _concentration(collateralAsset, _measuredTier(collateralAsset), true);
         return (c.capBps, c.tier, c.level, c.loweredCapBinds);
     }
 
@@ -211,11 +391,16 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
 
     /// @dev `strictPrice`: revert on an unreadable price (the loan-opening
     ///      path) rather than report it unknown (the view).
-    function _concentration(address asset, bool strictPrice) private view returns (Concentration memory c) {
+    function _concentration(address asset, uint8 measured, bool strictPrice)
+        private
+        view
+        returns (Concentration memory c)
+    {
         c.pledged = LibVaipakam.storageSlot().collateralPledged[asset];
-        c.tier = asset == address(0) ? 0 : OracleFacet(address(this)).getEffectiveLiquidityTier(asset);
+        c.tier = _effectiveTier(asset, measured);
         // The tier's probe size, numeraire with 6 decimals -> 1e18.
-        c.depthRef = LibVaipakam.cfgTierSizePad(c.tier) * 1e12;
+        // #4164 — the exposure limit's size, which does not lapse.
+        c.depthRef = LibVaipakam.cfgTierSizePad(_depthTier(asset, measured)) * 1e12;
         (c.cautionX100, c.highX100) = _thresholds(asset);
         c.capBps = LibVaipakam.assetInitLtvCeilingBps(asset);
         if (LibVaipakam.cfgDepthTieredLtvEnabled()) {
@@ -257,6 +442,83 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
             c.capBps = c.loweredCapBps;
             c.loweredCapBinds = true;
         }
+    }
+
+    /// @dev What a loan opened from `offerId` pledging `amount` of ERC-20
+    ///      `asset` adds to the pledged total (PRC-541): `amount`, less the
+    ///      collateral of the loan it replaces in the same transaction where
+    ///      that is the same asset: the live loan a lender-sale vehicle sells,
+    ///      or a refinance's target.
+    function _added(LibVaipakam.Storage storage s, uint256 offerId, address asset, uint256 amount)
+        private
+        view
+        returns (uint256)
+    {
+        uint256 replaced = s.saleOfferToLoanId[offerId];
+        if (replaced == 0) replaced = s.offers[offerId].refinanceTargetLoanId;
+        if (replaced == 0) return amount;
+        LibVaipakam.Loan storage old = s.loans[replaced];
+        if (old.collateralAsset != asset || old.collateralAssetType != LibVaipakam.AssetType.ERC20) return amount;
+        return amount > old.collateralAmount ? amount - old.collateralAmount : 0;
+    }
+
+    /// @dev `asset`'s exposure now, from its `measured` tier. The limit is
+    ///      turned into the asset's units once, rounded down, and the room
+    ///      is counted in units, so the room it reports is exactly what a
+    ///      step is admitted up to.
+    function _exposure(address asset, uint8 measured, bool strictPrice) private view returns (Exposure memory e) {
+        e.pledged = LibVaipakam.storageSlot().collateralPledged[asset];
+        e.measuredTier = measured;
+        e.provenTier = LibVaipakam.storageSlot().confidenceTier[asset].proven;
+        e.depthTier = _depthTier(asset, measured);
+        e.depthRef = LibVaipakam.cfgTierSizePad(e.depthTier) * 1e12;
+        e.limitX100 = _limitX100();
+        e.limitValue = Math.mulDiv(e.depthRef, e.limitX100, 100);
+        if (strictPrice) {
+            e.limitAmount = NumeraireValueFacet(address(this)).getAmountForNumeraireValue(asset, e.limitValue, false);
+            if (e.pledged != 0) {
+                e.pledgedValue = NumeraireValueFacet(address(this)).getNumeraireValue(asset, e.pledged, false);
+            }
+        } else {
+            // A starved read reverts by name (#3504), never reads as unpriced.
+            (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
+                abi.encodeCall(NumeraireValueFacet.getAmountForNumeraireValue, (asset, e.limitValue, false))
+            );
+            if (!ok || ret.length < 32) return e;
+            e.limitAmount = abi.decode(ret, (uint256));
+            if (e.pledged != 0) {
+                (ok, e.pledgedValue) = LibNumeraireValueRead.tryValue(asset, e.pledged, false);
+                if (!ok) return e;
+            }
+        }
+        e.roomValue = e.limitValue > e.pledgedValue ? e.limitValue - e.pledgedValue : 0;
+        e.roomAmount = e.limitAmount > e.pledged ? e.limitAmount - e.pledged : 0;
+        e.priced = true;
+    }
+
+    /// @dev The measured tier, read live (PRC-520); 0 for no asset.
+    function _measuredTier(address asset) private view returns (uint8) {
+        return asset == address(0) ? 0 : OracleFacet(address(this)).getLiquidityTier(asset);
+    }
+
+    /// @dev The tier the exposure limit and the ratio size from: the lower
+    ///      of the measured and the proven tier (PRC-540).
+    function _depthTier(address asset, uint8 measured) private view returns (uint8) {
+        uint8 proven = LibVaipakam.storageSlot().confidenceTier[asset].proven;
+        return measured < proven ? measured : proven;
+    }
+
+    /// @dev The effective tier: the measured tier under the confidence cap
+    ///      ({OracleFacet.getEffectiveLiquidityTier}'s rule, from one probe).
+    function _effectiveTier(address asset, uint8 measured) private view returns (uint8) {
+        if (measured == 0) return 0;
+        uint8 cap = IConfidenceTierCap(address(this)).confidenceCap(asset);
+        return cap < measured ? cap : measured;
+    }
+
+    function _limitX100() private view returns (uint16 v) {
+        v = LibVaipakam.storageSlot().exposureLimitX100;
+        if (v == 0) v = LibVaipakam.EXPOSURE_LIMIT_X100_DEFAULT;
     }
 
     function _platform() private view returns (uint16 c, uint16 h, uint16 step) {

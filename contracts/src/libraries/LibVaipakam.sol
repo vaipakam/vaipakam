@@ -182,6 +182,12 @@ library LibVaipakam {
     uint16 constant CONCENTRATION_STEP_BPS_DEFAULT = 1000;
     uint16 constant CONCENTRATION_STEP_BPS_MIN = 500;
     uint16 constant CONCENTRATION_STEP_BPS_MAX = 2500;
+    // ─── #4164 — the exposure limit (PRC-540, PRM-066) ─────────────────
+    // The most pledged in one asset, as a multiple (hundredths) of the size
+    // of the lower of its measured and proven tiers. Always above the
+    // platform High threshold, which is itself kept below it.
+    uint16 constant EXPOSURE_LIMIT_X100_DEFAULT = 2000;
+    uint16 constant EXPOSURE_LIMIT_X100_MAX = 10000;
     /// @dev Concentration levels, as `Storage.loanConcentrationAtInit` and
     ///      the views report them.
     uint8 constant CONCENTRATION_NORMAL = 0;
@@ -9590,6 +9596,10 @@ library LibVaipakam {
         mapping(address => mapping(uint256 => uint256)) confidenceHours;
         /// @dev #4083 — the confidence tier's settings.
         ConfidenceTierConfig confidenceCfg;
+        /// @dev #4164 — the exposure limit [PRM-066], hundredths of a
+        ///      multiple; zero reads as {EXPOSURE_LIMIT_X100_DEFAULT}.
+        ///      Written only by `CollateralConcentrationFacet.setExposureLimit`.
+        uint16 exposureLimitX100;
     }
 
     /// @notice #3865 — when a loan entered the fallback state and the wait,

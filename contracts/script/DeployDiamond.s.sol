@@ -2779,7 +2779,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      one host of the new-loan init-LTV cap and the per-asset
     ///      collateral concentration it steps down at the High level.
     function _getCollateralConcentrationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](12);
         s[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         s[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         s[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -2787,6 +2787,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = CollateralConcentrationFacet.getConcentration.selector;
         s[5] = CollateralConcentrationFacet.newLoanInitLtvCapBps.selector;
         s[6] = CollateralConcentrationFacet.loanConcentrationAtInit.selector;
+        s[7] = CollateralConcentrationFacet.setExposureLimit.selector;
+        s[8] = CollateralConcentrationFacet.getExposure.selector;
+        s[9] = CollateralConcentrationFacet.previewNewExposure.selector;
+        s[10] = CollateralConcentrationFacet.openingCap.selector;
+        s[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
     }
 
     /// @dev Selectors for `CollateralLienFacet` (#3685) — the collateral-lien
@@ -5101,7 +5106,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      clear on a posted offer, the view, and the check loan creation
     ///      and the accept and match previews self-call.
     function _getOfferPriceGuardSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](9);
         s[0] = OfferPriceGuardFacet.armOfferPriceGuard.selector;
         s[1] = OfferPriceGuardFacet.setOfferPriceGuard.selector;
         s[2] = OfferPriceGuardFacet.getOfferPriceGuard.selector;
@@ -5110,6 +5115,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[5] = OfferPriceGuardFacet.setIntentCalmCheck.selector;
         s[6] = OfferPriceGuardFacet.intentCalmStatus.selector;
         s[7] = OfferPriceGuardFacet.requireIntentPairCalm.selector;
+        s[8] = OfferPriceGuardFacet.previewAcceptOrigination.selector;
     }
 
     function _getForcedSaleSelectors() internal pure returns (bytes4[] memory s) {
