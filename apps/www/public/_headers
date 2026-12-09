@@ -15,12 +15,20 @@
 # `'unsafe-inline'` and no `'unsafe-eval'`: nothing on this site evaluates
 # text as code, and either keyword would let an injected script run.
 #
+# GOOGLE ANALYTICS (#4389). The one outside host a script may load from is
+# Google's tag host, www.googletagmanager.com, and the only other hosts a
+# request may reach are Google Analytics' collection hosts
+# (*.google-analytics.com, *.analytics.google.com) and the tag host, in
+# connect-src and img-src (the tag falls back to an image request when a
+# beacon is refused). Nothing loads from them until the visitor turns
+# Analytics on in the consent banner: `src/lib/analytics.ts` adds the tag
+# only then (basic consent mode), sends the page path without its query
+# string, and stops and deletes its cookies when consent is withdrawn. There
+# is no inline loader, so the inline-script hashes still cover only the
+# boot script. `check-csp-policy.mjs` accepts exactly these hosts.
+#
 # WHAT THE POLICY NO LONGER ALLOWS, and why. It was copied from the retired
 # connected app and allowed things this site never does:
-#   - Google's tag loader and runtime. This site loads no analytics today.
-#     Analytics, if added, loads through the consent pipeline
-#     (`src/lib/consent.ts`) and is added here as a deliberate entry; its
-#     inline consent defaults are then hashed like any other boot script.
 #   - Cloudflare Web Analytics' beacon (static.cloudflareinsights.com). The
 #     edge can inject it outside this repository; the account's Web
 #     Analytics site for vaipakam.com is set to Disable (owner, 2026-10-28,
@@ -34,19 +42,19 @@
 #     Safe-App support; a marketing page has no reason to be framed, and
 #     `frame-ancestors 'none'` stops it being framed for clickjacking.
 #
-# THE CONNECT POLICY (#43). `connect-src` is `'self'` plus the one other
-# origin the site reads: the indexer whose published protocol-config
+# THE CONNECT POLICY (#43). `connect-src` is `'self'`, the Google Analytics
+# hosts above, plus the one other origin the site reads: the indexer whose published protocol-config
 # snapshot the pages quote. That origin is build configuration
 # (`VITE_INDEXER_ORIGIN`), so the build writes it in place of the second
 # placeholder below, through the same rule the pages use to fetch from it
 # (`src/lib/indexerOrigin.ts`), and fails if it cannot (see
 # packages/lib/src/cspConnectSources.mjs). `img-src` names only the site
-# itself too: every image the site shows is its own file or a data URI,
-# and an image URL is the other easy way to carry data to a host. So
-# every request type the policy governs (fetch, XHR, WebSocket, beacons,
-# images, fonts, media, frames, workers) reaches only the site and that
-# indexer, and `check-csp-policy.mjs` refuses a policy that names any
-# other destination. What a policy does NOT govern stays open: a script
+# itself and the analytics hosts: every image the site shows is its own
+# file or a data URI, and an image URL is the other easy way to carry data
+# to a host. So every request type the policy governs (fetch, XHR,
+# WebSocket, beacons, images, fonts, media, frames, workers) reaches only
+# the site, that indexer and, after consent, Google Analytics, and
+# `check-csp-policy.mjs` refuses a policy that names any other destination. What a policy does NOT govern stays open: a script
 # can still navigate the page itself to another address, or trigger a DNS
 # lookup. (The `og:image` absolute URL in index.html is read by link
 # scrapers, not loaded by the page.)
@@ -65,9 +73,10 @@
 # switches it off (#1824) — Coinbase reports on every app load,
 # WalletConnect is enabled but only forwards events a prior session
 # stored — so do not read it here as a shipped precedent.
-# Any future analytics — Cloudflare's included — has to load
-# through the consent-aware pipeline, and would then be added here as a
-# deliberate entry rather than to silence an error.
+# Any further analytics — Cloudflare's included — has to load
+# through the consent-aware pipeline, and is then added here as a
+# deliberate entry (as Google Analytics was, #4389), never to silence an
+# error.
 
 /*
   X-Content-Type-Options: nosniff
@@ -75,7 +84,7 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
   Cross-Origin-Opener-Policy: same-origin-allow-popups
   Cross-Origin-Resource-Policy: cross-origin
-  Content-Security-Policy: default-src 'self'; script-src 'self' __INLINE_SCRIPT_HASHES__; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' __CONNECT_SOURCES__; frame-src 'none'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' __INLINE_SCRIPT_HASHES__ https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://*.google-analytics.com https://www.googletagmanager.com; connect-src 'self' __CONNECT_SOURCES__ https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; frame-src 'none'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
 
 # SPA entry point — Cloudflare returns this for every non-asset path via
 

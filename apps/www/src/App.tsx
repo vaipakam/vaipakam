@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import ConsentBanner from './components/ConsentBanner';
@@ -7,6 +7,7 @@ import { ScrollToHash } from './components/ScrollToHash';
 import { LocaleResolver } from './components/LocaleResolver';
 import { DefaultLocaleRedirect } from './components/DefaultLocaleRedirect';
 import type { ReactElement } from 'react';
+import { trackPageView } from './lib/analytics';
 
 /**
  * Route-based code splitting. Every page is `React.lazy()`-loaded
@@ -185,11 +186,25 @@ function RouteLoading() {
   );
 }
 
+/**
+ * Reports each route change to analytics (#4389). Does nothing unless the
+ * visitor turned Analytics on; only the path is sent, never the query
+ * string or fragment (`src/lib/analytics.ts`).
+ */
+function AnalyticsPageViews() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    trackPageView(pathname);
+  }, [pathname]);
+  return null;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <ScrollToHash />
       <ConsentBanner />
+      <AnalyticsPageViews />
       <DefaultLocaleRedirect />
       <Suspense fallback={<RouteLoading />}>
         <Routes>
