@@ -16,6 +16,20 @@
  *   - No user id, no wallet address (the site connects no wallet), no
  *     Google signals, no ad personalisation; the advertising and
  *     personalisation consent categories are always denied.
+ *   - Google's own "enhanced measurement" events, as the property is set
+ *     (owner, 2026-12-09): outbound link clicks (the link's address),
+ *     scroll depth, file downloads (the file's address) and form start and
+ *     submit (form id, name and destination; the help search forms carry a
+ *     fixed `action` so the destination never holds a typed query). Site
+ *     search and history-based page changes are OFF in the property: the
+ *     first reads the real address bar's `?q=`, and the site reports its
+ *     own route changes.
+ *   - What visitors search for in the help, sent by the site itself
+ *     (`trackHelpSearch`, owner 2026-12-09) as `view_search_results`, with
+ *     the term cleaned first (`cleanSearchTerm`: addresses, long tokens,
+ *     anything with `@` and long digit runs removed, capped at 60
+ *     characters). Google's own site-search measurement stays off: it
+ *     would read the raw `?q=`.
  *   - The `_ga` cookies are host-only on this site (not shared with the
  *     app's subdomain) and are deleted when the visitor turns Analytics off.
  *
@@ -78,6 +92,33 @@ export function analyticsReferrer(referrer: string, ownOrigin: string): string {
   }
 }
 
+const SEARCH_TERM_MAX = 60;
+const REMOVED = '[removed]';
+
+/**
+ * A help-search term as it may be sent: trimmed, lowercased, spaces
+ * collapsed, then every word that could identify someone or something they
+ * hold replaced with `[removed]` (a `0x` hex run of 8 or more, a letters-and-
+ * digits token of 26 or more such as a base58 address, anything with `@`, a
+ * run of 6 or more digits), capped at 60 characters. Null for a term
+ * shorter than 2 characters, which is never searched.
+ */
+export function cleanSearchTerm(raw: string): string | null {
+  const term = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (term.length < 2) return null;
+  const cleaned = term
+    .split(' ')
+    .map((word) => {
+      if (word.includes('@')) return REMOVED;
+      if (/0x[0-9a-f]{8,}/.test(word)) return REMOVED;
+      if (/[a-z0-9]{26,}/.test(word)) return REMOVED;
+      if (/[0-9]{6,}/.test(word)) return REMOVED;
+      return word;
+    })
+    .join(' ');
+  return cleaned.slice(0, SEARCH_TERM_MAX);
+}
+
 type GtagFn = (...args: unknown[]) => void;
 
 interface AnalyticsWindow {
@@ -90,6 +131,12 @@ let activeId: string | null = null;
 let scriptAdded = false;
 let firstReferrerSent = false;
 let lastPathSent: string | null = null;
+let lastSearchSent: string | null = null;
+/** A help search made while analytics was off, kept in this page's memory
+ *  only (never sent, never stored) so that turning Analytics on while the
+ *  results are showing reports that search. Dropped on any route change and
+ *  when analytics is turned off. */
+let pendingSearch: { raw: string; hasResults: boolean; path: string } | null = null;
 
 function measurementIdForBuild(): string | null {
   // `import.meta.env` is undefined outside Vite (the build's own scripts),
@@ -159,6 +206,13 @@ export function startAnalytics(): void {
   }
   activeId = id;
   trackPageView(window.location.pathname);
+  // The visitor may have opened a help-results page before turning
+  // Analytics on: report that search now, once, for the page still shown.
+  const pending = pendingSearch;
+  pendingSearch = null;
+  if (pending && pending.path === window.location.pathname) {
+    trackHelpSearch(pending.raw, pending.hasResults);
+  }
 }
 
 /**
@@ -176,6 +230,8 @@ export function stopAnalytics(): void {
   }
   activeId = null;
   lastPathSent = null;
+  lastSearchSent = null;
+  pendingSearch = null;
   deleteAnalyticsCookies(id);
 }
 
@@ -202,6 +258,7 @@ export function trackPageView(pathname: string): void {
   if (typeof w.gtag !== 'function') return;
   if (pathname === lastPathSent) return;
   lastPathSent = pathname;
+  if (pendingSearch && pendingSearch.path !== pathname) pendingSearch = null;
   const fields = pageFields(pathname);
   firstReferrerSent = true;
   // `set` keeps every later event (engagement, scroll) on the same
@@ -222,4 +279,33 @@ function deleteAnalyticsCookies(id: string | null): void {
     document.cookie = `${name}=; ${expired}; domain=${host}`;
     if (parent !== host) document.cookie = `${name}=; ${expired}; domain=.${parent}`;
   }
+}
+
+/**
+ * Report a help search, if analytics is on: the cleaned term and whether it
+ * found anything. The same term twice in a row is one search (a re-render
+ * of the results page, or its results settling, is not a new search).
+ * While analytics is off nothing is sent; the latest search is held in
+ * memory for the page showing it and reported if Analytics is turned on
+ * there.
+ */
+export function trackHelpSearch(rawTerm: string, hasResults: boolean): void {
+  if (typeof window === 'undefined') return;
+  if (!activeId) {
+    // Off: send nothing. Remember the latest search on this page only, so
+    // a later consent while it is still showing reports it (startAnalytics).
+    pendingSearch = { raw: rawTerm, hasResults, path: window.location.pathname };
+    return;
+  }
+  const w = window as unknown as AnalyticsWindow;
+  if (typeof w.gtag !== 'function') return;
+  const term = cleanSearchTerm(rawTerm);
+  if (term === null) return;
+  if (term === lastSearchSent) return;
+  lastSearchSent = term;
+  w.gtag('event', 'view_search_results', {
+    search_term: term,
+    has_results: hasResults,
+    send_to: activeId,
+  });
 }

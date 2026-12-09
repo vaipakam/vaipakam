@@ -9,6 +9,7 @@ import {
   DEFAULT_GA_MEASUREMENT_ID,
   analyticsPath,
   analyticsReferrer,
+  cleanSearchTerm,
   resolveMeasurementId,
 } from '../src/lib/analytics.ts';
 
@@ -54,4 +55,24 @@ test('the referrer is a foreign origin only, never its path or query', () => {
   assert.equal(analyticsReferrer('https://vaipakam.com/help?x=1', own), '');
   assert.equal(analyticsReferrer('', own), '');
   assert.equal(analyticsReferrer('not a url', own), '');
+});
+
+test('a help search term is trimmed, lowercased and its spaces collapsed', () => {
+  assert.equal(cleanSearchTerm('  How   to   REPAY  '), 'how to repay');
+  assert.equal(cleanSearchTerm('x'), null);
+  assert.equal(cleanSearchTerm('   '), null);
+});
+
+test('words that could identify someone are removed from a search term', () => {
+  assert.equal(cleanSearchTerm('repay 0x52908400098527886E0F7030069857D2E4169EE7'), 'repay [removed]');
+  assert.equal(cleanSearchTerm('loan 0xdeadbeef'), 'loan [removed]');
+  assert.equal(cleanSearchTerm('wallet 7EcDhSYGxXyscszYEp35KHN8vvw3svAuLKTzXwCFLtV'), 'wallet [removed]');
+  assert.equal(cleanSearchTerm('mail me@example.com'), 'mail [removed]');
+  assert.equal(cleanSearchTerm('loan 1234567 status'), 'loan [removed] status');
+  assert.equal(cleanSearchTerm('fee 12345'), 'fee 12345');
+});
+
+test('a search term is capped at 60 characters', () => {
+  const t = cleanSearchTerm('liquidation '.repeat(10));
+  assert.ok(t !== null && t.length === 60);
 });
