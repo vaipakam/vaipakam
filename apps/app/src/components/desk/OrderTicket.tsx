@@ -1153,7 +1153,7 @@ export function OrderTicket({
       return {
         commit: gasless
           ? text.commitAtFill(escrow, lendSym)
-          : text.escrowNow(escrow, lendSym),
+          : text.setAsideNow(escrow, lendSym),
         fee: text.netYield(netRate, String(fees.treasuryFeeBps / 100)),
         capNote,
       };

@@ -358,7 +358,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   OfferCreatorFullTariffSet: { label: 'Fee choice recorded for the offer', category: 'offer', priority: 12 },
   OfferKeeperEnabled: { label: 'Keeper permission updated', category: 'offer', priority: 40 },
   OfferSaleProceedsCredited: { label: 'Sale proceeds credited to the vault', category: 'offer', priority: 60 },
-  OfferEscrowReturned: { label: 'Offer escrow returned to the vault', category: 'offer', priority: 60 },
+  OfferEscrowReturned: { label: "Offer's set-aside amount is free in the vault again", category: 'offer', priority: 60 },
   OfferRefundCollected: { label: 'Held offer refund collected', category: 'offer', priority: 60 },
   OfferRefundHeld: { label: 'Offer refund held for the token holder', category: 'offer', priority: 60 },
   OfferFullTariffConsentBy: { label: 'Full-tariff consent given on an offer', category: 'offer', priority: 12 },

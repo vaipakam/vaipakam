@@ -167,15 +167,11 @@ claim back कर सकता है।
 
 ---
 
-## मेरी सुरक्षा कैसे होती है?
+## Protocol क्या करता है, और कौन-सा risk बाकी रहता है
 
-Vaipakam पर lending और borrowing risk-free नहीं है। लेकिन protocol
-में कई built-in protection layers हैं:
+Vaipakam पर lending और borrowing में risk है: smart-contract bugs, price moves और कम liquidity वाले markets, सभी से आपको पैसे का नुकसान हो सकता है। Protocol में कई built-in layers हैं, और हर एक की अपनी सीमाएँ हैं:
 
-- **Per-user vault.** आपके assets आपकी अपनी vault में रहते हैं।
-  Protocol उन्हें दूसरे users के funds के साथ pool नहीं करता। इसका
-  मतलब है कि किसी दूसरे user को affect करने वाला bug आपके funds drain
-  नहीं कर सकता।
+- **Per-user vault.** आपके assets आपकी अपनी vault में रहते हैं, जो आपके wallet का smart contract है, और वे कभी दूसरे users के funds के साथ नहीं मिलाए जाते। उसमें से सिर्फ़ आप withdraw कर सकते हैं। Platform उसमें रखी चीज़ें सिर्फ़ उन loans और offers के तहत move करता है जिन पर आप सहमत होते हैं, और vault के code में कोई भी बदलाव लागू होने से कम से कम 7 दिन पहले announce किया जाता है। Pause, account protection या withdrawal limit किसी withdrawal में देरी कर सकते हैं।
 - **Health Factor enforcement.** Loan तभी start हो सकता है जब
   origination पर collateral loan value का कम से कम 1.5× हो। अगर loan
   के बीच में price borrower के खिलाफ move करता है, तो collateral debt

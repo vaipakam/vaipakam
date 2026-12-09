@@ -6348,7 +6348,7 @@ const copySource = {
       // UX-027 — Max chip + a fee/commitment summary before consent.
       max: 'Max',
       feePreviewTitle: 'What this costs and sets aside',
-      escrowNow: tmpl(
+      setAsideNow: tmpl(
         `Set aside now: {{amount}} {{symbol}}.`,
         ['amount', 'symbol'],
       ),
@@ -7472,7 +7472,7 @@ const copySource = {
       OfferCreatorFullTariffSet: 'Fee choice recorded for the offer',
       OfferKeeperEnabled: 'Keeper permission updated',
       OfferSaleProceedsCredited: 'Sale proceeds credited to the vault',
-      OfferEscrowReturned: 'Offer escrow returned to the vault',
+      OfferEscrowReturned: "Offer's set-aside amount is free in the vault again",
       OfferRefundCollected: 'Held offer refund collected',
       OfferRefundHeld: 'Offer refund held for the token holder',
       OfferFullTariffConsentBy: 'Full-tariff consent given on an offer',

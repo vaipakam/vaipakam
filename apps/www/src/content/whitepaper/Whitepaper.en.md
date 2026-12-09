@@ -85,7 +85,7 @@ The protocol is built around the following named design principles.
 
 **Positions as transferable NFTs.** Every offer and loan position is represented by an ERC-721 with on-chain metadata. Claim rights, role-gated actions, and payout routing follow the current NFT owner, so positions are portable financial objects that can be inspected, verified, and transferred on the secondary market.
 
-**Permissionless safety actions.** Liquidation of an unhealthy loan and default processing after an expired grace period may be triggered by any address. These actions carry no caller discretion over pricing or settlement terms — the caller can only execute what protocol state already permits — so keeping them permissionless guarantees the protocol's safety valves work even if every operator disappears.
+**Permissionless safety actions.** Liquidation of an unhealthy loan and default processing after an expired grace period may be triggered by any address. These actions carry no caller discretion over pricing or settlement terms — the caller can only execute what protocol state already permits — so keeping them permissionless means these close-out steps can still run even if every operator disappears.
 
 **Single-entry-point Diamond.** All protocol logic is reached through one contract, `VaipakamDiamond`, which routes calls by function selector to modular facets sharing one storage layout. Users, integrators, and indexers interact with a single stable address per chain while the implementation stays upgradeable in small, auditable units.
 

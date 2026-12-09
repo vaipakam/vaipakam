@@ -283,7 +283,7 @@ attempt to pull pledged collateral out through a side door — most concretely,
 unstaking VPFI that is simultaneously backing a live loan — is now refused
 with a clear, specific error instead of silently under-collateralizing the
 loan. This closes a real gap: VPFI is an eligible collateral asset (which is
-safe in Vaipakam's peer-to-peer model, where the lender who accepts it prices
+sound in Vaipakam's one-lender-per-loan model, where the lender who accepts it prices
 that risk), and the staking-unwind path previously had no awareness of
 collateral commitments.
 

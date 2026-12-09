@@ -39,17 +39,23 @@ test('a guarantee word is refused in a heading only', () => {
   const hits = checkFile(rules, 'apps/app/src/i18n/locales/en.json', en);
   assert.deepEqual(hits.map((h) => `${h.rule} ${h.at}`), ['guarantee-heading hero.title']);
   const md = '# A trustless thing\n\ntext\n';
-  assert.deepEqual(ids(checkFile(rules, 'apps/app/src/content/x.en.md', md)), ['guarantee-heading']);
+  assert.deepEqual(ids(checkFile(rules, 'apps/alpha05/src/content/x.en.md', md)), ['guarantee-heading']);
 });
 
 test('code in a page is not copy', () => {
   assert.deepEqual(checkFile(rules, 'apps/www/src/content/x.en.md', 'Call `depositToVault` now.\n'), []);
 });
 
-test('a site rule binds the website only', () => {
+test('a site rule binds the website and the app only', () => {
   const md = 'Funds sit in escrow.\n';
   assert.deepEqual(ids(checkFile(rules, 'apps/www/src/content/x.en.md', md)), ['site-escrow']);
-  assert.deepEqual(checkFile(rules, 'apps/app/src/content/x.en.md', md), []);
+  assert.deepEqual(ids(checkFile(rules, 'apps/app/src/content/x.en.md', md)), ['site-escrow']);
+  assert.deepEqual(checkFile(rules, 'apps/alpha05/src/content/x.en.md', md), []);
+});
+
+test('a site rule reads the English term in every language (owner, 2026-12-09)', () => {
+  const md = 'Vaipakam पर lending risk-free नहीं है।\n';
+  assert.deepEqual(ids(checkFile(rules, 'apps/www/src/content/x.hi.md', md)), ['site-trust-guarantee']);
 });
 
 test('the site rules read the text of a component, not its code', () => {

@@ -9,7 +9,10 @@
  *    folded in here were three checks before: the retired product label
  *    (#3317, #4305: every language, every text file), the vault wording
  *    (#4310: English copy) and the leverage wording (owner rule 2026-12-02:
- *    English copy). The site rules (#3886) bind the website's English copy.
+ *    English copy). The site rules (#3886) bind the website's and the
+ *    connected app's copy; the escrow, syndicated, pool and trust-guarantee
+ *    rules read their English terms in every language, since translations
+ *    carry them as loanwords (owner, 2026-12-09).
  *  - `wording/exceptions.json` — the files allowed to carry a refused term
  *    for now, each naming the rule, a reason and its kind:
  *      `not-yet-reworded` old wording waiting for its rewrite. This list may
@@ -59,7 +62,7 @@ const require = createRequire(import.meta.url);
  * The number of `not-yet-reworded` exceptions. It may only come DOWN: a new
  * entry needs this number raised in a reviewed change, which is the point.
  */
-export const NOT_YET_REWORDED_CEILING = 0;
+export const NOT_YET_REWORDED_CEILING = 1;
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, '..', '..', '..');

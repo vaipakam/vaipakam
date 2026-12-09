@@ -92,11 +92,11 @@ Rental 结束后（无论是 expiry 还是 default），NFT 会回到 owner 的 
 
 ---
 
-## Vaipakam 如何保护我？
+## Protocol 做什么，以及仍有哪些 risk
 
-在 Vaipakam 上 lending 和 borrowing 并非 risk-free。但 protocol 内置了多层保护：
+在 Vaipakam 上 lending 和 borrowing 有风险：smart contract 的 bug、price 变动和 liquidity 稀薄的 market 都可能让你亏钱。Protocol 内置了多层机制，每一层都有其限度：
 
-- **Per-user vault.** 你的 assets 存放在你自己的 vault 中。Protocol 从不把它们与其他 users 的 funds 混在一个池子里。这意味着即使出现影响其他 user 的 bug，也无法 drain 你的资产。
+- **Per-user vault.** 你的 assets 存放在你自己的 vault 中，它是属于你 wallet 的 smart contract，绝不会与其他 users 的 funds 混在一起。只有你能从中 withdraw。Platform 只会按你同意的 loans 和 offers 移动其中的资产，vault code 的任何变更都会在生效前至少 7 天公布。Pause、account protection 或 withdrawal limit 可能会延迟一次 withdrawal。
 - **Health Factor enforcement.** 只有当 collateral 在 origination 时至少为 loan value 的 1.5×，loan 才能开始。如果 loan 期间 price 朝 borrower 不利方向移动，任何人都可以在 collateral 价值低于 debt 之前 liquidate，从而保护 lender。
 - **Multi-source price oracle.** Prices 首先来自 Chainlink，然后会与 Tellor、API3 和 DIA 交叉核验。如果差异超过 configured threshold，loan 不能 open，ongoing position 也不能被 unfairly liquidated。Attacker 必须在同一个 block 中攻破**多个 independent oracles**，才可能伪造 price。
 - **Slippage cap.** Liquidations 会拒绝以超过 6% slippage 的糟糕价格抛售 collateral。如果 market 太薄，protocol 会 fallback，直接把 collateral 给你。

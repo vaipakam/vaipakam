@@ -38,7 +38,7 @@ offer digest as the witness. This is a small, well-precedented extension, not a 
 
 ## 3. External precedent (generic descriptors)
 
-Signed-offer P2P lending venues converge on a uniform triad:
+Signed-offer lending venues converge on a uniform triad:
 
 1. **EIP-712 signed offers as the book.** Lender or borrower signs loan terms off-chain (free);
    the offer is "valid on-chain until it expires." A `side` enum (lend / borrow) lets either
@@ -140,5 +140,5 @@ the entire cluster.
 
 ## 7. Sources
 
-Official docs/repos of the signed-offer P2P lending venues and the intent/solver swap systems
+Official docs/repos of the signed-offer lending venues and the intent/solver swap systems
 (URLs in working notes; omitted here per the deliverable rule).

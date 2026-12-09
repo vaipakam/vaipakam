@@ -257,7 +257,7 @@ chain as Phase 1 contract event extensions land per-chain.
 
 ```yaml
 specVersion: 1.0.0
-description: Vaipakam — P2P lending + borrowing + NFT rental
+description: Vaipakam — non-custodial, vault-to-vault lending + borrowing + NFT rental
 repository: https://github.com/vaipakam/vaipakam-subgraph
 schema:
   file: ./schema.graphql

@@ -155,7 +155,7 @@ first", two memory files were promoted to the top of the project's
 `MEMORY.md` index:
 
 - `user_project_context.md` — Vaipakam project context: Tamil
-  "Bank", P2P lending + borrowing + NFT rental platform, expected
+  "Bank", non-custodial, vault-to-vault lending + borrowing + NFT rental platform, expected
   collaboration as expert software dev / solution architect /
   domain functional specialist, and the phase-aware-tradeoff
   guidance for proposing changes.

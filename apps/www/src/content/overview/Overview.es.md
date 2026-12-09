@@ -168,15 +168,11 @@ entonces volver a listarlo o reclamarlo de vuelta a su billetera.
 
 ---
 
-## ¿Qué me protege?
+## Lo que hace el protocolo y qué riesgo queda
 
-Prestar y pedir prestado en Vaipakam no está libre de riesgo. Pero
-el protocolo tiene varias capas integradas:
+Prestar y pedir prestado en Vaipakam conlleva riesgos: los fallos en los contratos inteligentes, los movimientos de precio y los mercados con poca liquidez pueden costarte dinero. El protocolo tiene varias capas integradas, y cada una tiene sus límites:
 
-- **Vault por usuario.** Tus activos están en tu propia bóveda.
-  El protocolo nunca los junta con los fondos de otros usuarios.
-  Esto significa que un fallo que afecte a otro usuario no puede
-  drenarte.
+- **Vault por usuario.** Tus activos están en tu propia bóveda, un contrato inteligente que pertenece a tu billetera, y nunca se mezclan con los fondos de otros usuarios. Solo tú puedes retirar de ella. La plataforma mueve lo que contiene solo según los préstamos y las ofertas que aceptas, y cualquier cambio en el código de la bóveda se anuncia al menos 7 días antes de aplicarse. Una pausa, la protección de la cuenta o el límite de retiro pueden retrasar un retiro.
 - **Aplicación del Factor de Salud.** Un préstamo solo puede
   iniciarse si la garantía vale al menos 1,5× el valor del préstamo
   en el origen. Si el precio se mueve en contra del prestatario a
