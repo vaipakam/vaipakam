@@ -24,6 +24,7 @@ import {TreasuryFacet} from "../src/facets/TreasuryFacet.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
+import {ISwapAttemptHost} from "../src/interfaces/ISwapAttemptHost.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
@@ -537,5 +538,127 @@ contract VaultAssetRepayTest is SetupTest {
         VaultAssetRepayFacet(address(diamond)).payPartialFromSale(t, borrower, 0, 0, 0, _basis());
     }
 
+
+    // ─── The step's own refusals ──────────────────────────────────────
+
+    /// @dev Only a loan of an ERC-20 can be repaid by a sale: a rental is
+    ///      refused before anything leaves the vault.
+    function test_rental_refused() public {
+        vm.prank(lender);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
+            LibVaipakam.CreateOfferParams({
+                integrator: address(0),
+                lifecycleFlex: 0,
+                offerType: LibVaipakam.OfferType.Lender,
+                lendingAsset: mockNft721,
+                amount: 10,
+                interestRateBps: 500,
+                collateralAsset: address(0),
+                collateralAmount: 0,
+                durationDays: 30,
+                assetType: LibVaipakam.AssetType.ERC721,
+                tokenId: 1,
+                quantity: 1,
+                creatorRiskAndTermsConsent: true,
+                prepayAsset: mockERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                collateralTokenId: 0,
+                collateralQuantity: 0,
+                allowsPartialRepay: true,
+                allowsPrepayListing: false,
+                allowsParallelSale: false,
+                amountMax: 10,
+                interestRateBpsMax: 500,
+                collateralAmountMax: 0,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                expiresAt: 0,
+                fillMode: LibVaipakam.FillMode.Partial,
+                refinanceTargetLoanId: 0,
+                useFullTermInterest: false,
+                linkKind: 0,
+                linkMarginBps: 0,
+                rateFarFromAverageAcknowledged: false
+            }),
+            type(uint64).max
+        );
+        _signAndAcceptOffer(borrower, borrowerPk, offerId);
+        uint256 rental = 2;
+        assertEq(uint8(_loan(rental).assetType), uint8(LibVaipakam.AssetType.ERC721), "a rental");
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        _addToVault(borrower, payTok, 100 ether);
+
+        _repayExpecting(
+            borrower,
+            _req(rental, payTok, 100 ether, 0, true, 0),
+            abi.encodeWithSelector(VaultAssetRepayFacet.VaultAssetRepayNeedsErc20Loan.selector, rental)
+        );
+        assertEq(_own(borrower, payTok), 100 ether, "nothing left the vault");
+    }
+
+    /// @dev A route that reports success but leaves the input on the
+    ///      Diamond (not an exact-input sale) is refused whole by the
+    ///      Diamond's own balance check.
+    function test_inputLeftOnTheDiamond_refused() public {
+        vm.warp(vm.getBlockTimestamp() + 30 days);
+        uint256 sell = _due(loanId) + 50 ether;
+        _addToVault(borrower, payTok, sell);
+        uint256 payOnDiamond = IERC20(payTok).balanceOf(address(diamond));
+        vm.mockFunction(
+            address(diamond),
+            address(new MisreportingSwapHost(address(0))),
+            abi.encodeWithSelector(ISwapAttemptHost.swapAttempt.selector)
+        );
+
+        _repayExpecting(
+            borrower,
+            _req(loanId, payTok, sell, 0, true, 0),
+            abi.encodeWithSelector(
+                VaultAssetRepayFacet.SaleBalanceMoved.selector, payTok, payOnDiamond, payOnDiamond + sell
+            )
+        );
+        assertEq(_own(borrower, payTok), sell, "nothing left the vault");
+        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Active), "still active");
+    }
+
+    /// @dev A route that reports success at the least but delivers less is
+    ///      refused by the measured proceeds, not the route's report.
+    function test_proceedsMeasuredBelowTheLeast_refused() public {
+        vm.warp(vm.getBlockTimestamp() + 30 days);
+        uint256 sell = _due(loanId) + 50 ether;
+        _addToVault(borrower, payTok, sell);
+        vm.mockFunction(
+            address(diamond),
+            address(new MisreportingSwapHost(makeAddr("sink"))),
+            abi.encodeWithSelector(ISwapAttemptHost.swapAttempt.selector)
+        );
+
+        LibSwap.AdapterCall[] memory calls = _calls();
+        VaultAssetRepayFacet.SaleRepay memory r = _req(loanId, payTok, sell, 0, true, 0);
+        vm.prank(borrower);
+        vm.expectPartialRevert(VaultAssetRepayFacet.VaultAssetSaleBelowFloor.selector);
+        VaultAssetRepayFacet(address(diamond)).repayWithVaultAsset(r, calls);
+        assertEq(_own(borrower, payTok), sell, "nothing left the vault");
+        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Active), "still active");
+    }
+
     function _basis() internal pure returns (ITreasuryFeeHost.FeeBasis memory b) {}
+}
+
+/// @dev Run as the Diamond's swap-attempt host (vm.mockFunction): reports a
+///      sale at exactly its least. With no sink it moves nothing; with one it
+///      takes the input away and delivers nothing.
+contract MisreportingSwapHost {
+    address internal immutable SINK;
+
+    constructor(address sink) {
+        SINK = sink;
+    }
+
+    function swapAttempt(LibSwap.Sale calldata sale, uint256, bytes calldata)
+        external
+        returns (uint256, uint256)
+    {
+        if (SINK != address(0)) IERC20(sale.inputToken).transfer(SINK, sale.inputAmount);
+        return (sale.minOutputAmount, sale.inputAmount);
+    }
 }
