@@ -488,6 +488,35 @@ contract RiskAccessFacet is DiamondAccessControl {
             && s.midTierAckUnlockAt[vault][pk] > block.timestamp;
     }
 
+    /// @notice When `vault`'s recorded illiquid-pair consent for `p` starts to
+    ///         count (#3229): the stored unlock time, or 0 when none was ever
+    ///         recorded.
+    /// @dev    The raw stored value. A revoked consent or one whose version a
+    ///         terms bump has staled keeps its old unlock time, so read it with
+    ///         {isPairConsentPending} / {hasIlliquidPairConsent}, which say
+    ///         whether the consent is live.
+    function getPairConsentUnlockAt(address vault, LibRiskAccess.PairId calldata p)
+        external
+        view
+        returns (uint64)
+    {
+        return LibVaipakam.storageSlot().pairConsentUnlockAt[vault][LibRiskAccess.pairKey(p)];
+    }
+
+    /// @notice When `vault`'s recorded strict-mode mid-tier acknowledgement for
+    ///         `p` starts to count (#3229): the stored unlock time, or 0 when
+    ///         none was ever recorded.
+    /// @dev    The raw stored value; a staled acknowledgement keeps it, so read
+    ///         it with {isMidTierAckPending}, which says whether the
+    ///         acknowledgement is current.
+    function getMidTierAckUnlockAt(address vault, LibRiskAccess.PairId calldata p)
+        external
+        view
+        returns (uint64)
+    {
+        return LibVaipakam.storageSlot().midTierAckUnlockAt[vault][LibRiskAccess.pairKey(p)];
+    }
+
     /// @notice The minimum tier a vault must hold to transact this pair (the
     ///         riskier of the two legs governs; NFT rentals tier off the
     ///         prepay token). Surfaced so the frontend can pre-flight the gate.

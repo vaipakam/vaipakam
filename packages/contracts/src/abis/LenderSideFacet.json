@@ -609,6 +609,11 @@
   },
   {
     "type": "error",
+    "name": "AdvancePayoutOutOfGas",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "AdvanceRepayShort",
     "inputs": [
       {

@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {TransparentUpgradeableProxy} from
     "@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol";
 
@@ -65,9 +66,11 @@ contract StorageLayoutRecordScopeTest is Test {
     ///      proxy beside it, and a proxy under the same leaf name deeper in
     ///      the artifact, still are.
     function test_liveProxies_leaveOutTheChainsWethProxy() public {
-        address chainWeth = address(new TransparentUpgradeableProxy(address(impl), makeAddr("arbitrumAdmin"), ""));
-        address ours = address(new ERC1967Proxy(address(impl), ""));
-        address nested = address(new ERC1967Proxy(address(impl), ""));
+        address chainWeth = ArtifactDeploy.deploy(
+            type(TransparentUpgradeableProxy).name, abi.encode(address(impl), makeAddr("arbitrumAdmin"), bytes(""))
+        );
+        address ours = address(ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), "")))));
+        address nested = address(ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), "")))));
 
         string memory rig = vm.serializeAddress("rig", "weth", nested);
         vm.serializeAddress("art", "weth", chainWeth);
@@ -88,8 +91,8 @@ contract StorageLayoutRecordScopeTest is Test {
     /// @dev With no `.weth`, the governed set is every proxy the walk finds,
     ///      as before.
     function test_liveProxies_withoutWethKeepEveryProxy() public {
-        address a = address(new ERC1967Proxy(address(impl), ""));
-        address b = address(new ERC1967Proxy(address(impl), ""));
+        address a = address(ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), "")))));
+        address b = address(ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), "")))));
         vm.serializeAddress("plain", "ccipMessenger", a);
         string memory json = vm.serializeAddress("plain", "vpfiMirror", b);
 

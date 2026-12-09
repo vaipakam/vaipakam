@@ -276,7 +276,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             revert LoanNotActive();
         // T-092 Phase 2a (#505) — the current borrower-NFT holder is the
         // party the refinance pays and draws from, so screen them (Tier-1).
-        LibVaipakam._assertNotSanctioned(
+        LibVaipakam.assertMayOpenScreen(
             LibPositionNFT.ownerOf(oldLoan.borrowerTokenId)
         );
         if (

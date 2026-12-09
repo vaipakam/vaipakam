@@ -953,6 +953,32 @@ contract NFTPrepayListingFacet is
         emit AutoListOptOutCleared(loanId, msg.sender);
     }
 
+    /// @notice Emitted when the borrower position's holder opts the loan out
+    ///         of the grace auto-listing (#3182).
+    /// @custom:event-category state-change/loan-mutation
+    event AutoListOptedOut(uint256 indexed loanId, address indexed optedOutBy);
+
+    /// @notice Opt the loan out of the grace auto-listing at the floor
+    ///         (#3182): the permissionless `autoListAtFloorOnGrace` then
+    ///         refuses this loan (`AutoListBorrowerOptedOut`) until the
+    ///         holder calls {clearAutoListOptOut}.
+    /// @dev    The same gate as {clearAutoListOptOut}: the borrower
+    ///         position's holder, or its manager on a protected account.
+    ///         Before this entry the only way to set the flag was to cancel,
+    ///         inside grace, a listing already posted. It does not cancel a
+    ///         listing already live (the holder cancels that with
+    ///         {cancelPrepayListing}). Idempotent; emits every time.
+    /// @param loanId Loan to opt out.
+    function optOutOfAutoList(uint256 loanId) external nonReentrant whenNotPaused {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        address holder = LibPositionNFT.ownerOf(s.loans[loanId].borrowerTokenId);
+        if (LibProtectedAccount.manager(holder) != msg.sender) {
+            revert NotPositionHolder(loanId, msg.sender, holder);
+        }
+        s.prepayListingAutoListOptedOut[loanId] = true;
+        emit AutoListOptedOut(loanId, msg.sender);
+    }
+
     // ─── Permissionless entry: cancelExpiredPrepayListing ───────────────
 
     /// @notice Permissionless cleanup of a listing whose grace
@@ -1229,6 +1255,46 @@ contract NFTPrepayListingFacet is
     ///         a form that's guaranteed to revert at submit.
     function getPrepayListingEnabled() external view returns (bool) {
         return LibVaipakam.storageSlot().cfgPrepayListingEnabled;
+    }
+
+    /// @notice The Dutch-decay safety margin before the grace end (#3185):
+    ///         the governance setting and the margin a grace auto-list
+    ///         rotation uses for it.
+    /// @return configured The stored setting
+    ///         ({ConfigFacet.setPrepayListingDutchGraceMarginSec}); 0 means
+    ///         unset.
+    /// @return effective  The margin applied when the setting is used: the
+    ///         setting, or the 3,600-second default while it is unset. On a
+    ///         given loan the margin applied is the lower of this and half
+    ///         that loan's grace period, so a Dutch listing must reach its
+    ///         floor at least that long before the grace end.
+    function getPrepayListingDutchGraceMargin()
+        external
+        view
+        returns (uint256 configured, uint256 effective)
+    {
+        configured = LibVaipakam.storageSlot().cfgPrepayListingDutchGraceMarginSec;
+        effective = configured == 0 ? 3600 : configured;
+    }
+
+    /// @notice The conduit a fresh grace auto-list posts under (#3185), and
+    ///         whether a fresh post can run with it on this deployment.
+    /// @return conduitKey The governance setting
+    ///         ({ConfigFacet.setPrepayListingAutoListConduitKey}); zero
+    ///         means unset, and a fresh auto-list post refuses
+    ///         `AutoListConduitNotConfigured`.
+    /// @return ready      True when the key is set, the listing executor is
+    ///         set, and the key's conduit is on the executor's approved list:
+    ///         the conditions a fresh post checks. A rotation of an
+    ///         existing listing keeps that listing's own conduit and does
+    ///         not read this setting.
+    function getPrepayListingAutoListConduit() external view returns (bytes32 conduitKey, bool ready) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        conduitKey = s.cfgPrepayListingAutoListConduitKey;
+        address executor = s.collateralListingExecutor;
+        if (conduitKey == bytes32(0) || executor == address(0)) return (conduitKey, false);
+        IListingExecutorRecorder exec = IListingExecutorRecorder(executor);
+        ready = exec.approvedConduits(_resolveConduit(exec, conduitKey));
     }
 
     // ─── Internal helpers ───────────────────────────────────────────────

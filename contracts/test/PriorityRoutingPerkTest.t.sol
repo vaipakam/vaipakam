@@ -6,6 +6,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 
 import {VPFIToken} from "../src/token/VPFIToken.sol";
@@ -111,9 +112,7 @@ contract PriorityRoutingPerkTest is SetupTest {
 
     function _newVpfi() internal returns (VPFIToken t) {
         VPFIToken impl = new VPFIToken();
-        ERC1967Proxy proxy = new ERC1967Proxy(
-            address(impl), abi.encodeCall(VPFIToken.initialize, (address(this), address(this), address(this)))
-        );
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(VPFIToken.initialize, (address(this), address(this), address(this)))))));
         t = VPFIToken(address(proxy));
     }
 

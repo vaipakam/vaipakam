@@ -342,6 +342,12 @@ FACETS=(
   "PositionWorthFacet"
   # The fallback record's side of an internal match leg (EIP-170 split).
   "FallbackMatchLegFacet"
+  "OutflowLimitFacet"
+  # The partial swap-to-repay's settlement (EIP-170 split).
+  "SwapToRepaySettleFacet"
+  # #4191 — the whole collateral swap on an open loan.
+  "CollateralSwapFacet"
+  "CollateralSwapCheckFacet"
   "LenderAdvanceFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
@@ -420,6 +426,8 @@ FACETS=(
   # `DIAMOND_ABI` in the barrel; the keeper bot in `apps/keeper`
   # constructs calls to it directly by named ABI export.
   "FlashLoanLiquidator"
+  # #3206 — the standalone withdrawal limit settings the registry names.
+  "OutflowLimitConfig"
   # #3361 — the standalone keeper backup runner Chainlink Automation drives.
   # NOT a diamond facet; named ABI export only.
   "KeeperBackupUpkeep"

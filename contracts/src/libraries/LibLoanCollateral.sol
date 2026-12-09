@@ -4,12 +4,15 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
+import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 
 /**
  * @title  LibLoanCollateral
  * @author Vaipakam Developer Team
  * @notice The ONE writer of a stored loan's `collateralAmount` after
- *         origination (#3710, `PositionSaleStateGuardDesign.md` §3.2).
+ *         origination (#3710, `PositionSaleStateGuardDesign.md` §3.2), and
+ *         of its `collateralAsset` after origination (#4191, the collateral
+ *         swap).
  * @dev    A reduction is value leaving the loan's positions, so every
  *         reduction marks the loan here ({LibPositionNFT.markLoanValueOut}):
  *         its tokens cool down, its state number goes up and both tokens'
@@ -43,5 +46,21 @@ library LibLoanCollateral {
         loan.collateralAmount = amount;
         if (amount < old) LibPositionNFT.markLoanValueOut(loan.id);
         else if (amount != old) LibPositionNFT.refreshLoan(loan.id);
+    }
+
+    /// @notice #4191 — replace `loan`'s collateral with `amount` of
+    ///         `newAsset` (a whole collateral swap) and mark the loan: the
+    ///         collateral it was priced on left the position. The pair-keyed
+    ///         records move to the new pair in the same step.
+    /// @return oldAsset The collateral asset the loan held before.
+    function replaceAsset(LibVaipakam.Loan storage loan, address newAsset, uint256 amount)
+        internal
+        returns (address oldAsset)
+    {
+        oldAsset = loan.collateralAsset;
+        loan.collateralAsset = newAsset;
+        loan.collateralAmount = amount;
+        LibPositionNFT.markLoanValueOut(loan.id);
+        LibMetricsHooks.onCollateralAssetChanged(loan, oldAsset);
     }
 }

@@ -8,7 +8,8 @@
  * one. A new current version is proposed first and can take effect only
  * after the registry's code delay; a version can be withdrawn (revoked) the
  * same way, or at once by the guardian for a security fix, and a vault
- * pinned to a withdrawn version runs the current one again. A pin change is
+ * pinned to a withdrawn version runs the security patch named to replace it
+ * (VLT-224), or, with none, the current one again. A pin change is
  * signed by the vault's owner and waits the vault's own pin delay (zero
  * unless protected mode raised it), after which anyone may apply it.
  *
@@ -205,21 +206,30 @@ export function proposalFrom(raw: readonly [number | bigint, bigint, bigint, big
 
 /**
  * What a pending registry change does to THIS vault, so a notice says it in
- * the owner's terms:
+ * the owner's terms. A vault is HELD on a version when its pin is live, or
+ * when its pin was withdrawn onto a security patch, which it then runs in
+ * the pin's place (VLT-224, the beacon's `resolvedVersionOf`); otherwise it
+ * follows the current version.
  * - `follows`: the vault follows the current version and will move to `to`;
- * - `staysPinned`: the vault is pinned and stays on `on`;
- * - `pinWithdrawn`: the vault's pinned version is to be withdrawn, and the
- *   vault will then run the current version (`to`, null when the platform's
- *   current version after the change cannot be named);
+ * - `staysPinned`: the vault is held and stays on `on` (`patch`: `on` is the
+ *   security patch that replaced the version the owner chose);
+ * - `pinWithdrawn`: the version the vault is held on is to be withdrawn, and
+ *   the vault will then run `to`: the proposal's security successor, or,
+ *   when none is named, the current version (null when it cannot be named);
  * - `currentWithdrawn`: the vault follows the current version, which is to
  *   be withdrawn, and will move to its successor `to`;
+ * - `uncertain`: the owner's chosen version was withdrawn and the vault runs
+ *   the current version's number, so the page cannot tell whether it follows
+ *   the current version or sits on that version as a security patch; what a
+ *   new current version does to it is not stated;
  * - `other`: the change does not touch the version this vault runs.
  */
 export type ProposalEffect =
   | { kind: 'follows'; to: number; at: number }
-  | { kind: 'staysPinned'; on: number; to: number; at: number }
-  | { kind: 'pinWithdrawn'; from: number; to: number | null; at: number }
+  | { kind: 'staysPinned'; on: number; to: number; at: number; patch: boolean }
+  | { kind: 'pinWithdrawn'; from: number; to: number | null; at: number; patch: boolean }
   | { kind: 'currentWithdrawn'; from: number; to: number; at: number }
+  | { kind: 'uncertain'; at: number }
   | { kind: 'other'; at: number };
 
 export function proposalEffect(f: VaultCodeFacts): ProposalEffect | null {
@@ -232,17 +242,36 @@ export function proposalEffect(f: VaultCodeFacts): ProposalEffect | null {
   // change does to this vault: the effect is unknown, never "other".
   if (pin === null || (pin !== 0 && f.pinnedStatus === null)) return null;
   if (p.kind === 'revoke' && f.current === null) return null;
-  const livePin = pin !== null && pin !== 0 && f.pinnedStatus === 'registered' ? pin : 0;
+  // The version the vault is held on (0 = it follows the current version),
+  // or null when that cannot be told.
+  let held: number | null = 0;
+  let patch = false;
+  if (pin !== 0 && f.pinnedStatus === 'registered') held = pin;
+  else if (pin !== 0 && f.pinnedStatus === 'revoked') {
+    // A withdrawn pin runs its security successor line while one is live,
+    // else the current version. The resolved version tells which, unless it
+    // is the current version's number, which both cases can give.
+    if (f.resolved === null || f.current === null) return null;
+    if (f.resolved !== f.current) (held = f.resolved), (patch = true);
+    else held = null;
+  }
   if (p.kind === 'current') {
-    return livePin === 0 ? { kind: 'follows', to: p.id, at } : { kind: 'staysPinned', on: livePin, to: p.id, at };
+    if (held === null) return { kind: 'uncertain', at };
+    return held === 0 ? { kind: 'follows', to: p.id, at } : { kind: 'staysPinned', on: held, to: p.id, at, patch };
   }
-  if (livePin !== 0 && p.id === livePin) {
-    // A pinned version that is also current is replaced by its successor;
-    // otherwise the vault falls back to the current version as it stands.
-    const to = p.id === f.current ? p.successorId : f.current;
-    return { kind: 'pinWithdrawn', from: p.id, to, at };
+  // A withdrawal of the current version moves a vault on it to the named
+  // successor whether it follows or is held there, so the unsure case has
+  // one answer here.
+  if (held === null) return p.id === f.current ? { kind: 'currentWithdrawn', from: p.id, to: p.successorId, at } : { kind: 'other', at };
+  if (held !== 0 && p.id === held) {
+    // The named successor replaces the held version: as the new current one,
+    // or as its security patch, which the beacon follows (a successor of a
+    // version that is not current must be its security patch). With none
+    // named, the vault falls back to the current version as it stands.
+    const to = p.successorId !== 0 ? p.successorId : p.id === f.current ? null : f.current;
+    return { kind: 'pinWithdrawn', from: p.id, to, at, patch };
   }
-  if (livePin === 0 && p.id === f.current) return { kind: 'currentWithdrawn', from: p.id, to: p.successorId, at };
+  if (held === 0 && p.id === f.current) return { kind: 'currentWithdrawn', from: p.id, to: p.successorId, at };
   return { kind: 'other', at };
 }
 
@@ -333,11 +362,21 @@ export async function readBeaconDomain(c: PublicClient, beacon: Hex): Promise<Be
   return d === null ? null : { name: d[1], version: d[2], chainId: Number(d[3]), verifyingContract: d[4] };
 }
 
+/** How long a signed pin step may wait before it is sent (#3973, PLT-112):
+ *  the registry refuses a signature past its expiry, and one with none. The
+ *  expiry is counted from the chain's own clock, read right before the
+ *  wallet signs, so a prompt left open past it fails instead of standing. */
+export const PIN_SIGNATURE_LIFETIME_SECONDS = 10 * 60;
+
+/** The expiry a pin step's signature carries, from the chain's time now. */
+export const pinSignatureExpiry = (chainNow: bigint): bigint => chainNow + BigInt(PIN_SIGNATURE_LIFETIME_SECONDS);
+
 export const PIN_CHANGE_TYPES = {
   PinChange: [
     { name: 'vault', type: 'address' },
     { name: 'target', type: 'uint256' },
     { name: 'nonce', type: 'uint256' },
+    { name: 'expiry', type: 'uint64' },
   ],
 } as const;
 
@@ -345,6 +384,7 @@ export const CANCEL_PIN_TYPES = {
   CancelPin: [
     { name: 'vault', type: 'address' },
     { name: 'nonce', type: 'uint256' },
+    { name: 'expiry', type: 'uint64' },
   ],
 } as const;
 
@@ -359,18 +399,18 @@ export interface PinCall {
   args: readonly unknown[];
 }
 
-export function pinCall(action: PinAction, f: { account: Hex; vault: Hex; beacon: Hex }, diamond: Hex, target: number | null, signature: Hex | null): PinCall {
+export function pinCall(action: PinAction, f: { account: Hex; vault: Hex; beacon: Hex }, diamond: Hex, target: number | null, signature: Hex | null, expiry: bigint | null): PinCall {
   switch (action) {
     case 'pin':
     case 'update':
-      if (target === null || signature === null) throw new Error('a pin needs its version and signature');
-      return { address: diamond, abi: DEPOSITORY, functionName: 'pinVaultVersion', args: [BigInt(target), signature] };
+      if (target === null || signature === null || expiry === null) throw new Error('a pin needs its version, expiry and signature');
+      return { address: diamond, abi: DEPOSITORY, functionName: 'pinVaultVersion', args: [BigInt(target), expiry, signature] };
     case 'unpin':
-      if (signature === null) throw new Error('an unpin needs its signature');
-      return { address: diamond, abi: DEPOSITORY, functionName: 'unpinVaultVersion', args: [f.account, signature] };
+      if (signature === null || expiry === null) throw new Error('an unpin needs its expiry and signature');
+      return { address: diamond, abi: DEPOSITORY, functionName: 'unpinVaultVersion', args: [f.account, expiry, signature] };
     case 'cancel':
-      if (signature === null) throw new Error('a cancel needs its signature');
-      return { address: f.beacon, abi: BEACON, functionName: 'cancelPin', args: [f.vault, signature] };
+      if (signature === null || expiry === null) throw new Error('a cancel needs its expiry and signature');
+      return { address: f.beacon, abi: BEACON, functionName: 'cancelPin', args: [f.vault, expiry, signature] };
     case 'apply':
       return { address: f.beacon, abi: BEACON, functionName: 'executePin', args: [f.vault] };
   }

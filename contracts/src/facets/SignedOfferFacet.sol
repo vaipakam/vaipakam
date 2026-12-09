@@ -146,6 +146,10 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice A signer cancelled one of their signed offers on-chain.
     event SignedOfferCancelled(bytes32 indexed orderHash, address indexed signer);
+    /// @notice #3973 — `account` voided its accept-terms nonce `nonce`.
+    event AcceptNonceVoided(address indexed account, uint256 nonce);
+    /// @notice #3973 — `account` voided its adoption nonce `nonce`.
+    event AdoptionNonceVoided(address indexed account, uint256 nonce);
     /// @notice A signer batch-invalidated a signed-offer nonce.
     event SignedOfferNonceBurned(address indexed signer, uint256 nonce);
     /// @notice #3327 — a signer raised their cancel floor: every signed offer
@@ -158,10 +162,11 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice Cancel a signed offer on-chain (the secure cancellation — a
     ///         free off-chain delete only hides it). Marks the order hash
-    ///         consumed so no fill can bind it. Signer-only.
+    ///         consumed so no fill can bind it. Signer-only. Voiding a
+    ///         signature stays open while the platform is paused (#3969,
+    ///         VLT-183).
     function cancelSignedOffer(LibSignedOffer.SignedOffer calldata o)
         external
-        whenNotPaused
     {
         if (msg.sender != o.signer) revert NotSignedOfferSigner();
         bytes32 orderHash = LibSignedOffer.hashStruct(o);
@@ -171,7 +176,8 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice Batch-invalidate a signed-offer nonce — cancels EVERY live
     ///         signed offer the caller signed carrying this nonce at once.
-    function invalidateSignedOfferNonce(uint256 nonce) external whenNotPaused {
+    ///         Stays open while the platform is paused (#3969, VLT-183).
+    function invalidateSignedOfferNonce(uint256 nonce) external {
         LibVaipakam.storageSlot().signedOfferNonceUsed[msg.sender][nonce] = true;
         emit SignedOfferNonceBurned(msg.sender, nonce);
     }
@@ -179,12 +185,33 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice #3327 — cancel EVERY signed offer the caller signed with a
     ///         nonce below `floor`, in one transaction (the response to a key
     ///         scare or a sharp market move). The floor only rises, so a
-    ///         cancelled offer never comes back.
-    function cancelSignedOffersBelow(uint256 floor) external whenNotPaused {
+    ///         cancelled offer never comes back. Stays open while the
+    ///         platform is paused (#3969, VLT-183).
+    function cancelSignedOffersBelow(uint256 floor) external {
         uint256 current = LibVaipakam.storageSlot().signedOfferNonceFloor[msg.sender];
         if (floor <= current) revert SignedOfferCancelFloorNotRaised(floor, current);
         LibVaipakam.storageSlot().signedOfferNonceFloor[msg.sender] = floor;
         emit SignedOfferCancelFloorRaised(msg.sender, floor);
+    }
+
+    /// @notice #3973 (VLT-183) — void one of the caller's own accept-terms
+    ///         nonces, so an AcceptTerms signature carrying it is never
+    ///         accepted. Only ever refuses an accept: open while the platform
+    ///         is paused, with no screen.
+    function voidAcceptNonce(uint256 nonce) external {
+        LibVaipakam.storageSlot().acceptNonceUsed[msg.sender][nonce] = true;
+        emit AcceptNonceVoided(msg.sender, nonce);
+    }
+
+    /// @notice #3973 (VLT-183) — void the caller's next adoption
+    ///         acknowledgement nonce by moving it on by one, so an unused
+    ///         acknowledgement signed with it is never accepted. Open while
+    ///         the platform is paused, with no screen.
+    function voidAdoptionNonce() external {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        uint256 voided = s.recoveryNonce[msg.sender];
+        s.recoveryNonce[msg.sender] = voided + 1;
+        emit AdoptionNonceVoided(msg.sender, voided);
     }
 
     // ─── Views ───────────────────────────────────────────────────────────

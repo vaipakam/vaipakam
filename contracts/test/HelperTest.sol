@@ -149,6 +149,10 @@ import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
+import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
+import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
+import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -746,9 +750,11 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](1);
+        selectors = new bytes4[](2);
         // #1352 — diamond-internal borrower LIF charge, `crossFacetCall`-routed.
         selectors[0] = OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector;
+        // W6b — the opened loan's record and details event, self-called by LoanFacet.
+        selectors[1] = OfferAcceptFeeFacet.recordOpenedLoan.selector;
         return selectors;
     }
 
@@ -850,7 +856,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](47);
+        selectors = new bytes4[](48);
         selectors[0] = AdminFacet.getTreasury.selector;
         selectors[1] = AdminFacet.setZeroExProxy.selector;
         selectors[2] = AdminFacet.setallowanceTarget.selector;
@@ -874,36 +880,38 @@ contract HelperTest {
         selectors[19] = AdminFacet.autoPause.selector;
         selectors[20] = AdminFacet.pausedUntil.selector;
         // T-092 (#508) — auto-lifecycle admin kill switches.
-        selectors[21] = AdminFacet.setAutoLendEnabled.selector;
-        selectors[22] = AdminFacet.setAutoRefinanceEnabled.selector;
-        selectors[23] = AdminFacet.setAutoExtendEnabled.selector;
+        selectors[21] = AdminFacet.setAutoRefinanceEnabled.selector;
+        selectors[22] = AdminFacet.setAutoExtendEnabled.selector;
         // Codex round-1 P2 — getters.
-        selectors[24] = AdminFacet.getAutoLendEnabled.selector;
-        selectors[25] = AdminFacet.getAutoRefinanceEnabled.selector;
-        selectors[26] = AdminFacet.getAutoExtendEnabled.selector;
+        selectors[23] = AdminFacet.getAutoRefinanceEnabled.selector;
+        selectors[24] = AdminFacet.getAutoExtendEnabled.selector;
         // #633 — per-venue swap-adapter pause + feature kill-switches.
-        selectors[27] = AdminFacet.setSwapAdapterDisabled.selector;
-        selectors[28] = AdminFacet.isSwapAdapterDisabled.selector;
-        selectors[29] = AdminFacet.setAggregatorAdaptersPaused.selector;
-        selectors[30] = AdminFacet.setKeepersPaused.selector;
-        selectors[31] = AdminFacet.setPeerLtvReadsPaused.selector;
-        selectors[32] = AdminFacet.keepersPaused.selector;
-        selectors[33] = AdminFacet.setPartialLiquidationSizing.selector;
-        selectors[34] = AdminFacet.getPartialLiquidationSizing.selector;
-        selectors[35] = AdminFacet.getMaxPartialLiquidationCloseFactorBps.selector;
-        selectors[36] = AdminFacet.unpauseIfPauseEpoch.selector;
-        selectors[37] = AdminFacet.launch.selector;
-        selectors[38] = AdminFacet.pausedSecondsAt.selector;
-        selectors[39] = AdminFacet.getPauseIntervals.selector;
-        selectors[40] = AdminFacet.autoPauseCooldownSeconds.selector;
-        selectors[41] = AdminFacet.autoPauseAvailableAt.selector;
-        selectors[42] = AdminFacet.setAutoPauseCooldownSeconds.selector;
+        selectors[25] = AdminFacet.setSwapAdapterDisabled.selector;
+        selectors[26] = AdminFacet.isSwapAdapterDisabled.selector;
+        selectors[27] = AdminFacet.setAggregatorAdaptersPaused.selector;
+        selectors[28] = AdminFacet.setKeepersPaused.selector;
+        selectors[29] = AdminFacet.setPeerLtvReadsPaused.selector;
+        selectors[30] = AdminFacet.keepersPaused.selector;
+        selectors[31] = AdminFacet.setPartialLiquidationSizing.selector;
+        selectors[32] = AdminFacet.getPartialLiquidationSizing.selector;
+        selectors[33] = AdminFacet.getMaxPartialLiquidationCloseFactorBps.selector;
+        selectors[34] = AdminFacet.unpauseIfPauseEpoch.selector;
+        selectors[35] = AdminFacet.launch.selector;
+        selectors[36] = AdminFacet.pausedSecondsAt.selector;
+        selectors[37] = AdminFacet.getPauseIntervals.selector;
+        selectors[38] = AdminFacet.autoPauseCooldownSeconds.selector;
+        selectors[39] = AdminFacet.autoPauseAvailableAt.selector;
+        selectors[40] = AdminFacet.setAutoPauseCooldownSeconds.selector;
         // #1637 — reads for the two kill switches.
-        selectors[43] = AdminFacet.aggregatorAdaptersPaused.selector;
-        selectors[44] = AdminFacet.peerLtvReadsPaused.selector;
+        selectors[41] = AdminFacet.aggregatorAdaptersPaused.selector;
+        selectors[42] = AdminFacet.peerLtvReadsPaused.selector;
         // #3173 — the bounded escape period.
-        selectors[45] = AdminFacet.setEscapeGraceSeconds.selector;
-        selectors[46] = AdminFacet.getEscapeGraceSeconds.selector;
+        selectors[43] = AdminFacet.setEscapeGraceSeconds.selector;
+        selectors[44] = AdminFacet.getEscapeGraceSeconds.selector;
+        // #4325 — the per-address keeper stop.
+        selectors[45] = AdminFacet.stopKeeper.selector;
+        selectors[46] = AdminFacet.unstopKeeper.selector;
+        selectors[47] = AdminFacet.isKeeperStopped.selector;
         return selectors;
     }
 
@@ -912,7 +920,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](32);
+        selectors = new bytes4[](34);
         selectors[0] = ProfileFacet.updateKYCStatus.selector;
         selectors[1] = ProfileFacet.getUserCountry.selector;
         selectors[2] = ProfileFacet.isKYCVerified.selector;
@@ -951,6 +959,9 @@ contract HelperTest {
         selectors[30] = ProfileFacet.setOfferCreatorFullTariff.selector;
         // #2984 — the three-way sanctions read.
         selectors[31] = ProfileFacet.sanctionsStatus.selector;
+        // #3974 — the strict opening screen's marker.
+        selectors[32] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
+        selectors[33] = ProfileFacet.latchOfferKeepersToLoan.selector;
         return selectors;
     }
 
@@ -1140,11 +1151,13 @@ contract HelperTest {
 
     /// @dev #3811 — mirrors `DeployDiamond._getLendingBalanceSelectors`.
     function getLendingBalanceFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](6);
         selectors[0] = LendingBalanceFacet.addLendingBalance.selector;
         selectors[1] = LendingBalanceFacet.withdrawLendingBalance.selector;
         selectors[2] = LendingBalanceFacet.getLendingBalance.selector;
         selectors[3] = LendingBalanceFacet.getOwnerLendingAssets.selector;
+        selectors[4] = LendingBalanceFacet.getLendingWaitingSince.selector; // #4163
+        selectors[5] = LendingBalanceFacet.getSlotWaitingSince.selector; // #4163
     }
 
     /// @dev #3656 — mirrors `DeployDiamond._getInstantMarketSelectors`.
@@ -1252,10 +1265,40 @@ contract HelperTest {
         selectors[7] = ReferralFacet.quoteBorrowerFee.selector;
     }
 
+    /// @dev #3206 — mirrors `DeployDiamond._getOutflowLimitSelectors`.
+    function getOutflowLimitFacetSelectors() public pure returns (bytes4[] memory s) {
+        s = new bytes4[](7);
+        s[0] = OutflowLimitFacet.limitWithdraw.selector;
+        s[1] = OutflowLimitFacet.limitRelease.selector;
+        s[2] = OutflowLimitFacet.outflowLimits.selector;
+        s[3] = OutflowLimitFacet.withdrawRoom.selector;
+        s[4] = OutflowLimitFacet.vaultWithdrawRoom.selector;
+        s[5] = OutflowLimitFacet.withdrawWindow.selector;
+        s[6] = OutflowLimitFacet.wouldWait.selector;
+    }
+
     /// @dev Mirrors `DeployDiamond._getFallbackMatchLegSelectors`.
     function getFallbackMatchLegFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](1);
         selectors[0] = FallbackMatchLegFacet.settleMatchLeg.selector;
+    }
+
+    /// @dev #4191 — mirrors `DeployDiamond._getCollateralSwapSelectors`.
+    function getCollateralSwapFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = CollateralSwapFacet.swapCollateral.selector;
+        selectors[1] = CollateralSwapFacet.simulateSwapCollateral.selector;
+    }
+
+    /// @dev #4191 — mirrors `DeployDiamond._getCollateralSwapCheckSelectors`.
+    function getCollateralSwapCheckFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](6);
+        selectors[0] = CollateralSwapCheckFacet.setSwapInSlot.selector;
+        selectors[1] = CollateralSwapCheckFacet.getSwapInSlot.selector;
+        selectors[2] = CollateralSwapCheckFacet.requireSwapOpen.selector;
+        selectors[3] = CollateralSwapCheckFacet.requireSwapAdmissible.selector;
+        selectors[4] = CollateralSwapCheckFacet.expectedSwapOut.selector;
+        selectors[5] = CollateralSwapCheckFacet.previewSwapCollateral.selector;
     }
 
     /// @dev #3667 part D — mirrors `DeployDiamond._getPositionWorthSelectors`.
@@ -1266,7 +1309,7 @@ contract HelperTest {
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderCashOutSelectors`.
     function getLenderCashOutFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](14);
+        selectors = new bytes4[](15);
         selectors[0] = bytes4(keccak256("MAX_SELL_NOW_SOURCES()"));
         selectors[1] = LenderCashOutFacet.cashOptions.selector;
         selectors[2] = LenderCashOutFacet.sellNow.selector;
@@ -1282,6 +1325,7 @@ contract HelperTest {
         // The slot routes' previews, moved off InstantTakeoverFacet (EIP-170).
         selectors[12] = LenderCashOutFacet.previewTakeover.selector;
         selectors[13] = LenderCashOutFacet.previewSellToSlot.selector;
+        selectors[14] = LenderCashOutFacet.screenTakeoverIncoming.selector;
     }
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderAdvanceSelectors`.
@@ -1391,13 +1435,14 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](7);
         selectors[0] = RepayPeriodicFacet.autoDeductDaily.selector;
         selectors[1] = RepayPeriodicFacet.previewPeriodicSettle.selector;
         selectors[2] = RepayPeriodicFacet.nextPeriodCheckpoint.selector;
         selectors[3] = RepayPeriodicFacet.settlePeriodicInterest.selector;
         selectors[4] = RepayPeriodicFacet.bookInterestPayment.selector;
         selectors[5] = RepayPeriodicFacet.payInterest.selector;
+        selectors[6] = RepayPeriodicFacet.previewPartialRepay.selector; // #3299
     }
 
     /// T-090 — Borrower-initiated swap-to-repay facet selectors.
@@ -1410,6 +1455,13 @@ contract HelperTest {
         selectors[0] = SwapToRepayFacet.swapToRepayFull.selector;
         selectors[1] = SwapToRepayFacet.previewSwapToRepayFull.selector;
         selectors[2] = SwapToRepayFacet.swapToRepayFullByInstruction.selector;
+    }
+
+    /// @dev Mirrors `DeployDiamond._getSwapToRepaySettleSelectors`.
+    function getSwapToRepaySettleFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](2);
+        selectors[0] = SwapToRepaySettleFacet.settlePartialSwapProceeds.selector;
+        selectors[1] = SwapToRepaySettleFacet.previewSwapToRepayPartial.selector;
     }
 
     /// #2416 — the partial swap-to-repay route (split off SwapToRepayFacet).
@@ -1489,22 +1541,20 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](14);
-        selectors[0] = AutoLifecycleSettingsFacet.setAutoLendConsent.selector;
-        selectors[1] = AutoLifecycleSettingsFacet.getAutoLendConsent.selector;
-        selectors[2] = AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan.selector;
-        selectors[3] = AutoLifecycleSettingsFacet.getAutoOptInOnNewLoan.selector;
-        selectors[4] = AutoLifecycleSettingsFacet.setDefaultAutoRefinanceCaps.selector;
-        selectors[5] = AutoLifecycleSettingsFacet.getDefaultAutoRefinanceCaps.selector;
-        selectors[6] = AutoLifecycleSettingsFacet.setAutoRefinanceCaps.selector;
-        selectors[7] = AutoLifecycleSettingsFacet.getAutoRefinanceCaps.selector;
-        selectors[8] = AutoLifecycleSettingsFacet.setAutoExtendBorrowerCaps.selector;
-        selectors[9] = AutoLifecycleSettingsFacet.getAutoExtendBorrowerCaps.selector;
-        selectors[10] = AutoLifecycleSettingsFacet.setAutoExtendLenderCaps.selector;
-        selectors[11] = AutoLifecycleSettingsFacet.getAutoExtendLenderCaps.selector;
-        selectors[12] = AutoLifecycleSettingsFacet.getExtendFunding.selector;
+        selectors = new bytes4[](12);
+        selectors[0] = AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan.selector;
+        selectors[1] = AutoLifecycleSettingsFacet.getAutoOptInOnNewLoan.selector;
+        selectors[2] = AutoLifecycleSettingsFacet.setDefaultAutoRefinanceCaps.selector;
+        selectors[3] = AutoLifecycleSettingsFacet.getDefaultAutoRefinanceCaps.selector;
+        selectors[4] = AutoLifecycleSettingsFacet.setAutoRefinanceCaps.selector;
+        selectors[5] = AutoLifecycleSettingsFacet.getAutoRefinanceCaps.selector;
+        selectors[6] = AutoLifecycleSettingsFacet.setAutoExtendBorrowerCaps.selector;
+        selectors[7] = AutoLifecycleSettingsFacet.getAutoExtendBorrowerCaps.selector;
+        selectors[8] = AutoLifecycleSettingsFacet.setAutoExtendLenderCaps.selector;
+        selectors[9] = AutoLifecycleSettingsFacet.getAutoExtendLenderCaps.selector;
+        selectors[10] = AutoLifecycleSettingsFacet.getExtendFunding.selector;
         // #3760 — moved off AutoLifecycleFacet (EIP-170 room).
-        selectors[13] = AutoLifecycleSettingsFacet.getAutoExtendLendUntil.selector;
+        selectors[11] = AutoLifecycleSettingsFacet.getAutoExtendLendUntil.selector;
     }
 
     /// @notice #407 PR 2 (2026-06-12) — encumbrance mutate facet
@@ -1560,7 +1610,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](13);
+        selectors = new bytes4[](15);
         selectors[0] = SignedOfferFacet.acceptSignedOffer.selector;
         selectors[1] = SignedOfferFacet.acceptSignedOfferWithPermit.selector;
         selectors[2] = SignedOfferFacet.cancelSignedOffer.selector;
@@ -1577,6 +1627,10 @@ contract HelperTest {
         selectors[11] = SignedOfferFacet.hashSignedOfferSet.selector;
         // The match route's signed-offer half (self-call only).
         selectors[12] = SignedOfferFacet.takeSignedMatchSlice.selector;
+        // #3973 (VLT-183) — the signer's own voids of an accept-terms and an
+        // adoption signature.
+        selectors[13] = SignedOfferFacet.voidAcceptNonce.selector;
+        selectors[14] = SignedOfferFacet.voidAdoptionNonce.selector;
     }
 
     function getLenderIntentFacetSelectors()
@@ -1622,7 +1676,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](27);
+        selectors = new bytes4[](29);
         selectors[0] = RiskAccessFacet.setVaultRiskTier.selector;
         selectors[1] = RiskAccessFacet.setIlliquidPairConsent.selector;
         selectors[2] = RiskAccessFacet.commitRiskTermsBump.selector; // #730 r5
@@ -1650,6 +1704,8 @@ contract HelperTest {
         selectors[24] = RiskAccessFacet.setVaultRiskTierChecked.selector; // #1522
         selectors[25] = RiskAccessFacet.getRiskTierMutationNonce.selector; // #1522
         selectors[26] = RiskAccessFacet.requireActorMayTransact.selector; // the gate loan creation self-calls
+        selectors[27] = RiskAccessFacet.getPairConsentUnlockAt.selector; // #3229
+        selectors[28] = RiskAccessFacet.getMidTierAckUnlockAt.selector; // #3229
     }
 
     /// @dev #1104 — preview cluster + cross-facet gate asserts split into
@@ -3713,7 +3769,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](11);
+        selectors = new bytes4[](14);
         selectors[0] = NFTPrepayListingFacet.postPrepayListing.selector;
         selectors[1] = NFTPrepayListingFacet.updatePrepayListing.selector;
         selectors[2] = NFTPrepayListingFacet.cancelPrepayListing.selector;
@@ -3730,6 +3786,9 @@ contract HelperTest {
         selectors[9] = NFTPrepayListingFacet.syncPrepaySaleListing.selector;
         // #2984 — the sync's own party set (keeper backstop read).
         selectors[10] = NFTPrepayListingFacet.prepaySaleListingParties.selector;
+        selectors[11] = NFTPrepayListingFacet.optOutOfAutoList.selector; // #3182
+        selectors[12] = NFTPrepayListingFacet.getPrepayListingDutchGraceMargin.selector; // #3185
+        selectors[13] = NFTPrepayListingFacet.getPrepayListingAutoListConduit.selector; // #3185
         return selectors;
     }
 

@@ -104,6 +104,11 @@ import ReferralFacetABI from './ReferralFacet.json';
 import LenderCashOutFacetABI from './LenderCashOutFacet.json';
 import PositionWorthFacetABI from './PositionWorthFacet.json';
 import FallbackMatchLegFacetABI from './FallbackMatchLegFacet.json';
+import OutflowLimitFacetABI from './OutflowLimitFacet.json';
+import OutflowLimitConfigABI from './OutflowLimitConfig.json';
+import SwapToRepaySettleFacetABI from './SwapToRepaySettleFacet.json';
+import CollateralSwapFacetABI from './CollateralSwapFacet.json';
+import CollateralSwapCheckFacetABI from './CollateralSwapCheckFacet.json';
 import LenderAdvanceFacetABI from './LenderAdvanceFacet.json';
 import LenderSideFacetABI from './LenderSideFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
@@ -341,6 +346,11 @@ export {
   LenderCashOutFacetABI,
   PositionWorthFacetABI,
   FallbackMatchLegFacetABI,
+  OutflowLimitFacetABI,
+  OutflowLimitConfigABI,
+  SwapToRepaySettleFacetABI,
+  CollateralSwapFacetABI,
+  CollateralSwapCheckFacetABI,
   LenderAdvanceFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,

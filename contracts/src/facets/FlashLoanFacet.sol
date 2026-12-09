@@ -266,7 +266,9 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
             LibPausable.requireNotPaused();
             if (!riskAndTermsConsent) revert IVaipakamErrors.RiskAndTermsConsentRequired();
             if (!s.flashCfg.enabled) revert FlashLendingDisabled();
-            LibVaipakam._assertNotSanctioned(msg.sender);
+            // Turning a consent on widens what the wallet commits: the strict
+            // opening screen (PLT-065), so an unreadable screen refuses.
+            LibVaipakam.assertMayOpenScreen(msg.sender);
             LibProtectedAccount.requireCanOpen(msg.sender);
             // The opening rule: the network is open, then the wallet is current.
             LibTerms.requireMayOpen(msg.sender);
@@ -333,7 +335,9 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.flashCfg.enabled) revert FlashLendingDisabled();
         LibFacet.requireAssetNotPaused(asset);
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        // The borrower opens exposure against lenders' balances: the strict
+        // opening screen (PLT-065), refusing on an unreadable screen.
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         // #4150 — the closing part of the opening rule only: a borrower is a
         // contract and is not asked for the Terms. The lender's own consent
         // keeps the Terms condition ({setFlashConsent}, {_source}).
@@ -500,11 +504,20 @@ contract FlashLoanFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcces
         if (feeBps > maxFeeBps) return (FlashSkipFeeAboveLimit.selector, 0, 0);
         if (
             !s.protocolCfg.lenderIntentEnabled || s.isAggregatorAdapter[lender]
-                || LibVaipakam.isSanctionedAddress(lender) || s.userVaipakamVaults[lender] == address(0)
+                || _screenBlocked(s, lender) || s.userVaipakamVaults[lender] == address(0)
                 || !_canOpen(lender) || !_termsCurrent(lender)
         ) return (FlashSkipOwnerBlocked.selector, 0, 0);
         avail = _lendingBalance(s, lender, asset);
         if (avail == 0) return (FlashSkipNoBalance.selector, 0, 0);
+    }
+
+    /// @dev A source lender is drawn only on a CLEAN screen read: a flagged
+    ///      lender and one whose read is unavailable are both skipped, so an
+    ///      outage never lends a wallet's money it could not screen (PLT-065).
+    ///      No screen set: nothing to read, nothing skipped.
+    function _screenBlocked(LibVaipakam.Storage storage s, address lender) private view returns (bool) {
+        if (s.sanctionsOracle == address(0)) return false;
+        return LibVaipakam.sanctionsStatus(lender) != LibVaipakam.SanctionsRead.Clean;
     }
 
     /// @dev The lender's lending balance in `asset` (#3811: one figure per

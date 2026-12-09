@@ -6755,6 +6755,25 @@ export async function processLoanLogs(
         .run();
       // RPC read-diet PR 0 — collateral grew without a status flip.
       if ((collateralAdded.meta?.changes ?? 0) > 0) entitlementUpdates++;
+    } else if (log.eventName === 'CollateralSwapped') {
+      // #4191 — the loan's whole collateral was swapped for another asset;
+      // the loan stays Active on the same record. The event carries the new
+      // asset and the amount that reached the vault, which are the loan's
+      // collateral from now on.
+      const swapped = await env.DB.prepare(
+        `UPDATE loans SET collateral_asset = ?, collateral_amount = ?, updated_at = ?, ${LAST_EVENT_SET}
+         WHERE chain_id = ? AND loan_id = ?`,
+      )
+        .bind(
+          (a.newAsset as string).toLowerCase(),
+          String(a.newAmount as bigint),
+          Math.floor(Date.now() / 1000),
+          ...lastEventBinds(eventPosition(log)),
+          chainId,
+          Number(a.loanId as bigint),
+        )
+        .run();
+      if ((swapped.meta?.changes ?? 0) > 0) entitlementUpdates++;
     } else if (log.eventName === 'LoanObligationTransferred') {
       // Preclose Option 2 — the borrower obligation moves to a new borrower;
       // the loan stays Active. #749: this BURNS the old borrower position NFT

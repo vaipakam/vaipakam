@@ -32,7 +32,6 @@ export interface SwitchSpec {
 export const SWITCHES: readonly SwitchSpec[] = [
   { id: 'partialFill', cls: '1a', setting: 'partialFillEnabled' },
   { id: 'lenderIntent', cls: '1a', setting: 'lenderIntentEnabled' },
-  { id: 'autoLend', cls: '1a', setting: 'autoLendEnabled' },
   { id: 'periodicInterest', cls: '1a', setting: 'periodicInterestEnabled' },
   // #3606 — as it acts: on only on the canonical VPFI chain.
   { id: 'fullTariff', cls: '1a', setting: 'feeEntitlementActive' },

@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {VPFIToken} from "../../src/token/VPFIToken.sol";
 import {IVPFIToken} from "../../src/interfaces/IVPFIToken.sol";
 import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
@@ -35,7 +36,7 @@ contract VPFITokenTest is Test {
             VPFIToken.initialize,
             (OWNER, RECIPIENT, MINTER)
         );
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), initData);
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initData))));
         token = VPFIToken(address(proxy));
     }
 
@@ -72,7 +73,7 @@ contract VPFITokenTest is Test {
             (address(0), RECIPIENT, MINTER)
         );
         vm.expectRevert(IVaipakamErrors.InvalidAddress.selector);
-        new ERC1967Proxy(address(fresh), initData);
+        ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(fresh), initData))));
     }
 
     function testInitializeRevertsOnZeroRecipient() public {
@@ -82,7 +83,7 @@ contract VPFITokenTest is Test {
             (OWNER, address(0), MINTER)
         );
         vm.expectRevert(IVaipakamErrors.InvalidAddress.selector);
-        new ERC1967Proxy(address(fresh), initData);
+        ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(fresh), initData))));
     }
 
     function testInitializeRevertsOnZeroMinter() public {
@@ -92,7 +93,7 @@ contract VPFITokenTest is Test {
             (OWNER, RECIPIENT, address(0))
         );
         vm.expectRevert(IVaipakamErrors.InvalidAddress.selector);
-        new ERC1967Proxy(address(fresh), initData);
+        ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(fresh), initData))));
     }
 
     function testInitializeCannotBeCalledTwice() public {

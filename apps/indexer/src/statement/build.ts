@@ -415,6 +415,39 @@ function replacementsByLoan(events: readonly StatementEvent[]): Map<number, Stat
   return out;
 }
 
+/**
+ * #4191 — each loan's collateral swaps (the whole collateral sold for another
+ * asset on the same loan record), in log order.
+ */
+function swapsByLoan(events: readonly StatementEvent[]): Map<number, StatementEvent[]> {
+  const out = new Map<number, StatementEvent[]>();
+  for (const e of events) {
+    if (e.loanId === null || e.kind !== 'CollateralSwapped') continue;
+    const list = out.get(e.loanId);
+    if (list) list.push(e);
+    else out.set(e.loanId, [e]);
+  }
+  return out;
+}
+
+/**
+ * The loan's opening as it stands at `ev`: the collateral asset is the one
+ * the last collateral swap before `ev` bought, so a later sale or close-out
+ * names the asset the loan held then, not the one it opened with.
+ */
+function openingAt(
+  opening: LoanOpening | undefined,
+  swaps: readonly StatementEvent[] | undefined,
+  ev: StatementEvent,
+): LoanOpening | undefined {
+  if (!opening || !swaps) return opening;
+  let asset: unknown;
+  for (const e of swaps) {
+    if (e.block < ev.block || (e.block === ev.block && e.logIndex < ev.logIndex)) asset = e.args.newAsset;
+  }
+  return asset === undefined ? opening : { ...opening, collateralAsset: asset as string };
+}
+
 /** Whether a replacement of the loan's collateral came before `ev`. */
 function replacedBefore(list: readonly StatementEvent[] | undefined, ev: StatementEvent): boolean {
   return (list ?? []).some((e) => e.block < ev.block || (e.block === ev.block && e.logIndex < ev.logIndex));
@@ -793,6 +826,7 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
   }
   const claimEvents = sellerClaimEventsByLoan(input.events);
   const replacements = replacementsByLoan(input.events);
+  const swaps = swapsByLoan(input.events);
   const seen = new Set<string>();
   for (const ev of [...input.events].sort((a, b) => a.block - b.block || a.logIndex - b.logIndex)) {
     const evKey = `${ev.block}|${ev.logIndex}`;
@@ -812,7 +846,7 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
         events: scoped.map((e) => ({ name: e.kind, args: e.args })),
         self: scoped.findIndex((e) => e.block === ev.block && e.logIndex === ev.logIndex),
       };
-      const opening = loanId === null ? undefined : input.openings.get(loanId);
+      const opening = loanId === null ? undefined : openingAt(input.openings.get(loanId), swaps.get(loanId), ev);
       if (rule.when && !rule.when(ev.args, tx)) continue;
       if (rule.erc20Only && opening && opening.assetType !== null && opening.assetType !== 0) continue;
       if (rule.rentalOnly && opening && opening.assetType === 0) continue;

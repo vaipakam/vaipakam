@@ -165,7 +165,7 @@ contract VPFIDiscountFacet is
     {
         // Tier-1 sanctions gate. Don't let a sanctioned wallet
         // accumulate VPFI in their own vault.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         (address vpfi, ) = _prepareDeposit(amount);
         // Route through the protocol's chokepoint so the
         // protocolTrackedVaultBalance counter ticks for the staked
@@ -218,7 +218,7 @@ contract VPFIDiscountFacet is
         bytes calldata signature
     ) external nonReentrant whenNotPaused {
         // Tier-1 sanctions gate (mirrors `depositVPFIToVault`).
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         (address vpfi, address vault) = _prepareDeposit(amount);
         // Bind the Permit2 pull to the registered VPFI token. Without
         // this check a permit signed for a different ERC-20 would be

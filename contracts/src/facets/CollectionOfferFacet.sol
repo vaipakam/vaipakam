@@ -326,7 +326,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         // The same gates `matchOffers` applies to its caller: the matcher is
         // paid a match share, so it is screened; matching is off until the
         // switch is on; the solver capacity charge comes last.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.protocolCfg.partialFillEnabled) revert LibOfferMatchExecute.FunctionDisabled(3);
         LibVaipakam.Offer storage b = s.offers[borrowerOfferId];

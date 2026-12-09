@@ -59,6 +59,9 @@ library LibGasRefusal {
     /// @notice `RateReference.UpdateOutOfGas()`: a rate reference source
     ///         read held less than its budget.
     bytes4 internal constant UPDATE_OUT_OF_GAS = bytes4(keccak256("UpdateOutOfGas()"));
+    /// @notice `LenderSideFacet.AdvancePayoutOutOfGas()`: an advance's
+    ///         payout inside a holder's step failed for want of gas.
+    bytes4 internal constant ADVANCE_PAYOUT_OUT_OF_GAS = bytes4(keccak256("AdvancePayoutOutOfGas()"));
 
     /// @notice What share of the gas it was given a failed call must leave
     ///         unspent for its failure to count as its own: one sixteenth. A
@@ -76,7 +79,7 @@ library LibGasRefusal {
         bytes4 sel = bytes4(ret);
         return sel == PRICE_READ_OUT_OF_GAS || sel == SETTLEMENT_ATTEMPT_OUT_OF_GAS || sel == STEP_OUT_OF_GAS
             || sel == TIER_PUSH_OUT_OF_GAS || sel == PLATFORM_APPLY_OUT_OF_GAS || sel == COLLECTION_CALL_GAS_SHORT
-            || sel == UPDATE_OUT_OF_GAS;
+            || sel == UPDATE_OUT_OF_GAS || sel == ADVANCE_PAYOUT_OUT_OF_GAS;
     }
 
     /// @notice True when a failed call failed for want of gas: it refused

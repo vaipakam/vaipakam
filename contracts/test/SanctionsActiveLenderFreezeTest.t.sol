@@ -13,6 +13,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 
 /**
  * @title  SanctionsActiveLenderFreezeTest
@@ -363,8 +364,11 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
         );
 
         // Simulate the reservation half of a consolidation/sale migration.
-        // #4143 — the reservation is written in the incoming holder's vault,
-        // so that vault exists before the migration.
+        // The real callers (the listed sale's settlement, the direct sale,
+        // the takeover) always move the reservation to a holder that has a
+        // vault, and the vault ledger refuses one that has none
+        // (LedgerVaultMissing), so the fixture's transferee gets its vault
+        // first.
         VaultFactoryFacet(address(diamond)).getOrCreateUserVault(cleanTransferee);
         TestMutatorFacet(address(diamond)).callMigrateActiveHeld(LOAN_ID, cleanTransferee);
 

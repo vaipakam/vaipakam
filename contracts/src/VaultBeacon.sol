@@ -34,7 +34,8 @@ interface IVaultOwnerRecord {
  *         `docs/DesignsAndPlans/VaultCentralImplementationDesign.md`). Each
  *         vault is an OpenZeppelin `BeaconProxy` pointing here; on every call
  *         the proxy asks {implementation}, and the answer is given for the
- *         CALLING vault: its pinned version while that version is not revoked,
+ *         CALLING vault by {resolvedVersionOf}: its pinned version while that
+ *         version is live, a security patch named for it once it is revoked,
  *         otherwise the current version.
  *
  * @dev    Why a separate contract and not the Diamond: every facet runs in the
@@ -61,8 +62,15 @@ interface IVaultOwnerRecord {
  *           already been visible that long.
  *           The constructor's first version is the one exception: a fresh
  *           deploy has no vault yet, and the factory needs code to point at.
- *         - Revocation is final; one resolution rule: pinned and not revoked,
- *           else current.
+ *         - Revocation is final. One resolution rule: a vault runs its pinned
+ *           version while it is live; a revoked pin follows the security
+ *           patches named for it (each a security version that patches the
+ *           one before it, at most {MAX_SUCCESSOR_HOPS} steps) to a live one;
+ *           otherwise the vault runs the current version. A feature version
+ *           never overrides a pin (owner decision 2026-11-09, #3428).
+ *         - The guardian's emergency revoke may only name, as the successor,
+ *           a security version that patches the version it revokes, and that
+ *           version has been registered {MIN_CODE_DELAY} or more (#3536).
  *         - A pin change (pin, re-pin, unpin) waits the vault's own pin delay,
  *           held here, so a facet holding a valid owner signature can neither
  *           execute it early nor after a cancel.
@@ -102,28 +110,46 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     ///         delay can overflow the time it is added to.
     uint256 public constant MAX_PIN_DELAY = 30 days;
 
+    /// @notice The most security patches a revoked pin is followed through
+    ///         before the vault falls back to the current version. Bounds the
+    ///         walk every vault call makes.
+    uint256 public constant MAX_SUCCESSOR_HOPS = 8;
+
     /// @notice The layout identity every registered implementation must report.
     bytes32 public constant VAULT_LAYOUT_ID = keccak256("vaipakam.vault.layout.v1");
 
     bytes32 private constant PIN_CHANGE_TYPEHASH =
-        keccak256("PinChange(address vault,uint256 target,uint256 nonce)");
+        keccak256("PinChange(address vault,uint256 target,uint256 nonce,uint64 expiry)");
     bytes32 private constant CANCEL_PIN_TYPEHASH =
-        keccak256("CancelPin(address vault,uint256 nonce)");
+        keccak256("CancelPin(address vault,uint256 nonce,uint64 expiry)");
     bytes32 private constant PIN_DELAY_TYPEHASH =
-        keccak256("PinDelay(address vault,uint256 delay,uint256 nonce)");
+        keccak256("PinDelay(address vault,uint256 delay,uint256 nonce,uint64 expiry)");
 
     // ─── Types ───────────────────────────────────────────────────────────
 
     enum VersionStatus { None, Registered, Revoked }
+    /// @dev A feature version adds or changes behaviour and reaches a vault
+    ///      only as the current version of an unpinned vault, or by its owner's
+    ///      pin. A security version patches one named version and also reaches
+    ///      the vaults pinned to it once that version is revoked onto it.
+    enum VersionClass { Feature, Security }
     enum ProposalKind { None, CurrentVersion, Revoke }
 
     /// @dev `registeredAt` is when the version entered the registry. A
-    ///      version may become current only {MIN_CODE_DELAY} after it, on
-    ///      every path (#3436 invariant 1).
+    ///      version may become current, or be named as a successor, only
+    ///      {MIN_CODE_DELAY} after it, on every path (#3436 invariant 1).
+    ///      `class_`, `patches` and `reviewNote` are fixed at registration
+    ///      (#3428): a security version names the version it patches and the
+    ///      hash of its review note. `successor` is set when the version is
+    ///      revoked onto one (0 = none named).
     struct Version {
         address implementation;
         VersionStatus status;
         uint64 registeredAt;
+        VersionClass class_;
+        uint64 patches;
+        uint64 successor;
+        bytes32 reviewNote;
     }
 
     struct Proposal {
@@ -173,10 +199,24 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
 
     // ─── Events ──────────────────────────────────────────────────────────
 
-    event VaultVersionRegistered(uint256 indexed id, address indexed implementation);
-    event CurrentVaultVersionProposed(uint256 indexed id, uint256 executableAt);
+    /// @dev `patches` and `reviewNote` are 0 for a feature version.
+    event VaultVersionRegistered(
+        uint256 indexed id, address indexed implementation, VersionClass class_, uint256 patches, bytes32 reviewNote
+    );
+    event CurrentVaultVersionProposed(
+        uint256 indexed id, uint256 executableAt, VersionClass class_, uint256 patches, bytes32 reviewNote
+    );
     event CurrentVaultVersionSet(uint256 indexed oldId, uint256 indexed newId);
-    event VaultRevokeProposed(uint256 indexed id, uint256 indexed successorId, uint256 executableAt);
+    /// @dev The successor's class, the version it patches and its review note
+    ///      are carried so a vault owner sees what their pinned vault would run.
+    event VaultRevokeProposed(
+        uint256 indexed id,
+        uint256 indexed successorId,
+        uint256 executableAt,
+        VersionClass successorClass,
+        uint256 successorPatches,
+        bytes32 successorReviewNote
+    );
     event VaultCodeProposalCancelled(uint8 indexed kind, uint256 indexed id, address indexed by);
     event VaultVersionRevoked(uint256 indexed id, uint256 indexed successorId, bool byGuardian);
     event VaultPinRequested(address indexed vault, uint256 indexed target, uint256 executableAt);
@@ -187,6 +227,8 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     event VaultPinDelayLowerRequested(address indexed vault, uint256 newDelay, uint256 executableAt);
     event VaultPinDelayLowerCancelled(address indexed vault, uint256 newDelay, address indexed by);
     event GuardianSet(address indexed oldGuardian, address indexed newGuardian);
+    /// @notice #3973 (VLT-183) — `vault`'s owner voided pin signature nonce `nonce`.
+    event PinNonceVoided(address indexed vault, uint256 nonce);
 
     // ─── Errors ──────────────────────────────────────────────────────────
 
@@ -212,6 +254,12 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     error RenounceDisabled();
     error DelayTooLong(uint256 requested, uint256 max);
     error VersionTooNew(uint256 id, uint256 usableAt);
+    /// @notice #3973 (PLT-112) — a pin signature past its expiry, or with none (zero).
+    error SignatureExpired(uint64 expiry);
+    /// @notice Only the vault's own owner voids its pin signatures.
+    error NotVaultOwner(address vault, address caller);
+    error NoReviewNote();
+    error NotASecurityPatch(uint256 id, uint256 successorId);
 
     // ─── Construction ────────────────────────────────────────────────────
 
@@ -239,7 +287,7 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         PROXY_INIT_CODE_HASH =
             keccak256(abi.encodePacked(type(BeaconProxy).creationCode, abi.encode(address(this), bytes(""))));
         emit GuardianSet(address(0), guardian_);
-        uint256 id = _register(firstImplementation);
+        uint256 id = _register(firstImplementation, VersionClass.Feature, 0, bytes32(0));
         currentVersionId = id;
         emit CurrentVaultVersionSet(0, id);
     }
@@ -247,17 +295,28 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     // ─── Resolution ──────────────────────────────────────────────────────
 
     /// @inheritdoc IBeacon
-    /// @dev Answered for `msg.sender`, the calling vault proxy: its pinned
-    ///      version while that version is not revoked, otherwise the current
-    ///      one. Any other caller gets the current version.
+    /// @dev Answered for `msg.sender`, the calling vault proxy, by
+    ///      {resolvedVersionOf}. Any other caller gets the current version.
     function implementation() external view returns (address) {
         return _versions[resolvedVersionOf(msg.sender)].implementation;
     }
 
-    /// @notice The version `vault` runs now.
+    /// @notice The version `vault` runs now: its pinned version while live; a
+    ///         revoked pin follows its named security patches to a live one
+    ///         (at most {MAX_SUCCESSOR_HOPS}); otherwise the current version.
+    /// @dev    A successor is followed only while it is a security version
+    ///         that patches the version before it, so a feature version never
+    ///         overrides a pin. A patch is registered after the version it
+    ///         patches, so the walk only moves to higher ids and cannot loop.
     function resolvedVersionOf(address vault) public view returns (uint256) {
-        uint256 pinned = pinnedVersion[vault];
-        if (pinned != 0 && _versions[pinned].status == VersionStatus.Registered) return pinned;
+        uint256 v = pinnedVersion[vault];
+        for (uint256 hops; v != 0 && hops <= MAX_SUCCESSOR_HOPS; ++hops) {
+            Version storage x = _versions[v];
+            if (x.status == VersionStatus.Registered) return v;
+            uint256 next = x.successor;
+            if (next == 0 || !_isPatchOf(next, v)) break;
+            v = next;
+        }
         return currentVersionId;
     }
 
@@ -265,6 +324,18 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     function versionOf(uint256 id) external view returns (address implementation_, VersionStatus status) {
         Version storage v = _versions[id];
         return (v.implementation, v.status);
+    }
+
+    /// @notice A version's class and lineage: whether it is a security
+    ///         version, the version it patches, the hash of its review note,
+    ///         the successor it was revoked onto, and when it was registered.
+    function versionLineage(uint256 id)
+        external
+        view
+        returns (VersionClass class_, uint256 patches, bytes32 reviewNote, uint256 successor, uint256 registeredAt)
+    {
+        Version storage v = _versions[id];
+        return (v.class_, v.patches, v.reviewNote, v.successor, v.registeredAt);
     }
 
     /// @notice The earliest time version `id` may become current (0 = no such version).
@@ -294,14 +365,32 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     ///         initializers are disabled cannot be read on-chain; the deploy
     ///         script and a test check it.
     function registerVersion(address impl) external onlyOwner returns (uint256 id) {
-        id = _register(impl);
+        id = _register(impl, VersionClass.Feature, 0, bytes32(0));
+    }
+
+    /// @notice Register a security version: a patch of the live version
+    ///         `patches`, with the hash of its audit or review note. When
+    ///         `patches` is revoked onto it, the vaults pinned to `patches`
+    ///         run it and keep the feature set their owner chose. Like every
+    ///         version it may be named as a successor, by the Timelock or by
+    ///         the guardian's emergency revoke, only {MIN_CODE_DELAY} after
+    ///         this registration (#3536).
+    function registerSecurityVersion(address impl, uint256 patches, bytes32 reviewNote)
+        external
+        onlyOwner
+        returns (uint256 id)
+    {
+        _requireLive(patches);
+        if (reviewNote == bytes32(0)) revert NoReviewNote();
+        id = _register(impl, VersionClass.Security, patches, reviewNote);
     }
 
     /// @notice Propose making `id` the current version.
     function proposeCurrentVersion(uint256 id) external onlyOwner {
         _requireLive(id);
         _openProposal(ProposalKind.CurrentVersion, id, 0);
-        emit CurrentVaultVersionProposed(id, pendingProposal.executableAt);
+        Version storage v = _versions[id];
+        emit CurrentVaultVersionProposed(id, pendingProposal.executableAt, v.class_, v.patches, v.reviewNote);
     }
 
     /// @notice Execute the pending current-version proposal, after its delay.
@@ -315,12 +404,15 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     }
 
     /// @notice Propose revoking `id`. Revoking the current version needs a
-    ///         live `successorId`, which becomes current in the same step;
-    ///         otherwise `successorId` must be 0.
+    ///         live `successorId`, which becomes current in the same step.
+    ///         Revoking any other version may name a security version that
+    ///         patches it, which the vaults pinned to `id` then run; with
+    ///         `successorId` 0 they run the current version.
     function proposeRevoke(uint256 id, uint256 successorId) external onlyOwner {
         _checkRevoke(id, successorId);
         _openProposal(ProposalKind.Revoke, id, successorId);
-        emit VaultRevokeProposed(id, successorId, pendingProposal.executableAt);
+        Version storage v = _versions[successorId];
+        emit VaultRevokeProposed(id, successorId, pendingProposal.executableAt, v.class_, v.patches, v.reviewNote);
     }
 
     /// @notice Execute the pending revoke, after its delay.
@@ -339,11 +431,31 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     }
 
     /// @notice The emergency path: revoke `id` at once, only while the Diamond
-    ///         is paused, and only onto code already registered.
+    ///         is paused, and only onto a security version that patches `id`
+    ///         and has been registered {MIN_CODE_DELAY} or more (#3536). The
+    ///         guardian can never move a vault onto a feature version, nor
+    ///         onto code that has not been visible for the full code delay.
     function guardianRevokeVersion(uint256 id, uint256 successorId) external {
         if (msg.sender != guardian) revert NotGuardian(msg.sender);
         if (!IDiamondPauseView(diamond).paused()) revert NotPaused();
+        if (!_isPatchOf(successorId, id)) revert NotASecurityPatch(id, successorId);
         _revoke(id, successorId, true);
+        _endProposalNaming(id, successorId);
+    }
+
+    /// @dev VLT-224: the waiting proposal ends with the guardian's revoke when
+    ///      it names the revoked version (as its subject or its successor), or
+    ///      when it waits to make current the version the revoke made current.
+    ///      Such a proposal could never apply; left in place it would block
+    ///      every new proposal until someone cancelled it.
+    function _endProposalNaming(uint256 id, uint256 successorId) private {
+        Proposal memory p = pendingProposal;
+        if (p.kind == ProposalKind.None) return;
+        bool names = p.id == id || p.successorId == id
+            || (p.kind == ProposalKind.CurrentVersion && successorId != 0 && p.id == successorId);
+        if (!names) return;
+        delete pendingProposal;
+        emit VaultCodeProposalCancelled(uint8(p.kind), p.id, msg.sender);
     }
 
     /// @notice Ownership can never be renounced: an ownerless beacon could
@@ -363,16 +475,24 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     // ─── Pins (the owner's choice, held here) ────────────────────────────
 
     /// @notice Request pinning `vault` to version `id`, with its owner's
-    ///         signature over (vault, id, nonce). The Diamond only.
-    function requestPin(address vault, uint256 id, bytes calldata signature) external onlyDiamond {
+    ///         signature over (vault, id, nonce, expiry), submitted no later
+    ///         than `expiry` (#3973). The Diamond only. A version
+    ///         registered less than {MIN_CODE_DELAY} ago is refused with
+    ///         `VersionTooNew(id, usableAt)`, the time from which it can be
+    ///         pinned (#3983), so a pin can never run code that was not
+    ///         visible in the registry for the full wait.
+    function requestPin(address vault, uint256 id, uint64 expiry, bytes calldata signature) external onlyDiamond {
         _requireLive(id);
-        _requestPinChange(vault, id, signature);
+        // Version 1 is the code a fresh deployment starts with, current from
+        // the deploy before any vault exists: the one exception to the wait.
+        if (id != 1) _requireSeasoned(id);
+        _requestPinChange(vault, id, expiry, signature);
     }
 
     /// @notice Request unpinning `vault`, with its owner's signature over
-    ///         (vault, 0, nonce). The Diamond only.
-    function requestUnpin(address vault, bytes calldata signature) external onlyDiamond {
-        _requestPinChange(vault, 0, signature);
+    ///         (vault, 0, nonce, expiry). The Diamond only.
+    function requestUnpin(address vault, uint64 expiry, bytes calldata signature) external onlyDiamond {
+        _requestPinChange(vault, 0, expiry, signature);
     }
 
     /// @notice Apply a requested pin change once its delay has passed. Anyone.
@@ -391,13 +511,16 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     }
 
     /// @notice Cancel a requested pin change. The Diamond (its protected-mode
-    ///         cancel path), or anyone carrying the owner's signature over
-    ///         (vault, nonce). Cancelling only ever refuses a change.
-    function cancelPin(address vault, bytes calldata signature) external {
+    ///         cancel path; `expiry` and `signature` are then ignored), or
+    ///         anyone carrying the owner's signature over (vault, nonce,
+    ///         expiry) before `expiry`. Cancelling only ever refuses a change.
+    function cancelPin(address vault, uint64 expiry, bytes calldata signature) external {
         PendingPin memory p = _pendingPin[vault];
         if (p.executableAt == 0) revert NoPinChange(vault);
         if (msg.sender != diamond) {
-            _consumeSignature(vault, keccak256(abi.encode(CANCEL_PIN_TYPEHASH, vault, nonces[vault])), signature);
+            _consumeSignature(
+                vault, keccak256(abi.encode(CANCEL_PIN_TYPEHASH, vault, nonces[vault], expiry)), expiry, signature
+            );
         }
         delete _pendingPin[vault];
         emit VaultPinCancelled(vault, p.target, msg.sender);
@@ -434,12 +557,15 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     }
 
     /// @notice Change `vault`'s pin delay with its owner's signature over
-    ///         (vault, delay, nonce). Anyone may submit it. A raise takes
+    ///         (vault, delay, nonce, expiry). Anyone may submit it before
+    ///         `expiry`. A raise takes
     ///         effect at once, with no cap; a lowering waits the current delay
     ///         and is then applied by {executePinDelay}.
-    function setPinDelay(address vault, uint256 delay, bytes calldata signature) external {
+    function setPinDelay(address vault, uint256 delay, uint64 expiry, bytes calldata signature) external {
         _checkDelay(delay);
-        _consumeSignature(vault, keccak256(abi.encode(PIN_DELAY_TYPEHASH, vault, delay, nonces[vault])), signature);
+        _consumeSignature(
+            vault, keccak256(abi.encode(PIN_DELAY_TYPEHASH, vault, delay, nonces[vault], expiry)), expiry, signature
+        );
         uint256 old = pinDelay[vault];
         if (delay >= old) {
             // Equal: nothing to change, but a pending lowering is withdrawn.
@@ -461,19 +587,36 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         _setDelay(vault, pinDelay[vault], p.delay);
     }
 
-    /// @notice The EIP-712 digest an owner signs to pin (`target` = id) or unpin (`target` = 0).
-    function pinChangeDigest(address vault, uint256 target) external view returns (bytes32) {
-        return _hashTypedDataV4(keccak256(abi.encode(PIN_CHANGE_TYPEHASH, vault, target, nonces[vault])));
+    /// @notice The EIP-712 digest an owner signs to pin (`target` = id) or
+    ///         unpin (`target` = 0), usable until `expiry`.
+    function pinChangeDigest(address vault, uint256 target, uint64 expiry) external view returns (bytes32) {
+        return _hashTypedDataV4(keccak256(abi.encode(PIN_CHANGE_TYPEHASH, vault, target, nonces[vault], expiry)));
     }
 
-    /// @notice The EIP-712 digest an owner signs to cancel a pending pin change.
-    function cancelPinDigest(address vault) external view returns (bytes32) {
-        return _hashTypedDataV4(keccak256(abi.encode(CANCEL_PIN_TYPEHASH, vault, nonces[vault])));
+    /// @notice The EIP-712 digest an owner signs to cancel a pending pin
+    ///         change, usable until `expiry`.
+    function cancelPinDigest(address vault, uint64 expiry) external view returns (bytes32) {
+        return _hashTypedDataV4(keccak256(abi.encode(CANCEL_PIN_TYPEHASH, vault, nonces[vault], expiry)));
     }
 
-    /// @notice The EIP-712 digest an owner signs to set the pin delay.
-    function pinDelayDigest(address vault, uint256 delay) external view returns (bytes32) {
-        return _hashTypedDataV4(keccak256(abi.encode(PIN_DELAY_TYPEHASH, vault, delay, nonces[vault])));
+    /// @notice The EIP-712 digest an owner signs to set the pin delay,
+    ///         usable until `expiry`.
+    function pinDelayDigest(address vault, uint256 delay, uint64 expiry) external view returns (bytes32) {
+        return _hashTypedDataV4(keccak256(abi.encode(PIN_DELAY_TYPEHASH, vault, delay, nonces[vault], expiry)));
+    }
+
+    /// @notice #3973 (VLT-183) — the vault's own owner voids every unused pin
+    ///         signature it gave out, by moving the vault's nonce on by one.
+    ///         A direct call; open while the platform is paused (the beacon
+    ///         reads no pause for it). It only ever refuses a change.
+    function voidPinNonce(address vault) external {
+        address owner = IVaultOwnerRecord(vault).vaultOwner();
+        if (owner == address(0) || msg.sender != owner) revert NotVaultOwner(vault, msg.sender);
+        uint256 voided = nonces[vault];
+        unchecked {
+            nonces[vault] = voided + 1;
+        }
+        emit PinNonceVoided(vault, voided);
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
@@ -483,7 +626,10 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         _;
     }
 
-    function _register(address impl) private returns (uint256 id) {
+    function _register(address impl, VersionClass class_, uint256 patches, bytes32 reviewNote)
+        private
+        returns (uint256 id)
+    {
         if (impl.code.length == 0) revert NoCode(impl);
         bytes32 layoutId;
         try IVaultCode(impl).vaultLayoutId() returns (bytes32 l) {
@@ -501,9 +647,13 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         _versions[id] = Version({
             implementation: impl,
             status: VersionStatus.Registered,
-            registeredAt: SafeCast.toUint64(block.timestamp)
+            registeredAt: SafeCast.toUint64(block.timestamp),
+            class_: class_,
+            patches: SafeCast.toUint64(patches),
+            successor: 0,
+            reviewNote: reviewNote
         });
-        emit VaultVersionRegistered(id, impl);
+        emit VaultVersionRegistered(id, impl, class_, patches, reviewNote);
     }
 
     function _requireLive(uint256 id) private view {
@@ -535,20 +685,35 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         delete pendingProposal;
     }
 
+    /// @dev Whether `candidate` is a security version that patches `id`.
+    function _isPatchOf(uint256 candidate, uint256 id) private view returns (bool) {
+        Version storage c = _versions[candidate];
+        return id != 0 && c.class_ == VersionClass.Security && c.patches == id;
+    }
+
+    /// @dev The successor rule (#3428): revoking the current version needs a
+    ///      live successor, which becomes current. Revoking any other version
+    ///      may name a live successor only if it is a security version that
+    ///      patches it; a feature successor would override a pin, so it is
+    ///      refused.
     function _checkRevoke(uint256 id, uint256 successorId) private view {
         _requireLive(id);
+        if (successorId == id) revert BadSuccessor(id, successorId);
         if (id == currentVersionId) {
-            if (successorId == id) revert BadSuccessor(id, successorId);
             _requireLive(successorId);
         } else if (successorId != 0) {
-            revert BadSuccessor(id, successorId);
+            _requireLive(successorId);
+            if (!_isPatchOf(successorId, id)) revert BadSuccessor(id, successorId);
         }
     }
 
     function _revoke(uint256 id, uint256 successorId, bool byGuardian) private {
         _checkRevoke(id, successorId);
-        if (id == currentVersionId) _requireSeasoned(successorId);
+        // Every named successor has been visible the full code delay, on
+        // every path (#3436 invariant 1).
+        if (successorId != 0) _requireSeasoned(successorId);
         _versions[id].status = VersionStatus.Revoked;
+        _versions[id].successor = SafeCast.toUint64(successorId);
         if (id == currentVersionId) {
             currentVersionId = successorId;
             emit CurrentVaultVersionSet(id, successorId);
@@ -556,9 +721,11 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
         emit VaultVersionRevoked(id, successorId, byGuardian);
     }
 
-    function _requestPinChange(address vault, uint256 target, bytes calldata signature) private {
+    function _requestPinChange(address vault, uint256 target, uint64 expiry, bytes calldata signature) private {
         if (_pendingPin[vault].executableAt != 0) revert PinChangePending(vault);
-        _consumeSignature(vault, keccak256(abi.encode(PIN_CHANGE_TYPEHASH, vault, target, nonces[vault])), signature);
+        _consumeSignature(
+            vault, keccak256(abi.encode(PIN_CHANGE_TYPEHASH, vault, target, nonces[vault], expiry)), expiry, signature
+        );
         uint256 delay = pinDelay[vault];
         if (delay == 0) {
             emit VaultPinRequested(vault, target, block.timestamp);
@@ -603,7 +770,13 @@ contract VaultBeacon is IBeacon, Ownable2Step, EIP712 {
     /// @dev Verify the vault owner's signature (EOA or ERC-1271) over `structHash`
     ///      and consume the vault's nonce. The owner is the wallet the vault
     ///      itself recorded at creation, never an answer from the Diamond.
-    function _consumeSignature(address vault, bytes32 structHash, bytes calldata signature) private {
+    ///      #3973 (PLT-112): refused past `expiry`, and when `expiry` is zero.
+    ///      The expiry bounds when the signature may be submitted; a change
+    ///      it requested keeps its own delay.
+    function _consumeSignature(address vault, bytes32 structHash, uint64 expiry, bytes calldata signature)
+        private
+    {
+        if (expiry == 0 || block.timestamp > expiry) revert SignatureExpired(expiry);
         address signer = IVaultOwnerRecord(vault).vaultOwner();
         if (signer == address(0) || !SignatureChecker.isValidSignatureNow(signer, _hashTypedDataV4(structHash), signature)) {
             revert InvalidSignature(vault, signer);

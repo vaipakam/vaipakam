@@ -105,7 +105,7 @@ function rpc(diamondLogs: FixtureLog[], vaultLogs: FixtureLog[], blockReads: num
       const inRange = (l: FixtureLog) => l.block >= Number(q.fromBlock) && l.block <= Number(q.toBlock);
       if (q.address === undefined) {
         // The address-less read names every vault event by topic.
-        expect(Array.isArray(q.topics?.[0]) && (q.topics![0] as unknown[]).length).toBe(38);
+        expect(Array.isArray(q.topics?.[0]) && (q.topics![0] as unknown[]).length).toBe(41);
         return ok(vaultLogs.filter(inRange).map(wire));
       }
       return ok(diamondLogs.filter(inRange).map(wire));

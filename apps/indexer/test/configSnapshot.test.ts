@@ -1020,11 +1020,11 @@ describe('configSnapshot', () => {
 
     it('stores the settings the chain answered, and names the rest', async () => {
       const h = refreshHarness({
-        multicall: multicallAnswering({ getMinHealthFactor: 15n * 10n ** 17n, getAutoLendEnabled: true }),
+        multicall: multicallAnswering({ getMinHealthFactor: 15n * 10n ** 17n, getAutoExtendEnabled: true }),
       });
       await refresh(h);
       const stored = JSON.parse(knobColumn(h)!) as { values: Record<string, unknown>; unreported: string[] };
-      expect(stored.values).toEqual({ minHealthFactor: '1500000000000000000', autoLendEnabled: true });
+      expect(stored.values).toEqual({ minHealthFactor: '1500000000000000000', autoExtendEnabled: true });
       expect(stored.unreported).toContain('treasury');
       expect(stored.unreported).not.toContain('minHealthFactor');
     });

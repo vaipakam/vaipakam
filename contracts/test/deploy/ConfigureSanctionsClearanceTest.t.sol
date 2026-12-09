@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Test} from "forge-std/Test.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {StandInFlagReplay} from "../../script/lib/StandInFlagReplay.sol";
 import {TestnetSanctionsOracleStandIn} from "../../src/compliance/TestnetSanctionsOracleStandIn.sol";
 import {SanctionsClearanceAttestor} from "../../src/compliance/SanctionsClearanceAttestor.sol";
@@ -195,7 +196,7 @@ contract ConfigureSanctionsClearanceTest is Test {
     function _messenger() internal returns (CcipMessenger) {
         CcipMessenger impl = new CcipMessenger(address(0xC0FFEE));
         return CcipMessenger(
-            payable(address(new ERC1967Proxy(address(impl), abi.encodeCall(CcipMessenger.initialize, (address(script))))))
+            payable(address(ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(CcipMessenger.initialize, (address(script)))))))))
         );
     }
 

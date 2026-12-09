@@ -132,8 +132,11 @@ else
 fi
 check_only_in "an initiation fee term" '\.(baseTermDays|yearlyBps|yearDays)\s*=[^=]' \
   'src/facets/FeeLevelsFacet.sol'
+# OfferAcceptFeeFacet copies the loan's stamp into the LoanInitiatedDetails
+# event struct `d`; that line reads the loan and writes no loan field.
 check_only_in "a loan's treasury fee stamp" '\.treasuryFeeBpsAtInit\s*=[^=]' \
-  'src/facets/LoanFacet.sol'
+  'src/facets/LoanFacet.sol' \
+  '^src/facets/OfferAcceptFeeFacet\.sol:[0-9]+:\s*d\.treasuryFeeBpsAtInit = loan\.treasuryFeeBpsAtInit;\s*$'
 
 # Rule 1: the vault record's liened figure and the per-loan lien rows.
 check_only_in "the liened figure" 'LibVaultLedger\.LIENED' \

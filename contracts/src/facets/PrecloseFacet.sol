@@ -746,6 +746,9 @@ contract PrecloseFacet is
         address newBorrower = offer.creator;
         if (newBorrower == address(0) || newBorrower == msg.sender)
             revert InvalidNewBorrower();
+        // PLT-065 — the incoming borrower takes on the obligation: the strict
+        // opening screen (refused while the screen is set and unreadable).
+        LibVaipakam.assertMayOpenScreen(newBorrower);
 
         // ── Sanctions & KYC: new borrower must pass normal initiation checks ─
         LibCompliance.enforceCountryAndKyc(

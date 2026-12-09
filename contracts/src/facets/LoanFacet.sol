@@ -3,19 +3,17 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
-import {LibIntegrator} from "../libraries/LibIntegrator.sol";
 import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
-import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
-import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {LibInitRiskGate} from "../libraries/LibInitRiskGate.sol";
 import {LibNewLoanRisk} from "../libraries/LibNewLoanRisk.sol";
+import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
@@ -27,12 +25,13 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
-import {RiskFacet} from "./RiskFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
+import {ProfileFacet} from "./ProfileFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
+import {OfferAcceptFeeFacet} from "./OfferAcceptFeeFacet.sol";
 import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
 
 
@@ -259,7 +258,7 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // owner as the other side.
         address acceptorOwner = LibOfferRefund.acceptorSideOwner(acceptor);
         if (acceptorOwner != acceptor) {
-            LibVaipakam._assertNotSanctioned(acceptorOwner);
+            LibVaipakam.assertMayOpenScreen(acceptorOwner);
             LibProtectedAccount.requireCanOpen(acceptorOwner);
         }
         if (acceptorOwner == offerHolder) revert SelfTradeForbidden(acceptorOwner);
@@ -510,96 +509,17 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         }
     }
 
-    /// @dev Emits the {LoanInitiatedDetails} companion. Factored out of
-    ///      `initiateLoan` to keep the calling frame's stack-depth
-    ///      manageable. The 22-field payload travels as a single
-    ///      memory-allocated struct, populated field-by-field — the
-    ///      `LoanInitDetails({...})` constructor form pushes every
-    ///      field onto the stack simultaneously and trips viaIR's
-    ///      stack-too-deep at this depth.
+    /// @dev Emits the {LoanInitiatedDetails} companion through
+    ///      {OfferAcceptFeeFacet.recordOpenedLoan}, which also settles the
+    ///      acceptance charge's hand-over (the charged loan id and the
+    ///      integrator named on the accept). Moved there whole for EIP-170
+    ///      room (W6b); the event and its payload struct stay declared here,
+    ///      so the topic and this facet's ABI are unchanged.
     function _emitLoanInitiatedDetails(uint256 loanId) internal {
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-
-        LoanInitDetails memory d;
-        d.principalAsset = loan.principalAsset;
-        d.interestRateBps = loan.interestRateBps;
-        d.durationDays = loan.durationDays;
-        // At origination there is no pause credit yet, so this is also the
-        // effective due date. A later pause moves the effective one only;
-        // read it from {getLoanDeadlines} (#668 / #935).
-        d.dueTimestamp = uint64(LibLoanClock.originalMaturity(loan));
-        d.assetType = loan.assetType;
-        d.collateralAssetType = loan.collateralAssetType;
-        d.tokenId = loan.tokenId;
-        d.quantity = loan.quantity;
-        d.collateralAsset = loan.collateralAsset;
-        d.collateralAmount = loan.collateralAmount;
-        d.collateralTokenId = loan.collateralTokenId;
-        d.collateralQuantity = loan.collateralQuantity;
-        d.prepayAsset = loan.prepayAsset;
-        d.prepayAmount = loan.prepayAmount;
-        d.bufferAmount = loan.bufferAmount;
-        d.riskAndTermsConsentFromBoth = loan.riskAndTermsConsentFromBoth;
-        d.allowsPartialRepay = loan.allowsPartialRepay;
-        // T-086 step 4 — surface the lender's prepay-listing consent
-        // (snapshotted from Offer) on the companion event so cache-merge
-        // consumers don't need a follow-up `getLoanDetails` view-call.
-        d.allowsPrepayListing = loan.allowsPrepayListing;
-        d.periodicInterestCadence = loan.periodicInterestCadence;
-        d.matcher = loan.matcher;
-        // Position-NFT ids — set by `_finalizeLoanCreation` (which runs
-        // before this emit): the creator's NFT was flipped to
-        // LoanInitiated, the acceptor's NFT freshly minted, both ids
-        // written onto the loan struct.
-        d.lenderTokenId = loan.lenderTokenId;
-        d.borrowerTokenId = loan.borrowerTokenId;
-        // #957 (#921 item 6) — the frozen fee bps, so log-only consumers get
-        // the loan's real economics without a `getLoanDetails` read-back.
-        d.treasuryFeeBpsAtInit = loan.treasuryFeeBpsAtInit;
-        d.loanInitiationFeeBpsAtInit = loan.loanInitiationFeeBpsAtInit;
-        // #3682 / #3719 — the integrator named on this accept, handed over by
-        // the acceptance charge: recorded on the loan (a registered entry's
-        // public count rises once) and cleared.
-        {
-            LibVaipakam.Storage storage st = LibVaipakam.storageSlot();
-            // #3722 — the charge's settlement events (the integrator's and
-            // the referral's) named the next loan id; it must be this loan,
-            // whatever the route.
-            uint256 chargedFor = st.acceptChargeLoanId;
-            if (chargedFor != 0) {
-                if (chargedFor != loanId) revert AcceptChargeLoanMismatch(chargedFor, loanId);
-                delete st.acceptChargeLoanId;
-            }
-            // #3719 / #3713 — the warnings the loan opened with, from the
-            // rate-link host, before the integrator record so a warned loan
-            // counts on the integrator's public record.
-            d.warnings = RateLinkFacet(address(this)).loanRateWarnings(loanId);
-            d.rateFromLink = loan.rateFromLink;
-            address integrator = st.acceptIntegratorPending;
-            if (integrator != address(0)) {
-                delete st.acceptIntegratorPending;
-                LibIntegrator.recordLoan(loanId, integrator, d.warnings != 0);
-                d.integrator = integrator;
-            }
-        }
-
-        // Best-effort HF, read only for a loan with both legs liquid (the
-        // health factor refuses any other, so 0 stays the illiquid answer
-        // without asking). A read that ran short of gas reverts by name
-        // instead of reporting 0 (#3504).
-        if (
-            loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
-            loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid
-        ) {
-            (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
-                abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId)
-            );
-            if (ok && ret.length > 0) {
-                d.healthFactorAtInit = abi.decode(ret, (uint256));
-            }
-        }
-
-        emit LoanInitiatedDetails(loanId, loan.lender, loan.borrower, d);
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(OfferAcceptFeeFacet.recordOpenedLoan.selector, loanId),
+            OpenedLoanRecordFailed.selector
+        );
     }
 
     struct InitCtx {
@@ -1017,6 +937,9 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         bool isSaleVehicle
     ) private {
         loan.treasuryFeeBpsAtInit = uint16(LibVaipakam.cfgTreasuryFeeBps());
+        // #3534 — the close-out settings that move money on a forced sale.
+        loan.liquidationHandlingFeeBpsAtInit = uint16(LibVaipakam.cfgLiquidationHandlingFeeBps());
+        loan.maxLiquidatorIncentiveBpsAtInit = uint16(LibVaipakam.cfgMaxLiquidatorIncentiveBps());
         // The 0.1% LIF is charged by `OfferAcceptFacet` ONLY on a fresh ERC-20
         // origination (inside its `assetType == ERC20` branch). Two accept
         // paths never pay it: a lender-sale-vehicle accept (Codex #989 P3 — a
@@ -1039,28 +962,26 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
 
     /// @dev Copy the offer's per-keeper enable flags onto the new loan
     ///      (Phase 6). Iterates the offer creator's bounded approved-keepers
-    ///      list (cap `MAX_APPROVED_KEEPERS` = 5) and latches any keeper
+    ///      list (bounded by `MAX_KEEPER_LIST_ENTRIES`) and latches any keeper
     ///      that was marked enabled on the offer into the loan's
     ///      `loanKeeperEnabled` mapping. Post-acceptance, each NFT holder
     ///      can edit their own loan-level enables via
-    ///      `ProfileFacet.setLoanKeeperEnabled`. No-op for offers with no
-    ///      keepers enabled — the whole function early-exits on an empty
-    ///      creator whitelist.
+    ///      `ProfileFacet.setLoanKeeperEnabled`. A stopped keeper (#4325) is
+    ///      never latched. The loop runs on ProfileFacet
+    ///      (`latchOfferKeepersToLoan`).
     function _latchOfferKeepersToLoan(
         uint256 loanId,
         uint256 offerId,
         address offerHolder
     ) private {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address[] storage keepers = s.approvedKeepersList[offerHolder];
-        uint256 len = keepers.length;
-        for (uint256 i; i < len; ) {
-            address k = keepers[i];
-            if (s.offerKeeperEnabled[offerId][k]) {
-                s.loanKeeperEnabled[loanId][k] = true;
-            }
-            unchecked { ++i; }
-        }
+        // #4325 — hosted on ProfileFacet (beside the keeper lists and the
+        // stop list) so LoanFacet keeps its EIP-170 room.
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(
+                ProfileFacet.latchOfferKeepersToLoan.selector, loanId, offerId, offerHolder
+            ),
+            KeeperLatchFailed.selector
+        );
     }
 
     /// @dev Refresh the lender's VPFI fee-discount tier record at loan
@@ -1196,7 +1117,6 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         loan.assetType = offer.assetType;
         LibLifecycle.initialize(loan);
         loan.principalLiquidity = lendingAssetLiquidity;
-        loan.collateralLiquidity = collateralLiquidity;
         loan.useFullTermInterest = offer.useFullTermInterest;
         loan.prepayAsset = offer.prepayAsset;
         // Snapshot the lender-opt-in flag for borrower-initiated partial
@@ -1243,82 +1163,12 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         loan.minHealthFactorAtInit = uint64(
             LibVaipakam.admissionHealthFactorFloor()
         );
-        // Snapshot the effective per-tier LIQUIDATION threshold (PR2 of
-        // internal-match work, 2026-05-14). Replaces the retired
-        // per-asset `RiskParams.liqThresholdBps`. Read by
-        // `RiskFacet.calculateHealthFactor` /
-        // `isCollateralValueCollapsed` / `PartialWithdrawalFacet` for
-        // the loan's entire lifetime. Snapshot semantics mirror the
-        // fallback split above — any subsequent admin tune via
-        // `ConfigFacet.setTierLiquidationLtvBps` applies prospectively
-        // only. Illiquid collateral leaves the field at 0 (the HF
-        // consumers revert `IlliquidLoanNoRiskMath` upstream so the
-        // zero never reaches math). When the asset IS liquid but the
-        // depth-tier classifier returns 0 (e.g. test envs where pool
-        // depth isn't simulated), `cfgTierLiquidationLtvBps(0)`
-        // already returns the conservative Tier-3 default — no
-        // further fallback needed here.
-        if (collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid) {
-            // Low-level staticcall + fallback so the snapshot stays
-            // operational on test diamonds that don't cut
-            // `getEffectiveLiquidityTier` into their oracle surface.
-            // Failure ⇒ treat as tier 0 (unclassified); the
-            // `cfgTierLiquidationLtvBps(0)` helper returns the
-            // conservative Tier-3 default anyway. A read that ran short of
-            // gas reverts by name instead, so the caller's gas limit cannot
-            // pick the tier stamped on the loan (#3504).
-            (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
-                abi.encodeWithSelector(
-                    OracleFacet.getEffectiveLiquidityTier.selector,
-                    loan.collateralAsset
-                )
-            );
-            uint8 effTier = ok ? abi.decode(ret, (uint8)) : 0;
-            loan.liquidationLtvBpsAtInit = uint16(LibVaipakam.cfgTierLiquidationLtvBps(effTier));
-            // #394 Lever A (Codex #647 round-3 P1) — snapshot the EFFECTIVE
-            // init-LTV cap this loan is admitted under, identical to the
-            // `LibNewLoanRisk.requireAdmissible` gate: depth-tiered ⇒ min(per-asset cap,
-            // tier cap); non-tiered ⇒ the per-asset cap. Post-admission
-            // withdrawal / cure enforce this snapshot so the tier buffer can't
-            // be shed later (the branch-aware HF snapshot alone doesn't bound LTV).
-            // #3685 — the same host the admission gate read, so the stamp and
-            // the gate cannot differ; it also records the collateral's
-            // concentration level at opening (a loan opened at Caution or
-            // above is not eligible for the shortfall reserve).
-            (uint256 assetCap,, uint8 level,) =
-                CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(loan.collateralAsset);
-            loan.initLtvCapBpsAtInit = uint16(assetCap);
-            if (level != 0) LibVaipakam.storageSlot().loanConcentrationAtInit[loan.id] = level;
-            _snapshotLiqDiscount(loan);
-        }
-    }
-
-    /// @dev #910 / #3351 — stamp the discounted liquidation's tier and
-    ///      discount for this loan's whole life. The tier is the lower of
-    ///      the collateral's CLOSE-OUT depth tier and its keeper tier. The
-    ///      close-out read credits each pool's window-mean depth at the feed
-    ///      price and runs no check against the pool's current price, so a
-    ///      price pushed or depth pulled in the accept's own block cannot
-    ///      lower it (the admission read above can drop a pool whose price
-    ///      was pushed, and a lower tier is a WIDER discount). A tier of 0
-    ///      (no probe passes at close-out) stamps nothing, and the
-    ///      discounted route refuses such a loan: it closes that one route
-    ///      and never widens a discount.
-    ///
-    ///      The read is a plain call, so a revert inside it reverts the
-    ///      accept. It is deliberately NOT a swallowed staticcall: the read
-    ///      searches every pool, and a swallowed out-of-gas would let a
-    ///      caller's gas limit decide the stamp (a tight limit stamping 0
-    ///      would close the route for the loan's whole life), and would
-    ///      leave the accept only 1/64 of its gas for everything after the
-    ///      failed call, which makes gas estimation unreliable.
-    function _snapshotLiqDiscount(LibVaipakam.Loan storage loan) private {
-        uint8 tier = OracleFacet(address(this)).getCloseOutLiquidityTier(loan.collateralAsset);
-        if (tier == 0) return;
-        uint8 keeperTier = LibVaipakam.effectiveKeeperTier(loan.collateralAsset);
-        if (keeperTier < tier) tier = keeperTier;
-        loan.liqDiscountTierAtInit = tier;
-        loan.liqDiscountBpsAtInit = LibVaipakam.effectiveTierLiqDiscountBps(tier);
+        // The collateral's risk stamps (liquidation loan-to-value, opening
+        // cap, concentration level, discounted-liquidation tier) through the
+        // one rule the collateral swap re-stamps with (#4191), so the two
+        // cannot differ. Each is immutable for the loan's life on this
+        // collateral; a later admin retune applies to new loans only.
+        LibCollateralStamp.stamp(loan, collateralLiquidity, true);
     }
 
     function _copyCollateralAssetFields(

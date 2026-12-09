@@ -362,7 +362,11 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(owner);
         AdminFacet(address(diamond)).pause();
         vm.prank(lender);
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibProtectedAccount.PausedUntilEscape.selector, vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT
+            )
+        );
         LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
 
         vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
@@ -386,7 +390,11 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(owner);
         AdminFacet(address(diamond)).pause();
         vm.prank(lender);
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibProtectedAccount.PausedUntilEscape.selector, vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT
+            )
+        );
         VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, PRINCIPAL, lender);
 
         vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
@@ -413,7 +421,11 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(owner);
         AdminFacet(address(diamond)).pause();
         vm.prank(lender);
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibProtectedAccount.PausedUntilEscape.selector, vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT
+            )
+        );
         LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
 
         vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);

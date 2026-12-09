@@ -1194,6 +1194,20 @@ contract SignedOfferBookTest is SetupTest {
         }
     }
 
+    /// @dev #3969 (VLT-183) — voiding a signature stays open while the
+    ///      platform is paused: an on-chain cancel, a nonce and a floor.
+    function test_3969_voidingStaysOpenInAPause() public {
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1706, 0);
+        AdminFacet(address(diamond)).pause();
+        vm.startPrank(signer);
+        SignedOfferFacet(address(diamond)).cancelSignedOffer(o);
+        SignedOfferFacet(address(diamond)).invalidateSignedOfferNonce(1707);
+        SignedOfferFacet(address(diamond)).cancelSignedOffersBelow(1708);
+        vm.stopPrank();
+        assertTrue(SignedOfferFacet(address(diamond)).isSignedOfferNonceUsed(signer, 1707), "nonce voided");
+        assertEq(SignedOfferFacet(address(diamond)).signedOfferCancelFloor(signer), 1708, "floor raised");
+    }
+
     /// @dev The digest view refuses a set of one or past the cap.
     function test_3327_setDigestRefusesBadSizes() public {
         LibSignedOffer.SignedOffer[] memory one = new LibSignedOffer.SignedOffer[](1);
@@ -1378,6 +1392,24 @@ contract SignedOfferBookTest is SetupTest {
             "preview with it"
         );
         assertGt(_fill(o, fresh), 0, "a fresh co-signature fills");
+    }
+
+    /// @dev #3349 — a contract-wallet co-signer: the fill authorization
+    ///      passes through the wallet's ERC-1271 answer, and a key the wallet
+    ///      does not accept is refused.
+    function test_3349_contractWalletCoSignerGatesTheFill() public {
+        Mock1271Wallet wallet = new Mock1271Wallet(vm.addr(COSIGNER_PK));
+        LibSignedOffer.SignedOffer memory o = _lenderSignedOffer(1608, 0);
+        o.coSigner = address(wallet);
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        uint64 until = uint64(block.timestamp + 10 minutes);
+
+        _expectFillRevert(
+            o,
+            _coSign(o, borrower, PRINCIPAL, until, signerPk),
+            abi.encodeWithSelector(LibSignedOffer.SignedOfferCoSignatureInvalid.selector)
+        );
+        assertGt(_fill(o, _coSign(o, borrower, PRINCIPAL, until, COSIGNER_PK)), 0, "the wallet's co-signature fills");
     }
 
     /// @dev The four new fields are signed: changing any one breaks the

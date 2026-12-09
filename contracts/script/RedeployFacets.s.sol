@@ -10,6 +10,7 @@ import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
@@ -154,6 +155,9 @@ contract RedeployFacets is Script {
     /// @notice The target Diamond predates the split of the fallback record's
     ///         side of a match leg; see {_requireFallbackMatchLegHost}.
     error PredatesFallbackMatchLegHost(address diamond);
+    /// @notice W6b - the target Diamond predates the opened-loan record host
+    ///         LoanFacet self-calls; see {_requireOpenedLoanRecordHost}.
+    error PredatesOpenedLoanRecordHost(address diamond);
 
     function run() external {
         // Read from deployments/<chain>/addresses.json with chain-prefixed
@@ -212,6 +216,7 @@ contract RedeployFacets is Script {
         // #3412 - and one from before the required transaction deadlines.
         _requireValidUntilEntries(diamond);
         _requireFallbackMatchLegHost(diamond);
+        _requireOpenedLoanRecordHost(diamond);
         // #3272 part 2 - and one from before the price guard.
         PriceGuardCrossing.requireRecorded(diamond);
         // #666 - and one whose OracleFacet cannot answer the fallback's
@@ -505,6 +510,10 @@ contract RedeployFacets is Script {
         // routing split as the HF knob + Consolidation sets above.
         (bytes4[] memory claimToAdd, bytes4[] memory claimToReplace) =
             _partitionByRouting(diamond, _claimSelectors());
+        // #3340 — the claim reads gained `getFrozenClaimant`: the six routed
+        // reads repoint by Replace, the new one is Add'ed.
+        (bytes4[] memory cvToAdd, bytes4[] memory cvToReplace) =
+            _partitionByRouting(diamond, _claimViewSelectors());
         // #1980 — `getBorrowerLifRebate` retired with the borrower LIF
         // VPFI-custody path, so it is gone from `_claimSelectors()`. Remove it
         // wherever it is still routed, or it stays live on the old ClaimFacet
@@ -635,6 +644,7 @@ contract RedeployFacets is Script {
             (accToAdd.length > 0 ? 1 : 0) + (accToReplace.length > 0 ? 1 : 0) +
             (claimToAdd.length > 0 ? 1 : 0) + (claimToReplace.length > 0 ? 1 : 0) +
             (claimToRemove.length > 0 ? 1 : 0) +
+            (cvToAdd.length > 0 ? 1 : 0) +
             (profToAdd.length > 0 ? 1 : 0) + (profToReplace.length > 0 ? 1 : 0) +
             (nftToAdd.length > 0 ? 1 : 0) + (nftToReplace.length > 0 ? 1 : 0) +
             (vfToAdd.length > 0 ? 1 : 0) + (vfToReplace.length > 0 ? 1 : 0) +
@@ -774,7 +784,8 @@ contract RedeployFacets is Script {
         }
         // The claim reads, routed on every Diamond this script accepts, repoint
         // from the old ClaimFacet to ClaimViewFacet.
-        cuts[idx++] = _replace(claimViewFacet, _claimViewSelectors());
+        cuts[idx++] = _replace(claimViewFacet, cvToReplace);
+        if (cvToAdd.length > 0) cuts[idx++] = _add(claimViewFacet, cvToAdd);
         // #1123 — already-routed ProfileFacet selectors repoint to the refreshed
         // bytecode (Replace); the new #1123 selectors are Add'ed.
         if (profToReplace.length > 0) {
@@ -987,6 +998,18 @@ contract RedeployFacets is Script {
     function _requireVaultBeaconDiamond(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(VaultFactoryFacet.getVaultBeacon.selector) == address(0)) {
             revert PredatesVaultBeacon(diamond);
+        }
+    }
+
+    /// @dev W6b - LoanFacet.initiateLoan self-calls
+    ///      `OfferAcceptFeeFacet.recordOpenedLoan` to emit LoanInitiatedDetails
+    ///      and settle the acceptance charge's hand-over. This curated set
+    ///      refreshes LoanFacet but not OfferAcceptFeeFacet, so on a Diamond
+    ///      that does not route the host every loan creation would revert.
+    ///      Crossing the move is a fresh deploy or the all-facets refresh.
+    function _requireOpenedLoanRecordHost(address diamond) internal view {
+        if (IDiamondLoupe(diamond).facetAddress(OfferAcceptFeeFacet.recordOpenedLoan.selector) == address(0)) {
+            revert PredatesOpenedLoanRecordHost(diamond);
         }
     }
 
@@ -1690,13 +1713,16 @@ contract RedeployFacets is Script {
 
     /// @dev The claim reads, mirrors `DeployDiamond._getClaimViewSelectors`.
     function _claimViewSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](8);
         s[0] = ClaimViewFacet.getClaimableAmount.selector;
         s[1] = ClaimViewFacet.getClaimable.selector;
         s[2] = ClaimViewFacet.getFallbackSnapshot.selector;
         s[3] = ClaimViewFacet.getBorrowerSurplusClaim.selector;
         s[4] = ClaimViewFacet.getOwedAtDefault.selector; // #2374
         s[5] = ClaimViewFacet.getOwedAtInternalMatch.selector; // #2427
+        s[6] = ClaimViewFacet.getFrozenClaimant.selector; // #3340
+        // #3183 — what is held for the lender position, and for whom.
+        s[7] = ClaimViewFacet.getHeldForLender.selector;
     }
 
     /// @dev #779 — the prior hand-list carried only 15 of ProfileFacet's 25

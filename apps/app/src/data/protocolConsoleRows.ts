@@ -303,7 +303,6 @@ export const CONSOLE_SECTIONS: readonly ConsoleSection[] = [
     rows: [
       // Codex #2683 r4 — each switch states its scope, because none of
       // them stops everything its name suggests.
-      { key: 'autoLendEnabled', label: 'autoLend', hint: 'autoLendHint', format: 'flag' },
       { key: 'lenderIntentEnabled', label: 'lenderIntentFills', hint: 'lenderIntentFillsHint', format: 'flag' },
       { key: 'minIntentFillNumeraire', label: 'minIntentFill', hint: 'minIntentFillHint', format: 'numeraireAmount' },
       { key: 'autoRefinanceEnabled', label: 'autoRefinance', hint: 'autoRefinanceHint', format: 'flag' },
