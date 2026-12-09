@@ -1406,7 +1406,7 @@ contract HelperTest {
     /// @dev #3685 — the new-loan cap host and collateral concentration.
     ///      Mirrors `DeployDiamond._getCollateralConcentrationSelectors`.
     function getCollateralConcentrationFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](13);
         selectors[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         selectors[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         selectors[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -1419,6 +1419,7 @@ contract HelperTest {
         selectors[9] = CollateralConcentrationFacet.previewNewExposure.selector;
         selectors[10] = CollateralConcentrationFacet.openingCap.selector;
         selectors[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
+        selectors[12] = CollateralConcentrationFacet.previewOpeningExposure.selector;
     }
 
     /// @dev #3681 — the loan reserve and the standing instructions.

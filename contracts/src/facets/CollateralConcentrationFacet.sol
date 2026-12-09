@@ -9,7 +9,6 @@ import {OracleFacet} from "./OracleFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
-import {IConfidenceTierCap} from "../interfaces/IConfidenceTierCap.sol";
 
 /**
  * @title CollateralConcentrationFacet
@@ -227,7 +226,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     /// @dev    Never reverts on a missing price; it says the value is
     ///         unknown instead (`priced == false`).
     function getExposure(address asset) external view returns (Exposure memory e) {
-        return _exposure(asset, _measuredTier(asset), false);
+        return _exposure(asset, _tiers(asset, true), false);
     }
 
     /// @notice Whether pledging `amount` more of `asset` in a new loan now
@@ -239,7 +238,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         view
         returns (bool admitted, uint256 roomAmount)
     {
-        Exposure memory e = _exposure(asset, _measuredTier(asset), false);
+        Exposure memory e = _exposure(asset, _tiers(asset, false), false);
         return (amount == 0 || (e.priced && amount <= e.roomAmount), e.roomAmount);
     }
 
@@ -262,18 +261,18 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address asset = loan.collateralAsset;
-        // One probe of the pools serves both the limit and the cap.
-        uint8 measured = _measuredTier(asset);
+        // One tier read serves both the limit and the cap.
+        Tiers memory t = _tiers(asset, false);
         uint256 added = loan.collateralAssetType == LibVaipakam.AssetType.ERC20
             ? _added(s, loan.offerId, asset, loan.collateralAmount)
             : 0;
         if (added != 0) {
-            Exposure memory e = _exposure(asset, measured, true);
+            Exposure memory e = _exposure(asset, t, true);
             if (added > e.roomAmount) {
                 revert IVaipakamErrors.ExposureLimitReached(asset, e.roomAmount, added);
             }
         }
-        Concentration memory c = _concentration(asset, measured, true);
+        Concentration memory c = _concentration(asset, t, true);
         return (c.capBps, c.tier, c.level, c.loweredCapBinds);
     }
 
@@ -308,7 +307,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     {
         if (OracleFacet(address(this)).checkLiquidity(asset) != LibVaipakam.LiquidityStatus.Liquid) return (true, 0);
         uint256 added = _added(LibVaipakam.storageSlot(), offerId, asset, amount);
-        Exposure memory e = _exposure(asset, _measuredTier(asset), false);
+        Exposure memory e = _exposure(asset, _tiers(asset, false), false);
         return (added == 0 || (e.priced && added <= e.roomAmount), e.roomAmount);
     }
 
@@ -319,7 +318,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///         only when the new pledge is the larger (PRC-541).
     /// @dev    Reverts on an unreadable price, as loan opening does.
     function requireExposureRoom(address asset, uint256 amount) external view {
-        Exposure memory e = _exposure(asset, _measuredTier(asset), true);
+        Exposure memory e = _exposure(asset, _tiers(asset, false), true);
         if (amount > e.roomAmount) revert IVaipakamErrors.ExposureLimitReached(asset, e.roomAmount, amount);
     }
 
@@ -347,7 +346,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     /// @dev    Never reverts on a missing price; it says the value is
     ///         unknown instead (`priced == false`).
     function getConcentration(address asset) external view returns (Concentration memory c) {
-        return _concentration(asset, _measuredTier(asset), false);
+        return _concentration(asset, _tiers(asset, false), false);
     }
 
     /// @notice The LTV cap a loan opening now against `collateralAsset` is
@@ -366,7 +365,7 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         view
         returns (uint256 capBps, uint8 tier, uint8 level, bool loweredCapBinds)
     {
-        Concentration memory c = _concentration(collateralAsset, _measuredTier(collateralAsset), true);
+        Concentration memory c = _concentration(collateralAsset, _tiers(collateralAsset, false), true);
         return (c.capBps, c.tier, c.level, c.loweredCapBinds);
     }
 
@@ -391,16 +390,16 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
 
     /// @dev `strictPrice`: revert on an unreadable price (the loan-opening
     ///      path) rather than report it unknown (the view).
-    function _concentration(address asset, uint8 measured, bool strictPrice)
+    function _concentration(address asset, Tiers memory t, bool strictPrice)
         private
         view
         returns (Concentration memory c)
     {
         c.pledged = LibVaipakam.storageSlot().collateralPledged[asset];
-        c.tier = _effectiveTier(asset, measured);
+        c.tier = t.effective;
         // The tier's probe size, numeraire with 6 decimals -> 1e18.
         // #4164 — the exposure limit's size, which does not lapse.
-        c.depthRef = LibVaipakam.cfgTierSizePad(_depthTier(asset, measured)) * 1e12;
+        c.depthRef = LibVaipakam.cfgTierSizePad(t.depth) * 1e12;
         (c.cautionX100, c.highX100) = _thresholds(asset);
         c.capBps = LibVaipakam.assetInitLtvCeilingBps(asset);
         if (LibVaipakam.cfgDepthTieredLtvEnabled()) {
@@ -462,15 +461,15 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         return amount > old.collateralAmount ? amount - old.collateralAmount : 0;
     }
 
-    /// @dev `asset`'s exposure now, from its `measured` tier. The limit is
+    /// @dev `asset`'s exposure now, from its tiers `t`. The limit is
     ///      turned into the asset's units once, rounded down, and the room
     ///      is counted in units, so the room it reports is exactly what a
     ///      step is admitted up to.
-    function _exposure(address asset, uint8 measured, bool strictPrice) private view returns (Exposure memory e) {
+    function _exposure(address asset, Tiers memory t, bool strictPrice) private view returns (Exposure memory e) {
         e.pledged = LibVaipakam.storageSlot().collateralPledged[asset];
-        e.measuredTier = measured;
-        e.provenTier = LibVaipakam.storageSlot().confidenceTier[asset].proven;
-        e.depthTier = _depthTier(asset, measured);
+        e.measuredTier = t.measured;
+        e.provenTier = t.proven;
+        e.depthTier = t.depth;
         e.depthRef = LibVaipakam.cfgTierSizePad(e.depthTier) * 1e12;
         e.limitX100 = _limitX100();
         e.limitValue = Math.mulDiv(e.depthRef, e.limitX100, 100);
@@ -496,24 +495,32 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         e.priced = true;
     }
 
-    /// @dev The measured tier, read live (PRC-520); 0 for no asset.
-    function _measuredTier(address asset) private view returns (uint8) {
-        return asset == address(0) ? 0 : OracleFacet(address(this)).getLiquidityTier(asset);
+    /// @dev An asset's tiers as the limit and the cap read them now.
+    struct Tiers {
+        uint8 effective; // the measured tier under the confidence cap (caps read it)
+        uint8 proven; // the proven confidence tier, which does not lapse
+        uint8 depth; // min(measured, proven): what the limit and the ratio size from (PRC-540)
+        uint8 measured; // the live measured tier (PRC-520); read only where needed
     }
 
-    /// @dev The tier the exposure limit and the ratio size from: the lower
-    ///      of the measured and the proven tier (PRC-540).
-    function _depthTier(address asset, uint8 measured) private view returns (uint8) {
-        uint8 proven = LibVaipakam.storageSlot().confidenceTier[asset].proven;
-        return measured < proven ? measured : proven;
-    }
-
-    /// @dev The effective tier: the measured tier under the confidence cap
-    ///      ({OracleFacet.getEffectiveLiquidityTier}'s rule, from one probe).
-    function _effectiveTier(address asset, uint8 measured) private view returns (uint8) {
-        if (measured == 0) return 0;
-        uint8 cap = IConfidenceTierCap(address(this)).confidenceCap(asset);
-        return cap < measured ? cap : measured;
+    /// @dev `asset`'s tiers. The effective tier is the oracle's own read
+    ///      ({OracleFacet.getEffectiveLiquidityTier}), and the proven tier is
+    ///      stored. Where the proven tier is no higher than the effective one
+    ///      it is also no higher than the measured one, so it IS the depth
+    ///      tier and the pools are not probed a second time; only above it
+    ///      is the measured tier read (`reportMeasured` reads it anyway, for
+    ///      the view that reports it). 0 throughout for no asset.
+    function _tiers(address asset, bool reportMeasured) private view returns (Tiers memory t) {
+        if (asset == address(0)) return t;
+        t.effective = OracleFacet(address(this)).getEffectiveLiquidityTier(asset);
+        t.proven = LibVaipakam.storageSlot().confidenceTier[asset].proven;
+        if (t.proven <= t.effective && !reportMeasured) {
+            t.depth = t.proven;
+            t.measured = t.effective; // at least this; not reported
+            return t;
+        }
+        t.measured = OracleFacet(address(this)).getLiquidityTier(asset);
+        t.depth = t.measured < t.proven ? t.measured : t.proven;
     }
 
     function _limitX100() private view returns (uint16 v) {

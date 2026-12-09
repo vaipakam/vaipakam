@@ -2779,7 +2779,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      one host of the new-loan init-LTV cap and the per-asset
     ///      collateral concentration it steps down at the High level.
     function _getCollateralConcentrationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](13);
         s[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         s[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         s[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -2792,6 +2792,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[9] = CollateralConcentrationFacet.previewNewExposure.selector;
         s[10] = CollateralConcentrationFacet.openingCap.selector;
         s[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
+        s[12] = CollateralConcentrationFacet.previewOpeningExposure.selector;
     }
 
     /// @dev Selectors for `CollateralLienFacet` (#3685) — the collateral-lien

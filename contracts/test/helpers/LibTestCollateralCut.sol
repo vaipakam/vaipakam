@@ -21,7 +21,7 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
  */
 library LibTestCollateralCut {
     function concentrationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](12);
+        s = new bytes4[](13);
         s[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         s[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         s[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -34,6 +34,7 @@ library LibTestCollateralCut {
         s[9] = CollateralConcentrationFacet.previewNewExposure.selector;
         s[10] = CollateralConcentrationFacet.openingCap.selector;
         s[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
+        s[12] = CollateralConcentrationFacet.previewOpeningExposure.selector;
     }
 
     function lienSelectors() internal pure returns (bytes4[] memory s) {

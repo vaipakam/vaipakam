@@ -4756,6 +4756,7 @@ export const copy = {
     codeReferenceUnavailable: B('a maker’s rate follows the market reference, which cannot be read for this term now.'),
     codeReferenceUnusual: B('a maker’s rate follows the market reference, which is unusual now; terms over 30 days wait.'),
     codeTakeover: B('the request is reserved for taking over a named loan, so it cannot be matched.'),
+    codeExposure: B('the collateral would take the total pledged in that asset past the platform’s limit for it now.'),
     codeOfferHolderFlagged: B('the wallet now holding one of the offers is flagged by the sanctions screen.'),
     codeOther: B('reason code {{code}}.'),
     whySummary: B('How a match works'),
@@ -6996,6 +6997,9 @@ export const copy = {
       RateRangeEmpty: A("This offer's rate follows the market reference, which has moved past the offer's own limit, so no rate is acceptable now. It may clear later."),
       NetworkClosing: A('This network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing stay open.'),
       TakeoverOffer: A("This request is reserved for taking over a named loan and can't be accepted or matched."),
+      ExposureLimitReached: A(
+        'This loan would take the total pledged in its collateral asset past the platform’s limit for that asset now, so it cannot start. The room can come back as other loans in that asset close, or as the asset proves deeper markets.',
+      ),
       Unrecognised: A('The protocol refused this offer with a code this build cannot name.'),
       // OFF-60 — a signed order's own refusals, reported only by the
       // protocol's preview of a signed order's fill (#3552).

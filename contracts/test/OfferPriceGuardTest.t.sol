@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestExposure} from "./helpers/LibTestExposure.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferPriceGuard} from "../src/libraries/LibOfferPriceGuard.sol";
@@ -44,6 +45,9 @@ contract OfferPriceGuardTest is SetupTest {
         vm.warp(((block.timestamp / 1 hours) + 10) * 1 hours);
         mockOraclePrice(mockERC20, P0, 8);
         mockOraclePrice(mockCollateralERC20, P0, 8);
+        // #4164 — $5M collateral per loan; the suite is about the price
+        // guard, not the exposure limit (ExposureLimitTest).
+        LibTestExposure.deepAsset(address(diamond), mockCollateralERC20, 3);
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────

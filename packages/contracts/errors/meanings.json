@@ -216,6 +216,10 @@
       "actor": "user",
       "message": "This NFT does not exist."
     },
+    "ExposureLimitReached": {
+      "actor": "user",
+      "message": "This loan would take the total pledged in its collateral asset past the platform's limit for that asset now, so nothing was sent. The refusal names the room left in the asset's units. Room comes back as loans in this asset close or as the asset proves deeper markets."
+    },
     "FeeLegsTooMany": {
       "actor": "nobody",
       "message": "The marketplace listing record refused an order the platform built itself (more fee legs than allowed). The listing step checks this before it reaches the record, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
