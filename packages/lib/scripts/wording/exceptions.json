@@ -12,6 +12,36 @@
       "rule": "site-identity-checks",
       "kind": "quote",
       "reason": "The privacy notice must say what the contracts can store: the dormant tier field and that no identity documents are collected. Its wording is the owner's (legal page)."
+    },
+    {
+      "file": "docs/FunctionalSpecs/WebsiteReadme.md",
+      "rule": "p2p-label",
+      "kind": "quote",
+      "reason": "The positioning rule itself: it must name the label it retires."
+    },
+    {
+      "file": "docs/ReleaseNotes/ReleaseNotes-2026-11-08.md",
+      "rule": "p2p-label",
+      "kind": "quote",
+      "reason": "The release note of the positioning rule (#3317): it names the label the copy dropped."
+    },
+    {
+      "file": "docs/ReleaseNotes/ReleaseNotes-2026-12-07.md",
+      "rule": "p2p-label",
+      "kind": "quote",
+      "reason": "The release note of the wording sweep (#4305): it names the label the copy dropped and the search keyword removed."
+    },
+    {
+      "file": "docs/ReleaseNotes/ReleaseNotes-2026-04-27.md",
+      "rule": "p2p-label",
+      "kind": "quote",
+      "reason": "A spell-check dictionary entry listed in that release (a word list, not a description of the product)."
+    },
+    {
+      "file": "docs/FunctionalSpecs/ProjectDetailsREADME.md",
+      "rule": "p2p-label",
+      "kind": "not-yet-reworded",
+      "reason": "Owner-maintained specification: lines 1423 and 4684 are on the owner's spec list (item 77); builders do not edit docs/FunctionalSpecs."
     }
   ]
 }

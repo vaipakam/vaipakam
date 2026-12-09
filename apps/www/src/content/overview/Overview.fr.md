@@ -176,15 +176,11 @@ alors le re-lister ou le rappeler dans son portefeuille.
 
 ---
 
-## Qu'est-ce qui me protège ?
+## Ce que fait le protocole, et le risque qui demeure
 
-Prêter et emprunter sur Vaipakam n'est pas sans risque. Mais le
-protocole intègre plusieurs couches :
+Prêter et emprunter sur Vaipakam comporte des risques : des bugs dans les contrats intelligents, les variations de prix et des marchés peu liquides peuvent vous faire perdre de l'argent. Le protocole intègre plusieurs couches, et chacune a ses limites :
 
-- **Vault par utilisateur.** Vos actifs restent dans votre
-  propre coffre. Le protocole ne les met jamais en commun avec les
-  fonds d'autres utilisateurs. Cela signifie qu'un bug affectant un
-  autre utilisateur ne peut pas vider votre position.
+- **Vault par utilisateur.** Vos actifs restent dans votre propre coffre, un contrat intelligent qui appartient à votre portefeuille, et ne sont jamais mêlés aux fonds d'autres utilisateurs. Vous seul pouvez en retirer. La plateforme ne déplace ce qu'il contient que dans le cadre des prêts et des offres que vous acceptez, et toute modification du code du coffre est annoncée au moins 7 jours avant de s'appliquer. Une pause, la protection du compte ou la limite de retrait peuvent retarder un retrait.
 - **Application du Facteur de Santé.** Un prêt ne peut démarrer que
   si la garantie vaut au moins 1,5× le montant du prêt à
   l'origination. Si le prix bouge contre l'emprunteur en cours de

@@ -31,18 +31,18 @@ cut takes one of three shapes, and the shape is the important part.
 | Venue (class) | Fee FORM | Typical magnitude | Borrower sees… |
 | --- | --- | --- | --- |
 | **Pooled lenders A, B and C** | **Reserve factor** = % of *borrow interest* routed to treasury | **10–25% of interest** (per-asset, governance-set) | one borrow APR; the cut is taken out of what suppliers earn, not added to the borrower |
-| **An isolated-market lender** (DeFi P2P-ish) | Optional market fee = % of interest, curator-set | often **0%**, up to a capped % of interest | one borrow APR |
+| **An isolated-market lender** (DeFi, offer-based) | Optional market fee = % of interest, curator-set | often **0%**, up to a capped % of interest | one borrow APR |
 | **An institutional credit platform** | Origination + ongoing management fee (% of assets/principal) | bespoke, %-of-principal | baked into deal terms |
 | **A swap venue** (DEX spot) | Swap fee = **bps on notional**, LP-bound; protocol takes a fraction | 0.05 / 0.30 / 1.00% of notional | per-swap fee, not APR |
 | **Perpetuals venues A and B** | taker/maker **bps on notional** + funding (+ an hourly borrow fee on venue B) | single-digit bps + funding | per-trade + funding, not an APR markup |
-| **Retail peer-to-peer lenders** (off-chain) | One-time **origination fee** (deducted from disbursement) + servicing | **1–8% of principal**; servicing ~1% of payments | their quoted **APR already amortizes the origination fee** (TILA) |
+| **Retail marketplace lenders** (off-chain) | One-time **origination fee** (deducted from disbursement) + servicing | **1–8% of principal**; servicing ~1% of payments | their quoted **APR already amortizes the origination fee** (TILA) |
 | **TradFi banks** | Net-interest-margin **spread baked into the APR** + one-time processing/origination | spread varies; fees one-time | **one TILA APR** that, by law, *includes* finance charges |
 
 Two regularities fall out:
 
 - **DeFi norm = reserve factor (a % of interest), not an APR markup.** And the
   magnitude is large — 10–25% of interest — versus Vaipakam's current 1%.
-- **Retail-lending norm (P2P + banks) = a single all-in APR.** US Truth-in-Lending
+- **Retail-lending norm (marketplace lenders + banks) = a single all-in APR.** US Truth-in-Lending
   (Regulation Z) *requires* the APR to fold in finance charges precisely so a
   borrower isn't shown a rate that excludes mandatory fees. A separate
   "+0.5% platform APR" line on top of the lender rate is the thing TILA exists to
@@ -112,7 +112,7 @@ Recommended option **A — consolidated platform APR (single disclosed rate):**
 
 - The borrower is shown **one** rate = `lenderRate + platformSpreadBps`, labelled
   as their all-in platform APR (the lender still receives interest on `lenderRate`;
-  the spread accrues to treasury). This is the TILA/P2P norm and the #784
+  the spread accrues to treasury). This is the TILA/marketplace-lender norm and the #784
   disclosure surface already exists to show it honestly.
 - `platformSpreadBps` is a **configurable knob** mirroring the other fee params:
   `0 ⇒ default`, **default 0 (off)**, range-capped by a new `MAX_PLATFORM_SPREAD_BPS`
@@ -199,7 +199,7 @@ model / retail policy). Magnitudes are typical peer ranges.
 | Fee type | Peer example & magnitude | Vaipakam today |
 | --- | --- | --- |
 | **Reserve factor** (% of interest → treasury) | Pooled lenders A and B **10–25% of interest** | `TREASURY_FEE_BPS` = **1% of interest** (lender-side), tunable knob. Lots of headroom to raise. |
-| **Origination fee** (one-time % of principal) | P2P **1–8%**, an institutional credit platform bespoke | `LOAN_INITIATION_FEE_BPS` = **0.1%**, tunable knob. Borrower-side. Default path charges it in the **lending asset**; only when the borrower opts into the VPFI discount path is it paid in VPFI and partly rebated — tier-0 / missing-oracle-or-config / insufficient-vault-VPFI borrowers pay the full fee with no rebate. |
+| **Origination fee** (one-time % of principal) | Marketplace lenders **1–8%**, an institutional credit platform bespoke | `LOAN_INITIATION_FEE_BPS` = **0.1%**, tunable knob. Borrower-side. Default path charges it in the **lending asset**; only when the borrower opts into the VPFI discount path is it paid in VPFI and partly rebated — tier-0 / missing-oracle-or-config / insufficient-vault-VPFI borrowers pay the full fee with no rebate. |
 | **Liquidation handling** (% of proceeds → treasury) | Pooled lender A **liquidationProtocolFee** = a cut of the bonus | `LIQUIDATION_HANDLING_FEE_BPS` = **2% of proceeds**, tunable knob |
 | **Liquidation discount / bonus** (borrower-paid liquidator incentive) | Pooled lenders A and B **5–15%** liquidation bonus | **Already implemented and configurable** — tier liquidation discounts in `LibVaipakam` + `RiskFacet.triggerLiquidationDiscounted`, toggled by `ConfigFacet.setDiscountPathEnabled` and set per-tier via `setTierLiqDiscountBps` (the discount the liquidator receives, borne by the defaulting borrower). |
 | **Late / penalty fee** (overdue) | varies | `LibVaipakam.calculateLateFee` — **hard-coded** 1% + 0.5%/day, capped at 5%. NOT a `ProtocolConfig` knob today; making it tunable would itself be a small change. |
@@ -244,7 +244,7 @@ and each disclosed on the surface it applies to (avoid silent effective-cost dri
 
 - The public parameter pages and rate-model write-ups of the venues compared
   above (not named in this folder; the private research copy carries the list).
-- Magnitudes for P2P origination fees, DEX notional bps, and TILA all-in-APR
+- Magnitudes for marketplace-lender origination fees, DEX notional bps, and TILA all-in-APR
   disclosure are from general domain knowledge (stable, as of the 2026 knowledge
   cutoff); exact per-asset reserve factors fluctuate and should be re-checked on the
   live dashboards if a precise peer number is needed.

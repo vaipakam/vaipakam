@@ -344,7 +344,7 @@ Continuing the same polish batch as above:
    `TrendingUp` icon and the "as borrower" tile rendered an
    amber `TrendingDown` icon — visual semantics that
    accidentally said "lending = good, borrowing = bad" on a
-   peer-to-peer marketplace where both sides are equally
+   marketplace where both sides are equally
    valid market participants. Both tiles now use the same
    brand-tinted background; lender shows `Coins` (you have
    coins to lend) and borrower shows `HandCoins` (you receive

@@ -36,7 +36,7 @@ Three backstop archetypes, ranked by how well they fit our no-commingling invari
 1. **Pooled "house" model (perps venue).** A single commingled LP pool is the universal
    counterparty to every position; LPs collectively are the house and pay trader profits. Risk
    bounded by borrow/impact/funding fees keyed to open-interest skew. **AVOID** — structurally
-   commingles every depositor into one trader-facing book; turns a fixed-rate P2P lender into a
+   commingles every depositor into one trader-facing book; turns a fixed-rate, one-lender-per-loan platform into a
    leveraged market-maker. Violates E1 outright.
 
 2. **Shared lending pool funding isolated credit branches (leveraged-credit venue).** Passive

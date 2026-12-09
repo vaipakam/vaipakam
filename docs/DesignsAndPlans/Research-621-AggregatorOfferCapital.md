@@ -1,7 +1,7 @@
 # Research #621 — Should the aggregator/intent layer also draw on offer-committed (`createOffer`) capital?
 
 **Status:** findings + verdict (Stage-4 follow-up surfaced during #393 v1-d.1).
-**Scope:** ERC20-on-ERC20 only (NFT stays pure P2P). Part of the #401 program.
+**Scope:** ERC20-on-ERC20 only (NFT stays offer-to-offer). Part of the #401 program.
 **Relation to #398:** this resolves what capital the ERC-4626 aggregator adapter
 (v1.5) is allowed to source — see §5.
 

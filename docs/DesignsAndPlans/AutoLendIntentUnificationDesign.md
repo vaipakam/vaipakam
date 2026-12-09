@@ -1,7 +1,7 @@
 # Auto-lend = the LenderIntent layer — unification design (#625)
 
 **Card:** [#625](https://github.com/vaipakam/vaipakam/issues/625) — "make off-chain
-(dapp-side) auto-lend fully on-chain / trustless; review auto-borrow."
+(dapp-side) auto-lend fully on-chain, with no operator to trust; review auto-borrow."
 **Builds on:** the **live** LenderIntent layer
 ([`LenderIntentVaultV1Design.md`](LenderIntentVaultV1Design.md), #393 L1 / #401
 Stage-4; v1-a…v1-d merged). This doc is the *product-wiring* layer on top of it.
@@ -211,7 +211,7 @@ disabled by governance") rather than try to set them.
 
 ---
 
-## 4. Trust model (why this satisfies #625's "fully on-chain / trustless")
+## 4. Trust model (why this satisfies #625's "fully on-chain", with no operator to trust)
 - The lender authorises **once** at registration (`riskAndTermsConsent`) and commits
   capital via `fundLenderIntent`. No per-fill signature.
 - The solver/keeper fills on-chain via `matchIntent`; it cannot alter the stored bounds.

@@ -179,15 +179,11 @@ es dann erneut listen oder zurück in sein Wallet beanspruchen.
 
 ---
 
-## Was schützt mich?
+## Was das Protokoll tut und welches Risiko bleibt
 
-Verleihen und Leihen auf Vaipakam ist nicht risikofrei. Aber das
-Protokoll hat mehrere eingebaute Schichten:
+Verleihen und Leihen auf Vaipakam ist mit Risiken verbunden: Fehler in Smart Contracts, Preisbewegungen und dünne Märkte können Sie Geld kosten. Das Protokoll hat mehrere eingebaute Schichten, und jede hat ihre Grenzen:
 
-- **Vault pro Nutzer.** Ihre Vermögenswerte liegen in
-  Ihrem eigenen Tresor. Das Protokoll bündelt sie nie mit Mitteln
-  anderer Nutzer. Das bedeutet, ein Bug, der einen anderen Nutzer
-  betrifft, kann Sie nicht leerräumen.
+- **Vault pro Nutzer.** Ihre Vermögenswerte liegen in Ihrem eigenen Tresor, einem Smart Contract, der Ihrer Wallet gehört, und werden nie mit Mitteln anderer Nutzer vermischt. Nur Sie können daraus abheben. Die Plattform bewegt, was er enthält, nur im Rahmen der Kredite und Angebote, denen Sie zustimmen, und jede Änderung am Code des Tresors wird mindestens 7 Tage vor ihrem Inkrafttreten angekündigt. Eine Pause, der Kontoschutz oder das Abhebungslimit können eine Abhebung verzögern.
 - **Health Factor-Durchsetzung.** Ein Kredit kann nur starten, wenn
   die Sicherheit mindestens das 1,5-fache des Kreditwertes bei der
   Erstellung wert ist. Bewegt sich der Preis mitten im Kredit gegen

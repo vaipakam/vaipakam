@@ -706,7 +706,7 @@ critical-path payload roughly in half:
 
 Cleanup pass once apps/labs's actual marketing surface was
 populated: the stub `<title>` was replaced with the real
-"Vaipakam — Decentralized P2P Lending, Borrowing & NFT Rental"
+"Vaipakam — Decentralized Lending, Borrowing & NFT Rental" (since reworded)
 copy, and every "STUB — Stage 4 will populate this" comment
 left over from the scaffold step was removed.
 

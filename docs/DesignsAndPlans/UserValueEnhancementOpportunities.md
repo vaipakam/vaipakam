@@ -138,7 +138,7 @@ reliable? And do the established NFT lending platforms use such oracles?
 
 ### What the market actually does (researched 2026-07-13)
 
-- **The two largest peer-to-peer NFT lenders do NOT use price oracles.** Both are peer-to-peer:
+- **The two largest offer-based NFT lenders do NOT use price oracles.** Both match offers directly:
   the lender appraises the NFT themselves (floor prices, project averages,
   third-party valuations like NFTBank are *advisory inputs to the human*),
   negotiates terms directly, and on default simply receives the NFT. There is
@@ -172,10 +172,10 @@ and press coverage of that lender's liquidation crisis.
 
 The earlier suggestion to give NFT collateral a nonzero protocol LTV via a
 floor oracle is **downgraded**. Vaipakam's current consent-based $0-LTV model
-is not a gap — it is the surviving industry model (the peer-to-peer NFT lenders), and
+is not a gap — it is the surviving industry model (the offer-based NFT lenders), and
 the oracle-LTV alternative both lost its best data source (Chainlink feed
 deprecation) and carries a demonstrated death-spiral failure mode (the peer-to-pool lender above).
-Vaipakam is additionally P2P with in-kind default transfer, so it does not
+Vaipakam additionally matches one lender to one borrower, with in-kind default transfer, so it does not
 even need an oracle to clear defaults the way a pool does.
 
 What we adopt instead:
@@ -183,7 +183,7 @@ What we adopt instead:
 1. **Advisory valuation in the UI, never in the trust path.** Show floor /
    trait / recent-sale context (marketplace APIs, aggregators) next to
    NFT-collateral offers so the *human lender* can appraise faster — exactly
-   the peer-to-peer role for pricing data. If every data source is down, the
+   the offer-based role for pricing data. If every data source is down, the
    offer flow is unaffected; nothing on-chain reads it.
 2. **Keep protocol LTV for NFTs at $0.** No oracle-triggered HF or
    liquidation for NFT collateral in Phase 1 or 2.
@@ -239,7 +239,7 @@ the decision surface each one needs before code:
 ### 3.5 Bigger bets (evaluate via their own design docs; no commitment implied)
 
 - **Passive-lender ERC-4626 wrapper** over standing intents ("deposit and
-  forget" entry point without abandoning the P2P model).
+  forget" entry point without abandoning the one-lender-per-loan model).
 - **Account abstraction / gas sponsorship (ERC-4337 paymaster)** — extend
   gaslessness from offer signing to *exits* (repay/claim), where a gas spike
   can otherwise cause a liquidation.
@@ -431,7 +431,7 @@ legal glance before build.
 
 The combination is genuinely differentiated — no major venue offers all three
 of: **(a)** fixed-term fixed-rate, **(b)** permissionless asset listing across
-ERC-20 *and* NFTs, **(c)** P2P isolation:
+ERC-20 *and* NFTs, **(c)** per-vault isolation:
 
 - The pooled lenders gate listings behind governance because a single bad asset
   poisons the **shared pool** — losses socialize. Vaipakam has no shared pool:
@@ -443,7 +443,7 @@ ERC-20 *and* NFTs, **(c)** P2P isolation:
 - An isolated-market lender is the closest spirit (permissionless market creation) but is
   ERC-20-only, oracle-per-market, and pool-shaped per market. Vaipakam extends
   the permissionless idea to NFTs and to oracle-less consent-based terms.
-- The peer-to-peer NFT lenders cover the NFT half but have no ERC-20 long-tail story.
+- The offer-based NFT lenders cover the NFT half but have no ERC-20 long-tail story.
 
 The fail-closed liquid/illiquid split already in the spec is the right risk
 spine for this ethos: assets that pass the slippage-at-floor probe get

@@ -134,7 +134,7 @@ configuration.
 
 ## #400 — Pluggable quote-time interest-rate model (the mechanism, identity by default)
 
-Vaipakam's interest rate is set by the **human-driven P2P order book** — lenders
+Vaipakam's interest rate is set by the **human-driven offer book** — lenders
 and borrowers post offers at the rate *they* choose, and the market clears
 between them (a limit-order book for credit). That market price-discovery is the
 core differentiator from pooled lenders that impose an algorithmic rate. This

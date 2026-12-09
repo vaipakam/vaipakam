@@ -158,14 +158,11 @@ owner는 다시 list하거나 wallet으로 claim back할 수 있습니다.
 
 ---
 
-## 무엇이 나를 안전하게 지켜주나요?
+## protocol이 하는 일, 그리고 남는 risk
 
-Vaipakam에서 lending과 borrowing은 risk-free가 아닙니다. 하지만
-protocol에는 여러 보호 layer가 내장되어 있습니다.
+Vaipakam에서 lending과 borrowing에는 risk가 있습니다. smart contract bug, price 변동, liquidity가 얕은 market 모두 손실로 이어질 수 있습니다. protocol에는 여러 layer가 내장되어 있으며, 각각 한계가 있습니다.
 
-- **Per-user vault.** 당신의 assets는 당신 자신의 vault에 보관됩니다.
-  protocol은 이를 다른 users의 funds와 pool하지 않습니다. 따라서 다른
-  user에게 영향을 주는 bug가 당신의 자산을 drain할 수 없습니다.
+- **Per-user vault.** 당신의 assets는 당신 wallet에 속한 smart contract인 당신 자신의 vault에 보관되며, 다른 users의 funds와 절대 섞이지 않습니다. 그곳에서 withdraw할 수 있는 사람은 당신뿐입니다. platform은 당신이 동의한 loan과 offer에 따라서만 그 안의 자산을 옮기며, vault code의 변경은 적용되기 최소 7일 전에 공지됩니다. pause, account protection 또는 withdrawal limit으로 인해 withdraw가 늦어질 수 있습니다.
 - **Health Factor enforcement.** loan은 origination 시점에 collateral이
   loan value의 최소 1.5×일 때만 start할 수 있습니다. loan 중간에 price가
   borrower에게 불리하게 움직이면, collateral이 debt보다 낮아지기 전에

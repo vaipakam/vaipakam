@@ -30,7 +30,7 @@ framing in this document respects that constraint throughout.
 
 DeFi onboarding pain mostly comes from "the words / shapes I'm used to
 from the major swap apps and exchanges suddenly don't mean what I think they
-mean." Vaipakam is order-book by nature (P2P matched offers + the
+mean." Vaipakam is order-book by nature (matched offers + the
 canonical limit-order shape shipped via #163 / #164 / #187), not an
 AMM, so several DEX conventions map cleanly and should be borrowed. But
 Vaipakam also has primitives — Health Factor, liquidation grace,
@@ -192,7 +192,7 @@ above the primary CTA) across every state-mutating path.
 
 | Source | Shape | Vaipakam mapping |
 |---|---|---|
-| A major exchange orderbook | Bid (green) / ask (red) side colouring; sortable columns; fill-progress bars on partially-filled rows | `OfferBook` is order-book by nature — P2P matched offers |
+| A major exchange orderbook | Bid (green) / ask (red) side colouring; sortable columns; fill-progress bars on partially-filled rows | `OfferBook` is order-book by nature — matched offers |
 
 **Current state:** The OfferBook is a generic data table without
 order-book-style idioms.

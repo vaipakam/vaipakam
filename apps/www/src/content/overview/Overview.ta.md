@@ -156,14 +156,11 @@ Rental முடிந்ததும் (expiry மூலம் அல்லத
 
 ---
 
-## என்னை பாதுகாப்பது என்ன?
+## Protocol என்ன செய்கிறது, எந்த risk மீதமிருக்கிறது
 
-Vaipakam-ல் lending மற்றும் borrowing risk-free அல்ல. ஆனால் protocol-ல் பல பாதுகாப்பு
-layers built in ஆக உள்ளன:
+Vaipakam-ல் lending மற்றும் borrowing-ல் risk உள்ளது: smart-contract bugs, price மாற்றங்கள், குறைந்த liquidity உள்ள markets ஆகியவை உங்களுக்குப் பண இழப்பை ஏற்படுத்தலாம். Protocol-ல் பல layers built in ஆக உள்ளன, ஒவ்வொன்றுக்கும் வரம்புகள் உண்டு:
 
-- **Per-user vault.** உங்கள் assets உங்கள் சொந்த vault-ல் இருக்கும். Protocol
-  அவற்றை மற்ற users-ன் funds-உடன் pool செய்யாது. இதன் பொருள், மற்றொரு user-ஐ
-  பாதிக்கும் bug உங்கள் funds-ஐ drain செய்ய முடியாது.
+- **Per-user vault.** உங்கள் assets உங்கள் சொந்த vault-ல் இருக்கும்; அது உங்கள் wallet-க்குச் சொந்தமான smart contract. அவை மற்ற users-ன் funds-உடன் ஒருபோதும் கலக்கப்படாது. அதிலிருந்து நீங்கள் மட்டுமே withdraw செய்ய முடியும். நீங்கள் ஒப்புக்கொள்ளும் loans மற்றும் offers-ன் கீழ் மட்டுமே platform அதில் உள்ளதை நகர்த்தும்; vault-ன் code-ல் எந்த மாற்றமும் அமலுக்கு வருவதற்குக் குறைந்தது 7 நாட்களுக்கு முன் அறிவிக்கப்படும். Pause, account protection அல்லது withdrawal limit ஒரு withdrawal-ஐ தாமதப்படுத்தலாம்.
 - **Health Factor enforcement.** Origination நேரத்தில் collateral loan value-ன்
   குறைந்தது 1.5× ஆக இருந்தால்தான் loan தொடங்கும். Loan நடுவில் price borrower-க்கு
   எதிராக நகர்ந்தால், collateral debt-ஐ விட குறையும்முன் யாரும் liquidate செய்யலாம் -

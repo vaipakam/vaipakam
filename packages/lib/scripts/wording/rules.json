@@ -104,14 +104,15 @@
       "id": "site-escrow",
       "why": "Word ban: assets are never held in escrow; each user has their own vault.",
       "say": "your own vault",
-      "language": "en",
+      "language": "all",
       "reads": [
         "locale",
         "page",
         "jsx"
       ],
       "where": [
-        "apps/www/"
+        "apps/www/",
+        "apps/app/"
       ],
       "terms": [
         "\\bescrow(?:s|ed)?\\b"
@@ -121,14 +122,15 @@
       "id": "site-syndicated",
       "why": "Word ban: one lender per loan; no loan is shared.",
       "say": "one lender and one borrower per loan",
-      "language": "en",
+      "language": "all",
       "reads": [
         "locale",
         "page",
         "jsx"
       ],
       "where": [
-        "apps/www/"
+        "apps/www/",
+        "apps/app/"
       ],
       "terms": [
         "\\bsyndicat(?:ed|ion|e|es)\\b"
@@ -138,14 +140,15 @@
       "id": "site-instant-pool",
       "why": "Fixed name: the instant market is never a pool (no pooling).",
       "say": "instant market",
-      "language": "en",
+      "language": "all",
       "reads": [
         "locale",
         "page",
         "jsx"
       ],
       "where": [
-        "apps/www/"
+        "apps/www/",
+        "apps/app/"
       ],
       "terms": [
         "\\binstant[-\\s]+(?:borrow(?:ing)?\\s+)?pools?\\b",
@@ -160,14 +163,15 @@
       "id": "site-trust-guarantee",
       "why": "No safety or trust guarantees anywhere on the site (#4310, #4308).",
       "say": "state what the platform does and what it does not do",
-      "language": "en",
+      "language": "all",
       "reads": [
         "locale",
         "page",
         "jsx"
       ],
       "where": [
-        "apps/www/"
+        "apps/www/",
+        "apps/app/"
       ],
       "terms": [
         "\\btrustless(?:ly)?\\b",

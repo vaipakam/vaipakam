@@ -159,15 +159,11 @@ Rentalが終了すると（expiryまたはdefaultにより）、NFTはownerのva
 
 ---
 
-## 何があなたを守るのか？
+## プロトコルがすること、そして残るリスク
 
-Vaipakamでのlendingやborrowingはrisk-freeではありません。ただし、
-protocolには複数の保護layerがあります。
+Vaipakamでのlendingやborrowingにはリスクがあります。smart contractのbug、priceの変動、liquidityの薄いmarketによって、資金を失う可能性があります。Protocolには複数の層が組み込まれていますが、それぞれに限界があります。
 
-- **Per-user vault.** あなたのassetsは自分専用のvaultに置かれま
-  す。Protocolが他のusersのfundsとpoolすることはありません。その
-  ため、別のuserに影響するbugがあなたの資産をdrainすることはでき
-  ません。
+- **Per-user vault.** あなたのassetsは自分専用のvaultに置かれます。これはあなたのwalletに属するsmart contractで、他のusersのfundsと混ざることはありません。そこから引き出せるのはあなただけです。Platformが中身を動かすのは、あなたが同意したloanとofferに基づく場合だけで、vaultのcodeの変更は適用の少なくとも7日前に告知されます。Pause、account protection、withdrawal limitによって引き出しが遅れることがあります。
 - **Health Factor enforcement.** Loanは、origination時点でcollateral
   がloan valueの少なくとも1.5×ある場合にのみstartできます。loan中
   にpriceがborrowerに不利に動いた場合でも、collateralがdebtを下回

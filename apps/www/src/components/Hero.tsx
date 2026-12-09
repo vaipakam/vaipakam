@@ -46,8 +46,8 @@ export default function Hero() {
 
           <div className="hero-stats">
             <div className="hero-stat">
-              <span className="hero-stat-value">{t('hero.statP2pValue')}</span>
-              <span className="hero-stat-label">{t('hero.statP2pLabel')}</span>
+              <span className="hero-stat-value">{t('hero.statFixedValue')}</span>
+              <span className="hero-stat-label">{t('hero.statFixedLabel')}</span>
             </div>
             <div className="hero-stat-divider" />
             <div className="hero-stat">

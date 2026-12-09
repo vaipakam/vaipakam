@@ -83,7 +83,7 @@ deferred. POST is a no-op for Vaipakam — every offer is structurally a
 maker on this protocol (acceptors are users or the matcher bot, never
 other offers), so POST-only would add a confusing UI option doing
 nothing. FOK is strictly stricter than AON ("same block or revert")
-which is a poor fit for P2P lending's slower match cadence; AON
+which is a poor fit for offer-to-offer lending's slower match cadence; AON
 serves the same user intent without the tx-ordering brittleness.
 Iceberg defers post-mainnet — it adds non-trivial state for a
 demand signal that hasn't materialised yet. The enum is append-only
