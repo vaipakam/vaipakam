@@ -362,14 +362,71 @@
     "name": "originationRate",
     "inputs": [
       {
-        "name": "offerId",
+        "name": "bookedRateBps",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "bookedRateBps",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "t",
+        "type": "tuple",
+        "internalType": "struct LibCarried.RateTerms",
+        "components": [
+          {
+            "name": "isMatch",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "rateFromLink",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "isSaleVehicle",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "assetType",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.AssetType"
+          },
+          {
+            "name": "isLender",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "lendingAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "durationDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "linkKind",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "linkMarginBps",
+            "type": "int16",
+            "internalType": "int16"
+          },
+          {
+            "name": "interestRateBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "interestRateBpsMax",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
       }
     ],
     "outputs": [
@@ -619,5 +676,10 @@
         "internalType": "uint256"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "UnauthorizedCrossFacetCall",
+    "inputs": []
   }
 ]
