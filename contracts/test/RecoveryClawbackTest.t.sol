@@ -623,9 +623,10 @@ contract RecoveryClawbackTest is SetupTest {
         assertEq(ownerNow, partyNext, "the waiting owner was the nominee in force");
     }
 
-    /// A recovered account is locked, yet a change of its recovery address
-    /// is still open (VLT-605): the address waiting cannot claw back.
-    /// @custom:spec VLT-623 functional vault.locked.claw-back.waiting-recovery-address
+    /// A recovered account (the state Recovered, not Locked, glossary) may
+    /// have a change of its recovery address waiting (VLT-605, VLT-630): the
+    /// address waiting cannot claw back. Untagged until a Recovered row
+    /// exists (owner card on VLT-622).
     function testVlt623_locked_WaitingRecoveryAddressOfARecoveredAccountRefused() public {
         _withRole(R_STRANGER);
         _clawback(acct);
@@ -991,7 +992,6 @@ contract RecoveryClawbackTest is SetupTest {
     ///         the address itself, by a waiting one, or by a stranger is
     ///         refused; the owner's clear is refused while protection is on.
     /// @custom:spec VLT-605 functional recovery-address.in-force.clear.recovery-address
-    /// @custom:spec VLT-605 functional recovery-address.in-force.clear.waiting-recovery-address
     /// @custom:spec VLT-605 functional recovery-address.in-force.clear.stranger
     /// @custom:spec VLT-605 functional recovery-address.in-force.clear.owner
     function testVlt605_clear_refusedForEachCaller_andForTheOwnerWhileProtected() public {
