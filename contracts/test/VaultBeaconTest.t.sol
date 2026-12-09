@@ -247,22 +247,54 @@ contract VaultBeaconTest is Test {
     }
 
     /// The guardian can cancel but never propose, register or execute early.
+    /// @custom:spec VLT-222 functional other-caller.pauser
     function test_guardianCannotProposeOrRegister() public {
-        address v4 = address(new VaultImplV2Marker());
-        vm.startPrank(guardian);
-        vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", guardian));
-        beacon.proposeCurrentVersion(2);
-        vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", guardian));
-        beacon.registerVersion(v4);
-        vm.stopPrank();
+        _refusedGovernanceSteps(guardian); // ends with governance's own proposal waiting
 
-        beacon.proposeCurrentVersion(2);
         vm.prank(guardian);
         vm.expectRevert();
         beacon.executeCurrentVersion(); // still early, whoever calls
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotOwnerOrGuardian.selector, stranger));
         beacon.cancelProposal();
+    }
+
+    /// Every governance step refused to `who`: register, propose a current
+    /// version, propose a revoke (of a non-current version and of the current
+    /// one with a successor), with nothing changed afterwards.
+    function _refusedGovernanceSteps(address who) internal {
+        address v4 = address(new VaultImplV2Marker());
+        bytes memory notOwner = abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", who);
+        vm.startPrank(who);
+        vm.expectRevert(notOwner);
+        beacon.registerVersion(v4);
+        vm.expectRevert(notOwner);
+        beacon.proposeCurrentVersion(2);
+        vm.expectRevert(notOwner);
+        beacon.proposeRevoke(3, 0);
+        vm.expectRevert(notOwner);
+        beacon.proposeRevoke(1, 2);
+        vm.stopPrank();
+        (, , , uint64 waitingAt) = beacon.pendingProposal();
+        assertEq(uint256(waitingAt), 0, "nothing waits");
+        assertEq(beacon.currentVersionId(), 1, "current unchanged");
+        // Governance itself may still take the step.
+        beacon.proposeCurrentVersion(2);
+    }
+
+    /// @custom:spec VLT-222 functional other-caller.stranger
+    function testVlt222_aStrangerTakesNoGovernanceStep() public {
+        _refusedGovernanceSteps(stranger);
+    }
+
+    /// @custom:spec VLT-222 functional other-caller.platform
+    function testVlt222_thePlatformTakesNoGovernanceStep() public {
+        _refusedGovernanceSteps(address(diamond));
+    }
+
+    /// @custom:spec VLT-222 functional other-caller.genuine-vault
+    function testVlt222_aVaultTakesNoGovernanceStep() public {
+        _refusedGovernanceSteps(vaultA);
     }
 
     /// The beacon has no upgrade path: no UUPS or proxy entry answers.

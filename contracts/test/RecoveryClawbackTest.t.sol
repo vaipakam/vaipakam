@@ -595,6 +595,58 @@ contract RecoveryClawbackTest is SetupTest {
         assertEq(tok.balanceOf(inForce) - before, 100 ether, "the owner's clawback in the same state pays");
     }
 
+    /// A replacement the signers propose survives the owner's lock
+    /// (VLT-412, VLT-451): its waiting owner still cannot claw back.
+    /// @custom:spec VLT-623 functional vault.locked.claw-back.waiting-owner
+    function testVlt623_locked_WaitingOwnerRefused() public {
+        _withRole(R_STRANGER);
+        // A signers' replacement needs three signers; two of them agree.
+        P.addSigner(address(diamond), acct, acct, partyS2, DELAY);
+        P.addSigner(address(diamond), acct, acct, makeAddr("signerC"), DELAY);
+        P.propose(address(diamond), acct, signerA, partyNext);
+        P.approve(address(diamond), acct, partyS2, partyNext);
+        P.lock(address(diamond), acct, acct);
+        (, bool locked,,,) = vault.protectionCore();
+        assertTrue(locked, "locked");
+        _expectProtectRevert(
+            partyNext,
+            abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(partyNext))),
+            abi.encodeWithSelector(VaultProtectionBase.NotOwnerOrSigner.selector, partyNext)
+        );
+        (,, bool recovered) = _recovery();
+        assertFalse(recovered, "not recovered");
+        assertEq(tok.balanceOf(address(vault)), 100 ether, "nothing moved");
+        // The signers' proposal still waits: the refusal was not a lapse.
+        vm.warp(block.timestamp + DELAY);
+        P.finalizeReplacement(address(diamond), acct);
+        (,,, address ownerNow,) = vault.protectionCore();
+        assertEq(ownerNow, partyNext, "the waiting owner was the nominee in force");
+    }
+
+    /// A recovered account is locked, yet a change of its recovery address
+    /// is still open (VLT-605): the address waiting cannot claw back.
+    /// @custom:spec VLT-623 functional vault.locked.claw-back.waiting-recovery-address
+    function testVlt623_locked_WaitingRecoveryAddressOfARecoveredAccountRefused() public {
+        _withRole(R_STRANGER);
+        _clawback(acct);
+        (,, bool recovered) = _recovery();
+        assertTrue(recovered, "recovered");
+        _deposit(acct, 100 ether);
+        P.requestRecovery(address(diamond), acct, acct, REC2_KEY);
+        address waiting = vm.addr(REC2_KEY);
+        (, address pending,) = _recovery();
+        assertEq(pending, waiting, "a change waits on the recovered account");
+        _expectProtectRevert(
+            waiting,
+            abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(waiting))),
+            abi.encodeWithSelector(VaultProtectionBase.NotOwnerOrSigner.selector, waiting)
+        );
+        assertEq(tok.balanceOf(address(vault)), 100 ether, "nothing moved");
+        uint256 before = tok.balanceOf(rec);
+        _clawback(acct);
+        assertEq(tok.balanceOf(rec) - before, 100 ether, "the owner's clawback pays the address in force");
+    }
+
     /// @custom:spec VLT-623 functional vault.open.claw-back.nominee
     function testVlt623_open_NomineeRefused() public {
         _refusedClawback(R_NOMINEE, false);
