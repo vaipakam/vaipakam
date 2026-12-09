@@ -378,9 +378,17 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      in a simulated state (after `vm.stopBroadcast()`, between a
     ///      snapshot and its revert, so nothing reaches the chain) and requires
     ///      the address it lands at to be the derived one.
-    function _requireVaultAddressDerivation(address diamond_) internal {
+    /// @dev The Diamond is born paused (#945) and a pause refuses the public
+    ///      creation step (VLT-202), so inside the same discarded snapshot the
+    ///      admin (UNPAUSER_ROLE after the handover) lifts the pause first.
+    ///      The snapshot's revert restores the pause with everything else.
+    function _requireVaultAddressDerivation(address diamond_, address admin) internal {
         address probe = address(uint160(uint256(keccak256("vaipakam.deploy.vault-derivation-probe"))));
         uint256 snap = vm.snapshotState();
+        if (AdminFacet(diamond_).paused()) {
+            vm.prank(admin);
+            AdminFacet(diamond_).unpause();
+        }
         address created = VaultFactoryFacet(diamond_).getOrCreateUserVault(probe);
         address derived = VaipakamVaultImplementation(created).vaultAddressOf(probe);
         vm.revertToState(snap);
@@ -1596,7 +1604,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 6z: vault address derivation (owner review of #3489) ───
         // Off the broadcast, so nothing reaches the chain.
-        _requireVaultAddressDerivation(diamond);
+        _requireVaultAddressDerivation(diamond, admin);
 
         // ── Step 7: Persist deployment artifact ─────────────────────────
         // Write the Diamond + vault-impl addresses to
