@@ -16,6 +16,14 @@
  *   - No user id, no wallet address (the site connects no wallet), no
  *     Google signals, no ad personalisation; the advertising and
  *     personalisation consent categories are always denied.
+ *   - Google's own "enhanced measurement" events, as the property is set
+ *     (owner, 2026-12-09): outbound link clicks (the link's address),
+ *     scroll depth, file downloads (the file's address) and form start and
+ *     submit (form id, name and destination; the help search forms carry a
+ *     fixed `action` so the destination never holds a typed query). Site
+ *     search and history-based page changes are OFF in the property: the
+ *     first reads the real address bar's `?q=`, and the site reports its
+ *     own route changes.
  *   - The `_ga` cookies are host-only on this site (not shared with the
  *     app's subdomain) and are deleted when the visitor turns Analytics off.
  *

@@ -102,7 +102,13 @@ export default function HelpSearch() {
 
             <h1 style={{ marginTop: 24 }}>{t('helpSearch.heading')}</h1>
 
+            {/* A fixed `action` (#4389): Google Analytics' form events
+             *  report the form's destination, and without one it is the
+             *  current address, which on this page carries the last search
+             *  in `?q=`. The submit is handled in script either way. */}
             <form
+              id="help-search"
+              action="/help/search"
               onSubmit={handleSubmit}
               style={{ display: 'flex', gap: 8, margin: '16px 0' }}
             >

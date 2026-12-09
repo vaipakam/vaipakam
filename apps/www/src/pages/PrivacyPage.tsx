@@ -267,7 +267,13 @@ export default function PrivacyPage() {
             identifiers), the site that referred you (its domain only),
             and what Google Analytics records about a visit by itself,
             such as your browser, device type, approximate location and
-            time on page. We send no user id and no wallet address, and
+            time on page. It also records a few actions on the page:
+            which outside links you click (the link&rsquo;s address, for
+            example our GitHub or a social network), how far down a page
+            you scroll, which files you download (the file&rsquo;s
+            address), and that you used a help search box (which form it
+            was, never what you typed). Search terms are not collected.
+            We send no user id and no wallet address, and
             Google signals and ad personalisation are off; the site shows
             no ads. Analytics sets its own cookies (<code>_ga</code>) on
             vaipakam.com only. You can turn it off at any time via the
