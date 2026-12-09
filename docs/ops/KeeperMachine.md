@@ -642,6 +642,13 @@ journalctl -u vaipakam-keeper -f
    `recordSequencerState` when the feed has just become unreadable or reads
    again, so the loan clock knows how long it could not be read; alerts the
    ops chat while it is unreadable, #4003),
+   `CROSS_CHECK_READING_ENABLED` (`crossCheckReading`, every minute: for
+   each asset of an active loan, calls the price guard's
+   `noteCrossCheckWait` when its cross-check source is silent and the
+   silence may be announced, and `noteCrossCheckDivergence` when a
+   divergence starts or ends; alerts the ops chat on both. While it is
+   unarmed nothing announces a silent source, so a close-out that needs a
+   counting reading waits for one, #4009),
    `EXIT_RUNNER_ENABLED` (`exitRunner`, every minute: runs a borrower's
    exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
    due with no skip; while it is unarmed an instruction does nothing and the

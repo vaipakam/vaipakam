@@ -89,6 +89,123 @@
   },
   {
     "type": "function",
+    "name": "CROSS_CHECK_NEED_AFTER_DEFAULT",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CROSS_CHECK_NEED_AFTER_MAX",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CROSS_CHECK_NEED_AFTER_MIN",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CROSS_CHECK_READING_MAX_AGE_DEFAULT",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CROSS_CHECK_READING_MAX_AGE_MAX",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CROSS_CHECK_READING_MAX_AGE_MIN",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CROSS_CHECK_WAIT_CAP_DEFAULT",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CROSS_CHECK_WAIT_CAP_MAX",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CROSS_CHECK_WAIT_CAP_MIN",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "DIA_READ_GAS",
     "inputs": [],
     "outputs": [
@@ -810,17 +927,17 @@
     "name": "configAt",
     "inputs": [
       {
-        "name": "kind",
+        "name": "",
         "type": "uint8",
         "internalType": "enum PriceGuardState.Kind"
       },
       {
-        "name": "subject",
+        "name": "",
         "type": "bytes32",
         "internalType": "bytes32"
       },
       {
-        "name": "at",
+        "name": "",
         "type": "uint64",
         "internalType": "uint64"
       }
@@ -872,6 +989,198 @@
         "name": "disagreeing",
         "type": "uint8",
         "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "crossCheckDivergentSince",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "crossCheckMuted",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "crossCheckNeeded",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "needed",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "feedId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "maxAgeSec",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "newestPublishTime",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "crossCheckState",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct IPriceGuard.CrossCheckState",
+        "components": [
+          {
+            "name": "feedId",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          },
+          {
+            "name": "needed",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "readingCounts",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "diverging",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "muted",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "newestPublishTime",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "readingMaxAge",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "primaryUpdatedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "primary",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "reading",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "deviationBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "waitNotedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "waitOpensAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "waitClosesAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "waitOpen",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "waitNoteable",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "crossCheckWaitAt",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -1083,6 +1392,30 @@
   },
   {
     "type": "function",
+    "name": "getAssetPriceCloseOut",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "price",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "decimals",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getAssetPriceStatus",
     "inputs": [
       {
@@ -1183,6 +1516,19 @@
   },
   {
     "type": "function",
+    "name": "muteCrossCheck",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "muteRateSource",
     "inputs": [
       {
@@ -1202,6 +1548,32 @@
         "name": "source",
         "type": "uint8",
         "internalType": "enum PriceGuardState.Source"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "noteCrossCheckDivergence",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "noteCrossCheckWait",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [],
@@ -1251,12 +1623,12 @@
     "name": "pendingChange",
     "inputs": [
       {
-        "name": "kind",
+        "name": "",
         "type": "uint8",
         "internalType": "enum PriceGuardState.Kind"
       },
       {
-        "name": "subject",
+        "name": "",
         "type": "bytes32",
         "internalType": "bytes32"
       }
@@ -1514,7 +1886,7 @@
     "name": "rateBindingOf",
     "inputs": [
       {
-        "name": "hash",
+        "name": "",
         "type": "bytes32",
         "internalType": "bytes32"
       }
@@ -1607,12 +1979,12 @@
     "name": "rateStateOf",
     "inputs": [
       {
-        "name": "token",
+        "name": "",
         "type": "address",
         "internalType": "address"
       },
       {
-        "name": "hash",
+        "name": "",
         "type": "bytes32",
         "internalType": "bytes32"
       }
@@ -1995,7 +2367,7 @@
     "inputs": [],
     "outputs": [
       {
-        "name": "out",
+        "name": "",
         "type": "bytes32[]",
         "internalType": "bytes32[]"
       }
@@ -2173,6 +2545,124 @@
         "type": "bytes32",
         "indexed": false,
         "internalType": "bytes32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "CrossCheckDivergenceEnded",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "since",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "CrossCheckDivergenceHeld",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "since",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "primary",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "reading",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "deviationBps",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "muted",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "CrossCheckMuted",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "by",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "CrossCheckWaitNoted",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "feedId",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "notedAt",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "opensAt",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "closesAt",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
       }
     ],
     "anonymous": false
@@ -2670,6 +3160,33 @@
   },
   {
     "type": "error",
+    "name": "CrossCheckReadingNeeded",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "feedId",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "CrossCheckWaitNotAllowed",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "DelayOutOfRange",
     "inputs": [
       {
@@ -2810,6 +3327,11 @@
     "type": "error",
     "name": "OracleCrossCheckDivergence",
     "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
       {
         "name": "chainlinkPrice",
         "type": "uint256",

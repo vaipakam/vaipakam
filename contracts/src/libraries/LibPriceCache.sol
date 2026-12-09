@@ -46,10 +46,11 @@ library LibPriceCache {
     ///         rounded up well past their cost.
     uint256 internal constant STAMP_READ_GAS = 60_000;
 
-    /// @notice The longest refusal kept: the selector and up to four words.
+    /// @notice The longest refusal kept: the selector and up to five words
+    ///         ({OracleCrossCheckDivergence} names its asset since #4009).
     ///         Every refusal of the guard's reader fits; a longer one is not
     ///         the reader's and keeps nothing.
-    uint256 internal constant MAX_REFUSAL = 4 + 4 * 32;
+    uint256 internal constant MAX_REFUSAL = 4 + 5 * 32;
 
     // Slot layout from the key `k`:
     //   k + 0: the stamp the answer was kept with (0 = nothing kept)

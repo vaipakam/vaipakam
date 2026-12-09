@@ -972,7 +972,7 @@ contract HelperTest {
     {
         // Mirrors `_getOracleSelectors` in DeployDiamond. #3272 part 2: the
         // price selectors forward to the price guard.
-        selectors = new bytes4[](22);
+        selectors = new bytes4[](23);
         selectors[0] = OracleFacet.checkLiquidity.selector;
         selectors[1] = OracleFacet.getAssetPrice.selector;
         selectors[2] = OracleFacet.calculateLTV.selector;
@@ -998,6 +998,8 @@ contract HelperTest {
         selectors[20] = OracleFacet.sequencerHealthyRecording.selector;
         // #3987 — keeps the guard's answer for the rest of the transaction.
         selectors[21] = OracleFacet.warmPricePair.selector;
+        // #4009: whether the asset's answer needs a cross-check reading now.
+        selectors[22] = OracleFacet.crossCheckNeeded.selector;
         return selectors;
     }
 

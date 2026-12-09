@@ -810,10 +810,11 @@ contract SecondaryQuorumTest is Test {
     }
 
     /// @dev The cross-check divergence as `_validatePythCrossCheck` encodes
-    ///      it: the selector and its four words.
-    function _crossCheckDivergence() internal pure returns (bytes memory) {
+    ///      it: the selector, the asset and its four words.
+    function _crossCheckDivergence() internal view returns (bytes memory) {
         return abi.encodeWithSelector(
             OracleFacet.OracleCrossCheckDivergence.selector,
+            mockAsset,
             uint256(2_000_00000000),
             uint256(2_500_00000000),
             uint256(2_500),

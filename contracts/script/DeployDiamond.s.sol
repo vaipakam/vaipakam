@@ -2346,7 +2346,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getOracleSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](22);
+        s = new bytes4[](23);
         s[0] = OracleFacet.checkLiquidity.selector;
         // #3272 part 2 — the price selectors forward to the price guard.
         s[1] = OracleFacet.getAssetPrice.selector;
@@ -2392,6 +2392,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[20] = OracleFacet.sequencerHealthyRecording.selector;
         // #3987 — keeps the guard's answer for the rest of the transaction.
         s[21] = OracleFacet.warmPricePair.selector;
+        // #4009: whether the asset's answer needs a cross-check reading now.
+        s[22] = OracleFacet.crossCheckNeeded.selector;
     }
 
     function _getOracleAdminSelectors() internal pure returns (bytes4[] memory s) {

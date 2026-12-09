@@ -1513,6 +1513,18 @@
     "PositionTokenIdChainIdTooLarge": {
       "actor": "operator",
       "message": "This network's chain id is too large for its position token numbers to stay within the whole numbers apps read exactly, so the numbering cannot be set here."
+    },
+    "CrossCheckReadingNeeded": {
+      "actor": "user",
+      "message": "This asset's price has not changed for a while and its cross-check source has published no recent reading to confirm it, so the price is not trusted for this step. A new borrow or withdrawal waits for a reading; a liquidation or default may go ahead once the silence has been announced on-chain and a full wait has passed. Try again shortly."
+    },
+    "CrossCheckWaitNotAllowed": {
+      "actor": "user",
+      "message": "A silence of this asset's cross-check source cannot be announced now: either no reading is needed, a fresh reading counts, an announced silence still stands, or the network's sequencer is in an outage."
+    },
+    "OracleCrossCheckDivergence": {
+      "actor": "user",
+      "message": "The asset's price and its cross-check source's fresh reading differ by more than the allowed limit, so the price is not trusted and the step is refused. It goes ahead once the two agree again. The values give the asset, both prices, the difference and the limit."
     }
   }
 }

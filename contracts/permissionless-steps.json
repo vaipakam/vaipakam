@@ -1279,6 +1279,18 @@
     "FlashLoanFacet.setFlashConsent(address,bool,uint16,bool,uint64)": {
       "class": "user",
       "why": "the lender's own flash consent on its lending balance in one asset"
+    },
+    "PriceGuard.noteCrossCheckWait(address)": {
+      "class": "keeper",
+      "pass": "crossCheckReading",
+      "flag": "CROSS_CHECK_READING_ENABLED",
+      "evidence": "apps/keeper/src/crossCheckReading.ts"
+    },
+    "PriceGuard.noteCrossCheckDivergence(address)": {
+      "class": "keeper",
+      "pass": "crossCheckReading",
+      "flag": "CROSS_CHECK_READING_ENABLED",
+      "evidence": "apps/keeper/src/crossCheckReading.ts"
     }
   }
 }
