@@ -15,6 +15,6 @@ error that names the first character at fault. An empty base still clears the
 link. The base is the app's origin, with no path; the setter's notes, the
 configuration script and the deploy runbook say so.
 
-The collection description no longer says "P2P".
+The collection description no longer uses the retired positioning label.
 
 Closes #4362. Advances #4306 (part 1, the collection description).
