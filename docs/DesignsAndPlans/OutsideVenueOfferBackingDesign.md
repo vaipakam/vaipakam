@@ -1,6 +1,6 @@
 # A waiting offer's backing held in an outside venue: design
 
-**Status:** owner decision 2026-12-09, 17:25 UTC: the outside-venue holding of `OutsideVenueHoldingDesign.md` is extended to posted offers on both sides, as one design. A lender's open offer may hold its principal in a venue from the published list while it waits, and a borrower's open offer may hold its collateral there while it waits. A fill brings back what it draws in the same transaction, before the loan opens, and a loan's collateral is never placed. It is built in the round after the first venue build (#4168 stays the lending balance only). One choice is open for the owner: how the margin meets an offer's stated figures (4.3). The recommendation is stated there. A security review like the one of 2026-12-02 is owed before the build. Design first, no code yet. Reaches a chain by fresh deploy. Card: #4400 (contracts); the keeper, app and governance parts are listed there and open as cards when the build starts.
+**Status:** owner decision 2026-12-09, 17:25 UTC: the outside-venue holding of `OutsideVenueHoldingDesign.md` is extended to posted offers on both sides, as one design. A lender's open offer may hold its principal in a venue from the published list while it waits, and a borrower's open offer may hold its collateral there while it waits. A fill brings back what it draws in the same transaction, before the loan opens, and a loan's collateral is never placed. It is built in the round after the first venue build (#4168 stays the lending balance only). One choice is open for the owner: how the margin meets an offer's stated figures (4.3). The recommendation is stated there. The security review of 2026-12-09 found the design sound and 4.3 (a) right; its conditions are taken in (section 13) and stand on #4400. Design first, no code yet. Reaches a chain by fresh deploy. Card: #4400 (contracts); the keeper, app and governance parts are listed there and open as cards when the build starts.
 **Related:** `OutsideVenueHoldingDesign.md` (the venue list, the adapter, the readings, the haircut, the gas rules, everything this reuses), `LendingBalanceDesign.md`, `InstantMarketDesign.md`, `VaultOutflowPolicyDesign.md`.
 **Base:** read on main at `cb05c9f303`.
 
@@ -20,7 +20,7 @@ The owner asked whether a borrower may place their waiting collateral too, and w
 6. **What counts is stored, never read from the venue.** It is what was placed less the venue's margin, and it only ever falls until the owner places more. An offer's stated figures never change because of a placement (4.3, the recommended answer).
 7. **A fill brings back what it draws, and measures it.** Before any step of the fill that touches the offer's lien or moves its asset, exactly the part of the fill's draw that the vault does not hold is brought back. A loan opens only on what arrived. If less arrives, the fill does not use that offer: a single-source fill is refused by name, and an instant borrow skips that source and reports it. The offer stays open, and nothing of the attempt remains.
 8. **No route fills a placed offer from other money.** The one writer of an offer's lien refuses a fill's draw above what the vault holds under that lien. A route that does not bring back is refused by name, so it can never use the owner's free balance in place of the money held outside.
-9. **Ending an offer never calls a venue.** A cancel, an expiry, a close as dust or a fill in full leaves what is still held outside as the owner's own holding. It counts for nothing, and the owner brings it back when they choose.
+9. **Ending an offer never calls a venue.** A cancel, an expiry, a close as dust, a recovery or a fill in full leaves what is still held outside as the owner's own holding, detached from the offer. It counts for nothing, and the owner brings it back when they choose. What an offer's end gives back comes only from what its lien holds in the vault.
 10. **Bringing back is always open to the owner**, as in the first design: paused, asset paused, flagged, venue stopped or removed, closing network, locked account.
 11. **A lock ends the placement.** On a lock, every holding of the account's open offers stops counting toward its offer. It counts again only when the owner brings it back into the offer.
 12. **The offer's token does not move while a holding is open.** The owner brings the money back first.
@@ -72,33 +72,39 @@ Under (a), a haircut set by the pauser lowers the backing below the stated figur
 One host makes every offer return: `returnForOfferFill(offerId, draw)`, a self-call only the Diamond may make, beside the lending balance's return of the first design.
 
 1. If the offer's lien covers the draw, nothing happens. An offer with no holding pays one comparison more than today.
-2. Otherwise the shortfall is asked of the offer's venue, no more than what the holding counts less the haircut. If the holding cannot cover it from stored figures, the fill does not use the offer, and no venue is called.
+2. Otherwise the shortfall is asked of the offer's venue. The fill is sized from stored figures only: it draws at most what the lien holds plus what the holding counts less the haircut. If those cannot cover the draw, the fill does not use the offer, and no venue is called.
 3. The gas check of the first design runs first: where less gas remains than the venue's return gas and the cost of finishing, the whole call reverts with a named error and no source is skipped. The transaction's one price read per asset is taken before the first venue call. The code check runs before the call.
-4. What arrives is measured. If the shortfall arrived in full, the offer's lien rises by it, and the fill goes on exactly as today: from here every route finds the offer as if nothing had been placed. If it did not, the host refuses by name, naming the offer, the venue and the shortfall, and nothing of the attempt remains.
+4. What arrives is measured. The offer's lien rises by the measured shortfall and by nothing more. Anything that arrives above the shortfall goes to the owner's free balance, with an event. What the holding counts falls in proportion to the shares that left. If the shortfall arrived in full, the fill goes on exactly as today: from here every route finds the offer as if nothing had been placed. If it did not, the host refuses by name, naming the offer, the venue and the shortfall. A refused return writes nothing on chain; its only cost is the sender's gas.
 
-Each route calls the host before its first step that touches the offer's lien or moves its asset, and treats the refusal as it treats any refusing source:
+**Order.** Every return a fill needs is made before the first step that touches either offer's lien or moves its asset. In a match, both offers' returns are made before the lender side's lien falls. On an instant borrow, a skipped source undoes that source's whole frame, its return included, so nothing of it remains.
+
+**What the loan reads.** The loan's checks (the value floor, the health factor, the loan-to-value) read the collateral that arrived under the loan's own lien in the vault. A test pins that figure to the measured rise of the vault's balance; no figure a venue reports enters a loan.
+
+Each route calls the host before its first step that touches an offer's lien or moves its asset, and treats the refusal as it treats any refusing source:
 
 | Route | The offer | A refused return |
 | --- | --- | --- |
 | Direct accept | The accepted offer, a lender's or a borrower's | Refused by name; the offer stays open |
-| A keeper's match of two posted offers | Each offer, lender side first | Refused by name; both offers stay open |
+| A keeper's match of two posted offers | Each offer; both returns before either lien step | Refused by name; both offers stay open |
 | A keeper's match of a signed offer against a posted one | The posted offer | Refused by name |
-| An instant borrow | Each lender offer among the sources | That source is skipped and reported; the borrow goes on with the others and reverts only below the borrower's stated least |
+| An instant borrow | Each lender offer among the sources | That source's frame is undone, and the source is skipped and reported; the borrow goes on with the others and reverts only below the borrower's stated least |
 
 The direct accept and the match core are the two places the call sits. The signed-offer match and the instant borrow's offer fills run the match core, so they carry it without a call of their own.
 
 ### 4.5 No route fills a placed offer from other money
 
-The one writer of an offer's lien gains a form for a fill, which takes the amount the fill draws and refuses a draw above what the lien holds (`OfferBackingHeldOutside`, naming the offer, the lien and the draw). Every fill that today releases an offer's lien in full or lowers it uses that form; a cancel, an expiry and a close as dust keep the plain release.
+The one writer of an offer's lien gains a form for a fill. It takes the amount the fill draws and lowers the lien by exactly that amount. It refuses a draw above what the lien holds (`OfferBackingHeldOutside`, naming the offer, the lien and the draw), and while the offer has a holding open it refuses a lien row that is missing or already released. In the same transaction, the vault's outflow for an offer's fill checks that the offer's lien fell by exactly what leaves the vault. Every fill that today releases an offer's lien in full or lowers it uses that form. While a holding is open, the plain release needs an ending reason (a cancel, an expiry, a close as dust or a recovery) and is refused without one.
 
-That is the guard for every route at once, including the routes this design does not carry the return to: a direct sale of a loan into a standing lender offer, an obligation handover into a borrower's offer, and a collection fill. On those routes a placed offer is refused by name, and the owner brings the money back first. Without the guard, such a route would release the lien and draw the fill from whatever the vault holds, which could be money the owner never committed to the offer.
+Today the release on a single fill checks no amount, so without this a release followed by a withdrawal on a placed offer would draw the owner's other free balance. The guard closes that for every route at once, including the routes this design does not carry the return to: a direct sale of a loan into a standing lender offer, an obligation handover into a borrower's offer, and a collection fill. On those routes a placed offer is refused by name, and the owner brings the money back first.
 
 ### 4.6 When an offer ends
 
-- A cancel, an expiry, a close as dust and the last fill of an offer never call a venue.
-- What is still held outside becomes the owner's own holding with no offer. It counts for nothing toward any fill, and it is not collateral: the loan's collateral is the amount that arrived, under the loan's own lien in the vault.
-- The owner brings it back into free balance, or releases the shares, at any time. The app shows it as money still held outside and offers the step.
-- The margin set aside under 4.3 (a) returns to free balance with the rest of the offer's lien, by the release as today.
+- A cancel, an expiry, a close as dust, a recovery and the last fill of an offer never call a venue.
+- **What an end gives back is only what the vault holds.** Where an offer's end returns its unused backing today (the residual of a range offer after its last fill, a close as dust, a cancel, an expiry), the amount returned is what the offer's lien still holds in the vault, never a figure taken from the offer's stated terms. The part held outside is not part of that return. So a range offer filled below its maximum, or closed as dust, while part of its backing is outside, ends without asking the vault for money it does not hold under the lien.
+- **What is still held outside is detached.** It becomes the owner's own holding with no offer. It counts as zero toward any fill, and it is not collateral: the loan's collateral is the amount that arrived, under the loan's own lien in the vault. It cannot be attached to an offer again by a figure. The owner brings it back into free balance, and may place it again for an open offer with a new, measured placement.
+- **Shares under any holding stay out of free balance**, attached or detached, until the owner releases them.
+- The owner brings a detached holding back into free balance, or releases the shares, at any time. The app shows it as money still held outside and offers the step.
+- The margin set aside under 4.3 (a) is part of the lien in the vault, so it returns to free balance with the rest of the lien.
 
 ### 4.7 A change to an open offer
 
@@ -108,9 +114,9 @@ That is the guard for every route at once, including the routes this design does
 
 ### 4.8 A lock, a recovery, the offer's token, a flash loan
 
-- **A lock** stops every holding of the account's open offers from counting toward its offer, at once, with no venue call. The offer's fills are refused under the lock anyway (VLT-422). After an unlock, a holding counts again only when the owner brings it back into the offer. A placement set by a suspected key never becomes fillable again by itself.
-- **A recovery route** treats an offer's holding as the offer's backing. The recovered account's offers are cancelled, the holdings end with them, and the holding record ends at zero for any shares that leave the vault, as in the first design's 13.
-- **The offer's token** does not move while its offer has a holding open. The token's move check refuses it by name, and the owner brings the money back first. Without this, a buyer of the token would own a backing that sits in another person's venue holding.
+- **A lock**: the lock step itself stops every holding of the account's open offers from counting toward its offer, at once, with no venue call. The offer's fills are refused under the lock anyway (VLT-422). An unlock does not restore them: a holding counts again only when the owner brings it back into the offer. A placement set by a suspected key never becomes fillable again by itself.
+- **A recovery route** counts as the end of each of the recovered account's offers (4.6): the offers are cancelled, their holdings are detached, and the holding record ends at zero for any shares that leave the vault, as in the first design's 13.
+- **The offer's token** does not move while its offer has a holding open, on either side: a lender offer's token and a borrower offer's token alike, moved by the holder or by an approved operator. The token's move check refuses it by name, and the owner brings the money back first. Without this, a buyer of the token would own a backing that sits in another person's venue holding.
 - **A flash loan** never reaches an offer's backing: an offer's lien is never lent for one transaction, and the flash path never calls a venue.
 
 ### 4.9 Conditions
@@ -119,8 +125,8 @@ As the first design's 4.9, with one row more: a fill of a placed offer under a l
 
 ### 4.10 Records and reads
 
-- One event for each movement, as in the first design, naming the offer in place of the amount set aside to lend: placed, brought back, returned for a fill (with the loan), released, stopped counting by a lock.
-- Views: an offer's holding and its backing; the owner's holdings with no offer. Every preview that sizes a fill of an offer reads the backing from stored figures, calls no venue, and marks a fill that needs money back from a venue.
+- One event for each movement, as in the first design, naming the offer in place of the amount set aside to lend: placed, brought back, returned for a fill (with the loan's id), the excess of a return paid to free balance, released, stopped counting by a lock, and detached at an offer's end.
+- Views: an offer's holding and its backing; the owner's detached holdings. Every preview that sizes a fill of an offer reads stored figures only (at most the lien plus what the holding counts less the haircut), calls no venue, and marks a fill that needs a return.
 
 ## 5. Gas
 
@@ -138,8 +144,9 @@ The figures of the first design's section 5 apply.
 | Case | Answer |
 | --- | --- |
 | The venue cannot pay at a fill | The fill does not use the offer, the offer stays open, and the owner keeps it. A loan never opens short |
-| A borrower's venue is made to fail at a fill, again and again, so their offer is never filled | The owner sees each refused return, and brings the money back. Nothing is lost; the offer only waits. The keeper alerts on repeated failed returns from one venue, as in the first design |
-| A route without the return reaches a placed offer | Refused by the lien's writer (4.5). It never draws other money |
+| A borrower's venue is made to fail at a fill, again and again, so their offer is never filled | A failed return writes nothing on chain; its only cost is the sender's gas. The keeper backs off per offer and venue, alerts the owner, and leaves such offers out of the sources it offers for an instant borrow. The app warns the acceptor before they send. Failures across several owners raise the pauser's alert. Repeated failures stall an offer; nothing is lost, and the owner brings the money back |
+| A route without the return reaches a placed offer | Refused by the lien's writer, and the vault's outflow checks that the lien fell by exactly what left (4.5). It never draws other money |
+| An offer ends with part of its backing outside | Its end gives back only what the lien holds in the vault; the outside part is detached and counts for nothing (4.6) |
 | A venue that has lost value | The pauser's haircut or "not counted" lowers the backing at once; fills are then sized within it, before any venue is called. The loss is the owner's, as stated when they chose |
 | Collateral in a venue during a loan | Cannot happen: the fill brings back what the loan draws before the loan opens, and nothing a loan holds is ever placed |
 | What remains outside after the last fill | It is the owner's own money, counts for nothing, and is not the loan's collateral. The owner brings it back |
@@ -147,7 +154,7 @@ The figures of the first design's section 5 apply.
 | A suspected key placed the backing and the owner locks the account | The holding stops counting at once and counts again only on the owner's own bring back (4.8) |
 | The sender of a fill gives too little gas so that a return fails | The whole call reverts and no source is skipped, as in the first design |
 
-**What stays true**, beside the first design's list: no open loan's collateral is held in a venue; an offer's backing never counts above its stated figures' cover from stored figures; and no fill of an offer draws more from the vault than the offer's lien held after its own return.
+**What stays true**, beside the first design's list: no open loan's collateral is held in a venue; an offer's backing never counts above its stated figures' cover from stored figures; no fill of an offer draws more from the vault than the offer's lien held after its own return; and nothing moves out of the vault for an offer's fill beyond what its lien fell by.
 
 ## 7. Size, time, who builds, and the switch
 
@@ -183,14 +190,21 @@ Drafted for the owner's approval as text, beside the drafts of the first design.
 6. A fill sent with too little gas for a return reverts with a named error, and no source is skipped.
 7. A match of two placed offers: both returns made, measured; on a network whose bound is 1, refused by name with both offers open.
 8. Each route that does not carry the return (a direct sale into a lender offer, an obligation handover, a collection fill) refuses a placed offer by name, and never draws the owner's free balance.
-9. A cancel, an expiry, a close as dust and a last fill call no venue; what remains outside counts for nothing and is brought back into free balance.
+9. A cancel, an expiry, a close as dust, a recovery and a last fill call no venue; what remains outside is detached, counts for nothing and is brought back into free balance.
 10. A lowering of an offer that would leave the backing short is refused; a raise takes the new money into the lien.
-11. A lock: every holding of the account's open offers stops counting; after the unlock, a holding counts only after the owner's bring back.
-12. The offer's token does not move while a holding is open, and moves after the bring back.
+11. A lock: the lock step stops every holding of the account's open offers from counting; the unlock does not restore them, and a holding counts only after the owner's bring back.
+12. The offer's token, on either side, does not move while a holding is open, by the holder or by an approved operator, and moves after the bring back.
 13. A haircut lowers the backing; a fill outside the backing is refused before any venue call; the previews say so.
 14. A recovery route ends each offer's holding at zero for the shares that leave.
 15. The first design's balance statement holds after a random sequence of every step of both designs, with the addition that no open loan's collateral is held in a venue.
 16. The gas rows of section 5, each within its budget.
+17. A range offer filled below its maximum, and an offer closed as dust, each with part of its backing outside: the end gives back what the lien holds in the vault, the outside part is detached and counts for nothing, and the end does not revert for want of free balance.
+18. A test route that releases a placed offer's lien and then withdraws from the vault fails; a plain release with a holding open and no ending reason fails.
+19. A return that brings back more than the shortfall: the lien rises by the shortfall only, the excess reaches free balance with its event, and what counts falls in proportion to the shares that left.
+20. A match of two placed offers makes both returns before the lender side's lien falls.
+21. An instant borrow whose placed source is skipped keeps nothing of that source's frame, its return included.
+22. The loan's collateral equals the measured rise of the vault's balance under the loan's lien.
+23. A detached holding cannot be attached to an offer by a figure, and its shares stay out of free balance.
 
 ## 11. Alternatives considered
 
@@ -207,6 +221,17 @@ Drafted for the owner's approval as text, beside the drafts of the first design.
 
 Build it as designed, in the round after #4168, on the first design's machinery: one venue per offer, a stored figure with a margin, one return host called by the direct accept and the match core, the lien's writer refusing any fill that draws above what the vault holds, nothing during a loan. For the open choice, take 4.3 (a): an offer's stated figures never change, and the owner sets aside the margin, which returns when the offer ends.
 
-## 13. For the security review
+## 13. Settled with the security review
 
-The review of 2026-12-02 settled the venue machinery. For this design it is asked to look at: the guard at the lien's writer as the one fail-closed seam (4.5), the order of the return before every lien step on both sides of a match (4.4), the end of an offer with money still outside (4.6), the lock and the token's move (4.8), and repeated failed returns against one borrower's offer (6).
+The review of 2026-12-09 found the design sound and 4.3 (a) right, and kept the first design's conditions (#4168, items 1 to 11) for this one. Its further conditions, all taken in above and blocking #4400:
+
+1. **OB-1, one fill seam:** the lien's fill form debits exactly the draw, refuses a missing or released row while a holding is open, and the vault's outflow checks the lien fell by what leaves; a plain release with a holding open needs an ending reason (4.5; test 18).
+2. **OB-2, order:** every return before either offer's first lien step; a skipped instant-borrow source undoes its whole frame (4.4; tests 20, 21).
+3. **OB-3, the measured shortfall only** raises the lien; any excess goes to free balance with an event (4.4; test 19).
+4. **OB-4, an ended offer's holding is detached** and cannot be attached again by a figure; shares under any holding stay out of free balance (4.6; tests 17, 23).
+5. **OB-5, lock and recovery:** the lock step stops counting, an unlock does not restore it, a recovery is an offer's end (4.8; tests 11, 14).
+6. **OB-6, the token's move refusal** covers both sides and the approved operator (4.8; test 12).
+7. **OB-7, sizing from stored figures only**, with previews marking a fill that needs a return (4.4, 4.10; test 13).
+8. **OB-8, a failed return writes nothing**; the keeper backs off and alerts, the app warns, and the pauser hears of failures across owners (4.4, 6; test 5).
+9. **OB-9, the loan reads the collateral that arrived** (4.4; test 22).
+10. **OB-10, records:** one event per movement, including the excess and the detach, and views for a holding, an offer's backing and detached holdings (4.10).
