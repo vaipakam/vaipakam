@@ -1,4 +1,4 @@
-# Activity names the new account events
+## Activity — the new account events are named (PR #4345)
 
 Nine events added in this wave name a wallet, and each now has a decision on whether it reaches that wallet's Activity page.
 
