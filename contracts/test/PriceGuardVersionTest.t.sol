@@ -225,6 +225,14 @@ contract PriceGuardVersionTest is Test {
         );
     }
 
+    /// @notice The reader pins its sequencer outage clock in its code; it
+    ///         refuses to be built on an address with no code there.
+    function test_TheReaderRefusesAClockWithNoCode() public {
+        address none = makeAddr("no-clock");
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardReader.OutageClockMissing.selector, none));
+        ArtifactDeploy.deploy(type(PriceGuardReader).name, abi.encode(_identity(), none));
+    }
+
     function test_ARefusedReadCarriesTheReadersRevert() public {
         vm.expectRevert(IPriceGuard.NoPriceFeed.selector);
         guard.getAssetPrice(link);
