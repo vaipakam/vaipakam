@@ -95,6 +95,31 @@ contract PriceGuardVersionTest is Test {
         assertEq(newest, now_, "the newest version read as-of answers as the latest read");
     }
 
+    /// @notice PRC-015: "no price" is a fact about one price version. An
+    ///         asset with a source at one version and none at the next has
+    ///         no price at the newer version only; a loan read at the older
+    ///         version keeps its source.
+    /// @custom:spec PRC-015 extra
+    function test_ASourceAtOneVersionAndNoneAtTheNext() public {
+        VersionFeed a = new VersionFeed("LINK / USD", 8, 10e8);
+        _setFeed(link, address(0), address(a));
+        (uint64 g, uint64 r) = guard.priceVersion();
+
+        _setFeed(link, address(a), address(0)); // the entry is removed
+        (uint64 g2, uint64 r2) = guard.priceVersion();
+        assertEq(r2, r + 1, "the removal is a new version");
+
+        vm.expectRevert(IPriceGuard.NoPriceFeed.selector);
+        guard.getAssetPrice(link);
+        (IPriceGuard.PriceStatus s,,) = guard.getAssetPriceStatusAt(link, g2, r2);
+        assertEq(uint8(s), uint8(IPriceGuard.PriceStatus.Unavailable), "no price at the newer version");
+
+        (uint256 p,) = guard.getAssetPriceAt(link, g, r);
+        assertEq(p, 10e8, "the older version keeps its source");
+        (s,,) = guard.getAssetPriceStatusAt(link, g, r);
+        assertEq(uint8(s), uint8(IPriceGuard.PriceStatus.Priced));
+    }
+
     function test_AGuardSettingIsVersionedToo() public {
         VersionFeed a = new VersionFeed("LINK / USD", 8, 10e8);
         _setFeed(link, address(0), address(a));
@@ -135,6 +160,7 @@ contract PriceGuardVersionTest is Test {
 
     // ─── the floor ───────────────────────────────────────────────────────
 
+    /// @custom:spec PRC-021 extra
     function test_TheFloorRetiresEveryEarlierVersion() public {
         VersionFeed a = new VersionFeed("LINK / USD", 8, 10e8);
         _setFeed(link, address(0), address(a));
