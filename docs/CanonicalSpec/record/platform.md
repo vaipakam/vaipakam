@@ -48,8 +48,8 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-071 | K | TA "3.2 What is never checked" | a84484a4df342ca5 |
 | PLT-072 | K | TA "3.2", "A run of a standing instruction", and "3.1", "A refused fill does not cancel anything". Owner ruling 2026-11-20. | e7ed2e105a3c51ba |
 | PLT-080 | K | `docs/DesignsAndPlans/PriceGuardDesign.md`. PR "A Distrusted Price Refuses The Close-Out; It Never Gives The Lender Everything" (owner decision 2026-10-22) | 1bad4ed4dc829725 |
-| PLT-090 | K | PR "Loan Deadlines Wait Out An L2 Sequencer Outage (#3410, owner decision 2026-11-09)". The release note of 2026-11-11. | 7163ecee4b59425e |
-| PLT-091 | K | Same paragraph: the due date, the interest and a periodic deadline are not moved; only the latest outage is known. | 9aa7d79488a94490 |
+| PLT-090 | C | Kept: PR "Loan Deadlines Wait Out An L2 Sequencer Outage (#3410, owner decision 2026-11-09)". The release note of 2026-11-11. Changed: no late fee for time after the due date inside any outage and its recovery window, where it said the latest. Raised by #4404; the owner approved the text on 2026-12-10, 08:14 UTC. | f4e5a0af7efd6d9a |
+| PLT-091 | C | Kept: the same paragraph of #3410: the due date, the interest and a periodic deadline are not moved. Changed: only the latest outage moves an end of grace; a late fee leaves out every outage after the due date that the sequencer's record shows, and time a bounded read does not reach counts as an outage. Raised by #4404; the owner approved the text on 2026-12-10, 08:14 UTC. | d7bb4e4a7c4f404e |
 | PLT-100 | N | New. Raised by mistakes VLT-M13, PLT-M01. Approved by the owner on 2026-11-22, 09:17 UTC. | 25bc07ffdec6a7dc |
 | PLT-101 | N | New. Raised by mistake VLT-M14. Approved by the owner on 2026-11-22, 09:17 UTC. | 69a275ed34d08d81 |
 | PLT-102 | N | New. Raised by mistake VLT-M14. Approved by the owner on 2026-11-22, 09:17 UTC. | 751c493b45e45da6 |
@@ -118,6 +118,12 @@ owner's confirmation. Each was read for conflict before it was entered.
   venue, and says that neither exception places a loan's collateral. The principles page's line
   under what P3 does not say follows it. Raised by the design of a waiting offer's backing held
   in an outside venue; the owner approved on 2026-12-10, 00:24 UTC.
+- PLT-090 and PLT-091 leave every outage after the due date out of a late fee, where they left
+  out only the latest one: a borrower who could not repay during an earlier outage is not
+  charged for it because a later one happened. Time the sequencer's record is not read back
+  over counts as an outage, so a fee only comes out lower. An end of grace still moves by the
+  latest outage only. Raised by #4404, the same shape as the price guard's wait (PRC-115); the
+  owner approved on 2026-12-10, 08:14 UTC.
 
 ## Mistakes answered
 

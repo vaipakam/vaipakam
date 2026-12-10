@@ -436,26 +436,31 @@ reports it.
 No loan becomes defaultable inside an outage or the recovery window after it.
 An end of grace that falls inside moves to the window's end.
 Until then the borrower may repay from their own funds.
-No late fee is charged for time inside the latest outage and its recovery window.
+No late fee is charged for time after the due date inside any outage and its recovery window.
 A step that sells an asset waits for the window to end (PLT-080).
 Time in which the state cannot be read counts as an outage (PRC-135), for at most the cap
 [PRM-106] in one episode. Past the cap that episode protects no loan: deadlines run again and a
 loan may become defaultable, while prices stay distrusted until the state is read.
 
-- **Tests owed:** the defaults for a rule, a path with an outage across an end of grace, and an
-  unreadable state one second shorter and longer than the cap.
+- **Tests owed:** the defaults for a rule, a path with an outage across an end of grace, a late
+  loan with two outages after its due date, and an unreadable state one second shorter and
+  longer than the cap.
 
 ### PLT-091 · rule
 
 **Who:** nobody.
 **When:** a network's sequencer was down.
 
-An outage moves an end of grace and nothing else.
+An outage moves an end of grace, leaves its time out of a late fee (PLT-090), and nothing else.
 The due date and the interest are not moved, and a periodic interest deadline is not moved.
-Only the latest outage is known.
+Only the latest outage moves an end of grace, since an earlier one has already ended.
+A late fee leaves out every outage after the due date that the sequencer's record shows. Where
+the record is not read back as far as the due date, the time it does not reach counts as an
+outage.
 A network that reports no sequencer state is unaffected.
 
-- **Tests owed:** the defaults for a rule, with two outages in one loan's life.
+- **Tests owed:** the defaults for a rule, with two outages in one loan's life, and a record
+  read back fewer steps than the outages after a due date.
 
 ## 6. Assets sent to the platform's own address
 
