@@ -266,7 +266,7 @@ contract AcceptTermBindingTest is SetupTest {
         SignedOfferFacet(address(diamond)).voidAcceptNonce(t.nonce);
         AdminFacet(address(diamond)).unpause();
 
-        vm.expectRevert(OfferAcceptFacet.AcceptNonceUsed.selector);
+        vm.expectRevert(IVaipakamErrors.AcceptNonceUsed.selector);
         _accept(offerId, t, sig);
     }
 
