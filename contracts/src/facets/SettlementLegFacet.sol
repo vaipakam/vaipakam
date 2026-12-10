@@ -613,9 +613,14 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         (sellersGross, sellersNet) = _paySellersFirst(t.loanId, address(0), t.asset, interestGross, t.amount);
         holderShare = t.amount - sellersNet;
         // Paid outright to the holder (no claim row follows), so it is theirs
-        // to withdraw: booked as free balance (#2624).
+        // to withdraw: free balance, refused unless all of it arrived, through
+        // the vault factory's one free-credit host (#2624; this facet has no
+        // EIP-170 room for the arrival inline).
         if (holderShare > 0) {
-            LibVaultArrival.freeExact(lenderHolder, LibFacet.getOrCreateVault(lenderHolder), t.asset, holderShare);
+            LibFacet.crossFacetCall(
+                abi.encodeCall(VaultFactoryFacet.vaultCreditFromDiamondERC20, (lenderHolder, t.asset, holderShare)),
+                bytes4(0)
+            );
         }
         _paid(t, payer, t.amount, false);
     }
