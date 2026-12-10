@@ -5357,6 +5357,18 @@
     "PositionTokenIdBaseAfterFirstId": "Un jeton de position a déjà été numéroté sur ce réseau, son premier numéro ne peut donc plus être fixé.",
     "PositionTokenIdBaseAlreadySet": "Le premier numéro de jeton de position de ce réseau a déjà été fixé, et il ne peut l'être qu'une fois.",
     "PositionTokenIdRangeFull": "Ce réseau a utilisé tous ses numéros de jeton de position (dix milliards), donc aucune nouvelle offre ni aucun nouveau prêt ne peut être ouvert ici. Rien de ce qui est déjà ouvert n'est touché.",
-    "PositionTokenIdChainIdTooLarge": "Le chain id de ce réseau est trop grand pour que ses numéros de jeton de position restent dans les nombres entiers que les applications lisent exactement, donc la numérotation ne peut pas être fixée ici."
+    "PositionTokenIdChainIdTooLarge": "Le chain id de ce réseau est trop grand pour que ses numéros de jeton de position restent dans les nombres entiers que les applications lisent exactement, donc la numérotation ne peut pas être fixée ici.",
+    "CrossCheckWaitNotAllowed": "Un silence de la source de contre-vérification de cet actif ne peut pas être annoncé maintenant : aucune lecture n'est nécessaire, une lecture récente compte, un silence annoncé est toujours en vigueur, ou le séquenceur du réseau est en panne.",
+    "BorrowerSideNewlyHeld": "Vous avez récemment pris le côté emprunteur de ce prêt, donc une étape qui sort de l'argent ou une garantie de votre vault pour ce prêt (rembourser depuis le vault, renouveler au-delà de sa réserve, vendre ou mettre en vente la garantie) s'ouvre plus tard, à l'heure indiquée. Vous pouvez rembourser dès maintenant depuis votre wallet.",
+    "NoParkedHeldLeg": "Il n'y a aucun paiement en attente de ce payeur sur ce prêt à libérer.",
+    "CollateralNotInCallersVault": "La garantie de ce prêt est détenue dans un autre vault, elle ne peut donc pas être complétée depuis le vôtre. Ajoutez plutôt une garantie depuis votre wallet.",
+    "OracleCrossCheckDivergence": "Le prix de l'actif et la lecture récente de sa source de contre-vérification diffèrent de plus que la limite autorisée, donc le prix n'est pas fiable et l'étape est refusée. Elle aura lieu dès que les deux concorderont à nouveau. Les valeurs donnent l'actif, les deux prix, l'écart et la limite.",
+    "WithdrawalDelayOutOfRange": "Le délai de retrait de chaque compte doit être compris entre 12 et 72 heures.",
+    "CannotHaveVault": "Aucun vault ne peut être créé pour cette adresse : c'est l'adresse zéro, déjà un vault, ou l'une des adresses de la plateforme. Rien n'a été créé.",
+    "HeldLenderLegsParked": "Un paiement sur ce prêt que le jeton prêté a refusé attend toujours dans le vault du payeur. Libérez d'abord chaque paiement en attente, puis réclamez à nouveau.",
+    "VaultOwnBalanceShort": "Le solde propre de cet actif dans votre vault est trop faible pour ce paiement. L'argent réservé à un prêt, une offre, une réserve ou une autre partie ne peut pas payer. Ajoutez à votre vault ou payez depuis votre wallet.",
+    "CrossCheckReadingNeeded": "Le prix de cet actif n'a pas changé depuis un moment et sa source de contre-vérification n'a publié aucune lecture récente pour le confirmer, donc le prix n'est pas fiable pour cette étape. Un nouvel emprunt ou un retrait attend une lecture ; une liquidation ou un défaut peut avoir lieu une fois le silence annoncé sur la chaîne et une attente complète écoulée. Réessayez sous peu.",
+    "VaultRepayNeedsErc20Loan": "Seul un prêt d'un actif ERC-20 peut être remboursé depuis votre vault. Remboursez ce prêt depuis votre wallet.",
+    "ExternalUrlBaseInvalid": "La base de lien des jetons de position a été refusée. Elle doit être uniquement l'origine de l'app : commencer par https://, utiliser des caractères imprimables simples sans guillemet, barre oblique inverse ni espace, et ne pas finir par une barre oblique. La position indiquée est le premier caractère fautif. Rien n'a été modifié."
   }
 }
