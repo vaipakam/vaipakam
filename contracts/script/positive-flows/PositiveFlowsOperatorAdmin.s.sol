@@ -467,7 +467,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     ///      yearly rate in force.
     function _setFirstPeriodBps(uint256 bps) internal {
         (, uint256 n, uint256 y,,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         FeeLevelsFacet(diamond).setLoanInitiationFee(uint16(bps), uint16(n), uint16(y));
         vm.stopBroadcast();
     }
@@ -531,19 +531,23 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     }
 
     /// @dev What `_fillRoundTrip` measures as the fee: the initiation fee on
-    ///      LOAN_AMOUNT for the round trip's term at base rate `lifBps`, less
+    ///      LOAN_AMOUNT for the round trip's term at first-period rate `lifBps`, less
     ///      the matcher's share, which goes back to the accepting borrower
     ///      (the matcher on a direct accept). The fee is read from the
-    ///      Diamond's own quote (#3649, the rate by term), which must be the
-    ///      base rate for a term inside the base term; the matcher's share is
+    ///      Diamond's own quote (#4226, the rate by day), which must be the
+    ///      first-period rate scaled by the term for a term inside the first
+    ///      period; the matcher's share is
     ///      {_matcherShareOf}. The
     ///      round-trip borrower holds no VPFI, so no discount applies.
     function _netInitiationFee(uint256 lifBps) internal view returns (uint256) {
         (uint256 gross, uint256 rateBpsDown,) =
             FeeLevelsFacet(diamond).quoteLoanInitiationFee(LOAN_AMOUNT, DURATION_DAYS);
-        (, uint256 baseTermDays,,) = FeeLevelsFacet(diamond).getLoanInitiationFeeTerms();
-        if (DURATION_DAYS <= baseTermDays) {
-            require(rateBpsDown == lifBps, "PF-324: the round trip's term should pay the base initiation rate");
+        (, uint256 firstPeriodDays,,,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
+        if (DURATION_DAYS <= firstPeriodDays) {
+            require(
+                rateBpsDown == (lifBps * DURATION_DAYS) / firstPeriodDays,
+                "PF-324: the round trip's term should pay the first-period rate by day"
+            );
         }
         return gross - _matcherShareOf(gross, LOAN_AMOUNT);
     }

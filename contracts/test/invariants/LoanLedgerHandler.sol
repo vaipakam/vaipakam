@@ -626,14 +626,11 @@ contract LoanLedgerHandler is Test {
         }
     }
 
-    /// @dev The matcher share of an initiation fee `fee` on `principal`: the matcher rate in
-    ///      force on the part of the fee above the treasury's initiation floor (the floor rounds
-    ///      up, the share down), as the spec's fee split states it.
-    function _matcherShare(uint256 fee, uint256 principal) internal view returns (int256) {
-        (uint256 floorBps,) = FeeLevelsFacet(diamond).getTreasuryFeeFloors();
-        uint256 floor = (principal * floorBps + BPS - 1) / BPS;
-        uint256 above = fee > floor ? fee - floor : 0;
-        return int256((above * ConfigFacet(diamond).getLifMatcherFeeBps()) / BPS);
+    /// @dev The matcher share of an initiation fee `fee` (#4226): a fixed share of the
+    ///      whole fee charged (rounding down), as the accept charge sizes it. `principal` is
+    ///      no longer read: the share no longer depends on a floor of the principal.
+    function _matcherShare(uint256 fee, uint256 /* principal */ ) internal view returns (int256) {
+        return int256((fee * ConfigFacet(diamond).getLifMatcherFeeBps()) / BPS);
     }
 
     function _afterAccept(uint256 lenBefore, Snap memory before, bool borrowerAccepted) internal {
