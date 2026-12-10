@@ -119,12 +119,13 @@ contract VaultCreationInAPauseTest is SetupTest {
         assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(to), address(0), "fixture: no vault yet");
     }
 
-    /// @notice #4267 condition — the creation refusals never make a payment
-    ///         revert: a repayment to a lender-side holder with no vault
-    ///         still completes, and the payout creates the payee's vault as
-    ///         before (until payee payouts are held instead, VLT-034).
-    /// @custom:spec VLT-202 extra
-    function test_vlt202_aRepaymentToAVaultlessHolderStillCompletes() public {
+    /// @notice Interim condition on #4267 (design ruling 2026-12-06): the
+    ///         creation refusals never make a payment revert. A repayment to
+    ///         a lender-side holder with no vault still completes, and the
+    ///         payout creates the payee's vault as before. Untagged: this pins
+    ///         the interim behaviour, not VLT-202 or VLT-034. #4302 replaces it
+    ///         with the held payout, and this test with its own.
+    function test_interim4302_aRepaymentToAVaultlessHolderStillCompletes() public {
         address payee = makeAddr("vaultlessLenderHolder");
         _lenderSideTo(payee);
         vm.prank(holder);
@@ -134,9 +135,8 @@ contract VaultCreationInAPauseTest is SetupTest {
     }
 
     /// @notice The same in a pause: the payee is not the step's caller, and
-    ///         the repayment still completes.
-    /// @custom:spec VLT-202 extra
-    function test_vlt202_aRepaymentToAVaultlessHolderCompletesInAPause() public {
+    ///         the repayment still completes. Untagged, interim until #4302.
+    function test_interim4302_aRepaymentToAVaultlessHolderCompletesInAPause() public {
         address payee = makeAddr("vaultlessLenderHolderInAPause");
         _lenderSideTo(payee);
         AdminFacet(address(diamond)).pause();
