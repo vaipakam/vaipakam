@@ -156,7 +156,7 @@ runs half of it on old code:
   From S2b the producer leaves the collateral in the borrower's vault under a
   lien, and every consumer of the fallback row must read that same source: the
   cure (AddCollateralFacet), the repay cure (RepayFacet), the match legs
-  (RiskMatchLiquidationFacet) and the claim and backstop paths (ClaimFacet). A
+  (RiskMatchLiquidationFacet) and the claim paths (ClaimFacet). A
   consumer left on pre-S2b code pays the snapshot out of whatever else the
   Diamond holds, or reverts. The set is written down whole now so nobody
   refreshes a subset across the S2b boundary. The curated `RedeployFacets` script
@@ -213,10 +213,7 @@ runs half of it on old code:
   (`forfeitBorrowerLif`), which #1980 removed. A caller refreshed without the host reverts `FunctionDoesNotExist` on
   every fee or share it moves (a hard revert, never a skipped fee).
   `RefreshAllFacetsInPlace`, `RedeployFacets` and `ReplaceStaleFacets` all
-  carry the host; ordinary in-place refresh material. The backstop vault's
-  returns to the treasury are measured in `BackstopVaultImplementation`, its
-  own UUPS contract: they reach a chain only through `upgradeBackstopVault`,
-  not through any facet refresh.
+  carry the host; ordinary in-place refresh material.
 
 - **ForcedSaleFacet + every facet that sells through it (#2795, #2796).**
   Every forced sale runs through one self-call, `sellToNeed`: the
@@ -350,7 +347,7 @@ runs half of it on old code:
   collateral) from a distrusted one (the close-out refuses). It is inlined into
   FallbackCustodyFacet (the fallback entry), RiskDiscountedLiquidationFacet
   (the discounted liquidation, moved off RiskFacet, which no longer reaches
-  it), ClaimFacet (the backstop par check), and DefaultedFacet and
+  it), and DefaultedFacet and
   ForcedSaleFacet through `LibDefaultRoute` (the time-based default's route
   rule, which the default acts on and the sale preview reads, #2419 / #2796);
   find the set again with a grep for `tryOracleRate`, `LibDefaultRoute`,
@@ -358,8 +355,8 @@ runs half of it on old code:
   `computeFallbackEntitlements`, not from this list. Any of them refreshed onto
   a Diamond whose OracleFacet predates #666 reverts `FunctionDoesNotExist` on
   that path (a hard revert, never a misread price). `RefreshAllFacetsInPlace`
-  carries all six and `UpgradeOracleFacet` adds the selector; `RedeployFacets`
-  carries the five consumers but not OracleFacet, so it refuses such a Diamond
+  carries all five and `UpgradeOracleFacet` adds the selector; `RedeployFacets`
+  carries the four consumers but not OracleFacet, so it refuses such a Diamond
   (`PredatesOraclePriceStatus`) and the oracle is refreshed first.
 
 - **NumeraireValueFacet + every facet that values an amount in the numeraire
@@ -584,8 +581,7 @@ runs half of it on old code:
 - **LegalFacet + every facet that opens a position (#3734, #3864).** The
   opening rule lives once, in `LibTerms`, as ONE question with two parts:
   the network is open (the closing switch, `LegalFacet.setNetworkClosing`,
-  is off; refusal `NetworkClosing(since)`, which binds the backstop vault
-  too), then the wallet is current on the Terms (`TermsNotAccepted`). Its
+  is off; refusal `NetworkClosing(since)`), then the wallet is current on the Terms (`TermsNotAccepted`). Its
   one runtime host is `LegalFacet.requireMayOpen`: LoanFacet (both
   parties), the two position migrations in `LibLoan` (every facet inlining
   them), OfferBookFacet (posting; a sale listing asks the closing part
@@ -633,11 +629,11 @@ runs half of it on old code:
   listed with its reason.
 
 - **MarketLedgerFacet + LenderIntentFacet + OfferMatchIntentFacet +
-  InstantFillFacet + InstantTakeoverFacet + BackstopFacet + every facet that
+  InstantFillFacet + InstantTakeoverFacet + every facet that
   inlines `LibMarketLedger.syncLoan` (#3656, #3714).** The market ledger's
   slot figures (Declared, Available and each slot's live principal) are
   written only by MarketLedgerFacet. A slot write (set, cancel, fund,
-  withdraw, recommit) and the backstop seed self-call `syncSlot`; a fill
+  withdraw, recommit) self-calls `syncSlot`; a fill
   (`LibIntentFill.recordSlotLoan`) self-calls `onSlotFilled`; a release or
   roll self-calls `onSlotReleased`; and every principal move of a slot-held
   loan reaches `syncLoan`, which self-calls `onSlotLoanPrincipal`. That last
@@ -1587,7 +1583,7 @@ artifacts and stay in their respective env / config:
   `KEEPER_ENABLED`, `REWARD_REMIT_ENABLED`, `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
   `REWARD_SANCTIONS_KEEPER_ENABLED`,
   `REWARD_HORIZON_HEARTBEAT_ENABLED`, `REWARD_DAY_CLOSE_ENABLED`,
-  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `BACKSTOP_FILL_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`, `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `RPC_*`,
+  `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`, `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`, `REWARD_REMAINDER_RETURN_ENABLED`, `REWARD_ENTRY_SETTLE_ENABLED`, `PROTOCOL_UPKEEP_ENABLED`, `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, `TIER_PUSH_RETRY_ENABLED`, `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`, `SANCTIONS_FLAG_REFRESH_ENABLED`, `MATCH_AVAILABILITY_ENABLED`, `PREPAY_AUTO_LIST_ENABLED`, `PROTECTED_ACCOUNT_ENABLED`, `PROTECTED_LOCK_ENABLED`, `PROTECTED_ALERTS_ENABLED`, `STANDIN_REFRESH_ENABLED`, `POSITION_UPKEEP_ENABLED`, `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`, `PRICE_CHECKPOINT_ENABLED`, `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`, `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`, `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`, `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `TERMS_ALERT_ENABLED`, `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`, `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED` (with their keys `COINGECKO_API_KEY`, `COINPAPRIKA_API_KEY`, `DEFILLAMA_API_KEY`, machine env file only, #4077), `LIQUIDITY_TIER_ENABLED`, `LIQUIDITY_TIER_ALERT_ENABLED`, `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`, `GRACE_DEFAULT_ENABLED`, `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`, `RPC_*`,
   `KEEPER_AGENT_TOKEN` (the agent's keeper routes, with the plain var
   `AGENT_ORIGIN`; the keeper holds no user bot token since #1722),
   `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID` (operator alerts — see "Two
@@ -1622,8 +1618,7 @@ artifacts and stay in their respective env / config:
   `STANDIN_REFRESH_ENABLED`, `termsAnnouncementAlert` (#3734, read-only:
   tells committed wallets of an announced Terms version) on
   `TERMS_ALERT_ENABLED`, `positionUpkeep` (#3097) on
-  `POSITION_UPKEEP_ENABLED` (its backstop fill step, which lends treasury
-  capital from the backstop vault, also on `BACKSTOP_FILL_ENABLED`),
+  `POSITION_UPKEEP_ENABLED`,
   `expiredTeardown` (#3097) on `EXPIRED_TEARDOWN_ENABLED`,
   `vaultBeaconUpkeep` (#3282) on `VAULT_BEACON_UPKEEP_ENABLED`,
   `priceCheckpoint` (#3384, the hourly price checkpoints the #3359

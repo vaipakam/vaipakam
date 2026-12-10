@@ -306,7 +306,7 @@ describe('planNotifications', () => {
     }
   });
 
-  it('maps the swap-to-repay + backstop paths that have no LoanRepaid/Defaulted companion (Codex #1292 r1)', () => {
+  it('maps the swap-to-repay and liquidation paths that have no LoanRepaid/Defaulted companion (Codex #1292 r1)', () => {
     // These emit only their own event on-chain, so without a direct
     // mapping the affected wallets would get no inbox row.
     expect(EVENT_NOTIF_MAP.SwapToRepayExecuted).toEqual({

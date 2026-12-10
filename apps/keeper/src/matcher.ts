@@ -242,7 +242,7 @@ const FILL_MODE_AON = 1;
 //  AggregatorPaused, Inactive, RetiredVpfiLending, KeeperUnauthorized,
 //  BelowMinFill, ExposureExceeded, DurationTooLong, FullTermRequired,
 //  PartialRepayNotAllowed, CollateralUnresolvable, CapitalInsufficient, …,
-//  PairUnpriced = 28, BackstopDailyLimit = 29, TakeoverOffer = 30):
+//  PairUnpriced = 28, RetiredDailyLimit = 29 (#4137, never returned), TakeoverOffer = 30):
 
 /** GLOBAL codes — identical for every intent + borrower this tick, so the whole
  *  pass stops (Codex #748 r2/r3). 3/4 (the master kill-switches) additionally

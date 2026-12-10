@@ -103,7 +103,7 @@ describe('ConsoleView', () => {
       expect(out).toContain(`data-switch="${sw}" data-state="unanswered"`);
     }
     expect(out).toContain('data-switch="discountPriceSource" data-state="inSettings"');
-    for (const dark of ['discountedLiquidation', 'backstop', 'cutoverArming']) {
+    for (const dark of ['discountedLiquidation', 'cutoverArming']) {
       expect(out).toContain(`data-switch="${dark}" data-state="notRead"`);
     }
     expect(out).toContain('Class 1a: new positions');

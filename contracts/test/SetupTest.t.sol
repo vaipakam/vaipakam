@@ -37,7 +37,6 @@ import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {IntentConfigFacet} from "../src/facets/IntentConfigFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
@@ -147,7 +146,6 @@ import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
@@ -400,8 +398,6 @@ contract SetupTest is Test {
     LenderIntentFacet lenderIntentFacet;
     // #398 v1.5 — per-aggregator ERC-4626 adapter factory.
     AggregatorAdapterFactoryFacet aggregatorAdapterFactoryFacet;
-    // #399 v2.5 — treasury-seeded backstop vault governance + Role-A drive.
-    BackstopFacet backstopFacet;
     // #594 — consolidation primitive: Diamond NFT receiver + standalone entries.
     ReceiverFacet receiverFacet;
     ConsolidationFacet consolidationFacet;
@@ -603,7 +599,6 @@ contract SetupTest is Test {
         signedOfferFacet = SignedOfferFacet(ArtifactDeploy.deploy(type(SignedOfferFacet).name));
         lenderIntentFacet = LenderIntentFacet(ArtifactDeploy.deploy(type(LenderIntentFacet).name));
         aggregatorAdapterFactoryFacet = AggregatorAdapterFactoryFacet(ArtifactDeploy.deploy(type(AggregatorAdapterFactoryFacet).name));
-        backstopFacet = BackstopFacet(ArtifactDeploy.deploy(type(BackstopFacet).name));
         receiverFacet = ReceiverFacet(ArtifactDeploy.deploy(type(ReceiverFacet).name));
         consolidationFacet = ConsolidationFacet(ArtifactDeploy.deploy(type(ConsolidationFacet).name));
         riskAccessFacet = RiskAccessFacet(ArtifactDeploy.deploy(type(RiskAccessFacet).name));
@@ -734,7 +729,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](161);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](160);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1488,7 +1483,8 @@ contract SetupTest is Test {
             functionSelectors: helperTest.getTreasuryParkFacetSelectors()
         });
         // #4211 — repayment from the payer's own vault balance.
-        cuts[160] = IDiamondCut.FacetCut({
+        // Takes the place BackstopFacet held (#4137).
+        cuts[57] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(VaultRepayFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVaultRepayFacetSelectors()
@@ -1648,12 +1644,6 @@ contract SetupTest is Test {
             facetAddress: address(aggregatorAdapterFactoryFacet),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getAggregatorAdapterFactoryFacetSelectors()
-        });
-        // #399 v2.5 — treasury-seeded backstop vault governance + Role-A drive.
-        cuts[57] = IDiamondCut.FacetCut({
-            facetAddress: address(backstopFacet),
-            action: IDiamondCut.FacetCutAction.Add,
-            functionSelectors: helperTest.getBackstopFacetSelectors()
         });
         // #594 — gated+pinned Diamond NFT receiver hooks for the consolidation
         // two-leg move (D-6).

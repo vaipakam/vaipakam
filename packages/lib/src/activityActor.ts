@@ -148,8 +148,6 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   // names; the action that moved it (liquidation, claim, cure, match)
   // represents the transaction.
   ['FallbackCustodyMoved', arg('counterparty')],
-  // #630 backstop Role B — surface the cash buyout on the loan timeline and
-  // the lender's activity feed. Actor = the paid lender-NFT owner.
   // #393 v1-d.2 auto-roll. When the borrower hasn't claimed yet the loan
   // stays Repaid, so this is the only signal the lender side closed (the
   // proceeds were re-liened into the owner's intent capital and the lender

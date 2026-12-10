@@ -129,7 +129,7 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
     // `docs/DesignsAndPlans/S10CentralEnforcement.md`.
     //
     // BOTH-holder register is safe at every routed edge — including the post-burn
-    // backstop `FallbackPending → Defaulted`, whose lender NFT is burned first:
+    // `FallbackPending → Defaulted`, whose lender NFT is burned first:
     // `recordFrozenClaimantForLoan` resolves the holder via `_ownerOfRaw` (a raw
     // SLOAD that returns `address(0)` for a burned token) and `recordFrozenClaimant`
     // no-ops on `address(0)`, so a burned side records nothing. Hence no

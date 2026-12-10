@@ -67,7 +67,6 @@ async function session(b, opts, label) {
       await p.waitForTimeout(4000);
     }
     console.log(`--- tariff\n${(await tariff.innerText()).replace(/\n+/g, '\n')}`);
-    console.log(`--- backstop: ${await p.getByTestId('request-backstop').innerText()}`);
   } else {
     console.log('--- tariff: not in this build');
   }

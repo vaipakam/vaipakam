@@ -7,11 +7,6 @@
       "reason": "Principal-only sweep of the adapter's own raw balance to its single principal. It books nothing: the balance is outside totalAssets, so whatever arrives is simply the principal's."
     },
     {
-      "site": "src/BackstopVaultImplementation.sol:BackstopVaultImplementation.claimInteractionRewardsToDiamond",
-      "moves": 1,
-      "reason": "VPFI interaction-rewards forwarder. VPFI reward custody is outside #2440's scope (owned by the reward-custody work); VPFI is the protocol's own token and charges no transfer fee. The backstop's other forwards to the treasury are measured (LibDelivery.pushMeasured)."
-    },
-    {
       "site": "src/RewardCustodyHolder.sol:RewardCustodyHolder.release",
       "moves": 1,
       "reason": "The reward-custody holder's Diamond-only release. The Diamond side measures each release (LibRewardCustody). Reward custody is outside #2440's scope."

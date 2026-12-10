@@ -202,9 +202,6 @@ FACETS=(
   # needs its ABI to interact with adapter instances).
   "AggregatorAdapterFactoryFacet"
   "AggregatorAdapterImplementation"
-  # #399 v2.5 — backstop facet (Diamond) + the standalone treasury BackstopVault.
-  "BackstopFacet"
-  "BackstopVaultImplementation"
   # #594 — standalone holder-only consolidation entry points
   # (consolidateCollateralToHolder / consolidatePrincipalToHolder) + the
   # ConsolidationNotAllowed error.

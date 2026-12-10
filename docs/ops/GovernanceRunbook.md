@@ -1186,7 +1186,7 @@ with no end date.
 - **Who:** governance, through the timelock (`setNetworkClosing(true)`), on the announced day (the
   routine admin action above). In an incident, the Pauser Safe.
 - **Also at the switch:** nothing to disarm. While the switch is on, the
-  keeper passes that open positions (the matcher, the backstop fill, the
+  keeper passes that open positions (the matcher and the
   auto-extension) stand down by themselves on that network, because every
   opening step refuses `NetworkClosing`; the passes that back a close-out
   step keep running. The app stops offering transfers of the platform token
@@ -1233,7 +1233,7 @@ design decides that case.
 
 ### Step 6: the platform's own balances
 
-The treasury balance, the backstop vault and the keeper wallet are returned
+The treasury balance and the keeper wallet are returned
 to the treasury wallet. The reserve is returned only after the last loan it
 could have paid toward has ended and its claim has been paid or has lapsed
 under the reserve's own rules. Each return is a governance transaction with

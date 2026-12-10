@@ -59,8 +59,9 @@ library VaultOutflowTypes {
      *         - LiquidationBuyer: the liquidator that paid the loan's debt in
      *           this same transaction.
      *         - SellerClaim: a recorded prior seller of this loan.
-     *         - Backstop: the backstop's own Vaipakam vault (a genuine vault
-     *           whose owner record is the backstop fixed in the vault code).
+     *         - Retired11: position 11, retired with the platform's own
+     *           lending vault (#4137). No vault pays to it; kept so every
+     *           later member keeps its number.
      *         - DiamondTransient: the Diamond itself, within one transaction,
      *           with its onward leg declared in `reason`.
      *         - ClaimCustody: the vault of the loan side's STORED party, where a
@@ -139,7 +140,7 @@ library VaultOutflowTypes {
         Incentive,
         LiquidationBuyer,
         SellerClaim,
-        Backstop,
+        Retired11,
         DiamondTransient,
         ClaimCustody,
         PrincipalToBorrower,
@@ -228,8 +229,6 @@ library VaultOutflowTypes {
      * @notice #3431 — the endpoints a vault implementation fixes in its code
      *         at construction. A zero entry leaves its class closed.
      * @param treasury      The only treasury-class payee.
-     * @param backstop      The backstop vault contract; a backstop-class payee
-     *                      is the genuine vault whose owner record is it.
      * @param seaport       The Seaport the vault answers ERC-1271 for.
      * @param orderProtocol The 1inch order protocol the vault answers ERC-1271
      *                      for and may approve as order taker.
@@ -251,7 +250,6 @@ library VaultOutflowTypes {
      */
     struct VaultEndpoints {
         address treasury;
-        address backstop;
         address seaport;
         address orderProtocol;
         address conduit;

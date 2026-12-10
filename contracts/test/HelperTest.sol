@@ -54,7 +54,6 @@ import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {MulticallFacet} from "../src/facets/MulticallFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
@@ -1801,36 +1800,6 @@ contract HelperTest {
         selectors[8] = AggregatorAdapterFactoryFacet.mandatoryAggregatorAdapterVersion.selector;
         selectors[9] = AggregatorAdapterFactoryFacet.getAggregatorAdapterVersion.selector;
         selectors[10] = AggregatorAdapterFactoryFacet.isAggregatorAdapter.selector;
-    }
-
-    function getBackstopFacetSelectors()
-        public
-        pure
-        returns (bytes4[] memory selectors)
-    {
-        selectors = new bytes4[](20);
-        selectors[0] = BackstopFacet.initializeBackstopVaultImplementation.selector;
-        selectors[1] = BackstopFacet.provisionBackstopVault.selector;
-        selectors[2] = BackstopFacet.upgradeBackstopVault.selector;
-        selectors[3] = BackstopFacet.setBackstopIntent.selector;
-        selectors[4] = BackstopFacet.seedBackstopOrigination.selector;
-        selectors[5] = BackstopFacet.withdrawBackstopToTreasury.selector;
-        selectors[6] = BackstopFacet.setOfferBackstopEligible.selector;
-        selectors[7] = BackstopFacet.backstopFill.selector;
-        selectors[8] = BackstopFacet.backstopClaim.selector;
-        selectors[9] = BackstopFacet.sweepBackstopToken.selector;
-        selectors[10] = BackstopFacet.sweepBackstopNFT.selector;
-        selectors[11] = BackstopFacet.claimBackstopRewards.selector;
-        selectors[12] = BackstopFacet.setBackstopEnabled.selector;
-        selectors[13] = BackstopFacet.setBackstopFillEnabled.selector;
-        selectors[14] = BackstopFacet.setMinBackstopDelay.selector;
-        selectors[15] = BackstopFacet.getBackstopVault.selector;
-        // #638 — backstop-only min-secondary-oracle-coverage knob.
-        selectors[16] = BackstopFacet.setBackstopMinSecondaryOracleCoverage.selector;
-        selectors[17] = BackstopFacet.getBackstopMinSecondaryOracleCoverage.selector;
-        // #3849 — the backstop's daily lending limit.
-        selectors[18] = BackstopFacet.setBackstopDailyLimitBps.selector;
-        selectors[19] = BackstopFacet.getBackstopDailyLimit.selector;
     }
 
     /// @dev Flash lending from Auto-lend slots (#3748).

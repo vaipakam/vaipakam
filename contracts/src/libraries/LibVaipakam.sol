@@ -1593,18 +1593,6 @@ library LibVaipakam {
         // glass-off pattern as `partialFillEnabled` / `internalMatchEnabled`.
         // Setter `ConfigFacet.setLenderIntentEnabled(bool)` (ADMIN_ROLE).
         bool lenderIntentEnabled;
-        // ── #399 backstop v0 (Role A) kill-switches — both default OFF ──────
-        // Master pause for the treasury backstop (both roles). `backstopFillEnabled`
-        // gates Role A (auto-counterparty) independently so it can be paused without
-        // touching Role B (the v2 absorb path, gated by a separate
-        // `backstopAbsorbEnabled` flag added in PR 2). See
-        // `docs/DesignsAndPlans/BackstopVaultV0Design.md` §6.
-        bool backstopEnabled;
-        bool backstopFillEnabled;
-        // Minimum seconds an offer must sit before its `backstopEligibleAfter`
-        // can fire (mandatory floor in the createOffer validation, §4.1). 0 ⇒
-        // the library default `BACKSTOP_MIN_DELAY_DEFAULT`.
-        uint64 minBackstopDelay;
         // ── #633 admin/governance kill-switches over CURRENTLY-ON features ──
         // PAUSE semantics (not enable): default `false` = feature ACTIVE, so a
         // fresh deploy preserves current behaviour with no init and no test
@@ -1616,7 +1604,7 @@ library LibVaipakam {
         // onboarding (`createAggregatorAdapter` / `publishAdapterImplementation`)
         // AND fills of an existing adapter's intent (gated in `matchIntent` on
         // `isAggregatorAdapter[lender]`). Narrower than the blunt
-        // `lenderIntentEnabled` master, which also freezes user intents + backstop.
+        // `lenderIntentEnabled` master, which also freezes user intents.
         bool aggregatorAdaptersPaused;
         // Global keeper pause: freezes every DELEGATED keeper action
         // (`LibAuth.requireKeeperFor` / `requireKeeperForPrincipal` + the
@@ -2085,11 +2073,11 @@ library LibVaipakam {
     ///         (lendingAsset, collateralAsset) pair: slots `0 … MAX_INTENT_SLOTS − 1`.
     ///         Enough for a rate ladder, and bounded so the per-pair views and the
     ///         keeper's per-lender walk stay bounded. Protocol-run intents (the
-    ///         backstop vault, the aggregator adapters) use slot 0 only.
+    ///         aggregator adapters) use slot 0 only.
     uint8 internal constant MAX_INTENT_SLOTS = 8;
 
-    /// @notice #3626 — the one slot protocol-run intents use (the backstop vault
-    ///         and the aggregator adapters).
+    /// @notice #3626 — the one slot protocol-run intents use (the aggregator
+    ///         adapters).
     uint8 internal constant PROTOCOL_INTENT_SLOT = 0;
 
     /// @dev #625 WI-2a — the (owner, lendingAsset, collateralAsset, slot) key of a
@@ -2524,20 +2512,7 @@ library LibVaipakam {
         // carry-over offer deposited NO collateral, so a flipped "not
         // carry-over" read would withdraw/settle a batch that never existed).
         bool refinanceCarryOver;
-        // Slot 23 (packed alongside refinanceCarryOver) — #399 backstop v0
-        // (Role A). Borrower's opt-in deadline after which the treasury
-        // backstop may auto-fill this still-valid-but-unmatched offer
-        // (`BackstopFacet.backstopFill`). `0` ⇒ NOT backstop-eligible (default).
-        // Non-zero is validated at `createOffer` as
-        // `>= block.timestamp + minBackstopDelay && < expiresAt` (a genuine
-        // unmatched interval before the offer dies — never a first-choice
-        // route), AND the offer must be intent-fillable
-        // (`useFullTermInterest == true && allowsPartialRepay == false`, since
-        // the backstop fills via `matchIntent`). Append-only; flat (no
-        // sub-structing — viaIR stack). See
-        // `docs/DesignsAndPlans/BackstopVaultV0Design.md` §4.1.
-        uint64 backstopEligibleAfter;
-        // Slot 23 (packed alongside refinanceCarryOver + backstopEligibleAfter)
+        // Slot 23 (packed alongside refinanceCarryOver)
         // — #1193 (Pass-2 D3) NFT-rental buffer BPS snapshotted at create.
         // The prepay a rental offer vaults is `amount × durationDays × (1 +
         // bufferBps/10000)`; every later economic site (accept pull, cancel
@@ -5648,13 +5623,6 @@ library LibVaipakam {
         uint256 mandatoryAdapterVersion;          // min required; 0 = none
         mapping(address => uint256) adapterVersion;   // adapter proxy => version stamp
         mapping(address => bool) isAggregatorAdapter; // adapters this factory deployed
-        // ── #399 backstop v0 — the single treasury-seeded backstop vault ────
-        // One protocol-owned BackstopVault (no per-aggregator multiplicity, no
-        // ERC-4626 shares — single principal). Provisioned once by governance;
-        // holds per-asset-pair LenderIntents (Role A) + (PR 2) a free
-        // absorb-cash bucket. See BackstopVaultV0Design.md §2.
-        address backstopVaultTemplate; // shared UUPS BackstopVault impl
-        address backstopVault;         // the provisioned proxy (0 = unprovisioned)
         // ─── #633 — per-venue swap-adapter pause (APPEND-ONLY tail) ─────────
         /// @dev Keyed by adapter ADDRESS (robust to `swapAdapters` reordering /
         ///      removal). `true` ⇒ {LibSwap} / the claim retry loop skip this
@@ -5767,23 +5735,6 @@ library LibVaipakam {
         ///      Appended to the Storage tail — no existing slot shifts.
         mapping(uint256 => uint256) borrowerProceedsEncumbered;
         mapping(uint256 => address) borrowerProceedsEncumberedAsset;
-        // ─── #638 — backstop-only oracle-coverage knob (APPEND-ONLY tail) ───
-        /// @dev Minimum number of LIVE secondary price feeds (Tellor / API3 /
-        ///      DIA — configured + fresh + non-zero) a collateral asset must
-        ///      have for the TREASURY backstop to take it on. 0 ⇒ no requirement
-        ///      (the default — general permissionless behaviour; the Soft-2-of-N
-        ///      quorum's single-feed soft fallback still governs pricing). 1 (or
-        ///      2/3) ⇒ the backstop refuses collateral priced by fewer than that
-        ///      many secondaries, so protocol funds are never left holding
-        ///      single-feed-priced collateral. BACKSTOP-SCOPED ONLY — read
-        ///      solely by Role A (`backstopFill`) via {LibBackstopOracleGate};
-        ///      it never touches the general `OracleFacet` liquid-classification
-        ///      or any general liquidation path (#638 owner direction: the
-        ///      general path stays ungated). Range-bounded to [0, 3] in the
-        ///      setter. Declared at the `Storage` tail (NOT inside the embedded
-        ///      `ProtocolConfig`, which would shift every subsequent top-level
-        ///      slot — see the note at the end of `ProtocolConfig`).
-        uint8 backstopMinSecondaryOracleCoverage;
         // #662 — offer-accept term binding (anti-phishing). APPENDED AT THE TRUE
         // STORAGE TAIL (Codex #724 r2 P1) so applying this as a diamond upgrade
         // can't shift any pre-existing slot. `acceptNonceUsed[acceptor][nonce]`
@@ -5859,7 +5810,7 @@ library LibVaipakam {
         // Cleared in the same tx — a non-false value at rest is a bug (mirrors
         // `acceptAckActive`).
         bool saleVehicleCreate;
-        // Allow-set of protocol-managed vaults (sale vehicles / backstop) that are
+        // Allow-set of protocol-managed vaults (sale vehicles) that are
         // read at their raw tier (a terms bump does not re-lock them).
         mapping(address => bool) protocolManagedVault;
         // RETIRED (#3238): the replay nonce of the relayed `*BySig` risk-access
@@ -8284,9 +8235,8 @@ library LibVaipakam {
         ///      asset after the pointer moves on).
         mapping(uint64 => bool) rotationEpochArchived;
         mapping(uint64 => address) rotationEpochToken;
-        /// @dev #1219 review — (role, initiator) → the FREE-TIER bucket the backstop
-        ///      route (actor rule 3) and an unbound route (rule 4) charge: the outer
-        ///      initiator's permissionless baseline, kept apart from that address's
+        /// @dev #1219 review — (role, initiator) → the FREE-TIER bucket an unbound
+        ///      route (rule 4) charges: the initiator's permissionless baseline, kept apart from that address's
         ///      bonded bucket so a free-tier charge never re-clamps credit a deposit
         ///      bought, and a deposit never lifts a free-tier route.
         mapping(uint8 => mapping(address => CapacityBucket)) capacityFreeBuckets;
@@ -9281,28 +9231,6 @@ library LibVaipakam {
         ///      a mirror cache before the mirror's maximum age retires it.
         ///      Written only there. Base-only. Appended — append-only.
         mapping(address => uint40) lastTierCommitSec;
-        /// @dev #3849 — the backstop's daily lending limit, as a share in
-        ///      basis points of its lending capital in each asset. 0 = never
-        ///      set, read as `LibBackstopDailyLimit.DEFAULT_BPS` (never as no
-        ///      limit). Written only by `BackstopFacet.setBackstopDailyLimitBps`.
-        uint16 backstopDailyLimitBps;
-        /// @dev #3849 — per lending asset, what the backstop lent on the UTC
-        ///      day it names. Written only by `LibBackstopDailyLimit.consume`,
-        ///      from `MarketLedgerFacet.onSlotFilled`.
-        mapping(address => BackstopDayUse) backstopDayUse;
-        /// @dev #3849 — per lending asset, the principal out on the backstop's
-        ///      open loans: the sum over its (lending, collateral) pairs of
-        ///      `backstopPairCapital`. Its lending capital is this plus its
-        ///      lending balance in the asset (`LibBackstopDailyLimit.capitalOf`).
-        ///      Written only by `LibBackstopDailyLimit.syncPair`, from
-        ///      `MarketLedgerFacet`'s slot sync.
-        mapping(address => uint256) backstopCapital;
-        /// @dev #3849 — per (lending, collateral) pair, the backstop slot's
-        ///      live principal as last synced (the waiting money is the one
-        ///      lending balance per asset, not a pair figure).
-        ///      Written only by `LibBackstopDailyLimit.syncPair`. Appended —
-        ///      append-only.
-        mapping(address => mapping(address => uint256)) backstopPairCapital;
         /// @dev #3864 — when this network began closing (0 = open). While it
         ///      is non-zero no step may commit a wallet's money or standing
         ///      consent to a new position here; every position already open
@@ -9512,15 +9440,6 @@ library LibVaipakam {
     struct FallbackEndRecord {
         uint64 enteredAt;
         uint32 waitSeconds;
-    }
-
-    /// @notice #3849 — what the backstop lent in one lending asset on one UTC
-    ///         day. `day` is the day number (`block.timestamp / 1 days`);
-    ///         `used` is the principal opened on it. A record for an earlier
-    ///         day reads as zero used today.
-    struct BackstopDayUse {
-        uint64 day;
-        uint192 used;
     }
 
     /// @notice #3344 — a protected account's Ready settings. See
@@ -11465,12 +11384,6 @@ library LibVaipakam {
     uint256 internal constant KYC_THRESHOLD_NUMERAIRE_MIN_FLOOR = 100e18; // $100
     uint256 internal constant KYC_THRESHOLD_NUMERAIRE_MAX_CEIL = 1_000_000e18; // $1M
 
-    /// @notice #399 backstop v0 — default minimum seconds an offer must sit
-    ///         unmatched before its `backstopEligibleAfter` may fire (used when
-    ///         `protocolCfg.minBackstopDelay == 0`). 1 day: the backstop is a
-    ///         genuine unmatched-after-interval fallback, never first-choice.
-    uint64 internal constant BACKSTOP_MIN_DELAY_DEFAULT = 1 days;
-
     uint256 internal constant MAX_APPROVED_KEEPERS = 5;
     /// @dev #4325 — a user's keeper list may hold stopped addresses beyond
     ///      the live cap (a stop does not remove the user's own entry), but
@@ -12048,8 +11961,7 @@ library LibVaipakam {
     ///      `ConfigFacet.setRiskAccessGateEnabled` after that chain's liquidity
     ///      census, mirroring the `depthTieredLtvEnabled` rollout. Lives at the
     ///      `Storage` tail (NOT in `ProtocolConfig`, which would shift every
-    ///      subsequent top-level slot — same reason as
-    ///      `backstopMinSecondaryOracleCoverage`).
+    ///      subsequent top-level slot).
     function cfgRiskAccessGateEnabled() internal view returns (bool) {
         return storageSlot().riskAccessGateEnabled;
     }
@@ -12261,16 +12173,6 @@ library LibVaipakam {
         return v == 0 ? MIN_INTENT_FILL_NUMERAIRE_DEFAULT : v;
     }
 
-    /// @dev #399 backstop v0 — master backstop pause (both roles).
-    function cfgBackstopEnabled() internal view returns (bool) {
-        return storageSlot().protocolCfg.backstopEnabled;
-    }
-
-    /// @dev #399 backstop v0 — Role A (auto-counterparty) kill-switch.
-    function cfgBackstopFillEnabled() internal view returns (bool) {
-        return storageSlot().protocolCfg.backstopFillEnabled;
-    }
-
     /// @dev #633 — aggregator-adapter (#398) feature pause (default false=active).
     function cfgAggregatorAdaptersPaused() internal view returns (bool) {
         return storageSlot().protocolCfg.aggregatorAdaptersPaused;
@@ -12289,18 +12191,6 @@ library LibVaipakam {
     /// @dev #633 — peer-protocol LTV reads pause (default false=active).
     function cfgPeerLtvReadsPaused() internal view returns (bool) {
         return storageSlot().protocolCfg.peerLtvReadsPaused;
-    }
-
-    /// @dev #399 backstop v0 — mandatory min seconds before an offer's
-    ///      `backstopEligibleAfter` may fire; 0 ⇒ `BACKSTOP_MIN_DELAY_DEFAULT`.
-    function cfgMinBackstopDelay() internal view returns (uint64) {
-        uint64 v = storageSlot().protocolCfg.minBackstopDelay;
-        return v == 0 ? BACKSTOP_MIN_DELAY_DEFAULT : v;
-    }
-
-    /// @dev #399 backstop v0 — the provisioned treasury BackstopVault (0 = unset).
-    function getBackstopVault() internal view returns (address) {
-        return storageSlot().backstopVault;
     }
 
     /// @dev #1566 slice 2 — the AddCollateral top-up a FallbackPending loan

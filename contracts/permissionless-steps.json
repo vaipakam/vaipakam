@@ -45,18 +45,6 @@
       "class": "user",
       "why": "the user's own setting"
     },
-    "BackstopFacet.backstopFill(uint256)": {
-      "class": "keeper",
-      "pass": "positionUpkeep",
-      "flag": "BACKSTOP_FILL_ENABLED",
-      "evidence": "apps/keeper/src/positionUpkeep.ts",
-      "callerChooses": "which eligible borrower offer the backstop fills, and so which offer uses the day's room in its lending asset (first come, first served; the keeper's own order is oldest eligible first)",
-      "boundedBy": "the backstop's daily limit per lending asset per UTC day, a governed share of its lending capital in the asset (LibBackstopDailyLimit.consume, checked in MarketLedgerFacet.onSlotFilled, #3849); the borrower's own opt-in and its deadline, the offer's whole amount and terms, the pair's funded capital and exposure cap, and the liquidity, oracle-coverage, calm-price and sanctions gates (BackstopFacet.backstopFill, LibIntentFill.admitFill)"
-    },
-    "BackstopVaultImplementation.initialize(address)": {
-      "class": "init",
-      "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
-    },
     "CcipMessenger.initialize(address)": {
       "class": "init",
       "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
@@ -1173,10 +1161,6 @@
     "ReadyBalanceFacet.releaseReady(address,address,uint256)": {
       "class": "gated",
       "gate": "the account itself or one of its active signers (`_requireOwnerOrSigner` refuses any other msg.sender); it only moves Ready back to the Protected balance (#3344)"
-    },
-    "BackstopFacet.setOfferBackstopEligible(uint256,uint64)": {
-      "class": "user",
-      "why": "the holder of a borrower offer's position token opts its own offer into backstop eligibility. The gate is a self-call to the one holder rule on OfferBookFacet (#3744), which this reader does not follow; the caller can only be the token's holder, so no keeper is owed"
     },
     "CollectionOfferFacet.reduceCollectionLoans(uint256,uint16)": {
       "class": "user",

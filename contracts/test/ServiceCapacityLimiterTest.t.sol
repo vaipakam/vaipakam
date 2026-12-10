@@ -2,13 +2,12 @@
 pragma solidity 0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
-import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIToken} from "../src/token/VPFIToken.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {ServiceCapacityFacet} from "../src/facets/ServiceCapacityFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibServiceCapacity} from "../src/libraries/LibServiceCapacity.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -35,7 +34,7 @@ contract ServiceCapacityLimiterTest is SetupTest {
     event CapacityBucketReset(uint8 indexed role, address indexed actor, uint64 fromEpoch, uint64 toEpoch);
     event CapacityCurveSet(uint8 indexed role, uint256 freeTier, uint256 freeRatePerSec, uint256 bondAt4x, uint256 classCost, uint64 epoch);
 
-    address internal backstopVault;
+    address internal unboundAdapter;
 
     function setUp() public {
         setupHelper();
@@ -51,13 +50,10 @@ contract ServiceCapacityLimiterTest is SetupTest {
         _f().bindServiceCapacityEscrow();
         _f().setServiceCapacityEnabled(true);
         _f().setArmingFeeRate(1e16); // 1% of newly armed principal
-        // The backstop vault, whose fill the free-tier route charges to its initiator (#2459 r4).
-        vm.startPrank(owner);
-        BackstopFacet(address(diamond)).initializeBackstopVaultImplementation();
-        backstopVault = BackstopFacet(address(diamond)).provisionBackstopVault();
-        // #3431 — the vault code fixes the backstop (test convenience).
-        LibTestVaultBeacon.sync(address(diamond));
-        vm.stopPrank();
+        // An adapter with no bound operator, whose fill the free-tier route
+        // charges to the transaction's originator (#2459 r4).
+        unboundAdapter = makeAddr("unbound adapter");
+        TestMutatorFacet(address(diamond)).setAggregatorAdapterRaw(unboundAdapter, address(0));
         vm.warp(1_000_000);
     }
 
@@ -65,12 +61,11 @@ contract ServiceCapacityLimiterTest is SetupTest {
     function _curve() internal { _f().setCapacityCurve(SOLVER, FREE, RATE, AT4X, COST); }
     /// @dev A DIRECT caller's charge: the route names the caller itself (rule 1).
     function _spend(address actor) internal { vm.prank(address(diamond)); _f().capacityChargeInternal(SOLVER, actor); }
-    /// @dev A FREE-TIER charge, through the real route (#2459 r4): the backstop vault's
-    ///      fill with no recorded initiator, so the route names the transaction's
-    ///      originator — `actor` — at the free tier (rules 3 and 4).
-    ///      The vault is read BEFORE the prank: a call in the arguments would consume it.
+    /// @dev A FREE-TIER charge, through the real route (#2459 r4): an unbound
+    ///      adapter's fill, so the route names the transaction's originator —
+    ///      `actor` — at the free tier (rule 3).
     function _spendFree(address actor) internal {
-        address vault = backstopVault;
+        address vault = unboundAdapter;
         vm.prank(address(diamond), actor);
         _f().capacityChargeInternal(SOLVER, vault);
     }
@@ -247,7 +242,7 @@ contract ServiceCapacityLimiterTest is SetupTest {
         _spend(op);
     }
 
-    /// @dev The free-only spend ignores the deposit (the backstop route's rule): an actor
+    /// @dev The free-only spend ignores the deposit (the unbound route's rule): an actor
     ///      holding bondAt4x still accrues at the free rate for it.
     function test_FreeOnly_IgnoresTheDeposit() public {
         _curve();
@@ -282,7 +277,7 @@ contract ServiceCapacityLimiterTest is SetupTest {
         assertEq(_accrued(op), 0);
     }
 
-    /// @dev Rule 3 — the backstop/unbound FREE-TIER bucket is its own: a bonded operator's stored
+    /// @dev Rule 3 — the unbound FREE-TIER bucket is its own: a bonded operator's stored
     ///      credit above the free tier survives a free-tier charge, which is never clamped onto it.
     function test_FreeTier_IsItsOwnBucket_NeverReclampsTheBonded() public {
         _curve();

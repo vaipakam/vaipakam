@@ -48,7 +48,7 @@ import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
  *      across the codebase.
  *
  *      #1219 (S-4) — HOST SPLIT. `matchIntent` (the standing-intent fill the
- *      solver / backstop / adapter routes enter) lives in
+ *      solver / adapter routes enter) lives in
  *      `OfferMatchIntentFacet` since the capacity gates landed: this facet
  *      sat 293 B under EIP-170, less than one cross-facet call, so the three
  *      fill gates could not inline here. The match-execution core both hosts

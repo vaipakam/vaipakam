@@ -98,7 +98,7 @@ library LibFallbackCustody {
     /// @param move         The kind of move ({Move}).
     /// @param counterparty The other side of the move, as the caller names it:
     ///                     the recipient of a debit that leaves the vault
-    ///                     (treasury, lender, backstop vault, matcher, or the
+    ///                     (treasury, lender, matcher, or the
     ///                     Diamond for `RetryPulled`). A `ToTreasury` or
     ///                     `ToLender` debit names whose slice left the ROW,
     ///                     not that it arrived: a slice the token refuses is

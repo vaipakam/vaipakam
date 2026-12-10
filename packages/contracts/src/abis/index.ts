@@ -8,7 +8,6 @@ import LenderIntentFacetABI from './LenderIntentFacet.json';
 // combined Diamond ABI since its functions live on the adapter, not the Diamond).
 import AggregatorAdapterFactoryFacetABI from './AggregatorAdapterFactoryFacet.json';
 import AggregatorAdapterImplementationABI from './AggregatorAdapterImplementation.json';
-import BackstopFacetABI from './BackstopFacet.json';
 import ConsolidationFacetABI from './ConsolidationFacet.json';
 // #671 — self-sovereign progressive risk-access facet.
 import RiskAccessFacetABI from './RiskAccessFacet.json';
@@ -17,7 +16,6 @@ import RiskAccessFacetABI from './RiskAccessFacet.json';
 import RiskPreviewFacetABI from './RiskPreviewFacet.json';
 // #1212 (E-10 Claim-All) — generic best-effort delegatecall batcher.
 import MulticallFacetABI from './MulticallFacet.json';
-import BackstopVaultImplementationABI from './BackstopVaultImplementation.json';
 import OfferAcceptFacetABI from './OfferAcceptFacet.json';
 import OfferPreviewFacetABI from './OfferPreviewFacet.json';
 import OfferCancelFacetABI from './OfferCancelFacet.json';
@@ -115,7 +113,7 @@ import LenderSideFacetABI from './LenderSideFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
 // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
 import SaleAdmissionFacetABI from './SaleAdmissionFacet.json';
-// #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
+// #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
 import IntentPreviewFacetABI from './IntentPreviewFacet.json';
 import ExitInstructionFacetABI from './ExitInstructionFacet.json';
 import LendingBalanceFacetABI from './LendingBalanceFacet.json';
@@ -279,8 +277,6 @@ export {
   LenderIntentFacetABI,
   AggregatorAdapterFactoryFacetABI,
   AggregatorAdapterImplementationABI,
-  BackstopFacetABI,
-  BackstopVaultImplementationABI,
   ConsolidationFacetABI,
   RiskAccessFacetABI,
   RiskPreviewFacetABI,

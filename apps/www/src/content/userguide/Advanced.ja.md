@@ -2156,7 +2156,7 @@ Basic は単一値のリクエストを出します。`amount` = `amountMax`、`
 
 ### Borrow: リクエストのフル手数料タリフ
 
-オプトインは `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)` で、作成者が `createOffer` の後に送り、貸し手がリクエストを受けた後は `OfferAlreadyAccepted` で拒否されます。`maxCStar` はゼロより大きくなければなりません（`FullTariffMaxCStarRequired`）。フォームはスイッチを `getFeeEntitlementConfig()` から、タリフを `quoteCStar(lendingAsset, principal, durationDays)` から表示し、範囲では `amount` と `amountMax` で読みます。上限の既定値は `amountMax` での見積もりです。各受諾で、手数料はそのローンの元本で算定した `C*` を取りますが、それはスイッチがオンで、元本に価格と流動性があり、`C* ≤ maxCStar` で、保管庫の空き VPFI（`getTrackedVPFIBalance` で上限を付けた保管庫残高から有効な担保権を引いたもの、`getFreeBalance` 経由）で足りる場合だけです。そうでなければ `FeeEntitlementDisabled`、`FeeEntitlementFullOptInFailed`、`FeeEntitlementTariffAboveAuth` で巻き戻ります。ただし `allowDowngrade` ならタリフなしでローンが開きます。借り手のローン手数料割引は `FULL_MODE_FEE_DISCOUNT_BONUS_BPS`（1000）上がり、`MAX_FEE_DISCOUNT_BPS`（5000）が上限です。確認画面はすべてのローンが拒否される選択を止め、オプトインは `getOffer` を読み直して測ります（`creatorFull`、`creatorMaxCStar`、`creatorAllowFullDowngrade`）。未充足リクエストへのバックストップ融資は、このアプリではまだ提供していません。
+オプトインは `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)` で、作成者が `createOffer` の後に送り、貸し手がリクエストを受けた後は `OfferAlreadyAccepted` で拒否されます。`maxCStar` はゼロより大きくなければなりません（`FullTariffMaxCStarRequired`）。フォームはスイッチを `getFeeEntitlementConfig()` から、タリフを `quoteCStar(lendingAsset, principal, durationDays)` から表示し、範囲では `amount` と `amountMax` で読みます。上限の既定値は `amountMax` での見積もりです。各受諾で、手数料はそのローンの元本で算定した `C*` を取りますが、それはスイッチがオンで、元本に価格と流動性があり、`C* ≤ maxCStar` で、保管庫の空き VPFI（`getTrackedVPFIBalance` で上限を付けた保管庫残高から有効な担保権を引いたもの、`getFreeBalance` 経由）で足りる場合だけです。そうでなければ `FeeEntitlementDisabled`、`FeeEntitlementFullOptInFailed`、`FeeEntitlementTariffAboveAuth` で巻き戻ります。ただし `allowDowngrade` ならタリフなしでローンが開きます。借り手のローン手数料割引は `FULL_MODE_FEE_DISCOUNT_BONUS_BPS`（1000）上がり、`MAX_FEE_DISCOUNT_BPS`（5000）が上限です。確認画面はすべてのローンが拒否される選択を止め、オプトインは `getOffer` を読み直して測ります（`creatorFull`、`creatorMaxCStar`、`creatorAllowFullDowngrade`）。
 
 <a id="lend-start"></a>
 
@@ -2422,7 +2422,7 @@ Positions は共通のリーダーを通して Home と同じ保有一覧を読�
 
 ### オファーを変更する
 
-`OfferMutateFacet.modifyOffer(offerId, {amount, amountMax, interestRateBps, interestRateBpsMax, collateralAmount, collateralAmountMax}, validUntil)` を使い、`validUntil` はチェーンの時刻から取ります（#3412）。ファセットは変わるグループだけを検査します。それぞれの `LibOfferShape` の規則（上限以下の正の下限、全部か無しの `fillMode` では金額が一つ、金利の上限は最大 10,000 bps、貸し手の担保の数値は一つ）、`amountFilled` や `collateralAmountFilled` を下回らないこと、金額の変更ではケイデンスの規則と価値の下限、金額や担保の変更ではオファーの上下限です。作成者以外、受け入れ済みのオファー、一時停止中の資産やプロトコル、制裁対象の呼び出し元、設定済みの `parallelSaleOrderHash`、消費済みまたはリンク済みの売却用オファー、オフセット用オファーは拒否され、借り換えの印が付いたオファーは金額と担保を保ちます。貸し手の ERC-20 オファーは `amountMax` の差を、ERC-20 担保の借り手の ERC-20 リクエストは `collateralAmountMax` の差を精算します。増加分はウォレットが Diamond に与えた承認のもとで `vaultDepositERC20` によりウォレットから引き出され、減少分は理由 `OFFER_REFUND` でボールトの出金経路から出ていき、保護モードはそれをキューに入れるか保留します。変更は `termsSetAt` を打ち直すため約定は `getMinTermsAgeSec` だけ待ち、`backstopEligibleAfter` は消去されます。確認画面は同じブロックで `getOffer`、`getOffersWithState`、`getOfferLinkedLoanId`、`paused()`、`getMinTermsAgeSec`、作成者の保護アカウント、引き出しがある場合はウォレットの残高と承認を読み、`modifyOffer` を試行します。引き出しが承認を超えるときは正確な承認の後に試行します。完了カードは `OfferModified` を確認内容と照合し、トークンの移転と支払い記録を計測します。マッチングのセクションの金利の差は、読者の範囲のうち相手側の境界を相手の最も近い境界で埋めます（#3659）。
+`OfferMutateFacet.modifyOffer(offerId, {amount, amountMax, interestRateBps, interestRateBpsMax, collateralAmount, collateralAmountMax}, validUntil)` を使い、`validUntil` はチェーンの時刻から取ります（#3412）。ファセットは変わるグループだけを検査します。それぞれの `LibOfferShape` の規則（上限以下の正の下限、全部か無しの `fillMode` では金額が一つ、金利の上限は最大 10,000 bps、貸し手の担保の数値は一つ）、`amountFilled` や `collateralAmountFilled` を下回らないこと、金額の変更ではケイデンスの規則と価値の下限、金額や担保の変更ではオファーの上下限です。作成者以外、受け入れ済みのオファー、一時停止中の資産やプロトコル、制裁対象の呼び出し元、設定済みの `parallelSaleOrderHash`、消費済みまたはリンク済みの売却用オファー、オフセット用オファーは拒否され、借り換えの印が付いたオファーは金額と担保を保ちます。貸し手の ERC-20 オファーは `amountMax` の差を、ERC-20 担保の借り手の ERC-20 リクエストは `collateralAmountMax` の差を精算します。増加分はウォレットが Diamond に与えた承認のもとで `vaultDepositERC20` によりウォレットから引き出され、減少分は理由 `OFFER_REFUND` でボールトの出金経路から出ていき、保護モードはそれをキューに入れるか保留します。変更は `termsSetAt` を打ち直すため約定は `getMinTermsAgeSec` だけ待ちます。確認画面は同じブロックで `getOffer`、`getOffersWithState`、`getOfferLinkedLoanId`、`paused()`、`getMinTermsAgeSec`、作成者の保護アカウント、引き出しがある場合はウォレットの残高と承認を読み、`modifyOffer` を試行します。引き出しが承認を超えるときは正確な承認の後に試行します。完了カードは `OfferModified` を確認内容と照合し、トークンの移転と支払い記録を計測します。マッチングのセクションの金利の差は、読者の範囲のうち相手側の境界を相手の最も近い境界で埋めます（#3659）。
 
 <a id="lend-auto"></a>
 
@@ -2638,7 +2638,7 @@ NFTはレンタルの間ずっとあなたのボールトに留まり、レン�
 
 ### プロトコルコンソール：読み取るスイッチ
 
-設定から読むもの：`partialFillEnabled`、`lenderIntentEnabled`、`periodicInterestEnabled`（クラス 1a）、`autoExtendEnabled`、`autoRefinanceEnabled`（クラス 1b）、`keepersPaused`（クラス 4）。このバージョンでは名前のみで読まないもの：フル手数料タリフ、ソルバーの容量制限、内部マッチング清算と割引清算、担保売却のリスティング、バックストップへの参加、キーパー報酬、リスクアクセスゲート、手数料割引の価格ソース、報酬保管の切り替え、報酬請求の期限。値は実効値のゲッターから得るため、ガバナンスが設定していない箇所には既定値が適用されます。ゼロの金利モデル、アドレス、シンボル、ID は未設定、ゼロのダスト下限はオフ、空の猶予スケジュールは組み込みの既定、ゼロの `autoPauseAvailableAt` は「なし」と表示します。インデックスが変更を検知できない設定は、スナップショットから表示する際に注記されます。
+設定から読むもの：`partialFillEnabled`、`lenderIntentEnabled`、`periodicInterestEnabled`（クラス 1a）、`autoExtendEnabled`、`autoRefinanceEnabled`（クラス 1b）、`keepersPaused`（クラス 4）。このバージョンでは名前のみで読まないもの：フル手数料タリフ、ソルバーの容量制限、内部マッチング清算と割引清算、担保売却のリスティング、キーパー報酬、リスクアクセスゲート、手数料割引の価格ソース、報酬保管の切り替え、報酬請求の期限。値は実効値のゲッターから得るため、ガバナンスが設定していない箇所には既定値が適用されます。ゼロの金利モデル、アドレス、シンボル、ID は未設定、ゼロのダスト下限はオフ、空の猶予スケジュールは組み込みの既定、ゼロの `autoPauseAvailableAt` は「なし」と表示します。インデックスが変更を検知できない設定は、スナップショットから表示する際に注記されます。
 
 <a id="recover-adopt"></a>
 

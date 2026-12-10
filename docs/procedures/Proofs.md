@@ -116,12 +116,12 @@ the lien is released once, and a released lien arms no claim.
 - **Bounds:** as rule 1.
 - **Mutations:** `rule2-release-keeps-amount.patch` leaves a released lien
   its amount (the proof must fail); `rule2-rearm-ignores-released.patch`
-  makes the backstop absorb re-arm from a released row (the static checks
+  makes a defaulted fold re-arm from a released row (the static checks
   must refuse it).
 
 **Not held: "no claim row is paid twice".** The card first named this
-property. It does not hold of the claim row: the backstop absorb and the
-defaulted fold in `ClaimFacet`, and the defaulted fold in
+property. It does not hold of the claim row: the defaulted fold in
+`ClaimFacet`, and the defaulted fold in
 `FallbackCustodyFacet`, write the borrower row's claimed flag back to false
 after a terminal, re-arming it from the live collateral lien. So the row's
 flag is not a once-only guard, and the bound on what a borrower claim pays

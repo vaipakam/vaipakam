@@ -26,9 +26,10 @@ library RegistryKeys {
     // the Diamond reads through `LibTreasury`; a registry copy could only
     // disagree with it.
 
-    // #3391 — BACKSTOP, SWAP_ADAPTERS and CONDUITS are retired. Since
-    // #3431 ("check outcomes, not identities") the vault reads no registry:
-    // the backstop, the order protocol and the default conduit are constants
+    // #3391 — three keys are retired (one went with the platform's own
+    // lending vault, #4137; SWAP_ADAPTERS and CONDUITS). Since #3431 ("check
+    // outcomes, not identities") the vault reads no registry: the order
+    // protocol and the default conduit are constants
     // of the vault code, a swap-out is bounded by its own max-in and min-out,
     // and the Diamond keeps its swap adapters in its own storage. A key that
     // nothing reads would only invite a seeding nobody checks.

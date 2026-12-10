@@ -225,8 +225,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
     /// @dev VLT-202 — the refusals of every creation except a payee's: the
     ///      public step's, and one a platform step makes for its own caller.
     ///      No vault for the zero address, a vault, or the platform's own
-    ///      addresses (the backstop is not one of them: it lends through an
-    ///      ordinary vault it owns, VLT-212). In a pause only a payer's own
+    ///      addresses. In a pause only a payer's own
     ///      vault is created, inside a step a pause keeps open (a repayment
     ///      or a collateral top-up, PLT-041): the wallet created for must be
     ///      the caller of that guarded step, and the public step is refused.

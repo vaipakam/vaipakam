@@ -18,7 +18,6 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchIntentFacet} from "../src/facets/OfferMatchIntentFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
@@ -548,25 +547,6 @@ contract PriorityRoutingPerkTest is SetupTest {
         assertFalse(_priority(), "not opted in");
 
         _setPriority(false); // opting out is always allowed
-    }
-
-    /// @dev The backstop vault is refused by name (before the active-intent check:
-    ///      it has no intent here, and the error is the protocol-owner one).
-    function test_BackstopVaultOwner_Refused() public {
-        vm.startPrank(owner);
-        BackstopFacet(address(diamond)).initializeBackstopVaultImplementation();
-        address vault = BackstopFacet(address(diamond)).provisionBackstopVault();
-        // #3431 — the vault code fixes the backstop (test convenience).
-        LibTestVaultBeacon.sync(address(diamond));
-        vm.stopPrank();
-        assertTrue(vault != address(0), "fixture-live: backstop vault provisioned");
-
-        vm.prank(vault);
-        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.LenderIntentPriorityProtocolOwner.selector, vault));
-        _intentFacet().setLenderIntentPriority(mockERC20, mockCollateralERC20, 0, true);
-
-        vm.prank(vault);
-        _intentFacet().setLenderIntentPriority(mockERC20, mockCollateralERC20, 0, false); // opt-out allowed
     }
 
     /// @dev Opting in is Tier-1 sanctions-gated; opting out is not, so a flagged

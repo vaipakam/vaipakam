@@ -278,8 +278,8 @@ contract LenderIntentFacet is
     ///                   a standing intent is a standing offer, so setting or
     ///                   re-pricing one is price-exposed and a transaction that
     ///                   lands after this reverts. A contract registering an
-    ///                   intent inside its own transaction (the backstop vault,
-    ///                   the aggregator adapter) has no queue to wait in and
+    ///                   intent inside its own transaction (the aggregator
+    ///                   adapter) has no queue to wait in and
     ///                   passes the current block's timestamp.
     function setLenderIntent(
         address lendingAsset,
@@ -478,7 +478,7 @@ contract LenderIntentFacet is
     ///         entry point (`setLenderIntent` is `whenNotPaused`); opting OUT
     ///         stays open during a pause, since revoking consent is containment
     ///         (Codex #2563 r3). A protocol-run owner — an
-    ///         aggregator adapter or the backstop vault — is refused by name: those
+    ///         aggregator adapter — is refused by name: those
     ///         are not perk buyers, and the flag could never be used.
     function setLenderIntentPriority(address lendingAsset, address collateralAsset, uint8 slot, bool enabled)
         external
@@ -488,7 +488,7 @@ contract LenderIntentFacet is
         if (enabled) {
             LibPausable.requireNotPaused();
             LibVaipakam._assertNotSanctioned(msg.sender);
-            if (s.isAggregatorAdapter[msg.sender] || msg.sender == s.backstopVault) {
+            if (s.isAggregatorAdapter[msg.sender]) {
                 revert IVaipakamErrors.LenderIntentPriorityProtocolOwner(msg.sender);
             }
             if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) revert LenderIntentNotActive();

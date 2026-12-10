@@ -262,6 +262,11 @@
         "D|vaipakam|659|0|lifetimeLendingAssets._inner._values",
         "D|vaipakam|694|0|openPayoutIds._inner._values",
         "D|vaipakam|745|0|integratorIds",
+        "L|uups:BackstopVaultImplementation|0|0|address|diamond",
+        "L|vaipakam@19[uint256]|23|11|bool|offers[].creatorFull",
+        "L|vaipakam@19[uint256]|23|12|bool|offers[].creatorAllowFullDowngrade",
+        "L|vaipakam@19[uint256]|23|1|uint64|offers[].backstopEligibleAfter",
+        "L|vaipakam@19[uint256]|23|9|uint16|offers[].rentalBufferBpsAtCreate",
         "L|vaipakam@268[address]@0[address]|0|0|uint256|backstopAbsorbCash[][]",
         "L|vaipakam@269[address]@0[address]|0|0|uint256|backstopAbsorbExposure[][]",
         "L|vaipakam@270[address]@0[address]|0|0|uint256|backstopAbsorbCap[][]",
@@ -1189,10 +1194,15 @@
         "L|vaipakam@802[uint256]|1|0|uint256|advancePast[].advanced",
         "L|vaipakam@802[uint256]|2|0|uint256|advancePast[].interestPaid",
         "L|vaipakam@802[uint256]|3|0|uint256|advancePast[].shortfall",
+        "L|vaipakam|136|10|bool|protocolCfg.backstopEnabled",
+        "L|vaipakam|136|11|bool|protocolCfg.backstopFillEnabled",
+        "L|vaipakam|136|12|uint64|protocolCfg.minBackstopDelay",
         "L|vaipakam|136|20|bool|protocolCfg.backstopAbsorbEnabled",
         "L|vaipakam|136|21|bool|protocolCfg.aggregatorAdaptersPaused",
         "L|vaipakam|136|22|bool|protocolCfg.keepersPaused",
         "L|vaipakam|136|23|bool|protocolCfg.peerLtvReadsPaused",
+        "L|vaipakam|266|0|address|backstopVaultTemplate",
+        "L|vaipakam|267|0|address|backstopVault",
         "L|vaipakam|274|0|uint16|partialLiqTargetHfCeilingBps",
         "L|vaipakam|274|2|uint16|partialLiqDeepUnderwaterHfBps",
         "L|vaipakam|275|0|uint256|liquidationDustFloorNumeraire",
@@ -1918,7 +1928,6 @@
         "W|vaipakam@651[uint32]@0[]|32",
         "W|vaipakam@653[uint256]@0[]|64",
         "W|vaipakam@659[]|32",
-        "W|vaipakam@662[address]@0[]|32",
         "W|vaipakam@664[address]@0[]|32",
         "W|vaipakam@667[address]@0[uint64]@0[]|32",
         "W|vaipakam@668[address]@0[uint64]@0[]|32",
@@ -1939,7 +1948,7 @@
         "W|vaipakam@777[address]@0[]|32",
         "W|vaipakam@786[uint256]@0[]|96"
       ],
-      "reason": "#4137 claims side: the backstop's absorb route (Role B) is removed before any live deploy. Its storage goes with it: protocolCfg.backstopAbsorbEnabled (inline in Storage, so every later Storage field moves) and the absorb mappings backstopAbsorbCash, backstopAbsorbExposure, backstopAbsorbCap, lenderBackstopOptIn and backstopWarehousedCollateral. Every chain crosses this by fresh deploy."
+      "reason": "#4137, both sides against W7 2343f8d8e98: the backstop is removed before any live deploy. The claims side removes the absorb route (Role B) and its buckets, caps and exposure; the fills side removes the fill route (Role A), the backstop vault, its template and pointer, its capital records, its daily limit and oracle-coverage settings, the backstop switches and delay, and the offer's eligibility time. Every later field moves up. Fresh deploy only; no chain is upgraded in place across this."
     }
   ]
 }

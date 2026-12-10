@@ -239,7 +239,7 @@ walked the same flow as PF-230 and is not carried twice.
 | PF-165 | Advanced | Locked borrower NFT cannot transfer during offset/listing, then unlocks after completion/cancel. | Transfer availability matches lock lifecycle. | unit/integration | Keep focused tests; optional script. |
 | PF-166 | Read | NFT metadata/status updates through offer, active loan, claimable, closed/defaulted. | NFT verifier and wallets show coherent state. | unit/integration + frontend | Add metadata snapshot tests if absent. |
 
-### Default, Liquidation, Rescue, And Backstop
+### Default, Liquidation And Rescue
 
 | ID | Audience | Positive flow | Expected end state | Current coverage | Script need |
 | --- | --- | --- | --- | --- | --- |
@@ -252,8 +252,8 @@ walked the same flow as PF-230 and is not carried twice.
 | PF-186 | Advanced | Lender claims fallback after retry fails/succeeds. | Fallback becomes terminal; claim paid once. | unit/integration | Add script with deterministic mock. |
 | PF-187 | Advanced | Internal-match liquidation positive rescue. | Compatible internal liquidity closes/reduces distressed loan. | unit/integration | Add script after stable setup. |
 | PF-188 | Advanced | Internal-match top-up unwind. | Top-up accounting unwinds without double pay. | unit/integration | Keep focused tests. |
-| PF-189 | Advanced | Treasury backstop Role A absorbs eligible collateral. | Backstop capacity decreases; borrower/lender settlement coherent. | unit/integration | Add script when runbook needs it. |
-| PF-190 | Advanced | Treasury backstop Role B buyout is offered and accepted. | Lender exits through cash buyout within constraints. | unit/integration | Add script if user-facing. |
+| PF-189 | Retired | (Retired with the backstop, #4137: the platform never lends or buys.) | | | |
+| PF-190 | Retired | (Retired with the backstop, #4137.) | | | |
 | PF-191 | Operator | Flash-loan liquidator happy path. | Receiver borrows, swaps, repays provider, returns profit. | unit/integration + fork | Keep fork tests; not general positive script. |
 
 ### Borrower Preclose, Refinance, And Auto Lifecycle

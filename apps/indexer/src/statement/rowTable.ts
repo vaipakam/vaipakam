@@ -2128,7 +2128,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   IntentMatched: 'Opens the loan whose LoanInitiated states the amounts.',
   IntentPriorityFill: 'Opens the loan whose LoanInitiated states the amounts.',
   InstantLoanOpened: 'Opens the loan whose LoanInitiated states the amounts.',
-  BackstopFilled: 'Opens the loan whose LoanInitiated states the amounts.',
   FeeEntitlementRepriced: 'Records which fee tariff applies; moves nothing.',
   LenderEntryStamped: 'Records a discount tier; moves nothing.',
   TierExclusionUpdated: 'Records a discount tier input; moves nothing.',
@@ -2177,7 +2176,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   HeldLegParked: 'An open-loan lender payment waiting in the payer’s own vault; the payment is stated by the event that made it.',
   HeldLegReleased: 'The parked lender payment of a payment already stated.',
   SanctionedProceedsLocked: 'Where a payout already stated waits; its loan id can also be an offer id.',
-  BackstopLoanClaimed: 'The treasury’s backstop recovering, not a user’s holdings.',
   // Standing instructions and reserves inside the holder's own vault.
   BorrowingReserveFunded: 'Money placed from the holder’s wallet into its own vault and set aside there.',
   BorrowingReserveWithdrawn: 'Money released from the holder’s own reserve; a move to another wallet is stated by its VaultOutflow.',
