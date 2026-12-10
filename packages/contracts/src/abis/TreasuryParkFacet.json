@@ -1361,6 +1361,27 @@
   },
   {
     "type": "error",
+    "name": "ExposureLimitReached",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "roomLeft",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "pledging",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "FeeEntitlementChargeFailed",
     "inputs": []
   },

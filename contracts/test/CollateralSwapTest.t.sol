@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestExposure} from "./helpers/LibTestExposure.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {InstantMarketBase} from "./InstantMarketTest.t.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
@@ -329,6 +330,22 @@ contract CollateralSwapTest is InstantMarketBase {
         uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
         vm.prank(taker);
         vm.expectRevert();
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        assertEq(_vaultBal(taker, mockCollateralERC20), vaultBefore, "nothing sold");
+        assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "loan unchanged");
+    }
+
+    /// @dev #4164 (PRC-540) — the swap pledges the collateral in the new
+    ///      asset as an opening would, so a new asset whose exposure limit
+    ///      is full refuses it, and nothing is sold.
+    function test_refusedWhenTheNewAssetsExposureLimitIsFull() public {
+        uint256 loanId = _open(true);
+        LibTestExposure.setPledged(address(diamond), newColl, 1e30);
+        uint256 vaultBefore = _vaultBal(taker, mockCollateralERC20);
+        LibSwap.AdapterCall[] memory calls = _calls();
+        uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
+        vm.prank(taker);
+        vm.expectPartialRevert(IVaipakamErrors.ExposureLimitReached.selector);
         CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
         assertEq(_vaultBal(taker, mockCollateralERC20), vaultBefore, "nothing sold");
         assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "loan unchanged");

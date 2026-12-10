@@ -338,6 +338,8 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
             cadence: o.periodicInterestCadence,
             principal: principal
         });
+    }
+
     /// @dev #4164 — whether the exposure limit admits a loan from `offerId`
     ///      pledging `amount` of `asset`: asked of the concentration host by
     ///      the rule loan opening applies. A pledge that is not ERC-20 is not

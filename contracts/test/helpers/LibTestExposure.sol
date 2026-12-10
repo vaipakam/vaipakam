@@ -11,7 +11,7 @@ import {OracleFacet} from "../../src/facets/OracleFacet.sol";
 /// @dev    The exposure limit sizes from min(measured, proven) (PRC-540), so
 ///         a suite that opens loans against a large collateral and is not
 ///         about the limit gives the asset the tier it measures. The slot is
-///         `confidenceTier[asset]` in the Diamond storage, Storage slot 789
+///         `confidenceTier[asset]` in the Diamond storage, Storage slot 804
 ///         (contracts/storage-layout/layout.golden.json), and the proven tier
 ///         is byte 1 of that word; the other bytes are kept. A layout change
 ///         that moves it shows at once in `CollateralConcentrationTest`,
@@ -25,7 +25,7 @@ library LibTestExposure {
     }
 
     function slotOf(address asset) internal pure returns (bytes32) {
-        return keccak256(abi.encode(asset, _base() + 789));
+        return keccak256(abi.encode(asset, _base() + 804));
     }
 
     function setProven(address diamond, address asset, uint8 tier) internal {

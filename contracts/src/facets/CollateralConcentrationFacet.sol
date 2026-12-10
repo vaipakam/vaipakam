@@ -276,21 +276,6 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         return (c.capBps, c.tier, c.level, c.loweredCapBinds);
     }
 
-    /// @notice Refuses when `asset`'s pledged total, which already counts
-    ///         the `added` a step has just pledged in it, is past the
-    ///         exposure limit (PRC-540). The collateral swap asks it (#4191):
-    ///         its lien moves the pledge onto the new asset before its checks
-    ///         run, so the total is read as it stands. Reverts
-    ///         `ExposureLimitReached` with the room there was before the
-    ///         step, and on an unreadable price as {openingCap} does.
-    function requirePledgedWithinLimit(address asset, uint256 added) external view {
-        if (added == 0) return;
-        Exposure memory e = _exposure(asset, _measuredTier(asset), true);
-        if (e.pledged <= e.limitAmount) return;
-        uint256 before = e.pledged > added ? e.pledged - added : 0;
-        revert IVaipakamErrors.ExposureLimitReached(asset, e.limitAmount > before ? e.limitAmount - before : 0, added);
-    }
-
     /// @notice Whether a loan opened now from `offerId` (0 = an offer not
     ///         yet stored), pledging `amount` of ERC-20 `asset`, would pass
     ///         the exposure limit at loan opening, by the rule
@@ -315,7 +300,9 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     ///         fits under its exposure limit now (PRC-540). For a step that
     ///         re-pledges a loan's collateral after releasing the old pledge
     ///         in the same transaction (the obligation handover), which asks
-    ///         only when the new pledge is the larger (PRC-541).
+    ///         only when the new pledge is the larger (PRC-541), and for the
+    ///         collateral swap (#4191), which pledges the loan's collateral
+    ///         in a new asset.
     /// @dev    Reverts on an unreadable price, as loan opening does.
     function requireExposureRoom(address asset, uint256 amount) external view {
         Exposure memory e = _exposure(asset, _tiers(asset, false), true);

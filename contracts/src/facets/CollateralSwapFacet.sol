@@ -199,6 +199,11 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         address lender,
         uint8 slot
     ) private {
+        // #4164 (PRC-540) — the loan's collateral is pledged in the new asset
+        // as an opening would pledge it, so that asset's exposure limit
+        // admits it first. The old pledge was in another asset, so its
+        // release frees no room here.
+        CollateralConcentrationFacet(address(this)).requireExposureRoom(newAsset, amount);
         LibLoanCollateral.replaceAsset(loan, newAsset, amount);
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(CollateralLienFacet.recreateCollateralLien.selector, loanId), bytes4(0)

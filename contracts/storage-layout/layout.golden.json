@@ -2265,6 +2265,7 @@
     "L|vaipakam|806|4|uint16|confidenceCfg.provingHours",
     "L|vaipakam|806|6|uint8|confidenceCfg.lossHours",
     "L|vaipakam|806|7|uint32|confidenceCfg.confidenceAgeSec",
+    "L|vaipakam|807|0|uint16|exposureLimitX100",
     "L|vaipakam|80|0|address|retiredSequencerUptimeFeed",
     "L|vaipakam|85|0|uint256|activeLoansCount",
     "L|vaipakam|86|0|uint256|totalLoansEverCreated",
