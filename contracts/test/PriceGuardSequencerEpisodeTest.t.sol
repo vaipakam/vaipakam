@@ -169,6 +169,23 @@ contract PriceGuardSequencerEpisodeTest is Test {
         assertFalse(g.sequencerHealthy(), "prices stay distrusted until the state is read");
     }
 
+    /// @dev #4404: the time a late fee leaves out for an unreadable state
+    ///      is the episode's, capped at PRM-106: one second short of the cap
+    ///      it is all of it so far; one second past, the cap and no more.
+    /// @custom:spec PLT-090 unit
+    function test_TheLateFeeOutageIsCappedPerEpisode_OneSecondEitherSide() public {
+        uint256 due = vm.getBlockTimestamp() - 12 hours;
+        _break();
+        uint256 t0 = vm.getBlockTimestamp();
+        g.recordSequencerState();
+        uint256 cap = g.sequencerUnknownCap();
+
+        vm.warp(t0 + cap - 1);
+        assertEq(g.sequencerOutageBetween(due, vm.getBlockTimestamp()), cap - 1, "inside the cap: all of it");
+        vm.warp(t0 + cap + 1);
+        assertEq(g.sequencerOutageBetween(due, vm.getBlockTimestamp()), cap, "past the cap: the cap only");
+    }
+
     function test_TheCapIsABoundedSetting() public {
         assertEq(g.sequencerUnknownCap(), 7 days);
         for (uint256 i; i < 2; ++i) {

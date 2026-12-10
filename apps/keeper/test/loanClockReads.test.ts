@@ -10,16 +10,19 @@ const GRACE_END = MATURITY + 3n * DAY;
 const SCHEDULE = [100n, 50n, 500n] as const;
 const AHEAD = PARTIAL_WINDOW_LOOKAHEAD_SECONDS;
 
-function client(opts: { outage?: readonly [bigint, bigint]; fail?: string } = {}): PublicClient {
+function client(opts: { outageTotal?: bigint; fail?: string; calls?: string[] } = {}): PublicClient {
   return {
     readContract: async ({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
+      opts.calls?.push(functionName);
       if (functionName === opts.fail) throw new Error('rpc https://node.example/KEY down');
       switch (functionName) {
         case 'getLoanDeadlines':
           expect(args).toEqual([7n]);
           return [MATURITY - 100n, 100n, MATURITY, GRACE_END];
-        case 'getSequencerOutageWindow':
-          return opts.outage ?? [0n, 0n];
+        case 'getSequencerOutageBetween':
+          // From the effective due date to the moment the fee is priced.
+          expect((args as readonly bigint[])[0]).toBe(MATURITY);
+          return opts.outageTotal ?? 0n;
         case 'getLateFeeSchedule':
           return SCHEDULE;
         default:
@@ -57,12 +60,28 @@ describe('partialWindowOnLoanClock (#4110)', () => {
     expect(await partialWindowOnLoanClock(client(), DIAMOND, 7n, now)).toMatchObject({ lateFeeBps: 150n });
   });
 
-  it('starts the late fee after the part of a sequencer outage past the due date', async () => {
-    const outage = [MATURITY - 50n, MATURITY + DAY] as const;
-    // Two days past due at send time, one of them inside the outage: the
-    // rate is that of one whole late day (150), not two (200).
-    const r = await partialWindowOnLoanClock(client({ outage }), DIAMOND, 7n, MATURITY + 2n * DAY - AHEAD);
+  it('starts the late fee after every sequencer outage past the due date (#4404)', async () => {
+    // Two days past due at send time, one of them (in total, over however
+    // many windows) inside an outage: the rate is that of one whole late day
+    // (150), not two (200).
+    const r = await partialWindowOnLoanClock(client({ outageTotal: DAY }), DIAMOND, 7n, MATURITY + 2n * DAY - AHEAD);
     expect(r).toEqual({ known: true, phase: 'lateInGrace', lateFeeBps: 150n });
+  });
+
+  it('does not read the outage total while the loan is in term', async () => {
+    const calls: string[] = [];
+    await partialWindowOnLoanClock(client({ calls }), DIAMOND, 7n, MATURITY - AHEAD);
+    expect(calls).not.toContain('getSequencerOutageBetween');
+  });
+
+  it('is unknown, without the RPC URL, when the outage total does not read (#4404)', async () => {
+    const r = await partialWindowOnLoanClock(client({ fail: 'getSequencerOutageBetween' }), DIAMOND, 7n, MATURITY + 10n);
+    expect(r.known).toBe(false);
+    if (!r.known) {
+      expect(r.reason).toMatch(/^sequencer outage total unread: /);
+      expect(r.reason).not.toContain('node.example');
+      expect(r.reason).not.toContain('KEY');
+    }
   });
 
   it('is past grace once the lookahead passes the grace end', async () => {
@@ -76,7 +95,7 @@ describe('partialWindowOnLoanClock (#4110)', () => {
     });
   });
 
-  it.each(['getLoanDeadlines', 'getSequencerOutageWindow', 'getLateFeeSchedule'])(
+  it.each(['getLoanDeadlines', 'getLateFeeSchedule'])(
     'is unknown, without the RPC URL, when %s does not read',
     async (fail) => {
       const r = await partialWindowOnLoanClock(client({ fail }), DIAMOND, 7n, MATURITY);

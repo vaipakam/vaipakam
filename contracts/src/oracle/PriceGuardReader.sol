@@ -312,6 +312,11 @@ contract PriceGuardReader is PriceGuardState {
     }
 
     /// @inheritdoc IPriceGuard
+    function sequencerOutageBetween(uint256 from, uint256 to) external view throughGuard returns (uint256) {
+        return CLOCK.outageBetween(sequencerFeed(), sequencerEpisode, _unknownCap(), from, to);
+    }
+
+    /// @inheritdoc IPriceGuard
     function sequencerOutageWindowAt(uint64 guardEpoch) external view throughGuard returns (uint256 downAt, uint256 windowEnd) {
         if (guardEpoch == 0 || guardEpoch > epoch) revert UnknownPriceVersion(guardEpoch, 0);
         if (guardEpoch < _floorGuardEpoch) revert PriceVersionRetired(guardEpoch, 0);
@@ -438,7 +443,7 @@ contract PriceGuardReader is PriceGuardState {
     /// @dev The time from `since` to now inside any sequencer outage window
     ///      (PRC-115), from the outage clock.
     function _outageSince(address feed, uint256 since) private view returns (uint256) {
-        return CLOCK.outageSince(feed, sequencerEpisode, _unknownCap(), since);
+        return CLOCK.outageBetween(feed, sequencerEpisode, _unknownCap(), since, block.timestamp);
     }
 
     /// @dev The Chainlink primary, quoted in the numeraire.

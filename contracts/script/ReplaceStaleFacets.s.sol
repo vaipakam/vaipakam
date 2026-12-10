@@ -670,10 +670,12 @@ contract ReplaceStaleFacets is DeployDiamond {
     ///      repayable on one facet and defaultable on another during an
     ///      outage's recovery window. Crossing it is a fresh deploy or
     ///      `RefreshAllFacetsInPlace`, never this refresh. The marker is the
-    ///      routing of `LoanClockFacet.getSequencerOutageWindow`, which #3410
-    ///      introduced. Called before the broadcast starts.
+    ///      routing of `LoanClockFacet.getSequencerOutageBetween`, which
+    ///      #4404 introduced after #3410's `getSequencerOutageWindow`: every
+    ///      late fee self-calls it, and a Diamond without it would price
+    ///      late fees through outages. Called before the broadcast starts.
     function _requireSequencerOutageClock(address diamond) internal view {
-        if (IDiamondLoupe(diamond).facetAddress(LoanClockFacet.getSequencerOutageWindow.selector) == address(0)) {
+        if (IDiamondLoupe(diamond).facetAddress(LoanClockFacet.getSequencerOutageBetween.selector) == address(0)) {
             revert PredatesSequencerOutageClock(diamond);
         }
     }
