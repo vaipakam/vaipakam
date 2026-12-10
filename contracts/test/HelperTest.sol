@@ -1158,13 +1158,16 @@ contract HelperTest {
 
     /// @dev #3811 — mirrors `DeployDiamond._getLendingBalanceSelectors`.
     function getLendingBalanceFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](9);
         selectors[0] = LendingBalanceFacet.addLendingBalance.selector;
         selectors[1] = LendingBalanceFacet.withdrawLendingBalance.selector;
         selectors[2] = LendingBalanceFacet.getLendingBalance.selector;
         selectors[3] = LendingBalanceFacet.getOwnerLendingAssets.selector;
         selectors[4] = LendingBalanceFacet.getLendingWaitingSince.selector; // #4163
         selectors[5] = LendingBalanceFacet.getSlotWaitingSince.selector; // #4163
+        selectors[6] = LendingBalanceFacet.setRelendReturns.selector; // #3934 (K3)
+        selectors[7] = LendingBalanceFacet.setLendingSlotLimits.selector; // #3811 (EIP-170 move)
+        selectors[8] = LendingBalanceFacet.getLendingSlotLimits.selector; // #3811
     }
 
     /// @dev #3656 — mirrors `DeployDiamond._getInstantMarketSelectors`.
@@ -1653,20 +1656,17 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](13);
+        selectors = new bytes4[](10);
         selectors[0] = LenderIntentFacet.setLenderIntent.selector;
         selectors[1] = LenderIntentFacet.cancelLenderIntent.selector;
         selectors[2] = LenderIntentFacet.setLenderIntentEnabled.selector;
         selectors[3] = LenderIntentFacet.isLenderIntentEnabled.selector;
         selectors[4] = LenderIntentFacet.releaseIntentExposure.selector;
-        selectors[5] = LenderIntentFacet.setLendingSlotLimits.selector; // #3811
-        selectors[6] = LenderIntentFacet.getLendingSlotLimits.selector; // #3811
-        selectors[7] = LenderIntentFacet.rollIntentLoan.selector;
-        selectors[8] = LenderIntentFacet.setLenderIntentPriority.selector; // #2550
-        selectors[9] = LenderIntentFacet.setMinIntentFillNumeraire.selector; // #2760
-        selectors[10] = LenderIntentFacet.getMinIntentFillNumeraire.selector; // #2760
-        selectors[11] = LenderIntentFacet.recommitHeldToIntent.selector; // #3629
-        selectors[12] = LenderIntentFacet.setRelendReturns.selector; // #3934 (K3)
+        selectors[5] = LenderIntentFacet.rollIntentLoan.selector;
+        selectors[6] = LenderIntentFacet.setLenderIntentPriority.selector; // #2550
+        selectors[7] = LenderIntentFacet.setMinIntentFillNumeraire.selector; // #2760
+        selectors[8] = LenderIntentFacet.getMinIntentFillNumeraire.selector; // #2760
+        selectors[9] = LenderIntentFacet.recommitHeldToIntent.selector; // #3629
         // The reads live on LenderIntentViewFacet ({getLenderIntentViewFacetSelectors}).
     }
 

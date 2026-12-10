@@ -115,23 +115,6 @@ contract LenderIntentFacet is
         uint8 slot
     );
 
-    /// @notice #3934 (K3) — a slot's "lend again what comes back" was set by
-    ///         its owner. `enabled` is the owner's choice. The value in effect
-    ///         is derived, never stored on its own: the owner's setting where
-    ///         one was made, else on exactly when the slot has no end date
-    ///         (`lendUntil` 0, carried by `LenderIntentSet`), so a change of
-    ///         end date moves the default without an event of this kind. A
-    ///         cancel clears the choice, and `LenderIntentCancelled` records
-    ///         that return to the default.
-    /// @custom:event-category state-change/consent
-    event RelendReturnsSet(
-        address indexed owner,
-        address indexed lendingAsset,
-        address indexed collateralAsset,
-        uint8 slot,
-        bool enabled
-    );
-
     /// @notice The LenderIntentVault fill-path master kill-switch toggled.
     event LenderIntentEnabledSet(bool enabled);
 
@@ -232,10 +215,6 @@ contract LenderIntentFacet is
     ///         fill (1e18 numeraire). `minimum` is the effective floor after the
     ///         write; a write of zero restores the default.
     event MinIntentFillNumeraireSet(uint256 minimum);
-
-    /// @notice #3811 — the effective limits on a lender's active slots per
-    ///         lending asset after a change.
-    event LendingSlotLimitsSet(uint256 maxSlots, uint256 maxClosingDays);
 
     /// @notice Register or overwrite one of the caller's standing lending intents
     ///         for an ERC-20 asset-pair (#3626: one per slot, up to
@@ -486,26 +465,6 @@ contract LenderIntentFacet is
         emit LenderIntentCancelled(msg.sender, lendingAsset, collateralAsset, slot);
     }
 
-    /// @notice #3934 (K3) — set the caller's live slot's "lend again what comes
-    ///         back": on, anyone may run the roll ({rollIntentLoan}) and the
-    ///         re-commit ({recommitHeldToIntent}) for the slot's loans; off,
-    ///         only the owner may, and what comes back stays free in the
-    ///         owner's lending balance. Unset, a slot with no end date lends
-    ///         again and one with an end date does not
-    ///         ({LibIntentTerms.relendOn}). Kept across {setLenderIntent};
-    ///         cleared by {cancelLenderIntent}.
-    function setRelendReturns(address lendingAsset, address collateralAsset, uint8 slot, bool enabled)
-        external
-        nonReentrant
-        whenNotPaused
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) revert LenderIntentNotActive();
-        s.relendReturns[msg.sender][lendingAsset][collateralAsset][slot] =
-            enabled ? LibIntentTerms.RELEND_ON : LibIntentTerms.RELEND_OFF;
-        emit RelendReturnsSet(msg.sender, lendingAsset, collateralAsset, slot, enabled);
-    }
-
     /// @notice #2550 — opt the caller's LIVE intent for the pair into (or out of)
     ///         priority routing. While opted in, a fill that the solver's service
     ///         capacity would refuse spends one of the caller's priority-routing
@@ -605,54 +564,6 @@ contract LenderIntentFacet is
         return LibVaipakam.cfgMinIntentFillNumeraire();
     }
 
-    /// @notice #3811 — set the two governed limits on a lender's active slots
-    ///         on one lending asset: at most `maxSlots` across all pairs
-    ///         (8–32, default 16) and closing on at most `maxClosingDays`
-    ///         distinct days (2–4, default 4; every day is paid for by each
-    ///         repay, fill and liquidation of the lender's slot loans). 0
-    ///         restores a default. A lowered limit binds the next setting of
-    ///         a slot; slots already active stay as they are.
-    function setLendingSlotLimits(uint8 maxSlots, uint8 maxClosingDays)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        if (
-            maxSlots != 0
-                && (maxSlots < LibLendingBalance.MIN_MAX_SLOTS_PER_ASSET
-                    || maxSlots > LibLendingBalance.MAX_MAX_SLOTS_PER_ASSET)
-        ) {
-            revert IVaipakamErrors.ParameterOutOfRange(
-                // forge-lint: disable-next-line(unsafe-typecast)
-                bytes32("maxSlotsPerAsset"),
-                maxSlots,
-                LibLendingBalance.MIN_MAX_SLOTS_PER_ASSET,
-                LibLendingBalance.MAX_MAX_SLOTS_PER_ASSET
-            );
-        }
-        if (
-            maxClosingDays != 0
-                && (maxClosingDays < LibLendingBalance.MIN_MAX_CLOSING_DAYS
-                    || maxClosingDays > LibLendingBalance.MAX_MAX_CLOSING_DAYS)
-        ) {
-            revert IVaipakamErrors.ParameterOutOfRange(
-                // forge-lint: disable-next-line(unsafe-typecast)
-                bytes32("maxClosingDays"),
-                maxClosingDays,
-                LibLendingBalance.MIN_MAX_CLOSING_DAYS,
-                LibLendingBalance.MAX_MAX_CLOSING_DAYS
-            );
-        }
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.cfgMaxSlotsPerAsset = maxSlots;
-        s.cfgMaxClosingDays = maxClosingDays;
-        emit LendingSlotLimitsSet(LibLendingBalance.maxSlotsPerAsset(), LibLendingBalance.maxClosingDays());
-    }
-
-    /// @notice #3811 — the effective limits of {setLendingSlotLimits}.
-    function getLendingSlotLimits() external view returns (uint256 maxSlots, uint256 maxClosingDays) {
-        return (LibLendingBalance.maxSlotsPerAsset(), LibLendingBalance.maxClosingDays());
-    }
-
     /// @notice Master kill-switch for the standing-intent fill path
     ///         (`OfferMatchIntentFacet.matchIntent`). Default `false`: lenders can
     ///         register intents but no fill executes until governance flips
@@ -711,7 +622,7 @@ contract LenderIntentFacet is
     ///         manual claim/refund round-trip.
     /// @dev    Callable by the originating intent OWNER always, and by ANYONE
     ///         while the origin slot lends again what comes back
-    ///         ({setRelendReturns}, #3934 K3; no service-capacity charge, the
+    ///         (`LendingBalanceFacet.setRelendReturns`, #3934 K3; no service-capacity charge, the
     ///         step being open). It runs once per repaid loan: the claim is
     ///         consumed. Hard guards:
     ///         - The loan must be cleanly **Repaid**. Defaulted / liquidated /

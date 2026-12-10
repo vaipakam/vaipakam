@@ -9540,7 +9540,7 @@ library LibVaipakam {
         /// @dev #3934 (K3) — per slot, keyed like `lenderIntent`, the owner's
         ///      "lend again what comes back" setting: 0 = unset, which follows
         ///      the default (on for a slot with no end date), 1 = on, 2 = off.
-        ///      Written only by `LenderIntentFacet.setRelendReturns` and cleared
+        ///      Written only by `LendingBalanceFacet.setRelendReturns` and cleared
         ///      by `cancelLenderIntent`; read only through
         ///      {LibIntentTerms.relendOn}. Appended — append-only.
         mapping(address => mapping(address => mapping(address => mapping(uint8 => uint8)))) relendReturns;

@@ -568,7 +568,7 @@ contract LenderIntentLendUntilTest is SetupTest {
 
         // #3934 (K3) — with the slot's re-lend setting off, only the owner may.
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
         vm.prank(b);
         vm.expectRevert(abi.encodeWithSelector(
             LenderIntentFacet.RelendReturnsOff.selector, lender, mockERC20, mockCollateralERC20, uint8(0)
@@ -616,7 +616,7 @@ contract LenderIntentLendUntilTest is SetupTest {
         LenderIntentFacet(address(diamond)).recommitHeldToIntent(loanId);
 
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, true);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, true);
         uint256 held = _lenderHeld(loanId);
         uint256 capitalBefore = _intentCapital();
         vm.prank(stranger);
