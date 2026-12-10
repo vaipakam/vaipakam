@@ -69,6 +69,8 @@ const ALLOWLIST = {
   'LibLenderSide.sol::settleFinalInKind': 'the one writer of lenderClaims / heldForLender (#3760); every call to it counts as a lender-lane write in its CALLER, which this scan holds to the register rule (LENDER_SIDE_WRITE_RE)',
   'LenderSideFacet.sol::bookFinal':
     'the runtime host LibLenderSide.setFinal / setFinalAmount self-call while an advance is open (#3760); it applies the advance\'s order of payment to the row its caller decided, and that caller is scanned as the writer',
+  'LenderSideFacet.sol::_bookFinal':
+    'the body of bookFinal (above), and of the waiting end bookHeldArrival finishes after the last parked lender payment is released (Codex #4405 r1): it re-books the row amount the terminal caller already decided and registered (terminalize records both holders), paying no new holder',
   'EarlyWithdrawalSettleFacet.sol::_completeLoanSaleImpl':
     'temp-loan-sale close writes only ZERO / claimed:true artifact rows to avoid a stuck record; BOTH temp-loan position NFTs are burned first, so there is no live-NFT deferred payout to freeze (design §2 Invariant A, r5 R5-2)',
   'LibFacet.sol::depositForNewLender':
