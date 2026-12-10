@@ -364,6 +364,11 @@
   },
   {
     "type": "error",
+    "name": "SanctionsOracleUnavailable",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "TooManyAssets",
     "inputs": [
       {

@@ -2412,6 +2412,17 @@
   },
   {
     "type": "error",
+    "name": "NoRecoveryInForce",
+    "inputs": [
+      {
+        "name": "waitingInForceAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "NomineeIsAccountWallet",
     "inputs": [
       {

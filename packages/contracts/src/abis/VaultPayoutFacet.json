@@ -999,6 +999,11 @@
   },
   {
     "type": "error",
+    "name": "SanctionsOracleUnavailable",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "TokenOverDebit",
     "inputs": [
       {
@@ -1021,6 +1026,12 @@
   {
     "type": "error",
     "name": "TooManyPendingRows",
-    "inputs": []
+    "inputs": [
+      {
+        "name": "most",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   }
 ]

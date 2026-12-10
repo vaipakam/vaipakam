@@ -5450,7 +5450,13 @@
   {
     "type": "error",
     "name": "TooManyPendingRows",
-    "inputs": []
+    "inputs": [
+      {
+        "name": "most",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
