@@ -464,14 +464,54 @@ contract CrossCheckReadingTest is Test {
         assertEq(g.crossCheckWaitAt(asset), block.timestamp);
     }
 
+    /// @notice Any reading published at or after the notice ends the
+    ///         announcement (PRC-113: "the cross-check has published nothing
+    ///         since the announcement"), an unsure one included: the close-out
+    ///         is refused, and the silence may be announced again from now.
     /// @custom:spec PRC-113 unit
-    function test_Wait_InvalidReadingAfterTheNoticeDoesNotVoidIt() public {
+    function test_Wait_InvalidReadingAfterTheNoticeEndsIt() public {
         _oldPrimary();
         uint256 t = block.timestamp;
         g.noteCrossCheckWait(asset);
         _reading(P100, 50e8, t + 10); // far too unsure to confirm anything
         vm.warp(t + 1 hours);
         _oldPrimary();
+        vm.expectRevert(_needed());
+        g.getAssetPriceCloseOut(asset);
+        g.noteCrossCheckWait(asset);
+        assertEq(g.crossCheckWaitAt(asset), block.timestamp, "announced again, from now");
+    }
+
+    /// @notice Codex #4405 r3: a counting reading after the notice ends the
+    ///         announcement, and a newer unsure reading does not revive it.
+    ///         Here the counting reading differs; the unsure one that replaces
+    ///         it must not let a close-out through on the primary alone.
+    /// @custom:spec PRC-113 extra
+    /// @custom:spec PRC-114 extra
+    function test_Wait_EndedAnnouncementIsNotRevivedByANewerUnsureReading() public {
+        _oldPrimary();
+        uint256 t = block.timestamp;
+        g.noteCrossCheckWait(asset);
+        _reading(120e8, 0, t + 10); // counts and differs: ends the silence
+        vm.warp(t + 1 hours);
+        _oldPrimary();
+        _reading(P100, 50e8, t + 1 hours); // newer, unsure: replaces it
+        vm.expectRevert(_needed());
+        g.getAssetPriceCloseOut(asset);
+        assertFalse(g.crossCheckState(asset).waitOpen, "no wait is open");
+    }
+
+    /// @notice The same when the reading after the notice confirmed.
+    /// @custom:spec PRC-113 extra
+    function test_Wait_ConfirmedThenUnsureReadingDoesNotReviveIt() public {
+        _oldPrimary();
+        uint256 t = block.timestamp;
+        g.noteCrossCheckWait(asset);
+        _reading(P100, 0, t + 10); // counts and confirms
+        vm.warp(t + 1 hours);
+        _oldPrimary();
+        _reading(P100, 50e8, t + 1 hours);
+        vm.expectRevert(_needed());
         g.getAssetPriceCloseOut(asset);
     }
 

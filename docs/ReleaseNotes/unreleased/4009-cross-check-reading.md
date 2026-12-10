@@ -25,9 +25,11 @@ its price needs one. From one full wait after that announcement (PRM-114:
 one hour by default, settable between thirty minutes and six hours under the
 guard's delay) until two waits after it, a liquidation, a time-based default
 or a fallback split may use the primary price alone, where that price is
-still inside its own feed's update window. A valid reading published after
-the announcement ends it; bringing the source's last stale reading again, or
-an unsure one, does not. Time inside any sequencer outage window after the
+still inside its own feed's update window. Any reading the source publishes
+after the announcement ends it, an unsure one included: the source keeps
+only its newest reading, so a newer unsure one could otherwise hide a
+differing one and revive the announcement. Bringing the source's last stale
+reading again does not end it. Time inside any sequencer outage window after the
 announcement, every one and not only the latest, does not count toward
 either wait (PRC-115), and no announcement can be made during one. The
 guard walks back over the sequencer feed's recent rounds to find them; time

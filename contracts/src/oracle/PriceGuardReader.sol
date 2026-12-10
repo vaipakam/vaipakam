@@ -813,17 +813,20 @@ contract PriceGuardReader is PriceGuardState {
         return (notedAt, uint64(start + cap), uint64(start + 2 * cap));
     }
 
-    /// @dev The silence noted for `asset` still stands: the source holds no
-    ///      reading that counted when it was published at or after the
-    ///      notice (PRC-113). A valid reading (positive, sure of itself;
-    ///      PRC-111) counts at its own publish time, so one published at or
-    ///      after the notice ends the silence for good, and then confirms or
-    ///      refuses while it is fresh. A non-positive or unsure one ends
-    ///      nothing, and bringing the source's last reading again cannot
-    ///      cancel an announcement: it was published before the notice, which
-    ///      was refused while any reading counted.
+    /// @dev The silence noted for `asset` still stands: the source has
+    ///      published nothing at or after the notice (PRC-113). Any reading
+    ///      the source holds with a publish time at or after the notice ends
+    ///      the announcement for good, whatever it says: a valid one confirms
+    ///      or refuses while it is fresh (PRC-111), and an unsure or
+    ///      non-positive one is no silence either. The source keeps only its
+    ///      newest reading, so judging by whether that one is valid would let
+    ///      a newer unsure reading hide a differing one published after the
+    ///      notice and revive the announcement (Codex #4405 r3). Bringing the
+    ///      source's last reading again cannot end an announcement: it was
+    ///      published before the notice, which was refused while any reading
+    ///      counted. A read that fails tells nothing, so it ends nothing.
     function _waitStands(uint64 notedAt, Reading memory r) private pure returns (bool) {
-        return notedAt != 0 && !(r.valid && r.publishTime >= notedAt);
+        return notedAt != 0 && r.publishTime < notedAt;
     }
 
     /// @dev A close-out may use the primary alone now (PRC-113): the silence
