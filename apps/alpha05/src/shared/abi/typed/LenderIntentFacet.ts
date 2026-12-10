@@ -27,24 +27,6 @@ export default [
   },
   {
     "type": "function",
-    "name": "getLendingSlotLimits",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "maxSlots",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "maxClosingDays",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "getMinIntentFillNumeraire",
     "inputs": [],
     "outputs": [
@@ -246,58 +228,12 @@ export default [
   },
   {
     "type": "function",
-    "name": "setLendingSlotLimits",
-    "inputs": [
-      {
-        "name": "maxSlots",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "maxClosingDays",
-        "type": "uint8",
-        "internalType": "uint8"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "setMinIntentFillNumeraire",
     "inputs": [
       {
         "name": "minimum",
         "type": "uint256",
         "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "setRelendReturns",
-    "inputs": [
-      {
-        "name": "lendingAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "collateralAsset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "slot",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "enabled",
-        "type": "bool",
-        "internalType": "bool"
       }
     ],
     "outputs": [],

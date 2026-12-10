@@ -761,9 +761,9 @@ contract LenderIntentCapitalTest is SetupTest {
     function test_rollIntentLoan_onlyOwnerWhenRelendOff() public {
         uint256 loanId = _fillAndRepay();
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit LenderIntentFacet.RelendReturnsSet(lender, mockERC20, mockCollateralERC20, 0, false);
+        emit LendingBalanceFacet.RelendReturnsSet(lender, mockERC20, mockCollateralERC20, 0, false);
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
         (bool on, bool chosen) = LenderIntentViewFacet(address(diamond)).getRelendReturns(
             lender, mockERC20, mockCollateralERC20, 0
         );
@@ -790,11 +790,11 @@ contract LenderIntentCapitalTest is SetupTest {
     function test_relendReturns_keptBySetIntent_clearedByCancel() public {
         vm.prank(lender);
         vm.expectRevert(LenderIntentFacet.LenderIntentNotActive.selector);
-        LenderIntentFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, true);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, true);
 
         _setIntent();
         vm.prank(lender);
-        LenderIntentFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
         _setIntent(); // a terms change keeps the explicit choice
         (bool on, bool chosen) = LenderIntentViewFacet(address(diamond)).getRelendReturns(
             lender, mockERC20, mockCollateralERC20, 0

@@ -3355,13 +3355,17 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev Selectors for `LendingBalanceFacet` (#3811) — add to and withdraw
     ///      from a lender's lending balance, and its reads.
     function _getLendingBalanceSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](9);
         s[0] = LendingBalanceFacet.addLendingBalance.selector;
         s[1] = LendingBalanceFacet.withdrawLendingBalance.selector;
         s[2] = LendingBalanceFacet.getLendingBalance.selector;
         s[3] = LendingBalanceFacet.getOwnerLendingAssets.selector;
         s[4] = LendingBalanceFacet.getLendingWaitingSince.selector; // #4163
         s[5] = LendingBalanceFacet.getSlotWaitingSince.selector; // #4163
+        // #3934 (K3) — the slot's "lend again what comes back" (EIP-170 move).
+        s[6] = LendingBalanceFacet.setRelendReturns.selector;
+        s[7] = LendingBalanceFacet.setLendingSlotLimits.selector; // #3811 (EIP-170 move)
+        s[8] = LendingBalanceFacet.getLendingSlotLimits.selector; // #3811
     }
 
     /// @dev Selectors for `InstantMarketFacet` — the instant market (#3656):
@@ -3407,26 +3411,20 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getLenderIntentFacetSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](13);
+        s = new bytes4[](10);
         s[0] = LenderIntentFacet.setLenderIntent.selector;
         s[1] = LenderIntentFacet.cancelLenderIntent.selector;
         s[2] = LenderIntentFacet.setLenderIntentEnabled.selector;
         s[3] = LenderIntentFacet.isLenderIntentEnabled.selector;
         s[4] = LenderIntentFacet.releaseIntentExposure.selector;
-        // #3811 — the per-asset slot limits (fund / withdraw moved to
-        // LendingBalanceFacet).
-        s[5] = LenderIntentFacet.setLendingSlotLimits.selector;
-        s[6] = LenderIntentFacet.getLendingSlotLimits.selector;
-        s[7] = LenderIntentFacet.rollIntentLoan.selector;
+        s[5] = LenderIntentFacet.rollIntentLoan.selector;
         // #2550 — the priority-routing opt-in (its snapshot view is on LenderIntentViewFacet).
-        s[8] = LenderIntentFacet.setLenderIntentPriority.selector;
+        s[6] = LenderIntentFacet.setLenderIntentPriority.selector;
         // #2760 — the floor on an intent's smallest fill, and its view.
-        s[9] = LenderIntentFacet.setMinIntentFillNumeraire.selector;
-        s[10] = LenderIntentFacet.getMinIntentFillNumeraire.selector;
+        s[7] = LenderIntentFacet.setMinIntentFillNumeraire.selector;
+        s[8] = LenderIntentFacet.getMinIntentFillNumeraire.selector;
         // #3629 — re-commit an open intent loan's held payments.
-        s[11] = LenderIntentFacet.recommitHeldToIntent.selector;
-        // #3934 (K3) — the slot's "lend again what comes back".
-        s[12] = LenderIntentFacet.setRelendReturns.selector;
+        s[9] = LenderIntentFacet.recommitHeldToIntent.selector;
     }
 
     /// @dev The standing-intent reads, split off LenderIntentFacet (EIP-170).
