@@ -181,6 +181,13 @@ contract DeployDiamondIntegrationTest is Test, DiamondFacetNames {
         out[1] = AddressPlan.predictOffline(vm.addr(DEPLOYER_KEY), AddressPlan.salt("testnet", "PositionNFT"));
         assertEq(PositionNFT(out[1]).diamond(), out[0], "PositionNFT is not at its planned address");
         out[2] = VaultFactoryFacet(out[0]).getVaultBeacon();
+        // The Diamond is born paused (#945) and a pause refuses the public
+        // vault creation (VLT-202), so the admin lifts it first, as the
+        // deploy's own Step 6z does. The caller's snapshot revert discards it.
+        if (AdminFacet(out[0]).paused()) {
+            vm.prank(ADMIN_FOR_HANDOVER);
+            AdminFacet(out[0]).unpause();
+        }
         out[3] = VaultFactoryFacet(out[0]).getOrCreateUserVault(makeAddr("vault-user"));
     }
 
