@@ -3602,7 +3602,7 @@ export const copy = {
       CollateralAddedFromVault: B('Collateral was added to a loan from the payer’s own vault balance.'),
       HeldLegParked: B('A loan payment the token refused was held in the payer’s vault for the lender side.'),
       HeldLegReleased: B('A held loan payment was delivered to the lender side.'),
-      LenderLegPaid: B('A loan payment for the lender side was made; it was either delivered or held in the payer’s vault.'),
+      LenderLegPaid: B('A lender-side loan payment was made; it was delivered or held in the payer’s vault.'),
       OutflowMetered: B('A payout to a wallet was counted toward the account’s 24-hour withdrawal limit.'),
       OutflowQueuedByLimit: B('A payout was held by the 24-hour withdrawal limit; it is released once the limit allows.'),
       PayoutPartlyReleased: B('Part of a queued payout was released; the rest stays queued.'),
