@@ -59,7 +59,7 @@ The offer's **backing** is what its lien holds in the vault, plus what its holdi
 
 A placement counts less than it moved, by the margin (0.5% by default). An offer states a figure the counterpart relies on: a lender offer its principal, a borrower offer its collateral. So after a placement, the backing is below the stated figure by the margin of what was placed, unless something makes it up. There are three ways to meet that.
 
-**(a) The stated figures never change, and the owner adds the margin (the owner's choice, 2026-12-10).** A placement takes the margin's worth from the owner's free balance into the offer's lien in the same step, and is refused where the free balance is short. The backing then covers the stated figure exactly, every check reads the stated figure as today, and the value floor, the health factor and the loan-to-value of a fill are judged on a figure that what counts fully covers. The extra comes back with the rest of the lien when the offer ends. The counterpart never sees a figure change under them.
+**(a) The stated figures never change, and the owner adds the margin (the owner's choice, 2026-12-10).** A placement takes the margin's worth from the owner's free balance into the offer's lien in the same step, and is refused where the free balance is short. The backing then covers the stated figure exactly, every check reads the stated figure as today, and the value floor, the health factor and the loan-to-value of a fill are judged on a figure that what counts fully covers. The extra is part of the lien, so a fill may draw it. What no fill drew comes back with the rest of the lien when the offer ends. Where a fill drew it, as a fill in full does, the same worth stays outside in the holding, which is detached at the offer's end and comes back with the owner's bring back (4.6). The counterpart never sees a figure change under them.
 
 **(b) The stated figures shrink to what counts.** A placement lowers the offer's principal or collateral to the backing. Nothing more is set aside, but the counterpart sees a lower figure than the owner typed, a borrower offer close to its limit may stop filling, and an offer's terms would change by a step that is not a change of terms.
 
@@ -104,7 +104,7 @@ Today the release on a single fill checks no amount, so without this a release f
 - **What is still held outside is detached.** It becomes the owner's own holding with no offer. It counts as zero toward any fill, and it is not collateral: the loan's collateral is the amount that arrived, under the loan's own lien in the vault. It cannot be attached to an offer again by a figure. The owner brings it back into free balance, and may place it again for an open offer with a new, measured placement.
 - **Shares under any holding stay out of free balance**, attached or detached, until the owner releases them.
 - The owner brings a detached holding back into free balance, or releases the shares, at any time. The app shows it as money still held outside and offers the step.
-- The margin set aside under 4.3 (a) is part of the lien in the vault, so it returns to free balance with the rest of the lien.
+- The margin set aside under 4.3 (a) is part of the lien in the vault, and a fill may draw it. What of it no fill drew returns to free balance with the rest of the lien. What the fills drew is matched by the same worth still outside, in the detached holding. For example, an offer of 100 with 100 placed holds 0.5 in its lien; a fill in full brings back 99.5 and draws the whole lien, so the end gives back nothing from the vault, and the 0.5 is in the detached holding. The app shows it there and never as a refund.
 
 ### 4.7 A change to an open offer
 
@@ -168,7 +168,7 @@ The figures of the first design's section 5 apply.
 The first design's section 8 applies to both sides. In addition:
 
 1. **To a borrower who places collateral:** the collateral is brought back in the same step that opens the loan; if the venue does not pay it back then, the offer is not filled and stays open; during the loan the collateral is in the borrower's own vault and nowhere else.
-2. **What the choice costs:** the margin set aside (under 4.3 (a)), and that a fill needing money back from a venue uses more gas and, on some networks, is a fill from one source.
+2. **What the choice costs:** the margin set aside (under 4.3 (a)), which comes back with the lien, or with the bring back of what is held outside where a fill drew it, and that a fill needing money back from a venue uses more gas and, on some networks, is a fill from one source.
 3. **After the offer ends:** what is still held outside is shown as the owner's own money held outside, with the step to bring it back.
 4. **The borrower guide** gains a line: a borrower who wants their collateral to earn during the loan can choose collateral that earns by itself, such as a liquid staking token or a wrapped, non-rebasing venue share, where it is accepted as collateral under the normal price and depth rules. Such a token carries its own risks, which the guide names, and the platform adds no step for it.
 
@@ -205,6 +205,7 @@ Drafted for the owner's approval as text, beside the drafts of the first design.
 21. An instant borrow whose placed source is skipped keeps nothing of that source's frame, its return included.
 22. A borrower offer whose lien already holds part of the draw: the return's credit equals the measured rise of the vault's balance, the loan's lien equals what the fill drew from the offer's lien after that credit, and the loan's checks read that lien.
 23. A detached holding cannot be attached to an offer by a figure, and its shares stay out of free balance.
+24. An offer of 100 with 100 placed and a 0.5% margin, filled in full: the return brings back 99.5, the fill draws the whole lien, the end gives back nothing from the vault, and the margin's worth stays in the detached holding; the views show it there and not as a refund.
 
 ## 11. Alternatives considered
 
@@ -219,7 +220,7 @@ Drafted for the owner's approval as text, beside the drafts of the first design.
 
 ## 12. Recommendation
 
-Build it as designed, in the round after #4168, on the first design's machinery: one venue per offer, a stored figure with a margin, one return host called by the direct accept and the match core, the lien's writer refusing any fill that draws above what the vault holds, nothing during a loan. On the margin, 4.3 (a), as the owner chose: an offer's stated figures never change, and the owner sets aside the margin, which returns when the offer ends.
+Build it as designed, in the round after #4168, on the first design's machinery: one venue per offer, a stored figure with a margin, one return host called by the direct accept and the match core, the lien's writer refusing any fill that draws above what the vault holds, nothing during a loan. On the margin, 4.3 (a), as the owner chose: an offer's stated figures never change, and the owner sets aside the margin, which comes back to the owner after the offer ends, with the lien or, where a fill drew it, with the detached holding.
 
 ## 13. Settled with the security review
 
