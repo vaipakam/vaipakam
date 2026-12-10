@@ -3,6 +3,10 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
+import {SequencerOutageClock} from "../../src/oracle/SequencerOutageClock.sol";
+import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
+import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
+import {LibTestPriceGuard} from "../helpers/LibTestPriceGuard.sol";
 
 /**
  * @title  PriceGuardReaderOpcodeTest
@@ -24,8 +28,26 @@ import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
  */
 contract PriceGuardReaderOpcodeTest is Test {
     function test_ReaderCannotWriteLogCreateOrDelegate() public view {
-        bytes memory code = vm.getDeployedCode(string.concat(type(PriceGuardReader).name, ".sol:", type(PriceGuardReader).name));
-        assertGt(code.length, 0, "reader artifact not found");
+        _assertReadOnly(type(PriceGuardReader).name);
+    }
+
+    /// @notice The reader's sequencer outage clock (PRC-115 split), which the
+    ///         reader pins and static-calls, is held to the same rule.
+    function test_OutageClockCannotWriteLogCreateOrDelegate() public view {
+        _assertReadOnly(type(SequencerOutageClock).name);
+    }
+
+    /// @notice The clock's timings are the guard's own.
+    function test_OutageClockTimingsAreTheGuards() public {
+        SequencerOutageClock clock = SequencerOutageClock(ArtifactDeploy.deploy(type(SequencerOutageClock).name));
+        PriceGuard guard = LibTestPriceGuard.deployGuard(address(this));
+        assertEq(clock.SEQUENCER_GRACE_PERIOD(), guard.SEQUENCER_GRACE_PERIOD(), "grace");
+        assertEq(clock.FEED_ROUND_GAS(), guard.FEED_ROUND_GAS(), "round gas");
+    }
+
+    function _assertReadOnly(string memory name) private view {
+        bytes memory code = vm.getDeployedCode(string.concat(name, ".sol:", name));
+        assertGt(code.length, 0, "artifact not found");
         // Solidity appends CBOR metadata whose length is the last two bytes.
         uint256 meta = (uint256(uint8(code[code.length - 2])) << 8) | uint8(code[code.length - 1]);
         uint256 end = code.length - 2 - meta;
@@ -47,6 +69,6 @@ contract PriceGuardReaderOpcodeTest is Test {
     }
 
     function _at(string memory what, uint256 i) private pure returns (string memory) {
-        return string.concat("reader bytecode has ", what, " at ", vm.toString(i));
+        return string.concat("bytecode has ", what, " at ", vm.toString(i));
     }
 }

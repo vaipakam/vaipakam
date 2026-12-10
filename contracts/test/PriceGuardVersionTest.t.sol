@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {PriceGuardReader} from "../src/oracle/PriceGuardReader.sol";
+import {SequencerOutageClock} from "../src/oracle/SequencerOutageClock.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 import {VaipakamFeedRegistry} from "../src/oracle/VaipakamFeedRegistry.sol";
 import {PriceGuardDeployment} from "../script/lib/PriceGuardDeployment.sol";
@@ -214,7 +215,9 @@ contract PriceGuardVersionTest is Test {
     function test_AGuardRefusesAReaderBuiltForAnotherIdentity() public {
         PriceGuardState.Identity memory other = _identity();
         other.numeraireSymbol = bytes32("eur");
-        address reader = ArtifactDeploy.deploy(type(PriceGuardReader).name, abi.encode(other));
+        address reader = ArtifactDeploy.deploy(
+            type(PriceGuardReader).name, abi.encode(other, ArtifactDeploy.deploy(type(SequencerOutageClock).name, ""))
+        );
         vm.expectRevert(abi.encodeWithSelector(PriceGuard.ReaderMismatch.selector, reader));
         ArtifactDeploy.deploy(
             type(PriceGuard).name,

@@ -202,6 +202,7 @@ import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
 import {ArtifactDeploy} from "./lib/ArtifactDeploy.sol";
 import {FeedRegistryDeployment} from "./lib/FeedRegistryDeployment.sol";
 import {PriceGuardDeployment} from "./lib/PriceGuardDeployment.sol";
+import {PriceGuardReader} from "../src/oracle/PriceGuardReader.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {RateReference} from "../src/oracle/reference/RateReference.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
@@ -1695,6 +1696,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeVaultRecovery(vaultRecovery);
         Deployments.writePriceGuard(priceGuard);
         Deployments.writePriceGuardReader(PriceGuard(priceGuard).READER());
+        Deployments.writeSequencerOutageClock(address(PriceGuardReader(PriceGuard(priceGuard).READER()).CLOCK()));
         if (rateReference != address(0)) {
             Deployments.writeRateReference(rateReference);
             Deployments.writeRateReferenceReads(RateReference(rateReference).READS());

@@ -18,6 +18,7 @@ import {IRateReader} from "../interfaces/IRateReader.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {PriceGuardState} from "./PriceGuardState.sol";
 import {LibSafeRead} from "./LibSafeRead.sol";
+import {SequencerOutageClock} from "./SequencerOutageClock.sol";
 
 /**
  * @title  PriceGuardReader
@@ -40,8 +41,16 @@ contract PriceGuardReader is PriceGuardState {
     /// @dev This contract's own address, to refuse a direct read.
     address private immutable SELF;
 
+    /// @notice The sequencer outage clock this reader asks for outage time:
+    ///         a stateless contract it reaches by static call only, pinned
+    ///         here at deploy (#4376 PRC-115 split; the reader has no room).
+    SequencerOutageClock public immutable CLOCK;
+
     /// @notice A read was made on the reader itself, not through its guard.
     error NotThroughGuard();
+
+    /// @notice The reader was built on an address with no outage clock code.
+    error OutageClockMissing(address clock);
 
     modifier throughGuard() {
         if (address(this) == SELF) revert NotThroughGuard();
@@ -49,8 +58,11 @@ contract PriceGuardReader is PriceGuardState {
     }
 
     /// @param id The numeraire identity of the guard this reader serves.
-    constructor(Identity memory id) PriceGuardState(id) {
+    /// @param clock The sequencer outage clock (see {CLOCK}).
+    constructor(Identity memory id, SequencerOutageClock clock) PriceGuardState(id) {
+        if (address(clock).code.length == 0) revert OutageClockMissing(address(clock));
         SELF = address(this);
+        CLOCK = clock;
     }
 
     /// @notice The identity this reader was built for. Its guard refuses to
@@ -410,48 +422,6 @@ contract PriceGuardReader is PriceGuardState {
         return reported < cap ? reported : cap;
     }
 
-    /// @dev The latest outage of the sequencer behind `feed`; see
-    ///      {sequencerOutageWindow}.
-    function _outageWindow(address feed) private view returns (uint256 downAt, uint256 windowEnd) {
-        if (feed == address(0)) return (0, 0);
-        (bool ok, LibSafeRead.Round memory r) = _round(feed);
-        (uint256 eDown, uint256 eEnd) = _episodeWindow(feed, ok);
-        // A failed read of the state is an outage of unknown length (#4003):
-        // only the episode's window is known.
-        if (!ok) return (eDown, eEnd);
-        (downAt, windowEnd) = _feedWindow(feed, r);
-        if (eEnd == 0) return (downAt, windowEnd);
-        // Both are known: one window when they overlap, else the later.
-        if (eDown <= windowEnd && downAt <= eEnd) {
-            return (eDown < downAt ? eDown : downAt, eEnd > windowEnd ? eEnd : windowEnd);
-        }
-        return eEnd > windowEnd ? (eDown, eEnd) : (downAt, windowEnd);
-    }
-
-    /// @dev The unreadable-sequencer episode's window for `feed` (#4003), or
-    ///      `(0, 0)` when none applies. It runs from the first recorded failure
-    ///      (from now while the read fails with no open episode recorded)
-    ///      through the grace after the first recorded good read (now plus
-    ///      the grace while none is recorded), and ends no later than its
-    ///      start plus {sequencerUnknownCap}. `readOk` is whether the feed
-    ///      reads now.
-    function _episodeWindow(address feed, bool readOk) private view returns (uint256 downAt, uint256 windowEnd) {
-        SequencerEpisode memory e = sequencerEpisode;
-        bool applies = e.feed == feed && e.failedAt != 0;
-        bool open = applies && e.recoveredAt == 0;
-        if (!readOk) {
-            downAt = open ? e.failedAt : block.timestamp;
-            windowEnd = block.timestamp + SEQUENCER_GRACE_PERIOD;
-        } else if (applies) {
-            downAt = e.failedAt;
-            windowEnd = (open ? block.timestamp : e.recoveredAt) + SEQUENCER_GRACE_PERIOD;
-        } else {
-            return (0, 0);
-        }
-        uint256 cap = downAt + _unknownCap();
-        if (windowEnd > cap) windowEnd = cap;
-    }
-
     /// @dev The cap in force: {sequencerUnknownCap}, or the default while
     ///      none has been set.
     function _unknownCap() private view returns (uint256) {
@@ -459,27 +429,16 @@ contract PriceGuardReader is PriceGuardState {
         return c == 0 ? SEQUENCER_UNKNOWN_CAP_DEFAULT : c;
     }
 
-    /// @dev The feed's own latest outage, from a round it answered.
-    function _feedWindow(address feed, LibSafeRead.Round memory r)
-        private
-        view
-        returns (uint256 downAt, uint256 windowEnd)
-    {
-        // A missing or future start is a broken feed: read as down from now.
-        if (r.startedAt == 0 || r.startedAt > block.timestamp) {
-            return (block.timestamp, block.timestamp + SEQUENCER_GRACE_PERIOD);
-        }
-        if (r.answer != 0) return (r.startedAt, block.timestamp + SEQUENCER_GRACE_PERIOD);
-        // Up since `startedAt`: the outage began at the previous round, when
-        // that round is readable and was a down round; otherwise unknown,
-        // and only the recovery grace counts.
-        downAt = r.startedAt;
-        windowEnd = r.startedAt + SEQUENCER_GRACE_PERIOD;
-        if (r.roundId == 0) return (downAt, windowEnd);
-        (bool prevOk, LibSafeRead.Round memory p) = LibSafeRead.round(
-            feed, abi.encodeCall(AggregatorV3Interface.getRoundData, (r.roundId - 1)), FEED_ROUND_GAS
-        );
-        if (prevOk && p.answer != 0 && p.startedAt != 0 && p.startedAt <= r.startedAt) downAt = p.startedAt;
+    /// @dev The latest outage of the sequencer behind `feed`
+    ///      ({sequencerOutageWindow}), from the outage clock.
+    function _outageWindow(address feed) private view returns (uint256 downAt, uint256 windowEnd) {
+        return CLOCK.outageWindow(feed, sequencerEpisode, _unknownCap());
+    }
+
+    /// @dev The time from `since` to now inside any sequencer outage window
+    ///      (PRC-115), from the outage clock.
+    function _outageSince(address feed, uint256 since) private view returns (uint256) {
+        return CLOCK.outageSince(feed, sequencerEpisode, _unknownCap(), since);
     }
 
     /// @dev The Chainlink primary, quoted in the numeraire.
@@ -842,18 +801,15 @@ contract PriceGuardReader is PriceGuardState {
     /// @dev The announced silence of `asset`'s cross-check (PRC-113): when it
     ///      was noted, and the span a close-out may use the primary in, from
     ///      one wait [PRM-114] after the notice to two waits after it. Time in
-    ///      the latest sequencer outage window after the notice does not
-    ///      count toward either wait (PRC-115): the span moves later by that
-    ///      overlap, as a loan's late fee does ({LibLoanClock.lateFeeStart}),
-    ///      so it keeps moving while the outage window lasts.
+    ///      ANY sequencer outage window after the notice does not count toward
+    ///      either wait (PRC-115): the span moves later by the total outage
+    ///      time since the notice ({_outageSince}), so it keeps moving while
+    ///      an outage window lasts.
     function _waitWindow(address asset) private view returns (uint64 notedAt, uint64 opensAt, uint64 closesAt) {
         notedAt = crossCheckWaitAt[asset];
         if (notedAt == 0) return (0, 0, 0);
         uint256 cap = _ccSetting(Kind.CrossCheckWaitCap, CROSS_CHECK_WAIT_CAP_DEFAULT);
-        (uint256 downAt, uint256 windowEnd) = _outageWindow(sequencerFeed());
-        uint256 lo = downAt > notedAt ? downAt : notedAt;
-        uint256 hi = windowEnd < block.timestamp ? windowEnd : block.timestamp;
-        uint256 start = notedAt + (hi > lo ? hi - lo : 0);
+        uint256 start = notedAt + _outageSince(sequencerFeed(), notedAt);
         return (notedAt, uint64(start + cap), uint64(start + 2 * cap));
     }
 
@@ -903,8 +859,9 @@ contract PriceGuardReader is PriceGuardState {
         st.diverging = r.counts && !agrees;
         st.needed = !agrees && _needsReading(primary, dec, at, v);
         if (!st.needed) return st;
-        st.waitOpen = _waitOpen(asset, r);
+        // The window read above, not read again: {_waitOpen} on it.
         bool running = _waitStands(st.waitNotedAt, r) && block.timestamp <= st.waitClosesAt;
+        st.waitOpen = running && block.timestamp >= st.waitOpensAt;
         (, uint256 outageEnd) = _outageWindow(sequencerFeed());
         st.waitNoteable = !r.counts && !running && outageEnd <= block.timestamp;
     }

@@ -8,6 +8,7 @@ import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {MisbehavingPriceSource} from "./mocks/MisbehavingPriceSource.sol";
 import {MockPythNewest} from "./mocks/MockPythNewest.sol";
+import {MockSequencerUptimeFeed} from "./mocks/MockSequencerUptimeFeed.sol";
 
 /**
  * @title  CrossCheckReadingTest
@@ -595,6 +596,65 @@ contract CrossCheckReadingTest is Test {
         _primaryAge(61 minutes);
         vm.expectRevert(_needed());
         g.getAssetPriceCloseOut(asset);
+    }
+
+    /// @notice Two outages after the notice (PRC-115): the waits move later by
+    ///         the time in BOTH outage windows, not by the latest one alone.
+    ///         Each window runs from the round that went down through an
+    ///         hour's recovery grace after the round that came back: 5 to 70
+    ///         minutes and 90 to 160 minutes after the notice, 135 minutes in
+    ///         all, where the latest window alone is 70.
+    /// @custom:spec PRC-115 extra
+    function test_Wait_EveryOutageSinceTheNoticeCounts() public {
+        uint256 t = vm.getBlockTimestamp();
+        MockSequencerUptimeFeed seq = new MockSequencerUptimeFeed(0, t - 3 hours);
+        LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.SequencerFeed, address(seq));
+        _oldPrimary();
+        g.noteCrossCheckWait(asset);
+        vm.warp(t + 3 hours);
+        seq.setStatus(1, t + 5 minutes);
+        seq.setStatus(0, t + 10 minutes);
+        seq.setStatus(1, t + 90 minutes);
+        seq.setStatus(0, t + 100 minutes);
+        _oldPrimary();
+        IPriceGuard.CrossCheckState memory st = g.crossCheckState(asset);
+        assertEq(st.waitOpensAt, t + 1 hours + 135 minutes, "the first wait, both outages not counted");
+        assertEq(st.waitClosesAt, t + 2 hours + 135 minutes, "the second wait too");
+        // Under the latest window alone the span would be open now.
+        vm.expectRevert(_needed());
+        g.getAssetPriceCloseOut(asset);
+        vm.warp(t + 1 hours + 135 minutes);
+        _oldPrimary();
+        g.getAssetPriceCloseOut(asset);
+        vm.warp(t + 2 hours + 135 minutes + 1);
+        _oldPrimary();
+        vm.expectRevert(_needed());
+        g.getAssetPriceCloseOut(asset);
+    }
+
+    /// @notice More rounds after the notice than the walk reads (PRC-115):
+    ///         the time from the notice to the oldest round read counts as
+    ///         outage, so the wait opens later than the exact total, never
+    ///         sooner. Four outages, a minute each, from 1 to 8 minutes after
+    ///         the notice: the walk reads the six newest rounds, down at 3
+    ///         minutes the oldest, so the counted block runs from the notice
+    ///         to 68 minutes (the last recovery grace), where the exact union
+    ///         starts at 1 minute.
+    /// @custom:spec PRC-115 extra
+    function test_Wait_WalkBoundCountsUnreadHistoryAsOutage() public {
+        uint256 t = vm.getBlockTimestamp();
+        MockSequencerUptimeFeed seq = new MockSequencerUptimeFeed(0, t - 3 hours);
+        LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.SequencerFeed, address(seq));
+        _oldPrimary();
+        g.noteCrossCheckWait(asset);
+        vm.warp(t + 2 hours);
+        for (uint256 i; i < 4; ++i) {
+            seq.setStatus(1, t + (2 * i + 1) * 1 minutes);
+            seq.setStatus(0, t + (2 * i + 2) * 1 minutes);
+        }
+        _oldPrimary();
+        IPriceGuard.CrossCheckState memory st = g.crossCheckState(asset);
+        assertEq(st.waitOpensAt, t + 1 hours + 68 minutes, "unread history counted as outage");
     }
 
     /// @custom:spec PRC-115 unit

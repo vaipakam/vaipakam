@@ -27,9 +27,14 @@ guard's delay) until two waits after it, a liquidation, a time-based default
 or a fallback split may use the primary price alone, where that price is
 still inside its own feed's update window. A valid reading published after
 the announcement ends it; bringing the source's last stale reading again, or
-an unsure one, does not. Time inside a sequencer outage window does not
-count toward either wait (PRC-115), and no announcement can be made during
-one. New borrows and withdrawals never proceed on an unconfirmed price,
+an unsure one, does not. Time inside any sequencer outage window after the
+announcement, every one and not only the latest, does not count toward
+either wait (PRC-115), and no announcement can be made during one. The
+guard walks back over the sequencer feed's recent rounds to find them; time
+it cannot account for counts as outage, so the wait opens later, never
+sooner. Those outage reads live in a small stateless contract of their own,
+the sequencer outage clock, which the reader pins at deploy and only reads
+from: the reader had no room left for the walk. New borrows and withdrawals never proceed on an unconfirmed price,
 however long the source is silent.
 
 A differing reading is never lifted by time (PRC-114): it refuses until it

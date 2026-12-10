@@ -8,6 +8,7 @@ import {LaunchGate} from "../../src/governance/LaunchGate.sol";
 import {LaunchCrossChainChecks} from "../../src/governance/LaunchCrossChainChecks.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
+import {SequencerOutageClock} from "../../src/oracle/SequencerOutageClock.sol";
 import {RateReference} from "../../src/oracle/reference/RateReference.sol";
 import {RateReferenceReads} from "../../src/oracle/reference/RateReferenceReads.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
@@ -166,10 +167,12 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     /// @notice #3437 — the price guard, the reader that runs its pricing
     ///         path, the feed registry and the rate readers are standalone
     ///         contracts no facet list names. The guard was split from its
-    ///         reader because together they did not fit.
+    ///         reader because together they did not fit, and the reader's
+    ///         sequencer outage clock from the reader for the same reason.
     function test_PriceContractsUnderSizeLimit() public view {
         _assertUnderLimit(type(PriceGuard).name);
         _assertUnderLimit(type(PriceGuardReader).name);
+        _assertUnderLimit(type(SequencerOutageClock).name);
         _assertUnderLimit(type(VaipakamFeedRegistry).name);
         _assertUnderLimit(type(Erc4626RateReader).name);
     }
