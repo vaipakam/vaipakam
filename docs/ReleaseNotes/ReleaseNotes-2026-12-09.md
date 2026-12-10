@@ -2,9 +2,9 @@
 
 Most of this day is batch wave 6b landing.
 
-**Lenders' cash-out.**
-- Before the automatic grace-period listing starts, a lender can now opt out of it.
-- A lender can read what is held for their position, the listing's settings and a loan's linked sale listing.
+**Cash-out.**
+- Before the automatic grace-period listing starts, the borrower-position holder can now opt out of it.
+- What a loan holds for the lender position, the automatic listing's settings and a loan's linked sale listing are now readable.
 - A borrower can preview a part repayment, including one paid from collateral, and can swap the collateral of an open loan.
 - A keeper clears an expired preclose offset.
 
