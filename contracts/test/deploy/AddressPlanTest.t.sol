@@ -248,6 +248,12 @@ contract AddressPlanTest is Test {
         record = string.concat('{"EMERGENCY_REVOKER_ADDRESS":"', vm.toString(makeAddr("other")), '"}');
         f = LaunchAddressPlan.checkAgainst(plan, admin, record, "mainnet", "");
         assertEq(_find(f, "GovernanceSafe"), "differs", "another Safe passes");
+        // A testnet keeps its own Safe and is never held to the mainnet one,
+        // with or without a handover record.
+        f = LaunchAddressPlan.checkAgainst(plan, admin, record, "testnet", "");
+        assertEq(_find(f, "GovernanceSafe"), "ok", "a testnet is held to the mainnet Safe");
+        f = LaunchAddressPlan.checkAgainst(plan, admin, "", "testnet", "");
+        assertEq(_find(f, "GovernanceSafe"), "ok", "a testnet without a handover record is not ok");
     }
 
     /// The committed plan with the governance Safe's address filled in.

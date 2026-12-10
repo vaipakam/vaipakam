@@ -176,12 +176,13 @@ library LaunchAddressPlan {
         returns (Finding memory f)
     {
         f.label = VM.parseJsonString(plan, string.concat(row, ".label"));
+        // The owner-made address is the mainnets' one. Testnets need no
+        // same-address multisig and are never compared against it, whether
+        // or not the mainnet address is recorded yet.
+        if (!_eq(ns, "mainnet")) return Finding(f.label, "ok", "not planned on testnets");
         string memory planned = VM.parseJsonString(plan, string.concat(row, ".address"));
         if (bytes(planned).length == 0) {
-            // Testnets need no same-address multisig; a mainnet does.
-            return _eq(ns, "mainnet")
-                ? Finding(f.label, "unknown", "no address recorded in the plan")
-                : Finding(f.label, "ok", "not planned on testnets");
+            return Finding(f.label, "unknown", "no address recorded in the plan");
         }
         string memory field = string.concat(".", VM.parseJsonString(plan, string.concat(row, ".handoverKey")));
         if (bytes(handoverJson).length == 0 || !VM.keyExistsJson(handoverJson, field)) {
