@@ -2066,9 +2066,9 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
-        _f().extendLoanInPlace(loan2, 500, 30);
+        _f().extendLoanInPlace(loan2);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loan1, 500, 30);
+        _f().extendLoanInPlace(loan1);
     }
 
     /// @notice #2814 — the charge at the end of the window is the most an
