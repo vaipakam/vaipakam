@@ -5,7 +5,7 @@ pragma solidity ^0.8.29;
 /// @notice #3760 — the `address(this)`-gated entries of `LenderSideFacet`
 ///         that `LibLenderSide` and the takers of the lender-side stores
 ///         self-call, declared apart so the inlined library needs no import of
-///         the facet (the `ISettlementLegHost` precedent).
+///         the facet (the `ITreasuryParkHost` precedent).
 interface ILenderSideHost {
     /// @notice Book an open-loan arrival of `amount` of `asset` for `loanId`'s
     ///         lender position against its open advance.

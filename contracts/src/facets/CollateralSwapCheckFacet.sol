@@ -8,6 +8,7 @@ import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
+import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibNewLoanRisk} from "../libraries/LibNewLoanRisk.sol";
@@ -233,10 +234,14 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
      *         would find now, at the oracle's expected output. Run as a call
      *         (it writes and unwinds): the step's own refusals, its own
      *         rewrite and its own checks run, so the preview cannot read a
-     *         different rule from the step.
+     *         different rule from the step. Holds the Diamond guard for the
+     *         run, as the step does: the run consolidates the borrower side
+     *         into its holder's vault, a vault move the outflow policy
+     *         accepts only under the guard.
      */
     function previewSwapCollateral(uint256 loanId, address caller, address newAsset, uint8 slot)
         external
+        nonReentrant
         returns (SwapCollateralPreview memory p)
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
@@ -252,6 +257,15 @@ contract CollateralSwapCheckFacet is DiamondReentrancyGuard, DiamondPausable, IV
         catch (bytes memory r) {
             if (r.length >= 4 && bytes4(r) == CollateralSwapFacet.CollateralSwapSimulated.selector) {
                 (p.ltvBpsAfter, p.hfAfter, p.capBps, p.slotMaxLtvBps, p.refusal) = _decodeSimulated(r);
+                // #4211 — the run moves no collateral, so it never meets the
+                // vault outflow's holder-step guard, which the step meets
+                // when the collateral leaves the vault (after the open
+                // checks, before the check after). The guard's one rule,
+                // read for the vault the step pays from: the borrower
+                // token's holder, into whose vault the step consolidates.
+                address holder = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
+                bytes memory held = LibHolderStepGuard.refusal(loanId, holder == address(0) ? loan.borrower : holder);
+                if (held.length != 0) p.refusal = held;
             } else {
                 p.refusal = r;
             }

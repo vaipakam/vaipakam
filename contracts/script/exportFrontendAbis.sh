@@ -348,6 +348,8 @@ FACETS=(
   # #4191 — the whole collateral swap on an open loan.
   "CollateralSwapFacet"
   "CollateralSwapCheckFacet"
+  # #3268 — the treasury park (split off SettlementLegFacet).
+  "TreasuryParkFacet"
   "LenderAdvanceFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
@@ -373,6 +375,8 @@ FACETS=(
   "RewardStagingViewFacet"
   # #3748 — flash lending on a lender's lending balance.
   "FlashLoanFacet"
+  # #4211 — repayment from the payer's own vault balance.
+  "VaultRepayFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"

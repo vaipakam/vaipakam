@@ -403,6 +403,53 @@ manual follow-up required when the prerequisites are in place:
    `cf-keeper` leaves indexing, migrations and the public agent
    endpoints on the previous deployment.
 
+### Warm-up before announcing lending (every fresh deploy)
+
+Owner decision 2026-12-09: a fresh Diamond is not announced (the app and the
+site are not pointed at it) until each launch asset has earned room under the
+exposure limit (#4164). Every asset starts with no proven confidence step, so
+its exposure limit sits at the floor size (5,000 in the unit of account) times
+20, which is 100,000 pledged in total. The limit is first come, so in that
+window one large borrower can fill an asset cheaply. The warm-up closes that
+window before anyone is invited.
+
+1. **Arm the keeper's confidence-tier pass at deploy time, not at launch.**
+   The pass (`liquidityConfidence`) measures every run, but a step is held,
+   and so proven, only from `setKeeperTier` sends. Those need `KEEPER_ENABLED`,
+   `LIQUIDITY_TIER_ENABLED` and `depthTieredLtvEnabled` on for the chain. Arm
+   them as soon as the `contracts` phase has written the Diamond, so readings
+   count from hour 0. `LIQUIDITY_TIER_ALERT_ENABLED` may be armed with it. See
+   [`KeeperMachine.md`](KeeperMachine.md) §5, where the flag is listed.
+2. **Wait for the first two steps.** For a deep asset (one that passes all
+   three test sizes), the room grows as follows:
+
+   | From the first readings | Proven step | Exposure limit (20 times the size) |
+   | --- | --- | --- |
+   | 0 to about 24 clearing hours | none | 100,000 |
+   | about 24 to 48 clearing hours | first | 1,000,000 |
+   | from about 48 clearing hours | second | 10,000,000 |
+   | after about 30 days | top | 100,000,000 |
+
+   A step counts only clearing hours (no gap longer than the pass interval
+   between runs with evidence), so the wait can be longer than 48 hours. An
+   asset that never passes the first size stays at the floor. That is
+   intended, and such an asset is not a launch asset.
+3. **Check before announcing.** For each launch asset, read the exposure
+   limit and confirm that its size is the second tier's (500,000, giving a
+   limit of 10,000,000):
+
+   ```bash
+   cast call "$DIAMOND" 'getExposure(address)' "$ASSET" --rpc-url "$RPC"
+   ```
+
+   Do not announce while any launch asset reads a smaller size. The read comes
+   with #4164. Until that build is on the chain there is nothing to check, and
+   the announcement waits for it.
+4. **Then announce:** point the app and the site at the new Diamond.
+
+The wait is a runbook step, not code. No governance step can raise a proven
+step, so it cannot be shortened by seeding tiers.
+
 ### Post-deploy verification (do this before announcing)
 
 Within ~5 minutes of `deploy-chain.sh <slug>` returning success,
@@ -1124,6 +1171,11 @@ read is unknown.
 Once the testnet rehearsal is green, declare readiness only after
 each item is checked:
 
+- [ ] The confidence-tier pass was armed at deploy, and every launch
+      asset reads the second tier's size in `getExposure` (see "Warm-up
+      before announcing lending" above). Only then do the app and the
+      site point at the Diamond.
+
 - [ ] Every chain's `addresses.json` carries the `notInstalled`
       declaration `RecordLaunchList` wrote, every production chain's
       launch list rows are answered, and the daily launch check reads
@@ -1742,6 +1794,14 @@ not the intended end-state.
 ## 2. Oracle / asset wiring
 
 Automated: `script/ConfigureOracle.s.sol` writes the per-chain oracle config from env vars. The `--phase configure` step in `deploy-{testnet,mainnet}.sh` actually invokes [`DiamondConfigSpell.s.sol`](../../contracts/script/DiamondConfigSpell.s.sol) which composes the configures into one operator-action: `ConfigureVPFIToken` → `ConfigureOracle` → `ConfigureRewardReporter` → `ConfigureNFTImageURIs`. Single broadcast window, deterministic order, halt-on-first-failure.
+
+**`NFT_EXTERNAL_URL_BASE` (read by `ConfigureNFTImageURIs`).** Set it to the
+network's app origin, the one that serves the position deep links: scheme and
+host only, no path and no trailing `/` (for example `https://app.vaipakam.com`).
+Unset, the metadata carries no `external_url`. `setExternalUrlBase` refuses a
+base that is not `https://` followed by printable ASCII without a quote or a
+backslash, or that ends in `/`. Every token's description names the position token contract
+whatever the base (#4362). Read it back with the token's `tokenURI`.
 
 `ConfigureVPFIBuy` is **not** part of that sequence at launch (#884): the Phase-1 posture is peg-UNSET, so the spell runs it only when `CONFIGURE_VPFI_PEG=1`. The opt-in is that exact value and nothing else — `true`, `yes`, `2` and a stray space all read as OFF, and none of them abort the ceremony. This is a product switch, not a tuning knob, so it fails closed rather than guessing what you meant. Two corrections to what this section used to say — the VPFI-dependent children are gated by `SKIP_VPFI`, not by a chain-branch, and the discount price config applies on **every** VPFI chain rather than the canonical one only (the canonical-only sale was removed by #687-A).
 

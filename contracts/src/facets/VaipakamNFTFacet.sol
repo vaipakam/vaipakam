@@ -8,6 +8,7 @@ import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibPositionNFT, IPositionNFTCore} from "../libraries/LibPositionNFT.sol";
 import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibPositionMoveVerdict} from "../libraries/LibPositionMoveVerdict.sol";
+import {LibPositionTokenId} from "../libraries/LibPositionTokenId.sol";
 import {VPFIDiscountAccumulatorFacet} from "./VPFIDiscountAccumulatorFacet.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
@@ -57,6 +58,9 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
     /// @notice Emitted once, when the Diamond records its PositionNFT core.
     /// @custom:event-category informational/governance
     event PositionNFTSet(address indexed core);
+    /// @notice #4365 — this network's position token ids start after `base`
+    ///         (chain id * 10^10). Emitted once, at deploy.
+    event PositionTokenIdBaseSet(uint256 base);
 
     // Custom errors for clarity and gas efficiency.
     error NotAuthorized();
@@ -101,14 +105,36 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
         return LibPositionNFT._storage().core;
     }
 
-    /// @notice #2529 — the highest position-NFT id ever allocated (0 before
-    ///         the first). Ids run from 1 and are never reused.
+    /// @notice #4365 — fix this network's position token id base, once, at
+    ///         deploy and before the first id is taken. Ids then run from
+    ///         `base + 1`, so the same token contract address on every network
+    ///         never shows two positions under one id.
+    /// @dev    Refused once set or once any id was taken, for a base that is
+    ///         not `block.chainid * 10^10`, and on a network whose range would
+    ///         pass 2^53 - 1 (`LibPositionTokenId`). A Diamond that never calls
+    ///         it takes ids from 1.
+    /// @param base This network's base, `block.chainid * 10^10`.
+    function setPositionTokenIdBase(uint256 base) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        LibPositionTokenId.setBase(LibVaipakam.storageSlot(), base);
+        emit PositionTokenIdBaseSet(base);
+    }
+
+    /// @notice #4365 — this network's position token id base (0 where never
+    ///         set). Ids taken here are above it and below `base + 10^10`.
+    function positionTokenIdBase() external view returns (uint256) {
+        return LibVaipakam.storageSlot().positionTokenIdBase;
+    }
+
+    /// @notice #2529 — the highest position-NFT id ever allocated (equal to
+    ///         {positionTokenIdBase} before the first). Ids run from that base
+    ///         + 1 and are never reused (#4365).
     /// @dev    Every allocation site (offer creation, loan acceptance, and the
-    ///         lender and borrower position handovers in {LibLoan}) mints the
-    ///         id it takes in the same transaction or reverts, so every id from
-    ///         1 to this value was minted once. An id in that range that
-    ///         {isPositionRetired} reports was retired (its position closed);
-    ///         an id above it was never minted.
+    ///         lender and borrower position handovers in {LibLoan}) takes its
+    ///         id through `LibPositionTokenId.next` and mints it in the same
+    ///         transaction or reverts, so every id from base + 1 to this value
+    ///         was minted once. An id in that range that {isPositionRetired}
+    ///         reports was retired (its position closed); an id above it, or at
+    ///         or below the base, was never minted here.
     function highestTokenId() external view returns (uint256) {
         return LibVaipakam.storageSlot().nextTokenId;
     }
@@ -405,7 +431,9 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
         // mark above already did when it became a loan token).
         if (!becomesLoanToken) LibPositionNFT.refreshTokens(tokenId, 0);
         // #3562 — the offer's holder takes the loan's lender position here.
-        if (becomesLoanToken) _stampLenderEntry(tokenId, LibPositionNFT.core().holderOf(tokenId), false);
+        if (becomesLoanToken) {
+            _stampLenderEntry(tokenId, LibPositionNFT.core().holderOf(tokenId), false);
+        }
 
         emit NFTStatusUpdated(tokenId, newStatus);
     }

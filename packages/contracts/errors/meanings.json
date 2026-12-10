@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1348,
+  "maxErrorsWithoutEntry": 1346,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -86,9 +86,17 @@
       "actor": "user",
       "message": "The borrower wallet is flagged by the on-chain sanctions oracle, so this match can't proceed."
     },
+    "BorrowerSideNewlyHeld": {
+      "actor": "user",
+      "message": "You took this loan's borrower side recently, so a step that moves money or collateral out of your vault for this loan (repaying from the vault, renewing beyond its reserve, selling or listing the collateral) opens later, at the time shown. You can repay from your wallet now."
+    },
     "CancelCooldownActive": {
       "actor": "user",
       "message": "5-minute cancel cooldown is in effect for unfilled offers. The countdown on the row shows when the offer becomes cancellable."
+    },
+    "CannotHaveVault": {
+      "actor": "user",
+      "message": "No vault can be made for this address: it is the zero address, already a vault, or one of the platform's own addresses. Nothing was created."
     },
     "CollateralAmountMaxMustBePositive": {
       "actor": "user",
@@ -101,6 +109,10 @@
     "CollateralMutationUnsupportedForShape": {
       "actor": "user",
       "message": "Collateral cannot be modified on this offer shape (borrower NFT-rental offers vault prepay, not collateral). Use modifyOffer for amount or rate only."
+    },
+    "CollateralNotInCallersVault": {
+      "actor": "user",
+      "message": "This loan's collateral is held in another vault, so it cannot be topped up from yours. Add collateral from your wallet instead."
     },
     "CountriesNotCompatible": {
       "actor": "user",
@@ -817,6 +829,14 @@
       "actor": "user",
       "message": "This configuration update is not currently allowed."
     },
+    "VaultRepayNeedsErc20Loan": {
+      "actor": "user",
+      "message": "Only a loan of an ERC-20 lending asset can be repaid from your vault. Repay this loan from your wallet."
+    },
+    "VaultOwnBalanceShort": {
+      "actor": "user",
+      "message": "Your own vault balance of this asset is too small for this payment. Money held for a loan, an offer, a reserve or another party cannot pay. Add to your vault or pay from your wallet."
+    },
     "VaultResolutionFailed": {
       "actor": "user",
       "message": "Vault resolution failed — please retry."
@@ -943,6 +963,10 @@
     "ExitWindowClosed": {
       "actor": "user",
       "message": "The loan is past its grace period, so the exit instruction can no longer run. The loan now follows the default route. Nothing was sold."
+    },
+    "ExternalUrlBaseInvalid": {
+      "actor": "operator",
+      "message": "The link base for position tokens was refused. It must be the app origin only: start with https://, use plain printable characters with no quote, backslash or space, and not end in a slash. The position shown is the first character at fault. Nothing was changed."
     },
     "FallbackEndNotReached": {
       "actor": "user",
@@ -1489,6 +1513,70 @@
       "actor": "nobody",
       "message": "The collateral swap preview's own run, which always unwinds. It is read by the preview and should never reach a transaction. Please report it with the transaction.",
       "internal": true
+    },
+    "PositionTokenIdRangeFull": {
+      "actor": "operator",
+      "message": "This network has used every position token number it has (ten billion), so no new offer or loan can be opened here. Nothing already open is affected."
+    },
+    "PositionTokenIdBaseAlreadySet": {
+      "actor": "operator",
+      "message": "The first position token number of this network was already set, and it can be set only once."
+    },
+    "PositionTokenIdBaseAfterFirstId": {
+      "actor": "operator",
+      "message": "A position token was already numbered on this network, so its first number can no longer be set."
+    },
+    "PositionTokenIdBaseNotThisNetwork": {
+      "actor": "operator",
+      "message": "The first position token number given is not this network's. It must be this network's chain id times ten billion."
+    },
+    "PositionTokenIdChainIdTooLarge": {
+      "actor": "operator",
+      "message": "This network's chain id is too large for its position token numbers to stay within the whole numbers apps read exactly, so the numbering cannot be set here."
+    },
+    "CrossCheckReadingNeeded": {
+      "actor": "user",
+      "message": "This asset's price has not changed for a while and its cross-check source has published no recent reading to confirm it, so the price is not trusted for this step. A new borrow or withdrawal waits for a reading; a liquidation or default may go ahead once the silence has been announced on-chain and a full wait has passed. Try again shortly."
+    },
+    "CrossCheckWaitNotAllowed": {
+      "actor": "user",
+      "message": "A silence of this asset's cross-check source cannot be announced now: either no reading is needed, a fresh reading counts, an announced silence still stands, or the network's sequencer is in an outage."
+    },
+    "OracleCrossCheckDivergence": {
+      "actor": "user",
+      "message": "The asset's price and its cross-check source's fresh reading differ by more than the allowed limit, so the price is not trusted and the step is refused. It goes ahead once the two agree again. The values give the asset, both prices, the difference and the limit."
+    },
+    "HeldLenderLegsParked": {
+      "actor": "user",
+      "message": "A payment on this loan that the lending token refused is still waiting in the payer's vault. Release each waiting payment first, then claim again."
+    },
+    "NoParkedHeldLeg": {
+      "actor": "user",
+      "message": "There is no waiting payment from this payer on this loan to release."
+    },
+    "LegTermsRefused": {
+      "actor": "nobody",
+      "message": "A payment to the lender side was described with terms that do not match the loan (another position token, no purpose, or more principal than the payment). The platform builds these terms itself, so this is a fault in the platform, not something the caller did. Nothing moved. Please report it with the transaction.",
+      "internal": true
+    },
+    "ParkedLegOverLiened": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "This step would hold more of a vault's balance than it has. Nothing moved; this is a platform fault."
+    },
+    "GrantLoanUnnamed": {
+      "actor": "nobody",
+      "message": "A one-transaction approval on a vault named no loan or offer. The platform's own routes always name one, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "OutflowLoanUnnamed": {
+      "actor": "nobody",
+      "message": "A movement out of a vault into the platform named no loan, though its reason needs one. The platform's own routes always name their loan, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "WithdrawalDelayOutOfRange": {
+      "actor": "operator",
+      "message": "The withdrawal delay for every account must be between 12 and 72 hours."
     }
   }
 }

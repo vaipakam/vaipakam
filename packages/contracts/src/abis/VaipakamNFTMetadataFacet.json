@@ -208,6 +208,22 @@
   },
   {
     "type": "error",
+    "name": "ExternalUrlBaseInvalid",
+    "inputs": [
+      {
+        "name": "base",
+        "type": "string",
+        "internalType": "string"
+      },
+      {
+        "name": "at",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "PositionNFTNotSet",
     "inputs": []
   },

@@ -10,6 +10,8 @@
 //   LAUNCH_CHECK_PRICE_SOURCES=<counts>|ok|differs|unknown   (#3937)
 //   LAUNCH_CHECK_FLASH=<fee bounds; probe counts>|ok|differs|unknown   (#3937)
 //   LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
+//   LAUNCH_CHECK_ADDRESS_PLAN=<counts>|ok|differs|unknown   (#4365)
+//   LAUNCH_CHECK_TOKEN_IDS=<what was read>|ok|differs|unknown   (#4365)
 //   LAUNCH_CHECK_VERDICT=pass|differences|unknown
 // This file reads them and nothing else, so the issue names only rows and
 // states (design ruling: no finding detail in the issue).
@@ -90,6 +92,10 @@ export function judge(log, pauseLogText = '', slug = '') {
   let network = null;
   let sources = null;
   let flash = null;
+  // #4365: the same-address plan and the position token id base. Read when
+  // printed; a run that predates them prints neither.
+  let plan = null;
+  let tokenIds = null;
   const paused = new Set();
   for (const raw of log.split(/\r?\n/)) {
     const line = raw.trim();
@@ -101,6 +107,8 @@ export function judge(log, pauseLogText = '', slug = '') {
     else if ((m = /^LAUNCH_CHECK_NETWORK=(.*)\|(ok|differs|unknown)$/.exec(line))) network = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_PRICE_SOURCES=(.*)\|(ok|differs|unknown)$/.exec(line))) sources = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_FLASH=(.*)\|(ok|differs|unknown)$/.exec(line))) flash = { text: m[1], status: m[2] };
+    else if ((m = /^LAUNCH_CHECK_ADDRESS_PLAN=(.*)\|(ok|differs|unknown)$/.exec(line))) plan = { text: m[1], status: m[2] };
+    else if ((m = /^LAUNCH_CHECK_TOKEN_IDS=(.*)\|(ok|differs|unknown)$/.exec(line))) tokenIds = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_PAUSED=(0x[0-9a-fA-F]{40})$/.exec(line))) paused.add(m[1].toLowerCase());
   }
   if (verdict === null || topology === null || pauses === null || network === null || sources === null || flash === null) return { broken: true, problems: [] };
@@ -131,6 +139,14 @@ export function judge(log, pauseLogText = '', slug = '') {
   // where the list expects it on. Counts only, and a key with no count.
   if (flash.status !== 'ok') {
     problems.push({ text: `flash lending — ${flash.text}`, key: `flash:${flash.status}` });
+  }
+  // The address plan and the token id base (#4365): counts only, and a key
+  // with no count.
+  if (plan && plan.status !== 'ok') {
+    problems.push({ text: `same addresses — ${plan.text}`, key: `address-plan:${plan.status}` });
+  }
+  if (tokenIds && tokenIds.status !== 'ok') {
+    problems.push({ text: `position token ids — ${tokenIds.text}`, key: `token-ids:${tokenIds.status}` });
   }
   // The script's own verdict and the lines must agree: a pass with a
   // difference listed (or the reverse) is a broken run, not a pass.
@@ -239,6 +255,14 @@ function selftest() {
   const fu = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 4 hold, 0 differ, 1 unknown|unknown\nLAUNCH_CHECK_VERDICT=unknown`);
   ok(fu.verdict === 'unknown' && fu.problems[0].key === 'flash:unknown', 'an unset-up probe is unknown');
   ok(judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 4 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a flash difference is broken');
+  const ap = `${fl}LAUNCH_CHECK_FLASH=not expected on|ok\n`;
+  const apOk = judge(`${ap}LAUNCH_CHECK_ADDRESS_PLAN=7 rows: 7 hold, 0 differ, 0 unknown|ok\nLAUNCH_CHECK_TOKEN_IDS=base 845320000000000 (holds)|ok\nLAUNCH_CHECK_VERDICT=pass`);
+  ok(!apOk.broken && apOk.problems.length === 0, 'a held address plan and token id base pass');
+  const apD = judge(`${ap}LAUNCH_CHECK_ADDRESS_PLAN=7 rows: 6 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_TOKEN_IDS=base 845320000000000 (holds)|ok\nLAUNCH_CHECK_VERDICT=differences`);
+  ok(apD.problems.length === 1 && apD.problems[0].key === 'address-plan:differs', 'a planned address that differs is a problem');
+  const tiU = judge(`${ap}LAUNCH_CHECK_ADDRESS_PLAN=7 rows: 7 hold, 0 differ, 0 unknown|ok\nLAUNCH_CHECK_TOKEN_IDS=base not read|unknown\nLAUNCH_CHECK_VERDICT=unknown`);
+  ok(tiU.verdict === 'unknown' && tiU.problems[0].key === 'token-ids:unknown', 'an unread token id base is unknown');
+  ok(judge(`${ap}LAUNCH_CHECK_ADDRESS_PLAN=7 rows: 6 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a plan difference is broken');
   if (failed) process.exit(1);
   console.log('launch-check-verdict selftest: ok');
 }

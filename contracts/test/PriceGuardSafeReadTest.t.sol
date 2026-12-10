@@ -11,6 +11,7 @@ import {FeedRegistryInterface} from "@vaipakam-vendor/chainlink/FeedRegistryInte
 import {MockChainlinkAggregator} from "./mocks/MockChainlinkAggregator.sol";
 import {MisbehavingPriceSource} from "./mocks/MisbehavingPriceSource.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {MockSequencerUptimeFeed} from "./mocks/MockSequencerUptimeFeed.sol";
 
 /**
  * @title  PriceGuardSafeReadTest
@@ -123,6 +124,41 @@ contract PriceGuardSafeReadTest is Test {
         _assertStatus(IPriceGuard.PriceStatus.Divergent);
     }
 
+    /// @notice PRC-103: an answer of nil or less is never used, and where the
+    ///         feed has a least answer set, an answer one step below it is
+    ///         not used either. Each reads as a distrusted price (PRC-012),
+    ///         never as no price; the least answer itself is priced.
+    /// @custom:spec PRC-103 unit
+    /// @custom:spec PRC-012 extra
+    function test_NilNegativeAndBelowTheLeastAnswerAreDistrusted() public {
+        MisbehavingPriceSource feed = _feed();
+
+        int256[2] memory bad = [int256(0), int256(-1)];
+        for (uint256 i; i < bad.length; ++i) {
+            feed.setRound(bad[i], block.timestamp);
+            vm.expectRevert(IPriceGuard.StalePriceData.selector);
+            g.getAssetPrice(asset);
+            _assertStatus(IPriceGuard.PriceStatus.Divergent);
+        }
+        feed.setRound(type(int256).min, block.timestamp);
+        vm.expectRevert(IPriceGuard.StalePriceData.selector);
+        g.getAssetPrice(asset);
+        _assertStatus(IPriceGuard.PriceStatus.Divergent);
+
+        int256 least = int256(19e8);
+        LibTestPriceGuard.setOn(
+            g, PriceGuardState.Kind.FeedMinAnswer, bytes32(uint256(uint160(address(feed)))), bytes32(uint256(least))
+        );
+        feed.setRound(least, block.timestamp);
+        assertEq(_priceOf(), uint256(least), "the least answer itself is priced");
+        _assertStatus(IPriceGuard.PriceStatus.Priced);
+
+        feed.setRound(least - 1, block.timestamp);
+        vm.expectRevert(IPriceGuard.StalePriceData.selector);
+        g.getAssetPrice(asset);
+        _assertStatus(IPriceGuard.PriceStatus.Divergent);
+    }
+
     function test_AnEthQuotedFeedWithNoEthPriceIsDistrusted() public {
         PriceGuard bare = LibTestPriceGuard.deployGuard(address(this));
         LibTestPriceGuard.setAddressOn(bare, PriceGuardState.Kind.FeedRegistry, registry);
@@ -179,6 +215,7 @@ contract PriceGuardSafeReadTest is Test {
 
     // ─── 5. A sequencer feed that cannot be read is distrusted ───────────
 
+    /// @custom:spec PRC-135 unit
     function test_AnUnreadableSequencerFeedIsDistrusted() public {
         _feed();
         MisbehavingPriceSource seq = new MisbehavingPriceSource(0, block.timestamp, 0);
@@ -209,6 +246,47 @@ contract PriceGuardSafeReadTest is Test {
         vm.expectRevert(IPriceGuard.SequencerDown.selector);
         g.getAssetPrice(asset);
         _assertStatus(IPriceGuard.PriceStatus.Divergent);
+    }
+
+    /// @notice PRC-135: no price is vouched for while the sequencer is down
+    ///         or inside the recovery window after it is back. One second
+    ///         inside the window is a distrusted price; at its end, and one
+    ///         second after, the price stands. With no sequencer feed set
+    ///         (a network that reports no state) the price stands throughout.
+    /// @custom:spec PRC-135 unit
+    /// @custom:spec PRC-012 extra
+    function test_RecoveryWindowOneSecondEdges() public {
+        _feed();
+        assertEq(_priceOf(), 20e8, "a network that reports no sequencer state is unaffected");
+
+        uint256 grace = g.SEQUENCER_GRACE_PERIOD();
+        MockSequencerUptimeFeed seq = new MockSequencerUptimeFeed(1, block.timestamp - 3 hours);
+        LibTestPriceGuard.setAddressOn(g, PriceGuardState.Kind.SequencerFeed, address(seq));
+        vm.expectRevert(IPriceGuard.SequencerDown.selector);
+        g.getAssetPrice(asset);
+        _assertStatus(IPriceGuard.PriceStatus.Divergent);
+
+        // Back up; one second short of the end of the recovery window.
+        seq.setStatus(0, block.timestamp - grace + 1);
+        vm.expectRevert(IPriceGuard.SequencerGracePeriod.selector);
+        g.getAssetPrice(asset);
+        _assertStatus(IPriceGuard.PriceStatus.Divergent);
+        assertFalse(g.sequencerHealthy());
+
+        _tick(1);
+        assertEq(_priceOf(), 20e8, "priced at the end of the recovery window");
+        _assertStatus(IPriceGuard.PriceStatus.Priced);
+        assertTrue(g.sequencerHealthy());
+
+        _tick(1);
+        assertEq(_priceOf(), 20e8, "priced one second after it");
+    }
+
+    /// @dev Moves time on and keeps the asset feed and the anchor fresh.
+    function _tick(uint256 secs) internal {
+        vm.warp(block.timestamp + secs);
+        anchor.setRound(int256(4000e8), block.timestamp);
+        MisbehavingPriceSource(_feedAddr).setRound(int256(20e8), block.timestamp);
     }
 
     // ─── 6. A starved read refuses by name ───────────────────────────────

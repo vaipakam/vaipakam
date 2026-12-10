@@ -203,6 +203,7 @@ contract VaultBeaconTest is Test {
     /// #3421 — the code delay is 7 days, longer than the longest payout
     /// delay a protected account may choose, and the Diamond's pin-delay cap
     /// stays below it. If either side moves, this fails before a deploy does.
+    /// @custom:spec VLT-223 unit
     function test_codeDelayOutlastsEveryProtectedPayoutDelay() public view {
         assertEq(beacon.MIN_CODE_DELAY(), 7 days, "the code delay");
         assertGt(beacon.MIN_CODE_DELAY(), uint256(LibProtectedAccount.MAX_DELAY),
@@ -220,6 +221,8 @@ contract VaultBeaconTest is Test {
 
     /// #3421 — a current-version change and a revoke each wait the full 7
     /// days: one second short is refused with the time it becomes due.
+    /// @custom:spec VLT-223 unit
+    /// @custom:spec VLT-223 functional
     function test_changeAndRevokeWaitSevenDays() public {
         uint256 proposedAt = vm.getBlockTimestamp();
         beacon.proposeCurrentVersion(2);
@@ -244,22 +247,54 @@ contract VaultBeaconTest is Test {
     }
 
     /// The guardian can cancel but never propose, register or execute early.
+    /// @custom:spec VLT-222 functional other-caller.pauser
     function test_guardianCannotProposeOrRegister() public {
-        address v4 = address(new VaultImplV2Marker());
-        vm.startPrank(guardian);
-        vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", guardian));
-        beacon.proposeCurrentVersion(2);
-        vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", guardian));
-        beacon.registerVersion(v4);
-        vm.stopPrank();
+        _refusedGovernanceSteps(guardian); // ends with governance's own proposal waiting
 
-        beacon.proposeCurrentVersion(2);
         vm.prank(guardian);
         vm.expectRevert();
         beacon.executeCurrentVersion(); // still early, whoever calls
         vm.prank(stranger);
         vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NotOwnerOrGuardian.selector, stranger));
         beacon.cancelProposal();
+    }
+
+    /// Every governance step refused to `who`: register, propose a current
+    /// version, propose a revoke (of a non-current version and of the current
+    /// one with a successor), with nothing changed afterwards.
+    function _refusedGovernanceSteps(address who) internal {
+        address v4 = address(new VaultImplV2Marker());
+        bytes memory notOwner = abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", who);
+        vm.startPrank(who);
+        vm.expectRevert(notOwner);
+        beacon.registerVersion(v4);
+        vm.expectRevert(notOwner);
+        beacon.proposeCurrentVersion(2);
+        vm.expectRevert(notOwner);
+        beacon.proposeRevoke(3, 0);
+        vm.expectRevert(notOwner);
+        beacon.proposeRevoke(1, 2);
+        vm.stopPrank();
+        (, , , uint64 waitingAt) = beacon.pendingProposal();
+        assertEq(uint256(waitingAt), 0, "nothing waits");
+        assertEq(beacon.currentVersionId(), 1, "current unchanged");
+        // Governance itself may still take the step.
+        beacon.proposeCurrentVersion(2);
+    }
+
+    /// @custom:spec VLT-222 functional other-caller.stranger
+    function testVlt222_aStrangerTakesNoGovernanceStep() public {
+        _refusedGovernanceSteps(stranger);
+    }
+
+    /// @custom:spec VLT-222 functional other-caller.platform
+    function testVlt222_thePlatformTakesNoGovernanceStep() public {
+        _refusedGovernanceSteps(address(diamond));
+    }
+
+    /// @custom:spec VLT-222 functional other-caller.genuine-vault
+    function testVlt222_aVaultTakesNoGovernanceStep() public {
+        _refusedGovernanceSteps(vaultA);
     }
 
     /// The beacon has no upgrade path: no UUPS or proxy entry answers.
@@ -286,6 +321,7 @@ contract VaultBeaconTest is Test {
 
     /// A pinned vault keeps its version across a current-version change, and
     /// moves to the current one when its version is revoked.
+    /// @custom:spec VLT-220 functional
     function test_pinHoldsAcrossAChange_andRevokeMovesIt() public {
         _pinAlice(3);
         assertEq(_marker(vaultA), 3, "pinned to 3");
@@ -1033,6 +1069,36 @@ contract VaultBeaconTest is Test {
         assertEq(beacon.pinnedVersion(vaultA), 0, "not pinned to revoked code");
         (, uint256 at) = beacon.pendingPinOf(vaultA);
         assertEq(at, 0, "the slot is free again");
+    }
+
+    /// A waiting pin to a version revoked since reads as lapsed: the pending
+    /// read shows nothing, a cancel finds nothing, and a new ask clears it.
+    /// @custom:spec VLT-231 extra
+    function test_aWaitingPinToARevokedVersionReadsAsLapsed() public {
+        _protectAlice();
+        _pinAlice(3);
+        (uint256 target, uint256 at) = beacon.pendingPinOf(vaultA);
+        assertEq(target, 3);
+        assertGt(at, 0, "the pin waits the delay");
+        beacon.proposeRevoke(3, 0);
+        vm.warp(block.timestamp + beacon.MIN_CODE_DELAY());
+        beacon.executeRevoke();
+
+        (target, at) = beacon.pendingPinOf(vaultA);
+        assertEq(at, 0, "a waiting pin to revoked code reads as none");
+        assertEq(target, 0);
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultBeacon.NoPinChange.selector, vaultA));
+        beacon.cancelPin(vaultA, EXP, "");
+
+        bytes memory sig = _sign(ALICE_KEY, beacon.pinChangeDigest(vaultA, 2, EXP));
+        vm.expectEmit(true, true, true, true, address(beacon));
+        emit VaultBeacon.VaultPinCancelled(vaultA, 3, address(beacon));
+        vm.prank(alice);
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(2, EXP, sig);
+        (target, at) = beacon.pendingPinOf(vaultA);
+        assertEq(target, 2, "the new ask waits in its place");
+        assertGt(at, 0);
     }
 
     // ─── The vault itself ────────────────────────────────────────────────

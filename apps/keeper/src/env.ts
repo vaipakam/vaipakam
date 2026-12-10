@@ -333,6 +333,15 @@ interface BaseEnv {
    *  one, so the loan clock knows how long the feed could not be read.
    *  Permissionless; moves no value and pays only gas. */
   SEQUENCER_RECORD_ENABLED?: string;
+  /** #4009 — arms the cross-check reading pass: every five minutes, per
+   *  chain, for each asset of an active loan or an open offer, reads the
+   *  price guard's `crossCheckState` and sends `noteCrossCheckWait` when the
+   *  cross-check source's silence may be announced (so a close-out may use
+   *  the primary alone after the announced wait), and
+   *  `noteCrossCheckDivergence` when a divergence starts or ends (the
+   *  guard's on-chain record of it). Alerts the ops chat on both.
+   *  Permissionless; moves no value and pays only gas. */
+  CROSS_CHECK_READING_ENABLED?: string;
   /** #3752 — arms the exit-runner pass: every minute, per chain, for each
    *  active loan whose borrower set an exit instruction, reads
    *  `previewExit` and, when the run is due with no skip, sends
@@ -722,6 +731,7 @@ export const PLAIN_VAR_KEYS = [
   'PRICE_CHECKPOINT_ENABLED',
   'RATE_REFERENCE_UPDATE_ENABLED',
   'SEQUENCER_RECORD_ENABLED',
+  'CROSS_CHECK_READING_ENABLED',
   'EXIT_RUNNER_ENABLED',
   'STANDING_TOPUP_ENABLED',
   'STANDING_PAYMENTS_ENABLED',
@@ -957,6 +967,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PRICE_CHECKPOINT_ENABLED: raw.PRICE_CHECKPOINT_ENABLED,
     RATE_REFERENCE_UPDATE_ENABLED: raw.RATE_REFERENCE_UPDATE_ENABLED,
     SEQUENCER_RECORD_ENABLED: raw.SEQUENCER_RECORD_ENABLED,
+    CROSS_CHECK_READING_ENABLED: raw.CROSS_CHECK_READING_ENABLED,
     EXIT_RUNNER_ENABLED: raw.EXIT_RUNNER_ENABLED,
     STANDING_TOPUP_ENABLED: raw.STANDING_TOPUP_ENABLED,
     STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,

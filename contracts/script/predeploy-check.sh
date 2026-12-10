@@ -27,6 +27,11 @@
 #       in `script/measured-delivery-allowlist.json`. Read from the
 #       compiler's AST, not the source text.
 #
+#   1d5. Carried-value entry guard (#3851) — every entry point that takes
+#       a value carried while a loan is agreed (a LibCarried struct or the
+#       offer itself) is callable only by the Diamond, read from the same
+#       AST artifacts as 1c.
+#
 #   1e. Permissionless-steps ledger (#2984) — every entry point anyone may
 #       call, on the Diamond and the contracts beside it, has a row in
 #       `permissionless-steps.json` (keeper-backed, user-driven, a recorded
@@ -311,6 +316,44 @@ else
   FAIL=1
 fi
 
+# ── 1d8. Carried-value entry guard ────────────────────────────────────
+# While a loan is agreed, the offer and the fill's figures travel between
+# steps as values (#3851). Every entry point that takes one trusts it, so it
+# must be callable only by the Diamond itself. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d8/4] carried-value entry guard (#3851)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-carried-entries.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ carried-value entry guard failed — open the entry's body with" >&2
+  echo "    if (msg.sender != address(this)) revert …; (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1d7. Holder-step reason guard ─────────────────────────────────────
+# A movement out of a vault that names a loan whose borrower side the vault's
+# owner holds waits out the newly-held period and is refused while the
+# account is locked, unless it returns the value to the owner's own side or
+# carries a reason on the guard's one closed list of forced steps. The check
+# holds those exempt reasons to the forced-step files, the guard's lists to
+# its own, the lien-release credit to its hosts, and the policy to asking the
+# guard (#4211). Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d7/4] holder-step reason guard (#4211)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-holder-step-reasons.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ holder-step reason guard failed — a route the holder chooses must" >&2
+  echo "    move under a reason the guard judges, not an exempt one (see above)" >&2
+  FAIL=1
+fi
+
 # ── 1d3. Raw payout guard ─────────────────────────────────────────────
 # The Diamond pays users only through the outflow policy or LibDelivery, the
 # two places protected mode's delay is applied (#3710 §3.8, #3568). Any other
@@ -379,6 +422,24 @@ elif node "$SCRIPT_DIR/check-intent-origin-writer.mjs"; then
   :
 else
   echo "  ✗ intent-origin writer guard failed — record slot loans only through LibIntentFill.recordSlotLoan from a listed fill step" >&2
+  FAIL=1
+fi
+
+# ── 1d9. Address plan guard (#4365) ───────────────────────────────────
+# The same-address contracts are deployed through a CREATE3 factory, so their
+# constructors and initializers see the factory's proxy as msg.sender. None may
+# read it, and the plan and the checker's list of what runs at construction
+# must name the same rows. Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d9/4] address plan guard (#4365)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-address-plan.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ address plan guard failed — a planned contract reads msg.sender at" >&2
+  echo "    construction, or the plan and the checker disagree (see above)" >&2
   FAIL=1
 fi
 

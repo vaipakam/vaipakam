@@ -8,6 +8,8 @@ import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {DeployDiamond} from "../../script/DeployDiamond.s.sol";
+import {AddressPlan} from "../../script/lib/AddressPlan.sol";
+import {PositionNFT} from "../../src/PositionNFT.sol";
 import {DiamondInterfacesInit} from "../../src/DiamondInterfacesInit.sol";
 import {DiamondFacetNames} from "./DiamondFacetNames.sol";
 import {DiamondLoupeFacet} from "../../src/facets/DiamondLoupeFacet.sol";
@@ -146,6 +148,49 @@ contract DeployDiamondIntegrationTest is Test, DiamondFacetNames {
         diamond = script.diamond();
     }
 
+    // ─── #4365. One address on every network ──────────────────────────
+
+    /// @notice The Diamond, the position token contract and the vault beacon
+    ///         land at the plan's addresses, equal on two networks with
+    ///         different chain ids, and a user's vault has one address on
+    ///         both (the Diamond creates it with CREATE2 from the beacon).
+    function test_DeployDiamond_SameAddressesOnTwoNetworks() public {
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        vm.setEnv("DEPLOY_SKIP_ARTIFACTS", "true");
+        uint256 snap = vm.snapshotState();
+        address[4] memory a = _deployOn(84532);
+        vm.revertToState(snap);
+        address[4] memory b = _deployOn(421614);
+
+        address caller = vm.addr(DEPLOYER_KEY);
+        assertEq(a[0], b[0], "the Diamond differs between networks");
+        assertEq(a[0], AddressPlan.predictOffline(caller, AddressPlan.salt("testnet", "VaipakamDiamond")), "the Diamond is off the plan");
+        assertEq(a[1], b[1], "PositionNFT differs between networks");
+        assertEq(a[2], b[2], "the vault beacon differs between networks");
+        assertEq(a[2], AddressPlan.predictOffline(caller, AddressPlan.salt("testnet", "VaultBeacon")), "the vault beacon is off the plan");
+        assertEq(a[3], b[3], "a user's vault differs between networks");
+    }
+
+    /// @dev Deploys on `chainId`; returns the Diamond, the position token
+    ///      contract, the vault beacon and a user's vault.
+    function _deployOn(uint256 chainId) internal returns (address[4] memory out) {
+        vm.chainId(chainId);
+        DeployDiamond script = new DeployDiamond();
+        script.runWith(ADMIN_FOR_HANDOVER, TREASURY, DEPLOYER_KEY);
+        out[0] = script.diamond();
+        out[1] = AddressPlan.predictOffline(vm.addr(DEPLOYER_KEY), AddressPlan.salt("testnet", "PositionNFT"));
+        assertEq(PositionNFT(out[1]).diamond(), out[0], "PositionNFT is not at its planned address");
+        out[2] = VaultFactoryFacet(out[0]).getVaultBeacon();
+        // The Diamond is born paused (#945) and a pause refuses the public
+        // vault creation (VLT-202), so the admin lifts it first, as the
+        // deploy's own Step 6z does. The caller's snapshot revert discards it.
+        if (AdminFacet(out[0]).paused()) {
+            vm.prank(ADMIN_FOR_HANDOVER);
+            AdminFacet(out[0]).unpause();
+        }
+        out[3] = VaultFactoryFacet(out[0]).getOrCreateUserVault(makeAddr("vault-user"));
+    }
+
     // ─── 1. End-to-end deploy succeeds ────────────────────────────────
 
     /// @notice Deploying with `admin == deployer` (no handover) succeeds
@@ -199,7 +244,7 @@ contract DeployDiamondIntegrationTest is Test, DiamondFacetNames {
     ///         is observable from outside the deploy script.
     function test_DeployedDiamond_HasExactCutFacetCount() public {
         (address diamond,,) = _deploy(true);
-        string[159] memory names = cutFacetNames();
+        string[161] memory names = cutFacetNames();
         uint256 observed = DiamondLoupeFacet(diamond).facetAddresses().length;
         assertEq(
             observed,

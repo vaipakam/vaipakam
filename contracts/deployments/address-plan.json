@@ -1,0 +1,22 @@
+{
+  "_readme": "#4365. The contracts people see and check sit at one address on every mainnet. Each row below is deployed through AddressPlanFactory (CREATE3), so its address depends only on the factory, the plan caller and the salt: salt = keccak256(abi.encode(\"vaipakam\", namespace, label, version)). namespace is mainnet on the six mainnets and testnet elsewhere (a local node mixes in the caller's nonce so a node can be deployed to twice). A replacement bumps the row's version for its namespace on EVERY network of that namespace in one release; a must-match contract is never redeployed on one network alone. key is the addresses.json key that records the contract; canonicalKey, where present, is the key on the canonical VPFI network. caller is the plan caller's address for the namespace: a cold key that holds no role and is used only for these deploys (empty until the owner creates it; the launch check then reports the rows as unknown). launchRow, where present, is the launch list row the contract belongs to: a network whose addresses.json declares that row not installed need not carry it (a recorded one is still checked). ownerMade rows are created by an owner step (the multisig app's same-address option) and only read by the launch check, which takes the network's address from its handover record (handoverKey; deployments/<slug>/handover.json). Facets, implementations, token pools and anything with network-specific immutables are allowed to differ and are not listed.",
+  "keylessDeployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C",
+  "factorySalt": "0x76616970616b616d2e616464726573732d706c616e2e666163746f72792e7631",
+  "factory": "0xF4694043dcE0653f7C999eB80f433eF0bB67232e",
+  "mainnetChainIds": [1, 10, 56, 137, 8453, 42161],
+  "namespaces": {
+    "mainnet": { "caller": "" },
+    "testnet": { "caller": "" }
+  },
+  "contracts": [
+    { "label": "VaipakamDiamond", "artifact": "VaipakamDiamond", "key": "diamond", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } },
+    { "label": "PositionNFT", "artifact": "PositionNFT", "key": "positionNFT", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } },
+    { "label": "VaultBeacon", "artifact": "VaultBeacon", "key": "vaultBeacon", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } },
+    { "label": "VPFIToken", "artifact": "ERC1967Proxy", "key": "vpfiMirror", "canonicalKey": "vpfiToken", "launchRow": "platform-token-and-transport", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } },
+    { "label": "CcipMessenger", "artifact": "ERC1967Proxy", "key": "ccipMessenger", "launchRow": "platform-token-and-transport", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } },
+    { "label": "VaipakamTimelock", "artifact": "VaipakamTimelock", "key": "timelock", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 1 } }
+  ],
+  "ownerMade": [
+    { "label": "GovernanceSafe", "handoverKey": "EMERGENCY_REVOKER_ADDRESS", "address": "" }
+  ]
+}

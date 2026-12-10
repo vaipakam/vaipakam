@@ -33,6 +33,7 @@ import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {LibRefinancePayoff} from "../libraries/LibRefinancePayoff.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 
@@ -443,7 +444,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         // #3042 — the new lender's net principal pays the old lender inside
         // the Diamond; the holder's wallet pays only the rest of the due and
         // the treasury fee, once, through the request's payoff permit (#1558).
-        _settlePayoff(
+        bool payoffParked = _settlePayoff(
             oldLoanId,
             newLoanId,
             borrowerOfferId,
@@ -468,7 +469,8 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         // Reserve VPFI proceeds against the unstake path until that holder
         // claims (released path-agnostically in ClaimFacet). `oldLoan.lender`
         // is fixed for the now-terminal old loan. No-op for non-VPFI principal.
-        if (oldLoan.principalAsset == s.vpfiToken) {
+        // A parked payoff is reserved on its release.
+        if (!payoffParked && oldLoan.principalAsset == s.vpfiToken) {
             LibFacet.crossFacetCall(
                 abi.encodeCall(
                     CollateralLienFacet.encumberLenderProceeds,
@@ -723,7 +725,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         uint256 treasuryFee,
         uint256 lenderDue,
         uint256 interestBase
-    ) private {
+    ) private returns (bool parked) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage oldLoan = s.loans[oldLoanId];
         address newLender = s.loans[newLoanId].lender;
@@ -741,27 +743,44 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             borrowerToOldLender + treasuryFee
         );
 
-        LibSanctionedLock.begin(s, oldLoan.lender);
-        address oldLenderVault = LibFacet.getOrCreateVault(oldLoan.lender);
-        // The net principal moves vault to vault: it never leaves the Diamond's
-        // custody model.
-        LibDelivery.requireFull(asset, net, LibVaultOutflow.toClaimCustody(newLender, LibVaultOutflow.ERC20, asset, 0, net, oldLoanId, oldLoan.lenderTokenId, OutflowReason.REPAYMENT));
-        if (borrowerToOldLender > 0) {
-            LibDelivery.requireFull(
-                asset,
-                borrowerToOldLender,
-                LibDelivery.pushMeasured(asset, oldLenderVault, borrowerToOldLender)
-            );
-        }
-        // Both legs arrived in full. The policy booked the vault-to-vault leg
-        // (`net`); the Diamond-pushed leg is booked here.
-        if (borrowerToOldLender > 0) LibVaipakam.recordVaultDeposit(oldLoan.lender, asset, borrowerToOldLender);
-        LibSanctionedLock.end(s, oldLoan.lender, oldLoanId, asset, lenderDue);
+        // The net principal moves vault to vault (it never leaves the
+        // Diamond's custody model) and the wallet share from the Diamond, both
+        // into the old lender's vault behind the receive-side pin. #3396 —
+        // when the token refuses that vault, both go into the old loan's
+        // borrower's vault instead (the new loan's opening payment is theirs)
+        // and the payoff waits there under a lien for the old lender side.
+        parked = abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeCall(
+                    SettlementLegFacet.refinancePayoffOrPark,
+                    (
+                        // #3268 — the old loan's repayment, principal first;
+                        // the new loan's opening is its own record.
+                        LibVaipakam.LegTerms(
+                            oldLoanId,
+                            oldLoan.lenderTokenId,
+                            LibVaipakam.LegPurpose.Repayment,
+                            asset,
+                            lenderDue,
+                            oldLoan.principal < lenderDue ? oldLoan.principal : lenderDue
+                        ),
+                        newLender,
+                        net
+                    )
+                ),
+                bytes4(0)
+            ),
+            (bool)
+        );
 
         // The treasury's share, out of what the Diamond now holds (#2440: the
-        // host accrues what the treasury received).
+        // host accrues what the treasury received), parked with the borrower
+        // when the treasury refuses it (#3669).
         // #3649 stage 3 — split at the floor on the interest it came from.
-        LibFacet.transferToTreasury(asset, treasuryFee, LibFeeFloor.interest(interestBase, LibVaipakam.effectiveTreasuryFeeBps(oldLoan)));
+        LibFacet.treasuryShareOrPark(
+            2, oldLoan.borrower, asset, treasuryFee,
+            LibFeeFloor.interest(interestBase, LibVaipakam.effectiveTreasuryFeeBps(oldLoan))
+        );
         emit RefinancePayoffSettled(
             oldLoanId,
             newLoanId,

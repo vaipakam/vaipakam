@@ -43,7 +43,8 @@ abstract contract PriceGuardState is IPriceGuard {
     uint64 public constant MIN_DELAY = 7 days;
     uint64 public constant MAX_DELAY = 14 days;
 
-    /// @notice How long a proposed secondary removal waits (#3537). Fixed and
+    /// @notice How long a proposed secondary removal waits (#3537), and a
+    ///         cross-check's removal too (PRC-213, PRM-040; #4009). Fixed and
     ///         the same on every chain: removing a source's refusals is the
     ///         step that loosens the quorum, and 48 hours matches the
     ///         Timelock's unpause, so a wrong source can hold an asset's
@@ -81,6 +82,22 @@ abstract contract PriceGuardState is IPriceGuard {
     uint16 public constant PYTH_CONFIDENCE_MAX_BPS_MAX = 500;
     uint64 public constant PYTH_MAX_STALENESS_MIN = 60;
     uint64 public constant PYTH_MAX_STALENESS_MAX = 3600;
+    /// @notice How fresh a per-asset cross-check reading must be to count
+    ///         (#4009, PRM-038). Never above the shortest the network coin's
+    ///         cross-check may be set to.
+    uint64 public constant CROSS_CHECK_READING_MAX_AGE_DEFAULT = 60;
+    uint64 public constant CROSS_CHECK_READING_MAX_AGE_MIN = 10;
+    uint64 public constant CROSS_CHECK_READING_MAX_AGE_MAX = PYTH_MAX_STALENESS_MIN;
+    /// @notice The general limit (#4009): an answer older than this needs a
+    ///         counting reading where the cross-check is set for the asset.
+    uint64 public constant CROSS_CHECK_NEED_AFTER_DEFAULT = 1 hours;
+    uint64 public constant CROSS_CHECK_NEED_AFTER_MIN = 10 minutes;
+    uint64 public constant CROSS_CHECK_NEED_AFTER_MAX = 2 hours;
+    /// @notice The announced silence after which a close-out may use the
+    ///         primary alone, for one more such span (#4009, rule set B).
+    uint64 public constant CROSS_CHECK_WAIT_CAP_DEFAULT = 1 hours;
+    uint64 public constant CROSS_CHECK_WAIT_CAP_MIN = 30 minutes;
+    uint64 public constant CROSS_CHECK_WAIT_CAP_MAX = 6 hours;
 
     /// @notice The most stable-peg references the peg check walks. Each is
     ///         two reads inside a price read's fixed budget
@@ -148,10 +165,12 @@ abstract contract PriceGuardState is IPriceGuard {
     ///         most reads: the sequencer's state; two registry lookups; two
     ///         feeds each walking every peg reference (the industrial route's
     ///         two parts); a rate source with its market feed; two pair-name
-    ///         lookups and the three secondary sources. That is 775,000; the
+    ///         lookups; the three secondary sources; the cross-check reading
+    ///         (#4009) and, on a close-out's announced silence, the
+    ///         sequencer's state and its previous round. That is 855,000; the
     ///         rest is the read's own work, measured with every source
     ///         spending its whole bound (PriceGuardReadBudgetTest).
-    uint256 public constant PRICE_READ_GAS = 900_000;
+    uint256 public constant PRICE_READ_GAS = 1_000_000;
 
     /// @dev One hop of a capped call: the 63/64 rule and the call's own cost.
     uint256 internal constant HOP_OVERHEAD_GAS = 20_000;
@@ -208,7 +227,12 @@ abstract contract PriceGuardState is IPriceGuard {
         RateObservation, //         seconds a fallen rate is observed before it may be confirmed
         RateSourceEnabled, //       subject = token; value 1 unmutes its rate source (muting is instant)
         PriceFloor, //              value = guard epoch << 64 | registry epoch: the current version
-        SequencerUnknownCap //      seconds an unreadable-sequencer episode may move an end of grace
+        SequencerUnknownCap, //     seconds an unreadable-sequencer episode may move an end of grace
+        CrossCheckFeed, //          subject = asset; the cross-check source's id for it (0: not set). #4009
+        CrossCheckReadingMaxAge, // seconds a reading counts for (0: the default)
+        CrossCheckNeedAfter, //     the general limit: seconds after which an answer needs a reading (0: the default)
+        CrossCheckWaitCap, //       seconds of announced silence before a close-out may use the primary (0: the default)
+        CrossCheckEnabled //        subject = asset; value 1 unmutes its cross-check (muting is instant)
     }
 
     /// @notice What a record of the sequencer's state found (#4003).
@@ -418,6 +442,19 @@ abstract contract PriceGuardState is IPriceGuard {
     /// @notice How far one such episode may move an end of grace; see
     ///         {SEQUENCER_UNKNOWN_CAP_DEFAULT}.
     uint64 public sequencerUnknownCap;
+
+    /// @notice An asset whose cross-check is muted (#4009, PRC-210). A mute
+    ///         only refuses more (PRC-122): a differing reading still refuses,
+    ///         an agreeing one still confirms, and an answer that needs a
+    ///         reading still needs one, so it changes no answer. Muting is
+    ///         instant; unmuting waits the delay.
+    mapping(address asset => bool) public crossCheckMuted;
+    /// @notice When the cross-check's silence for an asset was announced
+    ///         ({noteCrossCheckWait}); 0 = none.
+    mapping(address asset => uint64) public crossCheckWaitAt;
+    /// @notice When the current divergence of an asset's cross-check was
+    ///         first recorded ({noteCrossCheckDivergence}); 0 = none.
+    mapping(address asset => uint64) public crossCheckDivergentSince;
     /// @notice #3987 — how many writes the guard has made. Every external
     ///         writer but the ownership steps raises it, so any write that
     ///         could change an answer does. It is part of {answerStamp}.
@@ -463,6 +500,22 @@ abstract contract PriceGuardState is IPriceGuard {
     /// @notice A distrusted rate was confirmed at `accepted`, which no one chose.
     event RateConfirmed(address indexed token, bytes32 indexed hash, uint256 accepted, address indexed by);
     event RateSourceMuted(address indexed token, address indexed by);
+    /// @notice An asset's cross-check was muted (#4009, PRC-210).
+    event CrossCheckMuted(address indexed asset, address indexed by);
+    /// @notice The cross-check source's silence for `asset` was announced
+    ///         (#4009): no counting reading is held, and a close-out may use
+    ///         the primary from `opensAt` to `closesAt` unless a reading
+    ///         published at or after `notedAt` arrives first.
+    event CrossCheckWaitNoted(address indexed asset, bytes32 indexed feedId, uint64 notedAt, uint64 opensAt, uint64 closesAt);
+    /// @notice A counting reading differs from `asset`'s primary beyond the
+    ///         tolerance (#4009); emitted when the divergence is first
+    ///         recorded and on every later record while it lasts (`since` is
+    ///         unchanged). `muted`: the disagreement does not refuse.
+    event CrossCheckDivergenceHeld(
+        address indexed asset, uint64 since, uint256 primary, uint256 reading, uint256 deviationBps, bool muted
+    );
+    /// @notice The divergence recorded since `since` is over (#4009).
+    event CrossCheckDivergenceEnded(address indexed asset, uint64 since);
 
     // ─── Errors ──────────────────────────────────────────────────────────
 
@@ -478,6 +531,10 @@ abstract contract PriceGuardState is IPriceGuard {
     error TooManyStableRefs(uint256 max);
     error InvalidNumeraireSymbol(bytes32 symbol);
     error SecondaryAlreadyRemoved(Source source);
+    /// @notice A silence may be announced only while a step on the asset's
+    ///         answer needs a reading, none counts, no announced silence is
+    ///         running, and the sequencer is past its latest outage (#4009).
+    error CrossCheckWaitNotAllowed(address asset);
     error SecondaryRemovalPending(Source source, uint256 executableAt);
     error NoSecondaryRemovalPending(Source source);
     error SecondaryRemovalNotReady(Source source, uint256 executableAt);

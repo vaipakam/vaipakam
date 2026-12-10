@@ -41,7 +41,7 @@ library LibGasRefusal {
     /// @notice `LibPriceGuard.PriceReadOutOfGas()` (also `LibSafeRead`'s,
     ///         same signature): a price read held less than its budget.
     bytes4 internal constant PRICE_READ_OUT_OF_GAS = bytes4(keccak256("PriceReadOutOfGas()"));
-    /// @notice `SettlementLegFacet.SettlementAttemptOutOfGas()`: a settlement
+    /// @notice `LibLegAttempt.SettlementAttemptOutOfGas()`: a settlement
     ///         leg's fixed allowance could not reach its call.
     bytes4 internal constant SETTLEMENT_ATTEMPT_OUT_OF_GAS = bytes4(keccak256("SettlementAttemptOutOfGas()"));
     /// @notice `StandingInstructionFacet.StepOutOfGas()`: a standing

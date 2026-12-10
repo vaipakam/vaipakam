@@ -16,6 +16,7 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -451,7 +452,8 @@ contract PrecloseOffsetFacet is
         address payAssetOffset = LibPreclose.paymentAsset(loan);
         // #1281-011 — the one payer -> treasury pull (refuses a short arrival);
         // the payer is Alice, on her standing allowance.
-        LibFacet.transferFromPayerToTreasury(loan.borrower, payAssetOffset, treasuryFee, LibFeeFloor.interest(interestBase, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // #3396 — a refused share waits in Alice's vault (wallet source 0).
+        LibFacet.treasuryShareOrPark(0, loan.borrower, payAssetOffset, treasuryFee, LibFeeFloor.interest(interestBase, LibVaipakam.effectiveTreasuryFeeBps(loan)));
         // #1209 / #1808 — the payoff lands in the held balance, not in the
         // lender claim row the terminal split ranks, so the open seller claims
         // are paid first here, out of the interest, from Alice into each
@@ -486,16 +488,33 @@ contract PrecloseOffsetFacet is
         // Consolidated here (vs the inline `begin`/deposit/`end`/marker sequence
         // roomier facets like RefinanceFacet use) because PrecloseFacet is at the
         // EIP-170 wall — one CALL instead of two keeps it under the limit.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.parkLenderPayoffAndFreeze.selector,
-                loan.borrower,               // payer — Alice
-                loanId,
-                payAssetOffset,
-                lenderTotal
+        // #3396 — the host is `SettlementLegFacet`'s: when the token refuses
+        // the lender's vault, the payoff waits in Alice's own vault on her
+        // open-loan record, under a lien for the lender side, and is booked
+        // into the held store by its release; the lender claim waits for it.
+        if (abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeWithSelector(
+                    SettlementLegFacet.payLenderPayoffOrPark.selector,
+                    // #3268 — the old loan's payoff, principal first (a rental
+                    // repays no principal: its principal figure is the rent).
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        loan.lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        payAssetOffset,
+                        lenderTotal,
+                        loan.assetType == LibVaipakam.AssetType.ERC20 ? loan.principal : 0
+                    ),
+                    loan.borrower,
+                    true,
+                    uint256(0),
+                    uint256(0)
+                ),
+                bytes4(0)
             ),
-            bytes4(0)
-        );
+            (bool)
+        )) return;
         // #3760 — through the one lender-side writer: an open advance on the
         // position takes its part first; the rest is held and reserved.
         lenderTotal = LibLenderSide.addHeld(s, loanId, payAssetOffset, lenderTotal);

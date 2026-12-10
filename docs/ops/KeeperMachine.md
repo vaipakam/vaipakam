@@ -642,6 +642,13 @@ journalctl -u vaipakam-keeper -f
    `recordSequencerState` when the feed has just become unreadable or reads
    again, so the loan clock knows how long it could not be read; alerts the
    ops chat while it is unreadable, #4003),
+   `CROSS_CHECK_READING_ENABLED` (`crossCheckReading`, every minute: for
+   each asset of an active loan, calls the price guard's
+   `noteCrossCheckWait` when its cross-check source is silent and the
+   silence may be announced, and `noteCrossCheckDivergence` when a
+   divergence starts or ends; alerts the ops chat on both. While it is
+   unarmed nothing announces a silent source, so a close-out that needs a
+   counting reading waits for one, #4009),
    `EXIT_RUNNER_ENABLED` (`exitRunner`, every minute: runs a borrower's
    exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
    due with no skip; while it is unarmed an instruction does nothing and the
@@ -660,6 +667,14 @@ journalctl -u vaipakam-keeper -f
    the app's asset trust tiers read; off-chain only, it sends no
    transaction, and while it is unarmed the app shows no tier newer than the
    last list written),
+   `LIQUIDITY_TIER_ENABLED` (the `setKeeperTier` sends of
+   `liquidityConfidence`, the confidence-tier pass; it measures either way,
+   but a step is proven only by sends). **Arm it at every fresh deploy as
+   soon as the Diamond exists, not at launch**, so readings count from hour
+   0. Lending is announced only once each launch asset holds its first two
+   steps, about 48 clearing hours later (see "Warm-up before announcing
+   lending" in [`DeploymentRunbook.md`](DeploymentRunbook.md)). Its read-only
+   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`,
    `REWARD_STAGING_UPKEEP_ENABLED` (`rewardStagingUpkeep`, hourly at :51:
    moves held reward claim days on to payment; its unwind step also needs
    `REWARD_STAGING_UNWIND_ENABLED`), and

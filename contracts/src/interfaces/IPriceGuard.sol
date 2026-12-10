@@ -31,12 +31,22 @@ interface IPriceGuard {
     error StalePriceData();
     error ZeroPrice(address asset);
     error OraclePriceDivergence();
+    /// @notice A counting cross-check reading differs from the primary answer
+    ///         by more than the tolerance (#4009): a distrusted price. Names
+    ///         the asset the read was for.
     error OracleCrossCheckDivergence(
+        address asset,
         uint256 chainlinkPrice,
         uint256 pythPrice,
         uint256 deviationBps,
         uint256 maxDeviationBps
     );
+    /// @notice The cross-check is set for `asset`, its primary answer is
+    ///         older than the general limit, and no counting reading confirms
+    ///         it (#4009, PRC-112): a distrusted price of the unconfirmed kind,
+    ///         never a missing one. Bring a fresh reading of `feedId` to the
+    ///         cross-check source and try again.
+    error CrossCheckReadingNeeded(address asset, bytes32 feedId);
     error SequencerDown();
     error SequencerGracePeriod();
     /// @notice The network reports its sequencer's state and the feed could
@@ -115,6 +125,45 @@ interface IPriceGuard {
     ///         overlap, the window spans both; otherwise the later one is
     ///         reported.
     function sequencerOutageWindow() external view returns (uint256 downAt, uint256 windowEnd);
+
+    /// @notice The cross-check of one asset as the guard reads it now (#4009).
+    struct CrossCheckState {
+        bytes32 feedId; //            the source's id for the asset (0: not set)
+        bool needed; //               a step on this answer is refused without a counting reading
+        bool readingCounts; //        the newest reading is fresh, positive and sure of itself
+        bool diverging; //            it counts and differs beyond the tolerance
+        bool muted; //                the cross-check is muted for the asset (refuses no less, PRC-122)
+        uint64 newestPublishTime; //  the newest reading the source holds (0: none read)
+        uint64 readingMaxAge; //      how fresh a reading must be to count
+        uint64 primaryUpdatedAt; //   the oldest update behind the primary answer
+        uint256 primary; //           the primary answer
+        uint256 reading; //           the reading, at the primary's scale (0: none)
+        uint256 deviationBps; //      their difference
+        uint64 waitNotedAt; //        the announced silence (0: none)
+        uint64 waitOpensAt; //        a close-out may use the primary from here
+        uint64 waitClosesAt; //       until here
+        bool waitOpen; //             a close-out may use the primary now
+        bool waitNoteable; //         {noteCrossCheckWait} would record a silence now
+    }
+
+    /// @notice {getAssetPrice} for a close-out (a liquidation, a time-based
+    ///         default and the fallback split inside them, #4009): the same
+    ///         answer, except that an answer refused only for a missing
+    ///         cross-check reading stands while an announced silence of the
+    ///         source is open ({CrossCheckState.waitOpen}).
+    function getAssetPriceCloseOut(address asset) external view returns (uint256 price, uint8 decimals);
+
+    /// @notice Whether a step on `asset`'s answer needs a cross-check reading
+    ///         now (#4009): the source's id, how fresh a reading must be, and
+    ///         the newest reading the source holds. Reverts as {getAssetPrice}
+    ///         does when the primary cannot be read.
+    function crossCheckNeeded(address asset)
+        external
+        view
+        returns (bool needed, bytes32 feedId, uint64 maxAgeSec, uint64 newestPublishTime);
+
+    /// @notice The whole cross-check of `asset` now; see {CrossCheckState}.
+    function crossCheckState(address asset) external view returns (CrossCheckState memory);
 
     /// @notice One Chainlink answer judged by the guard's freshness rule,
     ///         never reverting: the rule the price read applies, for a caller

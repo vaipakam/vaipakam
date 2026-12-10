@@ -13,6 +13,8 @@ import {NetworkWindDown} from "./lib/NetworkWindDown.sol";
 import {LaunchPriceSources} from "./lib/LaunchPriceSources.sol";
 import {LaunchFlash, ILaunchFlashDiamond} from "./lib/LaunchFlash.sol";
 import {LaunchSettings} from "./lib/LaunchSettings.sol";
+import {LaunchAddressPlan} from "./lib/LaunchAddressPlan.sol";
+import {LibPositionTokenId} from "../src/libraries/LibPositionTokenId.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 
@@ -42,6 +44,8 @@ import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
  *        LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
  *        LAUNCH_CHECK_PRICE_SOURCES=<summary>|ok|differs|unknown
  *        LAUNCH_CHECK_FLASH=<summary>|ok|differs|unknown
+ *        LAUNCH_CHECK_ADDRESS_PLAN=<counts>|ok|differs|unknown   (#4365, see {_addressPlan})
+ *        LAUNCH_CHECK_TOKEN_IDS=<what was read>|ok|differs|unknown   (#4365, see {_tokenIds})
  *        LAUNCH_CHECK_VERDICT=pass|differences|unknown
  *      The paused assets are listed for the workflow to compare with the
  *      open entries of `docs/ops/AssetPauseLog.md` (#3880), which this
@@ -88,17 +92,24 @@ contract LaunchCheck is HandoverGate {
         (string memory sources, string memory sourcesStatus) = _priceSources(json, diamond);
         (string memory flash, string memory flashStatus) = _flash(listJson, json, path, diamond, production);
 
+        (string memory plan, string memory planStatus) = _addressPlan(json);
+        (string memory ids, string memory idsStatus) = _tokenIds(diamond);
+
         Verdict v = rowsDiffer || _eq(topology, "differences") || _eq(networkStatus, "differs")
                 || _eq(sourcesStatus, "differs") || _eq(flashStatus, "differs")
+                || _eq(planStatus, "differs") || _eq(idsStatus, "differs")
             ? Verdict.Differences
             : rowsUnknown || _eq(topology, "unknown") || _eq(networkStatus, "unknown")
                 || _eq(sourcesStatus, "unknown") || _eq(flashStatus, "unknown")
+                || _eq(planStatus, "unknown") || _eq(idsStatus, "unknown")
                 ? Verdict.Unknown
                 : Verdict.Pass;
         console.log(string.concat("LAUNCH_CHECK_TOPOLOGY=", topology));
         console.log(string.concat("LAUNCH_CHECK_NETWORK=", network, "|", networkStatus));
         console.log(string.concat("LAUNCH_CHECK_PRICE_SOURCES=", sources, "|", sourcesStatus));
         console.log(string.concat("LAUNCH_CHECK_FLASH=", flash, "|", flashStatus));
+        console.log(string.concat("LAUNCH_CHECK_ADDRESS_PLAN=", plan, "|", planStatus));
+        console.log(string.concat("LAUNCH_CHECK_TOKEN_IDS=", ids, "|", idsStatus));
         _pauses(json, diamond);
         console.log(
             string.concat(
@@ -344,6 +355,49 @@ contract LaunchCheck is HandoverGate {
                 if (_detail()) console.log(string.concat("price sources: ", vm.toString(bases[a]), " readings revert"));
             }
         }
+    }
+
+    /// @dev #4365 — every must-match row of the address plan: the recorded
+    ///      address is the plan's prediction (so equal on every network of
+    ///      the namespace) and holds this build's code. Counts only on the
+    ///      public line; the addresses with `LAUNCH_CHECK_DETAIL=true`.
+    ///      The governance Safe row reads the handover record beside the
+    ///      deployment record; the path is resolved here, not passed, to keep
+    ///      `run`'s frame within the stack.
+    function _addressPlan(string memory json) internal returns (string memory summary, string memory status) {
+        string memory recordPath = string.concat(_dirOf(_resolveAddressesPath()), "/handover.json");
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        string memory handover = vm.exists(recordPath) ? vm.readFile(recordPath) : "";
+        LaunchAddressPlan.Finding[] memory f = LaunchAddressPlan.check(json, handover);
+        uint256 hold;
+        uint256 differ;
+        uint256 unknown;
+        for (uint256 i; i < f.length; ++i) {
+            if (_detail()) console.log(string.concat("address plan: ", f[i].label, " - ", f[i].status, ": ", f[i].detail));
+            if (_eq(f[i].status, "ok")) ++hold;
+            else if (_eq(f[i].status, "differs")) ++differ;
+            else ++unknown;
+        }
+        summary = string.concat(
+            vm.toString(f.length), " rows: ", vm.toString(hold), " hold, ", vm.toString(differ), " differ, ",
+            vm.toString(unknown), " unknown"
+        );
+        status = LaunchAddressPlan.status(f);
+    }
+
+    /// @dev #4365 — the position token id base the deploy set: this
+    ///      network's chain id times 10^10. A Diamond that does not route the
+    ///      read is unknown, never a pass.
+    function _tokenIds(address diamond) internal view returns (string memory summary, string memory status) {
+        // A chain id too large for a base keeps ids from 1 (the deploy sets
+        // none there, and refuses such a production chain).
+        uint256 expected =
+            block.chainid <= LibPositionTokenId.MAX_CHAIN_ID ? block.chainid * LibPositionTokenId.RANGE : 0;
+        (bool ok, bytes memory ret) = diamond.staticcall(abi.encodeWithSignature("positionTokenIdBase()"));
+        if (!ok || ret.length != 32) return ("base not read", "unknown");
+        uint256 base = abi.decode(ret, (uint256));
+        if (base == expected) return (string.concat("base ", vm.toString(base), " (holds)"), "ok");
+        return (string.concat("base ", vm.toString(base), ", expected ", vm.toString(expected)), "differs");
     }
 
     /// @dev Flash lending (#3937, owner decision 2026-12-02: on at launch

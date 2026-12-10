@@ -16,6 +16,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
+import {LibPositionTokenId} from "../src/libraries/LibPositionTokenId.sol";
 
 /// @title OfferExpiryTest
 /// @notice #195 — GTT (Good-Till-Time) offer-expiry coverage. The
@@ -519,5 +520,103 @@ contract OfferExpiryTest is SetupTest {
         OfferCancelFacet(address(diamond)).cancelOffer(id);
         assertEq(nft.highestTokenId(), tokenId, "a retirement does not lower it");
         assertTrue(nft.isPositionRetired(tokenId), "retired, not never-minted");
+    }
+
+    // ─── #4365: the network number in position token ids ────────────────────
+
+    /// Setting the base states it (`PositionTokenIdBaseSet`); the first
+    /// position then takes base + 1 and the views read the base and that id back.
+    function testTokenIdBaseNumbersIdsByNetwork() public {
+        VaipakamNFTFacet nft = VaipakamNFTFacet(address(diamond));
+        uint256 base = block.chainid * LibPositionTokenId.RANGE;
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit VaipakamNFTFacet.PositionTokenIdBaseSet(base);
+        nft.setPositionTokenIdBase(base);
+        assertEq(nft.positionTokenIdBase(), base);
+        assertEq(nft.highestTokenId(), base, "nothing taken yet");
+        uint256 id = _createLender(uint64(block.timestamp + ONE_HOUR));
+        uint256 tokenId = OfferCancelFacet(address(diamond)).getOffer(id).positionTokenId;
+        assertEq(tokenId, base + 1, "the first id is the base + 1");
+        assertEq(nft.highestTokenId(), tokenId);
+        assertLe(base + LibPositionTokenId.RANGE - 1, LibPositionTokenId.JS_SAFE_MAX);
+    }
+
+    function testTokenIdBaseRefusedTwice() public {
+        VaipakamNFTFacet nft = VaipakamNFTFacet(address(diamond));
+        uint256 base = block.chainid * LibPositionTokenId.RANGE;
+        nft.setPositionTokenIdBase(base);
+        vm.expectRevert(abi.encodeWithSelector(LibPositionTokenId.PositionTokenIdBaseAlreadySet.selector, base));
+        nft.setPositionTokenIdBase(base);
+    }
+
+    function testTokenIdBaseRefusedAfterFirstId() public {
+        VaipakamNFTFacet nft = VaipakamNFTFacet(address(diamond));
+        _createLender(uint64(block.timestamp + ONE_HOUR));
+        uint256 highest = nft.highestTokenId();
+        vm.expectRevert(abi.encodeWithSelector(LibPositionTokenId.PositionTokenIdBaseAfterFirstId.selector, highest));
+        nft.setPositionTokenIdBase(block.chainid * LibPositionTokenId.RANGE);
+    }
+
+    function testTokenIdBaseRefusedForAnotherNetwork() public {
+        uint256 expected = block.chainid * LibPositionTokenId.RANGE;
+        uint256 other = 8453 * LibPositionTokenId.RANGE;
+        vm.expectRevert(
+            abi.encodeWithSelector(LibPositionTokenId.PositionTokenIdBaseNotThisNetwork.selector, other, expected)
+        );
+        VaipakamNFTFacet(address(diamond)).setPositionTokenIdBase(other);
+    }
+
+    function testTokenIdBaseRefusedPastSafeIntegers() public {
+        uint256 tooLarge = LibPositionTokenId.MAX_CHAIN_ID + 1;
+        vm.chainId(tooLarge);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibPositionTokenId.PositionTokenIdChainIdTooLarge.selector, tooLarge, LibPositionTokenId.MAX_CHAIN_ID
+            )
+        );
+        VaipakamNFTFacet(address(diamond)).setPositionTokenIdBase(tooLarge * LibPositionTokenId.RANGE);
+        // The largest allowed network's whole range stays a safe integer.
+        assertLe(
+            (LibPositionTokenId.MAX_CHAIN_ID + 1) * LibPositionTokenId.RANGE - 1, LibPositionTokenId.JS_SAFE_MAX
+        );
+        assertGt((tooLarge + 1) * LibPositionTokenId.RANGE - 1, LibPositionTokenId.JS_SAFE_MAX);
+    }
+
+    function testTokenIdBaseAdminOnly() public {
+        uint256 base = block.chainid * LibPositionTokenId.RANGE;
+        vm.prank(lender);
+        vm.expectRevert();
+        VaipakamNFTFacet(address(diamond)).setPositionTokenIdBase(base);
+    }
+
+    /// The allocator refuses once the network's range is used, and never
+    /// spills into the next network's range.
+    function testTokenIdRangeFullRefused() public {
+        TokenIdHarness h = new TokenIdHarness();
+        uint256 base = block.chainid * LibPositionTokenId.RANGE;
+        h.setBase(base);
+        h.setHighest(base + LibPositionTokenId.RANGE - 2);
+        assertEq(h.next(), base + LibPositionTokenId.RANGE - 1, "the last id in range");
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibPositionTokenId.PositionTokenIdRangeFull.selector, base, base + LibPositionTokenId.RANGE - 1
+            )
+        );
+        h.next();
+    }
+}
+
+/// @dev Runs `LibPositionTokenId` against its own copy of the storage.
+contract TokenIdHarness {
+    function setBase(uint256 base) external {
+        LibPositionTokenId.setBase(LibVaipakam.storageSlot(), base);
+    }
+
+    function setHighest(uint256 id) external {
+        LibVaipakam.storageSlot().nextTokenId = id;
+    }
+
+    function next() external returns (uint256) {
+        return LibPositionTokenId.next(LibVaipakam.storageSlot());
     }
 }

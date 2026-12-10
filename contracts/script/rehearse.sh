@@ -434,8 +434,9 @@ log "  ✓ tree recorded"
 stage forks
 roles=("$DEPLOYER_ADDRESS" "$ADMIN_ADDRESS")
 # Other signing roles a plan step names by address (the treasury wallet
-# moving the reward funding, for one) are impersonated too.
-for v in TREASURY_ADDRESS VPFI_SOURCE_ADDRESS MOCK_OWNER_ADDRESS; do
+# moving the reward funding, for one, and the #4365 plan caller that deploys
+# the same-address contracts) are impersonated too.
+for v in TREASURY_ADDRESS VPFI_SOURCE_ADDRESS MOCK_OWNER_ADDRESS PLAN_CALLER_ADDRESS; do
   [ -n "${!v:-}" ] && roles+=("${!v}")
 done
 i=0

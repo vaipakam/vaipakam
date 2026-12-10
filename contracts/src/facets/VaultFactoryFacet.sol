@@ -11,6 +11,9 @@ import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
+import {LibPausable} from "../libraries/LibPausable.sol";
+import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {BeaconProxy} from "@openzeppelin/contracts/proxy/beacon/BeaconProxy.sol";
 import {VaultBeacon} from "../VaultBeacon.sol";
@@ -117,6 +120,10 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
     ///         sanctioned wallet. Unreachable for real loan parties (they all
     ///         have a vault by close-out time); a defensive backstop.
     error SanctionedRecipientHasNoVault(address recipient);
+    /// @notice VLT-202: `who` cannot have a vault: the zero address, a vault,
+    ///         or one of the platform's own addresses (the Diamond, the vault
+    ///         beacon, the position token core, the treasury).
+    error CannotHaveVault(address who);
 
     /**
      * @notice Records the VaultBeacon every user vault resolves its code
@@ -187,12 +194,19 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         }
         proxy = s.userVaipakamVaults[user];
         if (proxy == address(0)) {
-            // #821 — under the receive-side exemption, refuse to CREATE a vault
-            // for a SANCTIONED recipient (policy: no vault for a flagged wallet).
-            // A clean recipient with no vault yet still gets one created normally;
+            // A payee: a platform step creating a vault for someone other
+            // than its own caller, to pay them. Until payee payouts are held
+            // instead (VLT-034), this path keeps its earlier behaviour, so no
+            // payment newly reverts: only the #821 refusal of a flagged
+            // recipient under the receive-side exemption applies.
+            bool payee = msg.sender == address(this) && user != LibReentrancyGuard.actor();
+            if (!payee) _requireMayCreate(s, user);
+            // #821 / VLT-202 — no vault is created for a flagged wallet, even
+            // under a close-out's exemption (which only lets an EXISTING vault
+            // be resolved). A clean recipient with no vault yet still gets one;
             // every real loan party already has a vault by close-out time, so
             // this revert is a defensive backstop, not a routine path.
-            if (receiveExempt && LibVaipakam.isSanctionedAddress(user)) {
+            if ((receiveExempt || (!payee && moveOutExempt)) && LibVaipakam.isSanctionedAddress(user)) {
                 revert SanctionedRecipientHasNoVault(user);
             }
             // #3204 — a BeaconProxy: on every call it asks the VaultBeacon
@@ -208,6 +222,23 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
             emit UserVaultCreated(user, proxy);
         }
     }
+    /// @dev VLT-202 — the refusals of every creation except a payee's: the
+    ///      public step's, and one a platform step makes for its own caller.
+    ///      No vault for the zero address, a vault, or the platform's own
+    ///      addresses (the backstop is not one of them: it lends through an
+    ///      ordinary vault it owns, VLT-212). In a pause only a payer's own
+    ///      vault is created, inside a step a pause keeps open (a repayment
+    ///      or a collateral top-up, PLT-041): the wallet created for must be
+    ///      the caller of that guarded step, and the public step is refused.
+    function _requireMayCreate(LibVaipakam.Storage storage s, address user) private view {
+        if (
+            user == address(0) || s.vaultUserOf[user] != address(0) || user == address(this)
+                || user == s.vaultBeacon || user == LibPositionNFT._storage().core
+                || user == LibTreasury.currentOrZero()
+        ) revert CannotHaveVault(user);
+        if (msg.sender != address(this) || user != LibReentrancyGuard.actor()) LibPausable.requireNotPaused();
+    }
+
     /**
      * @notice The single chokepoint for protocol-side ERC-20 deposits
      *         into a user's vault. Pulls `amount` directly from the

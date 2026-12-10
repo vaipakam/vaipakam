@@ -229,6 +229,8 @@ contract RecoveredReplacedAccountTest is SetupTest {
         assertEq(_bal(mockERC20, nominee), currentBefore, "nothing to the current wallet");
     }
 
+    /// @custom:spec VLT-458 functional owner
+    /// @custom:spec VLT-458 extra
     function test_a_replacedThenRecovered_lender() public {
         _lenderCase(true);
     }

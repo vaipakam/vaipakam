@@ -302,8 +302,12 @@ contract TierRecordSeamTest is SetupTest {
 
         vm.expectCall(address(diamond), abi.encodeCall(VPFIDiscountAccumulatorFacet.syncTierRecord, (payee)), 2);
         vm.prank(address(diamond));
-        bool parked = SettlementLegFacet(address(diamond)).deliverLenderDueOrPark(
-            77, user, address(vpfiToken), 50 ether
+        bool parked = SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(
+            LibVaipakam.LegTerms(77, 0, LibVaipakam.LegPurpose.Repayment, address(vpfiToken), 50 ether, 0),
+            user,
+            false,
+            0,
+            0
         );
         assertFalse(parked, "the leg is delivered");
         (,, uint120 dayClose,) = TestMutatorFacet(address(diamond)).getStakeRollupStateRaw(payee);

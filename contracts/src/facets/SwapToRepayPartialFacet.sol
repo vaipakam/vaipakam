@@ -290,8 +290,11 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
 
         if (!loan.allowsPartialRepay) revert PartialRepayNotAllowed();
 
-        if (collateralSwapAmount == 0 || collateralSwapAmount > loan.collateralAmount)
-            revert InvalidAmount();
+        // Zero or more than the collateral: one unsigned test, since 0 - 1
+        // wraps to the largest value (EIP-170 room).
+        unchecked {
+            if (collateralSwapAmount - 1 >= loan.collateralAmount) revert InvalidAmount();
+        }
 
         uint256 graceEnd = LibLoanClock.graceEnd(loan);
         if (block.timestamp > graceEnd) revert RepaymentPastGracePeriod();
@@ -337,12 +340,12 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
                 loan.collateralAsset,
                 collateralSwapAmount,
                 LibSanctionedLock.pullToDiamond(
-                    s, loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.SWAP
+                    s, loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.HOLDER_SALE
                 )
             );
         } else {
             LibVaultOutflow.toDiamondExact(
-                loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.SWAP
+                loan.borrower, loan.collateralAsset, collateralSwapAmount, loanId, OutflowReason.HOLDER_SALE
             );
         }
 

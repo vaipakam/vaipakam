@@ -286,6 +286,7 @@ export interface DeploymentFacets {
   /** #4191 — the whole collateral swap on an open loan. */
   collateralSwapFacet?: HexAddress;
   collateralSwapCheckFacet?: HexAddress;
+  treasuryParkFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */
@@ -309,6 +310,7 @@ export interface DeploymentFacets {
   rewardStagingViewFacet?: HexAddress;
   /** #3748 — flash lending on a lender's lending balance. */
   flashLoanFacet?: HexAddress;
+  vaultRepayFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
   /** #2416 — the partial swap-to-repay route, split off swapToRepayFacet. */
@@ -385,6 +387,10 @@ export interface Deployment {
    *  reads, over the guard's storage. Fixed in the guard's code: a new
    *  reader means a new guard. Recorded so the pair is visible together. */
   priceGuardReader?: HexAddress;
+  /** #4376 PRC-115 — the SequencerOutageClock the reader pins and asks for
+   *  sequencer outage time (split from the reader for room). Fixed in the
+   *  reader's code: a new clock means a new reader and guard. */
+  sequencerOutageClock?: HexAddress;
   /** #3893: the aggregator adapter feature's shared implementation, deployed once per Diamond at configure. */
   aggregatorAdapterTemplate?: HexAddress;
   /** #3337 part 1 — the RateReference: the rate reference per series, read

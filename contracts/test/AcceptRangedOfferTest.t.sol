@@ -383,7 +383,7 @@ contract AcceptRangedOfferTest is SetupTest {
     ///
     /// @dev This is the direct-accept counterpart to the residual refund
     ///      already tested for matchOffers in #102 round-1 / #189. The
-    ///      helper short-circuits on `matchOverride.active` (line 363),
+    ///      helper short-circuits on the fill's `isMatch` (#3851),
     ///      so the direct-accept path is a distinct code branch worth
     ///      its own assertion.
     function test_borrowerRangedCollateral_lenderAccepts_residualRefunds() public {

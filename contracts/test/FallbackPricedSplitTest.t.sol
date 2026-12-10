@@ -197,6 +197,7 @@ contract FallbackPricedSplitTest is SetupTest {
         mockOraclePrice(mockERC20, PAR, 8);
         bytes memory crossCheck = abi.encodeWithSelector(
             OracleFacet.OracleCrossCheckDivergence.selector,
+            mockCollateralERC20,
             uint256(2_000_00000000),
             uint256(2_500_00000000),
             uint256(2_500),

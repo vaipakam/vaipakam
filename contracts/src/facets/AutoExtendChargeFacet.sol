@@ -6,6 +6,7 @@ import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
+import {LibLienDraw} from "../libraries/LibLienDraw.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
@@ -18,6 +19,7 @@ import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
 import {StandingInstructionPlanFacet} from "./StandingInstructionPlanFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
@@ -244,39 +246,66 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         //    split. #2440 — a consented extension, not a forced close-out:
         //    refused unless all of it arrived, so the lender and the treasury
         //    are never paid out of the Diamond's other balance.
-        _drawFromHolder(loan, borrowerHolder, lenderShare + treasuryShare, OutflowReason.INTEREST);
+        _drawFromHolder(loan, borrowerHolder, lenderShare + treasuryShare);
         // 2. Forward treasury share + record accrual. #2440 — measured,
         //    accrued as it arrived (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(principalAsset, treasuryShare, LibFeeFloor.interest(interestGross, LibVaipakam.effectiveTreasuryFeeBps(loan)));
-        // 3. Seller claims first, then the lender's vault.
-        (uint256 sellersGross, uint256 sellersNet) = LibInterestLedger.paySellersFirst(
-            s, loan, address(0), principalAsset, interestGross, lenderShare
-        );
-        uint256 holderShare = lenderShare - sellersNet;
-        // The lender share is paid straight into the lender-token holder's
-        // vault, created here if it has none, rather than held in the stored
-        // lender's vault for the holder's claim as every other open-loan
-        // lender payment is (#3629). That is sound ONLY while the entry
-        // (`AutoLifecycleFacet.extendLoanInPlace`) keeps all three of its checks on that holder:
-        // (1) the holder is not sanctions-flagged, (2) the wallet that manages
-        // it is on the Terms in force, and (3) the lender caps were set by the
-        // wallet that manages it now. Together they mean the holder consented
-        // and may receive, so the vault this creates is a clean holder's own
-        // (design ruling 2026-11-19). If any of the three is ever relaxed,
-        // move this share to the held path
-        // ({LibCloseoutFreeze.holdActiveLenderResident}) in the same change.
-        address lenderVault = LibFacet.getOrCreateVault(lenderHolder);
-        if (holderShare > 0) {
-            // #2440 — the extension re-terms the loan as if the lender received
-            // all of `lenderShare`, and it is consented, not forced, so a short
-            // arrival is refused like step 1's withdrawal.
-            LibDelivery.pushExact(principalAsset, lenderVault, holderShare);
-            LibVaipakam.recordVaultDeposit(lenderHolder, principalAsset, holderShare);
-            // Paid outright to the holder (no claim row follows), so it is
-            // theirs to withdraw.
-            LibDepositoryLedger.credit(lenderHolder, principalAsset, 0, holderShare);
+        //    #3396 — a refused share goes back into the holder's vault, where
+        //    it was drawn from, under a lien for the treasury (source 2).
+        LibFacet.treasuryShareOrPark(2, borrowerHolder, principalAsset, treasuryShare, LibFeeFloor.interest(interestGross, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // 3. Seller claims first, then the lender-token holder's vault, through
+        //    the settlement seam (#3268) as a repayment leg with no principal.
+        //    No park: the extension is consented and optional, so a refusal
+        //    reverts it and the loan keeps its old terms.
+        //    The lender share is paid straight into the lender-token holder's
+        //    vault, created there if it has none, rather than held in the
+        //    stored lender's vault for the holder's claim as every other
+        //    open-loan lender payment is (#3629). That is sound ONLY while the
+        //    entry (`AutoLifecycleFacet.extendLoanInPlace`) keeps all three of
+        //    its checks on that holder: (1) the holder is not sanctions-flagged,
+        //    (2) the wallet that manages it is on the Terms in force, and (3)
+        //    the lender caps were set by the wallet that manages it now.
+        //    Together they mean the holder consented and may receive (design
+        //    ruling 2026-11-19). If any of the three is ever relaxed, move this
+        //    share to the held path
+        //    ({SettlementLegFacet.holdLenderResidentOrPark}, #3396) in the same change.
+        if (lenderShare > 0) {
+            (uint256 holderShare, uint256 sellersGross) = abi.decode(
+                LibFacet.crossFacetCallReturn(
+                    abi.encodeCall(
+                        SettlementLegFacet.payExtensionInterest,
+                        (
+                            LibVaipakam.LegTerms(
+                                loan.id,
+                                loan.lenderTokenId,
+                                LibVaipakam.LegPurpose.Repayment,
+                                principalAsset,
+                                lenderShare,
+                                0
+                            ),
+                            borrowerHolder,
+                            lenderHolder,
+                            interestGross
+                        )
+                    ),
+                    bytes4(0)
+                ),
+                (uint256, uint256)
+            );
+            if (holderShare > 0) {
+                LibVaipakam.recordVaultDeposit(lenderHolder, principalAsset, holderShare);
+                // Paid outright to the holder (no claim row follows), so it is
+                // theirs to withdraw.
+                LibDepositoryLedger.credit(lenderHolder, principalAsset, 0, holderShare);
+            }
+            LibInterestLedger.holderPaid(s, loan, interestGross - sellersGross);
+        } else {
+            // Nothing for the lender side: the ledger still records the
+            // interest seam and the holder's paid figure, as before.
+            (uint256 sellersGross,) = LibInterestLedger.paySellersFirst(
+                s, loan, address(0), principalAsset, interestGross, 0
+            );
+            LibInterestLedger.holderPaid(s, loan, interestGross - sellersGross);
         }
-        LibInterestLedger.holderPaid(s, loan, interestGross - sellersGross);
     }
 
 
@@ -305,15 +334,19 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
     function _drawFromHolder(
         LibVaipakam.Loan storage loan,
         address holder,
-        uint256 amount,
-        uint8 reason
+        uint256 amount
     ) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address asset = loan.principalAsset;
         uint256 b = LibBorrowing.current(s, loan.id);
         uint256 room = _reserveRoom(loan, holder);
         uint256 fromReserve = room < amount ? room : amount;
-        if (fromReserve != 0) LibEncumbrance.unlienBorrowingReserve(b, holder, 0, asset, fromReserve);
+        if (fromReserve != 0) {
+            LibEncumbrance.unlienBorrowingReserve(b, holder, 0, asset, fromReserve);
+            // #4211 (S5) — the proof that the reserve part draws a lien
+            // committed to this payment, consumed by the guard below.
+            LibLienDraw.credit(holder, asset, fromReserve);
+        }
         uint256 reserved = b == 0 ? 0 : s.borrowingPaymentReserve[b][holder];
         // The rest is the holder's other free vault balance: the depository
         // ledger (what of it they may withdraw) pays first, and a protected
@@ -321,7 +354,13 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         LibDepositoryLedger.spend(holder, asset, 0, amount - fromReserve);
         LibReadyBalance.spendViaHost(holder, asset, amount - fromReserve);
         emit ExtendChargeDrawn(loan.id, holder, asset, fromReserve, amount - fromReserve, reserved);
-        LibVaultOutflow.toDiamondExact(holder, asset, amount, loan.id, reason);
+        // #4211 — two moves, named by where the money came from: the reserve
+        // part as a reserve draw (exempt by the lien proof above), the part
+        // beyond it as a holder payment, which the outflow policy's
+        // holder-step guard refuses while the borrower side is newly held or
+        // the account is locked. Paid wholly from the reserve, it runs.
+        LibVaultOutflow.toDiamondExact(holder, asset, fromReserve, loan.id, OutflowReason.STANDING_INSTRUCTION);
+        LibVaultOutflow.toDiamondExact(holder, asset, amount - fromReserve, loan.id, OutflowReason.HOLDER_PAYMENT);
     }
 
     /// @dev #3649 — charge the initiation fee for the term the extension
@@ -345,9 +384,11 @@ contract AutoExtendChargeFacet is IVaipakamErrors {
         if (fee > cap) revert ExtensionFeeAboveCap(fee, cap);
         loan.lifPaidDays = uint32(newPaidDays);
         if (fee > 0) {
-            _drawFromHolder(loan, holder, fee, OutflowReason.FEE);
+            _drawFromHolder(loan, holder, fee);
             // #3649 stage 3 — no floor: the reserve's whole.
-            LibFacet.transferToTreasury(loan.principalAsset, fee, LibFeeFloor.extension());
+            // #3396 — a refused fee goes back into the holder's vault under a
+            // lien for the treasury (source 2).
+            LibFacet.treasuryShareOrPark(2, holder, loan.principalAsset, fee, LibFeeFloor.extension());
         }
         emit ExtensionFeeCharged(loan.id, holder, loan.principalAsset, fee, paidDays, newPaidDays);
     }

@@ -3,11 +3,11 @@ pragma solidity ^0.8.29;
 
 import {ITreasuryFeeHost} from "./ITreasuryFeeHost.sol";
 
-/// @title  ISettlementLegHost
-/// @notice #3669 — the treasury entry of `SettlementLegFacet` that
+/// @title  ITreasuryParkHost
+/// @notice #3669 — the treasury entry of `TreasuryParkFacet` that
 ///         `LibFacet.treasuryShareOrPark` self-calls, declared apart so the
 ///         library needs no import of the facet.
-interface ISettlementLegHost {
+interface ITreasuryParkHost {
     function treasuryShareOrPark(
         uint8 source,
         address owner,

@@ -2190,6 +2190,11 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   LenderBackstopOptInSet: 'A consent; moves nothing.',
   SettlementLegParked: 'A leg waiting in the payer’s own vault; the payment is stated by its settlement.',
   SettlementLegReleased: 'The parked leg of a settlement already stated.',
+  // #3268 / #3396 — the lender-leg seam: one record per leg of a payment its
+  // own settlement, repayment or interest event already states.
+  LenderLegPaid: 'One record per lender leg of a payment its own event already states; counting it would state the payment twice.',
+  HeldLegParked: 'An open-loan lender payment waiting in the payer’s own vault; the payment is stated by the event that made it.',
+  HeldLegReleased: 'The parked lender payment of a payment already stated.',
   SanctionedProceedsLocked: 'Where a payout already stated waits; its loan id can also be an offer id.',
   BackstopLoanClaimed: 'The treasury’s backstop recovering, not a user’s holdings.',
   // Standing instructions and reserves inside the holder's own vault.
@@ -2223,6 +2228,9 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   StandingInstructionsSet: 'A setting; moves nothing.',
   StandingInstructionsCleared: 'A setting; moves nothing.',
   CollateralAdded: 'Collateral pledged from the borrower’s own holdings into its own vault.',
+  // #4211 — beside-events naming the payer's own vault as the source.
+  CollateralAddedFromVault: 'Collateral moved inside the borrower’s own vault, beside its CollateralAdded event.',
+  RepaymentPaidFromVault: 'Names the payer’s own vault as the source of a repayment its own repayment event states.',
   PartialCollateralWithdrawn: 'Collateral released inside the borrower’s own vault.',
   // Rolls and re-commits: the money stays behind the owner's own instruction.
   IntentLoanRolled: 'A roll moves nothing in or out of the owner’s holdings; the repayment was shown when made.',
@@ -2347,6 +2355,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   TakeoverOfferPosted: 'An offer; moves nothing until accepted.',
   AdvanceClosed: 'Records what the advance was left unpaid, not a payment; each payment to it is stated by its own event.',
   AdvanceShortfallRaised: 'Records that a closed advance was left more unpaid after its final claim fell, not a payment; nothing moves to anyone.',
+  AdvanceEndWaitsForParked: 'Records that the advance stays open until parked loan payments arrive, not a payment; nothing moves.',
   AdvancePayoutDeferred: 'A payout that did not run; the set-aside stays where it is, and its payout is stated by AdvancePaidOut when it runs.',
   SellNowSourceSkipped: 'A buyer that did not fill; nothing moved.',
   SellNowFilled: 'Names which buyer filled a sale; the sale’s own event in the same transaction (LoanSold, LoanSoldToSlot or InstantTakenOver) states the amounts.',

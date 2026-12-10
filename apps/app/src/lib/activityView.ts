@@ -170,6 +170,18 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   SettlementLegReleased: { label: 'Held payment delivered', category: 'loan-repay', priority: 40 },
   TreasuryShareParked: { label: 'Protocol fee held in the vault', category: 'other', priority: 30 },
   TreasuryShareReleased: { label: 'Held protocol fee paid', category: 'other', priority: 40 },
+  // #3396 — an open-loan lender payment the token refused, held in the
+  // payer's vault under a lien for the lender side until it is delivered;
+  // and the one record of every lender leg paid (B3 part 3). The settlement
+  // the leg rides in carries the row's outcome, so these sit below it.
+  HeldLegParked: { label: 'Lender payment held in the payer’s vault', category: 'loan-repay', priority: 30 },
+  HeldLegReleased: { label: 'Held lender payment delivered', category: 'loan-repay', priority: 40 },
+  LenderLegPaid: { label: 'Lender payment made', category: 'loan-repay', priority: 20 },
+  // #4211 — a repayment or a collateral top-up paid from the payer's own
+  // vault; each is emitted beside the ordinary repayment or top-up event,
+  // which represents the row.
+  RepaymentPaidFromVault: { label: 'Repayment paid from vault', category: 'loan-repay', priority: 15 },
+  CollateralAddedFromVault: { label: 'Collateral added from vault', category: 'collateral', priority: 15 },
   // A forced sale that failed and was deferred: the fallback opens only after
   // the minimum span, so the sale can be submitted again first.
   ForcedSaleFallbackDeferred: { label: 'Collateral sale failed; it can be tried again', category: 'loan-default', priority: 40 },
@@ -266,6 +278,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   AdvancePayoutDeferred: { label: 'Advance payout deferred', category: 'loan-modify', priority: 40 },
   AdvanceClosed: { label: 'Advance closed', category: 'loan-modify', priority: 30 },
   AdvanceShortfallRaised: { label: 'Advance shortfall grew', category: 'loan-modify', priority: 30 },
+  AdvanceEndWaitsForParked: { label: 'Advance waits for delayed payments', category: 'loan-modify', priority: 30 },
   AdvanceInKindSplit: { label: 'Collateral split with an advance', category: 'loan-default', priority: 30 },
   AdvanceSlotSet: { label: 'Advance consent updated', category: 'other', priority: 40 },
   BuyingSlotSet: { label: 'Loan-buying consent updated', category: 'other', priority: 40 },
