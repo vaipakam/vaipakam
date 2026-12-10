@@ -3033,6 +3033,7 @@
         "AdvancePayoutDeferred": "前払いの支払いを延期",
         "AdvanceClosed": "前払いを終了",
         "AdvanceShortfallRaised": "前払いの不足額が増加",
+        "AdvanceEndWaitsForParked": "前払いが遅延中の支払いを待機",
         "AdvanceInKindSplit": "担保を前払いと分割",
         "AdvanceSlotSet": "前払いの同意を更新",
         "BuyingSlotSet": "ローン購入の同意を更新",

@@ -278,6 +278,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   AdvancePayoutDeferred: { label: 'Advance payout deferred', category: 'loan-modify', priority: 40 },
   AdvanceClosed: { label: 'Advance closed', category: 'loan-modify', priority: 30 },
   AdvanceShortfallRaised: { label: 'Advance shortfall grew', category: 'loan-modify', priority: 30 },
+  AdvanceEndWaitsForParked: { label: 'Advance waits for delayed payments', category: 'loan-modify', priority: 30 },
   AdvanceInKindSplit: { label: 'Collateral split with an advance', category: 'loan-default', priority: 30 },
   AdvanceSlotSet: { label: 'Advance consent updated', category: 'other', priority: 40 },
   BuyingSlotSet: { label: 'Loan-buying consent updated', category: 'other', priority: 40 },

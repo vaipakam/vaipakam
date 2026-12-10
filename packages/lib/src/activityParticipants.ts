@@ -82,6 +82,7 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['AdvancePayoutDeferred', ['slotOwner']],
   ['AdvanceClosed', ['slotOwner']],
   ['AdvanceShortfallRaised', ['slotOwner']],
+  ['AdvanceEndWaitsForParked', ['slotOwner']],
   ['AdvanceSlotSet', ['owner']],
   ['BuyingSlotSet', ['owner']],
   ['SwapInSlotSet', ['owner']],

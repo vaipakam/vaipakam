@@ -3033,6 +3033,7 @@
         "AdvancePayoutDeferred": "Versement de l’avance reporté",
         "AdvanceClosed": "Avance clôturée",
         "AdvanceShortfallRaised": "Manque de l’avance accru",
+        "AdvanceEndWaitsForParked": "L’avance attend des paiements retardés",
         "AdvanceInKindSplit": "Garantie partagée avec une avance",
         "AdvanceSlotSet": "Consentement aux avances mis à jour",
         "BuyingSlotSet": "Consentement à l’achat de prêts mis à jour",

@@ -842,6 +842,8 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         arrived = _moveToStoredLender(
             s, s.loans[loanId], loanId, payer, p.asset, LibVaipakam.AssetType.ERC20, 0, p.amount, OutflowReason.REPAYMENT
         );
+        // The one booking pays any seller claim a sale opened while this
+        // record was parked before the holder's part (Codex #4405 r1).
         _bookHeld(loanId, p.asset, arrived, p.interestGross, p.interestNet);
         emit HeldLegReleased(loanId, payer, arrived);
     }

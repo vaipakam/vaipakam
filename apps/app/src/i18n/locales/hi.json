@@ -3033,6 +3033,7 @@
         "AdvancePayoutDeferred": "अग्रिम भुगतान स्थगित",
         "AdvanceClosed": "अग्रिम बंद हुआ",
         "AdvanceShortfallRaised": "अग्रिम की कमी बढ़ी",
+        "AdvanceEndWaitsForParked": "अग्रिम विलंबित भुगतानों की प्रतीक्षा में",
         "AdvanceInKindSplit": "संपार्श्विक अग्रिम के साथ बँटा",
         "AdvanceSlotSet": "अग्रिम सहमति अपडेट हुई",
         "BuyingSlotSet": "ऋण खरीदने की सहमति अपडेट हुई",

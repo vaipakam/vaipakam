@@ -52,6 +52,9 @@ import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
 import {LibAdvancePayAuth} from "../src/libraries/LibAdvancePayAuth.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 /// @dev Test-only: drives the fallback's two final-claim steps through the one
 ///      writer library, as ClaimFacet does before and after the one retry.
@@ -1755,5 +1758,129 @@ contract LenderAdvanceTest is InstantMarketBase {
             )
         );
         probe.consumeAfter(7, LibAdvancePayAuth.REPAYMENT, 10, 11);
+    }
+
+    // ─── #4405 r1: a parked open-loan payment and the loan's end ─────────
+
+    /// @dev The lender's vault refuses `taker`'s payments while it is on:
+    ///      an open-loan payment then parks in the taker's vault (#3396).
+    function _refuseTakerPayments() internal {
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(VaultFactoryFacet.vaultDepositERC20From.selector, taker, lender),
+            "refused"
+        );
+    }
+
+    /// @dev Lets the lender's vault take payments again (and restores the
+    ///      health read `_open` stubs).
+    function _acceptTakerPayments() internal {
+        vm.clearMockedCalls();
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector), abi.encode(MAX_INIT_LTV_BPS)
+        );
+    }
+
+    function _fundTaker(uint256 amount) internal {
+        ERC20Mock(mockERC20).mint(taker, amount);
+        vm.prank(taker);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+    }
+
+    /// @dev Codex #4405 r1 (1): a part repayment parks while an advance is
+    ///      open, the borrower then repays the rest, and the parked money
+    ///      arrives last. The final payment pays the advance at once but does
+    ///      not close it: the close waits, the parked payment pays the rest of
+    ///      the advance first when it arrives, and only then does it close.
+    ///      Nothing is written off and the holder gets only what is left.
+    function test_parkedPaymentPaysTheAdvanceBeforeItsEnd() public {
+        _open();
+        uint256 amount = 300 ether;
+        _take(amount);
+        _harness();
+        LenderSideHarnessFacet(address(diamond)).harnessAllowPartial(loanId);
+        _fundTaker(2000 ether);
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+
+        _refuseTakerPayments();
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayPartial(loanId, 800 ether);
+        (LibVaipakam.ParkedLeg memory leg, uint256 open) =
+            SettlementLegFacet(address(diamond)).getParkedHeldLeg(loanId, taker);
+        assertEq(open, 1, "the part repayment parked");
+        assertGt(leg.amount, 0, "with its amount");
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertEq(a.setAside, 0, "nothing reached the advance yet");
+
+        _acceptTakerPayments();
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LenderSideFacet.AdvanceEndWaitsForParked(loanId, lender2, 1);
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        (a,) = _advance();
+        assertTrue(a.open, "the advance stays open while a payment is parked");
+        assertEq(a.endWaits, 1, "its cash end waits");
+        assertEq(a.shortfall, 0, "nothing written off on the final payment alone");
+        assertGt(a.setAside, 0, "the final payment paid the advance at once, so its interest stops on it");
+        uint256 owedAtFinal = a.principalOwed;
+        assertGt(owedAtFinal, 0, "the final payment alone left part of the advance owed");
+
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.HeldLenderLegsParked.selector, loanId, 1));
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+
+        vm.prank(makeAddr("anyone"));
+        SettlementLegFacet(address(diamond)).releaseParkedHeldLeg(loanId, taker);
+        (a,) = _advance();
+        assertFalse(a.open, "the end is booked by the last release");
+        assertEq(a.endWaits, 0, "no end waits any more");
+        assertEq(a.shortfall, 0, "the parked payment covered the advance");
+        assertGe(a.setAside, amount, "the advance was set aside in full first");
+
+        uint256 slotBefore = _vaultBal(lender2, mockERC20);
+        LenderSideFacet(address(diamond)).payAdvance(loanId);
+        assertGt(_vaultBal(lender2, mockERC20) - slotBefore, amount, "the slot owner is paid in full");
+
+        uint256 holderBefore = _vaultBal(lender, mockERC20);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+        assertGe(_vaultBal(lender, mockERC20), holderBefore, "the holder claims what is left");
+    }
+
+    /// @dev Codex #4405 r1 (2): an interest payment parks, then a seller
+    ///      claim opens (a sale recorded after the park turns the parked
+    ///      interest into the seller's), and the payment is released. The
+    ///      seller is paid first out of what arrived; the holder's held store
+    ///      books only the rest, so the interest is never assigned twice.
+    function test_releasedInterestPaysTheSellerClaimFirst() public {
+        _open();
+        _harness();
+        LenderSideHarnessFacet(address(diamond)).harnessAllowPartial(loanId);
+        _fundTaker(100 ether);
+        vm.warp(vm.getBlockTimestamp() + 20 days);
+
+        _refuseTakerPayments();
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayPartial(loanId, 10 ether);
+        (LibVaipakam.ParkedLeg memory leg,) = SettlementLegFacet(address(diamond)).getParkedHeldLeg(loanId, taker);
+        assertGt(leg.interestGross, 0, "the parked payment carries interest");
+        assertGt(leg.interestNet, 0, "net of the yield fee");
+
+        address seller = makeAddr("seller");
+        uint256 owed = leg.interestGross / 2;
+        LenderSideHarnessFacet(address(diamond)).harnessSellerClaim(loanId, seller, owed);
+
+        _acceptTakerPayments();
+        (, uint256 heldBefore,,) = ClaimViewFacet(address(diamond)).getHeldForLender(loanId);
+        uint256 arrived = SettlementLegFacet(address(diamond)).releaseParkedHeldLeg(loanId, taker);
+        assertEq(arrived, leg.amount, "the whole record arrived");
+
+        uint256 toSeller = _vaultBal(seller, mockERC20);
+        assertGt(toSeller, 0, "the seller is paid first");
+        assertLe(toSeller, owed, "never more than the seller is owed");
+        (,,, LibVaipakam.SellerInterestClaim[] memory open) = SellerClaimFacet(address(diamond)).getInterestLedger(loanId);
+        assertEq(open.length, 0, "the claim is paid off");
+        (, uint256 heldAfter,,) = ClaimViewFacet(address(diamond)).getHeldForLender(loanId);
+        assertEq(heldAfter - heldBefore, arrived - toSeller, "the holder's store books only the rest");
     }
 }

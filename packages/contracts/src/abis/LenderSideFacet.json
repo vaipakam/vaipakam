@@ -265,6 +265,11 @@
             "name": "inKindRateRead",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "endWaits",
+            "type": "uint8",
+            "internalType": "uint8"
           }
         ]
       },
@@ -481,6 +486,31 @@
       },
       {
         "name": "shortfall",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "AdvanceEndWaitsForParked",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "slotOwner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "parkedRecords",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"

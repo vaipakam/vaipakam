@@ -3033,6 +3033,7 @@
         "AdvancePayoutDeferred": "선지급 지급 연기됨",
         "AdvanceClosed": "선지급 종료됨",
         "AdvanceShortfallRaised": "선지급 부족액 증가",
+        "AdvanceEndWaitsForParked": "선지급이 지연된 지급을 기다리는 중",
         "AdvanceInKindSplit": "담보를 선지급과 분할",
         "AdvanceSlotSet": "선지급 동의 업데이트됨",
         "BuyingSlotSet": "대출 매입 동의 업데이트됨",

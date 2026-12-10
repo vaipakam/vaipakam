@@ -1891,6 +1891,16 @@ library LibVaipakam {
     /// @param inKindRateRead  The rate was read at a direct in-kind default
     ///                        (not copied from a fallback), so a release of a
     ///                        parked leg later splits at that same rate.
+    /// @param endWaits        #3396 — the loan's end for its lender side was
+    ///                        written while open-loan payments still waited,
+    ///                        parked in their payers' vaults: 0 = no, 1 = a
+    ///                        cash final claim, booked already, whose close
+    ///                        waits, 2 or 3 = an in-kind claim to split (as
+    ///                        the in-kind step, or after the retry). The
+    ///                        advance stays open (and is paid first from each
+    ///                        parked payment as it arrives); the last release
+    ///                        books what waited and closes it
+    ///                        (`LenderSideFacet`). Appended at the tail.
     struct Advance {
         address slotOwner;
         address collateralAsset;
@@ -1917,6 +1927,7 @@ library LibVaipakam {
         uint256 inKindRateNum;
         uint256 inKindRateDen;
         bool inKindRateRead;
+        uint8 endWaits;
     }
 
     /// @notice #3760 — cash set aside for an advance's slot owner in one

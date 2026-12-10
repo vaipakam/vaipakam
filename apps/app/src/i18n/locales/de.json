@@ -3033,6 +3033,7 @@
         "AdvancePayoutDeferred": "Vorschussauszahlung verschoben",
         "AdvanceClosed": "Vorschuss abgeschlossen",
         "AdvanceShortfallRaised": "Fehlbetrag des Vorschusses gestiegen",
+        "AdvanceEndWaitsForParked": "Vorschuss wartet auf verzögerte Zahlungen",
         "AdvanceInKindSplit": "Sicherheit mit Vorschuss geteilt",
         "AdvanceSlotSet": "Vorschuss-Zustimmung aktualisiert",
         "BuyingSlotSet": "Zustimmung zum Kauf von Krediten aktualisiert",
