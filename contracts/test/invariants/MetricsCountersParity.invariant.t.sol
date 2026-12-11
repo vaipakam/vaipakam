@@ -33,8 +33,11 @@ import {TestMutatorFacet} from "../mocks/TestMutatorFacet.sol";
  *              0-based index `i` in the list, `pos[id] == i + 1`.
  *           6. The full-scan count of Active+FallbackPending loans
  *              matches `activeLoansCount`.
- *           7. The full-scan count of Defaulted+Settled loans matches
- *              `terminalBadOrSettledCount`.
+ *           7. `loansEndedBadlyCount` (#3616) lies between the full-scan
+ *              count of Defaulted+InternalMatched loans (a bad end not yet
+ *              claimed) and that count plus the Settled loans (a claimed
+ *              bad end is Settled, as is a claimed repayment, so the scan
+ *              cannot tell them apart).
  *           8. The full-scan count of non-zero loans matches
  *              `totalLoansEverCreated`.
  *           9. The full-scan sum of `interestRateBps` matches
@@ -138,7 +141,8 @@ contract MetricsCountersParityInvariant is Test {
         (uint256 nextLoanId, ) = metrics.getGlobalCounts();
 
         uint256 gtActive;
-        uint256 gtTerminalBadOrSettled;
+        uint256 gtBadEndOpen;
+        uint256 gtSettled;
         uint256 gtTotalEver;
         uint256 gtRateSum;
 
@@ -154,18 +158,18 @@ contract MetricsCountersParityInvariant is Test {
                 gtActive++;
             } else if (
                 L.status == LibVaipakam.LoanStatus.Defaulted ||
-                L.status == LibVaipakam.LoanStatus.Settled
+                L.status == LibVaipakam.LoanStatus.InternalMatched
             ) {
-                gtTerminalBadOrSettled++;
+                gtBadEndOpen++;
+            } else if (L.status == LibVaipakam.LoanStatus.Settled) {
+                gtSettled++;
             }
         }
 
         assertEq(m.getActiveLoansCounter(), gtActive, "activeLoansCount drift vs scan");
-        assertEq(
-            m.getTerminalBadOrSettledCounter(),
-            gtTerminalBadOrSettled,
-            "terminalBadOrSettledCount drift vs scan"
-        );
+        uint256 badEnds = m.getLoansEndedBadlyCounter();
+        assertGe(badEnds, gtBadEndOpen, "loansEndedBadlyCount below the unclaimed bad ends");
+        assertLe(badEnds, gtBadEndOpen + gtSettled, "loansEndedBadlyCount above the bad ends plus Settled");
         assertEq(
             m.getTotalLoansEverCreatedCounter(),
             gtTotalEver,

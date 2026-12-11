@@ -129,7 +129,9 @@ contract MetricsFacet {
      * @return totalInterestPaidNumeraire Gross interest (before the
      *         treasury's yield fee) borrowers have paid on ERC-20 loans,
      *         valued now.
-     * @return defaultRateBps Loans that ended badly, in bps of loans opened.
+     * @return defaultRateBps Loans that ended badly (a default, a liquidation
+     *         or a match liquidation), in bps of loans opened. A repaid loan
+     *         never counts, including after its claims move it to Settled.
      * @return averageApr Mean contracted rate of loans opened, in bps.
      */
     function getProtocolStats()
@@ -153,7 +155,7 @@ contract MetricsFacet {
         totalLoansEverCreated = s.totalLoansEverCreated;
         defaultRateBps = totalLoansEverCreated == 0
             ? 0
-            : (s.terminalBadOrSettledCount * LibVaipakam.BASIS_POINTS) / totalLoansEverCreated;
+            : (s.loansEndedBadlyCount * LibVaipakam.BASIS_POINTS) / totalLoansEverCreated;
         averageApr = totalLoansEverCreated == 0 ? 0 : s.interestRateBpsSum / totalLoansEverCreated;
 
         uint256 n = s.lifetimeLendingAssets.length();

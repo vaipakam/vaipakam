@@ -284,7 +284,7 @@ contract HelperTest {
         selectors[n++] = TestMutatorFacet.getActiveLoansCounter.selector;
         selectors[n++] = TestMutatorFacet.getActiveOffersCounter.selector;
         selectors[n++] = TestMutatorFacet.getTotalLoansEverCreatedCounter.selector;
-        selectors[n++] = TestMutatorFacet.getTerminalBadOrSettledCounter.selector;
+        selectors[n++] = TestMutatorFacet.getLoansEndedBadlyCounter.selector;
         selectors[n++] = TestMutatorFacet.getInterestRateBpsSumCounter.selector;
         selectors[n++] = TestMutatorFacet.getUniqueUserCounter.selector;
         selectors[n++] = TestMutatorFacet.getUserSeenFlag.selector;

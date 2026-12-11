@@ -784,6 +784,14 @@
       "from": "protocolCfg.lifMatcherFeeBps",
       "to": "protocolCfg.retiredLifMatcherFeeBps",
       "reason": "#4226 (simple opening fee, fresh deploy only): the matcher's slice rate lives with the integrator's in feeShareCfg, with an explicit set mark so zero is a value, and is set only by FeeLevelsFacet.setLifMatcherFeeBps. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
+    },
+    {
+      "region": "vaipakam",
+      "slot": 87,
+      "offset": 0,
+      "from": "terminalBadOrSettledCount",
+      "to": "retiredTerminalBadOrSettledCount",
+      "reason": "#3616 (fresh deploy only): the counter counted every loan that reached Settled, so a repaid and claimed loan read as a default. The default rate now reads the appended loansEndedBadlyCount. The slot keeps its place and is no longer written or read. Same type and position; marked retired, not repurposed."
     }
   ]
 }
