@@ -545,6 +545,7 @@
         "warnConcentration": "Warning accepted: the collateral was at or above the concentration caution level.",
         "warnOther": "A warning this build does not know was recorded (flag {{bit}}).",
         "editNotStated": "This edit does not name the assets or the term, so its amounts are not shown here.",
+        "slotTerm": "Longest term: {{days}} days",
         "nft": "NFT {{addr}}",
         "nftToken": "NFT {{addr}} #{{tokenId}}",
         "nftQuantity": "{{nft}}, quantity {{count}}",

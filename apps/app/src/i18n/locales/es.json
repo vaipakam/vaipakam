@@ -527,6 +527,7 @@
         "warnConcentration": "Advertencia aceptada: la garantía estaba en el nivel de precaución de concentración o por encima.",
         "warnOther": "Se registró una advertencia que esta versión no conoce (indicador {{bit}}).",
         "editNotStated": "Esta edición no indica los activos ni el plazo, así que sus importes no se muestran aquí.",
+        "slotTerm": "Plazo más largo: {{days}} días",
         "nft": "NFT {{addr}}",
         "nftToken": "NFT {{addr}} n.º {{tokenId}}",
         "nftQuantity": "{{nft}}, cantidad {{count}}",

@@ -527,6 +527,7 @@
         "warnConcentration": "警告を承認済み: 担保が集中の注意水準以上でした。",
         "warnOther": "このバージョンが知らない警告が記録されました (フラグ {{bit}})。",
         "editNotStated": "この編集には資産と期間の記載がないため、金額はここに表示されません。",
+        "slotTerm": "最長期間：{{days}}日",
         "nft": "NFT {{addr}}",
         "nftToken": "NFT {{addr}}、トークン番号 {{tokenId}}",
         "nftQuantity": "{{nft}}、数量 {{count}}",

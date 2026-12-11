@@ -527,6 +527,7 @@
         "warnConcentration": "Avertissement accepté : la garantie atteignait ou dépassait le niveau de vigilance de concentration.",
         "warnOther": "Un avertissement que cette version ne connaît pas a été enregistré (indicateur {{bit}}).",
         "editNotStated": "Cette modification n’indique ni les actifs ni la durée, ses montants ne sont donc pas affichés ici.",
+        "slotTerm": "Durée la plus longue : {{days}} jours",
         "nft": "NFT {{addr}}",
         "nftToken": "NFT {{addr}} n° {{tokenId}}",
         "nftQuantity": "{{nft}}, quantité {{count}}",

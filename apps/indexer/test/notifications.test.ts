@@ -908,6 +908,7 @@ describe('#3719 — terms and protection rows', () => {
         linkKind: 1,
         linkMarginBps: -25,
         warnings: 4,
+        subject: { lendingAsset: USDC, collateralAsset: WETH, durationDays: 60n },
       }, 400n, 1),
     ]);
     expect(rows.map((r) => [r.kind, r.recipient, r.loanId, r.createdAt])).toEqual([
@@ -931,16 +932,23 @@ describe('#3719 — terms and protection rows', () => {
       linkKind: 1,
       linkMarginBps: -25,
       warnings: 4,
+      lendingAsset: USDC.toLowerCase(),
+      collateralAsset: WETH.toLowerCase(),
+      durationDays: 60,
     });
-    expect(edited.lendingAsset, 'the edit event names no asset, so none is rebuilt').toBeUndefined();
+    // An edit event from a build that did not name its subject: nothing is rebuilt.
+    const [older] = plan([ev('OfferModified', { offerId: 12n, creator: BORROWER, amount: 1n, amountMax: 1n }, 401n, 0)]);
+    const olderBag = JSON.parse(older.dataJson);
+    expect(olderBag.lendingAsset, 'no asset named, so none is rebuilt').toBeUndefined();
+    expect(olderBag.durationDays).toBeUndefined();
   });
 
   it('a lending slot\'s terms go to the slot owner', () => {
     const [row] = plan([
-      ev('LenderIntentRateTermsSet', { owner: LENDER, lendingAsset: USDC, collateralAsset: WETH, slot: 2, linkKind: 1, linkMarginBps: 50, warnings: 0 }),
+      ev('LenderIntentRateTermsSet', { owner: LENDER, lendingAsset: USDC, collateralAsset: WETH, slot: 2, linkKind: 1, linkMarginBps: 50, warnings: 0, maxDurationDays: 90 }),
     ]);
     expect(row).toMatchObject({ kind: 'slot_terms', recipient: LENDER });
-    expect(JSON.parse(row.dataJson)).toEqual({ slot: 2, lendingAsset: USDC.toLowerCase(), collateralAsset: WETH.toLowerCase(), linkKind: 1, linkMarginBps: 50, warnings: 0 });
+    expect(JSON.parse(row.dataJson)).toEqual({ slot: 2, lendingAsset: USDC.toLowerCase(), collateralAsset: WETH.toLowerCase(), maxDurationDays: 90, linkKind: 1, linkMarginBps: 50, warnings: 0 });
   });
 
   it('each step that LOWERS protection is a row; the same event raising it is not', () => {

@@ -527,6 +527,7 @@
         "warnConcentration": "Warnung akzeptiert: Die Sicherheit lag auf oder über der Vorsichtsstufe für Konzentration.",
         "warnOther": "Eine Warnung, die diese Version nicht kennt, wurde erfasst (Kennzeichen {{bit}}).",
         "editNotStated": "Diese Änderung nennt weder die Vermögenswerte noch die Laufzeit, daher werden ihre Beträge hier nicht angezeigt.",
+        "slotTerm": "Längste Laufzeit: {{days}} Tage",
         "nft": "NFT {{addr}}",
         "nftToken": "NFT {{addr}} Nr. {{tokenId}}",
         "nftQuantity": "{{nft}}, Menge {{count}}",

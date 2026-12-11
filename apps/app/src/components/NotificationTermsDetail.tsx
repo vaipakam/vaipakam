@@ -187,7 +187,9 @@ export function NotificationTermsDetail({ row }: { row: IndexedNotification }) {
     lines.push(t.notYou);
   } else if (row.kind === 'slot_terms') {
     lines.push(t.slot(bag.slot ?? '?', lendName ?? '?', collName ?? '?'));
-    lines.push(...rateLines(bag), ...marksLines(bag));
+    lines.push(...rateLines(bag));
+    if (bag.maxDurationDays !== undefined) lines.push(t.slotTerm(bag.maxDurationDays));
+    lines.push(...marksLines(bag));
   } else {
     if (bag.offerId !== undefined) lines.push(t.offerRef(bag.offerId));
     if (lend.kind === 'rental') {
@@ -207,7 +209,10 @@ export function NotificationTermsDetail({ row }: { row: IndexedNotification }) {
     lines.push(...rateLines(bag));
     if (bag.durationDays !== undefined) lines.push(t.term(bag.durationDays));
     if (bag.dueAt !== undefined) lines.push(t.due(formatDate(bag.dueAt)));
-    if (bag.step === 'edited') lines.push(t.editNotStated);
+    // An edit from a build whose event did not name its assets and term.
+    if (bag.step === 'edited' && (bag.lendingAsset === undefined || bag.durationDays === undefined)) {
+      lines.push(t.editNotStated);
+    }
     lines.push(...marksLines(bag));
     if (row.kind === 'offer_terms') lines.push(t.notYou);
   }

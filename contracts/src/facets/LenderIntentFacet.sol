@@ -96,6 +96,10 @@ contract LenderIntentFacet is
     ///         average for `maxDurationDays`, bit 2 far below). The warnings
     ///         are derived by the contract, never a caller input. A separate
     ///         event so {LenderIntentSet}'s emit stays within the stack.
+    ///         #3719 — it also states the slot's longest term
+    ///         (`maxDurationDays`, the term the warnings are judged at), so
+    ///         an alert built from this event alone names both assets and
+    ///         the term.
     /// @custom:event-category state-change/offer-mutation
     event LenderIntentRateTermsSet(
         address indexed owner,
@@ -104,7 +108,8 @@ contract LenderIntentFacet is
         uint8 slot,
         uint8 linkKind,
         int16 linkMarginBps,
-        uint8 warnings
+        uint8 warnings,
+        uint32 maxDurationDays
     );
 
     /// @notice A lender tore down a standing intent for an asset-pair.
@@ -406,7 +411,7 @@ contract LenderIntentFacet is
             acceptsProRata
         );
         emit LenderIntentRateTermsSet(
-            msg.sender, lendingAsset, collateralAsset, slot, rate.linkKind, rate.linkMarginBps, warnings
+            msg.sender, lendingAsset, collateralAsset, slot, rate.linkKind, rate.linkMarginBps, warnings, maxDurationDays
         );
     }
 

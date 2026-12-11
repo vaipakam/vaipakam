@@ -257,8 +257,9 @@ function modifiedLog(offerId: bigint, t: EditTerms): Log {
   const abi = OfferMutateFacetABI as Abi;
   const topics = encodeEventTopics({ abi, eventName: 'OfferModified', args: { offerId, creator: ME } });
   const data = encodeAbiParameters(
-    [{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'address' }, { type: 'uint8' }, { type: 'int16' }, { type: 'uint8' }, { type: 'address' }],
-    [t.amount, t.amountMax, t.interestRateBps, t.interestRateBpsMax, t.collateralAmount, t.collateralAmountMax, ZERO_ADDRESS, 0, 0, 0, ME],
+    [{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'address' }, { type: 'uint8' }, { type: 'int16' }, { type: 'uint8' }, { type: 'address' },
+      { type: 'tuple', components: [{ type: 'address' }, { type: 'address' }, { type: 'uint256' }] }],
+    [t.amount, t.amountMax, t.interestRateBps, t.interestRateBpsMax, t.collateralAmount, t.collateralAmountMax, ZERO_ADDRESS, 0, 0, 0, ME, [ZERO_ADDRESS, ZERO_ADDRESS, 30n]],
   );
   return { address: DIAMOND, topics, data } as unknown as Log;
 }

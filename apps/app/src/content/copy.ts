@@ -1164,6 +1164,8 @@ const copySource = {
       warnConcentration: 'Warning accepted: the collateral was at or above the concentration caution level.',
       warnOther: tmpl('A warning this build does not know was recorded (flag {{bit}}).', ['bit']),
       editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
+      // A lending slot's longest term, the one its rate warnings are judged at.
+      slotTerm: tmpl('Longest term: {{days}} days', ['days']),
       nft: tmpl('NFT {{addr}}', ['addr']),
       // An NFT leg: the collection, its token id, and an ERC-1155's quantity.
       nftToken: tmpl('NFT {{addr}} #{{tokenId}}', ['addr', 'tokenId']),
