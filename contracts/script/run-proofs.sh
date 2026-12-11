@@ -117,7 +117,7 @@ fi
 ADVANCE_STAMP_TEXT='a\.treasuryFeeBps = uint16\(LibVaipakam\.cfgTreasuryFeeBps\(\)\);'
 ADVANCE_FEE_STAMP="^src/facets/LenderAdvanceFacet\\.sol:[0-9]+:\\s*${ADVANCE_STAMP_TEXT}\\s*\$"
 check_only_in "a fee setting" \
-  '\.(treasuryFeeBps|loanInitiationFeeBps|liquidationHandlingFeeBps|maxLiquidatorIncentiveBps|lifMatcherFeeBps|maxLiquidationSlippageBps)\s*=[^=]' \
+  '\.(treasuryFeeBps|liquidationHandlingFeeBps|maxLiquidatorIncentiveBps|matcherBps|matcherSet|maxLiquidationSlippageBps)\s*=[^=]|\bfeeShareCfg\s*=[^=]' \
   'src/facets/ConfigFacet.sol|src/facets/FeeLevelsFacet.sol' \
   "$ADVANCE_FEE_STAMP"
 # An advance's own treasury fee stamp: a copy of the bounded setting, taken
@@ -130,7 +130,9 @@ if [[ "$(src_lines '\.treasuryFeeBps\s*=[^=]' | grep -c '^src/facets/LenderAdvan
 else
   echo "✓ static: an advance's treasury fee stamp is one copy of cfgTreasuryFeeBps(), in LenderAdvanceFacet"
 fi
-check_only_in "an initiation fee term" '\.(baseTermDays|yearlyBps|yearDays)\s*=[^=]' \
+# #4226: the opening fee's three settings, written field by field or as the
+# whole record.
+check_only_in "an initiation fee term" '\.(firstPeriodBps|firstPeriodDays|yearlyBps)\s*=[^=]|\blifTermCfg\s*=[^=]' \
   'src/facets/FeeLevelsFacet.sol'
 # OfferAcceptFeeFacet copies the loan's stamp into the LoanInitiatedDetails
 # event struct `d`; that line reads the loan and writes no loan field.

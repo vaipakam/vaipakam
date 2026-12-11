@@ -31,7 +31,12 @@ import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
  *
  *         Bounds: none on the settings or amounts; the term is bounded by
  *         `MAX_OFFER_DURATION_DAYS_CEIL` (4,385 days), the longest term an
- *         offer can carry.
+ *         offer can carry. #4226: the opening fee is the first-period rate
+ *         by the day up to the first period, then that rate plus the yearly
+ *         rate by the day; its setter bounds each of the three settings, and
+ *         those bounds are the invariant's (at the longest term the rate is
+ *         at most 50 + 200 · 4,385 / 365, about 2,453 bps, under the 5,000
+ *         ceiling).
  *
  *         NOT proven here: the amounts. Each fee amount is a rate times an
  *         amount, floored (`Math.mulDiv` for the initiation fee). Those
@@ -43,11 +48,14 @@ contract FeeCeilingProof is ProofBase {
     /// @dev The coded ceilings (ConfigFacet / FeeLevelsFacet constants).
     uint256 internal constant MAX_FEE_BPS = 5_000;
     uint256 internal constant MAX_INCENTIVE_BPS = 2_000;
-    uint256 internal constant MAX_MATCHER_FEE_BPS = 5_000;
-    uint256 internal constant MIN_BASE_TERM_DAYS = 1;
-    uint256 internal constant MAX_BASE_TERM_DAYS = 90;
-    uint256 internal constant MIN_YEAR_DAYS = 180;
-    uint256 internal constant MAX_YEAR_DAYS = 730;
+    /// @dev The matcher's slice bound (`LibFeeShares.requireSliceInLimit`).
+    uint256 internal constant MAX_MATCHER_FEE_BPS = LibVaipakam.FEE_SLICE_BPS_MAX;
+    /// @dev #4226 — the opening fee's setter bounds
+    ///      (`FeeLevelsFacet.setLoanInitiationFee`).
+    uint256 internal constant MAX_FIRST_PERIOD_BPS = 50;
+    uint256 internal constant MIN_FIRST_PERIOD_DAYS = 7;
+    uint256 internal constant MAX_FIRST_PERIOD_DAYS = 90;
+    uint256 internal constant MAX_YEARLY_BPS = 200;
 
     address internal config;
     address internal feeLevels;
@@ -60,30 +68,37 @@ contract FeeCeilingProof is ProofBase {
     // ── The invariant ──────────────────────────────────────────────────
 
     function _inv() internal view returns (bool) {
-        (uint256 b, uint256 t0, uint256 y, uint256 d) = LibInitiationFee.terms();
+        (uint256 r1, uint256 n, uint256 y) = LibInitiationFee.terms();
         return LibVaipakam.cfgTreasuryFeeBps() <= MAX_FEE_BPS
-            && b <= MAX_FEE_BPS
             && LibVaipakam.cfgLiquidationHandlingFeeBps() <= MAX_FEE_BPS
             && LibVaipakam.cfgMaxLiquidatorIncentiveBps() <= MAX_INCENTIVE_BPS
             && LibVaipakam.cfgLifMatcherFeeBps() <= MAX_MATCHER_FEE_BPS
-            && t0 >= MIN_BASE_TERM_DAYS && t0 <= MAX_BASE_TERM_DAYS
-            && d >= MIN_YEAR_DAYS && d <= MAX_YEAR_DAYS
-            && y >= b
-            && y * LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL <= MAX_FEE_BPS * d;
+            && _initiationInv(r1, n, y);
     }
 
-    /// @dev Writes arbitrary settings into the fee fields.
+    /// @dev The opening fee's part of {_inv}: its three setter bounds.
+    function _initiationInv(uint256 r1, uint256 n, uint256 y) internal pure returns (bool) {
+        return r1 <= MAX_FIRST_PERIOD_BPS && n >= MIN_FIRST_PERIOD_DAYS && n <= MAX_FIRST_PERIOD_DAYS
+            && y <= MAX_YEARLY_BPS;
+    }
+
+    /// @dev Writes arbitrary settings into the fee fields. `v[8]`'s two low
+    ///      bits are the "set" flags of the opening fee and the matcher's
+    ///      slice, so both the default and the stored reading are covered.
     function _setAll(uint16[9] memory v) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.protocolCfg.treasuryFeeBps = v[0];
-        s.protocolCfg.loanInitiationFeeBps = v[1];
         s.protocolCfg.liquidationHandlingFeeBps = v[2];
         s.protocolCfg.maxLiquidationSlippageBps = v[3];
         s.protocolCfg.maxLiquidatorIncentiveBps = v[4];
-        s.protocolCfg.lifMatcherFeeBps = v[5];
-        s.lifTermCfg.baseTermDays = v[6];
-        s.lifTermCfg.yearlyBps = v[7];
-        s.lifTermCfg.yearDays = v[8];
+        s.feeShareCfg.matcherBps = v[5];
+        s.feeShareCfg.matcherSet = (v[8] & 2) != 0;
+        s.lifTermCfg = LibVaipakam.LifTermConfig({
+            firstPeriodBps: v[1],
+            firstPeriodDays: v[6],
+            yearlyBps: v[7],
+            set: (v[8] & 1) != 0
+        });
     }
 
     // ── BASE ───────────────────────────────────────────────────────────
@@ -106,7 +121,7 @@ contract FeeCeilingProof is ProofBase {
         bytes memory call;
         address facet = config;
         if (which == 0) {
-            call = abi.encodeCall(ConfigFacet.setFeesConfig, (a, b));
+            call = abi.encodeCall(ConfigFacet.setTreasuryFeeBps, (a));
         } else if (which == 1) {
             call = abi.encodeCall(ConfigFacet.setLiquidationConfig, (a, b, c));
         } else if (which == 2) {
@@ -114,7 +129,7 @@ contract FeeCeilingProof is ProofBase {
             call = abi.encodeCall(FeeLevelsFacet.setLifMatcherFeeBps, (a));
         } else {
             facet = feeLevels;
-            call = abi.encodeCall(FeeLevelsFacet.setLoanInitiationFeeTerms, (a, b, c));
+            call = abi.encodeCall(FeeLevelsFacet.setLoanInitiationFee, (a, b, c));
         }
         if (_delegate(facet, call)) assert(_inv());
     }
@@ -128,20 +143,15 @@ contract FeeCeilingProof is ProofBase {
 
     /// @notice The initiation fee's rate for every admissible term is at
     ///         most `MAX_FEE_BPS`, and its denominator is never zero.
-    function check_initiationRateWithinCeiling(uint16 base, uint16 t0Set, uint16 ySet, uint16 dSet, uint16 termDays)
+    function check_initiationRateWithinCeiling(uint16 r1Set, uint16 nSet, uint16 ySet, bool set, uint16 termDays)
         public
     {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.protocolCfg.loanInitiationFeeBps = base;
-        s.lifTermCfg.baseTermDays = t0Set;
-        s.lifTermCfg.yearlyBps = ySet;
-        s.lifTermCfg.yearDays = dSet;
-        (uint256 b, uint256 t0, uint256 y, uint256 d) = LibInitiationFee.terms();
-        vm.assume(b <= MAX_FEE_BPS && t0 >= MIN_BASE_TERM_DAYS && t0 <= MAX_BASE_TERM_DAYS);
-        vm.assume(d >= MIN_YEAR_DAYS && d <= MAX_YEAR_DAYS && y >= b);
-        vm.assume(y * LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL <= MAX_FEE_BPS * d);
+        LibVaipakam.storageSlot().lifTermCfg =
+            LibVaipakam.LifTermConfig({firstPeriodBps: r1Set, firstPeriodDays: nSet, yearlyBps: ySet, set: set});
+        (uint256 r1, uint256 n, uint256 y) = LibInitiationFee.terms();
+        vm.assume(_initiationInv(r1, n, y));
         vm.assume(termDays >= 1 && termDays <= LibVaipakam.MAX_OFFER_DURATION_DAYS_CEIL);
-        (uint256 num, uint256 den) = LibInitiationFee.rateFraction(termDays, b, t0, y, d);
+        (uint256 num, uint256 den) = LibInitiationFee.rateFraction(termDays, r1, n, y);
         assert(den > 0);
         assert(num <= MAX_FEE_BPS * den);
     }
