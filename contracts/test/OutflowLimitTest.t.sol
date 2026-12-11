@@ -417,7 +417,7 @@ contract OutflowLimitTest is Test {
             assertGt(_withdraw(user, token, 1_001 ether), 0);
         }
         vm.prank(user);
-        vm.expectRevert(LibProtectedAccount.TooManyPendingRows.selector);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.TooManyPendingRows.selector, uint256(16)));
         _depo().withdrawFromVault(user, K20, address(token), 0, 1_001 ether, user);
     }
 

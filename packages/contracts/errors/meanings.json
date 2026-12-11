@@ -1589,6 +1589,14 @@
     "WithdrawalDelayOutOfRange": {
       "actor": "operator",
       "message": "The withdrawal delay for every account must be between 12 and 72 hours."
+    },
+    "NoRecoveryInForce": {
+      "actor": "user",
+      "message": "A clawback needs your recovery address in force, and none is yet. If one is waiting, the clawback opens at the time shown; if none is waiting, set one first."
+    },
+    "TooManyPendingRows": {
+      "actor": "user",
+      "message": "Your account already has the most payouts waiting that it may hold at once (the number shown). Release one that is ready, or cancel one, then ask again."
     }
   }
 }

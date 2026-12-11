@@ -200,8 +200,14 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
     function escapeWithdraw(uint8 kind, address asset, uint256 tokenId, uint256 amount) external nonReentrant {
         if (!_escapeOpen()) revert LibProtectedAccount.EscapeClosed(LibProtectedAccount.escapeOpensAt());
         if (LibProtectedAccount.isProtected(msg.sender)) revert EscapeNotForProtected(msg.sender);
-        // Funds out: a barred wallet does not escape with them either.
-        LibVaipakam.assertRecipientNotBarred(msg.sender);
+        // Funds out: a barred wallet does not escape with them either. When
+        // the escape pays a recovery address in force (below), the owner
+        // wallet is read on its own listing, as the clawback and the sweep
+        // read it (#4379): those steps pay an address fixed in advance and
+        // screened itself.
+        (address recovery,) = LibProtectedAccount.recoveryOf(msg.sender);
+        if (recovery != address(0)) LibVaipakam.assertOwnerOwnListingClear(msg.sender, false);
+        else LibVaipakam.assertRecipientNotBarred(msg.sender);
         if (kind == uint8(LibVaipakam.AssetType.ERC20)) tokenId = 0;
         if (kind == uint8(LibVaipakam.AssetType.ERC721)) amount = 1;
         // The route below enforces the free holding; this bounds the escape by
@@ -215,7 +221,6 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
         // #3246 part 2 — whenever a recovery address is in force (an account
         // that set one and then switched protected mode off keeps it), the
         // escape pays it and not the owner wallet (4.4).
-        (address recovery,) = LibProtectedAccount.recoveryOf(msg.sender);
         if (recovery != address(0)) {
             LibVaipakam.assertRecipientNotBarred(recovery);
             LibVaultOutflow.toRecovery(msg.sender, kind, asset, tokenId, amount, OutflowReason.ESCAPE);

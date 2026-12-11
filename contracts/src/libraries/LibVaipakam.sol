@@ -13639,6 +13639,27 @@ library LibVaipakam {
         return (confirmedFlagged(who), st); // Unavailable ⇒ outage backstop (VLT-173 source included)
     }
 
+    /// @notice #4379 — the owner wallet's own listing, as the steps that pay
+    ///         an account's recovery address read it: the clawback, the sweep,
+    ///         and the escape when it pays a recovery address. Those steps pay
+    ///         an address fixed in advance and screened itself, so they read
+    ///         `who` directly, with no declared-source leg; every other screen
+    ///         of an owner keeps the full read ({sanctionsStatus}).
+    /// @dev    No screen set refuses nothing. Flagged refuses by name. While
+    ///         the screen cannot be read, `hard` refuses every call
+    ///         (`SanctionsOracleUnavailable`); otherwise only `who`'s own
+    ///         confirmed-flagged marker refuses.
+    function assertOwnerOwnListingClear(address who, bool hard) internal view {
+        address oracle = storageSlot().sanctionsOracle;
+        if (oracle == address(0)) return;
+        try ISanctionsList(oracle).isSanctioned(who) returns (bool flagged) {
+            if (flagged) revert SanctionedAddress(who);
+            return;
+        } catch {}
+        if (hard) revert IVaipakamErrors.SanctionsOracleUnavailable();
+        if (storageSlot().sanctionsConfirmedFlagged[who]) revert SanctionedAddress(who);
+    }
+
     /// @notice Revert `SanctionedAddress(who)` when {isRecipientBarred} holds.
     function assertRecipientNotBarred(address who) internal view {
         if (isRecipientBarred(who)) revert SanctionedAddress(who);

@@ -139,7 +139,9 @@ library LibProtectedAccount {
     error CannotCosignOwnPayout(uint256 id);
     error TooManySigners();
     error TooManyAllowlisted();
-    error TooManyPendingRows();
+    /// @notice #4380 (VLT-530) — the account's queue already holds its most
+    ///         open payouts; one must be released or cancelled first.
+    error TooManyPendingRows(uint256 most);
     error ChangeNotRequested();
     error ChangeNotMatured(uint256 at);
     error ChangeExpired(uint256 expiredAt);
@@ -558,7 +560,7 @@ library LibProtectedAccount {
         Core memory c = core(account);
         if (!governs(c)) return;
         if (c.locked) revert ProtectedVaultLocked(account);
-        if (openRows(account) >= MAX_OPEN_ROWS) revert TooManyPendingRows();
+        if (openRows(account) >= MAX_OPEN_ROWS) revert TooManyPendingRows(MAX_OPEN_ROWS);
     }
 
     /// @notice Open payout rows of `account`.
@@ -744,7 +746,7 @@ library LibProtectedAccount {
         Core memory c = core(account);
         if (c.locked) revert ProtectedVaultLocked(account);
         if (!isAllowed(account, recipient)) revert RecipientNotAllowlisted(account, recipient);
-        if (openRows(account) >= MAX_OPEN_ROWS) revert TooManyPendingRows();
+        if (openRows(account) >= MAX_OPEN_ROWS) revert TooManyPendingRows(MAX_OPEN_ROWS);
         id = ++s.protectedRowSeq;
         uint64 wait = c.enabled ? c.delay : 0;
         if (limitDelay > wait) wait = limitDelay;
