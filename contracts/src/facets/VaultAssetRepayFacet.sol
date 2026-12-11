@@ -12,8 +12,7 @@ import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
-import {LibDelivery} from "../libraries/LibDelivery.sol";
-import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
@@ -230,11 +229,13 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
         uint256 left = _budget();
         uint256 leftover;
         if (left != 0) {
-            leftover = LibDelivery.pushMeasured(principalAsset, LibFacet.getOrCreateVault(msg.sender), left);
-            LibVaipakam.recordVaultDeposit(msg.sender, principalAsset, leftover);
-            // Own balance, outside the Ready balance (Ready is a tag that
-            // only the holder's own top-up raises).
-            LibDepositoryLedger.credit(msg.sender, principalAsset, 0, leftover);
+            // The one arrival seam (#2624): checks the vault is the caller's
+            // own, books what arrived and credits it as own balance, outside
+            // the Ready balance (Ready is a tag only the holder's own top-up
+            // raises).
+            leftover = LibVaultArrival.freeMeasured(
+                msg.sender, LibFacet.getOrCreateVault(msg.sender), principalAsset, left
+            );
         }
         _requireBalance(principalAsset, baseline + _kept());
         _clearBudget();
