@@ -31,6 +31,10 @@
 #       a value carried while a loan is agreed (a LibCarried struct or the
 #       offer itself) is callable only by the Diamond, read from the same
 #       AST artifacts as 1c.
+#   1d8. Vault arrival guard (#2624) — every asset the Diamond pushes into
+#       a user's vault is booked through `LibVaultArrival`; any other call
+#       to `recordVaultDeposit` is listed with its reason in
+#       `script/check-vault-arrival.mjs`.
 #
 #   1e. Permissionless-steps ledger (#2984) — every entry point anyone may
 #       call, on the Diamond and the contracts beside it, has a row in
@@ -295,6 +299,24 @@ elif node "$SCRIPT_DIR/check-lender-side-writer.mjs"; then
 else
   echo "  ✗ lender-side store writer guard failed — add to and take from" >&2
   echo "    heldForLender / lenderClaims only through LibLenderSide (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1d8. Vault arrival guard ──────────────────────────────────────────
+# Every asset the Diamond pushes into a user's vault is booked by one helper,
+# LibVaultArrival, which checks the vault is the owner's own and records what
+# arrived. A recordVaultDeposit anywhere else must be listed with its reason
+# (#2624). Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d8/4] vault arrival guard (#2624)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-vault-arrival.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ vault arrival guard failed — push into a vault through LibVaultArrival," >&2
+  echo "    or list the site with its reason (see above)" >&2
   FAIL=1
 fi
 

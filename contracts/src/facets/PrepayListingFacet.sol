@@ -13,6 +13,7 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {LibReentrancyGuard, DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -479,12 +480,10 @@ contract PrepayListingFacet is
         }
         // #2440 — the tracked balance and the event record what the vault
         // received.
-        amount = LibDelivery.pushMeasured(principalAsset, vaultAddr, amount);
-        LibVaipakam.recordVaultDeposit(borrower, principalAsset, amount);
         // Free balance, as every holder payout is (the policy's holder
         // classes credit the same ledger): it leaves only through the
         // holder's own withdrawal.
-        LibDepositoryLedger.credit(borrower, principalAsset, 0, amount);
+        amount = LibVaultArrival.freeMeasured(borrower, vaultAddr, principalAsset, amount);
         emit OfferSaleProceedsCredited(offerId, borrower, principalAsset, amount);
     }
 

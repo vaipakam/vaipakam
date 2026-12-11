@@ -74,7 +74,6 @@ export const ALLOWED = [
   { site: 'src/facets/TreasuryFacet.sol:TreasuryFacet.claimTreasuryFees', count: 1, reason: 'The admin\'s claim of the protocol\'s own fees to the treasury claimant; no user funds.' },
   { site: 'src/vault/VaultOutsideCalls.sol:VaultOutsideCalls.flashOut', count: 1, reason: 'A loan for one transaction (#3748, #4150): the vault lends to the borrower\'s contract and the same call refuses unless the vault ends holding at least what it held plus the fee. Nothing a party is owed; the asset returns within the transaction.' },
   { site: 'src/facets/TreasuryFeeFacet.sol:TreasuryFeeFacet.collectFeeFromDiamond', count: 1, reason: 'A fee to the treasury (a protocol address); no user payout.' },
-  { site: 'src/libraries/LibSanctionedLock.sol:LibSanctionedLock.depositLocked', count: 1, reason: INTO_VAULT },
   { site: 'src/libraries/LibFacet.sol:LibFacet.creditOwnVault', count: 1, reason: INTO_VAULT },
   { site: 'src/libraries/LibFacet.sol:LibFacet.depositForNewLender', count: 1, reason: INTO_VAULT },
   { site: 'src/facets/CollateralSwapFacet.sol:CollateralSwapFacet.swapCollateral', count: 1, reason: `${INTO_VAULT} The borrower's vault: the swapped collateral, recorded there and placed under the loan's lien in the same step.` },
@@ -84,6 +83,9 @@ export const ALLOWED = [
   { site: 'src/facets/PrepayListingFacet.sol:PrepayListingFacet.recordOfferSaleProceeds', count: 1, reason: `${INTO_VAULT} A collateral sale's proceeds.` },
   { site: 'src/facets/SettlementLegFacet.sol:SettlementLegFacet.payExtensionInterest', count: 1, reason: `${INTO_VAULT} The lender's share of an extension (on the #3268 settlement seam).` },
   { site: 'src/facets/EarlyWithdrawalDirectFacet.sol:EarlyWithdrawalDirectFacet._sellLoanViaBuyOfferImpl', count: 1, reason: `${INTO_VAULT} The held-for-lender amount into the buyer's vault.` },
+  { site: 'src/libraries/LibVaultArrival.sol:LibVaultArrival.heldMeasured', count: 1, reason: `${INTO_VAULT} The one helper every Diamond push into a vault goes through (#2624): it checks the vault is the owner's own and books what arrived.` },
+  { site: 'src/libraries/LibVaultArrival.sol:LibVaultArrival.heldMeasuredReceiving', count: 1, reason: `${INTO_VAULT} The one helper (#2624), resolving the owner's own vault itself under the close-out receive window, and booking what arrived.` },
+  { site: 'src/libraries/LibVaultArrival.sol:LibVaultArrival.heldExact', count: 1, reason: `${INTO_VAULT} The one helper every Diamond push into a vault goes through (#2624): it checks the vault is the owner's own and books the amount, refused unless it all arrived.` },
   { site: 'src/libraries/LibHolderStepGuard.sol:LibHolderStepGuard._returnsToOwnerSide', count: 2, reason: 'A check, not a payout: the holder-step guard (#4211) names the owner classes only to tell a movement back to the account\'s own side from one that pays a lender; it pays nothing.' },
   { site: 'src/VaipakamVaultImplementation.sol:VaipakamVaultImplementation._destinationAllowed', count: 2, reason: 'The vault\'s own second check of where an outflow of each class may go; it pays nothing.' },
 ];

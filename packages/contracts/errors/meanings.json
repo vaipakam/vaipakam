@@ -1597,6 +1597,11 @@
     "TooManyPendingRows": {
       "actor": "user",
       "message": "Your account already has the most payouts waiting that it may hold at once (the number shown). Release one that is ready, or cancel one, then ask again."
+    },
+    "VaultArrivalNotOwnersVault": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "An internal check on where funds were being placed failed, so nothing moved. Please report it."
     }
   }
 }

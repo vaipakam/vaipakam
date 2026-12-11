@@ -9,6 +9,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLenderSide} from "./LibLenderSide.sol";
 import {LibRevert} from "./LibRevert.sol";
 import {LibDelivery} from "./LibDelivery.sol";
+import {LibVaultArrival} from "./LibVaultArrival.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
@@ -269,21 +270,13 @@ library LibFacet {
         address vault = getOrCreateVault(newLender);
         // #2440 — outcome 1 of {LibDelivery}: this funds the new lender's held
         // claim inside a voluntary sale, so it is refused unless the vault
-        // received all of `amount`, and the claim names `amount`.
-        LibDelivery.pushExact(asset, vault, amount);
+        // received all of `amount`, and the claim names `amount`. The
+        // arrival also ticks the tracked holding (#597: the claim's later
+        // withdrawal decrements it, #2624: one helper books every push).
+        LibVaultArrival.heldExact(newLender, vault, asset, amount);
         // #3760 — through the one lender-side writer. A sale never runs while
         // an advance is open (the lock), so the store takes all of it.
         LibLenderSide.addHeld(LibVaipakam.storageSlot(), loanId, asset, amount);
-        // #597 Codex #672 P2 — tick the protocol-tracked vault balance, like the
-        // sibling `depositFromPayerForLender` (via `vaultDepositERC20From`) does.
-        // Without this the held-for-lender claim (`ClaimFacet` withdraws the FULL
-        // `heldForLender` via `vaultWithdrawERC20` → `recordVaultWithdraw`, which
-        // decrements tracked) would underflow on this Diamond-resident deposit,
-        // AND the #597 VPFI reservation of the full held would subtract an
-        // untracked amount from the lender's free balance (over-locking unrelated
-        // stake). Callers: the option-1 shortfall of both sale routes
-        // (`sellLoanViaBuyOffer` and the listed sale's completion).
-        LibVaipakam.recordVaultDeposit(newLender, asset, amount);
     }
 
     /// @dev T-037 — `safeTransferFrom`-based variant of

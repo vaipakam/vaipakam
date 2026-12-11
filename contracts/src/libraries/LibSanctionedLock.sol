@@ -7,6 +7,7 @@ import {LibFacet} from "./LibFacet.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
 import {OutflowReason, VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
 import {LibDelivery} from "./LibDelivery.sol";
+import {LibVaultArrival} from "./LibVaultArrival.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
@@ -193,11 +194,7 @@ library LibSanctionedLock {
         uint256 amount
     ) internal returns (uint256 credited) {
         if (amount == 0) return 0;
-        s.sanctionedDepositExemptUser = owner;
-        address vault = LibFacet.getOrCreateVault(owner);
-        s.sanctionedDepositExemptUser = address(0);
-        credited = LibDelivery.pushMeasured(asset, vault, amount);
-        LibVaipakam.recordVaultDeposit(owner, asset, credited);
+        credited = LibVaultArrival.heldMeasuredReceiving(owner, asset, amount);
         if (LibVaipakam.isSanctionedAddress(owner)) {
             emit SanctionedProceedsLocked(loanId, owner, asset, credited);
         }
@@ -241,12 +238,8 @@ library LibSanctionedLock {
         uint256 amount
     ) internal {
         if (amount == 0) return;
-        s.sanctionedDepositExemptUser = owner;
-        address vault = LibFacet.getOrCreateVault(owner);
-        s.sanctionedDepositExemptUser = address(0);
         // #1281-011 — a wallet-funded payoff: refused unless it arrived in full.
-        LibDelivery.pullExact(asset, payer, vault, amount);
-        LibVaipakam.recordVaultDeposit(owner, asset, amount);
+        LibVaultArrival.heldPulledExactReceiving(payer, owner, asset, amount);
         if (LibVaipakam.isSanctionedAddress(owner)) {
             emit SanctionedProceedsLocked(loanId, owner, asset, amount);
         }
