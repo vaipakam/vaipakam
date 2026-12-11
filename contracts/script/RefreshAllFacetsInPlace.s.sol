@@ -1785,6 +1785,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "vaultAssetRepayFacet",
             ArtifactDeploy.deploy(type(VaultAssetRepayFacet).name),
             _getVaultAssetRepaySelectors()
+        );
         items[160] = Item(
             "confidenceTierFacet", ArtifactDeploy.deploy(type(ConfidenceTierFacet).name), _getConfidenceTierSelectors()
         );

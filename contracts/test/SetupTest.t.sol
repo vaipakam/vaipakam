@@ -1497,6 +1497,7 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(VaultAssetRepayFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVaultAssetRepayFacetSelectors()
+        });
         // #4083 — the on-chain confidence tier.
         cuts[161] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(ConfidenceTierFacet).name),
