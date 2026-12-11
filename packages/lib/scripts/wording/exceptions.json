@@ -36,12 +36,6 @@
       "rule": "p2p-label",
       "kind": "quote",
       "reason": "A spell-check dictionary entry listed in that release (a word list, not a description of the product)."
-    },
-    {
-      "file": "docs/FunctionalSpecs/ProjectDetailsREADME.md",
-      "rule": "p2p-label",
-      "kind": "not-yet-reworded",
-      "reason": "Owner-maintained specification: lines 1423 and 4684 are on the owner's spec list (item 77); builders do not edit docs/FunctionalSpecs."
     }
   ]
 }

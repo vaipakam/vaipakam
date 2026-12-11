@@ -429,8 +429,8 @@ The exit from a locked protected account (#3246 part 2; design:
   The time the running pause's escape opens is readable.
 - **Which code a vault runs (#3204).** Every vault runs code chosen by one
   central version registry that no part of the Diamond can change. A vault
-  runs the version its owner pinned, as long as that version has not been
-  revoked; otherwise it runs the current version. So one governance change
+  runs its owner's pinned version or its reviewed security successor if one
+  is recorded; without a pin or successor it follows the current version. So one governance change
   reaches every unpinned vault at once, and no vault is ever left on old code
   because nobody upgraded it.
 - Only the governance Timelock may register a new version, make one current,
@@ -439,12 +439,17 @@ The exit from a locked protected account (#3246 part 2; design:
   itself, so owners can see a change coming and pin before it lands. The
   Pauser Safe may cancel a pending change but never propose or hurry one.
   While the protocol is paused, and only then, it may also revoke a version
-  at once, moving vaults only onto code registered at least seven days earlier.
+  at once, only onto an eligible security patch of the revoked version that
+  has been registered for at least seven days.
   Every replacement-code route preserves that registration age; only the
   initial registry bootstrap has its stated exception.
 - A pin promises: your vault runs version N until you change the pin, or
-  until governance revokes N. A revoke moves a pinned vault to the current
-  version without its owner's consent. A revoked version is never restored.
+  until N is revoked. A revoked pin follows its named security-patch chain
+  (at most eight steps), or the current version if no successor is named.
+  An emergency revoke cannot force a feature version or fallback to current.
+  A revoked version is never restored. A pin to a new version is refused
+  until its seven-day registration wait has elapsed; initial bootstrap is
+  the only exception. A revoke cancels an incompatible pending code change.
 - Pinning, re-pinning and unpinning need the vault owner's own signature,
   checked against the vault's current owner, including a replacement manager,
   and the vault's pin delay. With protected mode on, that delay is raised (by
@@ -528,6 +533,57 @@ The exit from a locked protected account (#3246 part 2; design:
   [Borrowing Operations](BorrowingOperations.md) supplies the membership rules.
 - Alpha05's account-replacement safety screens remain unbuilt at this source
   cutoff. Their future arrival must keep the same Terms-free safety rule.
+
+## Withdrawal limits, safety and version changes
+
+[Canonical vault statements](../CanonicalSpec/vault.md) and their parameters
+are authoritative, including the now approved eighth section.
+
+- Ordinary withdrawal and return of unused lending capital follow the same
+  long-pause escape rule for protected and unprotected accounts. Only manual
+  pauses qualify after launch. Refusals state the escape opening time or that
+  no escape applies. A recovery address in force receives escape withdrawals;
+  ordinary queued payouts retain their recorded destination. No new payout
+  may be queued during the pause; existing payouts follow their own waits
+  and the escape boundary. Locks and protected-account delay still apply.
+- Wallet withdrawals are subject to a rolling 24-hour threshold, asset room
+  per vault and network-wide asset room, and an NFT count. The stage-one
+  launch settings are $1,000 per account including queued withdrawals,
+  $250,000 per vault per asset, $500,000 shared per asset ($2 million on
+  testnets), and 20 NFTs per vault. A withdrawal above the applicable room
+  waits in full rather than being refused for size; releases pay only what
+  room allows and retain the remaining row and time served. Queue capacity
+  is sixteen; a full queue refuses. Claims and credits within vaults do not
+  consume wallet-withdrawal room. Unknown price is never treated as zero
+  value; unpriced assets have no valued room. NFT count applies separately.
+  The escape has its own immediate-release rule and counts toward the rooms.
+  Governance tightening is immediate; loosening waits three more days and
+  may be cancelled by the guardian. Stage one is enforced by the platform;
+  independent vault enforcement is separate and must not be claimed yet.
+- The optional signer-majority replacement delay is seven to 28 days, and
+  the effective wait is the greater of it and the payout delay. Owner-led
+  replacement uses the payout delay alone. An increase applies immediately;
+  a decrease waits the current replacement wait, may be withdrawn and is
+  cancelled by a lock. No change during a lock or pending replacement;
+  turning protection off clears the setting.
+- Vault version registration distinguishes feature changes and security
+  patches, each patch naming its predecessor and review evidence. A feature
+  successor never overrides a noncurrent pinned version. The owner can
+  increase the individual code-change delay immediately; a decrease waits
+  the old delay and may be cancelled by protection, lock or controller
+  replacement. Pin and delay signatures expire; all unused pin, adoption
+  and acceptance signatures can be voided, including during a pause.
+- Tightening safety stays available in a pause: holder lock, co-sign on,
+  pin or unpin request for an existing vault, offer and signature cancellation,
+  closure of allowances and waiting-change cancellation. Co-sign off and
+  new vault creation remain subject to the pause. Own position tokens cannot
+  be used as vault funding or lending or collateral assets; an untracked
+  token sent directly may still be adopted for withdrawal.
+- A withdrawal wait does not itself lock position tokens. The protection
+  offer presents a separate position-lock choice (selected when enabling
+  protection unless unticked). Emergency lock locks positions too. The delay
+  protects the stated withdrawal routes, not other parties' owed payments;
+  all protection levels disclose the long-pause escape and remaining risk.
 
 ## Sources
 
