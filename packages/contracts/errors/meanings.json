@@ -1602,6 +1602,11 @@
       "actor": "nobody",
       "internal": true,
       "message": "An internal check on where funds were being placed failed, so nothing moved. Please report it."
+    },
+    "BatchLengthMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The app asked about a different number of loans and loan sides, so nothing was read. This is a fault in the app, not something you did."
     }
   }
 }
