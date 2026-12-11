@@ -595,8 +595,8 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         // The caller is the taker: carried to the accept in its fill (#3851).
         bytes memory res = LibFacet.crossFacetCallReturn(
             abi.encodeWithSelector(
-                OfferAcceptFacet.acceptOfferInternal.selector,
-                LibVaipakam.storageSlot().offers[slice], // #3851 — the slice, loaded once
+                OfferAcceptFacet.acceptStoredInternal.selector,
+                slice, // #3851 — the slice, read once by the accept
                 consent,
                 LibCarried.taken(msg.sender)
             ),

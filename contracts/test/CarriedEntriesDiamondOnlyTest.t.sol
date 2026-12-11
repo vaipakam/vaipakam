@@ -82,6 +82,15 @@ contract CarriedEntriesDiamondOnlyTest is SetupTest {
         OfferAcceptFacet(address(diamond)).acceptOfferInternal(o, true, f);
     }
 
+    function test_acceptStoredInternal_refusesAnyCallerButTheDiamond() public {
+        LibCarried.Fill memory f = _matchFill();
+        vm.prank(outsider);
+        _expectRefused();
+        OfferAcceptFacet(address(diamond)).acceptStoredInternal(1, true, f);
+        _expectRefused();
+        OfferAcceptFacet(address(diamond)).acceptStoredInternal(1, true, f);
+    }
+
     function test_chargeFullTariff_refusesAnyCallerButTheDiamond() public {
         LibCarried.TariffTerms memory t;
         vm.prank(outsider);

@@ -368,6 +368,31 @@ contract OfferAcceptFacet is
             );
     }
 
+    /// @notice {acceptOfferInternal} for a stored offer named by id
+    ///         (#3851): the signed-offer and collection slices. The record
+    ///         is read once, here, as the direct accept reads it, so the
+    ///         caller encodes an id rather than the whole record. Callable
+    ///         only by the Diamond itself; the fill's charge fields are
+    ///         cleared on entry, as in {acceptOfferInternal}.
+    /// @param offerId                 The stored offer to accept.
+    /// @param acceptorRiskAndTermsConsent The acceptor's consent, as the
+    ///                                calling entry collected it.
+    /// @param fill                    The fill the calling entry carries.
+    /// @return loanId                 Newly initiated loan id.
+    function acceptStoredInternal(
+        uint256 offerId,
+        bool acceptorRiskAndTermsConsent,
+        LibCarried.Fill calldata fill
+    ) external returns (uint256 loanId) {
+        if (msg.sender != address(this)) {
+            revert UnauthorizedCrossFacetCall();
+        }
+        LibCarried.Fill memory f = fill;
+        f.chargeLoanId = 0;
+        f.integrator = address(0);
+        return _acceptOffer(offerId, acceptorRiskAndTermsConsent, f, /*usePermit=*/ false, _emptyPermit(), "");
+    }
+
     /**
      * @notice Permit2 variant of {acceptOffer} (Phase 8b.1).
      *

@@ -722,7 +722,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](5);
         // #662 — `acceptOffer(uint256,AcceptTerms,bytes)` now binds the
         // acceptor's EIP-712-signed terms to every loan-affecting offer field
         // (anti-phishing; OfferAcceptTermBindingDesign.md).
@@ -736,6 +736,8 @@ contract HelperTest {
         // (`getOfferPreviewFacetSelectors`).
         // #627 — public KYC-value view (aggregator adapter principal screen).
         selectors[3] = OfferAcceptFacet.calculateTransactionValueNumeraire.selector;
+        // #3851 stage 2 — Diamond-only accept of a stored slice named by id.
+        selectors[4] = OfferAcceptFacet.acceptStoredInternal.selector;
         // #3851 — `verifyAndBindAccept` moved to OfferAcceptTermsFacet
         // (`getOfferAcceptTermsFacetSelectors`) for EIP-170 headroom.
         // #1835 — `chargeBorrowerLifAndDeliver` moved to OfferAcceptFeeFacet

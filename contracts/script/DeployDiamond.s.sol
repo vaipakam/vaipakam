@@ -2621,7 +2621,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getOfferAcceptSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](4);
+        s = new bytes4[](5);
         s[0] = OfferAcceptFacet.acceptOffer.selector;
         // Phase 8b.1 Permit2 addition.
         s[1] = OfferAcceptFacet.acceptOfferWithPermit.selector;
@@ -2636,6 +2636,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #627 — public KYC-value view; the aggregator adapter calls it to
         // screen its real principal at the exact accept-path valuation.
         s[3] = OfferAcceptFacet.calculateTransactionValueNumeraire.selector;
+        // #3851 stage 2 — the Diamond-only accept of a stored slice named by
+        // id (SignedOfferFacet, CollectionOfferFacet), read once by the accept.
+        s[4] = OfferAcceptFacet.acceptStoredInternal.selector;
         // #3851 — `verifyAndBindAccept` moved to `OfferAcceptTermsFacet`
         // (`_getOfferAcceptTermsSelectors`) for EIP-170 headroom.
         // #1835 — `chargeBorrowerLifAndDeliver` moved to `OfferAcceptFeeFacet`
@@ -2653,7 +2656,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](2);
+        s = new bytes4[](3);
         // #662 — anti-phishing accept-term binding surface. `verifyAndBindAccept`
         // is the diamond-internal gated cross-facet hop every accept that binds
         // signed terms uses (the direct accepts, SignedOfferFacet and
@@ -2669,6 +2672,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // partial fill, a VPFI rental prepay), a Diamond-only view self-call
         // moved off OfferAcceptFacet for EIP-170 headroom.
         s[1] = OfferAcceptTermsFacet.requireOfferAcceptable.selector;
+        // #3851 stage 2 — the match core's stored-offer refusals, a
+        // Diamond-only view self-call, for OfferMatchFacet's EIP-170 room.
+        s[2] = OfferAcceptTermsFacet.requireStoredMatchable.selector;
     }
 
     /// @dev #1835 — `OfferAcceptFeeFacet`, split out of OfferAcceptFacet for

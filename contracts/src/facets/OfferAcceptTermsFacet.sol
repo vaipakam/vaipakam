@@ -8,6 +8,7 @@ import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {LibOfferMatchExecute} from "../libraries/LibOfferMatchExecute.sol";
 
 /**
  * @title OfferAcceptTermsFacet
@@ -368,5 +369,19 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         ) {
             revert VpfiNotAllowedAsRentalPrepay();
         }
+    }
+
+    /// @notice The match core's refusals of a stored offer named by id
+    ///         (#3851 stage 2): a refinance-tagged lender offer, an offset
+    ///         vehicle, a collection parent, a lender-sale vehicle, a takeover
+    ///         offer, a refinance request that fails admission. The rule is
+    ///         `LibOfferMatchExecute.requireStoredMatchable`, run here so the
+    ///         match facet carries only the call. Id zero (a side built in the
+    ///         call) is skipped. Callable only by the Diamond itself.
+    /// @param lenderOfferId   The stored lender offer, or 0 for a built side.
+    /// @param borrowerOfferId The stored borrower offer, or 0 for a built side.
+    function requireStoredMatchable(uint256 lenderOfferId, uint256 borrowerOfferId) external view {
+        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
+        LibOfferMatchExecute.requireStoredMatchable(LibVaipakam.storageSlot(), lenderOfferId, borrowerOfferId);
     }
 }

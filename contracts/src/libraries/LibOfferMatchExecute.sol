@@ -16,6 +16,7 @@ import {RefinanceFacet} from "../facets/RefinanceFacet.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {OfferAcceptFacet} from "../facets/OfferAcceptFacet.sol";
+import {OfferAcceptTermsFacet} from "../facets/OfferAcceptTermsFacet.sol";
 import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {EncumbranceMutateFacet} from "../facets/EncumbranceMutateFacet.sol";
 import {OfferCreateFacet} from "../facets/OfferCreateFacet.sol";
@@ -201,17 +202,16 @@ library LibOfferMatchExecute {
         internal
         returns (uint256 loanId)
     {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Offer memory L = s.offers[lenderOfferId];
-        LibVaipakam.Offer memory B = s.offers[borrowerOfferId];
-        // An id with no stored offer would load as an empty record with id
-        // 0, which is the mark of a value built in the call: refuse it by
-        // name, so an unknown id never passes as a value.
-        if (lenderOfferId == 0 || L.id != lenderOfferId || borrowerOfferId == 0 || B.id != borrowerOfferId) {
-            revert InvalidOfferType();
-        }
-        _requireStoredMatchable(s, lenderOfferId, borrowerOfferId);
-        return executeMatchValues(
+        // Both sides are stored offers named by id. Id zero is the mark of a
+        // value built in the call, so it is refused by name here; the loaded
+        // core then reads each record once and refuses an id with no record,
+        // so an unknown id never passes as a value.
+        if (lenderOfferId == 0 || borrowerOfferId == 0) revert InvalidOfferType();
+        LibVaipakam.Offer memory L;
+        L.id = lenderOfferId;
+        LibVaipakam.Offer memory B;
+        B.id = borrowerOfferId;
+        return executeMatchLoaded(
             L, B, borrowerCollFloor, matcher, LibVaipakam.LoanSource.BookMatch, bytes32(lenderOfferId)
         );
     }
@@ -233,7 +233,10 @@ library LibOfferMatchExecute {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (L.id != 0) L = _loadStored(s, L.id);
         if (B.id != 0) B = _loadStored(s, B.id);
-        _requireStoredMatchable(s, L.id, B.id);
+        // The refusals keyed by a stored offer's id are written once in this
+        // library ({requireStoredMatchable}) and run on the accept-terms host,
+        // a Diamond-only view self-call, for the match facet's EIP-170 room.
+        OfferAcceptTermsFacet(address(this)).requireStoredMatchable(L.id, B.id);
         return executeMatchValues(L, B, borrowerCollFloor, matcher, kind, ref);
     }
 
@@ -247,13 +250,15 @@ library LibOfferMatchExecute {
         if (o.id != offerId) revert InvalidOfferType();
     }
 
-    /// @dev The refusals keyed by a stored offer's id, which a value built in
-    ///      the call can never meet.
-    function _requireStoredMatchable(
+    /// @notice The refusals keyed by a stored offer's id, which a value built
+    ///         in the call can never meet. Run only by
+    ///         `OfferAcceptTermsFacet.requireStoredMatchable`, which the match
+    ///         core self-calls, so the rule is compiled into one facet.
+    function requireStoredMatchable(
         LibVaipakam.Storage storage s,
         uint256 lenderOfferId,
         uint256 borrowerOfferId
-    ) private view {
+    ) internal view {
         // #595 — carry-over-aware matched refinance. A refinance-tagged BORROWER
         // offer is matchable ONLY as an AON carry-over match that passes the
         // exhaustive admission mirror of `RefinanceFacet._refinanceLoanLogic`
