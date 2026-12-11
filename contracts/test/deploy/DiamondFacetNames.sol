@@ -194,7 +194,9 @@ abstract contract DiamondFacetNames {
     ///      absorb route (#4137).
     ///      160 → 159: `BackstopFacet` removed with the platform's own
     ///      lending vault (#4137).
-    function cutFacetNames() internal pure returns (string[159] memory) {
+    ///      159 → 160 with `VaultAssetRepayFacet` (#4210, repayment by
+    ///      selling a token from the holder's own vault).
+    function cutFacetNames() internal pure returns (string[160] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -424,6 +426,8 @@ abstract contract DiamondFacetNames {
             "CollateralSwapCheckFacet",
             // Repayment from the payer's own vault balance (#4211).
             "VaultRepayFacet",
+            // Repayment by selling a token from the holder's own vault (#4210).
+            "VaultAssetRepayFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             // The partial swap-to-repay's settlement (EIP-170 split off

@@ -37,6 +37,7 @@ import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {StandingInstructionFacet} from "./StandingInstructionFacet.sol";
 import {VaultRepayFacet} from "./VaultRepayFacet.sol";
+import {VaultAssetRepayFacet} from "./VaultAssetRepayFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {LibPartialRepay} from "../libraries/LibPartialRepay.sol";
@@ -414,7 +415,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                         )
                         : source == LibRepaymentPayer.FROM_VAULT
                             ? abi.encodeCall(VaultRepayFacet.payRepaymentFromVault, (leg, payer, plan.treasuryShare, basis))
-                            : abi.encodeCall(SettlementLegFacet.payRepaymentLegs, (leg, payer, plan.treasuryShare, basis)),
+                            : source == LibRepaymentPayer.FROM_SALE
+                                ? abi.encodeCall(
+                                    VaultAssetRepayFacet.payRepaymentFromSale, (leg, payer, plan.treasuryShare, basis)
+                                )
+                                : abi.encodeCall(SettlementLegFacet.payRepaymentLegs, (leg, payer, plan.treasuryShare, basis)),
                     VaultDepositFailed.selector
                 ),
                 (bool)
@@ -852,6 +857,14 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 LibFacet.crossFacetCall(
                     abi.encodeCall(
                         VaultRepayFacet.payPartialFromVault, (leg, payer, accrued, lenderShare, treasuryShare, basis)
+                    ),
+                    bytes4(0)
+                );
+            } else if (source == LibRepaymentPayer.FROM_SALE) {
+                // #4210 — the same two legs from this step's sale proceeds.
+                LibFacet.crossFacetCall(
+                    abi.encodeCall(
+                        VaultAssetRepayFacet.payPartialFromSale, (leg, payer, accrued, lenderShare, treasuryShare, basis)
                     ),
                     bytes4(0)
                 );

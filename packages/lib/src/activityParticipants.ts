@@ -100,6 +100,8 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4211 — the payer whose own vault balance paid or topped up.
   ['RepaymentPaidFromVault', ['payer']],
   ['CollateralAddedFromVault', ['payer']],
+  // #4210 — the borrower-side holder whose vault token was sold to repay.
+  ['RepaidWithVaultAsset', ['holder']],
   ['TreasuryShareParked', ['owner']],
   ['TreasuryShareReleased', ['owner']],
   ['AutoListOptOutCleared', ['clearedBy']],
@@ -402,6 +404,7 @@ const NOT_A_PARTY: ReadonlyMap<string, string> = new Map<string, string>([
   ['lendAsset', 'an asset'],
   ['collAsset', 'an asset'],
   ['principalAsset', 'an asset'],
+  ['payAsset', 'an asset'],
   ['paymentToken', 'a token'],
   ['nftContract', 'an NFT contract'],
   ['adapter', 'a swap or aggregator adapter contract'],

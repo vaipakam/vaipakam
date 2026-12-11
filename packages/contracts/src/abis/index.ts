@@ -124,6 +124,7 @@ import EarlyWithdrawalSettleFacetABI from './EarlyWithdrawalSettleFacet.json';
 import RewardStagingViewFacetABI from './RewardStagingViewFacet.json';
 import FlashLoanFacetABI from './FlashLoanFacet.json';
 import VaultRepayFacetABI from './VaultRepayFacet.json';
+import VaultAssetRepayFacetABI from './VaultAssetRepayFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -363,6 +364,7 @@ export {
   RewardStagingViewFacetABI,
   FlashLoanFacetABI,
   VaultRepayFacetABI,
+  VaultAssetRepayFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,

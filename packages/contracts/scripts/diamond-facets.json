@@ -87,6 +87,7 @@
     "RewardStagingViewFacet",
     "FlashLoanFacet",
     "VaultRepayFacet",
+    "VaultAssetRepayFacet",
     "ClaimFacet",
     "ClaimViewFacet",
     "LenderIntentViewFacet",

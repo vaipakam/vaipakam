@@ -1607,6 +1607,35 @@
       "actor": "nobody",
       "internal": true,
       "message": "The app asked about a different number of loans and loan sides, so nothing was read. This is a fault in the app, not something you did."
+    },
+    "VaultAssetRepayNeedsErc20Loan": {
+      "actor": "user",
+      "message": "Repaying by selling a token from your vault is open only for a loan of an ERC-20 lending asset."
+    },
+    "VaultAssetNotSellable": {
+      "actor": "user",
+      "message": "Choose a token other than the loan's lending asset, and an amount above zero. To pay in the lending asset itself, repay from your vault directly."
+    },
+    "VaultAssetUnpricedNeedsConsent": {
+      "actor": "user",
+      "message": "One of these tokens has no price now. State the least you will accept in the lending asset and agree to sell without a price, or choose another token."
+    },
+    "VaultAssetSaleAllRoutesFailed": {
+      "actor": "user",
+      "message": "No route could sell the token for at least the least you set. Nothing was sold. Try again later, or with other routes or another figure."
+    },
+    "VaultAssetSaleBelowFloor": {
+      "actor": "user",
+      "message": "The sale brought less than its least figure, so nothing was sold. Try again later or with other routes."
+    },
+    "SaleProceedsShort": {
+      "actor": "user",
+      "message": "What the sale would bring does not cover what the repayment needs now. Nothing moved. Sell a little more, or repay a part."
+    },
+    "SaleBalanceMoved": {
+      "actor": "nobody",
+      "message": "The platform's balance did not end where the repayment began, so the step was undone. Nothing moved.",
+      "internal": true
     }
   }
 }

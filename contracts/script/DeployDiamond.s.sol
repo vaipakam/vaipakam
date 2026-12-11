@@ -53,6 +53,7 @@ import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
+import {VaultAssetRepayFacet} from "../src/facets/VaultAssetRepayFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
@@ -750,6 +751,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #3748 — flash lending on a lender's lending balance.
         FlashLoanFacet flashLoanFacet = FlashLoanFacet(ArtifactDeploy.deploy(type(FlashLoanFacet).name));
         VaultRepayFacet vaultRepayFacet = VaultRepayFacet(ArtifactDeploy.deploy(type(VaultRepayFacet).name));
+        VaultAssetRepayFacet vaultAssetRepayFacet =
+            VaultAssetRepayFacet(ArtifactDeploy.deploy(type(VaultAssetRepayFacet).name));
         // #1841 - the one sale-exit verdict: the lender exit chooser's view and
         // the guard both sale entries self-call.
         SaleExitVerdictFacet saleExitVerdictFacet = SaleExitVerdictFacet(ArtifactDeploy.deploy(type(SaleExitVerdictFacet).name));
@@ -804,7 +807,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](159);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](160);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -987,6 +990,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[157] = _buildCut(address(treasuryParkFacet), _getTreasuryParkSelectors());
         // #4211 — repayment paid from the payer's own vault balance.
         cuts[158] = _buildCut(address(vaultRepayFacet), _getVaultRepaySelectors());
+        // #4210 — repayment by selling a token from the holder's own vault.
+        cuts[159] = _buildCut(address(vaultAssetRepayFacet), _getVaultAssetRepaySelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1824,6 +1829,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("rewardStagingViewFacet", address(rewardStagingViewFacet));
         Deployments.writeFacet("flashLoanFacet", address(flashLoanFacet));
         Deployments.writeFacet("vaultRepayFacet", address(vaultRepayFacet));
+        Deployments.writeFacet("vaultAssetRepayFacet", address(vaultAssetRepayFacet));
         Deployments.writeFacet("saleExitVerdictFacet", address(saleExitVerdictFacet));
         Deployments.writeFacet("sellerClaimFacet", address(sellerClaimFacet));
         Deployments.writeFacet("refinancePayoffFacet", address(refinancePayoffFacet));
@@ -2959,6 +2965,17 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[1] = VaultRepayFacet.repayPartialFromVault.selector;
         s[2] = VaultRepayFacet.payRepaymentFromVault.selector;
         s[3] = VaultRepayFacet.payPartialFromVault.selector;
+    }
+
+    /// @dev Selectors for `VaultAssetRepayFacet` (#4210) — the repayment by
+    ///      sale of a vault token, its two Diamond-internal leg hosts and its
+    ///      preview.
+    function _getVaultAssetRepaySelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](4);
+        s[0] = VaultAssetRepayFacet.repayWithVaultAsset.selector;
+        s[1] = VaultAssetRepayFacet.payRepaymentFromSale.selector;
+        s[2] = VaultAssetRepayFacet.payPartialFromSale.selector;
+        s[3] = VaultAssetRepayFacet.previewRepayWithVaultAsset.selector;
     }
 
     /// @dev Selectors for `PositionWorthFacet` (#3667 part D) — the one

@@ -86,6 +86,7 @@ import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
+import {VaultAssetRepayFacet} from "../src/facets/VaultAssetRepayFacet.sol";
 import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
@@ -467,7 +468,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // route (#4137). The sweep removes its selectors from a live Diamond.
     // 160 -> 159: BackstopFacet removed with the platform's own lending
     // vault (#4137). The sweep removes its selectors from a live Diamond.
-    uint256 public constant EXPECTED_FACETS = 159;
+    // 159 -> 160: VaultAssetRepayFacet (#4210, repayment by selling a token
+    // from the holder's own vault). Its selectors are new (Adds); RepayFacet
+    // self-calls its leg hosts, so the two are refreshed together.
+    uint256 public constant EXPECTED_FACETS = 160;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1774,6 +1778,11 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "treasuryParkFacet", ArtifactDeploy.deploy(type(TreasuryParkFacet).name), _getTreasuryParkSelectors()
         );
         items[158] = Item("vaultRepayFacet", ArtifactDeploy.deploy(type(VaultRepayFacet).name), _getVaultRepaySelectors());
+        items[159] = Item(
+            "vaultAssetRepayFacet",
+            ArtifactDeploy.deploy(type(VaultAssetRepayFacet).name),
+            _getVaultAssetRepaySelectors()
+        );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` moved here from ConfigFacet (EIP-170).
