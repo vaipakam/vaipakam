@@ -3532,10 +3532,6 @@ export const copy = {
         yes: B('Advances against lender positions were switched on.'),
         no: B('Advances against lender positions were switched off.'),
       },
-      LenderBackstopOptInSet: {
-        yes: B('The lender opted in to the backstop’s cash exit.'),
-        no: B('The lender opted out of the backstop’s cash exit.'),
-      },
       LenderIntentPrioritySet: {
         yes: B('Priority routing was switched on for an auto-lend standing order.'),
         no: B('Priority routing was switched off for an auto-lend standing order.'),
@@ -3653,7 +3649,6 @@ export const copy = {
       AutoListOptedOut: B('The loan was opted out of automatic sale listing.'),
       AutoOptInOnNewLoanChanged: B('The automation default for new loans changed.'),
       AutoRefinanceCapsChanged: B('Automatic refinance limits changed.'),
-      BackstopAbsorbedLoan: B('The protocol’s backstop took over a loan position.'),
       BackstopFilled: B('The protocol’s backstop filled an offer.'),
       BackstopLoanClaimed: B('The protocol’s backstop claimed from a loan.'),
       BorrowerFundsClaimed: B('The borrower claimed funds from a closed loan.'),
@@ -3730,7 +3725,6 @@ export const copy = {
       KeeperAccessUpdated: B('Keeper access changed.'),
       KeeperActionsUpdated: B('The actions a keeper may take changed.'),
       KeeperRevoked: B('A keeper was removed.'),
-      LenderBackstopOptInSet: B('The lender’s backstop choice changed.'),
       LenderEntryStamped: B('The lender’s fee discount standing was recorded.'),
       LenderFundsClaimed: B('The lender claimed funds from a closed loan.'),
       LenderIntentCancelled: B('An auto-lend standing order was cancelled.'),

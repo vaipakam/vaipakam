@@ -336,7 +336,7 @@ function structRhsIsArtifact(rhs) {
 // `ownerOf(positionTokenId)` now" payout be sanctions-aware: it must route
 // through the fail-closed `LibCloseoutFreeze.freezeOrPayActiveLender*` /
 // `holdBorrowerSurplus` helpers (park-or-pay) or carry an
-// `assertNotFrozenParty` / `mustFreezeParty` guard — NOT a bare fail-open
+// `mustFreezeParty` guard — NOT a bare fail-open
 // `_assertNotSanctioned` (which returns false during an oracle outage, the exact
 // gap Invariant B targets).
 //
@@ -392,7 +392,6 @@ const VAULT_WITHDRAW_SEL_RE =
 // three variants. `_assertNotSanctioned` is DELIBERATELY absent — it is fail-open.
 const FREEZE_GUARD_TOKENS = [
   'mustFreezeParty',
-  'assertNotFrozenParty',
   'depositLocked',
   'freezeLenderProceeds',
   'payLenderPayoffOrPark',
@@ -643,7 +642,7 @@ if (violations.length > 0 || violationsB.length > 0 || deadAllow.length > 0) {
     console.error(
       '\n  Each function above resolves a position holder via ownerOf and pays it raw.\n' +
         '  Route the payout through LibCloseoutFreeze.freezeOrPayActiveLender* /\n' +
-        '  holdBorrowerSurplus (park-or-pay), or guard it with assertNotFrozenParty /\n' +
+        '  holdBorrowerSurplus (park-or-pay), or guard it with\n' +
         '  mustFreezeParty, OR — if it is a deliberate discretionary hard-block or a\n' +
         '  prepay-sale vehicle covered by syncPrepaySale* — add it to ALLOWLIST_B with a\n' +
         '  one-line reason. See docs/DesignsAndPlans/S10CentralEnforcement.md §2 Invariant B.',

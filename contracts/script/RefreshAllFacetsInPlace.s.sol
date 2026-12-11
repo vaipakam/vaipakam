@@ -85,7 +85,6 @@ import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
-import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet.sol";
@@ -465,7 +464,9 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 160 -> 161: VaultRepayFacet (#4211, repayment from the payer's own
     // vault balance). Its selectors are new (Adds); RepayFacet self-calls
     // its leg hosts, so the two are refreshed together.
-    uint256 public constant EXPECTED_FACETS = 161;
+    // 161 -> 160: BackstopAbsorbFacet removed with the backstop's absorb
+    // route (#4137). The sweep removes its selectors from a live Diamond.
+    uint256 public constant EXPECTED_FACETS = 160;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1684,97 +1685,94 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         );
         items[135] = Item("referralFacet", ArtifactDeploy.deploy(type(ReferralFacet).name), _getReferralSelectors());
         items[136] = Item("rateLinkFacet", ArtifactDeploy.deploy(type(RateLinkFacet).name), _getRateLinkSelectors());
-        // #3843 — split off RiskPreviewFacet (items[63]) and BackstopFacet
-        // (items[56]); refreshed with them in this one run.
+        // #3843 — split off RiskPreviewFacet (items[63]); refreshed with it
+        // in this one run.
         items[137] = Item(
             "saleAdmissionFacet", ArtifactDeploy.deploy(type(SaleAdmissionFacet).name), _getSaleAdmissionSelectors()
         );
-        items[138] = Item(
-            "backstopAbsorbFacet", ArtifactDeploy.deploy(type(BackstopAbsorbFacet).name), _getBackstopAbsorbSelectors()
-        );
         // #3843 — previewIntent, split off RiskPreviewFacet (items[63]).
-        items[139] = Item(
+        items[138] = Item(
             "intentPreviewFacet", ArtifactDeploy.deploy(type(IntentPreviewFacet).name), _getIntentPreviewSelectors()
         );
-        items[140] = Item(
+        items[139] = Item(
             "exitInstructionFacet", ArtifactDeploy.deploy(type(ExitInstructionFacet).name), _getExitInstructionSelectors()
         );
         // #3811 — a lender's one lending balance per lending asset.
-        items[141] = Item(
+        items[140] = Item(
             "lendingBalanceFacet",
             ArtifactDeploy.deploy(type(LendingBalanceFacet).name),
             _getLendingBalanceSelectors()
         );
-        items[142] = Item("borrowingFacet", ArtifactDeploy.deploy(type(BorrowingFacet).name), _getBorrowingSelectors());
-        items[143] = Item(
+        items[141] = Item("borrowingFacet", ArtifactDeploy.deploy(type(BorrowingFacet).name), _getBorrowingSelectors());
+        items[142] = Item(
             "standingInstructionPlanFacet",
             ArtifactDeploy.deploy(type(StandingInstructionPlanFacet).name),
             _getStandingInstructionPlanSelectors()
         );
-        items[144] = Item(
+        items[143] = Item(
             "exitInstructionSettingsFacet",
             ArtifactDeploy.deploy(type(ExitInstructionSettingsFacet).name),
             _getExitInstructionSettingsSelectors()
         );
         // #3902 — the two split-off facets (selectors move by Replace).
-        items[145] = Item(
+        items[144] = Item(
             "earlyWithdrawalSettleFacet",
             ArtifactDeploy.deploy(type(EarlyWithdrawalSettleFacet).name),
             _getEarlyWithdrawalSettleSelectors()
         );
-        items[146] = Item(
+        items[145] = Item(
             "rewardStagingViewFacet",
             ArtifactDeploy.deploy(type(RewardStagingViewFacet).name),
             _getRewardStagingViewSelectors()
         );
         // The in-place extension's charge, split off AutoLifecycleFacet.
-        items[147] = Item(
+        items[146] = Item(
             "autoExtendChargeFacet",
             ArtifactDeploy.deploy(type(AutoExtendChargeFacet).name),
             _getAutoExtendChargeSelectors()
         );
-        items[148] = Item(
+        items[147] = Item(
             "lenderCashOutFacet", ArtifactDeploy.deploy(type(LenderCashOutFacet).name), _getLenderCashOutSelectors()
         );
-        items[149] = Item(
+        items[148] = Item(
             "lenderAdvanceFacet", ArtifactDeploy.deploy(type(LenderAdvanceFacet).name), _getLenderAdvanceSelectors()
         );
-        items[150] = Item("lenderSideFacet", ArtifactDeploy.deploy(type(LenderSideFacet).name), _getLenderSideSelectors());
-        items[151] = Item(
+        items[149] = Item("lenderSideFacet", ArtifactDeploy.deploy(type(LenderSideFacet).name), _getLenderSideSelectors());
+        items[150] = Item(
             "positionWorthFacet", ArtifactDeploy.deploy(type(PositionWorthFacet).name), _getPositionWorthSelectors()
         );
-        items[152] = Item(
+        items[151] = Item(
             "fallbackMatchLegFacet",
             ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name),
             _getFallbackMatchLegSelectors()
         );
-        items[153] = Item("flashLoanFacet", ArtifactDeploy.deploy(type(FlashLoanFacet).name), _getFlashLoanFacetSelectors());
+        items[152] = Item("flashLoanFacet", ArtifactDeploy.deploy(type(FlashLoanFacet).name), _getFlashLoanFacetSelectors());
         // #3851 — the accept-terms check, split off OfferAcceptFacet.
-        items[154] = Item(
+        items[153] = Item(
             "offerAcceptTermsFacet",
             ArtifactDeploy.deploy(type(OfferAcceptTermsFacet).name),
             _getOfferAcceptTermsSelectors()
         );
-        items[155] = Item(
+        items[154] = Item(
             "outflowLimitFacet", ArtifactDeploy.deploy(type(OutflowLimitFacet).name), _getOutflowLimitSelectors()
         );
-        items[156] = Item(
+        items[155] = Item(
             "swapToRepaySettleFacet",
             ArtifactDeploy.deploy(type(SwapToRepaySettleFacet).name),
             _getSwapToRepaySettleSelectors()
         );
-        items[157] = Item(
+        items[156] = Item(
             "collateralSwapFacet", ArtifactDeploy.deploy(type(CollateralSwapFacet).name), _getCollateralSwapSelectors()
         );
-        items[158] = Item(
+        items[157] = Item(
             "collateralSwapCheckFacet",
             ArtifactDeploy.deploy(type(CollateralSwapCheckFacet).name),
             _getCollateralSwapCheckSelectors()
         );
-        items[159] = Item(
+        items[158] = Item(
             "treasuryParkFacet", ArtifactDeploy.deploy(type(TreasuryParkFacet).name), _getTreasuryParkSelectors()
         );
-        items[160] = Item("vaultRepayFacet", ArtifactDeploy.deploy(type(VaultRepayFacet).name), _getVaultRepaySelectors());
+        items[159] = Item("vaultRepayFacet", ArtifactDeploy.deploy(type(VaultRepayFacet).name), _getVaultRepaySelectors());
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` moved here from ConfigFacet (EIP-170).

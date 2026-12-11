@@ -139,7 +139,6 @@ export const STATED_ARGS: Readonly<Record<string, string>> = {
   IlliquidPairConsentSet: 'consent',
   IntentCalmCheckSet: 'on',
   KeeperAccessUpdated: 'enabled',
-  LenderBackstopOptInSet: 'optedIn',
   LenderIntentPrioritySet: 'enabled',
   LoanKeeperEnabled: 'enabled',
   OfferKeeperEnabled: 'enabled',

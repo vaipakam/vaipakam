@@ -110,7 +110,7 @@ const WHEN_ARGS: Record<string, Record<string, unknown>> = {
   'FallbackCustodyMoved.toLender': { move: FALLBACK_MOVE.ToLender, counterparty: LENDER },
   'FallbackCustodyMoved.matchToLender': { move: FALLBACK_MOVE.MatchToLender },
   'FallbackCustodyMoved.toMatcher': { move: FALLBACK_MOVE.MatchToMatcher },
-  'FallbackCustodyMoved.toTreasuryOrBackstop': { move: FALLBACK_MOVE.ToTreasury },
+  'FallbackCustodyMoved.toTreasury': { move: FALLBACK_MOVE.ToTreasury },
   'IntegratorShareSettled.amount': { delivered: true, integrator: INTEGRATOR_ID },
   'CollateralConsolidated.lenderSide': { isLenderSide: true },
   'ReferralShareSettled.share': { outcome: 0 },
@@ -712,15 +712,6 @@ describe('statement rows: review round 2 (#4106)', () => {
     const e = ev('LoanPartiallyLiquidated', { liquidator: LIQ, fractionBps: '2000', swappedCollateral: '100', proceeds: '90', principalRepaid: '80', interestRepaid: '5', hfAfter: '0' });
     const row = buildStatement(input(LIQ, [e])).rows.find((r) => r.rule === 'LoanPartiallyLiquidated.liquidatorBonus')!;
     expect(row).toMatchObject({ kind: 'Keeper bonus received', direction: 'in', amount: null, asset: USDC });
-  });
-
-  it('takes the sellers\' share out of a backstop buyout, like every other lender receipt', () => {
-    const tx = '0x' + '4'.repeat(64);
-    const events = [
-      ev('BackstopAbsorbedLoan', { lenderNftOwner: LENDER, cashPaid: '500' }, { tx }),
-      ev('SellerInterestClaimClosed', { seller: BUYER, grossOwed: '30', netOwed: '29', asset: USDC, paid: '30', credited: '0', fullyPaid: true }, { tx }),
-    ];
-    expect(buildStatement(input(LENDER, events)).rows.find((r) => r.rule === 'BackstopAbsorbedLoan.cashPaid')!.amount).toBe('470');
   });
 });
 

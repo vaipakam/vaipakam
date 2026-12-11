@@ -23,12 +23,4 @@ interface ILenderSideHost {
     ///         aside to the slot owner when that can be done now (a flagged
     ///         slot owner's part stays set aside for it).
     function settleAtTake(uint256 loanId, bool loanEnded) external;
-
-    /// @notice A backstop absorb pays `amount` of the lending asset for
-    ///         `loanId`'s lender slice from `fromOwner`'s vault: the advance's
-    ///         part goes into the stored lender's vault, set aside for the slot
-    ///         owner.
-    /// @return part What went to the advance; the caller pays the holder the
-    ///         rest.
-    function absorbArrival(uint256 loanId, address fromOwner, uint256 amount) external returns (uint256 part);
 }

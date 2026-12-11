@@ -313,7 +313,7 @@ library OutflowReason {
     uint8 internal constant SALE = 14; // a loan or collateral sale leg
     uint8 internal constant CONSOLIDATION = 15; // two positions of one holder merged
     uint8 internal constant SELLER_CLAIM = 16; // a prior seller's interest claim
-    uint8 internal constant BACKSTOP = 17; // a backstop leg
+    // 17 was BACKSTOP, a backstop leg; retired with the backstop (#4137). Not reused.
     uint8 internal constant RECYCLE = 18; // VPFI into the recycle bucket (Diamond transient)
     uint8 internal constant PARTIAL_WITHDRAWAL = 19; // surplus collateral to the borrower side
     uint8 internal constant LISTING_ESCROW = 20; // an ERC-1155 listing's lot into its escrow

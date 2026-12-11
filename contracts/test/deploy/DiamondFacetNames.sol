@@ -190,7 +190,9 @@ abstract contract DiamondFacetNames {
     ///      off SettlementLegFacet, #3268).
     ///      160 → 161 with `VaultRepayFacet` (#4211, repayment from the
     ///      payer's own vault balance).
-    function cutFacetNames() internal pure returns (string[161] memory) {
+    ///      161 → 160: `BackstopAbsorbFacet` removed with the backstop's
+    ///      absorb route (#4137).
+    function cutFacetNames() internal pure returns (string[160] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -536,8 +538,6 @@ abstract contract DiamondFacetNames {
             "RateLinkFacet",
             // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
             "SaleAdmissionFacet",
-            // #3843 — backstop Role B governance, split off BackstopFacet.
-            "BackstopAbsorbFacet",
             // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
             "IntentPreviewFacet",
             // #3206 — the withdrawal limit's host.

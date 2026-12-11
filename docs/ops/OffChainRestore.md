@@ -319,8 +319,7 @@ then deploy.
    >      mirrors only. `ConfigFacet.setKeeperTier` is `KEEPER_ROLE`-gated
    >      and deployed everywhere, and it feeds loan-init LTV limits, so a
    >      retained role on Base is a live risk-affecting write. Also
-   >      `RewardCommitmentFacet.submitCommitmentBatch` and
-   >      `ClaimFacet.claimAsLenderViaBackstop`. Revoke from the old
+   >      `RewardCommitmentFacet.submitCommitmentBatch`. Revoke from the old
    >      address, then grant to the new one, per chain.
    >   2. **`rewardRemittanceKeeper` on Base** — a SEPARATE authority.
    >      `remitRewardBudget` authorises through `_checkRemitter`, which

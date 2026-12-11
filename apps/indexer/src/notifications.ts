@@ -123,13 +123,6 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
   // proceeds (Active -> Repaid) and emits only this event: the lender has a
   // claim to make, and the borrower was paid or has a held remainder.
   PrepayCollateralSaleSettled: { kind: 'loan_repaid', recipients: 'both' },
-  // Backstop absorption terminalizes the loan to Defaulted via
-  // `terminalizeFromAny` and emits ONLY `BackstopAbsorbedLoan` — no
-  // `LoanDefaulted` companion (ClaimFacet.sol) — so the affected
-  // borrower would otherwise get no terminal row (Codex #1292 r1). The
-  // lender NFT is burned in this path, so `recipientFor` skips that
-  // side; the borrower (with the residual collateral claim) is notified.
-  BackstopAbsorbedLoan: { kind: 'loan_defaulted', recipients: 'both' },
   // #3865 — the dated finish of a loan left in the fallback state
   // terminalizes it to Defaulted and emits ONLY `FallbackFinishedInKind` (no
   // `LoanDefaulted` companion). Both holders now have a claim ready: the

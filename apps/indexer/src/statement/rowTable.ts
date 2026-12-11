@@ -305,13 +305,12 @@ export const FALLBACK_MOVE = {
   Entered: 0,
   ToTreasury: 1,
   ToLender: 2,
-  ToBackstop: 3,
-  RetainedForBorrower: 4,
-  RetryPulled: 5,
-  RetryRestored: 6,
-  MatchToLender: 7,
-  MatchToMatcher: 8,
-  ReturnedToPledge: 9,
+  RetainedForBorrower: 3,
+  RetryPulled: 4,
+  RetryRestored: 5,
+  MatchToLender: 6,
+  MatchToMatcher: 7,
+  ReturnedToPledge: 8,
 } as const;
 /** LibVaipakam.RewardDelivery.SanctionsHeld: set apart, not delivered. */
 const REWARD_SANCTIONS_HELD = 3;
@@ -413,7 +412,6 @@ function creditOfOutflow(tx: TxScope, at: number): number {
 const ONE_FIGURE_SETTLEMENTS = [
   'LiquidationDiscounted',
   'CollateralSaleProceedsSplit',
-  'BackstopAbsorbedLoan',
   'InternalMatchExecuted',
   'RefinancePayoffSettled',
 ] as const;
@@ -1286,28 +1284,12 @@ export const ROW_RULES: readonly RowRule[] = [
   // match's money, the fallback collateral it consumed included, is stated
   // once, by InternalMatchExecuted (see internalMatchRules).
   {
-    id: 'FallbackCustodyMoved.toTreasuryOrBackstop',
+    id: 'FallbackCustodyMoved.toTreasury',
     event: 'FallbackCustodyMoved',
     amount: { arg: 'amount' },
     asset: { arg: 'asset' },
-    when: (a) => [FALLBACK_MOVE.ToTreasury, FALLBACK_MOVE.ToBackstop].includes(Number(a.move) as 1 | 3),
+    when: (a) => Number(a.move) === FALLBACK_MOVE.ToTreasury,
     legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' }],
-  },
-  {
-    id: 'BackstopAbsorbedLoan.cashPaid',
-    event: 'BackstopAbsorbedLoan',
-    amount: { arg: 'cashPaid' },
-    asset: { loan: 'principal' },
-    legs: [
-      {
-        party: { arg: 'lenderNftOwner' },
-        direction: 'in',
-        kind: 'Liquidation or default proceeds received',
-        side: 'lender',
-        lessSellers: true,
-        note: 'Paid by the backstop for the lender’s share of the collateral.',
-      },
-    ],
   },
   ...internalMatchRules(),
 
@@ -2187,7 +2169,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   BorrowerHeldExtraPaid: 'Pays an extra already shown at the sale that produced it.',
   SellerInterestClaimRecorded: 'Interest earned and not yet paid; the per-loan view shows it, and it is a row when paid.',
   SellerInterestWithdrawn: 'A seller moving what already reached their own vault.',
-  LenderBackstopOptInSet: 'A consent; moves nothing.',
   SettlementLegParked: 'A leg waiting in the payer’s own vault; the payment is stated by its settlement.',
   SettlementLegReleased: 'The parked leg of a settlement already stated.',
   // #3268 / #3396 — the lender-leg seam: one record per leg of a payment its

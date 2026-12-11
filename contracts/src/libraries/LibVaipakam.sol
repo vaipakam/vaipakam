@@ -1605,14 +1605,6 @@ library LibVaipakam {
         // can fire (mandatory floor in the createOffer validation, §4.1). 0 ⇒
         // the library default `BACKSTOP_MIN_DELAY_DEFAULT`.
         uint64 minBackstopDelay;
-        // ── #399 backstop v0 (Role B) kill-switch — default OFF ─────────────
-        // Gates Role B (liquidator-of-last-resort, the cash buyout of a
-        // FallbackPending loan via `claimAsLenderViaBackstop`) INDEPENDENTLY of
-        // Role A's `backstopFillEnabled`, so the much-riskier absorb path can be
-        // staged/paused on its own — an absorb incident must not force disabling
-        // Role A, and vice-versa. Still subordinate to the `backstopEnabled`
-        // master pause. See BackstopVaultV0Design.md §6.
-        bool backstopAbsorbEnabled;
         // ── #633 admin/governance kill-switches over CURRENTLY-ON features ──
         // PAUSE semantics (not enable): default `false` = feature ACTIVE, so a
         // fresh deploy preserves current behaviour with no init and no test
@@ -1628,7 +1620,7 @@ library LibVaipakam {
         bool aggregatorAdaptersPaused;
         // Global keeper pause: freezes every DELEGATED keeper action
         // (`LibAuth.requireKeeperFor` / `requireKeeperForPrincipal` + the
-        // `KEEPER_ROLE` backstop absorb) protocol-wide. NFT owners can still act
+        // keeper-only steps) protocol-wide. NFT owners can still act
         // on their own positions directly (the owner short-circuit runs first);
         // permissionless HF-liquidation is intentionally NOT gated (must stay
         // always-available). Complements the per-user `keeperAccessEnabled[user]`.
@@ -3556,7 +3548,7 @@ library LibVaipakam {
      *          status FallbackPending. Set exclusively at fallback entry
      *          ({FallbackCustodyFacet.enterFallback}, for RiskFacet /
      *          DefaultedFacet); cleared or deleted when the fallback episode
-     *          ends (lender claim, backstop absorb, cure, curing repayment,
+     *          ends (lender claim, cure, curing repayment,
      *          internal-match rescue); rescaled by a partial internal match.
      *        • #1566 slice 2 — `fallbackVaultCustody[loanId]` equals the active
      *          snapshot's collateral total (lender + treasury + borrower) and
@@ -5663,42 +5655,6 @@ library LibVaipakam {
         // absorb-cash bucket. See BackstopVaultV0Design.md §2.
         address backstopVaultTemplate; // shared UUPS BackstopVault impl
         address backstopVault;         // the provisioned proxy (0 = unprovisioned)
-        // ── #399 backstop v0 Role B (PR 2) — absorb (liquidator-of-last-resort) ──
-        // Per-(principalAsset, collateralAsset) FREE absorb-cash bucket: governance
-        // seeds it via the §3 treasury-seed primitive into the backstop vault's
-        // per-user vault as an UN-liened tracked balance (distinct from Role A's
-        // LIENED origination capital). Decremented by `lenderPrincipalDue` on each
-        // `claimAsLenderViaBackstop`; replenished by `seedBackstopAbsorb`. The cash
-        // physically lives in the vault; this counter is the accounting ceiling on
-        // what Role B may spend per pair.
-        mapping(address => mapping(address => uint256)) backstopAbsorbCash;
-        // Per-(principal, collateral) OUTSTANDING absorb exposure: cumulative
-        // `lenderPrincipalDue` cash spent on collateral NOT yet sold back to cash.
-        // Incremented on absorb, released ONLY on realized-cash sale / governance
-        // write-off (§5.1) — NOT on a plain collateral move. Bounded by
-        // `backstopAbsorbCap`.
-        mapping(address => mapping(address => uint256)) backstopAbsorbExposure;
-        // Governance per-(principal, collateral) cap on `backstopAbsorbExposure`
-        // (distinct from Role A's origination `maxExposure`). 0 ⇒ absorb disabled
-        // for the pair (no implicit capacity).
-        mapping(address => mapping(address => uint256)) backstopAbsorbCap;
-        // Per-loan lender opt-in to the Role B cash exit. Stores the AUTHORIZING
-        // manager of the lender-position-NFT owner (not a bare bool; #3526: the
-        // owner itself, or its replacement wallet once retired):
-        // `claimAsLenderViaBackstop` requires it to equal the CURRENT owner's
-        // manager, so a post-opt-in NFT transfer, or a replacement of the
-        // owner's wallet, voids the authorization (the new manager must
-        // re-opt-in). Cleared (→ address(0)) when a FallbackPending loan is CURED
-        // back to Active (AddCollateralFacet / RepayFacet), so a stale opt-in can't
-        // carry into a later, distinct fallback episode. Preserves the borrower
-        // cure window (the opt-in is the lender's state-terminating choice). See §5.
-        mapping(uint256 => address) lenderBackstopOptIn;
-        // Per-collateral-token aggregate of absorb collateral WAREHOUSED in the
-        // backstop vault (Role B). Incremented when an absorb deposits the lender
-        // slice; `sweepBackstopAbsorbCollateral` is bounded by it + decrements it,
-        // so a sweep can never reach the seeded absorb CASH that shares the same
-        // vault when one pair's collateral token equals another pair's principal.
-        mapping(address => uint256) backstopWarehousedCollateral;
         // ─── #633 — per-venue swap-adapter pause (APPEND-ONLY tail) ─────────
         /// @dev Keyed by adapter ADDRESS (robust to `swapAdapters` reordering /
         ///      removal). `true` ⇒ {LibSwap} / the claim retry loop skip this
@@ -5820,8 +5776,7 @@ library LibVaipakam {
         ///      2/3) ⇒ the backstop refuses collateral priced by fewer than that
         ///      many secondaries, so protocol funds are never left holding
         ///      single-feed-priced collateral. BACKSTOP-SCOPED ONLY — read
-        ///      solely by Role A (`backstopFill`) and Role B
-        ///      (`claimAsLenderViaBackstop` absorb) via {LibBackstopOracleGate};
+        ///      solely by Role A (`backstopFill`) via {LibBackstopOracleGate};
         ///      it never touches the general `OracleFacet` liquid-classification
         ///      or any general liquidation path (#638 owner direction: the
         ///      general path stays ungated). Range-bounded to [0, 3] in the
@@ -6167,7 +6122,7 @@ library LibVaipakam {
         // fresh-round P1). This bucket reserves the held amount against the stored
         // lender's spend paths under its OWN per-loan (amount, asset) record, so
         // the two reservations coexist. Released alongside `heldForLender` at
-        // `claimAsLender` (and the backstop absorb), and MIGRATED with the held
+        // `claimAsLender`, and MIGRATED with the held
         // whenever the lender position moves (consolidation / sale), mirroring the
         // `lenderProceedsEncumbered` rekey — so a later release under the CURRENT
         // `loan.lender` always decrements the aggregate the reserve now sits in.
@@ -12334,11 +12289,6 @@ library LibVaipakam {
         return storageSlot().protocolCfg.backstopFillEnabled;
     }
 
-    /// @dev #399 backstop v0 — Role B (liquidator-of-last-resort) kill-switch.
-    function cfgBackstopAbsorbEnabled() internal view returns (bool) {
-        return storageSlot().protocolCfg.backstopAbsorbEnabled;
-    }
-
     /// @dev #633 — aggregator-adapter (#398) feature pause (default false=active).
     function cfgAggregatorAdaptersPaused() internal view returns (bool) {
         return storageSlot().protocolCfg.aggregatorAdaptersPaused;
@@ -12377,9 +12327,8 @@ library LibVaipakam {
     ///      (`fallbackVaultCustody`). Fallback entry re-liens the custody it
     ///      returns to that vault, so the lien is `custody + top-up` and the
     ///      top-up is the excess. The one home of that subtraction, so the
-    ///      "topped-up" figure cannot be derived two ways: {hasActiveFallbackTopUp}
-    ///      reads it, and so should every consumer that needs the top-up
-    ///      amount. 0 when the loan is not FallbackPending, the lien is
+    ///      "topped-up" figure cannot be derived two ways: every consumer
+    ///      that needs the top-up amount reads it here. 0 when the loan is not FallbackPending, the lien is
     ///      released, or no top-up landed. A pre-slice-2 Diamond-held row has
     ///      a zero custody row, so its top-up reads as the whole lien, exactly
     ///      the pre-slice-2 figure. ERC-20-only (the lien is ERC-20-gated per
@@ -12394,21 +12343,6 @@ library LibVaipakam {
         // credit and its lien increment) can the lien fall short of the row,
         // and nothing reads the top-up there.
         return lien.amount > custody ? lien.amount - custody : 0;
-    }
-
-    /// @dev #577 / #585 — true when a FallbackPending loan carries a
-    ///      vault-held AddCollateral top-up beyond its fallback custody
-    ///      ({fallbackTopUp} > 0). The backstop refuses such a loan
-    ///      (`ClaimFacet.setLenderBackstopOptIn` /
-    ///      `claimAsLenderViaBackstop`): a top-up routes the normal lender
-    ///      claim, which leaves it liened as the borrower's.
-    ///      N9 (#1566 slice 2) — LOAD-BEARING: this reads the lien IN EXCESS
-    ///      of the custody row, not "any active lien". Once fallback entry
-    ///      liens the custody itself, `lien.amount > 0` holds for EVERY
-    ///      fallback loan, and that old reading would refuse every loan and
-    ///      so disable backstop absorb entirely.
-    function hasActiveFallbackTopUp(uint256 loanId) internal view returns (bool) {
-        return fallbackTopUp(loanId) != 0;
     }
 
     /// @dev #591 — the collateral a loan can contribute to an internal match.
