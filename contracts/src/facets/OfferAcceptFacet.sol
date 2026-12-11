@@ -682,7 +682,7 @@ contract OfferAcceptFacet is
         }
         // #3844 — an offer posted to take over a loan's obligation is consumed
         // only by that loan's handover, never opened into a new loan.
-        if (s.takeoverOfferLoan[offerId] != 0) revert TakeoverOfferNotFillable(offerId);
+        if (offer.id != 0 && s.takeoverOfferLoan[offer.id] != 0) revert TakeoverOfferNotFillable(offer.id);
         // T-407-C (#566) Codex P1 — a partially-filled offer (amountFilled
         // > 0 but not yet dust-closed, so accepted == false) is a
         // matchOffers-managed entity: the matcher consumes its remaining
