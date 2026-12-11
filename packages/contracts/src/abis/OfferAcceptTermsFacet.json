@@ -50,6 +50,24 @@
   },
   {
     "type": "function",
+    "name": "requireStoredMatchable",
+    "inputs": [
+      {
+        "name": "lenderOfferId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "borrowerOfferId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "verifyAndBindAccept",
     "inputs": [
       {
@@ -2258,6 +2276,11 @@
   },
   {
     "type": "error",
+    "name": "OffsetVehicleNotMatchable",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "OnlyMirrorRewardChain",
     "inputs": []
   },
@@ -2518,6 +2541,11 @@
   {
     "type": "error",
     "name": "PositionTokenNotAccepted",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PriceReadOutOfGas",
     "inputs": []
   },
   {
@@ -3130,6 +3158,11 @@
         "internalType": "uint256"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "RefinanceTaggedOfferNotMatchable",
+    "inputs": []
   },
   {
     "type": "error",
@@ -4179,6 +4212,11 @@
         "internalType": "uint256"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "SaleVehicleNotMatchable",
+    "inputs": []
   },
   {
     "type": "error",

@@ -487,17 +487,6 @@
   },
   {
     "type": "error",
-    "name": "CollectionParentNotFillable",
-    "inputs": [
-      {
-        "name": "offerId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "CrossFacetCallFailed",
     "inputs": [
       {
@@ -619,11 +608,6 @@
   },
   {
     "type": "error",
-    "name": "OffsetVehicleNotMatchable",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "PositionNFTNotSet",
     "inputs": []
   },
@@ -660,16 +644,6 @@
   },
   {
     "type": "error",
-    "name": "RefinanceTaggedOfferNotMatchable",
-    "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "SaleVehicleNotMatchable",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "SanctionedAddress",
     "inputs": [
       {
@@ -699,17 +673,6 @@
     "type": "error",
     "name": "SignedOfferMaterializeFailed",
     "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "TakeoverOfferNotFillable",
-    "inputs": [
-      {
-        "name": "offerId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
   },
   {
     "type": "error",

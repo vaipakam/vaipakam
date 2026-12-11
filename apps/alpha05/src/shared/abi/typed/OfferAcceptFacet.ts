@@ -798,6 +798,102 @@ export default [
   },
   {
     "type": "function",
+    "name": "acceptStoredInternal",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "acceptorRiskAndTermsConsent",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "fill",
+        "type": "tuple",
+        "internalType": "struct LibCarried.Fill",
+        "components": [
+          {
+            "name": "isMatch",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "amount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "rateBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "rateFromLink",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "collateralAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "counterparty",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "matcher",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "lenderOfferId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "taker",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "chargeLoanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "integrator",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "sourceKind",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LoanSource"
+          },
+          {
+            "name": "sourceRef",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "calculateTransactionValueNumeraire",
     "inputs": [
       {
