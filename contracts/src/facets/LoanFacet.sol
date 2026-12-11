@@ -262,8 +262,13 @@ contract LoanFacet is DiamondPausable, DiamondAccessControl, IVaipakamErrors {
         // load-bearing loan-creation chokepoint).
         // #3851 — id 0 is a side built in the call (the accept refuses it
         // outside a match): it has no record, so no row keyed by its id is
-        // read for it here or below.
-        if (offer.accepted || (offerId != 0 && s.offerCancelled[offerId])) revert InvalidOffer();
+        // read for it here or below. A value with no creator is no offer at
+        // all (an id that was never written reads back empty), so it is
+        // refused as one before anything else reads it.
+        if (
+            offer.creator == address(0) || offer.accepted
+                || (offerId != 0 && s.offerCancelled[offerId])
+        ) revert InvalidOffer();
         // Protected account mode — a locked or retired account takes no new
         // position on either side, whichever route opens the loan.
         LibProtectedAccount.requireCanOpen(offer.creator);

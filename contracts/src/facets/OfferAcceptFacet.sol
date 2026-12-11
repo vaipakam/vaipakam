@@ -5,7 +5,6 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
-import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
@@ -17,7 +16,6 @@ import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {RefinanceFacet} from "./RefinanceFacet.sol";
 import {LibAutoRefinanceCheck} from "../libraries/LibAutoRefinanceCheck.sol";
-import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibPermit2, ISignatureTransfer} from "../libraries/LibPermit2.sol";
@@ -668,117 +666,23 @@ contract OfferAcceptFacet is
         // or offset vehicle or a collection parent): those exist only on the
         // book, keyed by their id.
         if (offer.id == 0 && offer.refinanceTargetLoanId != 0) revert InvalidOffer();
-        // #951 v2 (Codex #959) — honor the canonical `offerCancelled` marker.
-        // `teardownStaleSaleListing` sets it (and clears `saleOfferToLoanId`) when
-        // a listed loan goes terminal; without this the torn-down sale offer,
-        // whose `accepted`/`amountFilled`/`consumedBySale` flags are all unset and
-        // which hasn't expired, would bind as a NORMAL offer here and could
-        // originate a loan. Covers every cancellation path, not just sale
-        // teardown.
-        if (offer.id != 0 && s.offerCancelled[offer.id]) revert OfferCancelled(uint96(offer.id));
-        // #3328 — a collection offer fills only through its own entry.
-        if (offer.id != 0 && s.collectionOffer[offer.id].set.kind != LibVaipakam.CollateralSetKind.None) {
-            revert CollectionParentNotFillable(offer.id);
-        }
-        // #3844 — an offer posted to take over a loan's obligation is consumed
-        // only by that loan's handover, never opened into a new loan.
-        if (offer.id != 0 && s.takeoverOfferLoan[offer.id] != 0) revert TakeoverOfferNotFillable(offer.id);
-        // T-407-C (#566) Codex P1 — a partially-filled offer (amountFilled
-        // > 0 but not yet dust-closed, so accepted == false) is a
-        // matchOffers-managed entity: the matcher consumes its remaining
-        // capacity and owns the lien decrement. A DIRECT accept here would
-        // size the loan off the offer's FULL ceiling (not the residual)
-        // and, after releasing the residual offer-principal lock below,
-        // fund a loan larger than the remaining capacity — pulling the
-        // creator's unrelated free balance. Reject it; the matcher is the
-        // only valid path for a partially-filled offer. (Partial fills
-        // exist only under `partialFillEnabled`; single-fill offers go
-        // 0 → fully-consumed in one shot and never reach here with
-        // amountFilled > 0. The match path sets `fill.isMatch`, so
-        // this never fires on a match-routed accept.)
-        if (!fill.isMatch && offer.amountFilled > 0) {
-            revert OfferPartiallyFilled(offer.id, offer.amountFilled);
-        }
-        // T-086 Round-8 (#358) §19.7b — terminal-state gate. If the
-        // offer was already consumed by a parallel sale (Scenario A),
-        // refuse the accept — the collateral NFT is gone, no loan can
-        // be created. Same parallel-mapping pattern as `offerCancelled`
-        // (the Offer struct has no `status` field per LibVaipakam:1173).
-        if (offer.id != 0 && s.offerConsumedBySale[offer.id]) {
-            revert OfferConsumedBySale(uint96(offer.id));
-        }
-        // #195 — GTT / offer-expiry. Lazy-enforcement gate: the storage
-        // row may still be in place after `expiresAt` (no keeper sweep)
-        // but every fill / match path must refuse to bind it to a loan.
-        // Routes through `LibVaipakam.isOfferExpired` so the GTC short-
-        // circuit lives in one place. Surfaces `(offer.id, expiresAt)` so
-        // the frontend can render "this offer expired N minutes ago".
-        if (LibVaipakam.offerExpiryPassed(offer.expiresAt)) {
-            revert OfferExpired(offer.id, offer.expiresAt);
-        }
-        // #3443 — the offer's terms must have stood the minimum age, so an
-        // offer cannot be created or re-priced and taken in the same block.
-        LibTiming.requireTermsAged(offer.id, offer.termsSetAt);
-        // #1503 PR-A (Codex #1505 r1 P1) — a sale VEHICLE's fill must also
-        // respect the linked loan's LIVE maturity, enforced HERE, before any
-        // value moves. Post-upgrade vehicles are covered by the expiry gate
-        // above (their `expiresAt` is clamped at the loan's maturity at
-        // listing), but a PRE-UPGRADE vehicle carries the GTC sentinel
-        // (`expiresAt == 0`) and sails past it — without this gate a buyer
-        // could purchase an overdue position inside the grace window.
-        // Deliberately NOT re-checked in `completeLoanSale`: the completion
-        // hop finishes what acceptance already committed (buyer principal
-        // moved, temp vehicle loan live), so refusing there would strand a
-        // committed buyer on the documented manual-recovery path — maturity
-        // must gate the entry, not the settlement of an entered position.
-        // The sale link this offer opens a lender-sale vehicle for (0 = none;
-        // always none for a value built in the call).
-        uint256 _saleLoanId = offer.id == 0 ? 0 : s.saleOfferToLoanId[offer.id];
-        {
-            uint256 saleLoanId = _saleLoanId;
-            if (saleLoanId != 0) {
-                LibVaipakam.Loan storage saleLoan = s.loans[saleLoanId];
-                // The linked position must still EXIST before anything is
-                // measured about it (Codex #1635 r10). `LoanFacet.initiateLoan`
-                // enforces this too, but it runs after the guards below, so a
-                // listing whose loan was HF-liquidated or defaulted before its
-                // stale listing was torn down used to be judged on solvency
-                // first — reporting a health shortfall for a position that no
-                // longer exists. Ordered here so the reason names the real
-                // problem. Same `InvalidOffer` as `LoanFacet` uses for this, so
-                // the two paths speak with one voice.
-                if (saleLoan.status != LibVaipakam.LoanStatus.Active) {
-                    revert InvalidOffer();
-                }
-                if (
-                    block.timestamp >= LibLoanClock.maturity(saleLoan)
-                ) revert SaleLoanPastMaturity();
-                // #1503 PR-E (design item 11) — the BINDING solvency
-                // admission floor. `createLoanSaleOffer` checks it too, but
-                // a listing rests while the position keeps moving: only the
-                // read at the moment the buyer's value commits governs what
-                // they actually inherit. Enforced HERE, alongside maturity
-                // and for the same reason — before any buyer value moves,
-                // never at `completeLoanSale`, where a revert would strand a
-                // buyer whose principal has already settled.
-                LibSaleSolvency.assertSaleSolvent(saleLoanId);
-            }
-        }
-
-        // #569 decision D-2 (Codex #572 P1 #4, 2026-06-13) — accept-time
-        // guard mirroring the offer-create gate. A rental offer created
-        // BEFORE `vpfiToken` was configured (or while it was a different
-        // address) could carry VPFI as its prepay asset and slip past
-        // the create-time gate. Rentals aren't liened (D-1), so a VPFI
-        // prepay pool would be drainable via `withdrawVPFIFromVault`.
-        // Refuse to bind such an offer into a loan.
-        if (
-            offer.assetType != LibVaipakam.AssetType.ERC20 &&
-            s.vpfiToken != address(0) &&
-            offer.prepayAsset == s.vpfiToken
-        ) {
-            revert VpfiNotAllowedAsRentalPrepay();
-        }
+        // The stored state's refusals (cancelled, collection parent, takeover,
+        // partly filled, consumed by a sale, expired, terms not yet aged, a
+        // sale link whose loan is gone, past maturity or not solvent, a rental
+        // prepaid in VPFI) are asked of the accept-terms host in one
+        // Diamond-only read, which also returns the sale link this offer opens
+        // a lender-sale vehicle for (0 = none; always none for a value built
+        // in the call). Moved there for EIP-170 room (#3851 stage 2); the
+        // order and the errors are unchanged.
+        uint256 _saleLoanId = OfferAcceptTermsFacet(address(this)).requireOfferAcceptable(
+            offer.id,
+            offer.amountFilled,
+            offer.expiresAt,
+            offer.termsSetAt,
+            offer.assetType,
+            offer.prepayAsset,
+            fill.isMatch
+        );
 
         // T-086 Round-8 (#358) §19.7b Scenario B — Codex round-3
         // user-directed redesign: KEEP THE PARALLEL-SALE LISTING LIVE

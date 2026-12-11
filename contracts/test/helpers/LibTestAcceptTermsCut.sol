@@ -18,8 +18,9 @@ library LibTestAcceptTermsCut {
     /// @notice OfferAcceptTermsFacet's routed surface; mirrors
     ///         `DeployDiamond._getOfferAcceptTermsSelectors`.
     function acceptTermsSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](1);
+        s = new bytes4[](2);
         s[0] = OfferAcceptTermsFacet.verifyAndBindAccept.selector;
+        s[1] = OfferAcceptTermsFacet.requireOfferAcceptable.selector;
     }
 
     /// @notice `cuts` with the accept-terms host appended.

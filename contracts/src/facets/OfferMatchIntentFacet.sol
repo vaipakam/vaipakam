@@ -12,6 +12,7 @@ import {OfferMatchFacet} from "./OfferMatchFacet.sol";
 import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibPriorityRouting} from "../libraries/LibPriorityRouting.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 
 /**
  * @title  OfferMatchIntentFacet
@@ -120,6 +121,10 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
         // runs the fill-level rule: smallest fill, exposure, longest term,
         // lend-until (#3618), lifecycle (#3619), and the collateral the slot's
         // init-LTV ceiling requires (unresolvable ⇒ refused).
+        // #3851 — the counterparty is a stored offer named by the caller;
+        // id zero names none (it is the in-call value marker), so it is
+        // refused before its empty row is read.
+        LibCarried.requireStored(counterpartyOfferId);
         LibVaipakam.Offer storage cp = s.offers[counterpartyOfferId];
         uint256 reqColl = LibIntentFill.admitFill(
             s, intent, lender, lendingAsset, collateralAsset, slot,

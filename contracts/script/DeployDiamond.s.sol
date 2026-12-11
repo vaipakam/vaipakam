@@ -2653,7 +2653,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         pure
         returns (bytes4[] memory s)
     {
-        s = new bytes4[](1);
+        s = new bytes4[](2);
         // #662 — anti-phishing accept-term binding surface. `verifyAndBindAccept`
         // is the diamond-internal gated cross-facet hop every accept that binds
         // signed terms uses (the direct accepts, SignedOfferFacet and
@@ -2664,6 +2664,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // view (removed for EIP-170 headroom, #730). The direct-path offerKey
         // (`keccak256(abi.encode(offerId))`) is likewise client-side.
         s[0] = OfferAcceptTermsFacet.verifyAndBindAccept.selector;
+        // #3851 stage 2 — the accept's stored-offer refusals (consumed by a
+        // sale, cancelled, expired, terms too fresh, a sale past maturity, a
+        // partial fill, a VPFI rental prepay), a Diamond-only view self-call
+        // moved off OfferAcceptFacet for EIP-170 headroom.
+        s[1] = OfferAcceptTermsFacet.requireOfferAcceptable.selector;
     }
 
     /// @dev #1835 — `OfferAcceptFeeFacet`, split out of OfferAcceptFacet for

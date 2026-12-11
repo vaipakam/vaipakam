@@ -14,6 +14,7 @@ import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {OfferMatchFacet} from "./OfferMatchFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 
 /**
  * @title  InstantFillFacet
@@ -277,6 +278,9 @@ contract InstantFillFacet {
         returns (uint256 amount, uint256 rateBps)
     {
         uint256 offerId = r.source.offerId;
+        // #3851 — id zero names no stored offer (it marks an in-call value);
+        // refused before its empty row is read.
+        LibCarried.requireStored(offerId);
         LibVaipakam.Offer storage o = s.offers[offerId];
         if (
             o.offerType != LibVaipakam.OfferType.Lender

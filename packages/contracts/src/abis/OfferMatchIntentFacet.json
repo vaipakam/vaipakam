@@ -320,5 +320,10 @@
     "type": "error",
     "name": "SanctionsOracleUnavailable",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "StoredOfferIdZero",
+    "inputs": []
   }
 ]

@@ -431,5 +431,10 @@
     "type": "error",
     "name": "OnlyDiamondInternal",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "StoredOfferIdZero",
+    "inputs": []
   }
 ]
