@@ -355,10 +355,16 @@
   //     no on-chain role. Arming it is an owner decision.
   //   - HELD_RECOMMIT_ENABLED — 'true' lets the matcher's roll pass also
   //     submit `recommitHeldToIntent` (#3629): for an open intent loan whose
-  //     owner delegated auto-roll, payments held for the lender position go
-  //     back behind the owner's intent. Moves only the owner's own held funds
-  //     into their own intent; pays the keeper nothing. Ships unset. Needs the
-  //     owner's AUTO_ROLL delegation, like the roll. Arming it is an owner
+  //     origin slot lends again what comes back, payments held for the lender
+  //     position go back behind the owner's intent. Moves only the owner's own held funds
+  //     into their own intent; pays the keeper nothing. Ships unset. Runs
+  //     only for slots that lend again what comes back (`getRelendReturns`,
+  //     #3934 K3), like the roll. Arming it is an owner decision.
+  //   - AUTO_EXTEND_ENABLED — 'true' arms the open loan-extension pass
+  //     (#3934 K3): `extendLoanInPlace(loanId)` for loans whose borrower
+  //     turned on automatic extension, at the rule's rate and term. Ships
+  //     unset. Needs no on-chain role; the admin's automatic-extension switch
+  //     still refuses automated runs while it is off. Arming it is an owner
   //     decision.
   //   - REWARD_CLOSE_OUT_ENABLED — 'true' arms the #2984 reward close-out
   //     pass: day-closure walks, retired-era finalization, the pending-surplus

@@ -61,10 +61,16 @@
  * `refinanceLoan` step), so the existing `runMatcher` already drives it
  * whenever a compatible lender offer exists.
  *
- * Gating: the keeper-level gate only (no pass flag of its own) — same as the
- * matcher / liquidator. Goes through `passIsArmed`, so the skip line now names
- * which of `KEEPER_ENABLED` / `KEEPER_PRIVATE_KEY` stopped it instead of the
- * older ambiguous "keeper disabled" (#1475).
+ * Gating: its own arming flag, `AUTO_EXTEND_ENABLED`, on top of the
+ * keeper-level gate (#3934 K3). The extension became open to anyone, at a
+ * rate and term the rule sets, so running it for every opted-in loan is a
+ * separate owner decision from running the keeper at all; the flag ships
+ * unset. Goes through `passIsArmed`, so the skip line names which of
+ * `KEEPER_ENABLED` / `KEEPER_PRIVATE_KEY` / `AUTO_EXTEND_ENABLED` stopped it
+ * (#1475). The pass does not read `keepersPaused`: the open extension is not
+ * a delegated keeper action (the EXTEND keeper bit is retired), and the only
+ * on-chain switch over automated runs is the admin's automatic-extension
+ * switch read below.
  */
 
 import {
@@ -168,7 +174,7 @@ interface ExtendCaps {
 }
 
 export async function runAutoLifecycle(env: Env, tick: PassTick): Promise<void> {
-  if (!passIsArmed(env, 'autoLifecycle')) return;
+  if (!passIsArmed(env, 'autoLifecycle', 'AUTO_EXTEND_ENABLED')) return;
   const chains = getChainConfigs(env);
   // Chains side by side, loans from a moving start (#2572 r5/r7, `runWindow.ts`).
   const run = runIndex(tick, 60_000);
