@@ -968,15 +968,7 @@ contract EarlyWithdrawalDirectFacet is
         // (KYC/country off); load-bearing on the industrial fork where a
         // borrower's tier/country may have degraded since origination. Mirrors
         // the Option-2 (`initiateLoan`) sale-vehicle compliance recheck.
-        LibCompliance.enforceCountryAndKyc(
-            address(this),
-            buyOffer.creator,
-            currentBorrower,
-            loan.principalAsset,
-            loan.principal,
-            loan.collateralAsset,
-            loan.collateralAmount
-        );
+        LibCompliance.enforceCountryAndKyc(address(this), buyOffer.creator, currentBorrower, loan);
 
         // #671 phase 2 (Codex #729 r4) — re-gate the BUYER against the loan's
         // asset pair. This direct Option-1 sale bypasses acceptOffer /

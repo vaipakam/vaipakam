@@ -19,7 +19,6 @@ import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
-import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LegalFacet} from "./LegalFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
@@ -765,12 +764,6 @@ contract OfferPreviewFacet {
         offer.creatorRiskAndTermsConsent = true;
     }
 
-    /// @dev The KYC transaction value of an offer that is not stored yet:
-    ///      the liquid value of the principal plus the liquid value of the
-    ///      collateral, the rule `OfferAcceptFacet._calculateTransactionValueNumeraire`
-    ///      applies, read through the same `NumeraireValueFacet` view. A
-    ///      signed order is never a lender-sale vehicle, so the collateral is
-    ///      the offer's own and the vehicle substitution there does not arise.
     /// @dev The holder of `offer`'s position token, or its creator when it
     ///      has none (an unstored signed offer).
     function _holderOf(LibVaipakam.Offer memory offer) private view returns (address h) {
@@ -778,13 +771,26 @@ contract OfferPreviewFacet {
         if (h == address(0)) h = offer.creator;
     }
 
+    /// @dev The KYC transaction value of an offer that is not stored yet:
+    ///      the one rule {LibCompliance.offerValueNumeraire} (#3044) that
+    ///      `OfferAcceptFacet._calculateTransactionValueNumeraire` applies. A
+    ///      signed order is never a lender-sale vehicle, so the collateral is
+    ///      the offer's own and the vehicle substitution there does not arise.
     function _unstoredTransactionValue(LibVaipakam.Offer memory offer, uint256 principal)
         private
         view
         returns (uint256)
     {
-        return NumeraireValueFacet(address(this)).getLiquidNumeraireValue(offer.lendingAsset, principal)
-            + NumeraireValueFacet(address(this)).getLiquidNumeraireValue(offer.collateralAsset, offer.collateralAmount);
+        return LibCompliance.offerValueNumeraire(
+            address(this),
+            offer.assetType,
+            offer.lendingAsset,
+            offer.prepayAsset,
+            principal,
+            offer.durationDays,
+            offer.collateralAsset,
+            offer.collateralAmount
+        );
     }
 
     // ─── #3009 — periodic-interest cadence admission ─────────────────────

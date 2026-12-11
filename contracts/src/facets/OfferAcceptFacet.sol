@@ -40,7 +40,6 @@ import {LibFeeEntitlement} from "../libraries/LibFeeEntitlement.sol";
 import {LibUserVault} from "../libraries/LibUserVault.sol";
 import {OfferAcceptFeeFacet} from "./OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
-import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
 
 /**
@@ -1624,52 +1623,41 @@ contract OfferAcceptFacet is
         return LibVaipakam.storageSlot().saleOfferToLoanId[offerId] == 0;
     }
 
-    /// @dev 1e18-scaled numeraire value of `amount` units of `asset`, or 0 when
-    ///      the asset is illiquid (unpriced). Shared by both legs of
-    ///      {_calculateTransactionValueNumeraire}. #2419 — the value comes from
-    ///      the one shared rule ({NumeraireValueFacet.getLiquidNumeraireValue},
-    ///      rounded down), reached by self-call so the full-precision
-    ///      arithmetic is not inlined into this near-limit facet. An illiquid
-    ///      NFT-rental leg is worth 0 here, matching the prior explicit `+= 0`.
-    function _liquidNumeraireValue(address asset, uint256 amount)
-        private
-        view
-        returns (uint256)
-    {
-        return NumeraireValueFacet(address(this)).getLiquidNumeraireValue(asset, amount);
-    }
-
-    // Internal: Calculate transaction value in the active numeraire for KYC (liquid parts only)
-    /// @dev Value = (lent amount if liquid * price) + (collateral amount if liquid * price). For NFTs, rental value = amount * durationDays if liquid (but NFTs illiquid, ≡ 0).
-    ///      Scaled to 1e18 for threshold comparison. Prices come from
-    ///      `OracleFacet.getAssetPrice` which returns numeraire-quoted truth
-    ///      (USD by post-deploy default; whatever governance has rotated to
-    ///      otherwise) — see Numeraire generalization (b1) release notes.
+    /// @dev The KYC transaction value of a loan opening from `offer`: the one
+    ///      rule {LibCompliance.offerValueNumeraire} (#3044). For an ERC-20
+    ///      loan, the liquid principal; for an NFT rental, the whole term's
+    ///      rent (`lendingAmount`, the daily rate, times the duration) in the
+    ///      prepay asset; plus the liquid collateral in both cases. 1e18-scaled
+    ///      through `NumeraireValueFacet` (#2419), an illiquid leg worth 0.
     ///
     /// @dev #183 (Canonical Limit-Order Phase 2) — `lendingAmount` is
     ///      the actual loan principal (role-aware for direct-accept,
     ///      matcher-midpoint under matchOffers), NOT the raw
     ///      `offer.amount` (which under Phase 2 is the lender's
     ///      `minPartialFillAmount` for lender offers, NOT the lent
-    ///      amount). KYC must gate on real value at risk.
+    ///      amount). KYC must gate on real value at risk. For a lender-sale
+    ///      vehicle offer (collateralAmount == 0) the live loan's actual
+    ///      collateral is used, so KYC is not undercounted.
     function _calculateTransactionValueNumeraire(
         LibVaipakam.Offer memory offer,
         uint256 lendingAmount
-    ) internal view returns (uint256 valueNumeraire) {
+    ) internal view returns (uint256) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-
-        // Lent asset value if liquid (illiquid / NFT-rental leg ≡ 0).
-        valueNumeraire = _liquidNumeraireValue(offer.lendingAsset, lendingAmount);
-
-        // Collateral value if liquid. For lender-sale vehicle offers
-        // (collateralAmount == 0) use the live loan's actual collateral amount so
-        // KYC is not undercounted.
         uint256 effectiveCollateral = offer.collateralAmount;
         uint256 linkedLoanId = s.saleOfferToLoanId[offer.id];
         if (linkedLoanId != 0 && effectiveCollateral == 0) {
             effectiveCollateral = s.loans[linkedLoanId].collateralAmount;
         }
-        valueNumeraire += _liquidNumeraireValue(offer.collateralAsset, effectiveCollateral);
+        return LibCompliance.offerValueNumeraire(
+            address(this),
+            offer.assetType,
+            offer.lendingAsset,
+            offer.prepayAsset,
+            lendingAmount,
+            offer.durationDays,
+            offer.collateralAsset,
+            effectiveCollateral
+        );
     }
 
     /// @notice #627 — public view exposing the canonical KYC transaction value

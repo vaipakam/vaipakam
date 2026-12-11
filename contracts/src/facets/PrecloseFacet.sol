@@ -779,15 +779,7 @@ contract PrecloseFacet is
         LibVaipakam.assertMayOpenScreen(newBorrower);
 
         // ── Sanctions & KYC: new borrower must pass normal initiation checks ─
-        LibCompliance.enforceCountryAndKyc(
-            address(this),
-            newBorrower,
-            loan.lender,
-            loan.principalAsset,
-            loan.principal,
-            loan.collateralAsset,
-            loan.collateralAmount
-        );
+        LibCompliance.enforceCountryAndKyc(address(this), newBorrower, loan.lender, loan);
 
         // #671 phase 2 (#728 PR-2c) — progressive-risk gate on the INCOMING
         // borrower. This path makes `newBorrower` (ben) the borrower of an
