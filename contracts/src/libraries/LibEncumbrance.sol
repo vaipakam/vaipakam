@@ -553,8 +553,7 @@ library LibEncumbrance {
     /// @notice Release the active-held reservation in full, under the RECORDED
     ///         asset (loan-keyed) so it unwinds the exact aggregate the reserve
     ///         ticked even after a migration re-pointed `loan.lender`. Idempotent
-    ///         no-op when nothing was parked. Called at `claimAsLender` + backstop
-    ///         absorb, alongside {releaseLenderProceeds}, before the held withdraw.
+    ///         no-op when nothing was parked. Called at `claimAsLender`, alongside {releaseLenderProceeds}, before the held withdraw.
     function releaseActiveHeld(uint256 loanId, address lender) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 reserved = s.heldForLenderEncumbered[loanId];

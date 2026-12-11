@@ -1,6 +1,6 @@
 /**
  * Borrow: the creator's opt-in to the Full fee tariff on a request (matrix
- * OFF-22), and the backstop stated as not offered (OFF-26). While the
+ * OFF-22). While the
  * protocol's switch is off the form says so and the choice is closed. With
  * it on, the form quotes today's tariff, fills the ceiling from it, and the
  * review states the choice, the reads and what each loan pays; posting then
@@ -30,7 +30,7 @@ async function openForm(page: Page, collateral: Hex): Promise<void> {
   await expect(page.getByTestId('request-duration')).toContainText('30 days', { timeout: 60_000 });
 }
 
-test('while the Full fee tariff is switched off the choice is closed and says why, and the backstop is stated as not offered', async ({ launchWallet }) => {
+test('while the Full fee tariff is switched off the choice is closed and says why', async ({ launchWallet }) => {
   const sc = scenario();
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
   const { page, flags } = await launchWallet('borrower', { advanced: true });
@@ -38,7 +38,6 @@ test('while the Full fee tariff is switched off the choice is closed and says wh
   const tariff = page.getByTestId('request-tariff');
   await expect(tariff.getByTestId('request-tariff-off')).toHaveText('The Full fee tariff is switched off on this network, so it cannot be chosen.', { timeout: 60_000 });
   await expect(page.getByTestId('request-tariff-opt')).toBeDisabled();
-  await expect(page.getByTestId('request-backstop')).toHaveText('Backstop lending for requests nobody takes is not offered in this app yet.');
   await fitsWidth(page);
   expect(flags.sentTransactions).toBe(0);
 });

@@ -1231,8 +1231,7 @@ The least a standing intent's smallest fill (`minFillAmount`) must be
 worth, in the active numeraire, for `setLenderIntent` to admit it
 (#2760). The same check also requires both of the intent's assets to be
 priced by the shared value rule, so an unpriced or zero-priced leg is
-refused. It binds every intent, the backstop vault's and each aggregator
-adapter's included.
+refused. It binds every intent, each aggregator adapter's included.
 
 - **Default:** `100e18` (100 numeraire units). Zero restores it.
 - **Range:** `[1e18, 1_000_000e18]`.
@@ -1530,8 +1529,8 @@ paying that version's treasury until the owner unpins, or until that
 version is revoked (a non-current version is revoked with successor 0;
 its pinned vaults then run the current code). The Diamond counts a fee in
 `treasuryBalances` only when it actually reached the Diamond, and the
-Diamond-as-treasury operations (treasury convert, payroll funding,
-backstop seed and withdraw) require the current vault code to name the
+Diamond-as-treasury operations (treasury convert, payroll funding)
+require the current vault code to name the
 Diamond.
 
 Misconfig surfaces as fees going to the wrong wallet — no on-chain bound
@@ -1864,7 +1863,7 @@ Four admin break-glass levers that pause an individual platform feature
 without disabling unrelated machinery. Setters + events live on
 `AdminFacet`; storage is on `ProtocolConfig` (the three booleans) plus a
 per-adapter mapping. Admin-settable now; moves to the governance timelock
-after handover — the same posture as the #399 backstop switches.
+after handover.
 
 > ⚠️ **PAUSE semantics — opposite polarity to the `*Enabled` flags above.**
 > These default `false` meaning **active / not paused** (the gated
@@ -1924,7 +1923,7 @@ after handover — the same posture as the #399 backstop switches.
   (`AggregatorAdapterFactoryFacet.createAggregatorAdapter`) **and** filling
   an existing aggregator's standing lending intent
   (`OfferMatchFacet.matchIntent` when the lender is a registered aggregator
-  adapter). Ordinary user lending intents and the backstop are unaffected.
+  adapter). Ordinary user lending intents are unaffected.
 - **When to flip on:** a Yearn-style external aggregator integration is
   found compromised or mispricing, and the protocol wants to stop routing
   fills to it without unwinding ordinary intents.

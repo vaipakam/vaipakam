@@ -1655,7 +1655,7 @@ interface IVaipakamErrors {
     error PerkNotDeliverable(uint256 perkId);
     /// @notice #2559 (Codex #2563 r5) — perk 1 was sold (`unitsSold`) before it had the priority-routing effect, so it cannot be armed for that effect: those credits were bought for something else.
     error PerkPriorityLegacyUnitsSold(uint256 unitsSold);
-    /// @notice #2550 — priority routing is a perk for users; a protocol-run intent owner (an aggregator adapter or the backstop vault) cannot opt in.
+    /// @notice #2550 — priority routing is a perk for users; a protocol-run intent owner (an aggregator adapter) cannot opt in.
     error LenderIntentPriorityProtocolOwner(address owner);
 
     // ─── #1566 closure 2 — the delivered-headroom chokepoints ───────────────

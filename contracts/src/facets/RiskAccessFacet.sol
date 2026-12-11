@@ -316,8 +316,8 @@ contract RiskAccessFacet is DiamondAccessControl {
         emit RiskAccessUnlockCooldownSet(cooldownSec);
     }
 
-    /// @notice Flag (or clear) a protocol-managed vault — sale vehicles /
-    ///         backstop — which reports its raw tier without the freshness /
+    /// @notice Flag (or clear) a protocol-managed vault — a sale vehicle —
+    ///         which reports its raw tier without the freshness /
     ///         cooldown gate.
     function setProtocolManagedVault(address vault, bool managed)
         external

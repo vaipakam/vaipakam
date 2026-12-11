@@ -112,8 +112,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
     /// @notice A fill from an intent slot is refused: a current price of one
     ///         of the pair's assets cannot be read.
     error IntentPairUnpriced(address lendingAsset, address collateralAsset);
-    /// @notice A platform-run slot (the backstop vault's, an aggregator
-    ///         adapter's) cannot switch the calm-price check off.
+    /// @notice A platform-run slot (an aggregator adapter's) cannot switch the calm-price check off.
     error IntentCalmCheckRequired(address owner);
     /// @notice `slot` is at or above `LibVaipakam.MAX_INTENT_SLOTS`.
     error IntentSlotOutOfRange(uint8 slot);
@@ -284,8 +283,8 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
      *         price cannot be read. Off, the slot fills whatever the pair has
      *         done in the last two hours.
      * @dev    Only the slot's owner (the caller), never a keeper, a manager
-     *         or a mandate. A platform-run owner (the backstop vault, an
-     *         aggregator adapter) is refused switching it off. Allowed with
+     *         or a mandate. A platform-run owner (an aggregator adapter) is
+     *         refused switching it off. Allowed with
      *         or without a live intent and while fills are open; it applies
      *         to later fills only. Cancelling the intent switches it back on
      *         (`LenderIntentFacet.cancelLenderIntent` deletes the switch and
@@ -295,7 +294,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
     function setIntentCalmCheck(address lendingAsset, address collateralAsset, uint8 slot, bool on) external {
         if (slot >= LibVaipakam.MAX_INTENT_SLOTS) revert IntentSlotOutOfRange(slot);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (!on && (s.isAggregatorAdapter[msg.sender] || msg.sender == s.backstopVault)) {
+        if (!on && (s.isAggregatorAdapter[msg.sender])) {
             revert IntentCalmCheckRequired(msg.sender);
         }
         s.intentCalmCheckOff[msg.sender][lendingAsset][collateralAsset][slot] = !on;
@@ -324,7 +323,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
      *         intent slot is refused by the calm-price check now.
      * @dev    Self-called from `LibIntentFill.admitFill`, the one admission
      *         every slot fill takes: a solver's `matchIntent` (Auto-lend, the
-     *         backstop fill, the aggregator adapters) and a borrower's own
+     *         aggregator adapters) and a borrower's own
      *         instant borrow (#3656).
      */
     function requireIntentPairCalm(address owner, address lendingAsset, address collateralAsset, uint8 slot)

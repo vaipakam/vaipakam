@@ -675,8 +675,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
 
     /// @notice The live secondary sources (Tellor, API3, DIA) for `asset`,
     ///         split by whether each agrees with the primary price: the
-    ///         price guard's count, read by the backstop's oracle-coverage
-    ///         gate (#638).
+    ///         price guard's count (#638).
     /// @dev    Reverts only when the primary price read does.
     function countLiveSecondaryOracleFeeds(
         address asset

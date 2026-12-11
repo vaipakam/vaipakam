@@ -124,8 +124,7 @@ interface IBackupSteps {
  *         fee (this contract holds no native coin), steps that need swap quotes
  *         or page arguments computed off-chain, steps whose items are found only
  *         from event logs, `finalizeDay` (irreversible, and the keeper holds it
- *         on facts read from other chains), `backstopFill` (lends treasury
- *         capital), the cancel of an offer that is merely expired (anyone
+ *         on facts read from other chains), the cancel of an offer that is merely expired (anyone
  *         may clear one, and no keeper is owed it) and steps that succeed
  *         without being due
  *         (`advanceInterestFrontiers`, `refreshTierLtvCache`,

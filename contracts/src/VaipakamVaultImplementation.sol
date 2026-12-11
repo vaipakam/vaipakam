@@ -95,9 +95,7 @@ contract VaipakamVaultImplementation is
     ///         fixed in the CODE (no registry, no Diamond write can move them).
     ///         Changing one is new vault code through the VaultBeacon. A zero
     ///         endpoint leaves its class closed.
-    /// @dev    TREASURY: the only treasury-class payee. BACKSTOP: the backstop
-    ///         vault contract (a backstop-class payee is the genuine vault
-    ///         whose owner record is it). SEAPORT / ORDER_PROTOCOL: the only
+    /// @dev    TREASURY: the only treasury-class payee. SEAPORT / ORDER_PROTOCOL: the only
     ///         callers this vault's ERC-1271 answers, each for the orders it
     ///         hashed. CONDUIT / CONDUIT_KEY: the one listing conduit a vault
     ///         or its escrow approves for new listings, and its key.
@@ -106,7 +104,6 @@ contract VaipakamVaultImplementation is
     ///         the earlier guards and conduits open loans still use, accepted
     ///         beside the current ones; zero is an unused slot.
     address public immutable TREASURY;
-    address public immutable BACKSTOP;
     address public immutable SEAPORT;
     address public immutable ORDER_PROTOCOL;
     address public immutable CONDUIT;
@@ -276,7 +273,6 @@ contract VaipakamVaultImplementation is
         _disableInitializers();
         POSITION_NFT = positionNft;
         TREASURY = e.treasury;
-        BACKSTOP = e.backstop;
         SEAPORT = e.seaport;
         ORDER_PROTOCOL = e.orderProtocol;
         CONDUIT = e.conduit;
@@ -344,7 +340,6 @@ contract VaipakamVaultImplementation is
     function vaultEndpoints() external view returns (VaultOutflowTypes.VaultEndpoints memory) {
         return VaultOutflowTypes.VaultEndpoints({
             treasury: TREASURY,
-            backstop: BACKSTOP,
             seaport: SEAPORT,
             orderProtocol: ORDER_PROTOCOL,
             conduit: CONDUIT,
@@ -907,10 +902,8 @@ contract VaipakamVaultImplementation is
             return _isHolderVault(o.to, o.positionToken);
         }
         if (c == VaultOutflowTypes.OutflowClass.Treasury) return TREASURY != address(0) && o.to == TREASURY;
-        if (c == VaultOutflowTypes.OutflowClass.Backstop) {
-            address backstop = BACKSTOP;
-            return backstop != address(0) && _isGenuineVault(o.to) && IVaultOwnerView(o.to).vaultCreationOwner() == backstop;
-        }
+        // #4137 — the retired class pays no one.
+        if (c == VaultOutflowTypes.OutflowClass.Retired11) return false;
         // #3431 — a swap leaves only through {swapOut}, judged by its result;
         // a plain transfer to an adapter is never a destination.
         if (c == VaultOutflowTypes.OutflowClass.SwapAdapter) return false;

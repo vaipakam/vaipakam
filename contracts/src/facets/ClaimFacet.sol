@@ -1096,8 +1096,7 @@ contract ClaimFacet is
     ///      `loan.borrower`'s vault with its delivery checked, never a
     ///      FallbackPending top-up. On failure it RESTORES the row before
     ///      returning (tokens back into the vault, row re-credited, lien
-    ///      raised back), so a caller that returns without disposing (the
-    ///      backstop's zero-lender-slice exit) leaves the custody exactly
+    ///      raised back), so a caller that returns without disposing leaves the custody exactly
     ///      where it was. A legacy (Diamond-held) row reverts
     ///      `FallbackCustodyNotVaultHeld`. A thin self-call: the try-list is
     ///      ABI-encoded across the Diamond-internal boundary and the host's

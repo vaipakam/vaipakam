@@ -342,8 +342,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   RefinancePayoffPermitSet: { label: 'Refinance payoff permit signed', category: 'loan-modify', priority: 40 },
   RefinancePayoffPermitCleared: { label: 'Refinance payoff permit removed', category: 'loan-modify', priority: 40 },
   RefinancePayoffPulled: { label: 'Refinance payoff paid', category: 'loan-modify', priority: 15 },
-  BackstopFilled: { label: 'Funded by the backstop', category: 'loan-open', priority: 60 },
-  BackstopLoanClaimed: { label: 'Backstop recovery claimed', category: 'loan-close', priority: 80 },
   // Paid inside the borrower's claim, before its own event: below the claim
   // (92) so the claim represents the row; its value is still a leg of it.
   BorrowerSurplusClaimed: { label: 'Surplus claimed', category: 'loan-close', priority: 60 },
@@ -367,7 +365,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LoanSaleListingTornDown: { label: 'Loan sale listing removed', category: 'loan-modify', priority: 45 },
   LoanStatusChanged: { label: 'Loan status updated', category: 'other', priority: 20 },
   NotificationFeeBilled: { label: 'Notification fee charged', category: 'other', priority: 30 },
-  OfferBackstopEligibilitySet: { label: 'Backstop eligibility set', category: 'offer', priority: 40 },
   OfferCreatorFullTariffSet: { label: 'Fee choice recorded for the offer', category: 'offer', priority: 12 },
   OfferKeeperEnabled: { label: 'Keeper permission updated', category: 'offer', priority: 40 },
   OfferSaleProceedsCredited: { label: 'Sale proceeds credited to the vault', category: 'offer', priority: 60 },

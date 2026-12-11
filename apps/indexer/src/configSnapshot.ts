@@ -123,14 +123,11 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   'ZeroExProxySet',
   'AllowanceTargetSet',
   'SanctionsOracleSet',
-  // #2685 — chain-level settings and the backstop switches, which wrote
+  // #2685 — chain-level settings, which wrote
   // silently until they gained these events. The oracle wiring moved to the
   // price guard in #3272 part 2; the guard announces its own changes, and
   // its settings are refreshed on this snapshot's schedule.
   'UniswapV3FactorySet',
-  'BackstopEnabledSet',
-  'BackstopFillEnabledSet',
-  'MinBackstopDelaySet',
   // #2071 — the setters of the single-output settings published beside the
   // bundle are NOT listed here: each `PROTOCOL_KNOB_GETTERS` entry names its
   // own setter events and they are added below (Codex #2815 r1), so a new

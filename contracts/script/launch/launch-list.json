@@ -13,13 +13,6 @@
       "proof": "The Diamond records no platform token, no cross-network messenger and no buyback receiver; its reward role is Unconfigured and its reward clock has not started. Any mix is a half state, never not-installed."
     },
     {
-      "id": "backstop",
-      "title": "The treasury backstop (fills and absorbs)",
-      "phase": "unassigned",
-      "launch": {},
-      "proof": "Not readable yet: the Diamond exposes no read of the backstop switches, so the row reads unknown."
-    },
-    {
       "id": "rate-reference",
       "title": "The market rate reference",
       "phase": "5",

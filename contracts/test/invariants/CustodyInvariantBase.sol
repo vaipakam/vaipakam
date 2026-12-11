@@ -13,7 +13,6 @@ import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {RiskFacet} from "../../src/facets/RiskFacet.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
-import {BackstopFacet} from "../../src/facets/BackstopFacet.sol";
 import {IntentConfigFacet} from "../../src/facets/IntentConfigFacet.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
@@ -40,7 +39,6 @@ import {LibTestVaultBeacon} from "../helpers/LibTestVaultBeacon.sol";
  *           - two swap venues, one that always reverts and one that pays, so each liquidation,
  *             default or retry chooses its outcome per call;
  *           - the internal-match kill-switch ON (the explicit match is a fallback consumer);
- *           - a provisioned backstop vault (Role A; #4137 removed Role B, the absorb);
  *           - the intent surface with the LOP pinned to {MockLopFill};
  *           - a scriptable sanctions oracle; and five onboarded actors (two lenders, three borrowers).
  *         SetupTest's global HF and LTV mocks stay in place; the handler overrides them per loan.
@@ -53,7 +51,6 @@ abstract contract CustodyInvariantBase is SetupTest {
     address internal weth;
     address internal vpfi;
     address internal treasuryEOA;
-    address internal backstopVault;
     MockSwapAdapter internal failingAdapter;
     MockSwapAdapter internal workingAdapter;
     uint256 internal failingAdapterIdx;
@@ -75,7 +72,6 @@ abstract contract CustodyInvariantBase is SetupTest {
         _deployCustodyVenues();
         _deployCustodyIntentRig();
         ConfigFacet(address(diamond)).setInternalMatchEnabled(true);
-        _deployCustodyBackstop();
         LibTestVaultBeacon.setTreasury(address(diamond), treasuryEOA);
         sanctionsList = new MockSanctionsList();
         ProfileFacet(address(diamond)).setSanctionsOracle(address(sanctionsList));
@@ -104,13 +100,12 @@ abstract contract CustodyInvariantBase is SetupTest {
 
     /// @dev Every vault owner whose tracked balance V3a checks against its encumbrance.
     function _custodyOwners() internal view returns (address[] memory owners) {
-        owners = new address[](6);
+        owners = new address[](5);
         owners[0] = custodyLenders[0];
         owners[1] = custodyLenders[1];
         owners[2] = custodyBorrowers[0];
         owners[3] = custodyBorrowers[1];
         owners[4] = custodyBorrowers[2];
-        owners[5] = backstopVault;
     }
 
     function _custodyTokens() internal view returns (address[3] memory) {
@@ -156,15 +151,6 @@ abstract contract CustodyInvariantBase is SetupTest {
         // #3431 — the vault code fixes the 1inch order protocol it signs for
         // and approves: bring it to the Diamond's (test convenience).
         LibTestVaultBeacon.sync(address(diamond));
-    }
-
-    function _deployCustodyBackstop() private {
-        BackstopFacet b = BackstopFacet(address(diamond));
-        b.initializeBackstopVaultImplementation();
-        backstopVault = b.provisionBackstopVault();
-        // #3431 — the vault code fixes the backstop (test convenience).
-        LibTestVaultBeacon.sync(address(diamond));
-        b.setBackstopEnabled(true);
     }
 
     function _onboardCustodyActors() private {

@@ -31,10 +31,7 @@ import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
-import {TreasuryFacet} from "../src/facets/TreasuryFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
-import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibTerms} from "../src/libraries/LibTerms.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
@@ -45,7 +42,6 @@ import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
-import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestFallbackGate} from "./helpers/LibTestFallbackGate.sol";
 import {liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -788,116 +784,6 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
         // Slot capital can still be taken out, while closing.
         (, uint64 stillSince) = _l().getNetworkClosing();
         assertEq(stillSince, since);
-    }
-}
-
-/**
- * @title NetworkClosingBackstopTest
- * @notice #3864 — the backstop vault is exempt from the Terms part, never
- *         from the closing part: its fill is refused while closing and works
- *         once the switch is off.
- */
-contract NetworkClosingBackstopTest is SetupTest, NetworkClosingBase {
-    address internal vault;
-    uint256 internal constant SEED = 10_000 ether;
-    uint256 internal constant PRINCIPAL = 500 ether;
-
-    function setUp() public {
-        setupHelper();
-        vm.warp(1_000_000);
-        vm.startPrank(owner);
-        ConfigFacet(address(diamond)).setPartialFillEnabled(true);
-        LenderIntentFacet(address(diamond)).setLenderIntentEnabled(true);
-        BackstopFacet(address(diamond)).initializeBackstopVaultImplementation();
-        vault = BackstopFacet(address(diamond)).provisionBackstopVault();
-        LibTestVaultBeacon.sync(address(diamond));
-        BackstopFacet(address(diamond)).setBackstopIntent(
-            mockERC20, mockCollateralERC20, 100_000 ether, 500, 5000, 30, 100 ether
-        );
-        BackstopFacet(address(diamond)).setBackstopEnabled(true);
-        BackstopFacet(address(diamond)).setBackstopFillEnabled(true);
-        vm.stopPrank();
-        ERC20Mock(mockERC20).mint(address(diamond), SEED);
-        vm.startPrank(owner);
-        uint256 bal = TreasuryFacet(address(diamond)).getTreasuryBalance(mockERC20);
-        TestMutatorFacet(address(diamond)).setTreasuryBalanceRaw(mockERC20, bal + SEED);
-        BackstopFacet(address(diamond)).seedBackstopOrigination(mockERC20, SEED);
-        vm.stopPrank();
-    }
-
-    function _optedInOffer() internal returns (uint256 offerId) {
-        address b = makeAddr("closingBackstopBorrower");
-        ERC20Mock(mockERC20).mint(b, 1_000_000 ether);
-        ERC20Mock(mockCollateralERC20).mint(b, 1_000_000 ether);
-        vm.startPrank(b);
-        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
-        ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.stopPrank();
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(b, LibVaipakam.KYCTier.Tier2);
-        vm.prank(b);
-        offerId = OfferCreateFacet(address(diamond)).createOffer(
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Borrower,
-                lendingAsset: mockERC20,
-                amount: PRINCIPAL,
-                interestRateBps: 500,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: 2 * PRINCIPAL,
-                durationDays: 30,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mockERC20,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: PRINCIPAL,
-                interestRateBpsMax: 600,
-                collateralAmountMax: 2 * PRINCIPAL,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: uint64(vm.getBlockTimestamp() + 10 days),
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: true,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false
-            }),
-            type(uint64).max
-        );
-        vm.prank(b);
-        BackstopFacet(address(diamond)).setOfferBackstopEligible(offerId, uint64(vm.getBlockTimestamp() + 1 days));
-        vm.warp(vm.getBlockTimestamp() + 1 days);
-        LibTestCalmPair.checkpoint(address(diamond), mockCollateralERC20, mockERC20);
-    }
-
-    function test_BackstopFill_RefusedWhileClosing_WorksAfter() public {
-        uint256 offerId = _optedInOffer();
-        // The vault is exempt from the Terms part.
-        LegalFacet(address(diamond)).announceTos(1, keccak256("v1"), uint64(block.timestamp));
-        assertTrue(LegalFacet(address(diamond)).isTermsCurrent(vault), "the vault is exempt from the Terms");
-        vm.prank(makeAddr("closingBackstopBorrower"));
-        LegalFacet(address(diamond)).acceptTerms(1, keccak256("v1"));
-
-        LegalFacet(address(diamond)).setNetworkClosing(true);
-        (, uint64 since) = LegalFacet(address(diamond)).getNetworkClosing();
-        assertFalse(LegalFacet(address(diamond)).mayOpen(vault), "never from the closing part");
-        vm.expectRevert(abi.encodeWithSelector(LibTerms.NetworkClosing.selector, since));
-        vm.prank(makeAddr("poker"));
-        BackstopFacet(address(diamond)).backstopFill(offerId);
-
-        LegalFacet(address(diamond)).setNetworkClosing(false);
-        vm.prank(makeAddr("poker"));
-        uint256 loanId = BackstopFacet(address(diamond)).backstopFill(offerId);
-        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).lender, vault, "filled once open");
     }
 }
 

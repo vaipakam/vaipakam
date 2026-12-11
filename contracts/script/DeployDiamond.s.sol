@@ -51,7 +51,6 @@ import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
@@ -227,9 +226,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
     /// @dev #3272 — the inputs {setPriceGuardInputs} names.
     address internal _feedRegistryGuardian;
     PriceGuardDeployment.Inputs internal _priceGuardInputs;
-    /// @dev #3431 — the backstop vault provisioned in step 5c-iii, before the
-    ///      vault code (5d) fixes its address.
-    address internal backstopVault;
     /// @dev #3379 B2 — the VaultProtection code fixed in the vault code (5d).
     address internal vaultProtection;
     address internal vaultRecovery;
@@ -528,8 +524,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #398 v1.5 — per-aggregator ERC-4626 adapter factory.
         AggregatorAdapterFactoryFacet aggregatorAdapterFactoryFacet =
             AggregatorAdapterFactoryFacet(ArtifactDeploy.deploy(type(AggregatorAdapterFactoryFacet).name));
-        // #399 v2.5 — treasury-seeded backstop vault governance + Role-A drive.
-        BackstopFacet backstopFacet = BackstopFacet(ArtifactDeploy.deploy(type(BackstopFacet).name));
         ReceiverFacet receiverFacet = ReceiverFacet(ArtifactDeploy.deploy(type(ReceiverFacet).name));
         ConsolidationFacet consolidationFacet = ConsolidationFacet(ArtifactDeploy.deploy(type(ConsolidationFacet).name));
         // #671 — self-sovereign progressive risk-access facet.
@@ -810,7 +804,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](160);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](159);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -833,7 +827,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #1780 — the DIRECT lender-exit route, split off the listed route for
         // EIP-170. Same storage, same Diamond; only the runtime bytecode is
         // separate.
-        cuts[72] = _buildCut(
+        cuts[71] = _buildCut(
             address(earlyWithdrawalDirectFacet),
             _getEarlyWithdrawalDirectSelectors()
         );
@@ -851,14 +845,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
             _getConsolidationFacetSelectors()
         );
         cuts[25] = _buildCut(address(interactionRewardsFacet), _getInteractionRewardsSelectors());
-        cuts[67] = _buildCut(address(rewardClaimFacet), _getRewardClaimFacetSelectors());
+        cuts[66] = _buildCut(address(rewardClaimFacet), _getRewardClaimFacetSelectors());
         // #1434 — the claim-horizon sweep on its own facet: it settles through
         // the ShareOfPool engine now, and neither existing host had room for
         // it (see RewardHorizonSweepFacet's header for the measured sizes).
         // (cuts[73]: #1780's EarlyWithdrawalDirectFacet took 72 on main and
         // this facet landed on the same index on the branch — the merge keeps
         // both, hole-free.)
-        cuts[73] = _buildCut(
+        cuts[72] = _buildCut(
             address(rewardHorizonSweepFacet),
             _getRewardHorizonSweepSelectors()
         );
@@ -866,134 +860,133 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // purchase is a fund-moving entry point with its own storage and
         // admin surface, and no existing host is near enough its concern to
         // justify growing (EIP-170 headroom is the standing constraint here).
-        cuts[75] = _buildCut(address(perkFacet), _getPerkSelectors());
+        cuts[74] = _buildCut(address(perkFacet), _getPerkSelectors());
         // #1569 — the broadcast cluster, split off RewardAggregatorFacet
         // when it reached 32 bytes of EIP-170 headroom.
-        cuts[76] = _buildCut(
+        cuts[75] = _buildCut(
             address(rewardBroadcastFacet),
             _getRewardBroadcastSelectors()
         );
         // Slot 77: #1566 slice 4 PR A — the custody facet.
-        cuts[77] = _buildCut(
+        cuts[76] = _buildCut(
             address(rewardCustodyFacet),
             _getRewardCustodySelectors()
         );
         // Slot 78: #1566 closure 2 cutover PR 2 — the reconciliation facet.
-        cuts[78] = _buildCut(
+        cuts[77] = _buildCut(
             address(rewardReconciliationFacet),
             _getRewardReconciliationSelectors()
         );
         // Slot 79: #1566 transport epochs PR 3a — the mirror-side ingress facet
         // (split out of the remittance facet; refreshed together with it).
-        cuts[79] = _buildCut(address(rewardIngressFacet), _getRewardIngressSelectors());
-        cuts[80] = _buildCut(address(rewardEpochFacet), _getRewardEpochSelectors());
-        cuts[81] = _buildCut(address(rewardEpochViewFacet), _getRewardEpochViewSelectors());
-        cuts[82] = _buildCut(address(rewardStagingFacet), _getRewardStagingSelectors());
-        cuts[83] = _buildCut(address(rewardClaimWalkFacet), _getRewardClaimWalkSelectors());
-        cuts[84] = _buildCut(address(rewardSweepWalkFacet), _getRewardSweepWalkSelectors());
-        cuts[85] = _buildCut(address(rewardStagingSettleFacet), _getRewardStagingSettleSelectors());
-        cuts[86] = _buildCut(address(rewardForfeitWalkFacet), _getRewardForfeitWalkSelectors());
-        cuts[87] = _buildCut(address(rewardStagingDomainFacet), _getRewardStagingDomainSelectors());
-        cuts[88] = _buildCut(address(rewardClosureFacet), _getRewardClosureSelectors());
-        cuts[89] = _buildCut(address(rewardEraFacet), _getRewardEraSelectors());
-        cuts[90] = _buildCut(address(serviceCapacityFacet), _getServiceCapacitySelectors());
-        cuts[91] = _buildCut(address(offerMatchIntentFacet), _getOfferMatchIntentSelectors());
-        cuts[93] = _buildCut(address(fallbackCustodyFacet), _getFallbackCustodySelectors());
-        cuts[94] = _buildCut(address(swapAttemptFacet), _getSwapAttemptSelectors());
-        cuts[95] = _buildCut(address(treasuryFeeFacet), _getTreasuryFeeSelectors());
-        cuts[96] = _buildCut(address(numeraireValueFacet), _getNumeraireValueSelectors());
-        cuts[97] = _buildCut(address(notificationFeeFacet), _getNotificationFeeSelectors());
-        cuts[98] = _buildCut(address(forcedSaleFacet), _getForcedSaleSelectors());
-        cuts[99] = _buildCut(address(rateModelFacet), _getRateModelSelectors());
-        cuts[100] = _buildCut(address(nftMetadataFacet), _getNftMetadataSelectors());
+        cuts[78] = _buildCut(address(rewardIngressFacet), _getRewardIngressSelectors());
+        cuts[79] = _buildCut(address(rewardEpochFacet), _getRewardEpochSelectors());
+        cuts[80] = _buildCut(address(rewardEpochViewFacet), _getRewardEpochViewSelectors());
+        cuts[81] = _buildCut(address(rewardStagingFacet), _getRewardStagingSelectors());
+        cuts[82] = _buildCut(address(rewardClaimWalkFacet), _getRewardClaimWalkSelectors());
+        cuts[83] = _buildCut(address(rewardSweepWalkFacet), _getRewardSweepWalkSelectors());
+        cuts[84] = _buildCut(address(rewardStagingSettleFacet), _getRewardStagingSettleSelectors());
+        cuts[85] = _buildCut(address(rewardForfeitWalkFacet), _getRewardForfeitWalkSelectors());
+        cuts[86] = _buildCut(address(rewardStagingDomainFacet), _getRewardStagingDomainSelectors());
+        cuts[87] = _buildCut(address(rewardClosureFacet), _getRewardClosureSelectors());
+        cuts[88] = _buildCut(address(rewardEraFacet), _getRewardEraSelectors());
+        cuts[89] = _buildCut(address(serviceCapacityFacet), _getServiceCapacitySelectors());
+        cuts[90] = _buildCut(address(offerMatchIntentFacet), _getOfferMatchIntentSelectors());
+        cuts[92] = _buildCut(address(fallbackCustodyFacet), _getFallbackCustodySelectors());
+        cuts[93] = _buildCut(address(swapAttemptFacet), _getSwapAttemptSelectors());
+        cuts[94] = _buildCut(address(treasuryFeeFacet), _getTreasuryFeeSelectors());
+        cuts[95] = _buildCut(address(numeraireValueFacet), _getNumeraireValueSelectors());
+        cuts[96] = _buildCut(address(notificationFeeFacet), _getNotificationFeeSelectors());
+        cuts[97] = _buildCut(address(forcedSaleFacet), _getForcedSaleSelectors());
+        cuts[98] = _buildCut(address(rateModelFacet), _getRateModelSelectors());
+        cuts[99] = _buildCut(address(nftMetadataFacet), _getNftMetadataSelectors());
         // #2963 — what Base does when a remit destination leaves its
         // expected-source list (the list setter self-calls its hook).
-        cuts[101] = _buildCut(address(rewardRemitDestinationFacet), _getRewardRemitDestinationSelectors());
-        cuts[102] = _buildCut(address(saleExitVerdictFacet), _getSaleExitVerdictSelectors());
-        cuts[103] = _buildCut(address(sellerClaimFacet), _getSellerClaimSelectors());
-        cuts[104] = _buildCut(address(refinancePayoffFacet), _getRefinancePayoffSelectors());
+        cuts[100] = _buildCut(address(rewardRemitDestinationFacet), _getRewardRemitDestinationSelectors());
+        cuts[101] = _buildCut(address(saleExitVerdictFacet), _getSaleExitVerdictSelectors());
+        cuts[102] = _buildCut(address(sellerClaimFacet), _getSellerClaimSelectors());
+        cuts[103] = _buildCut(address(refinancePayoffFacet), _getRefinancePayoffSelectors());
         // The discounted liquidation route, moved off RiskFacet (EIP-170).
-        cuts[105] = _buildCut(
+        cuts[104] = _buildCut(
             address(riskDiscountedLiquidationFacet),
             _getRiskDiscountedLiquidationSelectors()
         );
         // Protected account mode and the depository vault.
-        cuts[106] = _buildCut(address(protectedAccountFacet), _getProtectedAccountSelectors());
-        cuts[107] = _buildCut(address(vaultPayoutFacet), _getVaultPayoutSelectors());
-        cuts[108] = _buildCut(address(vaultDepositoryFacet), _getVaultDepositorySelectors());
-        cuts[109] = _buildCut(address(offerBookFacet), _getOfferBookSelectors());
-        cuts[110] = _buildCut(address(saleFloorFacet), _getSaleFloorSelectors());
-        cuts[111] = _buildCut(address(vaultOutflowFacet), _getVaultOutflowSelectors());
-        cuts[112] = _buildCut(address(forcedSalePreviewFacet), _getForcedSalePreviewSelectors());
-        cuts[113] = _buildCut(address(offerPriceGuardFacet), _getOfferPriceGuardSelectors());
-        cuts[114] = _buildCut(address(signedOfferMatchFacet), _getSignedOfferMatchSelectors());
+        cuts[105] = _buildCut(address(protectedAccountFacet), _getProtectedAccountSelectors());
+        cuts[106] = _buildCut(address(vaultPayoutFacet), _getVaultPayoutSelectors());
+        cuts[107] = _buildCut(address(vaultDepositoryFacet), _getVaultDepositorySelectors());
+        cuts[108] = _buildCut(address(offerBookFacet), _getOfferBookSelectors());
+        cuts[109] = _buildCut(address(saleFloorFacet), _getSaleFloorSelectors());
+        cuts[110] = _buildCut(address(vaultOutflowFacet), _getVaultOutflowSelectors());
+        cuts[111] = _buildCut(address(forcedSalePreviewFacet), _getForcedSalePreviewSelectors());
+        cuts[112] = _buildCut(address(offerPriceGuardFacet), _getOfferPriceGuardSelectors());
+        cuts[113] = _buildCut(address(signedOfferMatchFacet), _getSignedOfferMatchSelectors());
         // #3410 — split out of AutoLifecycleFacet and PrecloseFacet.
-        cuts[115] = _buildCut(address(autoLifecycleSettingsFacet), _getAutoLifecycleSettingsSelectors());
-        cuts[116] = _buildCut(address(precloseOffsetFacet), _getPrecloseOffsetSelectors());
-        cuts[117] = _buildCut(address(loanClockFacet), _getLoanClockSelectors());
-        cuts[118] = _buildCut(address(marketLedgerFacet), _getMarketLedgerSelectors());
-        cuts[119] = _buildCut(address(instantMarketFacet), _getInstantMarketSelectors());
-        cuts[120] = _buildCut(address(instantFillFacet), _getInstantFillSelectors());
-        cuts[121] = _buildCut(address(instantTakeoverFacet), _getInstantTakeoverSelectors());
-        cuts[122] = _buildCut(address(offerMaterializeFacet), _getOfferMaterializeSelectors());
-        cuts[123] = _buildCut(address(collectionOfferFacet), _getCollectionOfferSelectors());
-        cuts[124] = _buildCut(address(readyBalanceFacet), _getReadyBalanceSelectors());
-        cuts[125] = _buildCut(address(feeLevelsFacet), _getFeeLevelsSelectors());
-        cuts[126] = _buildCut(address(settlementLegFacet), _getSettlementLegSelectors());
-        cuts[127] = _buildCut(address(recoveryClawbackFacet), _getRecoveryClawbackSelectors());
+        cuts[114] = _buildCut(address(autoLifecycleSettingsFacet), _getAutoLifecycleSettingsSelectors());
+        cuts[115] = _buildCut(address(precloseOffsetFacet), _getPrecloseOffsetSelectors());
+        cuts[116] = _buildCut(address(loanClockFacet), _getLoanClockSelectors());
+        cuts[117] = _buildCut(address(marketLedgerFacet), _getMarketLedgerSelectors());
+        cuts[118] = _buildCut(address(instantMarketFacet), _getInstantMarketSelectors());
+        cuts[119] = _buildCut(address(instantFillFacet), _getInstantFillSelectors());
+        cuts[120] = _buildCut(address(instantTakeoverFacet), _getInstantTakeoverSelectors());
+        cuts[121] = _buildCut(address(offerMaterializeFacet), _getOfferMaterializeSelectors());
+        cuts[122] = _buildCut(address(collectionOfferFacet), _getCollectionOfferSelectors());
+        cuts[123] = _buildCut(address(readyBalanceFacet), _getReadyBalanceSelectors());
+        cuts[124] = _buildCut(address(feeLevelsFacet), _getFeeLevelsSelectors());
+        cuts[125] = _buildCut(address(settlementLegFacet), _getSettlementLegSelectors());
+        cuts[126] = _buildCut(address(recoveryClawbackFacet), _getRecoveryClawbackSelectors());
         // #3685 — the new-loan cap host and collateral concentration.
-        cuts[128] = _buildCut(address(collateralConcentrationFacet), _getCollateralConcentrationSelectors());
+        cuts[127] = _buildCut(address(collateralConcentrationFacet), _getCollateralConcentrationSelectors());
         // #3685 — the collateral-lien entries, split off EncumbranceMutateFacet.
-        cuts[129] = _buildCut(address(collateralLienFacet), _getCollateralLienSelectors());
+        cuts[128] = _buildCut(address(collateralLienFacet), _getCollateralLienSelectors());
         // #3681 — standing instructions and the loan reserve.
-        cuts[130] = _buildCut(address(standingInstructionFacet), _getStandingInstructionSelectors());
+        cuts[129] = _buildCut(address(standingInstructionFacet), _getStandingInstructionSelectors());
         // The claim reads, split off ClaimFacet (EIP-170).
-        cuts[131] = _buildCut(address(claimViewFacet), _getClaimViewSelectors());
-        cuts[132] = _buildCut(address(lenderIntentViewFacet), _getLenderIntentViewSelectors());
+        cuts[130] = _buildCut(address(claimViewFacet), _getClaimViewSelectors());
+        cuts[131] = _buildCut(address(lenderIntentViewFacet), _getLenderIntentViewSelectors());
         // #3682 — the integrator registry and the share's delivery.
-        cuts[133] = _buildCut(address(integratorFacet), _getIntegratorSelectors());
-        cuts[134] = _buildCut(address(standingOfferCheckFacet), _getStandingOfferCheckSelectors());
-        cuts[135] = _buildCut(address(referralFacet), _getReferralSelectors());
-        cuts[136] = _buildCut(address(rateLinkFacet), _getRateLinkSelectors());
-        // #3843 — the sale reads and the backstop absorb governance, each
-        // split off its parent facet (EIP-170).
-        cuts[137] = _buildCut(address(saleAdmissionFacet), _getSaleAdmissionSelectors());
-        cuts[138] = _buildCut(address(intentPreviewFacet), _getIntentPreviewSelectors());
+        cuts[132] = _buildCut(address(integratorFacet), _getIntegratorSelectors());
+        cuts[133] = _buildCut(address(standingOfferCheckFacet), _getStandingOfferCheckSelectors());
+        cuts[134] = _buildCut(address(referralFacet), _getReferralSelectors());
+        cuts[135] = _buildCut(address(rateLinkFacet), _getRateLinkSelectors());
+        // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
+        cuts[136] = _buildCut(address(saleAdmissionFacet), _getSaleAdmissionSelectors());
+        cuts[137] = _buildCut(address(intentPreviewFacet), _getIntentPreviewSelectors());
         // #3752 — sell and repay before liquidation (the fourth standing instruction).
-        cuts[139] = _buildCut(address(exitInstructionFacet), _getExitInstructionSelectors());
-        cuts[140] = _buildCut(address(lendingBalanceFacet), _getLendingBalanceSelectors());
+        cuts[138] = _buildCut(address(exitInstructionFacet), _getExitInstructionSelectors());
+        cuts[139] = _buildCut(address(lendingBalanceFacet), _getLendingBalanceSelectors());
         // Borrowing A — a borrower's loans on one pair as one record.
-        cuts[141] = _buildCut(address(borrowingFacet), _getBorrowingSelectors());
+        cuts[140] = _buildCut(address(borrowingFacet), _getBorrowingSelectors());
         // Borrowing A — the walks' sizing (split off StandingInstructionFacet)
         // and the exit instruction's settings (split off ExitInstructionFacet).
-        cuts[142] = _buildCut(address(standingInstructionPlanFacet), _getStandingInstructionPlanSelectors());
-        cuts[143] = _buildCut(address(exitInstructionSettingsFacet), _getExitInstructionSettingsSelectors());
+        cuts[141] = _buildCut(address(standingInstructionPlanFacet), _getStandingInstructionPlanSelectors());
+        cuts[142] = _buildCut(address(exitInstructionSettingsFacet), _getExitInstructionSettingsSelectors());
         // #3902 — the two split-off facets.
-        cuts[144] = _buildCut(address(earlyWithdrawalSettleFacet), _getEarlyWithdrawalSettleSelectors());
-        cuts[145] = _buildCut(address(rewardStagingViewFacet), _getRewardStagingViewSelectors());
+        cuts[143] = _buildCut(address(earlyWithdrawalSettleFacet), _getEarlyWithdrawalSettleSelectors());
+        cuts[144] = _buildCut(address(rewardStagingViewFacet), _getRewardStagingViewSelectors());
         // The in-place extension's charge, split off AutoLifecycleFacet (EIP-170).
-        cuts[146] = _buildCut(address(autoExtendChargeFacet), _getAutoExtendChargeSelectors());
+        cuts[145] = _buildCut(address(autoExtendChargeFacet), _getAutoExtendChargeSelectors());
         // #3760 — lender cash-out.
-        cuts[147] = _buildCut(address(lenderCashOutFacet), _getLenderCashOutSelectors());
-        cuts[148] = _buildCut(address(lenderAdvanceFacet), _getLenderAdvanceSelectors());
-        cuts[149] = _buildCut(address(lenderSideFacet), _getLenderSideSelectors());
+        cuts[146] = _buildCut(address(lenderCashOutFacet), _getLenderCashOutSelectors());
+        cuts[147] = _buildCut(address(lenderAdvanceFacet), _getLenderAdvanceSelectors());
+        cuts[148] = _buildCut(address(lenderSideFacet), _getLenderSideSelectors());
         // #3667 part D — the one public read of a position's worth.
-        cuts[150] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
-        cuts[151] = _buildCut(address(fallbackMatchLegFacet), _getFallbackMatchLegSelectors());
+        cuts[149] = _buildCut(address(positionWorthFacet), _getPositionWorthSelectors());
+        cuts[150] = _buildCut(address(fallbackMatchLegFacet), _getFallbackMatchLegSelectors());
         // #3748 — flash lending on a lender's lending balance.
-        cuts[152] = _buildCut(address(flashLoanFacet), _getFlashLoanFacetSelectors());
+        cuts[151] = _buildCut(address(flashLoanFacet), _getFlashLoanFacetSelectors());
         // #3851 — the accept-terms check, split off OfferAcceptFacet (EIP-170).
-        cuts[153] = _buildCut(address(offerAcceptTermsFacet), _getOfferAcceptTermsSelectors());
+        cuts[152] = _buildCut(address(offerAcceptTermsFacet), _getOfferAcceptTermsSelectors());
         // #3206 — the withdrawal limit's host.
-        cuts[154] = _buildCut(address(outflowLimitFacet), _getOutflowLimitSelectors());
+        cuts[153] = _buildCut(address(outflowLimitFacet), _getOutflowLimitSelectors());
         // The partial swap-to-repay's settlement, split off SwapToRepayPartialFacet (EIP-170).
-        cuts[155] = _buildCut(address(swapToRepaySettleFacet), _getSwapToRepaySettleSelectors());
-        cuts[156] = _buildCut(address(collateralSwapFacet), _getCollateralSwapSelectors());
-        cuts[157] = _buildCut(address(collateralSwapCheckFacet), _getCollateralSwapCheckSelectors());
+        cuts[154] = _buildCut(address(swapToRepaySettleFacet), _getSwapToRepaySettleSelectors());
+        cuts[155] = _buildCut(address(collateralSwapFacet), _getCollateralSwapSelectors());
+        cuts[156] = _buildCut(address(collateralSwapCheckFacet), _getCollateralSwapCheckSelectors());
         // #3268 — the treasury park, split off SettlementLegFacet (EIP-170).
-        cuts[158] = _buildCut(address(treasuryParkFacet), _getTreasuryParkSelectors());
+        cuts[157] = _buildCut(address(treasuryParkFacet), _getTreasuryParkSelectors());
         // #4211 — repayment paid from the payer's own vault balance.
-        cuts[159] = _buildCut(address(vaultRepayFacet), _getVaultRepaySelectors());
+        cuts[158] = _buildCut(address(vaultRepayFacet), _getVaultRepaySelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1007,7 +1000,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
             _getRiskMatchLiquidationSelectors()
         );
         // #66 + #633 — split-route HF liquidator carved out of RiskFacet.
-        cuts[57] = _buildCut(
+        cuts[56] = _buildCut(
             address(riskSplitLiquidationFacet),
             _getRiskSplitLiquidationSelectors()
         );
@@ -1022,13 +1015,13 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // own host for EIP-170 headroom. The selector is UNCHANGED by the move
         // (a selector is derived from the signature, not the host), so this cut
         // simply routes it to the new address.
-        cuts[74] = _buildCut(
+        cuts[73] = _buildCut(
             address(offerAcceptFeeFacet),
             _getOfferAcceptFeeSelectors()
         );
         // #980 — OfferPreviewFacet (the `previewAccept` view split out of
         // OfferAcceptFacet for EIP-170 headroom).
-        cuts[62] = _buildCut(
+        cuts[61] = _buildCut(
             address(offerPreviewFacet),
             _getOfferPreviewSelectors()
         );
@@ -1097,7 +1090,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // #2416 — the PARTIAL route, split off SwapToRepayFacet at 73 bytes of
         // EIP-170 headroom. Same storage, same Diamond, same selector; only
         // the runtime bytecode is separate. Refresh the two together.
-        cuts[92] = _buildCut(
+        cuts[91] = _buildCut(
             address(swapToRepayPartialFacet),
             _getSwapToRepayPartialFacetSelectors()
         );
@@ -1177,21 +1170,15 @@ contract DeployDiamond is Script, ArtifactRootBase {
             address(aggregatorAdapterFactoryFacet),
             _getAggregatorAdapterFactorySelectors()
         );
-        // #399 v2.5 — treasury-seeded backstop vault governance (provision +
-        // seed + caps + kill-switches) + Role-A auto-counterparty drive.
-        cuts[56] = _buildCut(
-            address(backstopFacet),
-            _getBackstopFacetSelectors()
-        );
         // #394 (Codex #647) — numeraire / PAD / periodic-interest config
         // surface carved off ConfigFacet to keep it under EIP-170.
-        cuts[58] = _buildCut(
+        cuts[57] = _buildCut(
             address(numeraireConfigFacet),
             _getNumeraireConfigSelectors()
         );
         // #594 — gated+pinned ERC-721/1155 receiver hooks on the Diamond, so it
         // can transiently hold an NFT for the consolidation two-leg move (D-6).
-        cuts[59] = _buildCut(
+        cuts[58] = _buildCut(
             address(receiverFacet),
             _getReceiverFacetSelectors()
         );
@@ -1199,31 +1186,31 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // (direct + EIP-712 self-submit) + per-pair consent / ack setters + the
         // admin levers (terms-version bump, opt-up cooldown, protocol-managed-
         // vault exemptions) + views. See `RiskAccessFacet.sol` natspec.
-        cuts[60] = _buildCut(
+        cuts[59] = _buildCut(
             address(riskAccessFacet),
             _getRiskAccessFacetSelectors()
         );
-        cuts[61] = _buildCut(address(rewardRemittanceFacet), _getRewardRemittanceSelectors());
+        cuts[60] = _buildCut(address(rewardRemittanceFacet), _getRewardRemittanceSelectors());
         // #1434 P2-w4 — the remittance ledger's read surface, split off
         // the mutating facet for EIP-170 headroom (the #1306 lens carve).
-        cuts[70] = _buildCut(
+        cuts[69] = _buildCut(
             address(rewardRemittanceLensFacet),
             _getRewardRemittanceLensSelectors()
         );
         // #1434 P2-w4 — the compensation dispatch pair (manual +
         // supplemental), split off the remittance facet for EIP-170.
-        cuts[71] = _buildCut(
+        cuts[70] = _buildCut(
             address(rewardCompensationDispatchFacet),
             _getRewardCompensationDispatchSelectors()
         );
         // #1222 M3 B2-c — mirror→Base per-loan headroom commitment report.
-        cuts[68] = _buildCut(
+        cuts[67] = _buildCut(
             address(rewardCommitmentFacet),
             _getRewardCommitmentSelectors()
         );
         // #1568 C2 Mode A — repatriation accounting core (dark until the
         // transport slice configures the satellites).
-        cuts[69] = _buildCut(
+        cuts[68] = _buildCut(
             address(repatriationFacet),
             _getRepatriationSelectors()
         );
@@ -1231,14 +1218,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // cross-facet gate asserts split off `RiskAccessFacet` (cuts[60]) so both
         // facets keep EIP-170 header room. Shares the same `LibRiskAccess` gate
         // logic through the diamond.
-        cuts[63] = _buildCut(
+        cuts[62] = _buildCut(
             address(riskPreviewFacet),
             _getRiskPreviewFacetSelectors()
         );
         // #1212 (E-10 Claim-All) — generic best-effort delegatecall batcher
         // (`multicall(Call[])`). Stateless; preserves msg.sender so each
         // batched claim self-authorizes. See `MulticallFacet.sol` natspec.
-        cuts[64] = _buildCut(
+        cuts[63] = _buildCut(
             address(multicallFacet),
             _getMulticallFacetSelectors()
         );
@@ -1246,14 +1233,14 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // getter surface split off InteractionRewardsFacet (cuts[25]) for
         // EIP-170 headroom. Shares LibVaipakam storage; the view selectors
         // route here instead of the (now leaner) mutating facet.
-        cuts[65] = _buildCut(
+        cuts[64] = _buildCut(
             address(interactionRewardsLensFacet),
             _getInteractionRewardsLensSelectors()
         );
         // #1347 (M2 PR-5a/5b) — FeeEntitlementFacet: Full VPFI tariff pricing +
         // per-party absorption + fee-entitlement stamp. Own facet for a fresh
         // viaIR stack frame off the at-budget accept path and EIP-170 headroom.
-        cuts[66] = _buildCut(
+        cuts[65] = _buildCut(
             address(feeEntitlementFacet),
             _getFeeEntitlementFacetSelectors()
         );
@@ -1410,7 +1397,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // It seeds, at construction (the only write that does not wait),
         // every entry the Diamond reads: PRICE_GUARD, and RATE_REFERENCE on a
         // chain whose launch list installs one (#3391). Nothing else is a
-        // registry entry. The treasury, the backstop, the order protocol and
+        // registry entry. The treasury, the order protocol and
         // the default conduit are constants of the vault code (#3431, #3569),
         // and the Diamond keeps its swap adapters in its own storage, so no
         // deploy waits out a delayed add before it is usable.
@@ -1433,15 +1420,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         OracleAdminFacet(diamond).initializeProtocolRegistry(protocolRegistry);
         console.log("Protocol registry recorded on the Diamond.");
 
-        // 5c-iv. #3431 — the backstop vault exists BEFORE the vault code,
-        // which fixes its address as the only backstop-class owner. The
-        // deployer holds VAULT_ADMIN here (5a); provisioning does not wait
-        // for the unpause, and an upgrade keeps the proxy's address.
-        BackstopFacet(diamond).initializeBackstopVaultImplementation();
-        backstopVault = BackstopFacet(diamond).provisionBackstopVault();
-        console.log("Backstop vault:", backstopVault);
-
-        // 5c-v. #3893 (design ruling 2026-11-22) — the aggregator adapter
+        // 5c-iv. #3893 (design ruling 2026-11-22) — the aggregator adapter
         // feature's shared implementation, once, while the deployer holds
         // VAULT_ADMIN (5a). Until it is set no adapter can be created, so the
         // feature would be off with nothing saying so. It is deployed here,
@@ -1462,7 +1441,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // PositionNFT core (5c, a holder payout's payee) and every endpoint a
         // vault may pay or approve (5c-iii): it reads no registry.
         address vaultImpl = ArtifactDeploy.deploy(
-            type(VaipakamVaultImplementation).name, abi.encode(positionNFT, _vaultEndpoints(treasury, backstopVault))
+            type(VaipakamVaultImplementation).name, abi.encode(positionNFT, _vaultEndpoints(treasury))
         );
         require(
             uint256(vm.load(vaultImpl, _OZ_INITIALIZABLE_SLOT)) == type(uint64).max,
@@ -1684,7 +1663,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeVaultBeacon(vaultBeacon);
         Deployments.writePositionNFT(positionNFT);
         Deployments.writeProtocolRegistry(protocolRegistry);
-        Deployments.writeBackstopVault(backstopVault);
         Deployments.writeAggregatorAdapterTemplate(AggregatorAdapterFactoryFacet(diamond).aggregatorAdapterTemplate());
         Deployments.writeCollateralListingExecutor(collateralListingExecutor);
         Deployments.writeVaultProtection(vaultProtection);
@@ -1889,7 +1867,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // write HERE — the difference is that forgetting now fails the deploy
         // instead of passing silently.
         Deployments.writeFacet("aggregatorAdapterFactoryFacet", address(aggregatorAdapterFactoryFacet));
-        Deployments.writeFacet("backstopFacet",           address(backstopFacet));
         Deployments.writeFacet("consolidationFacet",      address(consolidationFacet));
         Deployments.writeFacet("intentConfigFacet",       address(intentConfigFacet));
         Deployments.writeFacet("intentDispatchFacet",     address(intentDispatchFacet));
@@ -1995,12 +1972,11 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      whose Seaport has no code (a test or Anvil) keeps the default
     ///      conduit address unresolved; a production chain never does. The
     ///      price guard is the #3447 guard this deploy built in 5c-ii.
-    function _vaultEndpoints(address treasury, address backstop)
+    function _vaultEndpoints(address treasury)
         internal
         returns (VaultOutflowTypes.VaultEndpoints memory e)
     {
         e.treasury = treasury;
-        e.backstop = backstop;
         e.seaport = vm.envOr("VAULT_SEAPORT", address(0x0000000000000068F116a894984e2DB1123eB395));
         e.orderProtocol = vm.envOr("VAULT_ORDER_PROTOCOL", address(0x111111125421cA6dc452d289314280a0f8842A65));
         e.conduitKey = vm.envOr(
@@ -2390,8 +2366,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[13] = OracleFacet.refreshTierLtvCache.selector;
         s[14] = OracleFacet.getTierLtvCacheEntry.selector;
         s[15] = OracleFacet.getEffectiveTierMaxInitLtvBps.selector;
-        // #638 — read-only live-secondary-feed counter, consumed only by the
-        // backstop oracle-coverage gate (LibBackstopOracleGate).
+        // #638 — read-only live-secondary-feed counter.
         s[16] = OracleFacet.countLiveSecondaryOracleFeeds.selector;
         // #666 — the price read that tells a missing price from a
         // distrusted one (LibFallback's failed-swap split reads it).
@@ -3552,36 +3527,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[8] = AggregatorAdapterFactoryFacet.mandatoryAggregatorAdapterVersion.selector;
         s[9] = AggregatorAdapterFactoryFacet.getAggregatorAdapterVersion.selector;
         s[10] = AggregatorAdapterFactoryFacet.isAggregatorAdapter.selector;
-    }
-
-    function _getBackstopFacetSelectors()
-        internal
-        pure
-        returns (bytes4[] memory s)
-    {
-        s = new bytes4[](20);
-        s[0] = BackstopFacet.initializeBackstopVaultImplementation.selector;
-        s[1] = BackstopFacet.provisionBackstopVault.selector;
-        s[2] = BackstopFacet.upgradeBackstopVault.selector;
-        s[3] = BackstopFacet.setBackstopIntent.selector;
-        s[4] = BackstopFacet.seedBackstopOrigination.selector;
-        s[5] = BackstopFacet.withdrawBackstopToTreasury.selector;
-        s[6] = BackstopFacet.setOfferBackstopEligible.selector;
-        s[7] = BackstopFacet.backstopFill.selector;
-        s[8] = BackstopFacet.backstopClaim.selector;
-        s[9] = BackstopFacet.sweepBackstopToken.selector;
-        s[10] = BackstopFacet.sweepBackstopNFT.selector;
-        s[11] = BackstopFacet.claimBackstopRewards.selector;
-        s[12] = BackstopFacet.setBackstopEnabled.selector;
-        s[13] = BackstopFacet.setBackstopFillEnabled.selector;
-        s[14] = BackstopFacet.setMinBackstopDelay.selector;
-        s[15] = BackstopFacet.getBackstopVault.selector;
-        // #638 — backstop-only min-secondary-oracle-coverage knob.
-        s[16] = BackstopFacet.setBackstopMinSecondaryOracleCoverage.selector;
-        s[17] = BackstopFacet.getBackstopMinSecondaryOracleCoverage.selector;
-        // #3849 — the backstop's daily lending limit.
-        s[18] = BackstopFacet.setBackstopDailyLimitBps.selector;
-        s[19] = BackstopFacet.getBackstopDailyLimit.selector;
     }
 
     /// @dev Selectors for `FlashLoanFacet` — flash lending on a lender's lending balance
@@ -4967,7 +4912,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[17] = ServiceCapacityFacet.previewArming.selector;
         s[18] = ServiceCapacityFacet.isRotationEpochArchived.selector;
         s[19] = ServiceCapacityFacet.getServiceCapacityEscrowByEpoch.selector;
-        // #1219 review — the free-tier bucket the backstop and unbound routes charge.
+        // #1219 review — the free-tier bucket an unbound route charges.
         s[20] = ServiceCapacityFacet.previewFreeTierCapacity.selector;
         s[21] = ServiceCapacityFacet.getArmingFeeBounds.selector; // #1219 Codex #2556 r2
         s[22] = ServiceCapacityFacet.getArmingFeeCredit.selector; // #1219 Codex #2556 r7

@@ -192,7 +192,9 @@ abstract contract DiamondFacetNames {
     ///      payer's own vault balance).
     ///      161 → 160: `BackstopAbsorbFacet` removed with the backstop's
     ///      absorb route (#4137).
-    function cutFacetNames() internal pure returns (string[160] memory) {
+    ///      160 → 159: `BackstopFacet` removed with the platform's own
+    ///      lending vault (#4137).
+    function cutFacetNames() internal pure returns (string[159] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -497,9 +499,6 @@ abstract contract DiamondFacetNames {
             // #398 v1.5 — provisions + version-manages the per-aggregator
             // ERC-4626 lender adapters (HybridIntentLayer L3).
             "AggregatorAdapterFactoryFacet",
-            // #399 v2.5 — treasury-seeded backstop vault governance + Role-A
-            // auto-counterparty drive (HybridIntentLayer LR).
-            "BackstopFacet",
             // #594 — gated+pinned ERC-721/1155 receiver hooks on the Diamond so
             // it can transiently hold an NFT for the leg-1→leg-2 hop of a
             // consolidation vault→vault move (design D-6).

@@ -41,7 +41,6 @@ export const SWITCHES: readonly SwitchSpec[] = [
   { id: 'internalMatch', cls: '1b', setting: 'internalMatchEnabled' },
   { id: 'discountedLiquidation', cls: '1b' },
   { id: 'prepayListing', cls: '1b', setting: 'prepayListingEnabled' },
-  { id: 'backstop', cls: '1b' },
   { id: 'keepersPaused', cls: '4', setting: 'keepersPaused', trueBlocks: true },
   { id: 'keeperReward', cls: '4', setting: 'keeperRewardEnabled' },
   { id: 'riskAccessGate', cls: 'other', setting: 'riskAccessGateEnabled' },

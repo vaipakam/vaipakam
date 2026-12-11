@@ -293,8 +293,7 @@ library LibSanctionedLock {
         // move-out exemption (so a flagged `fromUser` doesn't brick the service).
         // #3205 part 2 — through the one policy, under the class `owner` has
         // on this loan: the stored lender or borrower holds it as claim
-        // custody, the backstop in its own vault, a recorded seller as its
-        // seller claim. Anyone else is refused by the policy.
+        // custody, a recorded seller as its seller claim. Anyone else is refused by the policy.
         s.consolidationMoveFromUser = fromUser;
         (VaultOutflowTypes.OutflowClass c, uint256 sideToken) = _custodyClassFor(owner, loanId);
         credited = LibVaultOutflow.toCustodyClass(
@@ -316,8 +315,8 @@ library LibSanctionedLock {
     }
 
     /// @dev The class `owner` receives under on `loanId`, and the side token
-    ///      it names: the stored lender or borrower as claim custody, the
-    ///      backstop in its own vault, anyone else as a recorded seller.
+    ///      it names: the stored lender or borrower as claim custody, anyone
+    ///      else as a recorded seller.
     ///      Its own frame so {depositLockedFromVault} stays within the stack.
     function _custodyClassFor(address owner, uint256 loanId)
         private
@@ -333,8 +332,6 @@ library LibSanctionedLock {
         } else if (owner == loan.borrower) {
             c = VaultOutflowTypes.OutflowClass.ClaimCustody;
             sideToken = loan.borrowerTokenId;
-        } else if (owner == s.backstopVault) {
-            c = VaultOutflowTypes.OutflowClass.Backstop;
         }
     }
 

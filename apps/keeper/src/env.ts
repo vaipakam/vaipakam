@@ -254,14 +254,6 @@ interface BaseEnv {
    *  own prepayment and goes to the lender and the treasury under the
    *  loan's own split; the keeper pays only gas and receives nothing. */
   POSITION_UPKEEP_ENABLED?: string;
-  /** 'true' adds the backstop fill (`backstopFill`) to the armed position
-   *  upkeep pass: a borrower offer that opted into the backstop and is past
-   *  its eligibility time is filled from the treasury-seeded backstop vault.
-   *  It lends treasury capital, so it has its own flag; the keeper attaches
-   *  no value and receives nothing, and the fill counts against the keeper's
-   *  own free-tier service capacity. Read only while POSITION_UPKEEP_ENABLED
-   *  arms the pass. */
-  BACKSTOP_FILL_ENABLED?: string;
   // Reward staging upkeep pass (#3097). `secret_text` like the flags above.
   /** 'true' arms the reward staging upkeep pass (in addition to
    *  KEEPER_ENABLED): the permissionless staging steps that move a reward
@@ -725,7 +717,6 @@ export const PLAIN_VAR_KEYS = [
   'PROTECTED_ALERTS_ENABLED',
   'STANDIN_REFRESH_ENABLED',
   'POSITION_UPKEEP_ENABLED',
-  'BACKSTOP_FILL_ENABLED',
   'REWARD_STAGING_UPKEEP_ENABLED',
   'REWARD_STAGING_UNWIND_ENABLED',
   'EXPIRED_TEARDOWN_ENABLED',
@@ -962,7 +953,6 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PROTECTED_ALERTS_ENABLED: raw.PROTECTED_ALERTS_ENABLED,
     STANDIN_REFRESH_ENABLED: raw.STANDIN_REFRESH_ENABLED,
     POSITION_UPKEEP_ENABLED: raw.POSITION_UPKEEP_ENABLED,
-    BACKSTOP_FILL_ENABLED: raw.BACKSTOP_FILL_ENABLED,
     REWARD_STAGING_UPKEEP_ENABLED: raw.REWARD_STAGING_UPKEEP_ENABLED,
     REWARD_STAGING_UNWIND_ENABLED: raw.REWARD_STAGING_UNWIND_ENABLED,
     EXPIRED_TEARDOWN_ENABLED: raw.EXPIRED_TEARDOWN_ENABLED,

@@ -5,7 +5,6 @@ pragma solidity ^0.8.29;
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {PartialWithdrawalFacet} from "../src/facets/PartialWithdrawalFacet.sol";
 import {OfferParallelSaleFacet} from "../src/facets/OfferParallelSaleFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
@@ -42,17 +41,6 @@ contract SanctionsGateGuardrailTest is SetupTest {
         ProfileFacet(address(diamond)).setSanctionsOracle(address(oracle));
         sanctioned = makeAddr("sanctioned");
         oracle.setFlagged(sanctioned, true);
-    }
-
-    /// @dev #954 gap #1 — treasury-backed backstop opt-in must screen the caller.
-    function testGuardrail_setOfferBackstopEligible() public {
-        vm.prank(sanctioned);
-        vm.expectRevert(
-            abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, sanctioned)
-        );
-        BackstopFacet(address(diamond)).setOfferBackstopEligible(
-            1, uint64(block.timestamp + 1)
-        );
     }
 
     /// @dev #954 gap #2 — discretionary collateral withdrawal must screen the caller.

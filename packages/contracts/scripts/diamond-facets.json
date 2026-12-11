@@ -5,7 +5,6 @@
     "SignedOfferFacet",
     "LenderIntentFacet",
     "AggregatorAdapterFactoryFacet",
-    "BackstopFacet",
     "ConsolidationFacet",
     "RiskAccessFacet",
     "RiskPreviewFacet",
@@ -169,7 +168,6 @@
   "standalone": [
     "OutflowLimitConfig",
     "AggregatorAdapterImplementation",
-    "BackstopVaultImplementation",
     "FlashLoanLiquidator",
     "KeeperBackupUpkeep",
     "RiskPremiumRateModel",

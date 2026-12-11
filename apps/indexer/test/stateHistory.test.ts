@@ -47,12 +47,12 @@ function log(block: number, txIndex: number, address: string, topics: readonly H
   };
 }
 
-const backstopSet = (block: number, txIndex: number, enabled: boolean) =>
+const autoExtendSet = (block: number, txIndex: number, enabled: boolean) =>
   log(
     block,
     txIndex,
     DIAMOND,
-    encodeEventTopics({ abi: DIAMOND_ABI_VIEM, eventName: 'BackstopEnabledSet' } as never) as Hex[],
+    encodeEventTopics({ abi: DIAMOND_ABI_VIEM, eventName: 'AutoExtendEnabledSet' } as never) as Hex[],
     encodeAbiParameters([{ type: 'bool' }], [enabled]),
   );
 
@@ -132,7 +132,7 @@ describe('the event history (#3921)', () => {
 
   it('a setting changed twice gives three answers, and a block with two changes says its first is unknown between', async () => {
     const { d1, raw } = db();
-    await record(d1, [backstopSet(100, 0, true), backstopSet(200, 3, false), backstopSet(200, 5, true)]);
+    await record(d1, [autoExtendSet(100, 0, true), autoExtendSet(200, 3, false), autoExtendSet(200, 5, true)]);
     const reads: bigint[] = [];
     const filled = await fillSettingsHistory({
       db: d1,
@@ -160,9 +160,9 @@ describe('the event history (#3921)', () => {
     expect(mid.inBlock.map((r) => r.tx_index)).toEqual([5]);
     // The event layer is exact between the two: the setting is off there,
     // though the block's end-of-block read says on.
-    expect(mid.fromEvents.BackstopEnabledSet).toMatchObject({ args: { enabled: false }, block: 200, txIndex: 3, carriesValue: true });
-    expect((await settingsAt(d1, CHAIN, { block: 150 })).fromEvents.BackstopEnabledSet?.args).toEqual({ enabled: true });
-    expect((await settingsAt(d1, CHAIN, { block: 300 })).fromEvents.BackstopEnabledSet?.args).toEqual({ enabled: true });
+    expect(mid.fromEvents.AutoExtendEnabledSet).toMatchObject({ args: { enabled: false }, block: 200, txIndex: 3, carriesValue: true });
+    expect((await settingsAt(d1, CHAIN, { block: 150 })).fromEvents.AutoExtendEnabledSet?.args).toEqual({ enabled: true });
+    expect((await settingsAt(d1, CHAIN, { block: 300 })).fromEvents.AutoExtendEnabledSet?.args).toEqual({ enabled: true });
     const after200 = await settingsAt(d1, CHAIN, { block: 300 });
     expect(after200.inForce).toMatchObject({ block_number: 200, tx_index: 5, unknown_between: 0 });
     expect(raw.prepare("SELECT COUNT(*) AS n FROM settings_history WHERE values_basis = 'pending'").get()).toEqual({ n: 0 });
@@ -170,7 +170,7 @@ describe('the event history (#3921)', () => {
 
   it('a block whose settings cannot be read is marked unreadable with the reason, never given other values', async () => {
     const { d1, raw } = db();
-    await record(d1, [backstopSet(100, 0, true)]);
+    await record(d1, [autoExtendSet(100, 0, true)]);
     for (let i = 0; i < SETTINGS_READ_ATTEMPTS; i++) {
       await fillSettingsHistory({
         db: d1,
@@ -189,12 +189,12 @@ describe('the event history (#3921)', () => {
     // URL or key, so a plain error is named by its kind.
     expect(String(row.read_error)).not.toBe('');
     // The event's own value stands.
-    expect((await settingsAt(d1, CHAIN, { block: 101 })).fromEvents.BackstopEnabledSet?.args).toEqual({ enabled: true });
+    expect((await settingsAt(d1, CHAIN, { block: 101 })).fromEvents.AutoExtendEnabledSet?.args).toEqual({ enabled: true });
   });
 
   it('a pending block above the cursor is not read, and a refused read leaves the row pending', async () => {
     const { d1 } = db();
-    await record(d1, [backstopSet(100, 0, true)]);
+    await record(d1, [autoExtendSet(100, 0, true)]);
     const read = async () => ({});
     expect(await fillSettingsHistory({ db: d1, chainId: CHAIN, throughBlock: 99, maxBlocks: 10, canRead: () => true, read })).toBe(0);
     expect(await fillSettingsHistory({ db: d1, chainId: CHAIN, throughBlock: 100, maxBlocks: 10, canRead: () => false, read })).toBe(0);
@@ -232,7 +232,7 @@ describe('the event history (#3921)', () => {
     const selectors = Array.from({ length: 300 }, (_, i) => `0x${(i + 1).toString(16).padStart(8, '0')}`);
     const logs = [
       cutOf(100, 0, [{ facet: FACET_A, action: 0, selectors }]),
-      ...Array.from({ length: 200 }, (_, i) => backstopSet(100, i + 1, i % 2 === 0)),
+      ...Array.from({ length: 200 }, (_, i) => autoExtendSet(100, i + 1, i % 2 === 0)),
     ];
     const [count] = await record(d1, logs);
     expect(count).toBeLessThanOrEqual(3);
@@ -244,7 +244,7 @@ describe('the event history (#3921)', () => {
 
   it('keyed settings events fold per key, and an event without its value says so', () => {
     expect(eventSettingKey('KeeperTierSet', { asset: '0xAbC' })).toBe('KeeperTierSet(0xabc)');
-    expect(eventSettingKey('BackstopEnabledSet', { enabled: true })).toBe('BackstopEnabledSet');
+    expect(eventSettingKey('AutoExtendEnabledSet', { enabled: true })).toBe('AutoExtendEnabledSet');
   });
 
   it('every settings event that carries only a count, index or version is marked as not carrying its value', () => {
@@ -271,13 +271,13 @@ describe('the event history (#3921)', () => {
   it('states where the history begins', async () => {
     const { d1 } = db();
     expect((await settingsAt(d1, CHAIN, { block: 10 })).historyFrom).toBeNull();
-    await record(d1, [backstopSet(500, 0, true), backstopSet(90, 0, false)]);
+    await record(d1, [autoExtendSet(500, 0, true), autoExtendSet(90, 0, false)]);
     expect((await settingsAt(d1, CHAIN, { block: 10 })).historyFrom).toBe(90);
   });
 
   it('settings and facet rows come only from the Diamond, and a cut is not a settings change', async () => {
     const { d1, raw } = db();
-    const fromElsewhere = { ...backstopSet(100, 0, true), address: TOKEN };
+    const fromElsewhere = { ...autoExtendSet(100, 0, true), address: TOKEN };
     await record(d1, [fromElsewhere, cut(100, 1, FACET_A, 0)]);
     expect(raw.prepare('SELECT COUNT(*) AS n FROM settings_history').get()).toEqual({ n: 0 });
     expect(raw.prepare('SELECT COUNT(*) AS n FROM facet_history').get()).toEqual({ n: 1 });

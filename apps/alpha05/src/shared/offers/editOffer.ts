@@ -23,7 +23,7 @@
  *   only the owner's own withdrawal reaches a wallet). The rate moves
  *   nothing;
  * - the change restarts the clock takers wait on before the new terms can
- *   be filled, and it ends any backstop eligibility the offer carried.
+ *   be filled.
  */
 import { erc20Abi, parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { AdminFacetABI, MetricsDashboardFacetABI, OfferMutateFacetABI } from '@vaipakam/contracts/abis';
@@ -81,7 +81,6 @@ export interface EditOfferRecord {
   expiresAt: bigint;
   parallelSaleOrderHash: Hex;
   refinanceTargetLoanId: bigint;
-  backstopEligibleAfter: bigint;
   /** #3635 A — the offer's market link on its rate limit (0 = none) and its
    *  margin. An edit carries them unchanged: this app sets no link. */
   linkKind: number;
@@ -253,7 +252,6 @@ export function recordFrom(raw: Raw): EditOfferRecord {
     expiresAt: BigInt(raw.expiresAt as bigint | number),
     parallelSaleOrderHash: raw.parallelSaleOrderHash as Hex,
     refinanceTargetLoanId: raw.refinanceTargetLoanId as bigint,
-    backstopEligibleAfter: BigInt(raw.backstopEligibleAfter as bigint | number),
     linkKind: Number(raw.linkKind ?? 0),
     linkMarginBps: Number(raw.linkMarginBps ?? 0),
   };
@@ -397,7 +395,7 @@ export async function readEditReview(own: OwnStateClient, diamond: Hex, offerId:
 
 const termsKey = (t: EditTerms) => [t.amount, t.amountMax, t.interestRateBps, t.interestRateBpsMax, t.collateralAmount, t.collateralAmountMax].join(',');
 // Every field of the offer, so any change the receipt could state (its terms,
-// what is filled, its backstop opt-in, its expiry) reopens the review.
+// what is filled, its expiry) reopens the review.
 const recordKey = (o: EditOfferRecord) =>
   (Object.keys(o) as (keyof EditOfferRecord)[])
     .sort()
@@ -507,7 +505,6 @@ export function editReceipt(r: EditReview, w: AmountWords, copy: Copy): Receipt 
   if (m?.kind === 'pull') consequences.push(text('offerEdit.pullHeld'));
   if (m?.kind === 'release') consequences.push(...routeNotes(r.route, r.facts.protection, copy));
   consequences.push(r.facts.minTermsAgeSec === null ? text('offerEdit.termsAgeUnread') : format('offerEdit.termsAge', { span: formatSpan(Number(r.facts.minTermsAgeSec)) }));
-  if (o !== null && o.backstopEligibleAfter !== 0n) consequences.push(text('offerEdit.backstopEnds'));
   if (o !== null && o.amountFilled > 0n) consequences.push(text('offerEdit.partFilled'));
   consequences.push(text('offerEdit.termFixed'), text('offerEdit.race'));
   if (r.dryRun === 'after-approval') consequences.push(text('offerEdit.dryRunAfterApproval'));

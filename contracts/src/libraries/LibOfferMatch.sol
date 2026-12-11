@@ -231,12 +231,10 @@ library LibOfferMatch {
         PairNoCheckpoint,
         PairNotCalm,
         PairUnpriced,
-        // #3849 — the fill is the backstop's (its vault lending from the
-        // protocol slot) and would take the backstop's lending in the asset
-        // today past its daily limit (`BackstopDailyLimitExceeded`). Checked
-        // last, after the capacity charge, where the fill records the slot
-        // loan. APPENDED.
-        BackstopDailyLimit,
+        // Retired (#4137): the daily limit of the platform's own lending
+        // vault, retired with it. No fill reports it; kept so later members
+        // keep their numbers.
+        RetiredDailyLimit,
         // #3844 — the counterparty borrower offer is a takeover offer: it names
         // the loan it takes over and is consumed only by that loan's
         // obligation handover. `executeMatch` reverts

@@ -56,7 +56,6 @@ function record(p: Partial<EditOfferRecord> = {}): EditOfferRecord {
     expiresAt: 0n,
     parallelSaleOrderHash: ZERO_HASH,
     refinanceTargetLoanId: 0n,
-    backstopEligibleAfter: 0n,
     linkKind: 0,
     linkMarginBps: 0,
     ...p,
@@ -197,7 +196,6 @@ describe('editChanged', () => {
     const a = review(o, t);
     expect(editChanged(a, a, copy)).toBeNull();
     expect(editChanged(a, review(record({ amountFilled: 10n }), t), copy)).toBe('offerEdit.changedOffer');
-    expect(editChanged(a, review(record({ backstopEligibleAfter: 5n }), t), copy)).toBe('offerEdit.changedOffer');
     expect(editChanged(a, review(o, t, {}, { minTermsAgeSec: 999n }), copy)).toBe('offerEdit.changedOffer');
     expect(editChanged(a, review(o, t, {}, { paused: true }), copy)).toBe('offerEdit.changedPause');
     expect(editChanged(a, review(o, t, { balance: 1n }), copy)).toBe('repay.changedFunds');
@@ -244,10 +242,6 @@ describe('editReceipt', () => {
     const same = editReceipt(review(o, with_(o, { interestRateBps: 400n })), short, copy).rows.find((x) => x.label === 'offerEdit.rowAmount');
     expect(same?.binding).toBe(false);
     expect(same?.value).toMatchObject({ text: expect.stringMatching(/^offerEdit\.same:/) });
-  });
-  it('says a backstop opt-in ends', () => {
-    const o = record({ backstopEligibleAfter: 5n });
-    expect(editReceipt(review(o, with_(o, { interestRateBps: 400n })), words, copy).consequences).toContain('offerEdit.backstopEnds');
   });
 });
 

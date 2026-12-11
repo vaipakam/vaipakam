@@ -51,7 +51,6 @@ library LaunchRows {
     Vm private constant CHEATS = Vm(VM_ADDR);
 
     string internal constant PLATFORM_TOKEN_AND_TRANSPORT = "platform-token-and-transport";
-    string internal constant BACKSTOP = "backstop";
     string internal constant RATE_REFERENCE = "rate-reference";
     string internal constant FLASH_LENDING = "flash-lending";
     string internal constant INTERNAL_MATCH = "internal-match";
@@ -71,7 +70,7 @@ library LaunchRows {
 
     /// @notice Whether `id` is a row this library knows how to read.
     function known(string memory id) internal pure returns (bool) {
-        return _eq(id, PLATFORM_TOKEN_AND_TRANSPORT) || _eq(id, BACKSTOP) || _eq(id, RATE_REFERENCE)
+        return _eq(id, PLATFORM_TOKEN_AND_TRANSPORT) || _eq(id, RATE_REFERENCE)
             || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH);
     }
 
@@ -86,9 +85,6 @@ library LaunchRows {
         if (diamond.code.length == 0) return (Observed.Unknown, "no code at the Diamond");
         if (_eq(id, PLATFORM_TOKEN_AND_TRANSPORT)) return _platformToken(diamond);
         if (_eq(id, RATE_REFERENCE)) return _rateReference(diamond);
-        if (_eq(id, BACKSTOP)) {
-            return (Observed.Unknown, "the Diamond exposes no read of the backstop switches yet");
-        }
         if (_eq(id, FLASH_LENDING)) {
             return _switch(
                 diamond, abi.encodeCall(ILaunchRowsDiamond.getFlashLendingConfig, ()), 128, "flash lending switch"

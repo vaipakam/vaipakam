@@ -508,7 +508,7 @@ export const EXEMPT_GROUPS = {
   admin:
     'Protocol administration and configuration, set by governance or a protocol role. No position or wallet setting changes.',
   treasury:
-    "Treasury and protocol-owned funds (buybacks, payroll, the backstop vault, the reward pool, VPFI supply). The wallets named are protocol accounts or recipients of the protocol's own funds.",
+    "Treasury and protocol-owned funds (buybacks, payroll, the reward pool, VPFI supply). The wallets named are protocol accounts or recipients of the protocol's own funds.",
   vaultBookkeeping:
     "A vault's own bookkeeping (a signing nonce retired). Nothing about the account's settings, ownership or holdings changes.",
   crossChain:
@@ -590,14 +590,6 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
   // treasury
   ...(
     [
-      'BackstopIntentSet',
-      'BackstopNFTSwept',
-      'BackstopRewardsClaimed',
-      'BackstopSeeded',
-      'BackstopVaultImplementationSet',
-      // The protocol's backstop vault contract being provisioned.
-      'BackstopVaultProvisioned',
-      'BackstopWithdrawnToTreasury',
       'BroadcastBudgetToppedUp',
       'BroadcastBudgetWithdrawn',
       'BuybackDestTokenSet',

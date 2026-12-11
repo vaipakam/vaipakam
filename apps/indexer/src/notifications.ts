@@ -406,10 +406,8 @@ export interface LoanParties {
  *     `loans.lender` is the origination `offer.creator`, but the matched
  *     position was seeded to `lender_current_owner` — so the loan_matched
  *     row reaches the wallet that actually holds the new position;
- *   - a backstop absorption: the lender NFT is BURNED and cash-satisfied,
- *     so `lender_current_owner` is `0x0` → skipped here → the cashed-out
- *     lender is not spuriously pinged; the live borrower (residual claim)
- *     is notified;
+ *   - a burned lender NFT: `lender_current_owner` is `0x0` → skipped
+ *     here, and the live borrower is notified;
  *   - a secondary-market sale: the current holder, who now owns the
  *     claim, is notified rather than the exited seller.
  *
@@ -542,7 +540,7 @@ export function planNotifications(
       // This gate keys off the END-OF-BATCH projected status — materialize
       // runs after every same-batch status flip — so a properly-handled
       // terminal event (LoanRepaid / LoanDefaulted / swap-to-repay /
-      // preclose / offset / refinance / backstop / HF liquidation #1293)
+      // preclose / offset / refinance / HF liquidation #1293)
       // has already flipped D1 to terminal and passes.
       if (
         TERMINAL_NOTIF_KINDS.has(mapping.kind) &&

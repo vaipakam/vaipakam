@@ -276,11 +276,6 @@
             "internalType": "bool"
           },
           {
-            "name": "backstopEligibleAfter",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
             "name": "rentalBufferBpsAtCreate",
             "type": "uint16",
             "internalType": "uint16"
@@ -530,11 +525,6 @@
             "name": "refinanceCarryOver",
             "type": "bool",
             "internalType": "bool"
-          },
-          {
-            "name": "backstopEligibleAfter",
-            "type": "uint64",
-            "internalType": "uint64"
           },
           {
             "name": "rentalBufferBpsAtCreate",

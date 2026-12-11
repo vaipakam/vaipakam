@@ -5,7 +5,6 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {MulticallFacet} from "../src/facets/MulticallFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibTerms} from "../src/libraries/LibTerms.sol";
 
@@ -410,15 +409,5 @@ contract LegalFacetTest is SetupTest {
         MulticallFacet(address(diamond)).multicall(calls);
         assertTrue(_l().isTermsCurrent(alice));
         assertEq(_l().getUserAcceptedTosVersions(alice).length, 2);
-    }
-
-    function test_BackstopVaultIsExempt() public {
-        _v1Now();
-        vm.startPrank(owner);
-        BackstopFacet(address(diamond)).initializeBackstopVaultImplementation();
-        address backstop = BackstopFacet(address(diamond)).provisionBackstopVault();
-        vm.stopPrank();
-        assertTrue(_l().isTermsCurrent(backstop), "the platform's own vault is exempt");
-        assertFalse(_l().isTermsCurrent(alice));
     }
 }
