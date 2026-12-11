@@ -4105,7 +4105,8 @@ by the extension card even though the contract permits it.
   deciding. The language control is available on that prompt, because a user
   who cannot read the terms cannot meaningfully agree to them.
 - **The Terms link on that prompt is pinned to the version being accepted.**
-  The marketing site keeps every published Terms version readable at its own
+  After the prelive reset to version one, the marketing site keeps every
+  published Terms version readable at its own
   permanent address, unchanged forever, alongside the always-current page —
   so the prompt's link resolves to the exact text whose version and
   fingerprint the acceptance records, even during a rollout window when the
@@ -4749,7 +4750,8 @@ Its intended behaviour, as the test oracle for this surface:
   nor once the loan is settled or strictly past its grace window.
 - Advanced mode offers the borrower of an active, not-yet-matured
   ERC-20 loan an obligation handover (preclose Option 2): accepting a
-  standing borrow request from a replacement borrower, who takes over
+  takeover request expressly naming this loan, still held by the replacement
+  borrower who posted it, who takes over
   the debt with their own pledged collateral while the original
   borrower's collateral is released and the lender keeps the same
   protection. The picker lists only requests the handover can
@@ -5618,3 +5620,47 @@ The [November 22–December 3 source map](README.md#release-note-consolidation-n
 continues the earlier consolidation. Passkey and private-link journeys remain
 specific to the [alpha05 specification](Alpha05ConnectedApp.md); shared funds
 and authority changes do not by themselves establish app feature parity.
+
+## Shared current review and notification requirements
+
+- Before signing, the connected app shows a live delegation notice naming the
+  delegated contract, and says Vaipakam never requests delegation. Unknown
+  and pending checks warn; a previously seen delegate stays shown through a
+  failed refresh. The check refreshes every thirty seconds. Unlike alpha05's
+  local confirmation gate, this is a warning. Neither app requests delegation.
+- The network-fee review is on for Ethereum and off elsewhere by default,
+  disclosed in Help. It estimates the exact intended transaction after any
+  approvals or accept signature, before the sending prompt. It shows native
+  fee, unit-of-account value and share of loan amount, explicitly unknown
+  portions and any excluded data-posting fee. It refreshes every thirty
+  seconds; refusal disables Continue, cancellation sends nothing. It covers
+  loan changes and opening, not funding or taking back a payment reserve.
+  This is an estimate and is not a live mainnet deployment claim.
+- The connected app offers only in-place extension in its keeper settings;
+  the protocol's other live grants are described in Keeper Operations. Old
+  sale and early-close grants are retired. A current holder's own sale,
+  listing and standing sale instruction have separate authority.
+- Both apps use the owner-signed Telegram status read per wallet/network,
+  stating linked, not linked, pending chat change/removal with effective
+  time (or notice not yet received), or unavailable. Browser history is
+  explicitly unconfirmed; a delivered test alert is sufficient current
+  evidence. No chat identifier is exposed by the read.
+- Optional owner alerts for vault outflows, wallet delegations and code changes
+  each ship off, independently. Outflow notices group verified completed
+  movements per owner and transaction and state known destination, asset,
+  amount and reason without guessing final destination of a spender or
+  declaring the movement expected. Default outflow notices apply to protected
+  or unread protection; explicit choice overrides and no settings means no
+  notice. They omit movements older than six hours. Delegation notices include
+  first observed delegates and changes, including removal. Code notices
+  name proposed version, current effect, pin choice and known successor;
+  cancellation and emergency change are separately notified, with protected
+  accounts prioritized. Telegram and opted-in Push are separate channels;
+  bounded retries and coverage mean no guarantee of delivery. The app reads
+  actual sending capability and distinguishes saved, sending and unknown.
+- The public position lookup and route verdicts follow
+  [Public Data and Diagnostics](PublicDataAndDiagnostics.md#public-position-evidence-and-rehearsal-coverage).
+  The old verifier naming is replaced; a lookup never asks for a connection
+  or signature. Position identifiers are full, with network short labels only
+  when valid. Protection explains that the position lock is separate from the
+  withdrawal wait; the emergency lock also locks positions.

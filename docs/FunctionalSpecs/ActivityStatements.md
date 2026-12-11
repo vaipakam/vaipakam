@@ -156,3 +156,22 @@ ranking, financial classification, or advice.
 - Principal observed at the end of a match's block already includes a later
   reduction in that block; it cannot be reduced a second time. While older
   event-party recording is incomplete, no own-share figure is published.
+
+## Lender cash-out and account activity
+
+- An advance has a lent row for the slot owner and a received row for the
+  position holder, stating actual receipt and its initiation fee. Payments to
+  the lender position are recorded gross, with a separate repayment of the
+  advance from that payment, or repayment in collateral on an in-kind end.
+  A holder's own advance repayment is counted once even if held temporarily
+  for its payee. The slot owner's receipt includes the actual interest fee.
+- A slot sale states the measured amount reaching the seller; the buyer's
+  amount is marked incomplete when event evidence cannot substantiate it.
+  A collateral swap records sale and purchase and associates later rows with
+  the new collateral asset. Settings, skipped buyers, deferred payout and
+  closure records alone do not move money.
+- Protection and recovery steps, partial queued releases, withdrawal limit
+  notices and signature voids are account activity under authenticated vault
+  records. The statement does not add money rows for those notices: the actual
+  outflow is counted once from movement evidence. A governance keeper stop
+  belongs to protocol administration, not each user's monetary history.
