@@ -1158,13 +1158,16 @@ contract HelperTest {
 
     /// @dev #3811 — mirrors `DeployDiamond._getLendingBalanceSelectors`.
     function getLendingBalanceFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](9);
         selectors[0] = LendingBalanceFacet.addLendingBalance.selector;
         selectors[1] = LendingBalanceFacet.withdrawLendingBalance.selector;
         selectors[2] = LendingBalanceFacet.getLendingBalance.selector;
         selectors[3] = LendingBalanceFacet.getOwnerLendingAssets.selector;
         selectors[4] = LendingBalanceFacet.getLendingWaitingSince.selector; // #4163
         selectors[5] = LendingBalanceFacet.getSlotWaitingSince.selector; // #4163
+        selectors[6] = LendingBalanceFacet.setRelendReturns.selector; // #3934 (K3)
+        selectors[7] = LendingBalanceFacet.setLendingSlotLimits.selector; // #3811 (EIP-170 move)
+        selectors[8] = LendingBalanceFacet.getLendingSlotLimits.selector; // #3811
     }
 
     /// @dev #3656 — mirrors `DeployDiamond._getInstantMarketSelectors`.
@@ -1545,9 +1548,12 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](4);
         selectors[0] = AutoLifecycleFacet.extendLoanInPlace.selector;
         selectors[1] = AutoLifecycleFacet.getAutoExtendWindow.selector;
+        // #3934 (K3) — the extension by rule: its preview and plan.
+        selectors[2] = AutoLifecycleFacet.previewExtension.selector;
+        selectors[3] = AutoLifecycleFacet.extensionPlan.selector;
     }
 
     /// @notice T-092 Phase 1 (#499) — the auto-lifecycle consent surface,
@@ -1557,7 +1563,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](14);
         selectors[0] = AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan.selector;
         selectors[1] = AutoLifecycleSettingsFacet.getAutoOptInOnNewLoan.selector;
         selectors[2] = AutoLifecycleSettingsFacet.setDefaultAutoRefinanceCaps.selector;
@@ -1571,6 +1577,9 @@ contract HelperTest {
         selectors[10] = AutoLifecycleSettingsFacet.getExtendFunding.selector;
         // #3760 — moved off AutoLifecycleFacet (EIP-170 room).
         selectors[11] = AutoLifecycleSettingsFacet.getAutoExtendLendUntil.selector;
+        // #3934 (K3) — the due-date plan's term after continuing.
+        selectors[12] = AutoLifecycleSettingsFacet.setTermAfterContinuing.selector;
+        selectors[13] = AutoLifecycleSettingsFacet.getTermAfterContinuing.selector;
     }
 
     /// @notice #407 PR 2 (2026-06-12) — encumbrance mutate facet
@@ -1647,19 +1656,17 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](10);
         selectors[0] = LenderIntentFacet.setLenderIntent.selector;
         selectors[1] = LenderIntentFacet.cancelLenderIntent.selector;
         selectors[2] = LenderIntentFacet.setLenderIntentEnabled.selector;
         selectors[3] = LenderIntentFacet.isLenderIntentEnabled.selector;
         selectors[4] = LenderIntentFacet.releaseIntentExposure.selector;
-        selectors[5] = LenderIntentFacet.setLendingSlotLimits.selector; // #3811
-        selectors[6] = LenderIntentFacet.getLendingSlotLimits.selector; // #3811
-        selectors[7] = LenderIntentFacet.rollIntentLoan.selector;
-        selectors[8] = LenderIntentFacet.setLenderIntentPriority.selector; // #2550
-        selectors[9] = LenderIntentFacet.setMinIntentFillNumeraire.selector; // #2760
-        selectors[10] = LenderIntentFacet.getMinIntentFillNumeraire.selector; // #2760
-        selectors[11] = LenderIntentFacet.recommitHeldToIntent.selector; // #3629
+        selectors[5] = LenderIntentFacet.rollIntentLoan.selector;
+        selectors[6] = LenderIntentFacet.setLenderIntentPriority.selector; // #2550
+        selectors[7] = LenderIntentFacet.setMinIntentFillNumeraire.selector; // #2760
+        selectors[8] = LenderIntentFacet.getMinIntentFillNumeraire.selector; // #2760
+        selectors[9] = LenderIntentFacet.recommitHeldToIntent.selector; // #3629
         // The reads live on LenderIntentViewFacet ({getLenderIntentViewFacetSelectors}).
     }
 
@@ -1670,7 +1677,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](8);
         selectors[0] = LenderIntentViewFacet.getLenderIntent.selector;
         selectors[1] = LenderIntentViewFacet.getLenderIntentLivePrincipal.selector;
         selectors[2] = LenderIntentViewFacet.getOwnerAssetSlots.selector; // #3811
@@ -1678,6 +1685,7 @@ contract HelperTest {
         selectors[4] = LenderIntentViewFacet.getLenderIntentPriority.selector; // #2550
         selectors[5] = LenderIntentViewFacet.getFundedBalances.selector; // #3811
         selectors[6] = LenderIntentViewFacet.getRollableIntentLoans.selector; // #625 WI-2c
+        selectors[7] = LenderIntentViewFacet.getRelendReturns.selector; // #3934 (K3)
     }
 
     function getRiskAccessFacetSelectors()
@@ -2119,7 +2127,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](48);
+        selectors = new bytes4[](52);
         selectors[0] = TreasuryFacet.claimTreasuryFees.selector;
         selectors[1] = TreasuryFacet.getTreasuryBalance.selector;
         selectors[2] = TreasuryFacet.mintVPFI.selector;
@@ -2175,6 +2183,10 @@ contract HelperTest {
         selectors[45] = TreasuryFacet.getBuybackTopUpHeadroom.selector; // #908
         selectors[46] = TreasuryFacet.setTreasuryConvertMaxTranche.selector; // #3414
         selectors[47] = TreasuryFacet.getTreasuryConvertMaxTranche.selector; // #3414
+        selectors[48] = TreasuryFacet.setKeeperRewardMaxTipWei.selector; // #4350
+        selectors[49] = TreasuryFacet.getKeeperRewardMaxTipWei.selector; // #4350
+        selectors[50] = TreasuryFacet.setKeeperRewardMaxPerCallVpfi.selector; // #4350
+        selectors[51] = TreasuryFacet.getKeeperRewardMaxPerCallVpfi.selector; // #4350
         // #687-C: former selectors[56] getKeeperRewardTwapMaxAgeSec relocated to [23].
         return selectors;
     }

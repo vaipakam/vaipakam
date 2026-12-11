@@ -61,6 +61,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #3808 — the borrower's limits are a borrowing's: its owner, and whoever
   // set them for that owner.
   ['AutoExtendBorrowerCapsChanged', ['owner', 'setBy']],
+  // #3934 (K3): the due-date plan's term after continuing, set by the owner
+  // or its manager.
+  ['TermAfterContinuingSet', ['owner', 'setBy']],
   ['AutoExtendLenderCapsChanged', ['lender']],
   ['AutoRefinanceCapsChanged', ['borrower']],
   // #1558 — the borrower's single-use payoff permit on a refinance request;
@@ -227,6 +230,8 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // ── Lender intents.
   ['LenderIntentSet', ['owner']],
   ['LenderIntentRateTermsSet', ['owner']],
+  // #3934 (K3): a slot's "lend again what comes back" setting.
+  ['RelendReturnsSet', ['owner']],
   // #3811 — the owner's one lending balance per lending asset. A withdrawal
   // names who ran it (`by`): the owner, its controller, or a keeper.
   ['LendingBalanceAdded', ['owner']],

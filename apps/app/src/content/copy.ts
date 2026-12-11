@@ -5447,7 +5447,6 @@ const copySource = {
     keeperReady: 'A keeper you allow may send the extension for you.',
     keeperNone:
       'No keeper is allowed to extend this loan for you yet. In Settings, turn keeper access on and give a keeper the extend permission; then, with advanced mode on, switch that keeper on for this loan on this page.',
-    keeperPaused: 'Delegated keepers are paused protocol-wide, so no keeper can send an extension right now.',
     keeperUnknown: 'We couldn’t check your keeper permissions for this loan.',
     keeperRetired:
       'This account has been replaced, so the keeper permissions it gave no longer count: no keeper can send an extension for it.',
@@ -7390,6 +7389,7 @@ const copySource = {
       RewardEntryForfeitSettled: 'Rewards forfeited',
       AutoDailyDeducted: 'Daily rental fee paid',
       AutoExtendBorrowerCapsChanged: 'Automatic extension limits updated',
+      TermAfterContinuingSet: 'Term after continuing set',
       AutoExtendLenderCapsChanged: 'Automatic extension limits updated',
       AutoListOptOutCleared: 'Automatic grace-period listing on',
       AutoListOptedOut: 'Automatic grace-period listing off',
@@ -7444,6 +7444,7 @@ const copySource = {
       IntentCalmCheckSet: 'Auto-lend price check changed',
       LenderIntentIntegratorNamed: 'Auto-lend integrator named',
       LenderIntentRateTermsSet: 'Auto-lend rate link set',
+      RelendReturnsSet: 'Auto-lend setting to lend again what comes back changed',
       IntegratorShareSettled: 'Integrator fee share settled',
       ReferralShareSettled: 'Referral fee share settled',
       InviterBound: 'Invitation accepted',
