@@ -20,6 +20,7 @@ import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LenderSideFacet} from "./LenderSideFacet.sol";
+import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibLegAttempt} from "../libraries/LibLegAttempt.sol";
 
@@ -692,8 +693,10 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         // The whole collateral moves, so the lien goes first (it would
-        // otherwise block the vault withdrawal).
-        LibEncumbrance.releaseCollateralLien(loanId);
+        // otherwise block the vault withdrawal). #4399 — through the lien
+        // host, so this facet does not inline the pledged-total write
+        // behind the release (EIP-170).
+        _releaseCollateralLien(loanId);
         arrived = _moveToStoredLender(
             s, loan, loanId, loan.borrower, loan.collateralAsset, loan.collateralAssetType,
             loan.collateralTokenId,
@@ -783,7 +786,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         delete s.parkedLenderLeg[loanId];
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
-        if (p.collateralLien) LibEncumbrance.releaseCollateralLien(loanId);
+        if (p.collateralLien) _releaseCollateralLien(loanId);
         else {
             LibEncumbrance.releaseParkedLeg(p.payer, p.asset, p.amount);
             // #4211 (S5) — the proof that the release draws the parked leg's
@@ -892,6 +895,16 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibFacet.crossFacetCall(
             abi.encodeCall(LenderSideFacet.bookHeldArrival, (loanId, asset, amount, gross, net)),
             bytes4(0)
+        );
+    }
+
+    /// @dev #4399 — a collateral lien release through its one host,
+    ///      `CollateralLienFacet.releaseCollateralLien`, rather than inlined:
+    ///      the release carries the pledged-total record behind it, and this
+    ///      facet has no EIP-170 room for that.
+    function _releaseCollateralLien(uint256 loanId) private {
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(CollateralLienFacet.releaseCollateralLien.selector, loanId), bytes4(0)
         );
     }
 
