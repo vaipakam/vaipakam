@@ -243,7 +243,7 @@ describe('the event history (#3921)', () => {
   });
 
   it('keyed settings events fold per key, and an event without its value says so', () => {
-    expect(eventSettingKey('KeeperTierSet', { asset: '0xAbC' })).toBe('KeeperTierSet(0xabc)');
+    expect(eventSettingKey('ConfidenceTierLowered', { asset: '0xAbC' })).toBe('ConfidenceTierLowered(0xabc)');
     expect(eventSettingKey('AutoExtendEnabledSet', { enabled: true })).toBe('AutoExtendEnabledSet');
   });
 

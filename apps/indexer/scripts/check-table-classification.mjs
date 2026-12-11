@@ -518,9 +518,9 @@ export const CLASSIFICATION = {
   keeper_tier_evidence: {
     class: 'replay-derived',
     reason:
-      'confidence-tier evidence (rule approved 2026-11-29), keeper-PRIVATE (keeper migration 0013) so no ' +
-      'other Worker can forge a step up; an empty table only restarts each asset\'s count toward its next ' +
-      'step (a step down never waits for it), and the chain\'s keeperTier is the record of every tier held',
+      'retired confidence-tier evidence (keeper migration 0013): since #4083 the tier is proven on chain ' +
+      '(ConfidenceTierFacet) and nothing writes this table; kept only because applied migrations are never ' +
+      'edited, and an empty table loses nothing',
   },
   keeper_market_source_answer: {
     class: 'replay-derived',

@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibCarried} from "../src/libraries/LibCarried.sol";
+import {LibTestExposure} from "./helpers/LibTestExposure.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
@@ -1610,6 +1611,9 @@ contract LoanFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
             abi.encode(uint8(2))
         );
+        // #4164 — the ratio sizes from min(measured, proven): the asset has
+        // proven the tier it measures, so the ratio reads tier 2's size.
+        LibTestExposure.setProven(address(diamond), mockCollateralERC20, 2);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(RiskFacet.calculateLTV.selector),

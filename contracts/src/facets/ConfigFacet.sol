@@ -45,7 +45,6 @@ contract ConfigFacet is DiamondAccessControl {
     error TierSizeTooSmall(uint256 provided, uint256 minPad);
     error NonMonotoneTierLtvBps(uint256 t1, uint256 t2, uint256 t3);
     error TierLtvBpsTooHigh(uint256 provided, uint256 maxAllowed);
-    error InvalidLiquidityTier(uint8 provided);
     error PaaListInvalid(string reason);
     // ── Treasury conversion (T-600) ─────────────────────────────────────
     /// @notice The treasury-conversion target list failed validation.
@@ -1452,17 +1451,6 @@ contract ConfigFacet is DiamondAccessControl {
     event TierMaxInitLtvBpsSet(uint16 tier1, uint16 tier2, uint16 tier3);
     /// @custom:event-category informational/config
     event PaaAssetsSet(uint256 count);
-    /// @notice Emitted when the off-chain liquidity-confidence relay
-    ///         (`KEEPER_ROLE`) re-rates an asset. `oldTier` is the
-    ///         pre-write value (0 ⇒ never set; the consumer's
-    ///         `effectiveTier = min(getLiquidityTier, keeperTier)`
-    ///         then reads the on-chain ceiling alone). `newTier` is
-    ///         1..3 (the setter rejects `0` and `> MAX_LIQUIDITY_TIER`).
-    ///         Carrying the prior value lets an auditor / indexer
-    ///         reconstruct the demote / promote sequence from events
-    ///         alone, without replaying storage reads per emit.
-    /// @custom:event-category informational/config
-    event KeeperTierSet(address indexed asset, uint8 oldTier, uint8 newTier);
 
     /// @notice Master kill-switch for the depth-tiered init-LTV cap.
     ///         Default `false` — the loan-init gate stays exactly
@@ -2022,37 +2010,6 @@ contract ConfigFacet is DiamondAccessControl {
         emit PaaAssetsSet(n);
     }
 
-    /// @notice Off-chain liquidity-confidence relay write (§4.1.b item 2)
-    ///         — re-rate `asset` to `tier` (1..3). `effectiveTier(asset)
-    ///         = min(getLiquidityTier(asset), tier)`, so this can only
-    ///         ever *lower* an asset's effective tier toward the
-    ///         no-keeper Tier-1 baseline, never raise it above the
-    ///         on-chain ceiling; a compromised `KEEPER_ROLE` key is
-    ///         bounded accordingly. The relay promotes one step at a time
-    ///         on accumulated 0x/1inch confidence and demotes immediately
-    ///         on observed degradation (the process is §4.4 step 5).
-    ///         #910 / #3351 — it reaches open loans only through the
-    ///         figures read live; the discounted liquidation's tier and
-    ///         discount are stamped at each loan's start and never move.
-    /// @dev    KEEPER_ROLE-only (admin = DEFAULT_ADMIN_ROLE → governance
-    ///         can rotate the keeper EOA). `tier == 0` is rejected — the
-    ///         stored-zero default already reads as Tier 1, and demoting
-    ///         *below* the no-keeper baseline isn't a thing (use
-    ///         `AdminFacet.pauseAsset` to take an asset out entirely).
-    function setKeeperTier(address asset, uint8 tier) external {
-        // #633 / #1638 — KEEPER_ROLE, and the global keeper pause is off: this
-        // risk-affecting write feeds loan-init LTV limits, so a compromised
-        // keeper key must not move tiers while keepers appear paused.
-        LibAuth.requireActiveKeeper();
-        if (asset == address(0)) revert IVaipakamErrors.InvalidAsset();
-        if (tier == 0 || tier > LibVaipakam.MAX_LIQUIDITY_TIER) revert InvalidLiquidityTier(tier);
-        // Capture pre-write value so the emitted event carries the full
-        // transition (oldTier → newTier) — see F-3 in the C.1 audit doc.
-        uint8 oldTier = LibVaipakam.storageSlot().keeperTier[asset];
-        LibVaipakam.storageSlot().keeperTier[asset] = tier;
-        emit KeeperTierSet(asset, oldTier, tier);
-    }
-
     /**
      * @notice #956 (#921 item 5) — set the per-asset minimum partial-repayment
      *         floor, in bps of remaining principal.
@@ -2228,14 +2185,6 @@ contract ConfigFacet is DiamondAccessControl {
     ///         the frontend never sees a misleading empty array.
     function getPaaAssets() external view returns (address[] memory) {
         return LibVaipakam.effectivePaaAssets();
-    }
-
-    /// @notice The *effective* keeper-confidence tier for `asset`
-    ///         (1..3) — stored-zero reads as Tier 1, matching how
-    ///         `OracleFacet.getEffectiveLiquidityTier` resolves it.
-    function getKeeperTier(address asset) external view returns (uint8) {
-        if (asset == address(0)) return 0;
-        return LibVaipakam.effectiveKeeperTier(asset);
     }
 
     /// @notice One-call bundle of the depth-tier governance globals for

@@ -21,7 +21,7 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
  */
 library LibTestCollateralCut {
     function concentrationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](16);
         s[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         s[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         s[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -29,16 +29,26 @@ library LibTestCollateralCut {
         s[4] = CollateralConcentrationFacet.getConcentration.selector;
         s[5] = CollateralConcentrationFacet.newLoanInitLtvCapBps.selector;
         s[6] = CollateralConcentrationFacet.loanConcentrationAtInit.selector;
+        s[7] = CollateralConcentrationFacet.setExposureLimit.selector;
+        s[8] = CollateralConcentrationFacet.getExposure.selector;
+        s[9] = CollateralConcentrationFacet.previewNewExposure.selector;
+        s[10] = CollateralConcentrationFacet.openingCap.selector;
+        s[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
+        s[12] = CollateralConcentrationFacet.previewOpeningExposure.selector;
+        s[13] = CollateralConcentrationFacet.countPledged.selector;
+        s[14] = CollateralConcentrationFacet.setPledgedAmount.selector;
+        s[15] = CollateralConcentrationFacet.getPledgeRecord.selector;
     }
 
     function lienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](7);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
         s[3] = CollateralLienFacet.recreateCollateralLien.selector;
         s[4] = CollateralLienFacet.rekeyCollateralLienOnRefinance.selector;
         s[5] = CollateralLienFacet.encumberLenderProceeds.selector;
+        s[6] = CollateralLienFacet.pledgeRecordStep.selector;
     }
 
     /// @notice `cuts` with both collateral hosts appended.

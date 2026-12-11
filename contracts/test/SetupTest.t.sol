@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestExposure} from "./helpers/LibTestExposure.sol";
 import {LibTestOutflow} from "./helpers/LibTestOutflow.sol";
 import {LibTestVaultEndpoints} from "./helpers/LibTestVaultEndpoints.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -76,6 +77,7 @@ import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
+import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -730,7 +732,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](161);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](162);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1495,6 +1497,11 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(VaultAssetRepayFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVaultAssetRepayFacetSelectors()
+        // #4083 — the on-chain confidence tier.
+        cuts[161] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConfidenceTierFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getConfidenceTierFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).
@@ -1779,6 +1786,12 @@ contract SetupTest is Test {
         );
         mockOraclePrice(mockERC20, 1e8, 8); // $1 price, 8 decimals
         mockOraclePrice(mockCollateralERC20, 1e8, 8); // $1 price, 8 decimals
+        // #4164 — the two ERC-20s have proven a deep tier, so the exposure
+        // limit (which at a fresh deploy is the $100,000 floor) does not
+        // refuse a suite's loans; caps still read the effective tier. A suite
+        // about the limit sets the proven tier back (ExposureLimitTest).
+        LibTestExposure.deepAsset(address(diamond), mockCollateralERC20, 3);
+        LibTestExposure.deepAsset(address(diamond), mockERC20, 3);
 
         // Set trade allowance (assume allowed)
         vm.prank(owner);

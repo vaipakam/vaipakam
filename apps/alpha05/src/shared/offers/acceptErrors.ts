@@ -63,6 +63,12 @@ export const ACCEPT_ERRORS = [
   // #3844 — a request posted to take over a named loan's obligation; only
   // that loan's handover consumes it.
   'TakeoverOffer',
+  // #4164 — the loan's collateral would take its asset's pledged value past
+  // the platform's exposure limit for that asset.
+  'ExposureLimitReached',
+  // #4399 — the collateral asset's pledged total is short, so new loans in it
+  // are stopped until the record is corrected.
+  'PledgeRecordShort',
 ] as const;
 export type AcceptErrorName = (typeof ACCEPT_ERRORS)[number] | 'Unrecognised';
 

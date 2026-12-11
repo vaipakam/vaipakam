@@ -188,29 +188,17 @@ export interface LateFeeSchedule {
   capBps: bigint;
 }
 
-/** The latest sequencer outage and its recovery window, the shape of
- *  `LoanClockFacet.getSequencerOutageWindow` (#3410). Both zero where no
- *  sequencer feed is set. */
-export interface SequencerOutageWindow {
-  downAt: bigint;
-  windowEnd: bigint;
-}
-
 /**
  * When the late fee starts counting, for a fee priced at `asOf`:
- * `LibLoanClock.lateFeeStart` (#3410). The effective due date (`maturity`,
- * already moved by the pause credit), moved later by the part of the latest
- * sequencer outage window that falls between it and `asOf`: no late fee runs
- * for time a borrower could not act in.
+ * `LibLoanClock.lateFeeStart` (#3410, #4404). The effective due date
+ * (`maturity`, already moved by the pause credit), moved later by
+ * `outageTotal`, the time between it and `asOf` that fell inside ANY
+ * sequencer outage window, as `LoanClockFacet.getSequencerOutageBetween`
+ * reports it for that span: no late fee runs for time a borrower could not
+ * act in. Before the due date nothing moves.
  */
-export function lateFeeStartAt(
-  maturity: bigint,
-  outage: SequencerOutageWindow,
-  asOf: bigint,
-): bigint {
-  const lo = outage.downAt > maturity ? outage.downAt : maturity;
-  const hi = outage.windowEnd < asOf ? outage.windowEnd : asOf;
-  return hi > lo ? maturity + (hi - lo) : maturity;
+export function lateFeeStartAt(maturity: bigint, outageTotal: bigint, asOf: bigint): bigint {
+  return asOf > maturity ? maturity + outageTotal : maturity;
 }
 
 /**

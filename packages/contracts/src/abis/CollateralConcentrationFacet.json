@@ -1,6 +1,35 @@
 [
   {
     "type": "function",
+    "name": "countPledged",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "maxLoans",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "finished",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "cursor",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "getAssetConcentrationThresholds",
     "inputs": [
       {
@@ -103,6 +132,11 @@
             "name": "loweredCapBinds",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "short",
+            "type": "bool",
+            "internalType": "bool"
           }
         ]
       }
@@ -128,6 +162,143 @@
         "name": "lowestTierStepBps",
         "type": "uint16",
         "internalType": "uint16"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getExposure",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "e",
+        "type": "tuple",
+        "internalType": "struct CollateralConcentrationFacet.Exposure",
+        "components": [
+          {
+            "name": "pledged",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "pledgedValue",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "measuredTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "provenTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "depthTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "depthRef",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "limitX100",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "limitValue",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "limitAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "roomValue",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "roomAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "priced",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "short",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "getPledgeRecord",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "pledged",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "record",
+        "type": "tuple",
+        "internalType": "struct LibVaipakam.PledgeRecord",
+        "components": [
+          {
+            "name": "short",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "counting",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "cursor",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "shortSince",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "running",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
       }
     ],
     "stateMutability": "view"
@@ -187,6 +358,126 @@
   },
   {
     "type": "function",
+    "name": "openingCap",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "capBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "tier",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "level",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "loweredCapBinds",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "previewNewExposure",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "admitted",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "roomAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "previewOpeningExposure",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "admitted",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "roomAmount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "short",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "requireExposureRoom",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "setAssetConcentrationConfig",
     "inputs": [
       {
@@ -226,6 +517,37 @@
         "name": "lowestTierStepBps",
         "type": "uint16",
         "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setExposureLimit",
+    "inputs": [
+      {
+        "name": "limitX100",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "setPledgedAmount",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [],
@@ -282,6 +604,63 @@
     "anonymous": false
   },
   {
+    "type": "event",
+    "name": "ExposureLimitSet",
+    "inputs": [
+      {
+        "name": "limitX100",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PledgeStopEnded",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PledgedAmountCorrected",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "before",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "after_",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "byGovernance",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
+      }
+    ],
+    "anonymous": false
+  },
+  {
     "type": "error",
     "name": "AccessControlUnauthorizedAccount",
     "inputs": [
@@ -294,6 +673,27 @@
         "name": "neededRole",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ExposureLimitReached",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "roomLeft",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "pledging",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   },
@@ -325,6 +725,38 @@
         "name": "max",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PledgeBelowLiens",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "liens",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PledgeRecordShort",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
       }
     ]
   },

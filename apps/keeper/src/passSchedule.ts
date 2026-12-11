@@ -166,7 +166,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // misreading (Codex #1913 r1 P1). The 1h TTL that was derived from
     // covers only the off-chain ADVISORY caches, which gate a Tier-3
     // PROMOTION. Demotion is a different path entirely: it re-quotes
-    // 0x/1inch fresh on every invocation and lowers `keeperTier` the
+    // 0x/1inch fresh on every invocation and holds the tier down the
     // moment realized liquidity degrades, with no window at all — the
     // file calls it the fail-safe direction.
     //

@@ -104,6 +104,109 @@
   },
   {
     "type": "function",
+    "name": "previewAcceptOrigination",
+    "inputs": [
+      {
+        "name": "q",
+        "type": "tuple",
+        "internalType": "struct OfferPriceGuardFacet.AcceptOrigination",
+        "components": [
+          {
+            "name": "offerId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "saleLoanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "creator",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "holder",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "acceptor",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "cadence",
+            "type": "tuple",
+            "internalType": "struct LibCadenceAdmission.Terms",
+            "components": [
+              {
+                "name": "lendingAsset",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "amount",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "durationDays",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "cadence",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.PeriodicInterestCadence"
+              },
+              {
+                "name": "assetType",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.AssetType"
+              },
+              {
+                "name": "collateralAssetType",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.AssetType"
+              },
+              {
+                "name": "principalLiquidity",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.LiquidityStatus"
+              },
+              {
+                "name": "collateralLiquidity",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.LiquidityStatus"
+              }
+            ]
+          },
+          {
+            "name": "collateralAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "collateralAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "r",
+        "type": "uint8",
+        "internalType": "enum OfferPriceGuardFacet.OriginationRefusal"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "previewOriginationRefusal",
     "inputs": [
       {
@@ -130,6 +233,11 @@
         "name": "partyB",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "collateralAmount",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [
@@ -1468,6 +1576,27 @@
   },
   {
     "type": "error",
+    "name": "ExposureLimitReached",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "roomLeft",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "pledging",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "FeeEntitlementChargeFailed",
     "inputs": []
   },
@@ -2602,6 +2731,38 @@
       },
       {
         "name": "signed",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PledgeBelowLiens",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "liens",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PledgeRecordShort",
+    "inputs": [
+      {
+        "name": "asset",
         "type": "address",
         "internalType": "address"
       }

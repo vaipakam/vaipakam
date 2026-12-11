@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaultLedger} from "./LibVaultLedger.sol";
+import {LibPledgeRecord} from "./LibPledgeRecord.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibRevert} from "./LibRevert.sol";
@@ -142,7 +143,7 @@ library LibEncumbrance {
             released: false
         });
         _lien(loan.borrower, asset, tokenId, amount);
-        _pledge(asset, loan.collateralAssetType, amount);
+        _pledge(loanId, asset, loan.collateralAssetType, amount);
     }
 
     /// @notice Release a collateral lien in full. Idempotent — already-
@@ -159,7 +160,7 @@ library LibEncumbrance {
         // Every other release, the borrower claim's included, leaves it.
         if (s.parkedLenderLeg[loanId].collateralLien) return;
         _decrementAggregate(lien.user, lien.asset, lien.tokenId, lien.amount);
-        _unpledge(lien.asset, lien.assetType, lien.amount);
+        _unpledge(loanId, lien.asset, lien.assetType, lien.amount);
         lien.released = true;
         // #569 round-7 P1 — zero the per-loan amount on release so a
         // released tombstone can never be mis-read as a live lien. The
@@ -200,7 +201,7 @@ library LibEncumbrance {
             );
         }
         _decrementAggregate(lien.user, lien.asset, lien.tokenId, consumed);
-        _unpledge(lien.asset, lien.assetType, consumed);
+        _unpledge(loanId, lien.asset, lien.assetType, consumed);
         unchecked {
             lien.amount -= consumed;
         }
@@ -248,11 +249,11 @@ library LibEncumbrance {
                 released: false
             });
             _lien(loan.borrower, asset, tokenId, added);
-            _pledge(asset, loan.collateralAssetType, added);
+            _pledge(loanId, asset, loan.collateralAssetType, added);
         } else {
             _lien(lien.user, lien.asset, lien.tokenId, added);
             lien.amount += added;
-            _pledge(lien.asset, lien.assetType, added);
+            _pledge(loanId, lien.asset, lien.assetType, added);
         }
         notifyTierExclusion(loanId, false);
     }
@@ -842,7 +843,7 @@ library LibEncumbrance {
             released: false
         });
         _lien(loan.borrower, asset, tokenId, amount);
-        _pledge(asset, loan.collateralAssetType, amount);
+        _pledge(loanId, asset, loan.collateralAssetType, amount);
         notifyTierExclusion(loanId, false);
     }
 
@@ -909,6 +910,11 @@ library LibEncumbrance {
                 assetType: oldLien.assetType,
                 released: false
             });
+            // #4399 — the total is unchanged; a running count is told the
+            // lien moved loan ids, in case the move crosses its cursor.
+            if (oldLien.assetType == LibVaipakam.AssetType.ERC20) {
+                LibPledgeRecord.move(oldLoanId, newLoanId, oldLien.asset, oldLien.amount);
+            }
             oldLien.released = true;
             // #576 Codex P3 — zero the old per-loan amount on retag, matching
             // `releaseCollateralLien`'s tombstone discipline. The aggregate is
@@ -1123,18 +1129,21 @@ library LibEncumbrance {
     ///      claimed or sold. A re-key that keeps the collateral in place (a
     ///      refinance carry-over, a consolidation) moves nothing. NFT
     ///      collateral is not counted: it has no liquidity tier, so no
-    ///      concentration ratio.
-    function _pledge(address asset, LibVaipakam.AssetType assetType, uint256 amount) private {
+    ///      concentration ratio. #4399 — the move goes through
+    ///      {LibPledgeRecord}, the one writer, named with the loan so a
+    ///      running count folds it in.
+    function _pledge(uint256 loanId, address asset, LibVaipakam.AssetType assetType, uint256 amount) private {
         if (assetType != LibVaipakam.AssetType.ERC20 || amount == 0) return;
-        LibVaipakam.storageSlot().collateralPledged[asset] += amount;
+        LibPledgeRecord.add(loanId, asset, amount);
     }
 
     /// @dev #3685 — take `amount` off `asset`'s pledged total; the mirror of
-    ///      {_pledge}. Checked: a total that would go below zero means the
-    ///      bookkeeping has drifted, and the lien change reverts with it.
-    function _unpledge(address asset, LibVaipakam.AssetType assetType, uint256 amount) private {
+    ///      {_pledge}. #4399 — never refuses the release (PRC-635): a total
+    ///      that would go below zero stops at zero, marks the asset short
+    ///      and stops new exposure in it until a correction (PRC-636).
+    function _unpledge(uint256 loanId, address asset, LibVaipakam.AssetType assetType, uint256 amount) private {
         if (assetType != LibVaipakam.AssetType.ERC20 || amount == 0) return;
-        LibVaipakam.storageSlot().collateralPledged[asset] -= amount;
+        LibPledgeRecord.sub(loanId, asset, amount);
     }
 
     function _decrementAggregate(

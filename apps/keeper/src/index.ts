@@ -51,15 +51,15 @@
  *      `offers` table via the shared D1 binding.
  *
  *   4. `runLiquidityConfidence(env)` — the confidence-tier pass
- *      (liquidityConfidence.ts, rule in tierEvidence.ts, approved
- *      2026-11-29). Per chain: for each ERC-20 collateral asset in an active
- *      loan, ask the 0x / 1inch routes what a sale of each tier's test size
- *      would net; step `keeperTier(asset)` up one at a time only after the
- *      routes and the chain's own measurement have confirmed the depth for
- *      the time at depth (24 hours; 7 days for the top tier), and down at
- *      once. Outside market data only holds the top tier back. Sends need
- *      `LIQUIDITY_TIER_ENABLED`, the signing key and `depthTieredLtvEnabled`;
- *      the evidence is kept regardless.
+ *      (liquidityConfidence.ts, decisions in tierEvidence.ts, #4083). The
+ *      tier is proven on chain (`ConfidenceTierFacet`). Per chain, for each
+ *      ERC-20 asset on a loan or an open offer: record the hour's reading at
+ *      a minute drawn at random and call a step the chain says is due
+ *      (`CONFIDENCE_READING_ENABLED`); ask the 0x / 1inch routes what a sale
+ *      of each tier's test size would net and hold the asset below its tier
+ *      where they clear less, or where outside market data answers against
+ *      it at the top (`LIQUIDITY_TIER_ENABLED`). A hold only lowers, and
+ *      lapses on chain. Every send also needs the signing key.
  *
  *   5. `runLiquidator(env)` — autonomous-liquidation pass
  *      (liquidator.ts). Per chain: enumerate **every** active loan via

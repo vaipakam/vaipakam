@@ -124,7 +124,8 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
                 result.matchAmount,
                 lenderOfferId,
                 st.offers[lenderOfferId].creator,
-                st.offers[borrowerOfferId].creator
+                st.offers[borrowerOfferId].creator,
+                result.reqCollateral
             );
             if (r == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing) {
                 result.errorCode = LibOfferMatch.MatchError.NetworkClosing;
@@ -136,6 +137,10 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
                 result.errorCode = LibOfferMatch.MatchError.PriceGuardRefused;
             } else if (r == OfferPriceGuardFacet.OriginationRefusal.OfferHolderFlagged) {
                 result.errorCode = LibOfferMatch.MatchError.OfferHolderFlagged;
+            } else if (r == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached) {
+                result.errorCode = LibOfferMatch.MatchError.ExposureLimitReached;
+            } else if (r == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort) {
+                result.errorCode = LibOfferMatch.MatchError.PledgeRecordShort;
             }
         }
     }

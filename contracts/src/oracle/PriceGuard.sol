@@ -229,6 +229,11 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     }
 
     /// @inheritdoc IPriceGuard
+    function sequencerOutageBetween(uint256, uint256) external view returns (uint256) {
+        _forward();
+    }
+
+    /// @inheritdoc IPriceGuard
     function sequencerRecoveryPending() external view returns (bool) {
         _forward();
     }

@@ -421,6 +421,12 @@
   //     whose committed flag disagrees with the oracle (flagged and not
   //     registered, or registered and now clean). No fee, nothing to the
   //     keeper. Ships unset.
+  //   - PLEDGE_SHORT_ALERT_ENABLED — 'true' adds the #4399 ops alert for an
+  //     asset whose pledged total is short to the armed upkeep pass.
+  //     Read-only. Ships unset.
+  //   - PLEDGE_COUNT_ENABLED — 'true' adds the #4399 count of the live liens
+  //     (countPledged) for a short asset, or one whose count is running, to
+  //     the armed upkeep pass. Moves no value. Ships unset.
   //   - MATCH_AVAILABILITY_ENABLED — 'true' adds the #4142 internal match
   //     availability record to the liquidator as a read-only last phase:
   //     window episodes in the private database and a weekly report per

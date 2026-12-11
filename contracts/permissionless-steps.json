@@ -56,6 +56,12 @@
       "class": "init",
       "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
     },
+    "CollateralConcentrationFacet.countPledged(address,uint256)": {
+      "class": "keeper",
+      "pass": "protocolUpkeep",
+      "flag": "PLEDGE_COUNT_ENABLED",
+      "evidence": "apps/keeper/src/pledgeRecordUpkeep.ts"
+    },
     "CollectionOfferFacet.createCollectionOffer(struct:LibVaipakam.CreateOfferParams,struct:LibCollateralSet.SetInput,uint16,uint256[],uint64)": {
       "class": "user",
       "why": "the lender posts its own collection offer, funded from its own wallet"
@@ -72,6 +78,18 @@
       "class": "gap",
       "issue": "#3688",
       "why": "pairs a collection offer with a posted borrower offer whose token is in the set, for the usual match share; the keeper matcher does not index collection offers yet"
+    },
+    "ConfidenceTierFacet.callStep(address)": {
+      "class": "keeper",
+      "pass": "liquidityConfidence",
+      "flag": "CONFIDENCE_READING_ENABLED",
+      "evidence": "apps/keeper/src/liquidityConfidence.ts"
+    },
+    "ConfidenceTierFacet.recordReading(address)": {
+      "class": "keeper",
+      "pass": "liquidityConfidence",
+      "flag": "CONFIDENCE_READING_ENABLED",
+      "evidence": "apps/keeper/src/liquidityConfidence.ts"
     },
     "ConsolidationFacet.consolidateCollateralToHolder(uint256)": {
       "class": "user",

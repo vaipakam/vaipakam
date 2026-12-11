@@ -6865,6 +6865,13 @@ const copySource = {
         'This offer can’t be taken right now: this network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing keep working. Nothing was sent.',
       takeoverOffer:
         'This request is reserved for taking over a named loan, so it can’t be accepted or matched. Nothing was sent.',
+      // #4164 — the platform's exposure limit for the collateral asset.
+      exposureLimitReached:
+        'This offer can’t be taken right now: its collateral would take the total pledged in that asset past the platform’s limit for it. The room can come back as loans in that asset close or as the asset proves deeper markets. Nothing was sent.',
+      // #4399 — the asset's pledged total is short; new loans in it are
+      // stopped until a correction.
+      pledgeRecordShort:
+        'This offer can’t be taken right now: new loans against this collateral asset are stopped until the platform’s record of the total pledged in it is corrected. Loans already open are not affected. Nothing was sent.',
       // A refusal we have no words for — the app can be older than the
       // deployment it is talking to, and this vocabulary grows by
       // appending. Says only what is certainly true.

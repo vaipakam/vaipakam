@@ -199,6 +199,14 @@ contract CollateralSwapFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
         address lender,
         uint8 slot
     ) private {
+        // #4164 (PRC-540, PRC-541) — the swap is new exposure in the new
+        // asset and counts there in full: its exposure limit is asked here,
+        // after the sale, on the amount measured in the vault and before the
+        // new lien is written, in the same transaction, so a refusal undoes
+        // the sale. The old pledge was in another asset, so its release frees
+        // room only there. #4399 (PRC-636) — a short new asset refuses; a
+        // short old asset does not, since on that side this is a release.
+        CollateralConcentrationFacet(address(this)).requireExposureRoom(newAsset, amount);
         LibLoanCollateral.replaceAsset(loan, newAsset, amount);
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(CollateralLienFacet.recreateCollateralLien.selector, loanId), bytes4(0)

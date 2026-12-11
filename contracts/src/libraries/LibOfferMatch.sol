@@ -140,7 +140,16 @@ library LibOfferMatch {
         // #3844 — the borrower offer was posted to take over a loan's
         // obligation; only that loan's handover consumes it, so `matchOffers`
         // reverts `TakeoverOfferNotFillable`. Appended.
-        TakeoverOffer
+        TakeoverOffer,
+        // #4164 — the loan's collateral would take its asset's pledged value
+        // past the exposure limit (PRC-540); loan creation reverts
+        // `ExposureLimitReached`. Reported by the match and intent previews.
+        // Appended.
+        ExposureLimitReached,
+        // #4399 (PRC-636) — the collateral asset's pledged total is short, so
+        // new exposure in it is stopped until the record is corrected; loan
+        // creation reverts `PledgeRecordShort`. Appended.
+        PledgeRecordShort
     }
 
     /// @notice Structured return from `previewMatch`. Bots check

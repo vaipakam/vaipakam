@@ -6,6 +6,7 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
+import {LibPledgeRecord} from "../libraries/LibPledgeRecord.sol";
 
 /**
  * @title  CollateralLienFacet
@@ -82,6 +83,18 @@ contract CollateralLienFacet {
     ///         NFT-rental loans. See {LibEncumbrance.recreateCollateralLien}.
     function recreateCollateralLien(uint256 loanId) external onlyDiamondInternal {
         LibEncumbrance.recreateCollateralLien(loanId, LibVaipakam.storageSlot().loans[loanId]);
+    }
+
+    /// @notice #4399 — the rare part of a change to an asset's pledged total:
+    ///         a lien change while a count runs, and a release larger than the
+    ///         total (PRC-635, PRC-637). See {LibPledgeRecord.step}.
+    /// @dev    The one host {LibPledgeRecord} self-calls, so the facets that
+    ///         change liens carry one call site instead of the step's code.
+    function pledgeRecordStep(uint8 kind, uint256 loanId, uint256 toId, address asset, uint256 amount)
+        external
+        onlyDiamondInternal
+    {
+        LibPledgeRecord.step(kind, loanId, toId, asset, amount);
     }
 
     /// @notice Carry the old loan's collateral lien to the loan a carry-over

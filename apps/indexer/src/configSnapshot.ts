@@ -92,7 +92,11 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   'LiquidityTierSizesSet',
   'TierMaxInitLtvBpsSet',
   'PaaAssetsSet',
-  'KeeperTierSet',
+  // The on-chain confidence tier's governed settings and lowerings (#4083);
+  // the keeper's readings, steps and holds are not settings.
+  'ConfidenceTierConfigSet',
+  'ConfidenceTierLowered',
+  'ConfidenceLoweringLifted',
   'RiskAccessGateEnabledSet',
   'DiscountPathEnabledSet',
   'TierLiqDiscountBpsSet',

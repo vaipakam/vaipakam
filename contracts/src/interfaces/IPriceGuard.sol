@@ -216,6 +216,15 @@ interface IPriceGuard {
         view
         returns (bool ok, uint256 price, uint8 decimals);
 
+    /// @notice The total time from `from` to `to` (never past now) inside
+    ///         any sequencer outage window: every outage the uptime feed's
+    ///         rounds show in that span and the unreadable-sequencer episode,
+    ///         merged, each with its recovery window (#4404). Zero where the
+    ///         network has no sequencer feed. The feed's rounds are read back
+    ///         a bounded number; history in the span left unread counts as
+    ///         outage, so the figure is never less than the true one.
+    function sequencerOutageBetween(uint256 from, uint256 to) external view returns (uint256);
+
     /// @notice {sequencerOutageWindow} at a guard epoch (the uptime feed is
     ///         guard config; the registry plays no part).
     function sequencerOutageWindowAt(uint64 guardEpoch) external view returns (uint256 downAt, uint256 windowEnd);

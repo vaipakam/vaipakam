@@ -10,6 +10,8 @@ import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LegalFacet} from "./LegalFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
+import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
+import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
 
 /**
  * @title  OfferPriceGuardFacet
@@ -199,7 +201,42 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         // token, who owns the loan side that offer creates, is flagged by
         // the sanctions oracle.
         // The accept refuses `SanctionedAddress(holder)`. Appended.
-        OfferHolderFlagged
+        OfferHolderFlagged,
+        // #4164 — the loan's collateral would take its asset's pledged value
+        // past the exposure limit (PRC-540): loan opening refuses
+        // `ExposureLimitReached`. Appended.
+        ExposureLimitReached,
+        // #4399 (PRC-636) — the collateral asset's pledged total is short,
+        // so new exposure in it is stopped until the record is corrected:
+        // loan opening refuses `PledgeRecordShort(asset)`. Appended.
+        PledgeRecordShort
+    }
+
+    /// @notice #4164 — what the accept preview asks of the origination rules
+    ///         for a loan opened now from an offer (see
+    ///         {previewAcceptOrigination}).
+    /// @param offerId          The offer; 0 for a signed offer not yet stored.
+    /// @param saleLoanId       The live loan a lender-sale vehicle sells, or 0.
+    ///                         A vehicle's seller is not asked the Terms, its
+    ///                         token holder is not screened and its cadence is
+    ///                         exempt, as loan creation exempts them.
+    /// @param creator          The offer's creator.
+    /// @param holder           The holder of the offer's token (the creator
+    ///                         for an unstored offer).
+    /// @param acceptor         The accepting party.
+    /// @param cadence          The terms the cadence rule is asked on.
+    /// @param collateralAsset  The collateral the loan pledges.
+    /// @param collateralAmount What it pledges; 0 or a non-ERC-20 pledge asks
+    ///                         no exposure question.
+    struct AcceptOrigination {
+        uint256 offerId;
+        uint256 saleLoanId;
+        address creator;
+        address holder;
+        address acceptor;
+        LibCadenceAdmission.Terms cadence;
+        address collateralAsset;
+        uint256 collateralAmount;
     }
 
     /**
@@ -208,8 +245,10 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
      *         `partyA` and `partyB` (0 = skip), where `otherOfferId` (0 =
      *         none) is the other maker's offer in a match: the screens on the
      *         closing state, the holder of each offer's token where it is not
-     *         the creator (#3744), the parties' Terms acceptance, the cadence rule, then the
-     *         price-move guards, in loan creation's order.
+     *         the creator (#3744), the parties' Terms acceptance, the exposure
+     *         limit on `collateralAmount` of the offer's collateral (#4164),
+     *         the cadence rule, then the price-move guards, in loan
+     *         creation's order.
      * @dev The match and standing-intent previews ask it; each check asks
      *      the entry loan creation itself calls, so the refusal is the one it
      *      would raise. Not for a lender-sale vehicle, which the cadence rule
@@ -222,7 +261,8 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         uint256 principal,
         uint256 otherOfferId,
         address partyA,
-        address partyB
+        address partyB,
+        uint256 collateralAmount
     ) external view returns (OriginationRefusal) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (uint64 closingSince, address blocked,) = LegalFacet(address(this)).openingBlocker(partyA, partyB);
@@ -233,14 +273,53 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         if (held == OriginationRefusal.None && otherOfferId != 0) held = _holderRefusal(s, otherOfferId);
         if (held != OriginationRefusal.None) return held;
         if (blocked != address(0)) return OriginationRefusal.TermsNotAccepted;
-        try OfferPreviewFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(s.offers[offerId], principal)) {} catch {
+        LibVaipakam.Offer storage o = s.offers[offerId];
+        OriginationRefusal ex = _exposureRefusal(offerId, o.collateralAssetType, o.collateralAsset, collateralAmount);
+        if (ex != OriginationRefusal.None) return ex;
+        try OfferPreviewFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(o, principal)) {} catch {
             return OriginationRefusal.CadenceNotAdmitted;
         }
-        if (s.offerPriceGuard[offerId].maxMoveBps != 0 || s.offerPriceGuard[otherOfferId].maxMoveBps != 0) {
-            try OfferPriceGuardFacet(address(this)).requireOfferPriceGuardsClear(offerId, otherOfferId) {} catch {
-                return OriginationRefusal.PriceGuardRefused;
+        return _guardsClear(s, offerId, otherOfferId) ? OriginationRefusal.None : OriginationRefusal.PriceGuardRefused;
+    }
+
+    /**
+     * @notice #4164 — the origination rules the accept preview reports, in
+     *         loan creation's order: the closing state and the parties'
+     *         Terms (the seller of a lender-sale vehicle is not asked, and
+     *         the holder of the offer's token is asked where it is not the
+     *         creator), the exposure limit, the cadence rule (a vehicle is
+     *         exempt), then the offer's price-move guard.
+     * @dev    The accept and signed-offer previews ask it with the offer's
+     *         values, so an offer not yet stored is asked the same rules.
+     *         It shares every check with {previewOriginationRefusal}, which
+     *         the match and intent previews ask, so the three previews cannot
+     *         disagree. Holder sanctions are the accept preview's own earlier
+     *         check, so they are not asked again here.
+     */
+    function previewAcceptOrigination(AcceptOrigination calldata q) external view returns (OriginationRefusal r) {
+        r = _opening(q.saleLoanId == 0 ? q.creator : address(0), q.acceptor);
+        if (r == OriginationRefusal.None && q.saleLoanId == 0 && q.holder != q.creator) r = _opening(q.holder, address(0));
+        if (r != OriginationRefusal.None) return r;
+        r = _exposureRefusal(q.offerId, q.cadence.collateralAssetType, q.collateralAsset, q.collateralAmount);
+        if (r != OriginationRefusal.None) return r;
+        if (q.saleLoanId == 0) {
+            try OfferPreviewFacet(address(this)).requireCadenceAdmitted(q.cadence) {} catch {
+                return OriginationRefusal.CadenceNotAdmitted;
             }
         }
+        if (!_guardsClear(LibVaipakam.storageSlot(), q.offerId, 0)) return OriginationRefusal.PriceGuardRefused;
+    }
+
+    /// @dev The opening rule's refusal for a loan between `a` and `b` (0 =
+    ///      skip): the closing state first, then the parties' Terms. A failed
+    ///      read refuses as the Terms refusal, never as an all-clear.
+    function _opening(address a, address b) private view returns (OriginationRefusal) {
+        (bool ok, bytes memory ret) =
+            address(this).staticcall(abi.encodeWithSelector(LegalFacet.openingBlocker.selector, a, b));
+        if (!ok) return OriginationRefusal.TermsNotAccepted;
+        (uint64 closingSince, address wallet,) = abi.decode(ret, (uint64, address, uint32));
+        if (closingSince != 0) return OriginationRefusal.NetworkClosing;
+        if (wallet != address(0)) return OriginationRefusal.TermsNotAccepted;
         return OriginationRefusal.None;
     }
 
@@ -260,6 +339,39 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
             cadence: o.periodicInterestCadence,
             principal: principal
         });
+    }
+
+    /// @dev #4164 — whether the exposure limit admits a loan from `offerId`
+    ///      pledging `amount` of `asset`: asked of the concentration host by
+    ///      the rule loan opening applies. A pledge that is not ERC-20 is not
+    ///      counted and asks nothing. #4399 — a refusal for a short pledged
+    ///      total is reported as its own member.
+    function _exposureRefusal(uint256 offerId, LibVaipakam.AssetType assetType, address asset, uint256 amount)
+        private
+        view
+        returns (OriginationRefusal)
+    {
+        if (assetType != LibVaipakam.AssetType.ERC20 || amount == 0) return OriginationRefusal.None;
+        (bool admitted,, bool short) =
+            CollateralConcentrationFacet(address(this)).previewOpeningExposure(offerId, asset, amount);
+        if (admitted) return OriginationRefusal.None;
+        return short ? OriginationRefusal.PledgeRecordShort : OriginationRefusal.ExposureLimitReached;
+    }
+
+    /// @dev Whether the price-move guards on `offerId` and `otherOfferId`
+    ///      (0 = none) let a fill through now; asked only when one of them
+    ///      carries a guard, as loan creation asks.
+    function _guardsClear(LibVaipakam.Storage storage s, uint256 offerId, uint256 otherOfferId)
+        private
+        view
+        returns (bool)
+    {
+        if (s.offerPriceGuard[offerId].maxMoveBps == 0 && s.offerPriceGuard[otherOfferId].maxMoveBps == 0) return true;
+        try OfferPriceGuardFacet(address(this)).requireOfferPriceGuardsClear(offerId, otherOfferId) {
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     /// @dev #3744 — the screens on the holder of `offerId`'s token, which

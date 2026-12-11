@@ -125,6 +125,12 @@ contract CheckpointChainInvariant is SetupTest, ICheckpointChainPrices {
             abi.encodeWithSelector(OracleFacet.getCloseOutLiquidityTier.selector, mockCollateralERC20),
             abi.encode(uint8(3))
         );
+        // #4083 — the sale floor reads the tier under the confidence cap.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(3))
+        );
         handler = new CheckpointChainHandler(address(diamond), this, mockCollateralERC20, mockERC20, START8);
         targetContract(address(handler));
         bytes4[] memory sel = new bytes4[](5);

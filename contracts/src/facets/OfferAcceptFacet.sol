@@ -1912,7 +1912,15 @@ contract OfferAcceptFacet is
         // consumes it, so `_acceptOffer` reverts `TakeoverOfferNotFillable`.
         // Ordered where `_acceptOffer` orders it, beside the collection-parent
         // refusal. APPENDED.
-        TakeoverOffer
+        TakeoverOffer,
+        // #4164 — the loan's collateral would take its asset's pledged value
+        // past the exposure limit (PRC-540); loan creation reverts
+        // `ExposureLimitReached`. APPENDED.
+        ExposureLimitReached,
+        // #4399 (PRC-636) — the collateral asset's pledged total is short, so
+        // new exposure in it is stopped until the record is corrected; loan
+        // creation reverts `PledgeRecordShort`. APPENDED.
+        PledgeRecordShort
     }
 
     /// @notice Projection of the loan that would land if the supplied

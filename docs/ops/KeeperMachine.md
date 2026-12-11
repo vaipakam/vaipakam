@@ -603,9 +603,10 @@ journalctl -u vaipakam-keeper -f
    `PREPAY_SALE_SANCTIONS_SYNC_ENABLED`, its tier-push retry step
    `TIER_PUSH_RETRY_ENABLED`, its tier-exclusion refresh step
    `TIER_EXCLUSION_REFRESH_ENABLED`, its reward-entry index compaction step
-   `REWARD_INDEX_COMPACT_ENABLED`, and its sanctions-flag refresh step
-   `SANCTIONS_FLAG_REFRESH_ENABLED`; none of the four has a cadence of its
-   own),
+   `REWARD_INDEX_COMPACT_ENABLED`, its sanctions-flag refresh step
+   `SANCTIONS_FLAG_REFRESH_ENABLED`, and its pledge record step's alert and
+   count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399); none
+   of them has a cadence of its own),
    `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
    availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every minute),
@@ -666,11 +667,13 @@ journalctl -u vaipakam-keeper -f
    the app's asset trust tiers read; off-chain only, it sends no
    transaction, and while it is unarmed the app shows no tier newer than the
    last list written),
-   `LIQUIDITY_TIER_ENABLED` (the `setKeeperTier` sends of
-   `liquidityConfidence`, the confidence-tier pass; it measures either way,
-   but a step is proven only by sends). **Arm it at every fresh deploy as
-   soon as the Diamond exists, not at launch**, so readings count from hour
-   0. Lending is announced only once each launch asset holds its first two
+   `CONFIDENCE_READING_ENABLED` (the `recordReading` and `callStep` sends of
+   `liquidityConfidence`, the confidence-tier pass, #4083: the chain proves a
+   step only from readings anyone may record, so without them no asset earns
+   a step) and `LIQUIDITY_TIER_ENABLED` (its `holdTier` sends, which can only
+   lower a proven tier). **Arm `CONFIDENCE_READING_ENABLED` at every fresh
+   deploy as soon as the Diamond exists, not at launch**, so readings count
+   from hour 0. Lending is announced only once each launch asset holds its first two
    steps, about 48 clearing hours later (see "Warm-up before announcing
    lending" in [`DeploymentRunbook.md`](DeploymentRunbook.md)). Its read-only
    ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`,

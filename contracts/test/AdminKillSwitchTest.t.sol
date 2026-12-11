@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
@@ -59,22 +60,22 @@ contract AdminKillSwitchTest is SetupTest {
         AdminFacet(address(diamond)).stopKeeper(owner);
         vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.KeeperStopped.selector, owner));
-        ConfigFacet(address(diamond)).setKeeperTier(asset, 2);
+        ConfidenceTierFacet(address(diamond)).holdTier(asset, 1, ConfidenceTierFacet.HoldReason.SaleRouteShort);
         vm.prank(owner);
         AdminFacet(address(diamond)).unstopKeeper(owner);
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setKeeperTier(asset, 2);
-        assertEq(ConfigFacet(address(diamond)).getKeeperTier(asset), 2);
+        ConfidenceTierFacet(address(diamond)).holdTier(asset, 1, ConfidenceTierFacet.HoldReason.SaleRouteShort);
+        assertTrue(ConfidenceTierFacet(address(diamond)).getConfidenceTier(asset).holdInForce);
     }
 
-    function test_keepersPaused_blocksSetKeeperTier() public {
+    function test_keepersPaused_blocksConfidenceHold() public {
         address asset = makeAddr("tierAsset");
         vm.prank(owner);
         AdminFacet(address(diamond)).setKeepersPaused(true);
         // owner holds KEEPER_ROLE: the pause, not the role, refuses it.
         vm.prank(owner);
         vm.expectRevert(IVaipakamErrors.KeepersPaused.selector);
-        ConfigFacet(address(diamond)).setKeeperTier(asset, 2);
+        ConfidenceTierFacet(address(diamond)).holdTier(asset, 1, ConfidenceTierFacet.HoldReason.SaleRouteShort);
         // A non-keeper still sees the role error while paused.
         vm.prank(STRANGER);
         vm.expectRevert(
@@ -84,13 +85,15 @@ contract AdminKillSwitchTest is SetupTest {
                 LibAccessControl.KEEPER_ROLE
             )
         );
-        ConfigFacet(address(diamond)).setKeeperTier(asset, 2);
-        // Unpaused, the keeper write goes through.
+        ConfidenceTierFacet(address(diamond)).holdTier(asset, 1, ConfidenceTierFacet.HoldReason.SaleRouteShort);
+        // Unpaused, the keeper's hold goes through.
         vm.prank(owner);
         AdminFacet(address(diamond)).setKeepersPaused(false);
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setKeeperTier(asset, 2);
-        assertEq(ConfigFacet(address(diamond)).getKeeperTier(asset), 2);
+        ConfidenceTierFacet(address(diamond)).holdTier(asset, 1, ConfidenceTierFacet.HoldReason.SaleRouteShort);
+        ConfidenceTierFacet.ConfidenceView memory v = ConfidenceTierFacet(address(diamond)).getConfidenceTier(asset);
+        assertTrue(v.holdInForce);
+        assertEq(v.holdTier, 1);
     }
 
     // ─── Flag 3: swap-venue pause ───────────────────────────────────────────

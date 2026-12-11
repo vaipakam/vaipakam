@@ -194,6 +194,20 @@ interface IVaipakamErrors {
     ///         a Tier-0 (illiquid / untierable) collateral makes the cap
     ///         `0`, so any positive LTV reverts this.
     error InitLtvAboveTier(uint256 ltv, uint256 tierCapBps);
+    /// @notice #4164 (PRC-540) — the step would take the value pledged in
+    ///         `asset` past its exposure limit. `roomLeft` is how much more of
+    ///         `asset` may be pledged now and `pledging` what the step adds,
+    ///         both in the asset's own units.
+    error ExposureLimitReached(address asset, uint256 roomLeft, uint256 pledging);
+    /// @notice #4399 (PRC-636) — new exposure in `asset` is stopped: its
+    ///         pledged total is short (a release once took more than it
+    ///         held), so the limit reads it as full until the record is
+    ///         corrected by a count or by governance (PRC-637).
+    error PledgeRecordShort(address asset);
+    /// @notice #4399 (PRC-638) — governance's correction of `asset`'s pledged
+    ///         total to `amount` is below `liens`, the total of its live
+    ///         collateral liens now.
+    error PledgeBelowLiens(address asset, uint256 amount, uint256 liens);
     /// @notice #662 — the illiquid LTV/HF bypass was reached for a leg the
     ///         acceptor's signed `AcceptTerms` did not name as that exact
     ///         illiquid asset. Enforced at the bypass site

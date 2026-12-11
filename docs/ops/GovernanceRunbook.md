@@ -1571,9 +1571,9 @@ ledgers that were never deployed makes the ceremony unreachable on a branch Gate
 B explicitly permits. What still applies on the dark branch: `KEEPER_ROLE` on Base (3b's canonical
 half) **and on every dark mirror the Worker still resolves** — `KEEPER_ENABLED`
 runs the liquidity-confidence pass on each of them and submits the role-gated
-`setKeeperTier`, so a dark mirror without the role has its risk-tier updates
+`holdTier` (and records the permissionless confidence readings), so a dark mirror without the role has its tier holds
 reverting; Base funding (3d) **and native gas on every dark mirror the Worker resolves**,
-since the liquidity-confidence pass signs `setKeeperTier` there and an unfunded
+since the liquidity-confidence pass signs `holdTier`, `recordReading` and `callStep` there and an unfunded
 signer leaves those writes failing; the RL-4 readback (3f-bis); and
 `KEEPER_ENABLED` with its tail confirmation. **NOT 3c** — there is no Base→mirror
 remittance to authorize — and **not** `REWARD_COMMIT_ENABLED` or

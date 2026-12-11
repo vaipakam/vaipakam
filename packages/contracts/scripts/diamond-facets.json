@@ -76,6 +76,7 @@
     "CollateralSwapFacet",
     "CollateralSwapCheckFacet",
     "TreasuryParkFacet",
+    "ConfidenceTierFacet",
     "LenderAdvanceFacet",
     "LenderSideFacet",
     "ExitInstructionFacet",

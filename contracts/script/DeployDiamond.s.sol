@@ -101,6 +101,7 @@ import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
+import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -723,6 +724,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         CollateralSwapCheckFacet collateralSwapCheckFacet =
             CollateralSwapCheckFacet(ArtifactDeploy.deploy(type(CollateralSwapCheckFacet).name));
         TreasuryParkFacet treasuryParkFacet = TreasuryParkFacet(ArtifactDeploy.deploy(type(TreasuryParkFacet).name));
+        ConfidenceTierFacet confidenceTierFacet =
+            ConfidenceTierFacet(ArtifactDeploy.deploy(type(ConfidenceTierFacet).name));
         // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
         SaleAdmissionFacet saleAdmissionFacet =
             SaleAdmissionFacet(ArtifactDeploy.deploy(type(SaleAdmissionFacet).name));
@@ -807,7 +810,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
 
         // ── Step 3: Build facet cuts ────────────────────────────────────
         // 37 facets (DiamondCutFacet already added by constructor)
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](160);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](161);
 
         cuts[0] = _buildCut(address(loupeFacet), _getLoupeSelectors());
         cuts[1] = _buildCut(address(ownershipFacet), _getOwnershipSelectors());
@@ -992,6 +995,8 @@ contract DeployDiamond is Script, ArtifactRootBase {
         cuts[158] = _buildCut(address(vaultRepayFacet), _getVaultRepaySelectors());
         // #4210 — repayment by selling a token from the holder's own vault.
         cuts[159] = _buildCut(address(vaultAssetRepayFacet), _getVaultAssetRepaySelectors());
+        // #4083 — the on-chain confidence tier.
+        cuts[160] = _buildCut(address(confidenceTierFacet), _getConfidenceTierSelectors());
         cuts[26] = _buildCut(address(rewardReporterFacet), _getRewardReporterSelectors());
         cuts[27] = _buildCut(address(rewardAggregatorFacet), _getRewardAggregatorSelectors());
         cuts[28] = _buildCut(address(configFacet), _getConfigSelectors());
@@ -1818,6 +1823,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         Deployments.writeFacet("collateralSwapFacet", address(collateralSwapFacet));
         Deployments.writeFacet("collateralSwapCheckFacet", address(collateralSwapCheckFacet));
         Deployments.writeFacet("treasuryParkFacet", address(treasuryParkFacet));
+        Deployments.writeFacet("confidenceTierFacet", address(confidenceTierFacet));
         Deployments.writeFacet("saleAdmissionFacet", address(saleAdmissionFacet));
         Deployments.writeFacet("intentPreviewFacet", address(intentPreviewFacet));
         Deployments.writeFacet("exitInstructionFacet", address(exitInstructionFacet));
@@ -2342,7 +2348,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getOracleSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](23);
+        s = new bytes4[](25);
         s[0] = OracleFacet.checkLiquidity.selector;
         // #3272 part 2 — the price selectors forward to the price guard.
         s[1] = OracleFacet.getAssetPrice.selector;
@@ -2389,6 +2395,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[21] = OracleFacet.warmPricePair.selector;
         // #4009: whether the asset's answer needs a cross-check reading now.
         s[22] = OracleFacet.crossCheckNeeded.selector;
+        // #4083 — the confidence tier's reading, and the close-out tier under it.
+        s[23] = OracleFacet.readConfidenceTier.selector;
+        s[24] = OracleFacet.getEffectiveCloseOutLiquidityTier.selector;
     }
 
     function _getOracleAdminSelectors() internal pure returns (bytes4[] memory s) {
@@ -2748,7 +2757,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      one host of the new-loan init-LTV cap and the per-asset
     ///      collateral concentration it steps down at the High level.
     function _getCollateralConcentrationSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](16);
         s[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         s[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         s[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -2756,12 +2765,21 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = CollateralConcentrationFacet.getConcentration.selector;
         s[5] = CollateralConcentrationFacet.newLoanInitLtvCapBps.selector;
         s[6] = CollateralConcentrationFacet.loanConcentrationAtInit.selector;
+        s[7] = CollateralConcentrationFacet.setExposureLimit.selector;
+        s[8] = CollateralConcentrationFacet.getExposure.selector;
+        s[9] = CollateralConcentrationFacet.previewNewExposure.selector;
+        s[10] = CollateralConcentrationFacet.openingCap.selector;
+        s[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
+        s[12] = CollateralConcentrationFacet.previewOpeningExposure.selector;
+        s[13] = CollateralConcentrationFacet.countPledged.selector;
+        s[14] = CollateralConcentrationFacet.setPledgedAmount.selector;
+        s[15] = CollateralConcentrationFacet.getPledgeRecord.selector;
     }
 
     /// @dev Selectors for `CollateralLienFacet` (#3685) — the collateral-lien
     ///      entries, split off EncumbranceMutateFacet for EIP-170.
     function _getCollateralLienSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](7);
+        s = new bytes4[](8);
         s[0] = CollateralLienFacet.releaseCollateralLien.selector;
         s[1] = CollateralLienFacet.decrementCollateralLien.selector;
         s[2] = CollateralLienFacet.incrementCollateralLien.selector;
@@ -2769,6 +2787,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = CollateralLienFacet.rekeyCollateralLienOnRefinance.selector;
         s[5] = CollateralLienFacet.encumberLenderProceeds.selector;
         s[6] = CollateralLienFacet.returnCollateralAndRelien.selector;
+        s[7] = CollateralLienFacet.pledgeRecordStep.selector;
     }
 
     /// @dev Selectors for `StandingInstructionFacet` (#3681) — the loan
@@ -2793,9 +2812,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      disclosure: a loan's deadlines (#668 / #935, moved off LoanFacet)
     ///      and the sequencer outage that moves them.
     function _getLoanClockSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](2);
+        s = new bytes4[](3);
         s[0] = LoanClockFacet.getLoanDeadlines.selector;
         s[1] = LoanClockFacet.getSequencerOutageWindow.selector;
+        s[2] = LoanClockFacet.getSequencerOutageBetween.selector;
     }
 
     /// @dev Selectors for `FeeLevelsFacet` (#3649, #4226) — the opening fee's
@@ -2929,6 +2949,23 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[4] = OutflowLimitFacet.vaultWithdrawRoom.selector;
         s[5] = OutflowLimitFacet.withdrawWindow.selector;
         s[6] = OutflowLimitFacet.wouldWait.selector;
+    }
+
+    /// @dev Selectors for `ConfidenceTierFacet` (#4083) — the on-chain
+    ///      confidence tier: readings, steps, the keeper hold, the
+    ///      governance lowering, the settings and the reads.
+    function _getConfidenceTierSelectors() internal pure returns (bytes4[] memory s) {
+        s = new bytes4[](10);
+        s[0] = ConfidenceTierFacet.recordReading.selector;
+        s[1] = ConfidenceTierFacet.callStep.selector;
+        s[2] = ConfidenceTierFacet.holdTier.selector;
+        s[3] = ConfidenceTierFacet.lowerTier.selector;
+        s[4] = ConfidenceTierFacet.liftLowering.selector;
+        s[5] = ConfidenceTierFacet.setConfidenceTierConfig.selector;
+        s[6] = ConfidenceTierFacet.getConfidenceTier.selector;
+        s[7] = ConfidenceTierFacet.getConfidenceHour.selector;
+        s[8] = ConfidenceTierFacet.getConfidenceTierConfig.selector;
+        s[9] = ConfidenceTierFacet.confidenceCap.selector;
     }
 
     /// @dev Selectors for `FallbackMatchLegFacet` (see above).
@@ -4479,7 +4516,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     }
 
     function _getConfigSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](87);
+        s = new bytes4[](85); // #4083 -setKeeperTier -getKeeperTier (was 87)
         // Setters
         s[0] = ConfigFacet.setTreasuryFeeBps.selector;
         s[1] = ConfigFacet.setLiquidationConfig.selector;
@@ -4551,7 +4588,6 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // Depth-tiered LTV (Piece B) — governance globals (all default
         // to library constants until set; the master kill-switch
         // `depthTieredLtvEnabled` defaults false) + the off-chain
-        // liquidity-confidence relay write (`setKeeperTier`, KEEPER_ROLE)
         // + the frontend bundle / single-field getters. See
         // docs/DesignsAndPlans/MarketRateWidgetAndDepthTieredLTV.md §4.2.
         s[36] = ConfigFacet.setDepthTieredLtvEnabled.selector;
@@ -4560,10 +4596,10 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[39] = ConfigFacet.setLiquidityTierSizes.selector;
         s[40] = ConfigFacet.setTierMaxInitLtvBps.selector;
         s[41] = ConfigFacet.setPaaAssets.selector;
-        s[42] = ConfigFacet.setKeeperTier.selector;
+        s[42] = ConfigFacet.setMinTermsAgeSec.selector; // #4083: was setKeeperTier
         s[43] = ConfigFacet.getDepthTieredLtvEnabled.selector;
         s[44] = ConfigFacet.getPaaAssets.selector;
-        s[45] = ConfigFacet.getKeeperTier.selector;
+        s[45] = ConfigFacet.getLateFeeSchedule.selector; // #4083: was getKeeperTier
         s[46] = ConfigFacet.getDepthTierConfigBundle.selector;
         // Liquidator hardening (item 2) — close-factor ceiling setter
         // for `RiskFacet.triggerPartialLiquidation`. Default 10_000 = no
@@ -4658,9 +4694,9 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[83] = ConfigFacet.setMaxOpenOffersPerWallet.selector;
         s[84] = ConfigFacet.getMaxOpenOffersPerWallet.selector;
         // #3443 — the minimum age of an offer's terms at fill.
-        s[85] = ConfigFacet.setMinTermsAgeSec.selector;
+        // #4083: index 85 moved to 42
         // The late-fee schedule the fee is charged by.
-        s[86] = ConfigFacet.getLateFeeSchedule.selector;
+        // #4083: index 86 moved to 45
         // #1222 (M3 B1) — cross-chain recycled ledger transparency reads.
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` MOVED to RewardAggregatorFacet
@@ -5025,7 +5061,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
     ///      clear on a posted offer, the view, and the check loan creation
     ///      and the accept and match previews self-call.
     function _getOfferPriceGuardSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](9);
         s[0] = OfferPriceGuardFacet.armOfferPriceGuard.selector;
         s[1] = OfferPriceGuardFacet.setOfferPriceGuard.selector;
         s[2] = OfferPriceGuardFacet.getOfferPriceGuard.selector;
@@ -5034,6 +5070,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         s[5] = OfferPriceGuardFacet.setIntentCalmCheck.selector;
         s[6] = OfferPriceGuardFacet.intentCalmStatus.selector;
         s[7] = OfferPriceGuardFacet.requireIntentPairCalm.selector;
+        s[8] = OfferPriceGuardFacet.previewAcceptOrigination.selector;
     }
 
     function _getForcedSaleSelectors() internal pure returns (bytes4[] memory s) {

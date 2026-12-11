@@ -196,7 +196,9 @@ abstract contract DiamondFacetNames {
     ///      lending vault (#4137).
     ///      159 → 160 with `VaultAssetRepayFacet` (#4210, repayment by
     ///      selling a token from the holder's own vault).
-    function cutFacetNames() internal pure returns (string[160] memory) {
+    ///      160 → 161 with `ConfidenceTierFacet` (#4083 — the on-chain
+    ///      confidence tier).
+    function cutFacetNames() internal pure returns (string[161] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -428,6 +430,8 @@ abstract contract DiamondFacetNames {
             "VaultRepayFacet",
             // Repayment by selling a token from the holder's own vault (#4210).
             "VaultAssetRepayFacet",
+            // The on-chain confidence tier (#4083).
+            "ConfidenceTierFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             // The partial swap-to-repay's settlement (EIP-170 split off

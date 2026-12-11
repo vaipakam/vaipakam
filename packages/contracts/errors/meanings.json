@@ -15,6 +15,34 @@
     "SaleVehicleNotMatchable"
   ],
   "entries": {
+    "ConfidenceAtTop": {
+      "actor": "user",
+      "message": "This token already holds the top confidence tier and has proven it, so there is no further step to take."
+    },
+    "ConfidenceHoldInvalid": {
+      "actor": "operator",
+      "message": "The keeper's hold named a tier at or above the top, or no reason from the fixed list, so it was refused. Nothing changed."
+    },
+    "ConfidenceNotLowered": {
+      "actor": "operator",
+      "message": "No governance lowering stands on this token, so there is nothing to lift."
+    },
+    "ConfidenceStepCapped": {
+      "actor": "user",
+      "message": "Governance has lowered this token's confidence tier, so it cannot step above that level until the lowering is lifted."
+    },
+    "ConfidenceStepLapsed": {
+      "actor": "user",
+      "message": "This token's confidence step has lapsed or is still being restored, so no hour counts toward the next step. Readings must resume and clear for several hours in a row first."
+    },
+    "ConfidenceStepNotDue": {
+      "actor": "user",
+      "message": "This token's next confidence step is not due yet: the chain has not counted enough clearing hours for it. Try again once the counted hours reach the number needed; the token's confidence view shows both."
+    },
+    "ConfidenceStepPaused": {
+      "actor": "user",
+      "message": "Recent readings of this token are failing, so the count toward its next confidence step is paused until they clear again."
+    },
     "AccessControlUnauthorizedAccount": {
       "actor": "user",
       "message": "Your account does not have the required role for this action."
@@ -175,6 +203,18 @@
     "ERC721NonexistentToken": {
       "actor": "user",
       "message": "This NFT does not exist."
+    },
+    "ExposureLimitReached": {
+      "actor": "user",
+      "message": "This loan would take the total pledged in its collateral asset past the platform's limit for that asset now, so nothing was sent. The refusal names the room left in the asset's units. Room comes back as loans in this asset close or as the asset proves deeper markets."
+    },
+    "PledgeRecordShort": {
+      "actor": "user",
+      "message": "New loans against this collateral asset are stopped: a release once took more than the platform's record of the total pledged in it held, so the record is short until it is corrected by a count of the live liens (anyone may run it) or by governance. Loans already open are not affected, and nothing was sent."
+    },
+    "PledgeBelowLiens": {
+      "actor": "operator",
+      "message": "Governance's correction of an asset's pledged total was refused: it is below the total of the asset's live collateral liens, which the refusal names. Set it at or above that figure, or run the count."
     },
     "FeeLegsTooMany": {
       "actor": "nobody",

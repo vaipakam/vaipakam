@@ -123,6 +123,7 @@ import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
+import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -471,7 +472,9 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 159 -> 160: VaultAssetRepayFacet (#4210, repayment by selling a token
     // from the holder's own vault). Its selectors are new (Adds); RepayFacet
     // self-calls its leg hosts, so the two are refreshed together.
-    uint256 public constant EXPECTED_FACETS = 160;
+    // 160 -> 161: ConfidenceTierFacet (#4083), the on-chain confidence
+    // tier. Its selectors are new (Adds).
+    uint256 public constant EXPECTED_FACETS = 161;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1782,6 +1785,8 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "vaultAssetRepayFacet",
             ArtifactDeploy.deploy(type(VaultAssetRepayFacet).name),
             _getVaultAssetRepaySelectors()
+        items[160] = Item(
+            "confidenceTierFacet", ArtifactDeploy.deploy(type(ConfidenceTierFacet).name), _getConfidenceTierSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /
