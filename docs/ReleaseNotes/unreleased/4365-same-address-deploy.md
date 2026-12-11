@@ -1,4 +1,4 @@
-## Local testing — the same addresses on every mainnet (PR #<n>)
+## Local testing — the same addresses on every mainnet (PR #4405)
 
 The contracts people see and check now sit at one address on every network of a namespace: the Diamond, the position token contract (`PositionNFT`), the vault beacon, the VPFI token, the cross-chain messenger and the Timelock. Each is deployed through a new factory, `AddressPlanFactory`, which places a contract at an address that depends only on the factory, the caller and a salt, never on the contract's code or constructor arguments. Their constructor arguments and immutables stay exactly as they are, so a network-specific router or treasury still differs where it must. Facets, implementations and token pools keep the ordinary deploy and may differ. Because the vault beacon and the Diamond match, every user's vault has one address everywhere too.
 

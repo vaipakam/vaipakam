@@ -1,4 +1,4 @@
-## Rate reference — every price confirmed by a fresh cross-check reading, or held (PR #<n>)
+## Rate reference — every price confirmed by a fresh cross-check reading, or held (PR #4405)
 
 The price guard can now hold a cross-check source for each asset. Where one
 is set, a price is trusted only as the guard's rule allows: a fresh reading
