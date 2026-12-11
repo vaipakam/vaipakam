@@ -4873,8 +4873,13 @@ the same sale rules. Part sales are withdrawn.
   it accepts a later update. All external price and rate source reads have
   bounded, validated responses; unread or invalid is not a price. Canonical
   price rules govern trust, outage records and deadlines. Covered opening
-  transactions use one coherent price verdict per asset and unchanged guard
-  settings for that transaction; broader coverage remains owed.
+  transactions retain their first complete price verdict (including a refusal)
+  for each asset, guard and price version. When the guard or its settings
+  version changes, or the version cannot be established, a fresh guard read
+  is required; no transaction-wide settings freeze is implied. A read that
+  cannot complete is not a price verdict. This first cut covers instant
+  borrowing, acceptance, matching and slot matching; broader coverage and
+  historical price-version reads are separate.
 - A configured sanctions screen must answer cleanly for opening or widening
   commitments, including adding assets to a vault and incoming handover.
   An unread screen refuses opening without moving funds. Closing, repayment,
