@@ -86,16 +86,6 @@ export const ALLOWED = [
     calls: 1,
     reason: 'a reward released from the reward custody holder (a protocol contract, not the Diamond) into the vault, measured at both ends by LibRewardCustody',
   },
-  {
-    site: 'src/facets/BackstopFacet.sol:BackstopFacet.seedBackstopOrigination',
-    calls: 1,
-    reason: 'the treasury seeds the protocol backstop vault, which is not a user vault',
-  },
-  {
-    site: 'src/facets/BackstopAbsorbFacet.sol:BackstopAbsorbFacet.seedBackstopAbsorb',
-    calls: 1,
-    reason: 'the treasury seeds the protocol backstop vault, which is not a user vault',
-  },
 ];
 
 /** True when `call` calls the record. */
