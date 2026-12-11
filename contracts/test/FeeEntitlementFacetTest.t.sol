@@ -575,7 +575,7 @@ contract FeeEntitlementFacetTest is SetupTest {
         // Name the silent zero: if the holder has no tier the control below
         // fails as "fixture cannot discount", which is indistinguishable from
         // the resolver reading the wrong party.
-        // `getVPFIDiscountTier` is the RAW `tierOf(vaultVpfiBalance)` read: it
+        // `getVPFIDiscountTier` is the plain `tierOf(shownVpfiBalance)` read: it
         // never calls `effectiveTierAndBps`, so it stays green in exactly the
         // silent-zero (unaged stake / cold accumulator) this probe exists to
         // detect. `getEffectiveDiscount` is what the settlement paths gate on,
@@ -736,7 +736,7 @@ contract FeeEntitlementFacetTest is SetupTest {
         vm.warp(block.timestamp + 15 days);
 
         // The raw view is NOT the right probe (Codex #1957 r1 P2).
-        // `getVPFIDiscountTier` is `tierOf(vaultVpfiBalance(user))` — it never
+        // `getVPFIDiscountTier` is `tierOf(shownVpfiBalance(user))` — it never
         // calls `effectiveTierAndBps`, never applies the min-staking window and
         // never touches `VPFIDiscountAccumulatorFacet`, so it stays green in
         // exactly the silent-zero condition this probe exists to detect.

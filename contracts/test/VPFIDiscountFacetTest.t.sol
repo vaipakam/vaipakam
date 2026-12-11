@@ -14,6 +14,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {VPFIToken} from "../src/token/VPFIToken.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {VPFIDiscountFacet} from "../src/facets/VPFIDiscountFacet.sol";
+import {MetricsDashboardFacet} from "../src/facets/MetricsDashboardFacet.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
 import {TreasuryFacet} from "../src/facets/TreasuryFacet.sol";
 import {TreasuryFeeFacet} from "../src/facets/TreasuryFeeFacet.sol";
@@ -497,8 +498,18 @@ contract VPFIDiscountFacetTest is SetupTest {
         });
     }
 
+    /// @dev Stakes `amount` VPFI for `who` through the platform's deposit, so
+    ///      the vault's record counts it.
+    function _stakeFor(address who, uint256 amount) internal {
+        vpfiToken.transfer(who, amount);
+        vm.startPrank(who);
+        vpfiToken.approve(address(diamond), amount);
+        _facet().depositVPFIToVault(amount);
+        vm.stopPrank();
+    }
+
     function testGetVPFIDiscountTier() public {
-        address vault = _buyerVault(borrower);
+        _buyerVault(borrower);
 
         // Tier 0 — empty vault.
         (uint8 t0, uint256 bal0, uint256 bps0) = _facet().getVPFIDiscountTier(
@@ -509,20 +520,20 @@ contract VPFIDiscountFacetTest is SetupTest {
         assertEq(bps0, 0);
 
         // Tier 1: >= 100 and < 1,000 → 10%.
-        vpfiToken.transfer(vault, 500 ether);
+        _stakeFor(borrower, 500 ether);
         (uint8 t1, , uint256 bps1) = _facet().getVPFIDiscountTier(borrower);
         assertEq(t1, 1);
         assertEq(bps1, 1000);
 
         // Tier 2: >= 1,000 and < 5,000 → 15%. Bump to 2k.
-        vpfiToken.transfer(vault, 1_500 ether);
+        _stakeFor(borrower, 1_500 ether);
         (uint8 t2, , uint256 bps2) = _facet().getVPFIDiscountTier(borrower);
         assertEq(t2, 2);
         assertEq(bps2, 1500);
 
         // Tier 3 boundary: 20,000 inclusive. Currently at 2k → top up
         // to exactly 20,000.
-        vpfiToken.transfer(vault, 18_000 ether);
+        _stakeFor(borrower, 18_000 ether);
         (uint8 t3, uint256 bal3, uint256 bps3) = _facet().getVPFIDiscountTier(
             borrower
         );
@@ -531,10 +542,63 @@ contract VPFIDiscountFacetTest is SetupTest {
         assertEq(bps3, 2000);
 
         // Tier 4: strictly > 20,000. Add 1 wei.
-        vpfiToken.transfer(vault, 1);
+        _stakeFor(borrower, 1);
         (uint8 t4, , uint256 bps4) = _facet().getVPFIDiscountTier(borrower);
         assertEq(t4, 4);
         assertEq(bps4, 2400);
+    }
+
+    /// @notice VLT-114, #4271 — VPFI sent to a vault outside a platform step
+    ///         counts for nothing, so it never shows: not in the tier read,
+    ///         not in the dashboard figure and not in the deposit or
+    ///         withdrawal events. Each shows the smaller of the vault's record
+    ///         and its holding.
+    function testUntrackedVpfiIsNeverShown() public {
+        address vault = _buyerVault(borrower);
+
+        // Untracked only: the record is zero, so nothing shows.
+        vpfiToken.transfer(vault, 50_000 ether);
+        (uint8 t0, uint256 bal0, uint256 bps0) = _facet().getVPFIDiscountTier(borrower);
+        assertEq(bal0, 0, "untracked VPFI is not shown");
+        assertEq(t0, 0, "untracked VPFI raises no tier");
+        assertEq(bps0, 0);
+        assertEq(
+            MetricsDashboardFacet(address(diamond)).getUserDashboardSnapshot(borrower).vaultVpfiBalance,
+            0,
+            "the dashboard figure leaves it out"
+        );
+
+        // A deposit shows only what the record counts, in the read and the event.
+        vpfiToken.transfer(borrower, 500 ether);
+        vm.startPrank(borrower);
+        vpfiToken.approve(address(diamond), 500 ether);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit VPFIDiscountFacet.VPFIDepositedToVault(borrower, 500 ether, 500 ether);
+        _facet().depositVPFIToVault(500 ether);
+        vm.stopPrank();
+        (uint8 t1, uint256 bal1, ) = _facet().getVPFIDiscountTier(borrower);
+        assertEq(bal1, 500 ether, "the shown figure is the record");
+        assertEq(t1, 1, "the tier follows the record, not the 50,500 held");
+        assertEq(
+            MetricsDashboardFacet(address(diamond)).getUserDashboardSnapshot(borrower).vaultVpfiBalance,
+            500 ether
+        );
+
+        // A withdrawal's event shows the record left, not the holding.
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit VPFIDiscountFacet.VPFIWithdrawnFromVault(borrower, 200 ether, 300 ether);
+        vm.prank(borrower);
+        _facet().withdrawVPFIFromVault(200 ether);
+
+        // Holding below the record: the smaller of the two shows.
+        vm.mockCall(
+            address(vpfiToken),
+            abi.encodeWithSelector(IERC20.balanceOf.selector, vault),
+            abi.encode(uint256(120 ether))
+        );
+        (, uint256 bal2, ) = _facet().getVPFIDiscountTier(borrower);
+        assertEq(bal2, 120 ether, "a holding below the record shows the holding");
+        vm.clearMockedCalls();
     }
 
     // ─── acceptOffer with platform-level consent: happy path ────────────────
