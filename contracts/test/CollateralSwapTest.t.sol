@@ -351,6 +351,63 @@ contract CollateralSwapTest is InstantMarketBase {
         assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "loan unchanged");
     }
 
+    /// @dev PRC-540 / PRC-541 — the swap counts in full against the new
+    ///      asset: one unit inside the room is admitted.
+    function test_admittedOneUnitInsideTheNewAssetsRoom() public {
+        uint256 loanId = _open(true);
+        uint256 limitAmount = CollateralConcentrationFacet(address(diamond)).getExposure(newColl).limitAmount;
+        // The mock adapter delivers 1:1, so the swap pledges COLLATERAL of
+        // newColl; leave room for it and one unit more.
+        LibTestExposure.setPledged(address(diamond), newColl, limitAmount - COLLATERAL - 1);
+        assertEq(CollateralConcentrationFacet(address(diamond)).getExposure(newColl).roomAmount, COLLATERAL + 1);
+        _swap(taker, loanId);
+        assertEq(_loan(loanId).collateralAsset, newColl, "swapped");
+        assertEq(CollateralConcentrationFacet(address(diamond)).getExposure(newColl).roomAmount, 1, "counted in full");
+    }
+
+    /// @dev PRC-636 — a swap INTO an asset whose pledged record is short is
+    ///      refused by name, and the sale is undone with it.
+    function test_refusedIntoAnAssetWhoseRecordIsShort() public {
+        uint256 loanId = _open(true);
+        LibTestExposure.setShort(address(diamond), newColl);
+        uint256 vaultBefore = _vaultBal(taker, mockCollateralERC20);
+        LibSwap.AdapterCall[] memory calls = _calls();
+        uint64 until = uint64(vm.getBlockTimestamp() + 1 hours);
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.PledgeRecordShort.selector, newColl));
+        CollateralSwapFacet(address(diamond)).swapCollateral(loanId, newColl, 0, 0, calls, until);
+        assertEq(_vaultBal(taker, mockCollateralERC20), vaultBefore, "nothing sold");
+        assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "loan unchanged");
+    }
+
+    /// @dev PRC-636 — a swap OUT OF an asset whose pledged record is short
+    ///      goes through: on that side it is a release, which never refuses.
+    function test_admittedOutOfAnAssetWhoseRecordIsShort() public {
+        uint256 loanId = _open(true);
+        LibTestExposure.setShort(address(diamond), mockCollateralERC20);
+        _swap(taker, loanId);
+        assertEq(_loan(loanId).collateralAsset, newColl, "swapped out of the short asset");
+    }
+
+    /// @dev PRC-540 / PRC-636 — the preview names the exposure refusal the
+    ///      step would raise: a full limit, then a short record.
+    function test_previewNamesTheExposureRefusal() public {
+        uint256 loanId = _open(true);
+        LibTestExposure.setPledged(address(diamond), newColl, 1e30);
+        CollateralSwapCheckFacet.SwapCollateralPreview memory p =
+            CollateralSwapCheckFacet(address(diamond)).previewSwapCollateral(loanId, taker, newColl, 0);
+        assertEq(
+            p.refusal,
+            abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, newColl, uint256(0), COLLATERAL),
+            "full limit named"
+        );
+        LibTestExposure.setPledged(address(diamond), newColl, 0);
+        LibTestExposure.setShort(address(diamond), newColl);
+        p = CollateralSwapCheckFacet(address(diamond)).previewSwapCollateral(loanId, taker, newColl, 0);
+        assertEq(p.refusal, abi.encodeWithSelector(IVaipakamErrors.PledgeRecordShort.selector, newColl), "short named");
+        assertEq(_loan(loanId).collateralAsset, mockCollateralERC20, "the run unwound");
+    }
+
     // ─── The loan's refusals ─────────────────────────────────────────
 
     function test_refusedWhileTheLoanCountsInABorrowing() public {

@@ -14,9 +14,13 @@ What counts is what a step adds. A refinance and a lender-sale vehicle count
 only the increase over the loan they replace in the same asset; the obligation
 handover asks only when the new borrower pledges more than the loan held, and
 is checked inside the handover. Swapping a loan's whole collateral for
-another asset pledges it all in the new asset, so the new asset's limit is
-asked before anything is sold. Adding collateral, curing and repaying never
-ask (PRC-541).
+another asset is new exposure in the new asset and counts there in full: the
+new asset's limit is asked after the sale, on the amount that arrived in the
+vault and before the new lien is written, all in one transaction, so a
+refusal undoes the sale. Releasing the old asset frees room only in the old
+asset. A swap into an asset whose pledged record is short is refused; a swap
+out of one goes through, because on that side it is a release. Adding
+collateral, curing and repaying never ask (PRC-541).
 
 The concentration ratio (the level a loan records and the High lowering of the
 opening cap) now sizes from the same figure, which does not lapse when

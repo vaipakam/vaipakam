@@ -43,6 +43,14 @@ library LibTestExposure {
         vm.store(diamond, keccak256(abi.encode(asset, _base() + 727)), bytes32(amount));
     }
 
+    /// @dev #4399 — mark `asset`'s pledged record short, dated now:
+    ///      `pledgeRecord[asset]`, Storage slot 808; `short` is byte 0 and
+    ///      `shortSince` bytes 10-17 of the record's first word.
+    function setShort(address diamond, address asset) internal {
+        uint256 word = 1 | (uint256(uint64(block.timestamp)) << 80);
+        vm.store(diamond, keccak256(abi.encode(asset, _base() + 808)), bytes32(word));
+    }
+
     /// @dev Give `asset` the exposure limit of a deep asset: proven tier
     ///      `tier` and a measured tier of `tier` as the limit reads it (a
     ///      mock of the external `getLiquidityTier`, which the limit asks only
