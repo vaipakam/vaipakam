@@ -183,7 +183,6 @@ contract CustodyHandler is Test {
     uint256 public retryAttemptsWorkingVenue;
     uint256 public retryAttemptsFailingVenue;
     uint256 public disposed;
-    uint256 public absorbed;
     uint256 public cured;
     uint256 public repayCured;
     uint256 public fallbackPartialLegs;
@@ -286,8 +285,7 @@ contract CustodyHandler is Test {
     }
 
     /// @notice The oracle knob: move the WETH price inside [0.95, 1.00] USD. Never above the
-    ///         principal's 1 USD, so a fresh fallback's lender slice always re-values to its due
-    ///         within the backstop par guard's one-wei tolerance.
+    ///         principal's 1 USD.
     function priceShock(uint256 bps) external {
         ++calls["priceShock"];
         bps = bound(bps, 9_500, 10_000);
@@ -360,28 +358,6 @@ contract CustodyHandler is Test {
             ++borrowerClaims;
         } catch (bytes memory err) {
             _noteRevert("claimBorrower", err);
-        }
-    }
-
-    /// @notice The backstop's Role-B buyout: a fresh FallbackPending loan (no top-up, priced now), the
-    ///         lender's opt-in, then the keeper absorb with a failing retry.
-    function absorb(uint256 seed) external {
-        ++calls["absorb"];
-        uint256 loanId = _freshFallback(seed, false);
-        if (loanId == 0) return;
-        address lender_ = _loan(loanId).lender;
-        vm.prank(lender_);
-        try ClaimFacet(diamond).setLenderBackstopOptIn(loanId, true) {}
-        catch (bytes memory err) {
-            _noteRevert("absorb.optIn", err);
-            return;
-        }
-        LibSwap.AdapterCall[] memory retry = _adapterCalls(true);
-        try ClaimFacet(diamond).claimAsLenderViaBackstop(loanId, retry) {
-            LibVaipakam.LoanStatus st = _statusOf(loanId);
-            if (st == LibVaipakam.LoanStatus.Defaulted || st == LibVaipakam.LoanStatus.Settled) ++absorbed;
-        } catch (bytes memory err) {
-            _noteRevert("absorb", err);
         }
     }
 
@@ -559,7 +535,7 @@ contract CustodyHandler is Test {
     }
 
     /// @notice The `calls` key of every action -- the list V0 requires to have run.
-    function actionNames() external pure returns (bytes32[18] memory names) {
+    function actionNames() external pure returns (bytes32[17] memory names) {
         names[0] = "openLoan";
         names[1] = "repay";
         names[2] = "repayPartial";
@@ -569,20 +545,19 @@ contract CustodyHandler is Test {
         names[6] = "defaultLoan";
         names[7] = "claimLender";
         names[8] = "claimBorrower";
-        names[9] = "absorb";
-        names[10] = "cure";
-        names[11] = "repayCure";
-        names[12] = "internalMatch";
-        names[13] = "commitIntent";
-        names[14] = "fillIntent";
-        names[15] = "cancelIntent";
-        names[16] = "toggleSanction";
-        names[17] = "warp";
+        names[9] = "cure";
+        names[10] = "repayCure";
+        names[11] = "internalMatch";
+        names[12] = "commitIntent";
+        names[13] = "fillIntent";
+        names[14] = "cancelIntent";
+        names[15] = "toggleSanction";
+        names[16] = "warp";
     }
 
     /// @notice The fuzz target selectors, in {actionNames} order.
     function actionSelectors() external pure returns (bytes4[] memory sel) {
-        sel = new bytes4[](18);
+        sel = new bytes4[](17);
         sel[0] = this.openLoan.selector;
         sel[1] = this.repay.selector;
         sel[2] = this.repayPartial.selector;
@@ -592,15 +567,14 @@ contract CustodyHandler is Test {
         sel[6] = this.defaultLoan.selector;
         sel[7] = this.claimLender.selector;
         sel[8] = this.claimBorrower.selector;
-        sel[9] = this.absorb.selector;
-        sel[10] = this.cure.selector;
-        sel[11] = this.repayCure.selector;
-        sel[12] = this.internalMatch.selector;
-        sel[13] = this.commitIntent.selector;
-        sel[14] = this.fillIntent.selector;
-        sel[15] = this.cancelIntent.selector;
-        sel[16] = this.toggleSanction.selector;
-        sel[17] = this.warp.selector;
+        sel[9] = this.cure.selector;
+        sel[10] = this.repayCure.selector;
+        sel[11] = this.internalMatch.selector;
+        sel[12] = this.commitIntent.selector;
+        sel[13] = this.fillIntent.selector;
+        sel[14] = this.cancelIntent.selector;
+        sel[15] = this.toggleSanction.selector;
+        sel[16] = this.warp.selector;
     }
 
     // ============================================================================================

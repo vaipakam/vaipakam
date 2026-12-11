@@ -1,13 +1,13 @@
 /**
  * Live protocol fee reads — the review receipts users sign against
  * must quote the DEPLOYED fee values, not compile-time defaults
- * (ConfigFacet.setFeesConfig can retune both). Falls back to the
+ * (governance can retune both). Falls back to the
  * deploy defaults only while the read is in flight; the `ready` flag
  * lets money-critical surfaces distinguish live from fallback.
  *
- * The loan initiation fee is TERM-SCALED (#3649): its rate depends on the
- * agreed term, under four settings read from
- * `FeeLevelsFacet.getLoanInitiationFeeTerms` (see `lib/initiationFee`). It
+ * The loan opening fee is TERM-SCALED (#4226): its amount depends on the
+ * agreed term, under three settings read from
+ * `FeeLevelsFacet.getLoanInitiationFee` (see `lib/initiationFee`). It
  * has NO deploy-default fallback: until that read returns, `lifTerms` is
  * null and every surface shows the fee as not yet known. One flat default
  * rate could only be right for the shortest terms.
@@ -108,7 +108,7 @@ export type LiveProtocolFees = Pick<ProtocolFees, 'treasuryFeeBps' | 'maxOfferDu
   lifTerms: LifTerms;
 };
 
-/** The initiation fee's four settings in force (defaults resolved by the
+/** The opening fee's three settings in force (defaults resolved by the
  *  contract). Throws on read failure (fail closed). */
 export async function readLifTerms(
   publicClient: PublicClient,
@@ -117,13 +117,12 @@ export async function readLifTerms(
   const out = (await publicClient.readContract({
     address: diamondAddress,
     abi: DIAMOND_ABI_VIEM,
-    functionName: 'getLoanInitiationFeeTerms',
-  })) as readonly [bigint, bigint, bigint, bigint];
+    functionName: 'getLoanInitiationFee',
+  })) as readonly [bigint, bigint, bigint, bigint, bigint, bigint, bigint];
   return {
-    baseBps: Number(out[0]),
-    baseTermDays: Number(out[1]),
+    firstPeriodBps: Number(out[0]),
+    firstPeriodDays: Number(out[1]),
     yearlyBps: Number(out[2]),
-    yearDays: Number(out[3]),
   };
 }
 

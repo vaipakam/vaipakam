@@ -12,10 +12,10 @@ import {HelperTest} from "./HelperTest.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 
 /// @title FeeLevelsTest
-/// @notice #3649 — the initiation fee by term: the rate at the points
-///         `FeeLevelsDesign.md` section 7 names, the absence of a step at the
-///         base term and the one-year point, the bounded term settings, and
-///         the base-rate setter's new bound against the yearly rate.
+/// @notice #4226 — the simple opening fee: the amount by the day in the
+///         first period and after it, no step at the first period's end, the
+///         three bounded settings (zero settable), the setter's event and the
+///         one read that states the settings and their bounds.
 contract FeeLevelsTest is Test {
     VaipakamDiamond diamond;
     FeeLevelsFacet fees;
@@ -63,51 +63,52 @@ contract FeeLevelsTest is Test {
     // ── Defaults ─────────────────────────────────────────────────────────
 
     function test_defaults() public view {
-        (uint256 b, uint256 t0, uint256 y, uint256 d) = fees.getLoanInitiationFeeTerms();
-        assertEq(b, 20);
-        assertEq(t0, 30);
-        assertEq(y, 100);
-        assertEq(d, 365);
-        (uint256 tFee,) = config.getFeesConfig();
+        (uint256 r1, uint256 n, uint256 y, uint256 maxR1, uint256 minN, uint256 maxN, uint256 maxY) =
+            fees.getLoanInitiationFee();
+        assertEq(r1, 20, "0.2% for the first period");
+        assertEq(n, 30, "a 30-day first period");
+        assertEq(y, 80, "0.8% a year after it");
+        assertEq(maxR1, 50);
+        assertEq(minN, 7);
+        assertEq(maxN, 90);
+        assertEq(maxY, 200);
+        (uint256 tFee, uint256 lFee) = config.getFeesConfig();
         assertEq(tFee, 1000, "interest share default is 10%");
+        assertEq(lFee, 20, "the views' base rate is the first-period rate");
     }
 
-    // ── The rate at the design's points ──────────────────────────────────
+    // ── The amount by the day ────────────────────────────────────────────
 
-    function test_rateAtDesignPoints() public view {
-        // 0.2% up to 30 days.
-        assertEq(_fee(1), 20e18);
+    function test_amountByTheDay() public view {
+        // First period: P x 0.2% x t / 30.
+        assertEq(_fee(1), (P * 20 * 1) / (30 * 10_000));
+        assertEq(_fee(15), 10e18);
         assertEq(_fee(30), 20e18);
-        // Straight line from 0.2% at 30 days to 1% at 365 days.
-        assertEq(_fee(31), (P * (20 * 334 + 100 * 1)) / (335 * 10_000));
-        assertEq(_fee(197), (P * (20 * 168 + 100 * 167)) / (335 * 10_000));
-        assertEq(_fee(365), 100e18);
-        // 1% a year, in proportion to the days, beyond one year.
-        assertEq(_fee(366), (P * 100 * 366) / (365 * 10_000));
-        assertEq(_fee(548), (P * 100 * 548) / (365 * 10_000));
-        assertEq(_fee(730), 200e18);
-        // The design's figures on 10,000: about 34 at 90 days, about 56 at 180.
-        assertEq(_fee(90) / 1e18, 34);
-        assertEq(_fee(180) / 1e18, 55); // 55.82…, about 56
+        // After it: P x (0.2% + 0.8% x (t - 30) / 365).
+        assertEq(_fee(31), (P * (20 * 365 + 80 * 1)) / (365 * 10_000));
+        assertEq(_fee(365), (P * (20 * 365 + 80 * 335)) / (365 * 10_000));
+        assertEq(_fee(395), 100e18); // 0.2% + 0.8% x 365 / 365 = 1%
+        assertEq(_fee(730), (P * (20 * 365 + 80 * 700)) / (365 * 10_000));
     }
 
     function test_quotedRatesBracketTheExactRate() public view {
-        (, uint256 down, uint256 up) = fees.quoteLoanInitiationFee(P, 197);
-        assertEq(down, 59); // 20060 / 335 = 59.88…
-        assertEq(up, 60);
-        (, down, up) = fees.quoteLoanInitiationFee(P, 730);
-        assertEq(down, 200);
-        assertEq(up, 200);
+        (, uint256 down, uint256 up) = fees.quoteLoanInitiationFee(P, 15);
+        assertEq(down, 10);
+        assertEq(up, 10);
+        (, down, up) = fees.quoteLoanInitiationFee(P, 1);
+        assertEq(down, 0); // 20 / 30 of a basis point
+        assertEq(up, 1);
+        (, down, up) = fees.quoteLoanInitiationFee(P, 365);
+        assertEq(down, 93); // 34100 / 365 = 93.42…
+        assertEq(up, 94);
     }
 
-    /// The rate never falls as the term grows, and there is no step at the
-    /// base term or the one-year point: one more day adds at most one day's
-    /// share of the steepest slope.
+    /// The amount never falls as the term grows, and there is no step at the
+    /// first period's end: one more day adds at most the steeper of the two
+    /// daily rates.
     function test_noStepAndNonDecreasing() public view {
         uint256 prev = _fee(1);
-        // Steepest per-day rise: the slope between 30 and 365 days
-        // ((100 - 20) / 335 bps a day) is below the yearly slope (100 / 365).
-        uint256 maxStep = (P * 100) / (365 * 10_000) + 1;
+        uint256 maxStep = (P * 20) / (30 * 10_000) + 1; // 0.2% / 30 a day > 0.8% / 365
         for (uint256 t = 2; t <= 800; ++t) {
             uint256 f = _fee(t);
             assertGe(f, prev, "non-decreasing");
@@ -116,57 +117,69 @@ contract FeeLevelsTest is Test {
         }
     }
 
-    /// Twelve 30-day loans pay more than one 365-day loan: chaining short
-    /// loans does not avoid the fee.
-    function test_chainingShortLoansCostsMore() public view {
-        assertGt(12 * _fee(30), _fee(365));
+    /// An extension's added fee telescopes: the fee at the new total term
+    /// less the fee already paid sums to one loan of the total term.
+    function test_extensionsTelescope() public view {
+        assertEq(_fee(20) + (_fee(45) - _fee(20)) + (_fee(400) - _fee(45)), _fee(400));
     }
 
     // ── Settings ─────────────────────────────────────────────────────────
 
-    function test_setTermsAndRestoreDefaults() public {
-        fees.setLoanInitiationFeeTerms(60, 80, 300);
-        (, uint256 t0, uint256 y, uint256 d) = fees.getLoanInitiationFeeTerms();
-        assertEq(t0, 60);
-        assertEq(y, 80);
-        assertEq(d, 300);
-        assertEq(_fee(60), 20e18);
-        assertEq(_fee(300), 80e18);
-        fees.setLoanInitiationFeeTerms(0, 0, 0);
-        (, t0, y, d) = fees.getLoanInitiationFeeTerms();
-        assertEq(t0, 30);
-        assertEq(y, 100);
-        assertEq(d, 365);
+    function test_setAndEmit() public {
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit FeeLevelsFacet.LoanInitiationFeeSet(address(this), 20, 30, 80, 10, 60, 150);
+        fees.setLoanInitiationFee(10, 60, 150);
+        (uint256 r1, uint256 n, uint256 y,,,,) = fees.getLoanInitiationFee();
+        assertEq(r1, 10);
+        assertEq(n, 60);
+        assertEq(y, 150);
+        assertEq(_fee(60), 10e18);
+        assertEq(_fee(30), 5e18);
+        (, uint256 lFee) = config.getFeesConfig();
+        assertEq(lFee, 10);
     }
 
-    function test_setTermsIsAdminOnly() public {
+    /// Zero is a setting, not "the default": a zero fee is settable.
+    function test_zeroIsSettable() public {
+        fees.setLoanInitiationFee(0, 30, 0);
+        (uint256 r1,, uint256 y,,,,) = fees.getLoanInitiationFee();
+        assertEq(r1, 0);
+        assertEq(y, 0);
+        assertEq(_fee(30), 0);
+        assertEq(_fee(4385), 0);
+        // A rate of zero for the first period only.
+        fees.setLoanInitiationFee(0, 30, 80);
+        assertEq(_fee(30), 0);
+        assertEq(_fee(395), 80e18);
+    }
+
+    function test_setIsAdminOnly() public {
         vm.prank(attacker);
         vm.expectRevert();
-        fees.setLoanInitiationFeeTerms(30, 100, 365);
+        fees.setLoanInitiationFee(20, 30, 80);
     }
 
-    function test_setTermsBounds() public {
-        _expectBad(91, 100, 365); // base term above 90 days
-        _expectBad(30, 100, 179); // one-year point below 180 days
-        _expectBad(30, 100, 731); // one-year point above 730 days
-        _expectBad(30, 19, 365); // yearly rate below the base rate (0.2%)
-        // The longest admissible term may not cost more than the 50% ceiling:
-        // y * 4385 <= 5000 * d. At d = 365: y <= 416.
-        fees.setLoanInitiationFeeTerms(30, 416, 365);
-        _expectBad(30, 417, 365);
+    function test_setBounds() public {
+        _expectBad(51, 30, 80); // first-period rate above 0.5%
+        _expectBad(20, 6, 80); // first period under 7 days
+        _expectBad(20, 91, 80); // first period over 90 days
+        _expectBad(20, 30, 201); // yearly rate above 2%
+        fees.setLoanInitiationFee(50, 7, 200);
+        fees.setLoanInitiationFee(0, 90, 0);
+    }
+
+    /// At the widest settings the fee at the longest term the platform
+    /// admits stays under the 50% ceiling every protocol fee shares, so the
+    /// setter needs no separate ceiling check.
+    function test_longestTermUnderFeeCeiling() public {
+        fees.setLoanInitiationFee(50, 7, 200);
         assertLe(_fee(4385), P / 2);
     }
 
-    function test_baseRateMayNotPassTheYearlyRate() public {
-        config.setFeesConfig(1000, 100); // equal is allowed
-        vm.expectRevert(abi.encodeWithSelector(ConfigFacet.InvalidFeeBps.selector, 101, 100));
-        config.setFeesConfig(1000, 101);
-    }
-
-    function _expectBad(uint16 t0, uint16 y, uint16 d) internal {
+    function _expectBad(uint16 r1, uint16 n, uint16 y) internal {
         vm.expectRevert(
-            abi.encodeWithSelector(FeeLevelsFacet.InvalidLoanInitiationFeeTerms.selector, uint256(t0), uint256(y), uint256(d))
+            abi.encodeWithSelector(FeeLevelsFacet.InvalidLoanInitiationFee.selector, uint256(r1), uint256(n), uint256(y))
         );
-        fees.setLoanInitiationFeeTerms(t0, y, d);
+        fees.setLoanInitiationFee(r1, n, y);
     }
 }

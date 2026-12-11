@@ -92,7 +92,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
     category: 'loan-close',
     priority: 8,
   },
-  BackstopAbsorbedLoan: { label: 'Loan absorbed by backstop', category: 'loan-default', priority: 88 },
   LoanExtended: { label: 'Loan extended', category: 'loan-modify', priority: 75 },
   LoanRefinanced: { label: 'Loan refinanced', category: 'loan-modify', priority: 85 },
   // #3042 — the refinance's settlement statement (each leg of the old
@@ -259,6 +258,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // The guard in activityView.test.ts derives the set from the ABI.
   AutoDailyDeducted: { label: 'Daily rental fee paid', category: 'loan-repay', priority: 50 },
   AutoExtendBorrowerCapsChanged: { label: 'Automatic extension limits updated', category: 'loan-modify', priority: 40 },
+  TermAfterContinuingSet: { label: 'Term after continuing set', category: 'loan-modify', priority: 40 },
   AutoExtendLenderCapsChanged: { label: 'Automatic extension limits updated', category: 'loan-modify', priority: 40 },
   // Emitted even when the opt-out was already clear (a documented no-op
   // confirmation), so the label states the resulting setting, not a change.
@@ -330,7 +330,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   IntentCalmCheckSet: { label: 'Auto-lend price check changed', category: 'loan-modify', priority: 40 },
   LenderIntentIntegratorNamed: { label: 'Auto-lend integrator named', category: 'loan-modify', priority: 40 },
   LenderIntentRateTermsSet: { label: 'Auto-lend rate link set', category: 'loan-modify', priority: 40 },
+  RelendReturnsSet: { label: 'Auto-lend setting to lend again what comes back changed', category: 'loan-modify', priority: 40 },
   IntegratorShareSettled: { label: 'Integrator fee share settled', category: 'loan-open', priority: 15 },
+  MatcherSliceSettled: { label: 'Matcher fee share settled', category: 'loan-open', priority: 15 },
   ReferralShareSettled: { label: 'Referral fee share settled', category: 'loan-open', priority: 15 },
   InviterBound: { label: 'Invitation accepted', category: 'other', priority: 40 },
   AccountClawedBack: { label: 'Balance moved to the recovery address', category: 'other', priority: 60 },
@@ -341,8 +343,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   RefinancePayoffPermitSet: { label: 'Refinance payoff permit signed', category: 'loan-modify', priority: 40 },
   RefinancePayoffPermitCleared: { label: 'Refinance payoff permit removed', category: 'loan-modify', priority: 40 },
   RefinancePayoffPulled: { label: 'Refinance payoff paid', category: 'loan-modify', priority: 15 },
-  BackstopFilled: { label: 'Funded by the backstop', category: 'loan-open', priority: 60 },
-  BackstopLoanClaimed: { label: 'Backstop recovery claimed', category: 'loan-close', priority: 80 },
   // Paid inside the borrower's claim, before its own event: below the claim
   // (92) so the claim represents the row; its value is still a leg of it.
   BorrowerSurplusClaimed: { label: 'Surplus claimed', category: 'loan-close', priority: 60 },
@@ -353,7 +353,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   HFLiquidationTriggered: { label: 'Liquidation triggered', category: 'loan-default', priority: 86 },
   IntentMatched: { label: 'Order matched', category: 'loan-open', priority: 78 },
   IntentPriorityFill: { label: 'Priority credit used for a fill', category: 'loan-open', priority: 30 },
-  LenderBackstopOptInSet: { label: 'Backstop exit choice updated', category: 'loan-modify', priority: 45 },
   LiquidationDiscounted: { label: 'Liquidated at a discount', category: 'loan-default', priority: 89 },
   LiquidationFallback: { label: 'Collateral sale failed', category: 'loan-default', priority: 84 },
   // Emitted beside LiquidationFallback when the split had no price: one
@@ -367,7 +366,6 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LoanSaleListingTornDown: { label: 'Loan sale listing removed', category: 'loan-modify', priority: 45 },
   LoanStatusChanged: { label: 'Loan status updated', category: 'other', priority: 20 },
   NotificationFeeBilled: { label: 'Notification fee charged', category: 'other', priority: 30 },
-  OfferBackstopEligibilitySet: { label: 'Backstop eligibility set', category: 'offer', priority: 40 },
   OfferCreatorFullTariffSet: { label: 'Fee choice recorded for the offer', category: 'offer', priority: 12 },
   OfferKeeperEnabled: { label: 'Keeper permission updated', category: 'offer', priority: 40 },
   OfferSaleProceedsCredited: { label: 'Sale proceeds credited to the vault', category: 'offer', priority: 60 },

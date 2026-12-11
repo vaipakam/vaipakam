@@ -97,23 +97,33 @@ library LibVPFIDiscount {
     }
 
     /**
-     * @notice Read `user`'s vault VPFI balance through the diamond's
-     *         storage + VPFI token. Returns 0 when vault doesn't exist or
-     *         VPFI isn't registered on this chain.
-     * @param user Address whose vault balance to read.
-     * @return bal Vault VPFI balance (18 decimals), or 0 if unavailable.
+     * @notice The VPFI figure shown for `user`'s vault (VLT-114, #4271): the
+     *         smaller of the vault's own record of VPFI the platform put in
+     *         and the VPFI the vault actually holds. VPFI sent to the vault
+     *         outside a platform step is untracked: it counts for nothing,
+     *         so it is never shown as the user's either. Returns 0 when the
+     *         vault does not exist or VPFI is not registered on this chain.
+     * @dev    Every surface that reports a user's vault VPFI reads this one
+     *         rule: the tier read, the dashboard figure and the deposit and
+     *         withdrawal events. It replaces the raw `balanceOf` read, which
+     *         counted untracked VPFI.
+     * @param user Address whose vault figure to read.
+     * @return The shown VPFI figure (18 decimals), or 0 if unavailable.
      */
-    function vaultVpfiBalance(address user) internal view returns (uint256 bal) {
+    function shownVpfiBalance(address user) internal view returns (uint256) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (s.vpfiToken == address(0)) return 0;
+        address vpfi = s.vpfiToken;
+        if (vpfi == address(0)) return 0;
         address vault = s.userVaipakamVaults[user];
         if (vault == address(0)) return 0;
-        return IERC20(s.vpfiToken).balanceOf(vault);
+        uint256 held = IERC20(vpfi).balanceOf(vault);
+        uint256 recorded = LibVaipakam.trackedHolding(user, vpfi, 0);
+        return held < recorded ? held : recorded;
     }
 
     /// @notice Returns the protocol-tracked VPFI balance for `user`,
     ///         used to clamp the yield-bearing balance against
-    ///         unsolicited dust. Mirrors {vaultVpfiBalance}'s
+    ///         unsolicited dust. Mirrors {shownVpfiBalance}'s
     ///         defensive zero-returns when VPFI / vault are
     ///         unset.
     function trackedVpfiBalance(address user) internal view returns (uint256) {

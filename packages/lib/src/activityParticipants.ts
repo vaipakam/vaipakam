@@ -61,6 +61,9 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #3808 — the borrower's limits are a borrowing's: its owner, and whoever
   // set them for that owner.
   ['AutoExtendBorrowerCapsChanged', ['owner', 'setBy']],
+  // #3934 (K3): the due-date plan's term after continuing, set by the owner
+  // or its manager.
+  ['TermAfterContinuingSet', ['owner', 'setBy']],
   ['AutoExtendLenderCapsChanged', ['lender']],
   ['AutoRefinanceCapsChanged', ['borrower']],
   // #1558 — the borrower's single-use payoff permit on a refinance request;
@@ -97,11 +100,12 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #4211 — the payer whose own vault balance paid or topped up.
   ['RepaymentPaidFromVault', ['payer']],
   ['CollateralAddedFromVault', ['payer']],
+  // #4210 — the borrower-side holder whose vault token was sold to repay.
+  ['RepaidWithVaultAsset', ['holder']],
   ['TreasuryShareParked', ['owner']],
   ['TreasuryShareReleased', ['owner']],
   ['AutoListOptOutCleared', ['clearedBy']],
   ['AutoListOptedOut', ['optedOutBy']],
-  ['LenderBackstopOptInSet', ['lenderNftOwner']],
   ['CollateralAdded', ['borrower']],
   // #4191 — the vault owner, the wallet that called and the consenting lender.
   ['CollateralSwapped', ['vaultOwner', 'actor', 'consentingLender']],
@@ -182,6 +186,8 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #3682 / #3722 — a fee share settled for a loan: the integrator that
   // brought it, and the invited wallet and its inviter.
   ['IntegratorShareSettled', ['integrator']],
+  // #4226 — the matcher's slice of a loan's opening fee.
+  ['MatcherSliceSettled', ['matcher']],
   ['ReferralShareSettled', ['newUser', 'inviter']],
   // The new wallet's own one-time binding to the wallet that invited it.
   ['InviterBound', ['newUser', 'inviter']],
@@ -227,6 +233,8 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // ── Lender intents.
   ['LenderIntentSet', ['owner']],
   ['LenderIntentRateTermsSet', ['owner']],
+  // #3934 (K3): a slot's "lend again what comes back" setting.
+  ['RelendReturnsSet', ['owner']],
   // #3811 — the owner's one lending balance per lending asset. A withdrawal
   // names who ran it (`by`): the owner, its controller, or a keeper.
   ['LendingBalanceAdded', ['owner']],
@@ -396,6 +404,7 @@ const NOT_A_PARTY: ReadonlyMap<string, string> = new Map<string, string>([
   ['lendAsset', 'an asset'],
   ['collAsset', 'an asset'],
   ['principalAsset', 'an asset'],
+  ['payAsset', 'an asset'],
   ['paymentToken', 'a token'],
   ['nftContract', 'an NFT contract'],
   ['adapter', 'a swap or aggregator adapter contract'],
@@ -504,7 +513,7 @@ export const EXEMPT_GROUPS = {
   admin:
     'Protocol administration and configuration, set by governance or a protocol role. No position or wallet setting changes.',
   treasury:
-    "Treasury and protocol-owned funds (buybacks, payroll, the backstop vault, the reward pool, VPFI supply). The wallets named are protocol accounts or recipients of the protocol's own funds.",
+    "Treasury and protocol-owned funds (buybacks, payroll, the reward pool, VPFI supply). The wallets named are protocol accounts or recipients of the protocol's own funds.",
   vaultBookkeeping:
     "A vault's own bookkeeping (a signing nonce retired). Nothing about the account's settings, ownership or holdings changes.",
   crossChain:
@@ -537,6 +546,14 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'DiamondCut',
       'EmergencyRoleRevoked',
       'FusionLimitOrderProtocolSet',
+      // #4226 — the opening fee's settings, each naming who changed it.
+      'IntegratorDefaultRateSet',
+      'LifMatcherFeeBpsSet',
+      'LoanInitiationFeeSet',
+      'ReferralPeriodSet',
+      'ReferralRatesSet',
+      'TreasuryFeeBpsSet',
+      'TreasuryFeeSplitSet',
       'LaunchedThroughGate',
       'MirrorRewardDeploymentSet',
       'OwnershipTransferred',
@@ -586,19 +603,6 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
   // treasury
   ...(
     [
-      'BackstopAbsorbCapSet',
-      'BackstopAbsorbCollateralSwept',
-      'BackstopAbsorbExposureReleased',
-      'BackstopAbsorbSeeded',
-      'BackstopAbsorbWithdrawn',
-      'BackstopIntentSet',
-      'BackstopNFTSwept',
-      'BackstopRewardsClaimed',
-      'BackstopSeeded',
-      'BackstopVaultImplementationSet',
-      // The protocol's backstop vault contract being provisioned.
-      'BackstopVaultProvisioned',
-      'BackstopWithdrawnToTreasury',
       'BroadcastBudgetToppedUp',
       'BroadcastBudgetWithdrawn',
       'BuybackDestTokenSet',
@@ -660,6 +664,10 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'CapacityFreeTierSpent',
       'CapacitySpent',
       'ClosureWalkStarted',
+      // #4083 — a liquidity reading of an asset's pools and the step it earns,
+      // recorded by anyone; protocol risk state, not a wallet's position.
+      'ConfidenceReadingRecorded',
+      'ConfidenceStepHeld',
       'DayObligationsClosed',
       'KeeperRewardPaid',
       'KeeperRewardSkipped',

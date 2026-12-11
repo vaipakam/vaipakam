@@ -285,10 +285,21 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().protocolCfg.discountPathEnabled = enabled;
     }
 
-    /// @notice #910 — write an asset's keeper tier directly, for tests that
-    ///         don't cut `ConfigFacet`.
-    function setKeeperTierRaw(address asset, uint8 tier) external {
-        LibVaipakam.storageSlot().keeperTier[asset] = tier;
+    /// @notice #4083 — write an asset's confidence tier directly: `held`
+    ///         held, its last reading now, nothing failing, lapsed, held or
+    ///         lowered. It reads as `held` for the confidence age, then as
+    ///         none unless readings follow (PRC-527).
+    function setConfidenceTierRaw(address asset, uint8 held) external {
+        LibVaipakam.ConfidenceTier storage c = LibVaipakam.storageSlot().confidenceTier[asset];
+        c.held = held;
+        c.proven = held;
+        c.failRun = 0;
+        c.restoring = false;
+        c.holdTier = 0;
+        c.lowered = 0;
+        c.lastReadingAt = uint40(block.timestamp);
+        c.lastReadingHour = uint32(block.timestamp / 1 hours);
+        c.finalizedHour = c.lastReadingHour;
     }
 
     /// @notice #910 — write the per-tier discount overrides directly, for
@@ -513,9 +524,9 @@ contract TestMutatorFacet {
 
     /// @notice #3649 stage 3 — write the treasury floors directly, for a test
     ///         Diamond that does not cut `FeeLevelsFacet`. Zero ⇒ default.
-    function setFeeFloorsRaw(uint16 initiationBps, uint16 interestBps) external {
+    function setFeeFloorsRaw(uint16 remainderTreasuryBps, uint16 interestBps) external {
         LibVaipakam.FeeFloorConfig storage c = LibVaipakam.storageSlot().feeFloorCfg;
-        c.initiationBps = initiationBps;
+        c.remainderTreasuryBps = remainderTreasuryBps;
         c.interestBps = interestBps;
     }
 
@@ -714,17 +725,6 @@ contract TestMutatorFacet {
         LibVaipakam.storageSlot().treasuryBalances[asset] = amount;
     }
 
-    /// @notice Write `s.backstopAbsorbCash[principal][collateral]` directly.
-    ///         Used by `BackstopAbsorbTest` to isolate the insufficient-cash
-    ///         guard without spending the seeded bucket down.
-    function setBackstopAbsorbCashRaw(
-        address principal,
-        address collateral,
-        uint256 amount
-    ) external {
-        LibVaipakam.storageSlot().backstopAbsorbCash[principal][collateral] = amount;
-    }
-
     /// @notice Write `s.saleOfferToLoanId[offerId] = loanId` directly.
     ///         Used by tests scaffolding lender-sale completion without
     ///         running the full sale flow.
@@ -863,8 +863,8 @@ contract TestMutatorFacet {
         return LibVaipakam.storageSlot().totalLoansEverCreated;
     }
 
-    function getTerminalBadOrSettledCounter() external view returns (uint256) {
-        return LibVaipakam.storageSlot().terminalBadOrSettledCount;
+    function getLoansEndedBadlyCounter() external view returns (uint256) {
+        return LibVaipakam.storageSlot().loansEndedBadlyCount;
     }
 
     function getInterestRateBpsSumCounter() external view returns (uint256) {

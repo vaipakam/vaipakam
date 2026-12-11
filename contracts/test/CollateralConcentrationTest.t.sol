@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestExposure} from "./helpers/LibTestExposure.sol";
 import {Test} from "forge-std/Test.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
@@ -14,6 +15,7 @@ import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {HelperTest} from "./HelperTest.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {IConfidenceTierCap} from "../src/interfaces/IConfidenceTierCap.sol";
 
 /// @dev Test-only facet: writes the storage the concentration rule reads, so
 ///      each case sets exactly the state it needs.
@@ -28,6 +30,47 @@ contract ConcentrationStoreFacet {
 
     function setAssetCeiling(address asset, uint256 bps) external {
         LibVaipakam.storageSlot().assetRiskParams[asset].loanInitMaxLtvBps = bps;
+    }
+
+    /// @dev #4164 — the asset's proven tier (PRC-542).
+    function setProven(address asset, uint8 tier) external {
+        LibVaipakam.storageSlot().confidenceTier[asset].proven = tier;
+    }
+
+    /// @dev #4164 — a loan opened from `offerId`, pledging `amount` of
+    ///      `asset` (ERC-20 unless `nft`).
+    function setLoan(uint256 loanId, uint256 offerId, address asset, uint256 amount, bool nft) external {
+        LibVaipakam.Loan storage l = LibVaipakam.storageSlot().loans[loanId];
+        l.id = loanId;
+        l.offerId = offerId;
+        l.collateralAsset = asset;
+        l.collateralAmount = amount;
+        l.collateralAssetType = nft ? LibVaipakam.AssetType.ERC721 : LibVaipakam.AssetType.ERC20;
+    }
+
+    function setRefinanceTarget(uint256 offerId, uint256 loanId) external {
+        LibVaipakam.storageSlot().offers[offerId].refinanceTargetLoanId = loanId;
+    }
+
+    function setSaleLink(uint256 offerId, uint256 loanId) external {
+        LibVaipakam.storageSlot().saleOfferToLoanId[offerId] = loanId;
+    }
+}
+
+/// @dev #4164 — prices every asset at one numeraire unit per unit (1e18 per
+///      1e18), both ways, and reads every asset as liquid; the tests' exact
+///      mocks still win where a case sets one.
+contract OneToOnePriceFacet {
+    function getNumeraireValue(address, uint256 amount, bool) external pure returns (uint256) {
+        return amount;
+    }
+
+    function getAmountForNumeraireValue(address, uint256 value, bool) external pure returns (uint256) {
+        return value;
+    }
+
+    function checkLiquidity(address) external pure returns (LibVaipakam.LiquidityStatus) {
+        return LibVaipakam.LiquidityStatus.Liquid;
     }
 }
 
@@ -120,12 +163,20 @@ contract CollateralConcentrationTest is Test {
         diamond = new VaipakamDiamond(address(this), address(cutFacet));
         HelperTest helper = new HelperTest();
 
-        bytes4[] memory storeSel = new bytes4[](3);
+        bytes4[] memory storeSel = new bytes4[](7);
         storeSel[0] = ConcentrationStoreFacet.setPledged.selector;
         storeSel[1] = ConcentrationStoreFacet.setTiered.selector;
         storeSel[2] = ConcentrationStoreFacet.setAssetCeiling.selector;
+        storeSel[3] = ConcentrationStoreFacet.setProven.selector;
+        storeSel[4] = ConcentrationStoreFacet.setLoan.selector;
+        storeSel[5] = ConcentrationStoreFacet.setRefinanceTarget.selector;
+        storeSel[6] = ConcentrationStoreFacet.setSaleLink.selector;
+        bytes4[] memory priceSel = new bytes4[](3);
+        priceSel[0] = NumeraireValueFacet.getNumeraireValue.selector;
+        priceSel[1] = NumeraireValueFacet.getAmountForNumeraireValue.selector;
+        priceSel[2] = OracleFacet.checkLiquidity.selector;
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](3);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](4);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(AccessControlFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
@@ -141,6 +192,11 @@ contract CollateralConcentrationTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: storeSel
         });
+        cuts[3] = IDiamondCut.FacetCut({
+            facetAddress: address(new OneToOnePriceFacet()),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: priceSel
+        });
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
         cc = CollateralConcentrationFacet(address(diamond));
@@ -149,12 +205,28 @@ contract CollateralConcentrationTest is Test {
 
     // ─── Helpers ─────────────────────────────────────────────────────────
 
+    /// @dev The asset measures, holds and has proven tier `t`: its
+    ///      effective tier and the exposure size's tier are both `t`.
     function _tier(uint8 t) internal {
+        _tiers(t, t, t);
+    }
+
+    /// @dev #4164 — the measured tier, the confidence cap and the proven
+    ///      tier set apart.
+    function _tiers(uint8 measured, uint8 confidence, uint8 proven) internal {
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(OracleFacet.getLiquidityTier.selector, asset), abi.encode(measured)
+        );
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(IConfidenceTierCap.confidenceCap.selector, asset), abi.encode(confidence)
+        );
+        uint8 effective = measured == 0 ? 0 : (confidence < measured ? confidence : measured);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, asset),
-            abi.encode(t)
+            abi.encode(effective)
         );
+        store.setProven(asset, proven);
     }
 
     /// @dev Pledge `value` worth of the asset (amount == value, priced 1:1).
@@ -497,5 +569,276 @@ contract CollateralConcentrationTest is Test {
         h.setLoan(2, b, asset, 100e18, LibVaipakam.AssetType.ERC20, LibVaipakam.AssetType.ERC721);
         h.create(2);
         assertEq(h.pledged(asset), 0);
+    }
+
+    // ─── #4164 — the exposure limit (PRC-540, PRC-541) ───────────────────
+
+    uint256 constant FLOOR_DEPTH = 5_000e18;
+
+    function _exposure() internal view returns (CollateralConcentrationFacet.Exposure memory) {
+        return cc.getExposure(asset);
+    }
+
+    /// @custom:statement PRC-540
+    function test_Exposure_DefaultLimitIsTwentyTimesTheDepth() public {
+        _tier(2);
+        CollateralConcentrationFacet.Exposure memory e = _exposure();
+        assertEq(e.limitX100, 2000);
+        assertEq(e.depthTier, 2);
+        assertEq(e.depthRef, TIER2_DEPTH);
+        assertEq(e.limitValue, TIER2_DEPTH * 20);
+        assertEq(e.limitAmount, TIER2_DEPTH * 20);
+        assertEq(e.roomAmount, TIER2_DEPTH * 20);
+        assertTrue(e.priced);
+    }
+
+    /// @custom:statement PRC-540
+    function test_Exposure_SetLimit_BoundsEventAndAdminOnly() public {
+        vm.expectEmit(address(diamond));
+        emit CollateralConcentrationFacet.ExposureLimitSet(3000);
+        cc.setExposureLimit(3000);
+        _tier(1);
+        assertEq(_exposure().limitValue, TIER1_DEPTH * 30);
+        // Zero restores the default.
+        cc.setExposureLimit(0);
+        assertEq(_exposure().limitX100, 2000);
+        // Never at or below the platform High threshold (10x), never past 100x.
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, bytes32("exposureLimit"), 1000, 1001, 10000)
+        );
+        cc.setExposureLimit(1000);
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, bytes32("exposureLimit"), 10001, 1001, 10000)
+        );
+        cc.setExposureLimit(10001);
+        vm.prank(rando);
+        vm.expectRevert();
+        cc.setExposureLimit(3000);
+    }
+
+    /// @custom:statement PRC-540
+    function test_Exposure_HighThresholdStaysBelowTheLimit() public {
+        // High at or above the limit (20x) is refused; just below is fine.
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, bytes32("concentrationHigh"), 2000, 501, 1999)
+        );
+        cc.setConcentrationConfig(500, 2000, 1000);
+        cc.setConcentrationConfig(500, 1999, 1000);
+    }
+
+    /// @custom:statement PRC-540
+    function test_Exposure_SizesFromTheLowerOfMeasuredAndProven() public {
+        // Measured above proven: the proven tier sizes the limit.
+        _tiers(3, 3, 1);
+        CollateralConcentrationFacet.Exposure memory e = _exposure();
+        assertEq(e.measuredTier, 3);
+        assertEq(e.provenTier, 1);
+        assertEq(e.depthTier, 1);
+        assertEq(e.limitValue, TIER1_DEPTH * 20);
+        // Proven above measured: the measured tier, read live.
+        _tiers(1, 3, 3);
+        assertEq(_exposure().limitValue, TIER1_DEPTH * 20);
+    }
+
+    /// @custom:statement PRC-540
+    function test_Exposure_NoTierReadsTheFloorSize() public {
+        // No measured tier.
+        _tiers(0, 0, 3);
+        assertEq(_exposure().limitValue, FLOOR_DEPTH * 20);
+        // No proven tier (a fresh deploy before any step is held).
+        _tiers(3, 3, 0);
+        assertEq(_exposure().depthRef, FLOOR_DEPTH);
+        assertEq(_exposure().limitValue, FLOOR_DEPTH * 20);
+    }
+
+    /// @custom:statement PRC-540
+    function test_Exposure_NoReadingRecordedAddsNoRoomAndRefusesNothing() public {
+        // A lapsed confidence tier (cap 0, no reading) moves neither the
+        // limit nor the room: the proven tier does not lapse.
+        _tiers(3, 3, 3);
+        uint256 room = _exposure().roomAmount;
+        _tiers(3, 0, 3);
+        assertEq(_exposure().roomAmount, room);
+        assertEq(_exposure().limitValue, TIER3_DEPTH * 20);
+    }
+
+    /// @custom:statement PRC-540
+    function test_Exposure_OneUnitInsideAndOutsideTheRoom() public {
+        _tier(1);
+        uint256 limit = TIER1_DEPTH * 20;
+        store.setPledged(asset, limit - 100);
+        assertEq(_exposure().roomAmount, 100);
+        cc.requireExposureRoom(asset, 100);
+        (bool ok, uint256 room) = cc.previewNewExposure(asset, 100);
+        assertTrue(ok);
+        assertEq(room, 100);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, asset, 100, 101));
+        cc.requireExposureRoom(asset, 101);
+        (ok,) = cc.previewNewExposure(asset, 101);
+        assertFalse(ok);
+    }
+
+    /// @custom:statement PRC-540
+    function test_Exposure_TierFallPutsTheTotalPastTheLimit() public {
+        // Pledged within tier 3's limit; the tier falls to 1 and the total is
+        // now past the limit: no room, every new pledge refused. Open loans
+        // are not touched (nothing here writes a loan).
+        _tier(3);
+        store.setPledged(asset, TIER1_DEPTH * 25);
+        assertGt(_exposure().roomAmount, 0);
+        _tiers(1, 1, 3);
+        CollateralConcentrationFacet.Exposure memory e = _exposure();
+        assertEq(e.roomAmount, 0);
+        assertEq(e.roomValue, 0);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, asset, 0, 1));
+        cc.requireExposureRoom(asset, 1);
+    }
+
+    /// @custom:statement PRC-540
+    function test_Exposure_UnpricedViewSaysUnknownAndOpeningReverts() public {
+        _tier(2);
+        store.setPledged(asset, 1e18);
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(NumeraireValueFacet.getAmountForNumeraireValue.selector),
+            "no price"
+        );
+        CollateralConcentrationFacet.Exposure memory e = _exposure();
+        assertFalse(e.priced);
+        assertEq(e.roomAmount, 0);
+        (bool ok,) = cc.previewNewExposure(asset, 1);
+        assertFalse(ok);
+        vm.expectRevert();
+        cc.requireExposureRoom(asset, 1);
+    }
+
+    /// @custom:statement PRC-540
+    /// @custom:statement PRC-541
+    function test_Exposure_NewLoanAtTheLimit() public {
+        _tier(1);
+        uint256 limit = TIER1_DEPTH * 20;
+        store.setPledged(asset, limit - 10);
+        store.setLoan(1, 11, asset, 10, false);
+        cc.openingCap(1);
+        store.setLoan(2, 12, asset, 11, false);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, asset, 10, 11));
+        cc.openingCap(2);
+    }
+
+    /// @custom:statement PRC-541
+    function test_Exposure_RefinanceCountsOnlyTheIncrease() public {
+        _tier(1);
+        uint256 limit = TIER1_DEPTH * 20;
+        // Already past the limit, the old loan pledging 1,000.
+        store.setPledged(asset, limit + 1);
+        store.setLoan(1, 1, asset, 1_000, false);
+        store.setRefinanceTarget(21, 1);
+        // A refinance pledging no more is not refused.
+        store.setLoan(2, 21, asset, 1_000, false);
+        cc.openingCap(2);
+        // One that pledges more is.
+        store.setLoan(3, 21, asset, 1_001, false);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, asset, 0, 1));
+        cc.openingCap(3);
+        // A refinance into another asset pledges the whole new amount.
+        store.setLoan(1, 1, makeAddr("other"), 1_000, false);
+        store.setLoan(4, 21, asset, 1, false);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, asset, 0, 1));
+        cc.openingCap(4);
+    }
+
+    /// @custom:statement PRC-541
+    function test_Exposure_SaleVehicleCountsOnlyTheIncrease() public {
+        _tier(1);
+        store.setPledged(asset, TIER1_DEPTH * 20 + 1);
+        store.setLoan(1, 1, asset, 500, false);
+        store.setSaleLink(31, 1);
+        store.setLoan(2, 31, asset, 500, false);
+        cc.openingCap(2);
+    }
+
+    /// @custom:statement PRC-541
+    function test_Exposure_NonErc20PledgeIsNotAsked() public {
+        _tier(1);
+        store.setPledged(asset, TIER1_DEPTH * 20 + 1);
+        store.setLoan(1, 41, asset, 1, true);
+        cc.openingCap(1);
+    }
+
+    /// @custom:statement PRC-541
+    function test_Exposure_PreviewOpeningUsesTheSameRule() public {
+        _tier(1);
+        store.setPledged(asset, TIER1_DEPTH * 20 + 1);
+        store.setLoan(1, 1, asset, 1_000, false);
+        store.setRefinanceTarget(21, 1);
+        (bool ok,,) = cc.previewOpeningExposure(21, asset, 1_000);
+        assertTrue(ok);
+        (ok,,) = cc.previewOpeningExposure(21, asset, 1_001);
+        assertFalse(ok);
+        (ok,,) = cc.previewOpeningExposure(0, asset, 1);
+        assertFalse(ok);
+        // Collateral that is not liquid is not asked, as the opening skips it.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
+            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
+        );
+        (ok,,) = cc.previewOpeningExposure(0, asset, 1);
+        assertTrue(ok);
+    }
+
+    /// @custom:statement PRC-631
+    function test_Concentration_RatioOnTheExposureSizeIgnoresALapse() public {
+        // Proven tier 3, measured 3, confidence lapsed (cap 0): the effective
+        // tier is 0 (its caps), but the ratio and the recorded level read the
+        // tier-3 size, so silence marks no loan.
+        store.setTiered(true);
+        _pledgedValue(TIER2_DEPTH * 10);
+        _tiers(3, 0, 3);
+        CollateralConcentrationFacet.Concentration memory c = cc.getConcentration(asset);
+        assertEq(c.tier, 0);
+        assertEq(c.depthRef, TIER3_DEPTH);
+        assertEq(c.ratioX100, 100);
+        assertEq(c.level, LibVaipakam.CONCENTRATION_NORMAL);
+        // A lowering by governance (the proven tier falls) does reach it.
+        _tiers(3, 0, 2);
+        c = cc.getConcentration(asset);
+        assertEq(c.depthRef, TIER2_DEPTH);
+        assertEq(c.level, LibVaipakam.CONCENTRATION_HIGH);
+    }
+
+    /// @custom:statement PRC-631
+    /// @custom:statement PRC-615
+    function test_Concentration_EveryTierLapsedCapNotLoweredTwice() public {
+        // Measured 3, proven 1, confidence lapsed (cap 0): the effective tier
+        // is none, so the cap is already none's. The ratio reads tier 1's size
+        // and is High, but the lowering applies only to a tiered cap: the
+        // lapse lowered it once, and High does not lower it again.
+        store.setTiered(true);
+        _pledgedValue(TIER1_DEPTH * 10);
+        _tiers(3, 0, 1);
+        CollateralConcentrationFacet.Concentration memory c = cc.getConcentration(asset);
+        assertEq(c.tier, 0);
+        assertEq(c.depthRef, TIER1_DEPTH);
+        assertEq(c.level, LibVaipakam.CONCENTRATION_HIGH);
+        assertEq(c.loweredCapBps, 0);
+        assertFalse(c.loweredCapBinds);
+        assertEq(c.capBps, c.regimeCapBps);
+        // The opening stamp reads the same cap and level.
+        store.setLoan(1, 0, asset, 1, false);
+        (uint256 cap, uint8 tier, uint8 level, bool binds) = cc.openingCap(1);
+        assertEq(cap, c.capBps);
+        assertEq(tier, 0);
+        assertEq(level, LibVaipakam.CONCENTRATION_HIGH);
+        assertFalse(binds);
+    }
+
+    /// @dev The full-Diamond helper writes the slot this suite's store
+    ///      writes: the proven tier it sets is the one `getExposure` reports.
+    function test_LibTestExposure_WritesTheProvenTier() public {
+        _tiers(3, 3, 0);
+        LibTestExposure.setProven(address(diamond), asset, 2);
+        assertEq(_exposure().provenTier, 2);
+        assertEq(_exposure().depthTier, 2);
     }
 }

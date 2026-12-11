@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1346,
+  "maxErrorsWithoutEntry": 1313,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -15,6 +15,34 @@
     "SaleVehicleNotMatchable"
   ],
   "entries": {
+    "ConfidenceAtTop": {
+      "actor": "user",
+      "message": "This token already holds the top confidence tier and has proven it, so there is no further step to take."
+    },
+    "ConfidenceHoldInvalid": {
+      "actor": "operator",
+      "message": "The keeper's hold named a tier at or above the top, or no reason from the fixed list, so it was refused. Nothing changed."
+    },
+    "ConfidenceNotLowered": {
+      "actor": "operator",
+      "message": "No governance lowering stands on this token, so there is nothing to lift."
+    },
+    "ConfidenceStepCapped": {
+      "actor": "user",
+      "message": "Governance has lowered this token's confidence tier, so it cannot step above that level until the lowering is lifted."
+    },
+    "ConfidenceStepLapsed": {
+      "actor": "user",
+      "message": "This token's confidence step has lapsed or is still being restored, so no hour counts toward the next step. Readings must resume and clear for several hours in a row first."
+    },
+    "ConfidenceStepNotDue": {
+      "actor": "user",
+      "message": "This token's next confidence step is not due yet: the chain has not counted enough clearing hours for it. Try again once the counted hours reach the number needed; the token's confidence view shows both."
+    },
+    "ConfidenceStepPaused": {
+      "actor": "user",
+      "message": "Recent readings of this token are failing, so the count toward its next confidence step is paused until they clear again."
+    },
     "AccessControlUnauthorizedAccount": {
       "actor": "user",
       "message": "Your account does not have the required role for this action."
@@ -69,18 +97,6 @@
       "actor": "nobody",
       "message": "The marketplace listing record refused an order the platform built itself (an end time too large to store). The listing step checks this before it reaches the record, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
       "internal": true
-    },
-    "BackstopDailyLimitExceeded": {
-      "actor": "user",
-      "message": "The backstop has already lent as much of this asset today as its daily limit allows, so it cannot fill this loan now. The limit resets at the end of the UTC day; try again then, or borrow from another lender."
-    },
-    "BackstopDailyLimitOutOfRange": {
-      "actor": "operator",
-      "message": "The backstop's daily limit must be a share between the governed minimum and maximum; there is no setting for no limit. Nothing was changed."
-    },
-    "BackstopOfferAboveDailyLimit": {
-      "actor": "user",
-      "message": "This offer is larger than the backstop's whole daily limit in this asset, and the backstop fills whole offers only, so it can never fill it. Offer a smaller amount for the backstop to fill."
     },
     "BorrowerSanctioned": {
       "actor": "user",
@@ -187,6 +203,18 @@
     "ERC721NonexistentToken": {
       "actor": "user",
       "message": "This NFT does not exist."
+    },
+    "ExposureLimitReached": {
+      "actor": "user",
+      "message": "This loan would take the total pledged in its collateral asset past the platform's limit for that asset now, so nothing was sent. The refusal names the room left in the asset's units. Room comes back as loans in this asset close or as the asset proves deeper markets."
+    },
+    "PledgeRecordShort": {
+      "actor": "user",
+      "message": "New loans against this collateral asset are stopped: a release once took more than the platform's record of the total pledged in it held, so the record is short until it is corrected by a count of the live liens (anyone may run it) or by governance. Loans already open are not affected, and nothing was sent."
+    },
+    "PledgeBelowLiens": {
+      "actor": "operator",
+      "message": "Governance's correction of an asset's pledged total was refused: it is below the total of the asset's live collateral liens, which the refusal names. Set it at or above that figure, or run the count."
     },
     "FeeLegsTooMany": {
       "actor": "nobody",
@@ -312,6 +340,10 @@
       "actor": "user",
       "message": "Invalid loan — loan not found or not in expected state."
     },
+    "InvalidLoanInitiationFee": {
+      "actor": "operator",
+      "message": "An opening-fee setting is outside its limits: the first-period rate may be 0% to 0.5%, the first period 7 to 90 days and the yearly rate after it 0% to 2%. Nothing was changed."
+    },
     "InvalidLoanStatus": {
       "actor": "user",
       "message": "Loan is not in the required status for this action."
@@ -360,6 +392,10 @@
       "actor": "user",
       "message": "The Terms of Service version you signed for is no longer current. Reload the app, review the updated Terms, and re-sign."
     },
+    "InvalidTreasuryFeeSplit": {
+      "actor": "operator",
+      "message": "The treasury's part of the opening fee's remainder must be 25% to 75%, and the treasury's floor on the interest share at most 5% and at most half of the interest share in force. Nothing was changed."
+    },
     "IocRequiresExpiry": {
       "actor": "user",
       "message": "Immediate-or-Cancel offers require an expiry window. Set a deadline before publishing."
@@ -367,6 +403,14 @@
     "KeeperAccessRequired": {
       "actor": "user",
       "message": "Keeper access required — you are not authorized to execute on behalf of this party."
+    },
+    "KeeperRewardMaxPerCallVpfiOutOfBounds": {
+      "actor": "operator",
+      "message": "The keeper reward per-call ceiling is outside its bounds (1 to 10,000 VPFI). Set a value inside them, or 0 for the default. Nothing was changed."
+    },
+    "KeeperRewardMaxTipWeiOutOfBounds": {
+      "actor": "operator",
+      "message": "The keeper reward tip ceiling is outside its bounds (0.001 to 100 gwei per gas). Set a value inside them, or 0 for the default. Nothing was changed."
     },
     "KeeperAlreadyApproved": {
       "actor": "user",
@@ -793,6 +837,14 @@
     "SourceShapeRefused": {
       "actor": "operator",
       "message": "The price source proposed for this setting answers in a form the platform does not accept, so the change was refused. Check the address and the source type."
+    },
+    "SliceAboveLimit": {
+      "actor": "operator",
+      "message": "A slice of the opening fee may be at most 30% of the fee charged. Nothing was changed."
+    },
+    "SlicesAboveLimit": {
+      "actor": "operator",
+      "message": "The matcher's, the integrator's and the inviter's slices of the opening fee together may be at most 50% of the fee charged, so the remainder is never under half. Lower another slice first. Nothing was changed."
     },
     "StalePriceData": {
       "actor": "user",
@@ -1577,6 +1629,53 @@
     "WithdrawalDelayOutOfRange": {
       "actor": "operator",
       "message": "The withdrawal delay for every account must be between 12 and 72 hours."
+    },
+    "NoRecoveryInForce": {
+      "actor": "user",
+      "message": "A clawback needs your recovery address in force, and none is yet. If one is waiting, the clawback opens at the time shown; if none is waiting, set one first."
+    },
+    "TooManyPendingRows": {
+      "actor": "user",
+      "message": "Your account already has the most payouts waiting that it may hold at once (the number shown). Release one that is ready, or cancel one, then ask again."
+    },
+    "VaultArrivalNotOwnersVault": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "An internal check on where funds were being placed failed, so nothing moved. Please report it."
+    },
+    "BatchLengthMismatch": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The app asked about a different number of loans and loan sides, so nothing was read. This is a fault in the app, not something you did."
+    },
+    "VaultAssetRepayNeedsErc20Loan": {
+      "actor": "user",
+      "message": "Repaying by selling a token from your vault is open only for a loan of an ERC-20 lending asset."
+    },
+    "VaultAssetNotSellable": {
+      "actor": "user",
+      "message": "Choose a token other than the loan's lending asset, and an amount above zero. To pay in the lending asset itself, repay from your vault directly."
+    },
+    "VaultAssetUnpricedNeedsConsent": {
+      "actor": "user",
+      "message": "One of these tokens has no price now. State the least you will accept in the lending asset and agree to sell without a price, or choose another token."
+    },
+    "VaultAssetSaleAllRoutesFailed": {
+      "actor": "user",
+      "message": "No route could sell the token for at least the least you set. Nothing was sold. Try again later, or with other routes or another figure."
+    },
+    "VaultAssetSaleBelowFloor": {
+      "actor": "user",
+      "message": "The sale brought less than its least figure, so nothing was sold. Try again later or with other routes."
+    },
+    "SaleProceedsShort": {
+      "actor": "user",
+      "message": "What the sale would bring does not cover what the repayment needs now. Nothing moved. Sell a little more, or repay a part."
+    },
+    "SaleBalanceMoved": {
+      "actor": "nobody",
+      "message": "The platform's balance did not end where the repayment began, so the step was undone. Nothing moved.",
+      "internal": true
     }
   }
 }

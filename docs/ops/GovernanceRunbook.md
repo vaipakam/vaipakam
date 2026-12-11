@@ -539,7 +539,9 @@ dashboard surfacing these is recommended but not strictly required.
 
 #### Fee retunes apply PROSPECTIVELY (#957)
 
-`ConfigFacet.setFeesConfig(treasuryFeeBps, loanInitiationFeeBps)` — like the
+`ConfigFacet.setTreasuryFeeBps(treasuryFeeBps)` and
+`FeeLevelsFacet.setLoanInitiationFee(firstPeriodBps, firstPeriodDays, yearlyBps)`
+(#4226) — like the
 loan-admission Health-Factor floor — is **snapshotted onto each loan at
 origination**. A retune therefore affects **only loans created after it lands**;
 every already-open loan keeps settling at the treasury-fee and initiation-fee
@@ -1186,7 +1188,7 @@ with no end date.
 - **Who:** governance, through the timelock (`setNetworkClosing(true)`), on the announced day (the
   routine admin action above). In an incident, the Pauser Safe.
 - **Also at the switch:** nothing to disarm. While the switch is on, the
-  keeper passes that open positions (the matcher, the backstop fill, the
+  keeper passes that open positions (the matcher and the
   auto-extension) stand down by themselves on that network, because every
   opening step refuses `NetworkClosing`; the passes that back a close-out
   step keep running. The app stops offering transfers of the platform token
@@ -1233,7 +1235,7 @@ design decides that case.
 
 ### Step 6: the platform's own balances
 
-The treasury balance, the backstop vault and the keeper wallet are returned
+The treasury balance and the keeper wallet are returned
 to the treasury wallet. The reserve is returned only after the last loan it
 could have paid toward has ended and its claim has been paid or has lapsed
 under the reserve's own rules. Each return is a governance transaction with
@@ -1569,9 +1571,9 @@ ledgers that were never deployed makes the ceremony unreachable on a branch Gate
 B explicitly permits. What still applies on the dark branch: `KEEPER_ROLE` on Base (3b's canonical
 half) **and on every dark mirror the Worker still resolves** — `KEEPER_ENABLED`
 runs the liquidity-confidence pass on each of them and submits the role-gated
-`setKeeperTier`, so a dark mirror without the role has its risk-tier updates
+`holdTier` (and records the permissionless confidence readings), so a dark mirror without the role has its tier holds
 reverting; Base funding (3d) **and native gas on every dark mirror the Worker resolves**,
-since the liquidity-confidence pass signs `setKeeperTier` there and an unfunded
+since the liquidity-confidence pass signs `holdTier`, `recordReading` and `callStep` there and an unfunded
 signer leaves those writes failing; the RL-4 readback (3f-bis); and
 `KEEPER_ENABLED` with its tail confirmation. **NOT 3c** — there is no Base→mirror
 remittance to authorize — and **not** `REWARD_COMMIT_ENABLED` or

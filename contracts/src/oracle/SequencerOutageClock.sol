@@ -10,7 +10,7 @@ import {LibSafeRead} from "./LibSafeRead.sol";
  * @notice When the L2 sequencer was out, read from its uptime feed and the
  *         guard's record of an unreadable-feed episode: the latest outage
  *         window ({outageWindow}, #3410 / #4003) and the total outage time
- *         since a moment ({outageSince}, PRC-115: the cross-check wait
+ *         since a moment ({outageBetween}, PRC-115: the cross-check wait
  *         leaves out every outage since its notice, not only the latest).
  * @dev    Split out of {PriceGuardReader}, which had no room for the walk
  *         over the feed's rounds. Stateless: it holds no storage and reads
@@ -118,30 +118,36 @@ contract SequencerOutageClock {
         ok = ok && p.startedAt != 0 && p.startedAt <= r.startedAt;
     }
 
-    /// @dev The most sequencer rounds {outageSince} reads, the latest
+    /// @dev The most sequencer rounds {outageBetween} reads, the latest
     ///      included: each costs at most {FEED_ROUND_GAS}.
     uint256 private constant SEQUENCER_ROUNDS_WALKED = 6;
 
-    /// @notice The total time from `since` to now inside a sequencer outage
-    ///      window of `feed` (PRC-115): the union of every outage the feed's
-    ///      rounds show since then (down from a down round's start through
-    ///      the recovery grace after the next round, or through now plus the
-    ///      grace while it is the latest) and the unreadable-sequencer
-    ///      episode's window, each counted up to now only. Rounds are walked
-    ///      back from the latest, at most {SEQUENCER_ROUNDS_WALKED} of them.
-    ///      An up round whose previous round cannot be read counts only its
-    ///      recovery grace, as {_feedWindow} does. When the walk stops at its
-    ///      bound with history still after `since`, the time from `since` to
-    ///      the oldest round read counts as outage, so the wait opens later,
-    ///      never sooner. A latest round with a missing or future start is a
-    ///      broken feed, down from now: nothing of it is behind now yet.
-    function outageSince(
+    /// @notice The total time from `since` to `until` (never past now)
+    ///      inside a sequencer outage window of `feed`: the union of every
+    ///      outage the feed's rounds show since then (down from a down
+    ///      round's start through the recovery grace after the next round, or
+    ///      through now plus the grace while it is the latest) and the
+    ///      unreadable-sequencer episode's window. The cross-check wait
+    ///      (PRC-115) reads it up to now; a loan's late-fee start (#4404) up
+    ///      to the moment the fee is priced. Rounds are walked back from the
+    ///      latest, at most {SEQUENCER_ROUNDS_WALKED} of them. An up round
+    ///      whose previous round cannot be read counts only its recovery
+    ///      grace, as {_feedWindow} does. When the walk stops at its bound
+    ///      with history still after `since`, the time from `since` to the
+    ///      oldest round read counts as outage: a wait opens later, never
+    ///      sooner, and a late fee starts later, never sooner. A latest round
+    ///      with a missing or future start is a broken feed, down from now:
+    ///      nothing of it is behind now yet.
+    function outageBetween(
         address feed,
         PriceGuardState.SequencerEpisode calldata e,
         uint256 unknownCap,
-        uint256 since
+        uint256 since,
+        uint256 until
     ) external view returns (uint256 total) {
         if (feed == address(0)) return 0;
+        if (until > block.timestamp) until = block.timestamp;
+        if (until <= since) return 0;
         (bool ok, LibSafeRead.Round memory r) = _round(feed);
         (uint256 eDown, uint256 eEnd) = _episodeWindow(feed, ok, e, unknownCap);
         // [a, b]: the block of windows being merged, newest first; the
@@ -154,52 +160,52 @@ contract SequencerOutageClock {
             for (uint256 i = 1; ; ++i) {
                 uint256 lo = r.startedAt;
                 if (eEnd != 0 && lo < eDown) {
-                    (a, b, total) = _mergeWindow(a, b, eDown, eEnd - SEQUENCER_GRACE_PERIOD, since, total);
+                    (a, b, total) = _mergeWindow(a, b, eDown, eEnd - SEQUENCER_GRACE_PERIOD, since, until, total);
                     eEnd = 0;
                 }
-                if (r.answer != 0) (a, b, total) = _mergeWindow(a, b, lo, next, since, total);
+                if (r.answer != 0) (a, b, total) = _mergeWindow(a, b, lo, next, since, until, total);
                 // Nothing older can reach `since`: every older window ends
                 // by this round's start plus the grace.
                 if (lo + SEQUENCER_GRACE_PERIOD <= since) break;
                 if (i == SEQUENCER_ROUNDS_WALKED) {
                     // History after `since` left unread: count it as down.
-                    (a, b, total) = _mergeWindow(a, b, since, lo, since, total);
+                    (a, b, total) = _mergeWindow(a, b, since, lo, since, until, total);
                     break;
                 }
                 (bool earlier, LibSafeRead.Round memory p) = _prevRound(feed, r);
                 if (!earlier) {
                     // The state before `r` is unknown: an up round counts
                     // its recovery grace only.
-                    if (r.answer == 0) (a, b, total) = _mergeWindow(a, b, lo, lo, since, total);
+                    if (r.answer == 0) (a, b, total) = _mergeWindow(a, b, lo, lo, since, until, total);
                     break;
                 }
                 next = lo;
                 r = p;
             }
         }
-        if (eEnd != 0) (a, b, total) = _mergeWindow(a, b, eDown, eEnd - SEQUENCER_GRACE_PERIOD, since, total);
-        total += _counted(a, b, since);
+        if (eEnd != 0) (a, b, total) = _mergeWindow(a, b, eDown, eEnd - SEQUENCER_GRACE_PERIOD, since, until, total);
+        total += _counted(a, b, since, until);
     }
 
     /// @dev Adds the window from `lo` through the recovery grace after `up`
     ///      to the block [`a`, `b`]: one block when they meet; else the
-    ///      block's time from `since` to now is added to `total` and the
+    ///      block's time from `since` to `until` is added to `total` and the
     ///      window starts the next block. Every window starts after zero, so
     ///      an empty block (`b` zero) never meets one.
-    function _mergeWindow(uint256 a, uint256 b, uint256 lo, uint256 up, uint256 since, uint256 total)
+    function _mergeWindow(uint256 a, uint256 b, uint256 lo, uint256 up, uint256 since, uint256 until, uint256 total)
         private
-        view
+        pure
         returns (uint256, uint256, uint256)
     {
         uint256 hi = up + SEQUENCER_GRACE_PERIOD;
         if (lo <= b && hi >= a) return (lo < a ? lo : a, hi > b ? hi : b, total);
-        return (lo, hi, total + _counted(a, b, since));
+        return (lo, hi, total + _counted(a, b, since, until));
     }
 
-    /// @dev The part of [`lo`, `hi`] from `since` to now.
-    function _counted(uint256 lo, uint256 hi, uint256 since) private view returns (uint256) {
+    /// @dev The part of [`lo`, `hi`] from `since` to `until`.
+    function _counted(uint256 lo, uint256 hi, uint256 since, uint256 until) private pure returns (uint256) {
         if (lo < since) lo = since;
-        if (hi > block.timestamp) hi = block.timestamp;
+        if (hi > until) hi = until;
         return hi > lo ? hi - lo : 0;
     }
 

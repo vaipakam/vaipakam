@@ -1164,6 +1164,8 @@ const copySource = {
       warnConcentration: 'Warning accepted: the collateral was at or above the concentration caution level.',
       warnOther: tmpl('A warning this build does not know was recorded (flag {{bit}}).', ['bit']),
       editNotStated: 'This edit does not name the assets or the term, so its amounts are not shown here.',
+      // A lending slot's longest term, the one its rate warnings are judged at.
+      slotTerm: tmpl('Longest term: {{days}} days', ['days']),
       nft: tmpl('NFT {{addr}}', ['addr']),
       // An NFT leg: the collection, its token id, and an ERC-1155's quantity.
       nftToken: tmpl('NFT {{addr}} #{{tokenId}}', ['addr', 'tokenId']),
@@ -5447,7 +5449,6 @@ const copySource = {
     keeperReady: 'A keeper you allow may send the extension for you.',
     keeperNone:
       'No keeper is allowed to extend this loan for you yet. In Settings, turn keeper access on and give a keeper the extend permission; then, with advanced mode on, switch that keeper on for this loan on this page.',
-    keeperPaused: 'Delegated keepers are paused protocol-wide, so no keeper can send an extension right now.',
     keeperUnknown: 'We couldn’t check your keeper permissions for this loan.',
     keeperRetired:
       'This account has been replaced, so the keeper permissions it gave no longer count: no keeper can send an extension for it.',
@@ -6044,7 +6045,7 @@ const copySource = {
         '{{rate}} bps · offers #{{lenderId}} × #{{borrowerId}}',
         ['rate', 'lenderId', 'borrowerId'],
       ),
-      body: 'These top-of-book offers can cross. Anyone can execute this match and earn the matcher fee — you pay the network gas to execute it.',
+      body: 'These top-of-book offers can cross. Anyone who is neither the lender nor the borrower can execute this match and earn the matcher fee. You pay the network gas to execute it.',
       amount: tmpl(
         `{{amount}} {{symbol}} would match.`,
         ['amount', 'symbol'],
@@ -6864,6 +6865,13 @@ const copySource = {
         'This offer can’t be taken right now: this network is closing, so no new loan may start on it. Loans already open run to their own end, and repaying, claiming and withdrawing keep working. Nothing was sent.',
       takeoverOffer:
         'This request is reserved for taking over a named loan, so it can’t be accepted or matched. Nothing was sent.',
+      // #4164 — the platform's exposure limit for the collateral asset.
+      exposureLimitReached:
+        'This offer can’t be taken right now: its collateral would take the total pledged in that asset past the platform’s limit for it. The room can come back as loans in that asset close or as the asset proves deeper markets. Nothing was sent.',
+      // #4399 — the asset's pledged total is short; new loans in it are
+      // stopped until a correction.
+      pledgeRecordShort:
+        'This offer can’t be taken right now: new loans against this collateral asset are stopped until the platform’s record of the total pledged in it is corrected. Loans already open are not affected. Nothing was sent.',
       // A refusal we have no words for — the app can be older than the
       // deployment it is talking to, and this vocabulary grows by
       // appending. Says only what is certainly true.
@@ -6944,11 +6952,11 @@ const copySource = {
     // lives in a lazy chunk with a default-value fallback; these strings
     // are ABI-free and shared by both).
     faqQuestion: 'What fees does Vaipakam charge?',
-    // #3649 — the initiation fee is TERM-SCALED, so the answer states the
-    // rule with its four live settings, never one flat rate.
+    // #4226 — the opening fee is by the day, so the answer states the rule
+    // with its three live settings, never one flat rate.
     faqAnswer: tmpl(
-      `Vaipakam charges a loan initiation fee on the borrowed amount that depends on the loan’s term: {{basePct}} for a term of up to {{baseDays}} days, rising evenly to {{yearPct}} at {{yearDays}} days, and past {{yearDays}} days {{yearPct}} for every {{yearDays}} days of the term, pro rata. Vaipakam keeps {{yieldPct}} of the interest you earn. Late repayment adds 1% of the outstanding amount after day one, growing 0.5% per day, capped at 5%. Network gas is separate and goes to the blockchain, not to Vaipakam.`,
-      ['basePct', 'baseDays', 'yearPct', 'yearDays', 'yieldPct'],
+      `Vaipakam charges a loan opening fee on the borrowed amount that depends on the loan’s term: {{firstPct}} for a term of {{firstDays}} days, by the day for a shorter term, and past {{firstDays}} days {{firstPct}} plus {{yearPct}} a year for the days beyond, pro rata. Vaipakam keeps {{yieldPct}} of the interest you earn. Late repayment adds 1% of the outstanding amount after day one, growing 0.5% per day, capped at 5%. Network gas is separate and goes to the blockchain, not to Vaipakam.`,
+      ['firstPct', 'firstDays', 'yearPct', 'yieldPct'],
     ),
     // Non-committal variant for the disconnected /help fallback — the
     // exact loan-initiation and interest-fee percentages are live,
@@ -7297,7 +7305,6 @@ const copySource = {
       OwedAtDefaultRecorded: 'Amount owed at default recorded',
       OwedAtInternalMatchRecorded: 'Amount cleared by internal matching recorded',
       FallbackShortfallAtInternalMatch: 'Amount left unpaid at internal match recorded',
-      BackstopAbsorbedLoan: 'Loan absorbed by backstop',
       LoanExtended: 'Loan extended',
       LoanRefinanced: 'Loan refinanced',
       RefinancePayoffSettled: 'Loan refinanced',
@@ -7390,6 +7397,7 @@ const copySource = {
       RewardEntryForfeitSettled: 'Rewards forfeited',
       AutoDailyDeducted: 'Daily rental fee paid',
       AutoExtendBorrowerCapsChanged: 'Automatic extension limits updated',
+      TermAfterContinuingSet: 'Term after continuing set',
       AutoExtendLenderCapsChanged: 'Automatic extension limits updated',
       AutoListOptOutCleared: 'Automatic grace-period listing on',
       AutoListOptedOut: 'Automatic grace-period listing off',
@@ -7444,7 +7452,9 @@ const copySource = {
       IntentCalmCheckSet: 'Auto-lend price check changed',
       LenderIntentIntegratorNamed: 'Auto-lend integrator named',
       LenderIntentRateTermsSet: 'Auto-lend rate link set',
+      RelendReturnsSet: 'Auto-lend setting to lend again what comes back changed',
       IntegratorShareSettled: 'Integrator fee share settled',
+      MatcherSliceSettled: 'Matcher fee share settled',
       ReferralShareSettled: 'Referral fee share settled',
       InviterBound: 'Invitation accepted',
       AccountClawedBack: 'Balance moved to the recovery address',
@@ -7452,8 +7462,6 @@ const copySource = {
       RefinancePayoffPermitSet: 'Refinance payoff permit signed',
       RefinancePayoffPermitCleared: 'Refinance payoff permit removed',
       RefinancePayoffPulled: 'Refinance payoff paid',
-      BackstopFilled: 'Funded by the backstop',
-      BackstopLoanClaimed: 'Backstop recovery claimed',
       BorrowerSurplusClaimed: 'Surplus claimed',
       ClaimRetryExecuted: 'Collateral sale retried',
       CollateralConsolidated: 'Collateral consolidated',
@@ -7462,7 +7470,6 @@ const copySource = {
       HFLiquidationTriggered: 'Liquidation triggered',
       IntentMatched: 'Order matched',
       IntentPriorityFill: 'Priority credit used for a fill',
-      LenderBackstopOptInSet: 'Backstop exit choice updated',
       LiquidationDiscounted: 'Liquidated at a discount',
       LiquidationFallback: 'Collateral sale failed',
       LiquidationFallbackOracleUnavailable: 'Collateral sale failed: no price available',
@@ -7474,7 +7481,6 @@ const copySource = {
       LoanSaleListingTornDown: 'Loan sale listing removed',
       LoanStatusChanged: 'Loan status updated',
       NotificationFeeBilled: 'Notification fee charged',
-      OfferBackstopEligibilitySet: 'Backstop eligibility set',
       OfferCreatorFullTariffSet: 'Fee choice recorded for the offer',
       OfferKeeperEnabled: 'Keeper permission updated',
       OfferSaleProceedsCredited: 'Sale proceeds credited to the vault',
@@ -8840,19 +8846,17 @@ const copySource = {
     feesHeading: 'Fees',
     treasuryFee: 'Treasury fee',
     treasuryFeeHint: 'Cut of interest at settlement.',
-    // #3649 — the bundle carries the BASE rate of a term-scaled fee.
-    loanInitiationFee: 'Loan initiation fee, base rate',
-    loanInitiationFeeHint: 'Charged once, at accept, for the shortest terms; the rate rises with a longer term.',
-    lifBaseTerm: 'Loan initiation fee, base term',
-    lifBaseTermHint: 'The longest term charged the base rate.',
-    lifYearlyRate: 'Loan initiation fee, yearly rate',
-    lifYearlyRateHint: 'The rate at the one-year point; a longer term pays this rate a year, pro rata. Between the base term and the one-year point the rate rises in a straight line.',
-    lifYearPoint: 'Loan initiation fee, one-year point',
-    lifYearPointHint: 'The term at which the yearly rate is reached.',
+    // #4226 — the bundle carries the FIRST-PERIOD rate of the opening fee.
+    loanInitiationFee: 'Loan opening fee, first-period rate',
+    loanInitiationFeeHint: 'Charged once, at accept: the rate for a loan of the whole first period. A shorter loan pays it by the day.',
+    lifFirstPeriod: 'Loan opening fee, first period',
+    lifFirstPeriodHint: 'The days the first-period rate covers; a loan up to this term pays that rate by the day.',
+    lifYearlyRate: 'Loan opening fee, yearly rate',
+    lifYearlyRateHint: 'Added by the day after the first period: a longer loan pays the first-period rate plus this rate for each year beyond the first period, pro rata.',
     liquidationHandlingFee: 'Liquidation handling fee',
     matcherFee: 'Matcher fee',
     matcherFeeHint:
-      'Paid to whoever submits a match: this rate of the initiation fee’s part above the treasury floor, counted on the fee before any referral cut. A borrower’s own instant borrow pays none.',
+      'Paid only to a third party who submits a match, never to the borrower or the lender of the loan: this share of the opening fee the borrower is charged. Accepting an offer yourself pays none, and neither does a borrower’s own instant borrow.',
     notificationFee: 'Notification fee (per loan side)',
     notificationFeeHint:
       'Charged in VPFI once per loan side, at the first paid-tier notification, to a wallet that agreed to pay it. This is the figure in force, which is the protocol’s default when governance has not set one.',

@@ -6,8 +6,10 @@
  * - the liquidity tier (`OracleFacet.getLiquidityTier`, 0 to 3): the largest
  *   of the configured sale sizes a simulated sell of the token absorbs within
  *   the configured slippage, or 0 when the token is not liquid at all;
- * - the confidence tier (`ConfigFacet.getKeeperTier`, 1 to 3): what the
- *   keeper's off-chain confidence check has confirmed so far, starting at 1.
+ * - the confidence tier (`ConfidenceTierFacet.confidenceCap`, 0 to 3): the
+ *   tier the chain has proven from its own hourly readings (#4083), starting
+ *   at 0 and stepping up one tier at a time; a keeper hold or a governance
+ *   lowering can only lower it.
  *
  * A new loan uses the lower of the two (`getEffectiveLiquidityTier`). The
  * sizes and the slippage are read from `getDepthTierConfigBundle`, so the
@@ -23,7 +25,7 @@
  * said about rank.
  */
 import type { Abi, PublicClient } from 'viem';
-import { ConfigFacetABI } from '@vaipakam/contracts/abis';
+import { ConfidenceTierFacetABI, ConfigFacetABI } from '@vaipakam/contracts/abis';
 import { readAssetClass, type AssetClass } from './assets';
 import { ORACLE } from './reads';
 import type { AssetRankings, RankingSource, SourceRank, SourceState } from './trust';
@@ -31,6 +33,7 @@ import type { AssetRankings, RankingSource, SourceRank, SourceState } from './tr
 type Hex = `0x${string}`;
 
 const CONFIG = ConfigFacetABI as Abi;
+const CONFIDENCE = ConfidenceTierFacetABI as Abi;
 
 /** The highest liquidity tier the protocol measures. */
 export const MAX_LIQUIDITY_TIER = 3;
@@ -46,7 +49,7 @@ const PAD_SCALE = 1_000_000n;
 export interface LiquidityTrust {
   /** 0..3, the on-chain measurement. */
   tier: number;
-  /** 1..3, the keeper's confirmation (meaningful only with a tier above 0). */
+  /** 0..3, the tier the chain has proven (0 until a first step is earned). */
   confidence: number;
   /** What a new loan uses: the lower of the two, 0 when not liquid. */
   effective: number;
@@ -72,7 +75,7 @@ export interface LiquidityTrust {
 export async function readLiquidityTrust(c: PublicClient, diamond: Hex, asset: Hex): Promise<LiquidityTrust> {
     const [tier, confidence, bundle, assetClass] = await Promise.all([
     c.readContract({ address: diamond, abi: ORACLE as Abi, functionName: 'getLiquidityTier', args: [asset] }) as Promise<number | bigint>,
-    c.readContract({ address: diamond, abi: CONFIG, functionName: 'getKeeperTier', args: [asset] }) as Promise<number | bigint>,
+    c.readContract({ address: diamond, abi: CONFIDENCE, functionName: 'confidenceCap', args: [asset] }) as Promise<number | bigint>,
     c.readContract({ address: diamond, abi: CONFIG, functionName: 'getDepthTierConfigBundle' }) as Promise<readonly unknown[]>,
     readAssetClass(c, diamond, asset),
   ]);
@@ -90,7 +93,7 @@ export function liquidityTrustFrom(tier: number, confidence: number, bundle: rea
   };
   const enabled = bundle[0];
   if (typeof enabled !== 'boolean') throw new Error('The protocol’s tier settings could not be read.');
-  const effective = tier === 0 ? 0 : Math.min(tier, Math.max(confidence, 1));
+  const effective = Math.min(tier, confidence);
   return {
     tier,
     confidence,

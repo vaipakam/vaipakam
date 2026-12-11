@@ -49,6 +49,21 @@ contract MetricsDashboardFacetTest is SetupTest {
         address b_,
         LibVaipakam.LoanStatus st
     ) internal {
+        _seedLoanHeldBy(loanId, l_, b_, st, l_, b_);
+    }
+
+    /// @dev #3214 — the lender position token of loan `loanId` is
+    ///      `1000 + 2 * loanId`, the borrower's the next id. The loan records
+    ///      `l_` / `b_`; the tokens are minted to `lHolder` / `bHolder`, so a
+    ///      position received by transfer is a holder unlike the record.
+    function _seedLoanHeldBy(
+        uint256 loanId,
+        address l_,
+        address b_,
+        LibVaipakam.LoanStatus st,
+        address lHolder,
+        address bHolder
+    ) internal {
         LibVaipakam.Loan memory l;
         l.id = loanId;
         l.lender = l_;
@@ -63,7 +78,11 @@ contract MetricsDashboardFacetTest is SetupTest {
         l.assetType = LibVaipakam.AssetType.ERC20;
         l.collateralAssetType = LibVaipakam.AssetType.ERC20;
         l.startTime = uint64(block.timestamp);
+        l.lenderTokenId = 1000 + 2 * loanId;
+        l.borrowerTokenId = 1001 + 2 * loanId;
         TestMutatorFacet(address(diamond)).scaffoldActiveLoan(loanId, l);
+        TestMutatorFacet(address(diamond)).mintNFTRaw(lHolder, l.lenderTokenId);
+        TestMutatorFacet(address(diamond)).mintNFTRaw(bHolder, l.borrowerTokenId);
     }
 
     function _seedOpenOffer(uint256 offerId, address creator_) internal {
@@ -348,5 +367,109 @@ contract MetricsDashboardFacetTest is SetupTest {
         TestMutatorFacet(address(diamond)).setLenderClaimAmountRaw(1, 200 ether);
         (uint256[] memory loanIds, , ) = dash.getUserDashboardClaimables(lender, false, 0, 50);
         assertEq(loanIds.length, 0);
+    }
+
+    // ── #3214: keyed on the holder; offers by the one state rule ──────────
+
+    /// @dev A position received by transfer shows for its holder and not for
+    ///      the wallet the loan first recorded, in the loan views and the
+    ///      snapshot counts.
+    function testLoans_keyOnTheHolderNotTheRecordedParty() public {
+        _seedLoanHeldBy(1, lender, borrower, LibVaipakam.LoanStatus.Active, lender2, borrower);
+        TestMutatorFacet(address(diamond)).setNextLoanId(2);
+
+        (MetricsDashboardFacet.LoanWithRisk[] memory sender, ) = dash.getUserDashboardLoans(lender, false, 0, 50);
+        assertEq(sender.length, 0, "the sender no longer sees the loan");
+        (MetricsDashboardFacet.LoanWithRisk[] memory holder, ) = dash.getUserDashboardLoans(lender2, false, 0, 50);
+        assertEq(holder.length, 1, "the holder sees it");
+        assertEq(holder[0].loan.id, 1);
+
+        (MetricsDashboardFacet.LoanWithRiskAndSide[] memory both, ) =
+            dash.getUserDashboardLoansBothSides(lender2, 0, 50);
+        assertEq(both.length, 1);
+        assertFalse(both[0].borrowerSide, "held as the lender side");
+
+        assertEq(dash.getUserDashboardSnapshot(lender).lenderLoanCount, 0);
+        assertEq(dash.getUserDashboardSnapshot(lender2).lenderLoanCount, 1);
+    }
+
+    /// @dev A claim is listed for the wallet it pays (the holder), never for
+    ///      the recorded party that gave the position away.
+    function testClaimables_keyOnTheHolderNotTheRecordedParty() public {
+        _seedLoanHeldBy(1, lender, borrower, LibVaipakam.LoanStatus.Repaid, lender2, borrower);
+        TestMutatorFacet(address(diamond)).setNextLoanId(2);
+        TestMutatorFacet(address(diamond)).setLenderClaimAssetRaw(1, mockERC20);
+        TestMutatorFacet(address(diamond)).setLenderClaimAmountRaw(1, 200 ether);
+
+        (uint256[] memory senderIds, , ) = dash.getUserDashboardClaimables(lender, false, 0, 50);
+        assertEq(senderIds.length, 0, "no payout listed for the sender");
+        (uint256[] memory holderIds, LibVaipakam.ClaimInfo[] memory claims, ) =
+            dash.getUserDashboardClaimables(lender2, false, 0, 50);
+        assertEq(holderIds.length, 1, "the payout is listed for the holder");
+        assertEq(claims[0].amount, 200 ether);
+
+        assertEq(dash.getUserDashboardSnapshot(lender).lenderClaimableCount, 0);
+        assertEq(dash.getUserDashboardSnapshot(lender2).lenderClaimableCount, 1);
+    }
+
+    /// @dev The per-position claim-pending rule, positional, and its guards.
+    function testClaimPendingBatch_perPosition() public {
+        _seedLoanStatus(1, lender, borrower, LibVaipakam.LoanStatus.Repaid);
+        _seedActiveLoan(2, lender, borrower);
+        TestMutatorFacet(address(diamond)).setNextLoanId(3);
+        TestMutatorFacet(address(diamond)).setLenderClaimAssetRaw(1, mockERC20);
+        TestMutatorFacet(address(diamond)).setLenderClaimAmountRaw(1, 200 ether);
+        TestMutatorFacet(address(diamond)).setLenderClaimAssetRaw(2, mockERC20);
+        TestMutatorFacet(address(diamond)).setLenderClaimAmountRaw(2, 200 ether);
+
+        uint256[] memory ids = new uint256[](4);
+        bool[] memory sides = new bool[](4);
+        ids[0] = 1; // repaid, lender row
+        ids[1] = 1; sides[1] = true; // repaid, nothing on the borrower side
+        ids[2] = 2; // still active: the claim refuses it
+        ids[3] = 99; // unknown
+        bool[] memory pending = dash.getClaimPendingBatch(ids, sides);
+        assertTrue(pending[0]);
+        assertFalse(pending[1]);
+        assertFalse(pending[2]);
+        assertFalse(pending[3]);
+
+        vm.expectRevert(abi.encodeWithSelector(MetricsDashboardFacet.BatchLengthMismatch.selector, 4, 3));
+        dash.getClaimPendingBatch(ids, new bool[](3));
+        vm.expectRevert(abi.encodeWithSelector(MetricsDashboardFacet.BatchTooLarge.selector, 251, 250));
+        dash.getClaimPendingBatch(new uint256[](251), new bool[](251));
+    }
+
+    /// @dev A cancelled offer (deleted, its id still indexed) and an expired
+    ///      one are neither open nor filled, in the list and the snapshot.
+    function testOffers_cancelledAndExpiredAreNotOpen() public {
+        _seedOpenOffer(1, lender);
+        _seedOpenOffer(2, lender);
+        _seedOpenOffer(3, lender);
+        TestMutatorFacet(address(diamond)).setNextOfferId(4);
+        // Offer 2: cancelled (the record is deleted).
+        LibVaipakam.Offer memory gone;
+        TestMutatorFacet(address(diamond)).setOffer(2, gone);
+        // Offer 3: expired.
+        LibVaipakam.Offer memory lapsed;
+        lapsed.id = 3;
+        lapsed.creator = lender;
+        lapsed.lendingAsset = mockERC20;
+        lapsed.amount = 1000 ether;
+        lapsed.offerType = LibVaipakam.OfferType.Lender;
+        lapsed.assetType = LibVaipakam.AssetType.ERC20;
+        lapsed.collateralAssetType = LibVaipakam.AssetType.ERC20;
+        lapsed.expiresAt = uint64(block.timestamp + 1);
+        TestMutatorFacet(address(diamond)).setOffer(3, lapsed);
+        vm.warp(block.timestamp + 2);
+
+        (LibMetricsTypes.OfferSummary[] memory open, ) = dash.getUserDashboardOffers(lender, false, 0, 50);
+        assertEq(open.length, 1, "only the live offer is open");
+        assertEq(open[0].id, 1);
+        (LibMetricsTypes.OfferSummary[] memory filled, ) = dash.getUserDashboardOffers(lender, true, 0, 50);
+        assertEq(filled.length, 0);
+        MetricsDashboardFacet.DashboardScalars memory snap = dash.getUserDashboardSnapshot(lender);
+        assertEq(snap.activeOfferCount, 1);
+        assertEq(snap.filledOfferCount, 0);
     }
 }

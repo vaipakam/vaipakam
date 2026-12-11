@@ -48,6 +48,10 @@
 //      entry disagrees with the oracle's authoritative read
 //      (`sanctionsFlagRefresh.ts`). Off unless SANCTIONS_FLAG_REFRESH_ENABLED
 //      is also set.
+//   8. PLEDGE RECORD — the short-total alert and the count of the live liens
+//      that corrects an asset's pledged total (`pledgeRecordUpkeep.ts`,
+//      #4399). The alert is off unless PLEDGE_SHORT_ALERT_ENABLED is also
+//      set, the count unless PLEDGE_COUNT_ENABLED is.
 //
 // Every call is simulated on the current state first and waits for its
 // receipt before the next (`stepSender.ts`). None carries value from the
@@ -57,7 +61,8 @@
 // Gated by KEEPER_ENABLED + PROTOCOL_UPKEEP_ENABLED (step 3 also by
 // PREPAY_SALE_SANCTIONS_SYNC_ENABLED, step 4 by TIER_PUSH_RETRY_ENABLED, step 5
 // by TIER_EXCLUSION_REFRESH_ENABLED, step 6 by REWARD_INDEX_COMPACT_ENABLED,
-// step 7 by SANCTIONS_FLAG_REFRESH_ENABLED). No sub-step has a cadence of its
+// step 7 by SANCTIONS_FLAG_REFRESH_ENABLED, step 8 by PLEDGE_SHORT_ALERT_ENABLED
+// and PLEDGE_COUNT_ENABLED). No sub-step has a cadence of its
 // own, and every one shares the pass's sends. Ships disarmed.
 
 import { createPublicClient, decodeEventLog, encodeFunctionData, http, type Abi, type Address, type Hex, type PublicClient } from 'viem';
@@ -78,6 +83,8 @@ import { describeTierPush, emptyTierPushReport, retryTierPushes, TIER_PUSH_ABI, 
 import { describeTierExclusion, emptyTierExclusionReport, refreshTierExclusions, TIER_EXCLUSION_ABI, type TierExclusionReport } from './tierExclusionRefresh';
 import { compactRewardIndexes, describeRewardIndex, emptyRewardIndexReport, REWARD_INDEX_ABI, type RewardIndexReport } from './rewardIndexCompact';
 import { describeSanctionsFlags, emptySanctionsFlagReport, refreshSanctionsFlags, type SanctionsFlagReport } from './sanctionsFlagRefresh';
+import { describePledgeRecord, emptyPledgeRecordReport, PLEDGE_ABI, SHORT_ALERT_INTERVAL_SEC, shortAlertText, upkeepPledgeRecords, type PledgeRecordReport, type PledgeState } from './pledgeRecordUpkeep';
+import { resolveOpsAlert, sendOpsAlert } from './opsAlert';
 import { listLoanPartiesAfter } from './db';
 import { runIndex } from './runWindow';
 
@@ -89,6 +96,7 @@ export const ABI = [
   ...TIER_PUSH_ABI,
   ...TIER_EXCLUSION_ABI,
   ...REWARD_INDEX_ABI,
+  ...PLEDGE_ABI,
   ...(VaipakamDiamondABI as Abi).filter((x) => x.type === 'error'),
 ] as Abi;
 
@@ -111,6 +119,7 @@ export const STEP_SENDS = {
   'tier-exclusion': 1,
   'reward-index': 2,
   'sanctions-flag': 2,
+  'pledge-count': 3,
 } as const satisfies Record<string, number>;
 /** Sends per chain per run: the steps' shares together. */
 export const MAX_SENDS_PER_RUN = Object.values(STEP_SENDS).reduce((a, b) => a + b, 0);
@@ -158,6 +167,16 @@ export interface UpkeepDeps {
   rewardIndex?: boolean;
   /** Step 7, the sanctions-flag refresh (SANCTIONS_FLAG_REFRESH_ENABLED). Off when absent. */
   sanctionsFlags?: boolean;
+  /** Step 8 (#4399): the short-total alert (PLEDGE_SHORT_ALERT_ENABLED) and
+   *  the count (PLEDGE_COUNT_ENABLED). Off when absent. */
+  pledgeAlert?: boolean;
+  pledgeCount?: boolean;
+  /** Step 8's assets: the chain's ERC-20 collateral assets the indexer has
+   *  seen. Required while step 8 is on. */
+  collateralAssets?: () => Promise<readonly string[]>;
+  /** Step 8's alert delivery; required while its alert is on. */
+  pledgeAlertSend?: (asset: Address, state: PledgeState) => Promise<void>;
+  pledgeAlertClear?: (asset: Address) => Promise<void>;
   /** Step 6's universe: the chain's loan parties after `after`, at most
    *  `limit` (`db.ts` `listLoanPartiesAfter`). Required while step 6 is on. */
   loanParties?: (after: string, limit: number) => Promise<string[]>;
@@ -185,6 +204,8 @@ export interface UpkeepReport {
   tierExclusion: TierExclusionReport | null;
   rewardIndex: RewardIndexReport | null;
   sanctionsFlags: SanctionsFlagReport | null;
+  /** Step 8's figures; null when both halves are off. */
+  pledgeRecord: PledgeRecordReport | null;
   refused: Map<string, string>;
   unread: Map<string, string>;
   stopped: string | null;
@@ -201,6 +222,8 @@ export async function runProtocolUpkeep(env: Env, tick: PassTick): Promise<void>
   const tierExclusion = subStepArmed(env, 'protocolUpkeep', 'step 5 (tier-exclusion refresh)', 'TIER_EXCLUSION_REFRESH_ENABLED');
   const rewardIndex = subStepArmed(env, 'protocolUpkeep', 'step 6 (reward-entry index compaction)', 'REWARD_INDEX_COMPACT_ENABLED');
   const sanctionsFlags = subStepArmed(env, 'protocolUpkeep', 'step 7 (sanctions-flag refresh)', 'SANCTIONS_FLAG_REFRESH_ENABLED');
+  const pledgeAlert = subStepArmed(env, 'protocolUpkeep', 'step 8 (pledge record alert)', 'PLEDGE_SHORT_ALERT_ENABLED');
+  const pledgeCount = subStepArmed(env, 'protocolUpkeep', 'step 8 (pledge record count)', 'PLEDGE_COUNT_ENABLED');
   const visit = runIndex(tick, PASS_CADENCE_SEC * 1000);
   const resolved = env.KEEPER_PRIVATE_KEY ? resolveKeeperAccount(env.KEEPER_PRIVATE_KEY) : null;
   const keeper = resolved && 'account' in resolved ? resolved.account.address : null;
@@ -226,6 +249,13 @@ export async function runProtocolUpkeep(env: Env, tick: PassTick): Promise<void>
           tierExclusion,
           rewardIndex,
           sanctionsFlags,
+          pledgeAlert,
+          pledgeCount,
+          collateralAssets: () => listCollateralAssets(env, chain.id),
+          pledgeAlertSend: async (asset, state) => {
+            await sendOpsAlert(env, pledgeAlertKey(chain.id, asset), shortAlertText(chain.id, asset, state), SHORT_ALERT_INTERVAL_SEC, undefined, chain.id);
+          },
+          pledgeAlertClear: (asset) => resolveOpsAlert(env, pledgeAlertKey(chain.id, asset)),
           loanParties: (after, limit) => listLoanPartiesAfter(env.DB, chain.id, after, limit),
           visit,
         });
@@ -235,6 +265,23 @@ export async function runProtocolUpkeep(env: Env, tick: PassTick): Promise<void>
       }
     }),
   );
+}
+
+/** The ops alert key of a short asset on a chain. */
+export function pledgeAlertKey(chainId: number, asset: string): string {
+  return `pledge-short:${chainId}:${asset.toLowerCase()}`;
+}
+
+/** Every ERC-20 collateral asset the shared indexer has seen on a loan on
+ *  `chainId`, whatever the loan's status: an asset can be short with no loan
+ *  open (#4399). */
+export async function listCollateralAssets(env: Env, chainId: number): Promise<string[]> {
+  const rows = await env.DB.prepare(
+    `SELECT DISTINCT collateral_asset AS asset FROM loans WHERE chain_id = ?1 AND collateral_asset_type = 0`,
+  )
+    .bind(chainId)
+    .all<{ asset: string }>();
+  return (rows.results ?? []).map((r) => r.asset);
 }
 
 function readPositive(raw: string | undefined, fallback: number): number {
@@ -257,6 +304,7 @@ export function describeReport(r: UpkeepReport): string {
     ...describeTierExclusion(r.tierExclusion),
     ...describeRewardIndex(r.rewardIndex),
     ...describeSanctionsFlags(r.sanctionsFlags),
+    ...describePledgeRecord(r.pledgeRecord),
     ...(r.refused.size > 0 ? [`refused=${[...r.refused].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
     ...(r.unread.size > 0 ? [`unread=${[...r.unread].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
     ...(r.stopped ? [`stopped=${r.stopped}`] : []),
@@ -294,6 +342,7 @@ export async function upkeepOnce(chainId: number, diamond: Address, deps: Upkeep
     tierExclusion: deps.tierExclusion === true ? { ...emptyTierExclusionReport(), off: 'not reached this run' } : null,
     rewardIndex: deps.rewardIndex === true ? { ...emptyRewardIndexReport(), off: 'not reached this run' } : null,
     sanctionsFlags: deps.sanctionsFlags === true ? { ...emptySanctionsFlagReport(), off: 'not reached this run' } : null,
+    pledgeRecord: deps.pledgeAlert === true || deps.pledgeCount === true ? { ...emptyPledgeRecordReport(), off: 'not reached this run' } : null,
     refused: sender.refused,
     unread: sender.unread,
     stopped: null,
@@ -361,6 +410,20 @@ export async function upkeepOnce(chainId: number, diamond: Address, deps: Upkeep
         cursors: deps.cursors,
         ledger: deps.ledger,
       });
+    }
+    if (deps.pledgeAlert === true || deps.pledgeCount === true) {
+      const assets = deps.collateralAssets;
+      report.pledgeRecord = assets === undefined
+        ? { ...emptyPledgeRecordReport(), off: 'no source of collateral assets was given' }
+        : await upkeepPledgeRecords(chainId, diamond, sender, {
+            readClient: deps.readClient,
+            sendDeadline: deps.sendDeadline,
+            visit: deps.visit ?? 0,
+            assets,
+            alert: deps.pledgeAlert === true ? deps.pledgeAlertSend : undefined,
+            clear: deps.pledgeAlert === true ? deps.pledgeAlertClear : undefined,
+            count: deps.pledgeCount === true,
+          });
     }
   } catch (err) {
     if (!(err instanceof PastRunDeadline)) throw err;

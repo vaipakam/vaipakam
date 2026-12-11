@@ -248,6 +248,38 @@ contract MetricsFacetTest is SetupTest {
         assertEq(avgApr, 733);
     }
 
+    /// @dev #3616 — the default rate counts only loans that ended badly. A
+    ///      repaid loan whose claims move it to Settled never counts; a
+    ///      default, then its claim (Defaulted -> Settled), counts once; a
+    ///      match liquidation counts; an Active <-> FallbackPending edge does
+    ///      not.
+    function testDefaultRate_countsOnlyBadEnds() public {
+        TestMutatorFacet m = TestMutatorFacet(address(diamond));
+        for (uint256 i = 1; i <= 4; i++) {
+            _seedActiveErc20Loan(i, lender, borrower, 100 ether, 150 ether, 500);
+        }
+        m.setNextLoanId(5);
+
+        // Loan 1: repaid, then both claims taken.
+        m.scaffoldLoanStatusChange(1, LibVaipakam.LoanStatus.Active, LibVaipakam.LoanStatus.Repaid);
+        m.scaffoldLoanStatusChange(1, LibVaipakam.LoanStatus.Repaid, LibVaipakam.LoanStatus.Settled);
+        // Loan 2: fallback entered and cured; never a bad end.
+        m.scaffoldLoanStatusChange(2, LibVaipakam.LoanStatus.Active, LibVaipakam.LoanStatus.FallbackPending);
+        m.scaffoldLoanStatusChange(2, LibVaipakam.LoanStatus.FallbackPending, LibVaipakam.LoanStatus.Active);
+        assertEq(m.getLoansEndedBadlyCounter(), 0, "repaid and cured loans are not bad ends");
+        (,,,,,, uint256 bps,) = MetricsFacet(address(diamond)).getProtocolStats();
+        assertEq(bps, 0, "a settled repayment is not a default");
+
+        // Loan 3: defaulted, then claimed: counted once.
+        m.scaffoldLoanStatusChange(3, LibVaipakam.LoanStatus.Active, LibVaipakam.LoanStatus.Defaulted);
+        m.scaffoldLoanStatusChange(3, LibVaipakam.LoanStatus.Defaulted, LibVaipakam.LoanStatus.Settled);
+        // Loan 4: match liquidation.
+        m.scaffoldLoanStatusChange(4, LibVaipakam.LoanStatus.Active, LibVaipakam.LoanStatus.InternalMatched);
+        assertEq(m.getLoansEndedBadlyCounter(), 2, "a default and a match liquidation");
+        (,,,,,, bps,) = MetricsFacet(address(diamond)).getProtocolStats();
+        assertEq(bps, 5000, "2 bad ends of 4 loans");
+    }
+
     // ── getUserCount ───────────────────────────────────────────────────────
 
     function testGetUserCount_dedupsAcrossLoansAndOffers() public {

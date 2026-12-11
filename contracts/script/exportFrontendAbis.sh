@@ -202,9 +202,6 @@ FACETS=(
   # needs its ABI to interact with adapter instances).
   "AggregatorAdapterFactoryFacet"
   "AggregatorAdapterImplementation"
-  # #399 v2.5 — backstop facet (Diamond) + the standalone treasury BackstopVault.
-  "BackstopFacet"
-  "BackstopVaultImplementation"
   # #594 — standalone holder-only consolidation entry points
   # (consolidateCollateralToHolder / consolidatePrincipalToHolder) + the
   # ConsolidationNotAllowed error.
@@ -350,6 +347,7 @@ FACETS=(
   "CollateralSwapCheckFacet"
   # #3268 — the treasury park (split off SettlementLegFacet).
   "TreasuryParkFacet"
+  "ConfidenceTierFacet"
   "LenderAdvanceFacet"
   "LenderSideFacet"
   # #3635 A / #3713 — the rate link and the warning band (bound, band check,
@@ -358,8 +356,6 @@ FACETS=(
   # #3843 — the sale reads (saleAdmission, quoteSellerBounds,
   # getSaleListingBounds), split off RiskPreviewFacet (EIP-170).
   "SaleAdmissionFacet"
-  # #3843 — backstop Role B (absorb) governance, split off BackstopFacet.
-  "BackstopAbsorbFacet"
   # #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
   "IntentPreviewFacet"
   # Sell and repay before liquidation (#3752).
@@ -377,6 +373,7 @@ FACETS=(
   "FlashLoanFacet"
   # #4211 — repayment from the payer's own vault balance.
   "VaultRepayFacet"
+  "VaultAssetRepayFacet"
   "SwapToRepayFacet"
   "SwapToRepayPartialFacet"
   "SwapToRepayIntentFacet"

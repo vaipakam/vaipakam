@@ -140,7 +140,16 @@ library LibOfferMatch {
         // #3844 — the borrower offer was posted to take over a loan's
         // obligation; only that loan's handover consumes it, so `matchOffers`
         // reverts `TakeoverOfferNotFillable`. Appended.
-        TakeoverOffer
+        TakeoverOffer,
+        // #4164 — the loan's collateral would take its asset's pledged value
+        // past the exposure limit (PRC-540); loan creation reverts
+        // `ExposureLimitReached`. Reported by the match and intent previews.
+        // Appended.
+        ExposureLimitReached,
+        // #4399 (PRC-636) — the collateral asset's pledged total is short, so
+        // new exposure in it is stopped until the record is corrected; loan
+        // creation reverts `PledgeRecordShort`. Appended.
+        PledgeRecordShort
     }
 
     /// @notice Structured return from `previewMatch`. Bots check
@@ -231,12 +240,10 @@ library LibOfferMatch {
         PairNoCheckpoint,
         PairNotCalm,
         PairUnpriced,
-        // #3849 — the fill is the backstop's (its vault lending from the
-        // protocol slot) and would take the backstop's lending in the asset
-        // today past its daily limit (`BackstopDailyLimitExceeded`). Checked
-        // last, after the capacity charge, where the fill records the slot
-        // loan. APPENDED.
-        BackstopDailyLimit,
+        // Retired (#4137): the daily limit of the platform's own lending
+        // vault, retired with it. No fill reports it; kept so later members
+        // keep their numbers.
+        RetiredDailyLimit,
         // #3844 — the counterparty borrower offer is a takeover offer: it names
         // the loan it takes over and is consumed only by that loan's
         // obligation handover. `executeMatch` reverts
@@ -296,21 +303,14 @@ library LibOfferMatch {
         return true;
     }
 
-    /// @notice The matcher's share (default 1%) of `totalFee`.
-    /// @dev    The LIF is charged in the lending asset at `_acceptOffer`
-    ///         and split there; this is the single source of truth for
-    ///         the matcher's rate so its semantics never drift between call
-    ///         sites. (The VPFI path that deferred the split to settlement
-    ///         was removed in #1980.) #3649 stage 3 — the caller passes the
-    ///         part of the fee ABOVE the treasury floor
-    ///         (`LibFeeFloor.aboveFloor`): the matcher is paid from the
-    ///         reserve's part, never from the treasury's floor.
-    function matcherShareOf(uint256 totalFee) internal view returns (uint256) {
-        // Reads governance-tunable BPS from storage so the kickback
-        // can be dialed without a contract upgrade. Falls back to
-        // LIF_MATCHER_FEE_BPS (100 = 1%) when unset; capped at 50%
-        // by the setter (`FeeLevelsFacet.setLifMatcherFeeBps`).
-        return (totalFee * LibVaipakam.cfgLifMatcherFeeBps()) / LibVaipakam.BASIS_POINTS;
+    /// @notice #4226 — the matcher's slice (default 20%) of `fee`, the
+    ///         initiation fee the borrower is charged.
+    /// @dev    The single source of the matcher's rate, so its meaning never
+    ///         drifts between call sites. The rate is a setting
+    ///         (`FeeLevelsFacet.setLifMatcherFeeBps`), bounded with the other
+    ///         slices so the remainder is never under half of the fee charged.
+    function matcherShareOf(uint256 fee) internal view returns (uint256) {
+        return (fee * LibVaipakam.cfgLifMatcherFeeBps()) / LibVaipakam.BASIS_POINTS;
     }
 
     /// @notice #3326 — the collateral a borrower offer can still post to a

@@ -42,10 +42,10 @@ gate:
 
 2. **Post-relay-bake snapshot** — re-run after the apps/keeper
    liquidity-confidence relay (§4.4 step 5) has been running for at
-   least the time at depth (`LIQ_CONFIDENCE_STEP_HOURS`, 24 hours by
-   default, per step below the top; `LIQ_CONFIDENCE_TOP_STEP_DAYS`,
-   7 days by default, for the top) with its sends armed
-   (`LIQUIDITY_TIER_ENABLED`). The
+   least the time at depth the chain's confidence rule asks
+   (`getConfidenceTierConfig`: 24 counted hours by default per step
+   below the top, 30 days for the top) with its readings armed
+   (`CONFIDENCE_READING_ENABLED`). The
    `effectiveTier` column should now reflect aggregator-confirmed
    promotions. Compare against snapshot 1 to see which assets the
    relay has actually promoted.

@@ -63,8 +63,8 @@ library LibHolderStepGuard {
 
     /// @notice Whether `reason` is a step the platform forces on a loan, which
     ///         never waits: a liquidation and its legs, a default's transfer
-    ///         of collateral, the fallback retry's sale, a claim, a backstop
-    ///         leg, a prior seller's claim, a rental's settlement at default
+    ///         of collateral, the fallback retry's sale, a claim, a prior
+    ///         seller's claim, a rental's settlement at default
     ///         or by the day, a recovery's clawback or sweep, and a
     ///         consolidation's two-leg move of collateral into the borrower
     ///         token's current holder's vault (the owner's own side), and
@@ -74,7 +74,7 @@ library LibHolderStepGuard {
     ///         (`check-holder-step-reasons.mjs` pins each to its facets).
     function isForced(uint8 reason) internal pure returns (bool) {
         return reason == OutflowReason.LIQUIDATION || reason == OutflowReason.DEFAULT_TRANSFER
-            || reason == OutflowReason.SWAP || reason == OutflowReason.CLAIM || reason == OutflowReason.BACKSTOP
+            || reason == OutflowReason.SWAP || reason == OutflowReason.CLAIM
             || reason == OutflowReason.SELLER_CLAIM || reason == OutflowReason.RENTAL
             || reason == OutflowReason.CLAWBACK || reason == OutflowReason.RECOVERY_SWEEP
             || reason == OutflowReason.CONSOLIDATION || reason == OutflowReason.RECYCLE;

@@ -29,8 +29,6 @@ import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {TreasuryFacet} from "../src/facets/TreasuryFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
-import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -64,7 +62,7 @@ import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
  *         `FallbackCustodyFacet.enterFallback` itself. Nothing here mocks
  *         `vaultWithdrawERC20`. Raw state is written only where a shape cannot
  *         be reached through real flows at the harness's 1:1 prices, and each
- *         such cell says why (F9, F16, F16b).
+ *         such cell says why (F16, F16b).
  *
  *         Harness: {CustodyInvariantBase}, the full production cut of
  *         SetupTest with an EXTERNAL treasury (the documented mainnet
@@ -513,109 +511,6 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     }
 
     // =====================================================================
-    //  F9-F10: the backstop
-    // =====================================================================
-
-    /// @notice F9. The keeper's backstop call with a failing retry, on a
-    ///         snapshot whose lender slice was scaled to zero, returns without
-    ///         an absorb and leaves the custody exactly where it was: row,
-    ///         lien, tracked balance and VPFI exclusion all restored.
-    /// @dev    RAW snapshot edit, and why: a partial internal match can floor
-    ///         the lender slice to zero only by consuming all but a few units
-    ///         of the row while the loan keeps outstanding principal, which at
-    ///         the harness's 1:1 prices and the offer create floor
-    ///         (collateral >= ~1.76 x principal on both legs) no
-    ///         counterparty can do. So the real producer enters the fallback
-    ///         and the lender units are then moved into the borrower slice:
-    ///         the total, and so the row, are unchanged (still consistent,
-    ///         not legacy). Kills: a missing retry restore on this
-    ///         non-terminal return.
-    function test_F9_backstopReturnsAtAZeroLenderSlice_custodyRestoredExactly() public {
-        uint256 id = _fcForward(vpfi);
-        _fcDepositVpfi(fcBorrower, 300e18);
-        _fcLiquidateToFallback(id);
-        _fcZeroLenderSliceRaw(id);
-        assertEq(_fcRow(id), _fcSnapshotTotal(id), "fixture-live: still a consistent vault-held row");
-        vm.prank(fcLender);
-        ClaimFacet(address(diamond)).setLenderBackstopOptIn(id, true);
-
-        uint256 tracked0 = _fcTracked(fcBorrower, vpfi);
-        uint256 lien0 = _fcLien(id);
-        uint256 diamond0 = _fcBal(vpfi, address(diamond));
-        (address bv0, uint256 bVpfi0) = _fcBorrowerExclusion(id);
-        assertEq(bVpfi0, FC_COLLATERAL, "fixture-live: the custody is excluded");
-
-        vm.recordLogs();
-        ClaimFacet(address(diamond)).claimAsLenderViaBackstop(id, _fcRoute(true));
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        (bool ran, bool ok) = _fcRetryOutcome(logs, id);
-        assertTrue(ran && !ok, "fixture-live: the keeper's retry ran and failed");
-        assertEq(
-            uint8(_fcStatus(id)),
-            uint8(LibVaipakam.LoanStatus.FallbackPending),
-            "fixture-live: the call returned at the zero lender slice, no absorb"
-        );
-
-        assertEq(_fcRow(id), FC_COLLATERAL, "the row is restored");
-        assertEq(_fcLien(id), lien0, "the lien is restored");
-        assertEq(_fcTracked(fcBorrower, vpfi), tracked0, "the tracked balance is restored");
-        assertEq(_fcBal(vpfi, address(diamond)), diamond0, "nothing rests in the Diamond");
-        (address bv, uint256 bVpfi) = _fcBorrowerExclusion(id);
-        assertEq(bv, bv0, "the exclusion is charged to the same vault");
-        assertEq(bVpfi, bVpfi0, "for the same amount");
-        (, uint256 dayClose) = _fcDayMinClose(fcBorrower);
-        assertEq(dayClose, tracked0 - FC_COLLATERAL, "and the stamp is back to the borrower's own VPFI");
-        (,,,,,, bool retried) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(id);
-        assertTrue(retried, "the one-shot retry is spent");
-    }
-
-    /// @notice F10. The backstop absorb moves the lender slice vault to vault
-    ///         into the backstop's vault and warehouses exactly that amount;
-    ///         the borrower slice stays under the lien it already had.
-    /// @dev    Warehoused is read by straddle: sweeping `L + 1` reverts, `L`
-    ///         succeeds. Kills: the S2a re-lien of the borrower slice kept (a
-    ///         double lien); `absorbed` read from the snapshot after a mutation.
-    function test_F10_backstopAbsorb_lenderSliceVaultToVault_warehousedExactly() public {
-        uint256 id = _fcForward(vpfi);
-        uint256 u = 600e18;
-        _fcDepositVpfi(fcBorrower, u);
-        _fcLiquidateToFallback(id);
-        (uint256 l, uint256 t, uint256 b) = _fcSlices(id);
-        assertGt(l, 0, "fixture-live: a lender slice to absorb");
-        assertGt(b, 0, "fixture-live: a borrower slice to keep");
-        vm.prank(fcLender);
-        ClaimFacet(address(diamond)).setLenderBackstopOptIn(id, true);
-
-        address bsVault = _fcVault(backstopVault);
-        address bVault = _fcVault(fcBorrower);
-        uint256 bs0 = _fcBal(vpfi, bsVault);
-        uint256 vault0 = _fcBal(vpfi, bVault);
-        uint256 treasury0 = _fcBal(vpfi, treasuryEOA);
-        uint256 diamond0 = _fcBal(vpfi, address(diamond));
-        ClaimFacet(address(diamond)).claimAsLenderViaBackstop(id, _fcRoute(true));
-        LibVaipakam.LoanStatus st = _fcStatus(id);
-        assertTrue(
-            st == LibVaipakam.LoanStatus.Defaulted || st == LibVaipakam.LoanStatus.Settled,
-            "fixture-live: the absorb terminated the loan"
-        );
-
-        assertEq(_fcBal(vpfi, bsVault) - bs0, l, "the lender slice reached the backstop's vault");
-        assertEq(_fcBal(vpfi, treasuryEOA) - treasury0, t, "the treasury slice reached the treasury");
-        assertEq(vault0 - _fcBal(vpfi, bVault), l + t, "only those two left the borrower's vault");
-        assertEq(_fcBal(vpfi, address(diamond)), diamond0, "the Diamond is never a waypoint");
-        assertEq(_fcLien(id), b, "the lien is exactly the retained slice");
-        assertEq(_fcRow(id), 0, "the row is spent");
-        assertEq(_fcTracked(fcBorrower, vpfi), u + b, "the vault keeps the free deposit and the slice");
-
-        // #3205 part 2 — the sweep pays only the treasury (no free `to`).
-        vm.expectRevert(BackstopAbsorbFacet.BackstopAbsorbCollateralInsufficient.selector);
-        BackstopAbsorbFacet(address(diamond)).sweepBackstopAbsorbCollateral(vpfi, l + 1);
-        uint256 treasuryBeforeSweep = IERC20(vpfi).balanceOf(treasuryEOA);
-        BackstopAbsorbFacet(address(diamond)).sweepBackstopAbsorbCollateral(vpfi, l);
-        assertEq(IERC20(vpfi).balanceOf(treasuryEOA) - treasuryBeforeSweep, l, "warehoused exactly the lender slice, swept to the treasury");
-    }
-
-    // =====================================================================
     //  F11-F12: the cures
     // =====================================================================
 
@@ -934,8 +829,6 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         uint256 a = _fcForward(weth);
         _fcLiquidateToFallback(a);
         (uint256 l,,) = _fcSlices(a);
-        vm.prank(fcLender);
-        ClaimFacet(address(diamond)).setLenderBackstopOptIn(a, true);
         // Saved BEFORE the counterparty exists: on the straddle claim its
         // auto-dispatch would otherwise match A instead of splitting in kind.
         uint256 consistent = vm.snapshotState();
@@ -960,9 +853,6 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         vm.prank(fcLender);
         vm.expectRevert(refusal);
         ClaimFacet(address(diamond)).claimAsLenderWithRetry(a, failing);
-
-        vm.expectRevert(refusal);
-        ClaimFacet(address(diamond)).claimAsLenderViaBackstop(a, failing);
 
         _fcSetRisk(a, FC_HF_HEALTHY, FC_LTV_HEALTHY);
         vm.prank(fcBorrower);
@@ -994,7 +884,8 @@ contract FallbackCustodyTest is CustodyInvariantBase {
     ///         in-kind split short-circuit without moving anything.
     /// @dev    RAW fixture, and why: the real shape needs a partial match that
     ///         consumes the whole row while principal remains, unreachable at
-    ///         1:1 prices under the offer create floor (see F9). The fixture
+    ///         1:1 prices under the offer create floor (collateral >= ~1.76 x
+    ///         principal on both legs). The fixture
     ///         reproduces that match's end state: the row's units gone to a
     ///         counterparty, the lien and row zero, the snapshot scaled to
     ///         zero, the matched proceeds in the lender's vault as
@@ -1025,13 +916,10 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         assertEq(_fcBal(weth, address(diamond)), diamond0, "the Diamond is untouched");
     }
 
-    /// @notice F17. `hasActiveFallbackTopUp` reads the lien IN EXCESS of the
-    ///         row (N9), and the internal match sizes a FallbackPending leg by
-    ///         its row.
-    /// @dev    Straddle: before a 1-wei top-up the backstop opt-in succeeds
-    ///         (the old `lien > 0` reading would refuse every fallback loan,
-    ///         since the custody is now liened); after it, the opt-in is
-    ///         refused. A counterparty owing more than the row is worth then
+    /// @notice F17. The top-up is the lien IN EXCESS of the row (N9,
+    ///         `LibVaipakam.fallbackTopUp`), and the internal match sizes a
+    ///         FallbackPending leg by its row.
+    /// @dev    After a 1-wei top-up, a counterparty owing more than the row is worth then
     ///         consumes the row, to rounding dust, and never the top-up (the
     ///         old `collateralAmount - lien` reading would be 0 and refuse the
     ///         match). #3819: the leg is sized by value, so the row binds only
@@ -1042,14 +930,9 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         uint256 a = _fcForward(weth);
         _fcLiquidateToFallback(a);
         assertEq(_fcLien(a), _fcRow(a), "fixture-live: lien == row, no top-up");
-        vm.prank(fcLender);
-        ClaimFacet(address(diamond)).setLenderBackstopOptIn(a, true);
 
         _fcTopUp(a, 1);
         assertEq(_fcLien(a), _fcRow(a) + 1, "fixture-live: a 1-wei top-up");
-        vm.prank(fcLender);
-        vm.expectRevert(ClaimFacet.NotBackstopAbsorbable.selector);
-        ClaimFacet(address(diamond)).setLenderBackstopOptIn(a, true);
 
         uint256 owe = FC_COLLATERAL + 100e18;
         uint256 b = _fcOpen(fcLender2, fcBorrower2, fcBorrower2Pk, weth, owe, usdc, 2 * owe);
@@ -1214,30 +1097,6 @@ contract FallbackCustodyTest is CustodyInvariantBase {
         _fcFund(who, vpfi, amount);
         vm.prank(who);
         VPFIDiscountFacet(address(diamond)).depositVPFIToVault(amount);
-    }
-
-    /// @dev F9's raw shape: the lender slice folded into the borrower slice,
-    ///      total (and so the row) unchanged, the lender claim emptied with it.
-    function _fcZeroLenderSliceRaw(uint256 loanId) internal {
-        (uint256 l, uint256 t, uint256 b, , uint256 tpd, bool active, bool retried) =
-            ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
-        TestMutatorFacet(address(diamond)).setFallbackSnapshotRaw(
-            loanId,
-            LibVaipakam.FallbackSnapshot({
-                lenderCollateral: 0,
-                treasuryCollateral: t,
-                borrowerCollateral: b + l,
-                lenderPrincipalDue: 0,
-                treasuryPrincipalDue: tpd,
-                active: active,
-                retryAttempted: retried,
-                rateNum: 0,
-                rateDen: 0,
-                lenderBonusDue: 0
-            })
-        );
-        TestMutatorFacet(address(diamond)).setLenderClaimAmountRaw(loanId, 0);
-        TestMutatorFacet(address(diamond)).setBorrowerClaimAmountRaw(loanId, b + l);
     }
 
     /// @dev F16's raw legacy shape: what pre-slice code left after a fallback

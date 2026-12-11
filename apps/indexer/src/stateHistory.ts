@@ -360,7 +360,8 @@ export interface SettingsRow {
  * its own in the event layer.
  */
 export const KEYED_SETTINGS_EVENTS: Readonly<Record<string, string>> = {
-  KeeperTierSet: 'asset',
+  ConfidenceTierLowered: 'asset',
+  ConfidenceLoweringLifted: 'asset',
   AssetMinPartialBpsUpdated: 'asset',
   RewardReporterConfigUpdated: 'key',
   SwapAdapterDisabledSet: 'adapter',

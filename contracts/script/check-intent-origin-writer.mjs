@@ -10,7 +10,7 @@
  * roll index and the market ledger, and that helper is called only from
  * the listed fill steps, each of which runs the slot rule first: the match
  * of a standing intent (`OfferMatchIntentFacet.matchIntent`, which
- * Auto-lend, the keeper's fills, the backstop vault and the aggregator
+ * Auto-lend, the keeper's fills and the aggregator
  * adapters reach), an instant-market fill from a slot
  * (`InstantFillFacet.fillInstant`, through `_drawSlot`) and the instant
  * takeover (`InstantTakeoverFacet`, through its admission). A second writer,

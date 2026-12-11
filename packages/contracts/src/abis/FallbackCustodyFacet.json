@@ -7,16 +7,6 @@
         "name": "loanId",
         "type": "uint256",
         "internalType": "uint256"
-      },
-      {
-        "name": "lenderSliceOwner",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "lenderMove",
-        "type": "uint8",
-        "internalType": "enum LibFallbackCustody.Move"
       }
     ],
     "outputs": [
@@ -1694,6 +1684,27 @@
   },
   {
     "type": "error",
+    "name": "ExposureLimitReached",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "roomLeft",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "pledging",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "FallbackCustodyMoveMisdirected",
     "inputs": [
       {
@@ -1775,17 +1786,6 @@
         "name": "loanId",
         "type": "uint256",
         "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "FallbackLenderMoveInvalid",
-    "inputs": [
-      {
-        "name": "move",
-        "type": "uint8",
-        "internalType": "enum LibFallbackCustody.Move"
       }
     ]
   },
@@ -2838,6 +2838,38 @@
       },
       {
         "name": "signed",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PledgeBelowLiens",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "liens",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PledgeRecordShort",
+    "inputs": [
+      {
+        "name": "asset",
         "type": "address",
         "internalType": "address"
       }
@@ -5500,6 +5532,22 @@
     "type": "error",
     "name": "VaultAlreadyBanned",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "VaultArrivalNotOwnersVault",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "vault",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

@@ -437,7 +437,7 @@ contract OfferFillHolderTest is SetupTest {
         uint256 id = _borrowerOffer();
         _soldTo(id, buyer);
         vm.prank(buyer);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_EXTEND);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         vm.prank(buyer);
         ProfileFacet(address(diamond)).setOfferKeeperEnabled(id, keeper, true);
         uint256 loanId = _signAndAcceptOffer(lender, lenderPk, id);
@@ -451,7 +451,7 @@ contract OfferFillHolderTest is SetupTest {
         uint256 id = _borrowerOffer();
         _soldTo(id, buyer);
         vm.prank(buyer);
-        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_EXTEND);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
         vm.prank(buyer);
         ProfileFacet(address(diamond)).setOfferKeeperEnabled(id, keeper, true);
         vm.prank(owner);

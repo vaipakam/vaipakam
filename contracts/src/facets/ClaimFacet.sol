@@ -5,18 +5,15 @@ pragma solidity ^0.8.29;
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
-import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
-import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
-import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {InteractionRewardsFacet} from "./InteractionRewardsFacet.sol";
@@ -28,11 +25,9 @@ import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
-import {LibBackstopOracleGate} from "../libraries/LibBackstopOracleGate.sol";
 import {RiskMatchLiquidationFacet} from "./RiskMatchLiquidationFacet.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {FallbackCustodyFacet} from "./FallbackCustodyFacet.sol";
-import {LibFallbackCustody} from "../libraries/LibFallbackCustody.sol";
 import {SellerClaimFacet} from "./SellerClaimFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 
@@ -57,12 +52,10 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
  *      {FallbackCustodyFacet.retryFallbackSwap} and
  *      {FallbackCustodyFacet.disposeFallbackCustody}; refreshing this facet
  *      without cutting that one leaves the selectors unrouted, and every
- *      FallbackPending lender claim (and every backstop call that retries)
- *      reverts `FunctionDoesNotExist`. Since S2b the fallback custody rests
+ *      FallbackPending lender claim reverts `FunctionDoesNotExist`. Since S2b the fallback custody rests
  *      in the borrower's vault under the lien, not in the Diamond: this
  *      facet never moves it itself, and keeps only the retry bookkeeping
- *      (`retryAttempted`, {ClaimRetryExecuted}, the proceeds split) and the
- *      backstop's cash side.
+ *      (`retryAttempted`, {ClaimRetryExecuted}).
  */
 contract ClaimFacet is
     DiamondReentrancyGuard,
@@ -166,64 +159,6 @@ contract ClaimFacet is
     /// @notice Nothing is claimable for this loan side.
     error NothingToClaim();
     // InvalidLoanStatus and CrossFacetCallFailed inherited from IVaipakamErrors
-
-    // ── #399 backstop v0 Role B (liquidator-of-last-resort) ─────────────────
-    /// @notice Role B (absorb) is not currently enabled (master or absorb switch off).
-    error BackstopAbsorbDisabled();
-    /// @notice The backstop vault has not been provisioned (Role A PR1 step).
-    error BackstopVaultUnset();
-    /// @notice The loan is not in a state the backstop can absorb (not
-    ///         FallbackPending / no active snapshot / topped-up / no lender opt-in).
-    error NotBackstopAbsorbable();
-    /// @notice The lender slice is worth less than `lenderPrincipalDue` at the
-    ///         current oracle (underwater / oracle-unavailable) — absorb refused;
-    ///         the lender uses the normal in-kind claim instead.
-    error BackstopUndercollateralized();
-    /// @notice The absorb would exceed the governance per-pair absorb cap.
-    error BackstopAbsorbCapExceeded();
-    /// @notice The per-pair absorb-cash bucket has insufficient seeded cash.
-    error BackstopAbsorbInsufficientCash();
-    /// @notice No objective swap retry was attempted before the buyout — the
-    ///         keeper must supply a real `retryCalls` try-list (or one must have
-    ///         run via a prior claim) so resolution-first isn't bypassed.
-    error BackstopRetryRequired();
-    /// @notice The loan's principal asset is the live VPFI token (e.g. after a
-    ///         `vpfiToken` rotation onto a seeded pair) — VPFI's discount/staking
-    ///         accounting can't be bypassed by a generic cash payout, so the
-    ///         absorb refuses (mirrors the seed-time VPFI guard).
-    error BackstopVpfiPrincipalUnsupported();
-
-    /// @notice A lender (current NFT owner) opted a FallbackPending loan into the
-    ///         Role-B cash exit (or revoked it).
-    /// @custom:event-category state-change/claim-mutation
-    event LenderBackstopOptInSet(
-        uint256 indexed loanId,
-        address indexed lenderNftOwner,
-        bool optedIn
-    );
-
-    /// @notice The backstop absorbed a FallbackPending loan's lender slice for
-    ///         cash (Role B). The current lender-NFT owner was paid
-    ///         `lenderPrincipalDue` from the absorb-cash bucket; the backstop
-    ///         warehouses `lenderCollateral`.
-    /// @custom:event-category state-change/loan-mutation
-    event BackstopAbsorbedLoan(
-        uint256 indexed loanId,
-        address indexed lenderNftOwner,
-        uint256 cashPaid,
-        uint256 collateralAbsorbed
-    );
-    /// @notice Mirror of {DefaultedFacet.LoanDefaulted} (same signature ⇒ same
-    ///         topic hash) emitted when the Role-B keeper path resolves a
-    ///         FallbackPending loan to Defaulted via the retry swap (no buyout),
-    ///         so the indexer flips the loan terminal even though no claim event
-    ///         fires in this tx. Indexer-handled.
-    /// @custom:event-category state-change/loan-mutation
-    event LoanDefaulted(
-        uint256 indexed loanId,
-        bool riskAndTermsConsentFromBoth,
-        LibVaipakam.LoanStatus newStatus
-    );
 
     // ─── External Functions ───────────────────────────────────────────────────
 
@@ -351,481 +286,6 @@ contract ClaimFacet is
             abi.encodeWithSelector(EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector, loanId),
             bytes4(0)
         );
-    }
-
-    // ─── #399 backstop v0 Role B — liquidator-of-last-resort ──────────────────
-
-    /**
-     * @notice Lender opt-in to the Role-B cash exit on a FallbackPending loan.
-     * @dev Only the CURRENT lender-position NFT owner may authorize (or revoke)
-     *      the backstop cash buyout — this opt-in is the lender's
-     *      state-terminating choice, so the borrower cure window
-     *      (`addCollateral`/`repayLoan`) stays open until the keeper actually
-     *      executes. The flag is re-checked at execution, so a later borrower
-     *      cure (loan leaves FallbackPending) harmlessly voids it. Setting
-     *      `optIn = true` requires the absorbable shape now; revoking
-     *      (`false`) is always allowed. See BackstopVaultV0Design.md §5.
-     */
-    function setLenderBackstopOptIn(uint256 loanId, bool optIn)
-        external
-        nonReentrant
-        whenNotPaused
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        LibAuth.requireLenderNftOwner(loan);
-        // Tier-1 sanctions: the opt-in authorizes a future fund flow to this owner.
-        LibVaipakam.assertSettingScreen(msg.sender, optIn);
-        if (optIn) {
-            // Absorbable shape: FallbackPending + live snapshot + NOT topped-up
-            // (a top-up routes the normal claim, see {claimAsLenderViaBackstop}).
-            if (
-                loan.status != LibVaipakam.LoanStatus.FallbackPending ||
-                !s.fallbackSnapshot[loanId].active ||
-                LibVaipakam.hasActiveFallbackTopUp(loanId)
-            ) revert NotBackstopAbsorbable();
-        }
-        // Store the AUTHORIZING manager (not a bare bool): the keeper buyout
-        // requires the authorizer to still manage the current NFT owner, so a
-        // transfer, or a replacement of the owner's wallet, voids it (#3526).
-        s.lenderBackstopOptIn[loanId] = optIn ? msg.sender : address(0);
-        emit LenderBackstopOptInSet(loanId, msg.sender, optIn);
-    }
-
-    /**
-     * @notice Role B — keeper-executed cash buyout of a FallbackPending loan's
-     *         lender slice. The current lender-NFT owner is paid
-     *         `lenderPrincipalDue` in cash from the backstop's absorb bucket and
-     *         the backstop warehouses `lenderCollateral`; treasury + borrower
-     *         slices route exactly as the normal fallback distribution.
-     * @dev `KEEPER_ROLE`-gated (the protocol's designated keeper, the same actor
-     *      that drives liquidations) so the objective swap retry isn't
-     *      caller-gameable — a lender can't force a buyout by passing a
-     *      deliberately-reverting `retryCalls`. Lender authorizes via
-     *      {setLenderBackstopOptIn}; the par-guard is the real safety (the
-     *      backstop acquires collateral worth >= the cash it pays).
-     *      Resolution-first: the calldata-free internal-match auto-dispatch + the
-     *      keeper's best-effort retry run first — if either clears the loan, no
-     *      backstop capital is spent and the lender claims the principal proceeds
-     *      through the normal path. Topped-up loans are excluded (normal claim).
-     */
-    function claimAsLenderViaBackstop(
-        uint256 loanId,
-        LibSwap.AdapterCall[] calldata retryCalls
-    ) external nonReentrant whenNotPaused {
-        // #633 / #1638 — KEEPER_ROLE, and the global keeper pause is off.
-        LibAuth.requireActiveKeeper();
-        uint256 n = retryCalls.length;
-        LibSwap.AdapterCall[] memory copied = new LibSwap.AdapterCall[](n);
-        for (uint256 i = 0; i < n; ++i) {
-            copied[i] = LibSwap.AdapterCall({
-                adapterIdx: retryCalls[i].adapterIdx,
-                data: retryCalls[i].data
-            });
-        }
-        _claimViaBackstopImpl(loanId, copied);
-    }
-
-    function _claimViaBackstopImpl(
-        uint256 loanId,
-        LibSwap.AdapterCall[] memory retryCalls
-    ) internal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // Role-B gates: master pause + the independent absorb switch.
-        if (
-            !LibVaipakam.cfgBackstopEnabled() ||
-            !LibVaipakam.cfgBackstopAbsorbEnabled()
-        ) revert BackstopAbsorbDisabled();
-        address vault = s.backstopVault;
-        if (vault == address(0)) revert BackstopVaultUnset();
-
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        LibVaipakam.FallbackSnapshot storage snap = s.fallbackSnapshot[loanId];
-        // The cash recipient is the CURRENT lender-NFT owner (the keeper is just
-        // the executor). The opt-in must have been set by THIS owner — a transfer
-        // after opt-in voids it (the stored authorizer no longer matches).
-        address nftOwner = LibPositionNFT.ownerOf(loan.lenderTokenId);
-        if (
-            loan.status != LibVaipakam.LoanStatus.FallbackPending ||
-            !snap.active ||
-            s.lenderBackstopOptIn[loanId] != LibProtectedAccount.manager(nftOwner) ||
-            LibVaipakam.hasActiveFallbackTopUp(loanId)
-        ) revert NotBackstopAbsorbable();
-
-        // The absorb pays cash in the loan's principal asset. If `vpfiToken` was
-        // rotated onto it after the bucket was seeded, refuse — VPFI's
-        // discount/staking accounting must not be bypassed by a generic payout
-        // (mirrors the seed-time guard; Role A's matchIntent re-checks similarly).
-        if (loan.principalAsset == s.vpfiToken) {
-            revert BackstopVpfiPrincipalUnsupported();
-        }
-
-        // Sanctions: the executing keeper AND the cash recipient (current NFT owner).
-        LibVaipakam._assertNotSanctioned(msg.sender);
-        LibVaipakam._assertNotSanctioned(nftOwner);
-        // #998 S10 (#1006) — fail-closed release of any sanctioned-LOCKED lender
-        // proceeds on the backstop absorb path too (the lender-side marker applies
-        // to the same funds). Confirmed freeze survives an oracle outage here as
-        // well; ordinary absorbs carry no marker and stay fail-open.
-        //
-        // Codex r2 P1 — CHECK ONLY, do NOT clear here: the resolution-first
-        // auto-dispatch / retry below can resolve the loan and `return` WITHOUT
-        // paying the lender in this tx. Clearing the marker now would leave the
-        // deferred `claimAsLender` fail-open if the recorded party is re-listed and
-        // the oracle is then down. The marker is cleared by whichever claim path
-        // actually pays the lender (the `_claimAsLenderImpl` gate); a backstop that
-        // does pay + burn in this tx leaves a harmless orphan the already-claimed
-        // guard blocks.
-        {
-            address frozen = LibSanctionedLock.frozenClaimant(s, loanId, true);
-            if (frozen != address(0)) {
-                LibVaipakam.assertNotSanctionedFailClosed(frozen);
-            }
-        }
-
-        // ── Resolution-first. The internal-match auto-dispatch is calldata-free
-        //    and objective; it always runs. A FULL match clears `snap.active`
-        //    (loan → InternalMatched, lender paid in principal + recorded as a
-        //    claim) — no backstop spend, lender claims normally.
-        RiskMatchLiquidationFacet(address(this))
-            .attemptInternalMatchAutoDispatch(loanId, msg.sender);
-        if (!snap.active) return;
-
-        // The keeper's best-effort retry swap. Success → distribute principal
-        // proceeds + go terminal; lender claims normally (no backstop spend).
-        if (retryCalls.length > 0 && !snap.retryAttempted) {
-            snap.retryAttempted = true;
-            (bool ok, uint256 proceeds) = _retryFallbackSwap(loanId, retryCalls);
-            emit ClaimRetryExecuted(loanId, ok, proceeds);
-            if (ok) {
-                _distributeRetryProceeds(loanId, proceeds);
-                snap.active = false;
-                // #1132 (S10 central enforcement) — route the FP→Defaulted terminal
-                // through the `terminalize` host so both holders' fail-closed markers
-                // are recorded for the retry-swap distribution's deferred claims.
-                LibFacet.crossFacetCall(
-                    abi.encodeWithSelector(
-                        EncumbranceMutateFacet.terminalizeFromAny.selector,
-                        loanId,
-                        LibVaipakam.LoanStatus.Defaulted
-                    ),
-                    bytes4(0)
-                );
-                // Terminal default hooks — same as the absorb branch: the retry
-                // swap is an HF-liquidation outcome (collateral sold to cover the
-                // lender), so interaction rewards close. The deferred fallback
-                // entry never ran them; no double-run (this returns; the absorb
-                // branch isn't reached).
-                _closeDefaultTerminalRewards(loanId);
-                // Emit a terminal signal: no claim/absorb event fires in this
-                // keeper tx, so without this the indexer would leave the loan
-                // stuck pre-terminal until the lender later claims.
-                emit LoanDefaulted(
-                    loanId, loan.riskAndTermsConsentFromBoth, loan.status
-                );
-                return;
-            }
-        }
-
-        // A PARTIAL internal-match rescue can scale the snapshot's lender slice to
-        // zero (proceeds recorded in `heldForLender`) while leaving the loan
-        // FallbackPending with `snap.active` still true. There is nothing for the
-        // backstop to buy — return WITHOUT spending absorb cash (reverting here
-        // would roll back that objective rescue); the lender finalizes via the
-        // normal claim, which pays the `heldForLender`. The same holds when the
-        // rescale leaves the due itself at zero (a dust remainder): a purchase
-        // for no cash would take the lender's slice and pay nothing, so the
-        // lender keeps it in kind instead (lender first, #1281).
-        if (snap.lenderCollateral == 0 || snap.lenderPrincipalDue == 0) return;
-
-        // Require an OBJECTIVE retry to have actually been attempted (this call or
-        // a prior `claimAsLenderWithRetry`) before any backstop cash is spent — the
-        // advertised resolution-first swap must run, not be skipped by passing an
-        // empty `retryCalls`. The calldata-free internal-match auto-dispatch above
-        // always runs regardless; this gate adds the swap leg.
-        if (!snap.retryAttempted) revert BackstopRetryRequired();
-
-        // #821 — the freeze is the position-NFT transfer restriction + the
-        // `msg.sender`/`nftOwner` screens above (both gate the live holder, who a
-        // flagged wallet can't be post-flag). No stored-`loan.lender` screen: a
-        // FallbackPending loan is excluded from eager consolidation, so a stale
-        // `loan.lender` from a LEGITIMATE pre-flag transfer would wrongly freeze
-        // the clean current holder's buyout (Codex #832 r6 P2).
-        // #998 S10 (#1006, Codex #1122-rework r2 P1) — the fallback-entry marker
-        // gate above only catches a holder flagged at fallback ENTRY. Also
-        // fail-closed on a holder confirmed flagged AFTER a clean entry
-        // (registry-aware `mustFreezeParty`), so the absorb can't pay a registered
-        // flagged holder their cash during an outage. This path BLOCKS rather than
-        // parks: `_absorbLenderSlice` is terminal-in-one-tx and burns the lender NFT,
-        // so there is no deferred claim to freeze the cash into. The loan stays
-        // FallbackPending — recoverable once the holder de-lists (keeper re-absorbs,
-        // or the holder claims normally). A never-confirmed holder stays fail-open.
-        // Routed through the cross-facet host (the now state-changing, registry-
-        // aware `mustFreezeParty` is too heavy to inline into this EIP-170-tight
-        // facet); the `SanctionedAddress` revert bubbles via the `bytes4(0)` frame.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.assertNotFrozenParty.selector,
-                nftOwner
-            ),
-            bytes4(0)
-        );
-        // ── Resolution failed → the backstop buys the lender slice for cash.
-        _absorbLenderSlice(loanId, loan, snap, vault, nftOwner);
-    }
-
-    /// @dev The backstop-specific failure branch (§5). Routes treasury + borrower
-    ///      slices EXACTLY as the vanilla fallback distribution; diverts ONLY the
-    ///      lender slice to the backstop vault; pays the lender cash from the
-    ///      absorb bucket; marks the lender claim cash-satisfied; goes terminal.
-    function _absorbLenderSlice(
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        LibVaipakam.FallbackSnapshot storage snap,
-        address vault,
-        address nftOwner
-    ) internal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address p = loan.principalAsset;
-        address c = loan.collateralAsset;
-        uint256 due = snap.lenderPrincipalDue;
-
-        // #638 — Role B warehouses this collateral with TREASURY cash. Enforce
-        // the governance-set minimum live-secondary-oracle coverage before the
-        // treasury takes single-feed-priced collateral onto its books. No-op
-        // when the knob is 0 (default). Backstop-scoped — the general
-        // permissionless close-out path (`claimAsLender` proper) never calls it.
-        LibBackstopOracleGate.assertCoverage(c);
-
-        // Absorb-cash + cap accounting. The exposure counter tracks cash spent on
-        // collateral NOT yet resold; released only on realized-cash sale (§5.1).
-        if (s.backstopAbsorbCash[p][c] < due) {
-            revert BackstopAbsorbInsufficientCash();
-        }
-        if (s.backstopAbsorbExposure[p][c] + due > s.backstopAbsorbCap[p][c]) {
-            revert BackstopAbsorbCapExceeded();
-        }
-        s.backstopAbsorbCash[p][c] -= due;
-        s.backstopAbsorbExposure[p][c] += due;
-
-        // ── Dispose the fallback custody through the one host (#1566 S2b). It
-        //    rests in loan.borrower's vault under the lien, not in the Diamond.
-        //    The treasury slice and the borrower residual route exactly as the
-        //    vanilla in-kind claim; ONLY the lender slice is diverted, vault to
-        //    vault, into the backstop vault (warehoused for resale). The host
-        //    drops the lien by each slice that leaves and KEEPS it on the
-        //    borrower residual, so there is no re-lien here: one would lien the
-        //    residual twice. A flagged stored borrower cannot brick the absorb:
-        //    every leg runs under the move-out / receive-side exemptions.
-        //    #998 S10 (#1006 / #1132) — the borrower-side fail-closed marker for
-        //    the deferred residual is recorded centrally at the
-        //    FallbackPending→Defaulted transition below (terminalizeFromAny records
-        //    BOTH holders; the burned lender side no-ops, the live borrower side is
-        //    stamped).
-        //    `absorbed` is the slice the host actually moved (its return value),
-        //    never a snapshot field re-read afterwards.
-        uint256 absorbed = _disposeFallbackCustody(
-            loanId, vault, LibFallbackCustody.Move.ToBackstop
-        );
-
-        // Par-guard — compare the oracle VALUE of the slice the backstop vault
-        // actually RECEIVED (#2440: a collateral that delivers less than it
-        // sends makes `absorbed` smaller than the snapshot's slice, and the
-        // treasury's cash must buy what arrived, not what was sent) directly
-        // (not the rounded-down required-collateral, which could accept a
-        // low-decimal slice up to one base unit of value below par).
-        // An unpriced pair refuses (`priced` is the availability signal,
-        // never a zero value — #1281 item 027), and a distrusted price
-        // refuses inside `principalEquivalent` with its read's own
-        // divergence error (#666). The comparison is exact: the
-        // lender slice is the collateral NEEDED to cover the due, rounded up
-        // at entry and at every rescale, so at an unchanged price a solvent
-        // slice is worth at least `due` and no rounding tolerance is owed.
-        // The revert unwinds the whole absorb, the disposal above included.
-        (bool priced, uint256 sliceValue) =
-            LibFallback.principalEquivalent(address(this), absorbed, c, p);
-        if (!priced || sliceValue < due) {
-            revert BackstopUndercollateralized();
-        }
-        // Track the warehoused collateral so `sweepBackstopAbsorbCollateral`
-        // can never reach seeded absorb CASH sharing the same vault/token.
-        if (absorbed > 0) s.backstopWarehousedCollateral[c] += absorbed;
-        snap.active = false;
-        // #3760 — the cash is the lender slice's arrival: an open advance on
-        // the position takes its part first (moved into the stored lender's
-        // vault and set aside under the advance's lien), and the holder is
-        // paid the rest below. An advance and a seller claim never coexist.
-        uint256 toAdvance = LibLenderSide.absorbAdvance(s, loanId, vault, due);
-        // The lender claim is cash-satisfied here (not paid via the record);
-        // what is set aside for the advance moves to the slot owner now.
-        LibLenderSide.markFinalClaimed(s, loanId);
-
-        // Release the originating intent's exposure + any VPFI reservation, like
-        // the normal claim — the lender's principal returns to their control.
-        if (s.intentOrigin[loanId].owner != address(0)) {
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    LenderIntentFacet.releaseIntentExposure.selector,
-                    loanId
-                ),
-                bytes4(0)
-            );
-        }
-        LibEncumbrance.releaseLenderProceeds(loanId, loan.lender);
-        // #998 S10 Class B — release any active-loan held reservation before the
-        // held withdraw below, so the vault-withdraw guard sees the parked funds as
-        // free. Idempotent no-op when no Class B share was parked on this loan.
-        LibEncumbrance.releaseActiveHeld(loanId, loan.lender);
-
-        // Pay the lender (current NFT owner) CASH = lenderPrincipalDue from the
-        // backstop vault's absorb-cash balance. #2440 — the lender claim is
-        // marked cash-satisfied above, so the cash must arrive in full; the
-        // absorb is optional, and a short payment refuses it, leaving the
-        // lender the ordinary claim.
-        // #1209 — the cash buys out the WHOLE lender slice, past sellers'
-        // earned-unpaid interest included, so it is split the way the claim
-        // row would be: the holder's principal first, then each seller's claim
-        // oldest first, then the rest to the holder.
-        uint256 toSellers;
-        if (s.sellerInterestClaims[loanId].length != 0) {
-            toSellers = abi.decode(
-                LibFacet.crossFacetCallReturn(
-                    abi.encodeCall(SellerClaimFacet.settleSellerClaimsFrom, (loanId, vault, p, due)),
-                    bytes4(0)
-                ),
-                (uint256)
-            );
-        }
-        if (due > toSellers + toAdvance) {
-            // #3205 part 2 (decided default) — the backstop vault pays the
-            // lender-position holder's VAULT, as any holder payout does.
-            uint256 toHolder = due - toSellers - toAdvance;
-            LibDelivery.requireFull(
-                p,
-                toHolder,
-                LibVaultOutflow.toPositionHolder(
-                    vault, LibVaultOutflow.ERC20, p, 0, toHolder, loanId, loan.lenderTokenId, OutflowReason.BACKSTOP
-                )
-            );
-        }
-
-        // Release any heldForLender (prior partial-rescue proceeds) from the
-        // lender's OWN vault reservation to the NFT owner — its existing balance,
-        // NOT re-paid from the absorb bucket (§5). FallbackPending ⇒ ERC20 loan.
-        uint256 held = s.heldForLender[loanId];
-        if (held > 0) {
-            // #821 (Codex #832 r8 P2) — the heldForLender funds sit in the STORED
-            // `loan.lender`'s vault. For a legitimately pre-flag-transferred
-            // position that stored lender can be flagged, so arm the from-side
-            // move-out exemption around this withdraw (mirroring the normal claim
-            // payout) — otherwise `getOrCreateUserVault(loan.lender)` would brick
-            // the clean current holder's backstop absorb. The stored party loses
-            // custody to the (already-screened) NFT owner.
-            LibSanctionedLock.beginMoveOut(s, loan.lender);
-            LibVaultOutflow.toPositionHolder(loan.lender, LibVaultOutflow.ERC20, p, 0, held, loanId, loan.lenderTokenId, OutflowReason.BACKSTOP);
-            LibSanctionedLock.endMoveOut(s);
-        }
-
-        s.lenderBackstopOptIn[loanId] = address(0);
-
-        // #998 S10 (#1006, Codex #1122-rework) — the lender slice is bought out
-        // and this absorb is terminal (the lender NFT burns just below), so no
-        // deferred lender claim remains to gate. Clear the lender-side frozen
-        // marker here so it can't orphan on the settled loan — unlike
-        // `_claimAsLenderImpl` (whose clean-release tail clears it), this backstop
-        // branch reaches its terminal without that cleanup.
-        //
-        // Codex 186c60ff-round P3 — clear the recorded party's REGISTRY bit
-        // UNCONDITIONALLY (not only when it equals `nftOwner`): the SOLE caller
-        // (`claimAsLenderViaBackstop`) already proved the recorded lender claimant
-        // authoritatively clean via `assertNotSanctionedFailClosed(frozen)` before
-        // reaching here, and nothing re-stamps the lender marker in between, so this
-        // tx has the authoritative clean read needed to self-heal the global bit.
-        // Leaving it set would wrongly block a de-listed prior holder from moving
-        // unrelated positions during a later outage until a manual refresh.
-        {
-            address frozenL = LibSanctionedLock.frozenClaimant(s, loanId, true);
-            if (frozenL != address(0)) {
-                LibSanctionedLock.clearConfirmedFlag(s, frozenL);
-                LibSanctionedLock.clearFrozenClaimant(s, loanId, true);
-            }
-        }
-
-        // Terminal hook the direct default/liquidation paths run (DefaultedFacet /
-        // RiskFacet) but the deferred FallbackPending entry did NOT: close
-        // interaction-reward accounting (borrower forfeits, lender keeps). A
-        // no-op when nothing is open; the full-internal-match path returns
-        // earlier (this doesn't double-run).
-        //
-        // #1067 — run the reward close BEFORE the lender NFT burns below:
-        // `closeLoan`'s centralized re-anchor reads `ownerOf`, which reverts
-        // once the token is burned (its try/catch would then skip and strand
-        // the kept lender entry on a stale holder). Running it here, while the
-        // NFT still resolves, re-anchors the lender side to the live holder.
-        _closeDefaultTerminalRewards(loanId);
-
-        // Burn the lender NFT + go terminal (mirrors the vanilla claim tail).
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                VaipakamNFTFacet.updateNFTStatus.selector,
-                loan.lenderTokenId,
-                loanId,
-                LibVaipakam.LoanPositionStatus.LoanClosed
-            ),
-            NFTStatusUpdateFailed.selector
-        );
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                VaipakamNFTFacet.retirePosition.selector,
-                loan.lenderTokenId
-            ),
-            NFTBurnFailed.selector
-        );
-        // #1132 (S10 central enforcement) — route through the terminalize host.
-        // The lender NFT was just burned, so its both-holder register no-ops the
-        // lender side (correct: the lender was cash-satisfied, no deferred claim)
-        // and stamps the live borrower side for the collateral-residual claim.
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.terminalizeFromAny.selector,
-                loanId,
-                LibVaipakam.LoanStatus.Defaulted
-            ),
-            bytes4(0)
-        );
-
-        // #569 borrower-lien fold (same as the vanilla Defaulted path): record the
-        // still-liened borrower residual as the borrower claim so the verified
-        // borrower-NFT owner can withdraw + release it atomically.
-        {
-            LibVaipakam.ClaimInfo storage bClaim = s.borrowerClaims[loanId];
-            LibVaipakam.Encumbrance storage lienRow = s.loanCollateralLien[loanId];
-            uint256 owedCollateral = lienRow.released ? 0 : lienRow.amount;
-            if (
-                owedCollateral > 0 &&
-                (bClaim.amount == 0 || bClaim.asset == c)
-            ) {
-                bClaim.asset = c;
-                bClaim.amount = owedCollateral;
-                bClaim.assetType = LibVaipakam.AssetType.ERC20;
-                bClaim.tokenId = 0;
-                bClaim.quantity = 0;
-                bClaim.claimed = false;
-            }
-        }
-
-        emit BackstopAbsorbedLoan(loanId, nftOwner, due, absorbed);
-
-        // Settle if the borrower side is already done / has nothing.
-        // #2795 — the shared per-lane rule (a pending surplus row keeps it open).
-        if (!LibCloseoutFreeze.borrowerSideOpen(s, loanId)) {
-            LibLifecycle.transition(
-                loan,
-                LibVaipakam.LoanStatus.Defaulted,
-                LibVaipakam.LoanStatus.Settled
-            );
-            emit LoanSettled(loanId);
-        }
     }
 
     function _claimAsLenderImpl(
@@ -968,9 +428,7 @@ contract ClaimFacet is
                 // #1067 — this claim-time FallbackPending → Defaulted force IS
                 // the loan's terminal: fallback ENTRY is reversible (cure back
                 // to Active) so the reward close did not run there — it is
-                // deferred to here, exactly as the two sibling default
-                // terminals do (`_absorbLenderSlice` and the backstop
-                // early-Defaulted branch). closeLoan durably closes both reward
+                // deferred to here. closeLoan durably closes both reward
                 // sides (borrower forfeits,
                 // lender keeps) and re-anchors the still-live lender NFT holder
                 // BEFORE the lender NFT burns in the payout tail below.
@@ -987,7 +445,7 @@ contract ClaimFacet is
             // and liened, round-4). Recording that TOTAL as the borrower
             // claim (and KEEPING the lien) lets the verified-NFT-owner
             // `claimAsBorrower` withdraw it + release atomically (with the
-            // burn backstop as the structural guarantee). A bare release
+            // release-on-burn safety net as the structural guarantee). A bare release
             // would free it to the stored `loan.borrower`, who may have
             // transferred the position away — the drain.
             //
@@ -1355,7 +813,7 @@ contract ClaimFacet is
         // lender-retry-success principal-surplus combination: the claim row
         // holds the principal surplus, but a collateral top-up is still
         // liened in `loan.borrower`'s vault). Without paying it out here it
-        // would be released by the burn backstop and left for a
+        // would be released by the release-on-burn safety net and left for a
         // transferred-away stored borrower to drain. The lien is the source
         // of truth for owed collateral, so claimAsBorrower pays it out as a
         // SECOND asset below. Captured BEFORE the release zeroes it. ERC20-
@@ -1428,7 +886,7 @@ contract ClaimFacet is
         // row couldn't carry (captured above). The lien was released just
         // above, so the guard permits this withdraw; routing it to the
         // rightful NFT-owner claimant closes the transferred-position drain
-        // where the burn backstop would otherwise free it to the stored
+        // where the release-on-burn safety net would otherwise free it to the stored
         // borrower. Common case: extraLienedAmt == 0 (claim IS the liened
         // collateral) → no-op.
         if (extraLienedAmt > 0) {
@@ -1622,7 +1080,7 @@ contract ClaimFacet is
             // #3760 — an open advance takes its part of the slice at the
             // fallback's own rate (LenderCashOutDesign §6.6).
             LibLenderSide.settleFinalInKind(
-                s, loanId, _disposeFallbackCustody(loanId, loan.lender, LibFallbackCustody.Move.ToLender)
+                s, loanId, _disposeFallbackCustody(loanId)
             );
         }
         snap.active = false;
@@ -1638,8 +1096,7 @@ contract ClaimFacet is
     ///      `loan.borrower`'s vault with its delivery checked, never a
     ///      FallbackPending top-up. On failure it RESTORES the row before
     ///      returning (tokens back into the vault, row re-credited, lien
-    ///      raised back), so a caller that returns without disposing (the
-    ///      backstop's zero-lender-slice exit) leaves the custody exactly
+    ///      raised back), so a caller that returns without disposing leaves the custody exactly
     ///      where it was. A legacy (Diamond-held) row reverts
     ///      `FallbackCustodyNotVaultHeld`. A thin self-call: the try-list is
     ///      ABI-encoded across the Diamond-internal boundary and the host's
@@ -1668,27 +1125,19 @@ contract ClaimFacet is
     ///      {FallbackCustodyFacet.disposeFallbackCustody}, the one
     ///      fallback-custody host. It moves the recorded split out of
     ///      `loan.borrower`'s vault: the treasury slice to the treasury, the
-    ///      lender slice vault to vault into `lenderSliceOwner`'s vault,
-    ///      labelled `lenderMove` (`ToLender` = the stored lender on a claim,
-    ///      `ToBackstop` = the backstop vault on an absorb), and the borrower
-    ///      residual stays in place under the lien. It never mutates the
-    ///      snapshot; the caller still clears `snap.active` afterwards.
-    ///      Returns the lender slice the host actually moved, which the
-    ///      backstop absorb warehouses. A legacy (Diamond-held) row reverts
+    ///      lender slice vault to vault into the stored lender's vault
+    ///      (`ToLender`), and the borrower residual stays in place under the
+    ///      lien. It never mutates the snapshot; the caller still clears
+    ///      `snap.active` afterwards. Returns the lender slice the host
+    ///      actually moved. A legacy (Diamond-held) row reverts
     ///      `FallbackCustodyNotVaultHeld`, bubbled verbatim like every other
     ///      non-empty host revert.
-    function _disposeFallbackCustody(
-        uint256 loanId,
-        address lenderSliceOwner,
-        LibFallbackCustody.Move lenderMove
-    ) internal returns (uint256 toLenderSlice) {
+    function _disposeFallbackCustody(uint256 loanId) internal returns (uint256 toLenderSlice) {
         (, toLenderSlice, ) = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeWithSelector(
                     FallbackCustodyFacet.disposeFallbackCustody.selector,
-                    loanId,
-                    lenderSliceOwner,
-                    lenderMove
+                    loanId
                 ),
                 bytes4(0)
             ),
@@ -1712,13 +1161,10 @@ contract ClaimFacet is
     // write seam when this facet reached EIP-170. Same selectors, same
     // Diamond.
 
-    /// @dev #1067 — shared default/liquidation-terminal reward close used
-    ///      by the three claim-time default terminals (the backstop retry-swap
-    ///      branch, `_absorbLenderSlice`, and the vanilla FallbackPending→Defaulted
-    ///      force). `closeLoan` durably closes both reward sides
-    ///      (borrower forfeits, lender keeps) and re-anchors the kept lender side
-    ///      to its live NFT holder. Factored to ONE call site so the terminals
-    ///      don't each inline it — keeps ClaimFacet under EIP-170.
+    /// @dev #1067 — the default/liquidation-terminal reward close run by the
+    ///      claim-time FallbackPending→Defaulted force. `closeLoan` durably
+    ///      closes both reward sides (borrower forfeits, lender keeps) and
+    ///      re-anchors the kept lender side to its live NFT holder.
     /// @dev  The reward close routes through the `liquidationRewardClose`
     ///       SELF-HOOK (not an inline `LibInteractionRewards.closeLoan`) so the
     ///       heavy close/re-anchor body lives on {InteractionRewardsFacet}, not

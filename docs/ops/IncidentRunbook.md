@@ -784,8 +784,8 @@ contains the incident before considering the full `AdminFacet.pause()` (§3).
 | Incident scope | Lever | Effect |
 | --- | --- | --- |
 | A single DEX/aggregator swap venue compromised or illiquid | `AdminFacet.setSwapAdapterDisabled(adapter, true)` | Failover path **skips** the venue; split path **reverts `SwapVenuePaused`**. Other venues + the rest of the protocol keep running. Re-enable with `false` — no reshuffle. |
-| Keeper-key compromise / misbehaving bot fleet | `AdminFacet.setKeepersPaused(true)` | Freezes every keeper authority: delegated third-party keepers (liquidation follow-ups, auto-roll, aggregator keeper path), every `KEEPER_ROLE` entry (backstop buyout, liquidity-tier relay, reward commitment report) and the reward remittance keeper (#1638). Owners still act on their own positions; permissionless liquidation and ADMIN's own remittance stay open. On a key compromise also revoke the key's `KEEPER_ROLE` so the unpause does not hand it back. |
-| A Yearn-style external yield aggregator compromised / mispricing | `AdminFacet.setAggregatorAdaptersPaused(true)` | Blocks onboarding a new aggregator AND filling an existing aggregator's standing intent. Ordinary user intents + backstop unaffected. |
+| Keeper-key compromise / misbehaving bot fleet | `AdminFacet.setKeepersPaused(true)` | Freezes every keeper authority: delegated third-party keepers (liquidation follow-ups, aggregator keeper path), every `KEEPER_ROLE` entry (liquidity-tier relay, reward commitment report) and the reward remittance keeper (#1638). Owners still act on their own positions; permissionless liquidation and ADMIN's own remittance stay open, and so do the steps open to anyone since #3934: the in-place extension (stop it with `AdminFacet.setAutoExtendEnabled(false)`) and an Auto-lend slot's roll and held-payment re-commit while the slot lends again what comes back. On a key compromise also revoke the key's `KEEPER_ROLE` so the unpause does not hand it back. |
+| A Yearn-style external yield aggregator compromised / mispricing | `AdminFacet.setAggregatorAdaptersPaused(true)` | Blocks onboarding a new aggregator AND filling an existing aggregator's standing intent. Ordinary user intents unaffected. |
 | Peer-protocol on-chain LTV reads look manipulated | `AdminFacet.setPeerLtvReadsPaused(true)` | Depth-tiered limits fall back to the governance-set cap (never the library default). The setter also invalidates the tier-LTV cache, so an unpause can't re-trust a stale reading. |
 
 Each is reversible at zero cost beyond gas and touches no user funds or
@@ -860,8 +860,7 @@ reaching for it. The design is
 
 **What it does.** It stops new positions in the asset, on either leg: a new
 offer, an offer change, an acceptance, a match, funding a standing intent, a
-standing-intent fill or roll, an instant takeover and the backstop's
-seeding. A lender's sale of a loan that names the asset (both routes) is
+standing-intent fill or roll and an instant takeover. A lender's sale of a loan that names the asset (both routes) is
 refused too, because a sale opens a position for its buyer. Every close-out
 stays open: repaying, claiming, withdrawing, defaulting, liquidating,
 cancelling an offer, and taking capital out of a standing intent (or

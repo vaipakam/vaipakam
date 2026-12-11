@@ -1164,9 +1164,6 @@ export function OfferForm({ side, flowKey, chain, own, pair, meta, onReview, onC
           {cadenceFieldset}
           {tariffFieldset}
           {guardFieldset}
-          <p className="tier-b field-hint" data-testid="request-backstop">
-            {text('request.backstopGap')}
-          </p>
         </section>
       ) : (
         effective.length > 0 && (

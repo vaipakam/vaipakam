@@ -11,18 +11,19 @@ pragma solidity ^0.8.29;
  *         that charges a fee. Callable only by the Diamond itself.
  */
 interface ITreasuryFeeHost {
-    /// @notice What a fee is, for the treasury floor split (#3649 stage 3,
-    ///         `ShortfallReserveDesign.md` section 8). Two fees feed the
-    ///         reserve: the initiation fee and the treasury share of an
-    ///         ERC-20 loan's interest. Each keeps a treasury floor, and the
-    ///         part above it is the reserve's. An extension's added
-    ///         initiation fee takes no floor and is the reserve's whole.
-    ///         Every other fee (rental shares, handling fees, the fallback
-    ///         split's treasury share, buffers) is the treasury's whole.
-    ///         `Released` is a treasury share that a token refused to
-    ///         deliver at settlement (#3669) and that was released later: its
-    ///         treasury floor was fixed when the share was parked, from the
-    ///         share's own kind, and travels in `base`.
+    /// @notice What a fee is, for the split between the treasury and the
+    ///         reserve (#3649 stage 3, #4226, `ShortfallReserveDesign.md`
+    ///         section 8). Two fees feed the reserve: the initiation fee and
+    ///         the treasury share of an ERC-20 loan's interest. An initiation
+    ///         fee's remainder (after the paid slices) and an extension's
+    ///         added fee are split at the treasury's part of the remainder;
+    ///         an interest share keeps a treasury floor and the part above it
+    ///         is the reserve's. Every other fee (rental shares, handling
+    ///         fees, the fallback split's treasury share, buffers) is the
+    ///         treasury's whole. `Released` is a treasury share that a token
+    ///         refused to deliver at settlement (#3669) and that was released
+    ///         later: its treasury part was fixed when the share was parked,
+    ///         from the share's own kind, and travels in `base`.
     /// @dev    `Other` is first so a zero value is the treasury-whole case.
     enum FeeKind {
         Other,
@@ -32,13 +33,14 @@ interface ITreasuryFeeHost {
         Released
     }
 
-    /// @notice What a fee leg is and what its floor is measured on (#3649
-    ///         stage 3). Built with the constructors in `LibFeeFloor`.
-    /// @param kind     What the fee is (the floor split's rule).
-    /// @param base     The floor's base: the loan's principal for
-    ///                 `Initiation`, the interest the share was taken from
-    ///                 for `Interest`, the treasury floor itself (an amount)
-    ///                 for `Released`; ignored otherwise.
+    /// @notice What a fee leg is and what its treasury part is measured on
+    ///         (#3649 stage 3, #4226). Built with the constructors in
+    ///         `LibFeeFloor`.
+    /// @param kind     What the fee is (the split's rule).
+    /// @param base     The interest the share was taken from for `Interest`,
+    ///                 the treasury part itself (an amount) for `Released`;
+    ///                 ignored otherwise (an initiation remainder and an
+    ///                 extension are split on the amount itself).
     /// @param shareBps For `Interest` only: the treasury share of interest
     ///                 the loan was opened with (`treasuryFeeBpsAtInit`,
     ///                 resolved). The floor is capped at half of that share
@@ -51,8 +53,8 @@ interface ITreasuryFeeHost {
         uint256 shareBps;
     }
 
-    /// @notice A reserve-feeding fee arrived and was split: `treasuryPart` up
-    ///         to the floor, `reservePart` above it. Until a registry names a
+    /// @notice A reserve-feeding fee arrived and was split into the
+    ///         treasury's part and the reserve's part ({FeeKind}). Until a registry names a
     ///         reserve, the reserve part is sent to the treasury as well and
     ///         counted in `getReservePartHeldByTreasury(asset)`. Not emitted
     ///         for `FeeKind.Other`.

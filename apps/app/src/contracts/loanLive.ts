@@ -142,7 +142,15 @@ export function lateFeeAt(live: LoanLive, ts: bigint): bigint {
 /** Mirrors LibVaipakam.lateFeeOnPrincipal: the late fee on `principal` of
  *  the loan's principal at `ts`, at the rate {@link lateFeeAt} charges the
  *  whole. A partial repayment after the due date pays it on the principal
- *  it retires. */
+ *  it retires.
+ *
+ *  It leaves out every sequencer outage, which the contract does not charge
+ *  for (#3410, #4404: the fee starts at the due date moved by the total
+ *  outage time since it), and uses the default schedule. So it is an UPPER
+ *  bound, never the fee itself: every caller uses it only as one (a funding
+ *  margin, a payoff that over-covers, an "up to" disclosure). A surface that
+ *  states the late fee as a figure must read the chain's outage total
+ *  (`getSequencerOutageBetween`) and show the fee as unknown when it cannot. */
 export function lateFeeOnPrincipalAt(live: LoanLive, principal: bigint, ts: bigint): bigint {
   const endTime = loanEndTimeOf(live, ts);
   if (ts <= endTime) return 0n;

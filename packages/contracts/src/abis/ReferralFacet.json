@@ -74,7 +74,7 @@
         "internalType": "uint256"
       },
       {
-        "name": "ceilingBps",
+        "name": "maxSlicesSumBps",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -277,7 +277,19 @@
     "name": "ReferralPeriodSet",
     "inputs": [
       {
-        "name": "periodDays",
+        "name": "by",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "oldPeriodDays",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "newPeriodDays",
         "type": "uint16",
         "indexed": false,
         "internalType": "uint16"
@@ -290,13 +302,31 @@
     "name": "ReferralRatesSet",
     "inputs": [
       {
-        "name": "cutBps",
+        "name": "by",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "oldCutBps",
         "type": "uint16",
         "indexed": false,
         "internalType": "uint16"
       },
       {
-        "name": "shareBps",
+        "name": "oldShareBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "newCutBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "newShareBps",
         "type": "uint16",
         "indexed": false,
         "internalType": "uint16"
@@ -1481,6 +1511,27 @@
   },
   {
     "type": "error",
+    "name": "ExposureLimitReached",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "roomLeft",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "pledging",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "FeeEntitlementChargeFailed",
     "inputs": []
   },
@@ -2165,27 +2216,6 @@
   },
   {
     "type": "error",
-    "name": "MatcherAndCutAboveCeiling",
-    "inputs": [
-      {
-        "name": "matcherBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "cutBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "ceilingBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "NFTBurnFailed",
     "inputs": []
   },
@@ -2518,6 +2548,38 @@
       },
       {
         "name": "signed",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PledgeBelowLiens",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "liens",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "PledgeRecordShort",
+    "inputs": [
+      {
+        "name": "asset",
         "type": "address",
         "internalType": "address"
       }
@@ -4475,6 +4537,32 @@
   },
   {
     "type": "error",
+    "name": "SlicesAboveLimit",
+    "inputs": [
+      {
+        "name": "matcherBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "integratorBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "inviterBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "limitBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "SourceChainIdNotExpected",
     "inputs": []
   },
@@ -5176,6 +5264,22 @@
     "type": "error",
     "name": "VaultAlreadyBanned",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "VaultArrivalNotOwnersVault",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "vault",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

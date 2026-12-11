@@ -54,8 +54,6 @@ import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
 import {MulticallFacet} from "../src/facets/MulticallFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
-import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
-import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
 import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {ReceiverFacet} from "../src/facets/ReceiverFacet.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
@@ -153,6 +151,7 @@ import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
 import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
+import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -162,6 +161,7 @@ import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPla
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
 import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
 import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
+import {VaultAssetRepayFacet} from "../src/facets/VaultAssetRepayFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
@@ -173,7 +173,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](254); // #3396 PK-1 +encumberParkedLegRaw (was 253); #4184 +setCanonicalVpfiChainRaw (was 252); #3844 +setTakeoverOfferLoanRaw (was 251); #3649 +setFeeFloorsRaw (was 250); #3538 +setFallbackGate (was 249); #3569 -setTreasuryAddress (was 250); #910 +setKeeperTierRaw +setTierLiqDiscountBpsRaw (was 248); #3272 p2 -setEthUsdFeedRaw -setWethContractRaw (was 250); #3205 -getLockedTokenCount -getOperatorApprovalEpoch -getOperatorApprovalGrantEpoch -forceSetLockWithoutCounter (was 254); #3204 -setVaultVersionRaw -setMandatoryVaultVersionRaw (was 256); #2828 -clearTransportBatchDaysRaw (was 257); protected vault +setTrackedHoldingRaw (was 256); #1209 r2 +pushSellerClaimRaw (was 255); #1209 -setLenderPaidThroughRaw -setLenderPaidThroughWithPrincipalRaw -setLenderMarkVoidedRaw -setLenderTenureStartRaw (was 259); #2961 +setPacketDisposedRaw (was 258); #2876 +setOfferPrepayListingExecutorRaw (was 257); #1980 -setBorrowerLifVpfiHeldRaw (was 258); #918 setDayDeliveryProvedByRaw -> setDayDeliveryLandedRaw (net 0); #2910 PR 2 -setRemitReservationFinalizedRaw -setReleasedRemitHistoryRaw -setRemitReservationReleasedRaw (was 261); #2910 -setRecoveryAttributionRaw (was 262); #2875 item 3 +setRecycleBucketAbsorbedRaw -setRecycleCustodyRelocatedRaw -setReleasedRemitStrandedRaw -setRemitReleasedCountRaw (was 264, net 262); #2875 -clearDayLapseClockRaw -setReceivedRemitRaw (was 266); #1944 +setDayDeliveryProvedByRaw -setMirrorCommitReservedRaw (net 0); #2740 -getPrincipalPlusAccruedInterest -getTreasuryAndPrecloseFee +getSaleLegs (was 267); #2736 +setTierLtvCacheRaw (was 266); #1820 +guardedVpfiOutAndBackRaw (was 265); pre-d6 retirement -setRemitSplitOnWireRaw -unadmitTransportBatchRaw -setPacketDayListRaw +clearPacketAttestedRaw +relocateFreshIngressRaw (was 266); #2621 +setExpectedSourceChainIdsRaw (was 265); #2559 r5 +setPerkCreditsRaw (was 264); #2559 r2 +setPerkStateRaw (was 263); #1219 Codex #2556 r1 +setArmingFeeRateRaw (was 262); #1566 S3 +1-0 (swap-to-repay lot raw) (was 261); #1566 S2b +setFallbackVaultCustodyRaw (was 260); #2459 r6 +setChainConsumedRecycledRaw; #2459 r5 -uncreditFreshInHolderRaw -uncreditFreshForPacketRaw (the demotion no longer unwinds custody); #2459 r4 +setAggregatorAdapterRaw; PR 1 re-review +2 raw (expiry begun, re-credit tally); A2-iii +3 raw (attested caps, ledger reservation, day needs); 3b-ii-A2 r22 +loanSideRewardPaidRaw; #2342 +setLegacyFrozenVpfiRaw; 3b-ii-A2 +13 raw reads +5 raw writes; #1566 closure 2 — +creditInflowRawWithBefore (was 200); slice 4 PR B +5; cutover PR 2 +5; transport epochs 3b-i r3 +3; #2258 raw release +3; 3b-ii-A +1, then -1 with the pre-list scene (Codex #2296 items 2 and 4); r26 +1 flexible caps; 3b-ii-A2 r21 +1 ledger reservation
+        selectors = new bytes4[](253); // #4137 -setBackstopAbsorbCashRaw (was 254); #3396 PK-1 +encumberParkedLegRaw (was 253); #4184 +setCanonicalVpfiChainRaw (was 252); #3844 +setTakeoverOfferLoanRaw (was 251); #3649 +setFeeFloorsRaw (was 250); #3538 +setFallbackGate (was 249); #3569 -setTreasuryAddress (was 250); #910 +setKeeperTierRaw +setTierLiqDiscountBpsRaw (was 248); #3272 p2 -setEthUsdFeedRaw -setWethContractRaw (was 250); #3205 -getLockedTokenCount -getOperatorApprovalEpoch -getOperatorApprovalGrantEpoch -forceSetLockWithoutCounter (was 254); #3204 -setVaultVersionRaw -setMandatoryVaultVersionRaw (was 256); #2828 -clearTransportBatchDaysRaw (was 257); protected vault +setTrackedHoldingRaw (was 256); #1209 r2 +pushSellerClaimRaw (was 255); #1209 -setLenderPaidThroughRaw -setLenderPaidThroughWithPrincipalRaw -setLenderMarkVoidedRaw -setLenderTenureStartRaw (was 259); #2961 +setPacketDisposedRaw (was 258); #2876 +setOfferPrepayListingExecutorRaw (was 257); #1980 -setBorrowerLifVpfiHeldRaw (was 258); #918 setDayDeliveryProvedByRaw -> setDayDeliveryLandedRaw (net 0); #2910 PR 2 -setRemitReservationFinalizedRaw -setReleasedRemitHistoryRaw -setRemitReservationReleasedRaw (was 261); #2910 -setRecoveryAttributionRaw (was 262); #2875 item 3 +setRecycleBucketAbsorbedRaw -setRecycleCustodyRelocatedRaw -setReleasedRemitStrandedRaw -setRemitReleasedCountRaw (was 264, net 262); #2875 -clearDayLapseClockRaw -setReceivedRemitRaw (was 266); #1944 +setDayDeliveryProvedByRaw -setMirrorCommitReservedRaw (net 0); #2740 -getPrincipalPlusAccruedInterest -getTreasuryAndPrecloseFee +getSaleLegs (was 267); #2736 +setTierLtvCacheRaw (was 266); #1820 +guardedVpfiOutAndBackRaw (was 265); pre-d6 retirement -setRemitSplitOnWireRaw -unadmitTransportBatchRaw -setPacketDayListRaw +clearPacketAttestedRaw +relocateFreshIngressRaw (was 266); #2621 +setExpectedSourceChainIdsRaw (was 265); #2559 r5 +setPerkCreditsRaw (was 264); #2559 r2 +setPerkStateRaw (was 263); #1219 Codex #2556 r1 +setArmingFeeRateRaw (was 262); #1566 S3 +1-0 (swap-to-repay lot raw) (was 261); #1566 S2b +setFallbackVaultCustodyRaw (was 260); #2459 r6 +setChainConsumedRecycledRaw; #2459 r5 -uncreditFreshInHolderRaw -uncreditFreshForPacketRaw (the demotion no longer unwinds custody); #2459 r4 +setAggregatorAdapterRaw; PR 1 re-review +2 raw (expiry begun, re-credit tally); A2-iii +3 raw (attested caps, ledger reservation, day needs); 3b-ii-A2 r22 +loanSideRewardPaidRaw; #2342 +setLegacyFrozenVpfiRaw; 3b-ii-A2 +13 raw reads +5 raw writes; #1566 closure 2 — +creditInflowRawWithBefore (was 200); slice 4 PR B +5; cutover PR 2 +5; transport epochs 3b-i r3 +3; #2258 raw release +3; 3b-ii-A +1, then -1 with the pre-list scene (Codex #2296 items 2 and 4); r26 +1 flexible caps; 3b-ii-A2 r21 +1 ledger reservation
         // APPEND VIA A CURSOR, never a hand-written index (#1457 r11).
         //
         // Hand-numbered slots made a specific merge outcome silent: two
@@ -260,7 +260,6 @@ contract HelperTest {
         // #687-B: 5 staking accrual mutator/getters removed with the 5% yield;
         // the 5 former tail entries fill the freed slots ([6],[11]-[14]) so this
         // fixed-size set stays complete.
-        selectors[n++] = TestMutatorFacet.setBackstopAbsorbCashRaw.selector;
         selectors[n++] = TestMutatorFacet.setInteractionPoolPaidOut.selector;
         selectors[n++] = TestMutatorFacet.setInteractionLastClaimedDay.selector;
         selectors[n++] = TestMutatorFacet.setDailyLenderInterest.selector;
@@ -287,7 +286,7 @@ contract HelperTest {
         selectors[n++] = TestMutatorFacet.getActiveLoansCounter.selector;
         selectors[n++] = TestMutatorFacet.getActiveOffersCounter.selector;
         selectors[n++] = TestMutatorFacet.getTotalLoansEverCreatedCounter.selector;
-        selectors[n++] = TestMutatorFacet.getTerminalBadOrSettledCounter.selector;
+        selectors[n++] = TestMutatorFacet.getLoansEndedBadlyCounter.selector;
         selectors[n++] = TestMutatorFacet.getInterestRateBpsSumCounter.selector;
         selectors[n++] = TestMutatorFacet.getUniqueUserCounter.selector;
         selectors[n++] = TestMutatorFacet.getUserSeenFlag.selector;
@@ -357,7 +356,7 @@ contract HelperTest {
         // FlashLoanLiquidationPath.md — flip the discount-path master
         // kill-switch in fixtures that don't cut ConfigFacet.
         selectors[n++] = TestMutatorFacet.setDiscountPathEnabledRaw.selector;
-        selectors[n++] = TestMutatorFacet.setKeeperTierRaw.selector;
+        selectors[n++] = TestMutatorFacet.setConfidenceTierRaw.selector; // #4083 (was setKeeperTierRaw)
         selectors[n++] = TestMutatorFacet.setTierLiqDiscountBpsRaw.selector;
         // MarketRateWidgetAndDepthTieredLTV.md — same pattern for the
         // depth-tiered-LTV master kill-switch. Refinance / Preclose /
@@ -752,11 +751,13 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](3);
         // #1352 — diamond-internal borrower LIF charge, `crossFacetCall`-routed.
         selectors[0] = OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector;
         // W6b — the opened loan's record and details event, self-called by LoanFacet.
         selectors[1] = OfferAcceptFeeFacet.recordOpenedLoan.selector;
+        // #4226 — the matcher slice's isolated delivery.
+        selectors[2] = OfferAcceptFeeFacet.deliverMatcherSlice.selector;
         return selectors;
     }
 
@@ -974,7 +975,7 @@ contract HelperTest {
     {
         // Mirrors `_getOracleSelectors` in DeployDiamond. #3272 part 2: the
         // price selectors forward to the price guard.
-        selectors = new bytes4[](23);
+        selectors = new bytes4[](25);
         selectors[0] = OracleFacet.checkLiquidity.selector;
         selectors[1] = OracleFacet.getAssetPrice.selector;
         selectors[2] = OracleFacet.calculateLTV.selector;
@@ -1002,6 +1003,9 @@ contract HelperTest {
         selectors[21] = OracleFacet.warmPricePair.selector;
         // #4009: whether the asset's answer needs a cross-check reading now.
         selectors[22] = OracleFacet.crossCheckNeeded.selector;
+        // #4083 — the confidence tier's reading, and the close-out tier under it.
+        selectors[23] = OracleFacet.readConfidenceTier.selector;
+        selectors[24] = OracleFacet.getEffectiveCloseOutLiquidityTier.selector;
         return selectors;
     }
 
@@ -1158,13 +1162,16 @@ contract HelperTest {
 
     /// @dev #3811 — mirrors `DeployDiamond._getLendingBalanceSelectors`.
     function getLendingBalanceFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](9);
         selectors[0] = LendingBalanceFacet.addLendingBalance.selector;
         selectors[1] = LendingBalanceFacet.withdrawLendingBalance.selector;
         selectors[2] = LendingBalanceFacet.getLendingBalance.selector;
         selectors[3] = LendingBalanceFacet.getOwnerLendingAssets.selector;
         selectors[4] = LendingBalanceFacet.getLendingWaitingSince.selector; // #4163
         selectors[5] = LendingBalanceFacet.getSlotWaitingSince.selector; // #4163
+        selectors[6] = LendingBalanceFacet.setRelendReturns.selector; // #3934 (K3)
+        selectors[7] = LendingBalanceFacet.setLendingSlotLimits.selector; // #3811 (EIP-170 move)
+        selectors[8] = LendingBalanceFacet.getLendingSlotLimits.selector; // #3811
     }
 
     /// @dev #3656 — mirrors `DeployDiamond._getInstantMarketSelectors`.
@@ -1203,24 +1210,24 @@ contract HelperTest {
     }
 
     function getLoanClockFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](3);
         selectors[0] = LoanClockFacet.getLoanDeadlines.selector;
         selectors[1] = LoanClockFacet.getSequencerOutageWindow.selector;
+        selectors[2] = LoanClockFacet.getSequencerOutageBetween.selector;
     }
 
     /// @dev #3649 — the initiation fee's term schedule.
     ///      Mirrors `DeployDiamond._getFeeLevelsSelectors`.
     function getFeeLevelsFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](9);
-        selectors[0] = FeeLevelsFacet.setLoanInitiationFeeTerms.selector;
-        selectors[1] = FeeLevelsFacet.getLoanInitiationFeeTerms.selector;
+        selectors = new bytes4[](8);
+        selectors[0] = FeeLevelsFacet.setLoanInitiationFee.selector;
+        selectors[1] = FeeLevelsFacet.getLoanInitiationFee.selector;
         selectors[2] = FeeLevelsFacet.quoteLoanInitiationFee.selector;
         selectors[3] = FeeLevelsFacet.quoteExtensionFee.selector;
-        selectors[4] = FeeLevelsFacet.setTreasuryFeeFloors.selector;
-        selectors[5] = FeeLevelsFacet.getTreasuryFeeFloors.selector;
-        selectors[6] = FeeLevelsFacet.setFeeShareCeiling.selector;
-        selectors[7] = FeeLevelsFacet.getFeeShareCeiling.selector;
-        selectors[8] = FeeLevelsFacet.setLifMatcherFeeBps.selector;
+        selectors[4] = FeeLevelsFacet.setTreasuryFeeSplit.selector;
+        selectors[5] = FeeLevelsFacet.getTreasuryFeeSplit.selector;
+        selectors[6] = FeeLevelsFacet.getFeeSettings.selector;
+        selectors[7] = FeeLevelsFacet.setLifMatcherFeeBps.selector;
     }
 
     function getIntegratorFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -1285,6 +1292,20 @@ contract HelperTest {
     }
 
     /// @dev Mirrors `DeployDiamond._getFallbackMatchLegSelectors`.
+    function getConfidenceTierFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](10);
+        selectors[0] = ConfidenceTierFacet.recordReading.selector;
+        selectors[1] = ConfidenceTierFacet.callStep.selector;
+        selectors[2] = ConfidenceTierFacet.holdTier.selector;
+        selectors[3] = ConfidenceTierFacet.lowerTier.selector;
+        selectors[4] = ConfidenceTierFacet.liftLowering.selector;
+        selectors[5] = ConfidenceTierFacet.setConfidenceTierConfig.selector;
+        selectors[6] = ConfidenceTierFacet.getConfidenceTier.selector;
+        selectors[7] = ConfidenceTierFacet.getConfidenceHour.selector;
+        selectors[8] = ConfidenceTierFacet.getConfidenceTierConfig.selector;
+        selectors[9] = ConfidenceTierFacet.confidenceCap.selector;
+    }
+
     function getFallbackMatchLegFacetSelectors() public pure returns (bytes4[] memory selectors) {
         selectors = new bytes4[](1);
         selectors[0] = FallbackMatchLegFacet.settleMatchLeg.selector;
@@ -1354,20 +1375,19 @@ contract HelperTest {
 
     /// @dev #3760 — mirrors `DeployDiamond._getLenderSideSelectors`.
     function getLenderSideFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](11);
         selectors[0] = LenderSideFacet.bookArrival.selector;
         selectors[1] = LenderSideFacet.bookFinal.selector;
         selectors[2] = LenderSideFacet.settleAtTake.selector;
-        selectors[3] = LenderSideFacet.absorbArrival.selector;
-        selectors[4] = LenderSideFacet.payAdvance.selector;
-        selectors[5] = LenderSideFacet.repayAdvance.selector;
-        selectors[6] = LenderSideFacet.getAdvance.selector;
-        selectors[7] = LenderSideFacet.inKindRateNow.selector;
-        selectors[8] = LenderSideFacet.payOutAtTake.selector;
+        selectors[3] = LenderSideFacet.payAdvance.selector;
+        selectors[4] = LenderSideFacet.repayAdvance.selector;
+        selectors[5] = LenderSideFacet.getAdvance.selector;
+        selectors[6] = LenderSideFacet.inKindRateNow.selector;
+        selectors[7] = LenderSideFacet.payOutAtTake.selector;
         // #3396 — the held store's booking of an open-loan lender payment.
-        selectors[9] = LenderSideFacet.bookHeldArrival.selector;
-        selectors[10] = LenderSideFacet.paySellersFirstOpen.selector;
-        selectors[11] = LenderSideFacet.getPastAdvances.selector;
+        selectors[8] = LenderSideFacet.bookHeldArrival.selector;
+        selectors[9] = LenderSideFacet.paySellersFirstOpen.selector;
+        selectors[10] = LenderSideFacet.getPastAdvances.selector;
     }
 
     /// @dev #3669 — the refused settlement leg host. Mirrors
@@ -1388,7 +1408,7 @@ contract HelperTest {
     /// @dev #3685 — the new-loan cap host and collateral concentration.
     ///      Mirrors `DeployDiamond._getCollateralConcentrationSelectors`.
     function getCollateralConcentrationFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](16);
         selectors[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         selectors[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         selectors[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -1396,6 +1416,15 @@ contract HelperTest {
         selectors[4] = CollateralConcentrationFacet.getConcentration.selector;
         selectors[5] = CollateralConcentrationFacet.newLoanInitLtvCapBps.selector;
         selectors[6] = CollateralConcentrationFacet.loanConcentrationAtInit.selector;
+        selectors[7] = CollateralConcentrationFacet.setExposureLimit.selector;
+        selectors[8] = CollateralConcentrationFacet.getExposure.selector;
+        selectors[9] = CollateralConcentrationFacet.previewNewExposure.selector;
+        selectors[10] = CollateralConcentrationFacet.openingCap.selector;
+        selectors[11] = CollateralConcentrationFacet.requireExposureRoom.selector;
+        selectors[12] = CollateralConcentrationFacet.previewOpeningExposure.selector;
+        selectors[13] = CollateralConcentrationFacet.countPledged.selector;
+        selectors[14] = CollateralConcentrationFacet.setPledgedAmount.selector;
+        selectors[15] = CollateralConcentrationFacet.getPledgeRecord.selector;
     }
 
     /// @dev #3681 — the loan reserve and the standing instructions.
@@ -1418,13 +1447,15 @@ contract HelperTest {
     /// @dev #3685 — the collateral-lien entries, split off
     ///      EncumbranceMutateFacet. Mirrors `DeployDiamond._getCollateralLienSelectors`.
     function getCollateralLienFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](8);
         selectors[0] = CollateralLienFacet.releaseCollateralLien.selector;
         selectors[1] = CollateralLienFacet.decrementCollateralLien.selector;
         selectors[2] = CollateralLienFacet.incrementCollateralLien.selector;
         selectors[3] = CollateralLienFacet.recreateCollateralLien.selector;
         selectors[4] = CollateralLienFacet.rekeyCollateralLienOnRefinance.selector;
         selectors[5] = CollateralLienFacet.encumberLenderProceeds.selector;
+        selectors[6] = CollateralLienFacet.returnCollateralAndRelien.selector;
+        selectors[7] = CollateralLienFacet.pledgeRecordStep.selector;
     }
 
     function getRepayFacetSelectors()
@@ -1545,9 +1576,12 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](4);
         selectors[0] = AutoLifecycleFacet.extendLoanInPlace.selector;
         selectors[1] = AutoLifecycleFacet.getAutoExtendWindow.selector;
+        // #3934 (K3) — the extension by rule: its preview and plan.
+        selectors[2] = AutoLifecycleFacet.previewExtension.selector;
+        selectors[3] = AutoLifecycleFacet.extensionPlan.selector;
     }
 
     /// @notice T-092 Phase 1 (#499) — the auto-lifecycle consent surface,
@@ -1557,7 +1591,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](14);
         selectors[0] = AutoLifecycleSettingsFacet.setAutoOptInOnNewLoan.selector;
         selectors[1] = AutoLifecycleSettingsFacet.getAutoOptInOnNewLoan.selector;
         selectors[2] = AutoLifecycleSettingsFacet.setDefaultAutoRefinanceCaps.selector;
@@ -1571,6 +1605,9 @@ contract HelperTest {
         selectors[10] = AutoLifecycleSettingsFacet.getExtendFunding.selector;
         // #3760 — moved off AutoLifecycleFacet (EIP-170 room).
         selectors[11] = AutoLifecycleSettingsFacet.getAutoExtendLendUntil.selector;
+        // #3934 (K3) — the due-date plan's term after continuing.
+        selectors[12] = AutoLifecycleSettingsFacet.setTermAfterContinuing.selector;
+        selectors[13] = AutoLifecycleSettingsFacet.getTermAfterContinuing.selector;
     }
 
     /// @notice #407 PR 2 (2026-06-12) — encumbrance mutate facet
@@ -1582,7 +1619,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](15);
+        selectors = new bytes4[](14);
         // The collateral-lien entries moved to CollateralLienFacet (#3685).
         // T-407-C (#566) — offer-principal lock (second lien category).
         selectors[0] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
@@ -1595,20 +1632,18 @@ contract HelperTest {
         // #998 S10 (#1006) — fail-closed frozen-claimant markers (EIP-170 host).
         selectors[5] = EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector;
         selectors[6] = EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector;
-        // #998 S10 (#1006, r4) — registry-aware fail-closed gate host (ClaimFacet backstop).
-        selectors[7] = EncumbranceMutateFacet.assertNotFrozenParty.selector;
         // #1132 (S10 central enforcement) — terminal-transition register host.
-        selectors[8] = EncumbranceMutateFacet.terminalize.selector;
-        selectors[9] = EncumbranceMutateFacet.terminalizeFromAny.selector;
+        selectors[7] = EncumbranceMutateFacet.terminalize.selector;
+        selectors[8] = EncumbranceMutateFacet.terminalizeFromAny.selector;
         // #2342 — ledger-anchored VPFI fee-tier exclusion host + its views.
-        selectors[10] = EncumbranceMutateFacet.syncTierExclusion.selector;
-        selectors[11] = EncumbranceMutateFacet.getTierExclusion.selector;
-        selectors[12] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
+        selectors[9] = EncumbranceMutateFacet.syncTierExclusion.selector;
+        selectors[10] = EncumbranceMutateFacet.getTierExclusion.selector;
+        selectors[11] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
         // #2342 r1 — permissionless backfill / re-derive entry.
-        selectors[13] = EncumbranceMutateFacet.refreshTierExclusion.selector;
+        selectors[12] = EncumbranceMutateFacet.refreshTierExclusion.selector;
         // #2795 — pay a held borrower extra out on an obligation handover
         // (PrecloseFacet EIP-170 host).
-        selectors[14] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
+        selectors[13] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
     }
 
     /// @notice #396 v0.5 — gasless signed off-chain offer book selectors.
@@ -1647,19 +1682,17 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](12);
+        selectors = new bytes4[](10);
         selectors[0] = LenderIntentFacet.setLenderIntent.selector;
         selectors[1] = LenderIntentFacet.cancelLenderIntent.selector;
         selectors[2] = LenderIntentFacet.setLenderIntentEnabled.selector;
         selectors[3] = LenderIntentFacet.isLenderIntentEnabled.selector;
         selectors[4] = LenderIntentFacet.releaseIntentExposure.selector;
-        selectors[5] = LenderIntentFacet.setLendingSlotLimits.selector; // #3811
-        selectors[6] = LenderIntentFacet.getLendingSlotLimits.selector; // #3811
-        selectors[7] = LenderIntentFacet.rollIntentLoan.selector;
-        selectors[8] = LenderIntentFacet.setLenderIntentPriority.selector; // #2550
-        selectors[9] = LenderIntentFacet.setMinIntentFillNumeraire.selector; // #2760
-        selectors[10] = LenderIntentFacet.getMinIntentFillNumeraire.selector; // #2760
-        selectors[11] = LenderIntentFacet.recommitHeldToIntent.selector; // #3629
+        selectors[5] = LenderIntentFacet.rollIntentLoan.selector;
+        selectors[6] = LenderIntentFacet.setLenderIntentPriority.selector; // #2550
+        selectors[7] = LenderIntentFacet.setMinIntentFillNumeraire.selector; // #2760
+        selectors[8] = LenderIntentFacet.getMinIntentFillNumeraire.selector; // #2760
+        selectors[9] = LenderIntentFacet.recommitHeldToIntent.selector; // #3629
         // The reads live on LenderIntentViewFacet ({getLenderIntentViewFacetSelectors}).
     }
 
@@ -1670,7 +1703,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](8);
         selectors[0] = LenderIntentViewFacet.getLenderIntent.selector;
         selectors[1] = LenderIntentViewFacet.getLenderIntentLivePrincipal.selector;
         selectors[2] = LenderIntentViewFacet.getOwnerAssetSlots.selector; // #3811
@@ -1678,6 +1711,7 @@ contract HelperTest {
         selectors[4] = LenderIntentViewFacet.getLenderIntentPriority.selector; // #2550
         selectors[5] = LenderIntentViewFacet.getFundedBalances.selector; // #3811
         selectors[6] = LenderIntentViewFacet.getRollableIntentLoans.selector; // #625 WI-2c
+        selectors[7] = LenderIntentViewFacet.getRelendReturns.selector; // #3934 (K3)
     }
 
     function getRiskAccessFacetSelectors()
@@ -1808,53 +1842,6 @@ contract HelperTest {
         selectors[10] = AggregatorAdapterFactoryFacet.isAggregatorAdapter.selector;
     }
 
-    function getBackstopFacetSelectors()
-        public
-        pure
-        returns (bytes4[] memory selectors)
-    {
-        selectors = new bytes4[](20);
-        selectors[0] = BackstopFacet.initializeBackstopVaultImplementation.selector;
-        selectors[1] = BackstopFacet.provisionBackstopVault.selector;
-        selectors[2] = BackstopFacet.upgradeBackstopVault.selector;
-        selectors[3] = BackstopFacet.setBackstopIntent.selector;
-        selectors[4] = BackstopFacet.seedBackstopOrigination.selector;
-        selectors[5] = BackstopFacet.withdrawBackstopToTreasury.selector;
-        selectors[6] = BackstopFacet.setOfferBackstopEligible.selector;
-        selectors[7] = BackstopFacet.backstopFill.selector;
-        selectors[8] = BackstopFacet.backstopClaim.selector;
-        selectors[9] = BackstopFacet.sweepBackstopToken.selector;
-        selectors[10] = BackstopFacet.sweepBackstopNFT.selector;
-        selectors[11] = BackstopFacet.claimBackstopRewards.selector;
-        selectors[12] = BackstopFacet.setBackstopEnabled.selector;
-        selectors[13] = BackstopFacet.setBackstopFillEnabled.selector;
-        selectors[14] = BackstopFacet.setMinBackstopDelay.selector;
-        selectors[15] = BackstopFacet.getBackstopVault.selector;
-        // #638 — backstop-only min-secondary-oracle-coverage knob.
-        selectors[16] = BackstopFacet.setBackstopMinSecondaryOracleCoverage.selector;
-        selectors[17] = BackstopFacet.getBackstopMinSecondaryOracleCoverage.selector;
-        // #3849 — the backstop's daily lending limit.
-        selectors[18] = BackstopFacet.setBackstopDailyLimitBps.selector;
-        selectors[19] = BackstopFacet.getBackstopDailyLimit.selector;
-    }
-
-    /// @dev #3843 — #399 backstop v0 Role B (absorb) governance, split off
-    ///      `BackstopFacet`.
-    function getBackstopAbsorbFacetSelectors()
-        public
-        pure
-        returns (bytes4[] memory selectors)
-    {
-        selectors = new bytes4[](7);
-        selectors[0] = BackstopAbsorbFacet.setBackstopAbsorbEnabled.selector;
-        selectors[1] = BackstopAbsorbFacet.setBackstopAbsorbCap.selector;
-        selectors[2] = BackstopAbsorbFacet.seedBackstopAbsorb.selector;
-        selectors[3] = BackstopAbsorbFacet.sweepBackstopAbsorbCollateral.selector;
-        selectors[4] = BackstopAbsorbFacet.releaseBackstopAbsorbExposure.selector;
-        selectors[5] = BackstopAbsorbFacet.getBackstopAbsorbInfo.selector;
-        selectors[6] = BackstopAbsorbFacet.withdrawBackstopAbsorbToTreasury.selector;
-    }
-
     /// @dev Flash lending from Auto-lend slots (#3748).
     /// @dev #4211 — mirrors `DeployDiamond._getVaultRepaySelectors`.
     function getVaultRepayFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -1863,6 +1850,14 @@ contract HelperTest {
         selectors[1] = VaultRepayFacet.repayPartialFromVault.selector;
         selectors[2] = VaultRepayFacet.payRepaymentFromVault.selector;
         selectors[3] = VaultRepayFacet.payPartialFromVault.selector;
+    }
+
+    function getVaultAssetRepayFacetSelectors() public pure returns (bytes4[] memory selectors) {
+        selectors = new bytes4[](4);
+        selectors[0] = VaultAssetRepayFacet.repayWithVaultAsset.selector;
+        selectors[1] = VaultAssetRepayFacet.payRepaymentFromSale.selector;
+        selectors[2] = VaultAssetRepayFacet.payPartialFromSale.selector;
+        selectors[3] = VaultAssetRepayFacet.previewRepayWithVaultAsset.selector;
     }
 
     function getFlashLoanFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -2060,15 +2055,12 @@ contract HelperTest {
         returns (bytes4[] memory selectors)
     {
         // The claim reads live on ClaimViewFacet ({getClaimViewFacetSelectors}).
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](5);
         selectors[0] = ClaimFacet.claimAsLender.selector;
         selectors[1] = ClaimFacet.claimAsBorrower.selector;
         selectors[2] = ClaimFacet.claimAsLenderWithRetry.selector;
-        // #399 backstop v0 Role B — liquidator-of-last-resort.
-        selectors[3] = ClaimFacet.setLenderBackstopOptIn.selector;
-        selectors[4] = ClaimFacet.claimAsLenderViaBackstop.selector;
-        selectors[5] = ClaimFacet.claimHeldForLender.selector; // #3629
-        selectors[6] = ClaimFacet.claimHeldForBorrower.selector; // #3629
+        selectors[3] = ClaimFacet.claimHeldForLender.selector; // #3629
+        selectors[4] = ClaimFacet.claimHeldForBorrower.selector; // #3629
         return selectors;
     }
 
@@ -2119,7 +2111,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](48);
+        selectors = new bytes4[](52);
         selectors[0] = TreasuryFacet.claimTreasuryFees.selector;
         selectors[1] = TreasuryFacet.getTreasuryBalance.selector;
         selectors[2] = TreasuryFacet.mintVPFI.selector;
@@ -2175,6 +2167,10 @@ contract HelperTest {
         selectors[45] = TreasuryFacet.getBuybackTopUpHeadroom.selector; // #908
         selectors[46] = TreasuryFacet.setTreasuryConvertMaxTranche.selector; // #3414
         selectors[47] = TreasuryFacet.getTreasuryConvertMaxTranche.selector; // #3414
+        selectors[48] = TreasuryFacet.setKeeperRewardMaxTipWei.selector; // #4350
+        selectors[49] = TreasuryFacet.getKeeperRewardMaxTipWei.selector; // #4350
+        selectors[50] = TreasuryFacet.setKeeperRewardMaxPerCallVpfi.selector; // #4350
+        selectors[51] = TreasuryFacet.getKeeperRewardMaxPerCallVpfi.selector; // #4350
         // #687-C: former selectors[56] getKeeperRewardTwapMaxAgeSec relocated to [23].
         return selectors;
     }
@@ -2405,7 +2401,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](9);
+        selectors = new bytes4[](10);
         selectors[0] = MetricsDashboardFacet.getUserDashboardSnapshot.selector;
         selectors[1] = MetricsDashboardFacet.getUserDashboardLoans.selector;
         selectors[2] = MetricsDashboardFacet.getUserDashboardOffers.selector;
@@ -2418,6 +2414,7 @@ contract HelperTest {
         selectors[6] = MetricsDashboardFacet.getOffersWithState.selector;
         selectors[7] = MetricsDashboardFacet.getLoansBatch.selector;
         selectors[8] = bytes4(keccak256("MAX_BATCH_IDS()"));
+        selectors[9] = MetricsDashboardFacet.getClaimPendingBatch.selector;
         return selectors;
     }
 
@@ -2544,8 +2541,8 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](87);
-        selectors[0] = ConfigFacet.setFeesConfig.selector;
+        selectors = new bytes4[](85); // #4083 -setKeeperTier -getKeeperTier (was 87)
+        selectors[0] = ConfigFacet.setTreasuryFeeBps.selector;
         selectors[1] = ConfigFacet.setLiquidationConfig.selector;
         selectors[2] = ConfigFacet.setRiskConfig.selector;
         // #687-B: setStakingApr (was [3]) / getStakingAprBps (was [9]) removed
@@ -2613,10 +2610,10 @@ contract HelperTest {
         selectors[39] = ConfigFacet.setLiquidityTierSizes.selector;
         selectors[40] = ConfigFacet.setTierMaxInitLtvBps.selector;
         selectors[41] = ConfigFacet.setPaaAssets.selector;
-        selectors[42] = ConfigFacet.setKeeperTier.selector;
+        selectors[42] = ConfigFacet.setMinTermsAgeSec.selector; // #4083: was setKeeperTier
         selectors[43] = ConfigFacet.getDepthTieredLtvEnabled.selector;
         selectors[44] = ConfigFacet.getPaaAssets.selector;
-        selectors[45] = ConfigFacet.getKeeperTier.selector;
+        selectors[45] = ConfigFacet.getLateFeeSchedule.selector; // #4083: was getKeeperTier
         selectors[46] = ConfigFacet.getDepthTierConfigBundle.selector;
         // Liquidator hardening (item 2) — close-factor ceiling setter
         // for `RiskFacet.triggerPartialLiquidation`. Default 10_000 = no
@@ -2694,8 +2691,8 @@ contract HelperTest {
         selectors[83] = ConfigFacet.setMaxOpenOffersPerWallet.selector;
         selectors[84] = ConfigFacet.getMaxOpenOffersPerWallet.selector;
         // #3443 — the minimum age of an offer's terms at fill.
-        selectors[85] = ConfigFacet.setMinTermsAgeSec.selector;
-        selectors[86] = ConfigFacet.getLateFeeSchedule.selector;
+        // #4083: index 85 moved to 42
+        // #4083: index 86 moved to 45
         // #1222 (M3 B1) — cross-chain recycled ledger transparency reads.
         // #1222 M3 B3 — `getChainRecycledLedger` /
         // `getChainDailyRecycledCredit` MOVED to RewardAggregatorFacet
@@ -3345,7 +3342,7 @@ contract HelperTest {
     /// #3358 — the maker's price-move guard. Mirrors
     /// `DeployDiamond._getOfferPriceGuardSelectors`.
     function getOfferPriceGuardFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](8);
+        selectors = new bytes4[](9);
         selectors[0] = OfferPriceGuardFacet.armOfferPriceGuard.selector;
         selectors[1] = OfferPriceGuardFacet.setOfferPriceGuard.selector;
         selectors[2] = OfferPriceGuardFacet.getOfferPriceGuard.selector;
@@ -3354,6 +3351,7 @@ contract HelperTest {
         selectors[5] = OfferPriceGuardFacet.setIntentCalmCheck.selector;
         selectors[6] = OfferPriceGuardFacet.intentCalmStatus.selector;
         selectors[7] = OfferPriceGuardFacet.requireIntentPairCalm.selector;
+        selectors[8] = OfferPriceGuardFacet.previewAcceptOrigination.selector;
     }
 
     /// #3359 - the forced-sale floor rule. Mirrors

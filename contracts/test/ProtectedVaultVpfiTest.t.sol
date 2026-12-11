@@ -134,7 +134,7 @@ contract ProtectedVaultVpfiTest is SetupTest {
             if (i == 0) first = id;
         }
         vm.prank(alice);
-        vm.expectRevert(LibProtectedAccount.TooManyPendingRows.selector);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.TooManyPendingRows.selector, uint256(16)));
         _f().withdrawVPFIFromVault(1 ether);
 
         vm.warp(block.timestamp + DELAY);

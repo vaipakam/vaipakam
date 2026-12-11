@@ -6,7 +6,6 @@ import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
-import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 
 /**
@@ -46,7 +45,6 @@ contract ConfigFacet is DiamondAccessControl {
     error TierSizeTooSmall(uint256 provided, uint256 minPad);
     error NonMonotoneTierLtvBps(uint256 t1, uint256 t2, uint256 t3);
     error TierLtvBpsTooHigh(uint256 provided, uint256 maxAllowed);
-    error InvalidLiquidityTier(uint8 provided);
     error PaaListInvalid(string reason);
     // ── Treasury conversion (T-600) ─────────────────────────────────────
     /// @notice The treasury-conversion target list failed validation.
@@ -56,7 +54,9 @@ contract ConfigFacet is DiamondAccessControl {
 
     /// ─── Events ─────────────────────────────────────────────────────
     /// @custom:event-category informational/config
-    event FeesConfigSet(uint16 treasuryFeeBps, uint16 loanInitiationFeeBps);
+    /// @notice #4226 — the treasury's share of interest changed, from the old
+    ///         share in force to the new one (defaults resolved).
+    event TreasuryFeeBpsSet(address indexed by, uint256 oldBps, uint256 newBps);
     /// @custom:event-category informational/config
     event LiquidationConfigSet(
         uint16 handlingFeeBps,
@@ -106,7 +106,7 @@ contract ConfigFacet is DiamondAccessControl {
     //
     // ─── Operator reference (read in CHANGELOG / runbook before tuning) ───
     //   MAX_FEE_BPS       = 5_000 (50%) — ceiling for treasuryFeeBps,
-    //                        loanInitiationFeeBps, liquidationHandlingFeeBps,
+    //                        liquidationHandlingFeeBps,
     //                        and rentalBufferBps. Any value above this
     //                        reverts InvalidFeeBps / InvalidRentalBufferBps.
     //   MAX_SLIPPAGE_BPS  = 2_500 (25%) — ceiling for maxLiquidationSlippageBps
@@ -160,41 +160,29 @@ contract ConfigFacet is DiamondAccessControl {
     /// ─── Setters ────────────────────────────────────────────────────
 
     /**
-     * @notice Update the two protocol fees in one atomic call.
-     * @param treasuryFeeBps       Fee on lender interest (defaults to 1000 ≡ 10%; #3649, owner decision 2026-11-17).
-     * @param loanInitiationFeeBps The initiation fee's BASE rate, for a loan up to the
-     *                             base term (defaults to 20 ≡ 0.2%); longer terms pay
-     *                             more ({LibInitiationFee}, #3649). At most the yearly rate.
-     * @dev ADMIN_ROLE-only. Pass `0` for either field to reset it to the
-     *      library default. Both values are capped at {MAX_FEE_BPS}.
+     * @notice Set the treasury's share of lender interest.
+     * @param treasuryFeeBps The share (defaults to 1000 ≡ 10%; #3649, owner
+     *                       decision 2026-11-17). Pass `0` to reset it to the
+     *                       default. At most {MAX_FEE_BPS}, and at least
+     *                       twice the interest floor in force (the half rule,
+     *                       `ShortfallReserveDesign` section 8).
+     * @dev ADMIN_ROLE-only. #4226 — the opening fee's rate is no longer set
+     *      here: `FeeLevelsFacet.setLoanInitiationFee` sets all three of its
+     *      settings, so each setting has one writer.
      */
-    function setFeesConfig(uint16 treasuryFeeBps, uint16 loanInitiationFeeBps)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
+    function setTreasuryFeeBps(uint16 treasuryFeeBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
         if (treasuryFeeBps > MAX_FEE_BPS) revert InvalidFeeBps(treasuryFeeBps, MAX_FEE_BPS);
-        if (loanInitiationFeeBps > MAX_FEE_BPS) revert InvalidFeeBps(loanInitiationFeeBps, MAX_FEE_BPS);
-        LibVaipakam.ProtocolConfig storage c = LibVaipakam.storageSlot().protocolCfg;
-        c.treasuryFeeBps = treasuryFeeBps;
-        c.loanInitiationFeeBps = loanInitiationFeeBps;
-        // #3649 — the base rate is the short-loan end of the term schedule; it
-        // may not exceed the yearly rate, or the fee would fall with the term.
-        (uint256 base, , uint256 yearly, ) = LibInitiationFee.terms();
-        if (base > yearly) revert InvalidFeeBps(base, yearly);
-        // #3649 stage 3 — each fee stays at least twice its treasury floor,
-        // so the part above the floor never closes (`ShortfallReserveDesign`
-        // section 8, the half rule; `FeeLevelsFacet.setTreasuryFeeFloors`
-        // holds the other direction).
-        (uint256 initiationFloor, uint256 interestFloor) = LibFeeFloor.floorsBps();
-        if (base < 2 * initiationFloor) revert InvalidFeeBps(base, 2 * initiationFloor);
+        uint256 oldBps = LibVaipakam.cfgTreasuryFeeBps();
+        LibVaipakam.storageSlot().protocolCfg.treasuryFeeBps = treasuryFeeBps;
+        (, uint256 interestFloor) = LibFeeFloor.settings();
         uint256 share = LibVaipakam.cfgTreasuryFeeBps();
         if (share < 2 * interestFloor) revert InvalidFeeBps(share, 2 * interestFloor);
-        emit FeesConfigSet(treasuryFeeBps, loanInitiationFeeBps);
+        emit TreasuryFeeBpsSet(msg.sender, oldBps, share);
     }
 
     // #3722 — `setLifMatcherFeeBps` (and its `LifMatcherFeeBpsSet` event)
-    // moved to FeeLevelsFacet, beside the per-loan ceiling the matcher's rate
-    // is checked against. `getLifMatcherFeeBps` stays here.
+    // moved to FeeLevelsFacet, beside the other fee slices it is checked
+    // against (#4226). `getLifMatcherFeeBps` stays here.
 
     // ── T-086 step 6 — prepay-listing buffer knob ───────────────────────
 
@@ -1463,17 +1451,6 @@ contract ConfigFacet is DiamondAccessControl {
     event TierMaxInitLtvBpsSet(uint16 tier1, uint16 tier2, uint16 tier3);
     /// @custom:event-category informational/config
     event PaaAssetsSet(uint256 count);
-    /// @notice Emitted when the off-chain liquidity-confidence relay
-    ///         (`KEEPER_ROLE`) re-rates an asset. `oldTier` is the
-    ///         pre-write value (0 ⇒ never set; the consumer's
-    ///         `effectiveTier = min(getLiquidityTier, keeperTier)`
-    ///         then reads the on-chain ceiling alone). `newTier` is
-    ///         1..3 (the setter rejects `0` and `> MAX_LIQUIDITY_TIER`).
-    ///         Carrying the prior value lets an auditor / indexer
-    ///         reconstruct the demote / promote sequence from events
-    ///         alone, without replaying storage reads per emit.
-    /// @custom:event-category informational/config
-    event KeeperTierSet(address indexed asset, uint8 oldTier, uint8 newTier);
 
     /// @notice Master kill-switch for the depth-tiered init-LTV cap.
     ///         Default `false` — the loan-init gate stays exactly
@@ -2033,37 +2010,6 @@ contract ConfigFacet is DiamondAccessControl {
         emit PaaAssetsSet(n);
     }
 
-    /// @notice Off-chain liquidity-confidence relay write (§4.1.b item 2)
-    ///         — re-rate `asset` to `tier` (1..3). `effectiveTier(asset)
-    ///         = min(getLiquidityTier(asset), tier)`, so this can only
-    ///         ever *lower* an asset's effective tier toward the
-    ///         no-keeper Tier-1 baseline, never raise it above the
-    ///         on-chain ceiling; a compromised `KEEPER_ROLE` key is
-    ///         bounded accordingly. The relay promotes one step at a time
-    ///         on accumulated 0x/1inch confidence and demotes immediately
-    ///         on observed degradation (the process is §4.4 step 5).
-    ///         #910 / #3351 — it reaches open loans only through the
-    ///         figures read live; the discounted liquidation's tier and
-    ///         discount are stamped at each loan's start and never move.
-    /// @dev    KEEPER_ROLE-only (admin = DEFAULT_ADMIN_ROLE → governance
-    ///         can rotate the keeper EOA). `tier == 0` is rejected — the
-    ///         stored-zero default already reads as Tier 1, and demoting
-    ///         *below* the no-keeper baseline isn't a thing (use
-    ///         `AdminFacet.pauseAsset` to take an asset out entirely).
-    function setKeeperTier(address asset, uint8 tier) external {
-        // #633 / #1638 — KEEPER_ROLE, and the global keeper pause is off: this
-        // risk-affecting write feeds loan-init LTV limits, so a compromised
-        // keeper key must not move tiers while keepers appear paused.
-        LibAuth.requireActiveKeeper();
-        if (asset == address(0)) revert IVaipakamErrors.InvalidAsset();
-        if (tier == 0 || tier > LibVaipakam.MAX_LIQUIDITY_TIER) revert InvalidLiquidityTier(tier);
-        // Capture pre-write value so the emitted event carries the full
-        // transition (oldTier → newTier) — see F-3 in the C.1 audit doc.
-        uint8 oldTier = LibVaipakam.storageSlot().keeperTier[asset];
-        LibVaipakam.storageSlot().keeperTier[asset] = tier;
-        emit KeeperTierSet(asset, oldTier, tier);
-    }
-
     /**
      * @notice #956 (#921 item 5) — set the per-asset minimum partial-repayment
      *         floor, in bps of remaining principal.
@@ -2172,8 +2118,8 @@ contract ConfigFacet is DiamondAccessControl {
         return LibVaipakam.cfgLoanInitiationFeeBps();
     }
 
-    /// @notice Single-field getter for the LIF matcher fee (1% kickback
-    ///         to the matcher on each successful match).
+    /// @notice The matcher's slice of the initiation fee charged, in basis
+    ///         points (#4226, default 20%).
     function getLifMatcherFeeBps() external view returns (uint256) {
         return LibVaipakam.cfgLifMatcherFeeBps();
     }
@@ -2241,14 +2187,6 @@ contract ConfigFacet is DiamondAccessControl {
         return LibVaipakam.effectivePaaAssets();
     }
 
-    /// @notice The *effective* keeper-confidence tier for `asset`
-    ///         (1..3) — stored-zero reads as Tier 1, matching how
-    ///         `OracleFacet.getEffectiveLiquidityTier` resolves it.
-    function getKeeperTier(address asset) external view returns (uint8) {
-        if (asset == address(0)) return 0;
-        return LibVaipakam.effectiveKeeperTier(asset);
-    }
-
     /// @notice One-call bundle of the depth-tier governance globals for
     ///         the frontend (`useProtocolConfig` reads this alongside
     ///         {getProtocolConfigBundle} + {getPaaAssets}). Kept separate
@@ -2305,10 +2243,10 @@ contract ConfigFacet is DiamondAccessControl {
             // range master flags that sat beside it were retired in #2812:
             // ranged offers are always on.
             bool partialFillEnabled,
-            // Matcher's slice of the LIF kickback (BPS).
-            // Governance-tunable via `setLifMatcherFeeBps`; default
-            // 100 (1%). Frontend uses this to render bot-economics
-            // copy on the matcher dashboard.
+            // The matcher's slice of the opening fee charged (BPS,
+            // #4226). Set by `FeeLevelsFacet.setLifMatcherFeeBps`
+            // within 0 to 30%; default 2000 (20%). Paid only to a
+            // third party that made the fill.
             uint256 lifMatcherFeeBps,
             // Auto-pause window duration (seconds). Governance-tunable
             // via `setAutoPauseDurationSeconds` within [5min, 2h];

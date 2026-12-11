@@ -305,13 +305,12 @@ export const FALLBACK_MOVE = {
   Entered: 0,
   ToTreasury: 1,
   ToLender: 2,
-  ToBackstop: 3,
-  RetainedForBorrower: 4,
-  RetryPulled: 5,
-  RetryRestored: 6,
-  MatchToLender: 7,
-  MatchToMatcher: 8,
-  ReturnedToPledge: 9,
+  RetainedForBorrower: 3,
+  RetryPulled: 4,
+  RetryRestored: 5,
+  MatchToLender: 6,
+  MatchToMatcher: 7,
+  ReturnedToPledge: 8,
 } as const;
 /** LibVaipakam.RewardDelivery.SanctionsHeld: set apart, not delivered. */
 const REWARD_SANCTIONS_HELD = 3;
@@ -413,7 +412,6 @@ function creditOfOutflow(tx: TxScope, at: number): number {
 const ONE_FIGURE_SETTLEMENTS = [
   'LiquidationDiscounted',
   'CollateralSaleProceedsSplit',
-  'BackstopAbsorbedLoan',
   'InternalMatchExecuted',
   'RefinancePayoffSettled',
 ] as const;
@@ -1286,28 +1284,12 @@ export const ROW_RULES: readonly RowRule[] = [
   // match's money, the fallback collateral it consumed included, is stated
   // once, by InternalMatchExecuted (see internalMatchRules).
   {
-    id: 'FallbackCustodyMoved.toTreasuryOrBackstop',
+    id: 'FallbackCustodyMoved.toTreasury',
     event: 'FallbackCustodyMoved',
     amount: { arg: 'amount' },
     asset: { arg: 'asset' },
-    when: (a) => [FALLBACK_MOVE.ToTreasury, FALLBACK_MOVE.ToBackstop].includes(Number(a.move) as 1 | 3),
+    when: (a) => Number(a.move) === FALLBACK_MOVE.ToTreasury,
     legs: [{ party: { holder: 'borrower' }, direction: 'out', kind: 'Collateral handed over', side: 'borrower' }],
-  },
-  {
-    id: 'BackstopAbsorbedLoan.cashPaid',
-    event: 'BackstopAbsorbedLoan',
-    amount: { arg: 'cashPaid' },
-    asset: { loan: 'principal' },
-    legs: [
-      {
-        party: { arg: 'lenderNftOwner' },
-        direction: 'in',
-        kind: 'Liquidation or default proceeds received',
-        side: 'lender',
-        lessSellers: true,
-        note: 'Paid by the backstop for the lender’s share of the collateral.',
-      },
-    ],
   },
   ...internalMatchRules(),
 
@@ -1957,13 +1939,13 @@ export const ROW_RULES: readonly RowRule[] = [
     legs: [{ party: { arg: 'payer' }, direction: 'out', kind: 'Notification fee paid', side: null }],
   },
   {
-    id: 'OfferMatched.lifMatcherFee',
-    event: 'OfferMatched',
-    // The event's figure is the list-fee estimate; the matcher is paid a
-    // share of the fee above the treasury floor, after any discount, and no
-    // event states that payment.
-    amount: { unstated: 'A match states an estimate from the list fee, not the matcher fee paid.' },
-    asset: { loan: 'principal' },
+    id: 'MatcherSliceSettled.amount',
+    event: 'MatcherSliceSettled',
+    // #4226 — the matcher's slice of the opening fee charged, as paid; a
+    // slice that could not be delivered stayed in the remainder.
+    amount: { arg: 'amount' },
+    asset: { arg: 'asset' },
+    when: (a) => a.delivered === true || a.delivered === 'true',
     legs: [{ party: { arg: 'matcher' }, direction: 'in', kind: 'Matcher fee received', side: null }],
   },
   {
@@ -2141,12 +2123,12 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   OfferAccepted: 'Opens the loan whose LoanInitiated states the amounts.',
   SignedOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
   SignedOfferMatched: 'Opens the loan whose LoanInitiated states the amounts.',
+  OfferMatched: 'Opens the loan whose LoanInitiated states the amounts; its matcher figure is an estimate from the list fee, and the slice paid is MatcherSliceSettled’s.',
   SignedCollectionOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
   CollectionOfferFilled: 'Opens the loan whose LoanInitiated states the amounts.',
   IntentMatched: 'Opens the loan whose LoanInitiated states the amounts.',
   IntentPriorityFill: 'Opens the loan whose LoanInitiated states the amounts.',
   InstantLoanOpened: 'Opens the loan whose LoanInitiated states the amounts.',
-  BackstopFilled: 'Opens the loan whose LoanInitiated states the amounts.',
   FeeEntitlementRepriced: 'Records which fee tariff applies; moves nothing.',
   LenderEntryStamped: 'Records a discount tier; moves nothing.',
   TierExclusionUpdated: 'Records a discount tier input; moves nothing.',
@@ -2187,7 +2169,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   BorrowerHeldExtraPaid: 'Pays an extra already shown at the sale that produced it.',
   SellerInterestClaimRecorded: 'Interest earned and not yet paid; the per-loan view shows it, and it is a row when paid.',
   SellerInterestWithdrawn: 'A seller moving what already reached their own vault.',
-  LenderBackstopOptInSet: 'A consent; moves nothing.',
   SettlementLegParked: 'A leg waiting in the payer’s own vault; the payment is stated by its settlement.',
   SettlementLegReleased: 'The parked leg of a settlement already stated.',
   // #3268 / #3396 — the lender-leg seam: one record per leg of a payment its
@@ -2196,7 +2177,6 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   HeldLegParked: 'An open-loan lender payment waiting in the payer’s own vault; the payment is stated by the event that made it.',
   HeldLegReleased: 'The parked lender payment of a payment already stated.',
   SanctionedProceedsLocked: 'Where a payout already stated waits; its loan id can also be an offer id.',
-  BackstopLoanClaimed: 'The treasury’s backstop recovering, not a user’s holdings.',
   // Standing instructions and reserves inside the holder's own vault.
   BorrowingReserveFunded: 'Money placed from the holder’s wallet into its own vault and set aside there.',
   BorrowingReserveWithdrawn: 'Money released from the holder’s own reserve; a move to another wallet is stated by its VaultOutflow.',
@@ -2254,6 +2234,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   PrepayCollateralSaleSettled: 'The sale’s split is stated by CollateralSaleProceedsSplit.',
   // Settings and keepers.
   AutoExtendBorrowerCapsChanged: 'A setting; moves nothing.',
+  TermAfterContinuingSet: 'A setting; moves nothing.',
   AutoExtendLenderCapsChanged: 'A setting; moves nothing.',
   AutoRefinanceCapsChanged: 'A setting; moves nothing.',
   LoanKeeperEnabled: 'A setting; moves nothing.',
@@ -2346,6 +2327,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   LenderIntentIntegratorNamed: 'A setting; moves nothing.',
   LenderIntentPrioritySet: 'A setting; moves nothing.',
   LenderIntentRateTermsSet: 'A setting; moves nothing.',
+  RelendReturnsSet: 'A setting; moves nothing.',
   InstantSlotSet: 'A setting; moves nothing.',
   AdvanceSlotSet: 'A setting; moves nothing.',
   BuyingSlotSet: 'A setting; moves nothing.',

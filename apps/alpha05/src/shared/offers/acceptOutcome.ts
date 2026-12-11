@@ -2,8 +2,7 @@
  * RB-CONFIDENCE — what an acceptance did, read from its own transaction:
  * the loan it opened (the protocol's `LoanInitiated` for this offer and
  * this borrower), the net principal the protocol credited to the borrower's
- * vault, the fee share paid back to the sender, and the collateral that left
- * the wallet for the borrower's vault. Each is measured
+ * vault, and the collateral that left the wallet for the borrower's vault. Each is measured
  * against the review's figures; a figure the logs do not substantiate is
  * unknown, never assumed.
  */
@@ -73,8 +72,9 @@ export function moved(logs: readonly Log[], token: Hex, from: Hex | null, to: He
 /** How an acceptance's principal was split, read from its own logs: what
  *  the protocol credited to the borrower's vault as the loan's net
  *  principal (its own `VaultOutflow` record of that movement, for this
- *  offer), what else reached the borrower (the fee share the protocol pays
- *  the sender: its wallet, or its vault under protected mode), and what the
+ *  offer), what else reached the borrower's wallet or vault (nothing is
+ *  expected: no part of the fee is paid to a party of the loan, #4226, so
+ *  this is counted only to account for the whole principal), and what the
  *  same source (the lender's vault) paid anyone else in the same token (the
  *  rest of the fee). Null when nothing reached the borrower at all. */
 export interface DeliverySplit {

@@ -7,20 +7,71 @@
         "name": "loanId",
         "type": "uint256",
         "internalType": "uint256"
-      },
-      {
-        "name": "newRateBps",
-        "type": "uint16",
-        "internalType": "uint16"
-      },
-      {
-        "name": "newDurationDays",
-        "type": "uint256",
-        "internalType": "uint256"
       }
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "extensionPlan",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "caller",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct AutoLifecycleFacet.ExtensionPlan",
+        "components": [
+          {
+            "name": "rateBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "durationDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "newEnd",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "borrowerHolder",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "lenderHolder",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "maxExtensionFee",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "automated",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -47,6 +98,40 @@
         "name": "pausedAsset",
         "type": "address",
         "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "previewExtension",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "caller",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "rateBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "durationDays",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "refusal",
+        "type": "bytes",
+        "internalType": "bytes"
       }
     ],
     "stateMutability": "view"
@@ -84,6 +169,18 @@
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
+      },
+      {
+        "name": "gasPrice",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "perCallCeilingHit",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
       }
     ],
     "anonymous": false
@@ -208,29 +305,8 @@
   },
   {
     "type": "error",
-    "name": "AutoExtendEndTimeOverflow",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "AutoExtendExpiryExceedsCap",
     "inputs": []
-  },
-  {
-    "type": "error",
-    "name": "AutoExtendPastLendUntil",
-    "inputs": [
-      {
-        "name": "newEnd",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "lendUntil",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ]
   },
   {
     "type": "error",
@@ -310,11 +386,6 @@
         "internalType": "uint256"
       }
     ]
-  },
-  {
-    "type": "error",
-    "name": "KeeperAccessRequired",
-    "inputs": []
   },
   {
     "type": "error",

@@ -36,6 +36,7 @@ import {LibRefinanceNetting} from "../libraries/LibRefinanceNetting.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {LibRefinancePayoff} from "../libraries/LibRefinancePayoff.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 
 /**
  * @title RefinanceFacet

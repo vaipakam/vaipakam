@@ -222,7 +222,7 @@ contract AcceptTermBindingTest is SetupTest {
             LibAcceptTestSigner.buildTerms(address(diamond), wallet, offerId, true, 0);
 
         bytes memory wrong = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
-        vm.expectRevert(OfferAcceptFacet.AcceptSignatureInvalid.selector);
+        vm.expectRevert(IVaipakamErrors.AcceptSignatureInvalid.selector);
         vm.prank(wallet);
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, wrong);
 
@@ -266,7 +266,7 @@ contract AcceptTermBindingTest is SetupTest {
         SignedOfferFacet(address(diamond)).voidAcceptNonce(t.nonce);
         AdminFacet(address(diamond)).unpause();
 
-        vm.expectRevert(OfferAcceptFacet.AcceptNonceUsed.selector);
+        vm.expectRevert(IVaipakamErrors.AcceptNonceUsed.selector);
         _accept(offerId, t, sig);
     }
 

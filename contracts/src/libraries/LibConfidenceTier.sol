@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: BUSL-1.1
+pragma solidity ^0.8.29;
+
+import {LibVaipakam} from "./LibVaipakam.sol";
+
+/**
+ * @title LibConfidenceTier — the one rule for an asset's on-chain
+ *        confidence tier (#4083, PRC-521..529, PRC-542..547).
+ * @notice An asset earns its confidence tier from readings (PRC-544) that
+ *         anyone may record. An hour's verdict is the lowest reading in it,
+ *         final once the hour has ended (PRC-545). A step up is held once
+ *         clearing hours add up to the step's time at depth inside twice that
+ *         time, after the step below was held (PRC-521). A held step reads as
+ *         none once the last reading is older than the confidence age, and
+ *         comes back after as many clearing hours in a row as a loss needs,
+ *         while the silence lasted no longer than the first steps' time at
+ *         depth; after that every step is lost (PRC-527). Failing hours put
+ *         new loans one step down and pause the count, and as many of them,
+ *         with no clearing hour among them, lose the step at once, to the
+ *         highest of their verdicts (PRC-546).
+ *
+ *         Every reader and writer goes through {settle}, which folds the
+ *         last ended hour and the silence into a copy of the record, so a
+ *         view and the next write can never disagree about where the asset
+ *         stands.
+ * @dev    Inlined into `OracleFacet` (the effective tier reads {readsAs})
+ *         and `ConfidenceTierFacet` (the only writer).
+ */
+library LibConfidenceTier {
+    /// @dev Defaults of the settings (PRM-064, 101, 102, 104, 065, 103).
+    uint16 internal constant DEFAULT_FIRST_STEP_HOURS = 24;
+    uint16 internal constant DEFAULT_TOP_STEP_HOURS = 168;
+    uint16 internal constant DEFAULT_PROVING_HOURS = 720;
+    uint8 internal constant DEFAULT_LOSS_HOURS = 3;
+    uint32 internal constant DEFAULT_CONFIDENCE_AGE_SEC = 2 hours;
+    uint32 internal constant DEFAULT_READING_WINDOW_SEC = 1 hours;
+
+    /// @dev Bounds of the settings. The upper bounds keep every count a
+    ///      bounded walk of the hour record (at most 2 x 1,440 hours).
+    uint16 internal constant MIN_FIRST_STEP_HOURS = 24;
+    uint16 internal constant MAX_FIRST_STEP_HOURS = 168;
+    uint16 internal constant MIN_TOP_STEP_HOURS = 168;
+    uint16 internal constant MAX_TOP_STEP_HOURS = 720;
+    uint16 internal constant MAX_PROVING_HOURS = 1440;
+    uint8 internal constant MIN_LOSS_HOURS = 3;
+    uint8 internal constant MAX_LOSS_HOURS = 24;
+    uint32 internal constant MIN_CONFIDENCE_AGE_SEC = 1 hours + 1;
+    uint32 internal constant MAX_CONFIDENCE_AGE_SEC = 24 hours;
+    uint32 internal constant MIN_READING_WINDOW_SEC = 1 hours;
+    uint32 internal constant MAX_READING_WINDOW_SEC = 24 hours;
+
+    /// @dev The bits of an hour's byte in `confidenceHours`.
+    uint256 internal constant HOUR_HAS_VERDICT = 0x80;
+    uint256 internal constant HOUR_COUNTS = 0x40;
+    uint256 internal constant HOUR_TIER_MASK = 0x03;
+
+    /// @notice Why a step was lost.
+    enum LossCause { None, Failure, Silence, Lowering }
+
+    /// @notice What {settle} found beyond the record itself.
+    struct Settled {
+        uint8 lostFrom;
+        uint8 lostTo;
+        LossCause cause;
+        bool restored;
+    }
+
+    // ─── Settings ────────────────────────────────────────────────────────
+
+    function firstStepHours() internal view returns (uint256) {
+        uint16 v = LibVaipakam.storageSlot().confidenceCfg.firstStepHours;
+        return v == 0 ? DEFAULT_FIRST_STEP_HOURS : v;
+    }
+
+    function topStepHours() internal view returns (uint256) {
+        uint16 v = LibVaipakam.storageSlot().confidenceCfg.topStepHours;
+        return v == 0 ? DEFAULT_TOP_STEP_HOURS : v;
+    }
+
+    /// @notice The proving time of the top step, never below its time at
+    ///         depth (PRM-102).
+    function provingHours() internal view returns (uint256 v) {
+        v = LibVaipakam.storageSlot().confidenceCfg.provingHours;
+        if (v == 0) v = DEFAULT_PROVING_HOURS;
+        uint256 top = topStepHours();
+        if (v < top) v = top;
+    }
+
+    function lossHours() internal view returns (uint256) {
+        uint8 v = LibVaipakam.storageSlot().confidenceCfg.lossHours;
+        return v == 0 ? DEFAULT_LOSS_HOURS : v;
+    }
+
+    function confidenceAgeSec() internal view returns (uint256) {
+        uint32 v = LibVaipakam.storageSlot().confidenceCfg.confidenceAgeSec;
+        return v == 0 ? DEFAULT_CONFIDENCE_AGE_SEC : v;
+    }
+
+    /// @notice The reading window, never below the averaging window
+    ///         (PRM-103).
+    function readingWindowSec() internal view returns (uint256 v) {
+        v = LibVaipakam.storageSlot().confidenceCfg.readingWindowSec;
+        if (v == 0) v = DEFAULT_READING_WINDOW_SEC;
+        uint256 avg = LibVaipakam.cfgTwapWindowSec();
+        if (v < avg) v = avg;
+    }
+
+    // ─── The record ──────────────────────────────────────────────────────
+
+    /// @notice The byte of `hour` in `asset`'s hour record.
+    function hourByte(address asset, uint256 hour) internal view returns (uint256) {
+        return (LibVaipakam.storageSlot().confidenceHours[asset][hour >> 5] >> ((hour & 31) * 8)) & 0xff;
+    }
+
+    /// @notice Writes the byte of `hour`.
+    function setHourByte(address asset, uint256 hour, uint256 b) internal {
+        mapping(uint256 => uint256) storage words = LibVaipakam.storageSlot().confidenceHours[asset];
+        uint256 shift = (hour & 31) * 8;
+        uint256 w = words[hour >> 5];
+        words[hour >> 5] = (w & ~(uint256(0xff) << shift)) | ((b & 0xff) << shift);
+    }
+
+    /// @notice The hours in `[from, to)` whose verdict counts and cleared
+    ///         `minTier`.
+    function countClearing(address asset, uint256 from, uint256 to, uint256 minTier)
+        internal
+        view
+        returns (uint256 n)
+    {
+        if (from >= to) return 0;
+        mapping(uint256 => uint256) storage words = LibVaipakam.storageSlot().confidenceHours[asset];
+        uint256 h = from;
+        while (h < to) {
+            uint256 w = words[h >> 5];
+            uint256 end = ((h >> 5) + 1) << 5;
+            if (end > to) end = to;
+            if (w != 0) {
+                for (; h < end; ++h) {
+                    uint256 b = (w >> ((h & 31) * 8)) & 0xff;
+                    if (
+                        b & HOUR_HAS_VERDICT != 0 && b & HOUR_COUNTS != 0 && (b & HOUR_TIER_MASK) >= minTier
+                    ) ++n;
+                }
+            }
+            h = end;
+        }
+    }
+
+    /// @notice `asset`'s record as it stands at `nowTs`: the last ended
+    ///         hour's verdict folded in, and a silence past the first steps'
+    ///         time at depth applied. A copy; the caller decides whether to
+    ///         write it back.
+    function settle(address asset, uint256 nowTs)
+        internal
+        view
+        returns (LibVaipakam.ConfidenceTier memory c, Settled memory o)
+    {
+        c = LibVaipakam.storageSlot().confidenceTier[asset];
+        if (c.lastReadingAt == 0) return (c, o);
+        uint256 nowHour = nowTs / 1 hours;
+        if (c.lastReadingHour != c.finalizedHour && c.lastReadingHour < nowHour) {
+            _finalize(c, o, c.lastReadingHour, hourByte(asset, c.lastReadingHour));
+            c.finalizedHour = c.lastReadingHour;
+        }
+        if (c.held != 0 && nowTs - c.lastReadingAt > firstStepHours() * 1 hours) {
+            // PRC-527: silence past the first steps' time at depth loses
+            // every held step; the asset starts again from none.
+            o.lostFrom = c.held;
+            o.lostTo = 0;
+            o.cause = LossCause.Silence;
+            loseTo(c, 0, uint32(nowHour));
+        }
+    }
+
+    /// @notice The confidence tier as it reads at `block.timestamp`, with
+    ///         a keeper hold and a lowering by governance applied: the cap
+    ///         {OracleFacet.getEffectiveLiquidityTier} takes the lower of
+    ///         (PRC-522).
+    function readsAs(address asset) internal view returns (uint8 t) {
+        (LibVaipakam.ConfidenceTier memory c,) = settle(asset, block.timestamp);
+        t = held(c, block.timestamp);
+        if (c.holdTier != 0 && block.timestamp - c.holdAt <= confidenceAgeSec() && c.holdTier - 1 < t) {
+            t = c.holdTier - 1;
+        }
+    }
+
+    /// @notice The held step as it reads: none while lapsed or restoring
+    ///         (PRC-527), one step down while hours are failing (PRC-546),
+    ///         never above a lowering (PRC-543).
+    function held(LibVaipakam.ConfidenceTier memory c, uint256 nowTs) internal view returns (uint8 t) {
+        t = c.held;
+        if (t == 0) return 0;
+        if (c.restoring || nowTs - c.lastReadingAt > confidenceAgeSec()) return 0;
+        if (c.failRun != 0) t -= 1;
+        if (c.lowered != 0 && c.lowered - 1 < t) t = c.lowered - 1;
+    }
+
+    /// @notice Whether `c`'s held step is lapsed or still being restored.
+    function lapsed(LibVaipakam.ConfidenceTier memory c, uint256 nowTs) internal view returns (bool) {
+        return c.held != 0 && (c.restoring || nowTs - c.lastReadingAt > confidenceAgeSec());
+    }
+
+    /// @dev Lose every step above `to`: the held step falls to `to`, the
+    ///      loss and restore counts clear and every count starts again from
+    ///      `fromHour` (PRC-546: "every count of that asset starts again").
+    function loseTo(LibVaipakam.ConfidenceTier memory c, uint8 to, uint32 fromHour) internal pure {
+        c.held = to;
+        for (uint256 s = uint256(to) + 1; s < 4; ++s) c.heldAtHour[s] = 0;
+        c.failRun = 0;
+        c.failMax = 0;
+        c.restoring = false;
+        c.restoreRun = 0;
+        c.countFromHour = fromHour;
+    }
+
+    /// @dev Fold one ended hour's verdict into the loss and restore counts.
+    function _finalize(LibVaipakam.ConfidenceTier memory c, Settled memory o, uint32 hour, uint256 b) private view {
+        uint8 h = c.held;
+        if (h == 0 || b & HOUR_HAS_VERDICT == 0) return;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        uint8 v = uint8(b & HOUR_TIER_MASK);
+        uint256 need = lossHours();
+        if (v >= h) {
+            // A clearing verdict ends a failing run and resets nothing.
+            c.failRun = 0;
+            c.failMax = 0;
+            if (c.restoring) {
+                c.restoreRun = (c.restoreRun != 0 && hour == c.restoreLastHour + 1) ? c.restoreRun + 1 : 1;
+                c.restoreLastHour = hour;
+                if (c.restoreRun >= need) {
+                    c.restoring = false;
+                    c.restoreRun = 0;
+                    o.restored = true;
+                    // The proving time needs hours with no lapse (PRC-542).
+                    if (h == 3) c.topProofFrom = hour + 1;
+                }
+            }
+            return;
+        }
+        // A failing verdict: below the held step.
+        c.restoreRun = 0;
+        c.failMax = c.failRun == 0 || v > c.failMax ? v : c.failMax;
+        c.failRun += 1;
+        if (c.failRun >= need) {
+            // PRC-546: lost at once, by the least loss any of the hours
+            // shows (the highest of their verdicts).
+            o.lostFrom = h;
+            o.lostTo = c.failMax;
+            o.cause = LossCause.Failure;
+            loseTo(c, c.failMax, hour + 1);
+        }
+    }
+}

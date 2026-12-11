@@ -190,6 +190,14 @@ abstract contract DiamondFacetNames {
     ///      off SettlementLegFacet, #3268).
     ///      160 → 161 with `VaultRepayFacet` (#4211, repayment from the
     ///      payer's own vault balance).
+    ///      161 → 160: `BackstopAbsorbFacet` removed with the backstop's
+    ///      absorb route (#4137).
+    ///      160 → 159: `BackstopFacet` removed with the platform's own
+    ///      lending vault (#4137).
+    ///      159 → 160 with `VaultAssetRepayFacet` (#4210, repayment by
+    ///      selling a token from the holder's own vault).
+    ///      160 → 161 with `ConfidenceTierFacet` (#4083 — the on-chain
+    ///      confidence tier).
     function cutFacetNames() internal pure returns (string[161] memory) {
         return [
             "AccessControlFacet",
@@ -420,6 +428,10 @@ abstract contract DiamondFacetNames {
             "CollateralSwapCheckFacet",
             // Repayment from the payer's own vault balance (#4211).
             "VaultRepayFacet",
+            // Repayment by selling a token from the holder's own vault (#4210).
+            "VaultAssetRepayFacet",
+            // The on-chain confidence tier (#4083).
+            "ConfidenceTierFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
             // The partial swap-to-repay's settlement (EIP-170 split off
@@ -495,9 +507,6 @@ abstract contract DiamondFacetNames {
             // #398 v1.5 — provisions + version-manages the per-aggregator
             // ERC-4626 lender adapters (HybridIntentLayer L3).
             "AggregatorAdapterFactoryFacet",
-            // #399 v2.5 — treasury-seeded backstop vault governance + Role-A
-            // auto-counterparty drive (HybridIntentLayer LR).
-            "BackstopFacet",
             // #594 — gated+pinned ERC-721/1155 receiver hooks on the Diamond so
             // it can transiently hold an NFT for the leg-1→leg-2 hop of a
             // consolidation vault→vault move (design D-6).
@@ -536,8 +545,6 @@ abstract contract DiamondFacetNames {
             "RateLinkFacet",
             // #3843 — the sale reads, split off RiskPreviewFacet (EIP-170).
             "SaleAdmissionFacet",
-            // #3843 — backstop Role B governance, split off BackstopFacet.
-            "BackstopAbsorbFacet",
             // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
             "IntentPreviewFacet",
             // #3206 — the withdrawal limit's host.

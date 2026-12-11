@@ -20,6 +20,8 @@ import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LenderSideFacet} from "./LenderSideFacet.sol";
+import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
+import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {LibLegAttempt} from "../libraries/LibLegAttempt.sol";
 
@@ -372,8 +374,9 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
             )
         );
         if (fromDiamond > 0) {
-            LibDelivery.requireFull(asset, fromDiamond, LibDelivery.pushMeasured(asset, oldLenderVault, fromDiamond));
-            LibVaipakam.recordVaultDeposit(oldLender, asset, fromDiamond);
+            // Refused unless all of it arrived; booked by the one arrival
+            // helper (#2624).
+            LibVaultArrival.heldExact(oldLender, oldLenderVault, asset, fromDiamond);
         }
         LibSanctionedLock.end(s, oldLender, oldLoanId, asset, net + fromDiamond);
     }
@@ -610,7 +613,16 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         uint256 sellersNet;
         (sellersGross, sellersNet) = _paySellersFirst(t.loanId, address(0), t.asset, interestGross, t.amount);
         holderShare = t.amount - sellersNet;
-        if (holderShare > 0) LibDelivery.pushExact(t.asset, LibFacet.getOrCreateVault(lenderHolder), holderShare);
+        // Paid outright to the holder (no claim row follows), so it is theirs
+        // to withdraw: free balance, refused unless all of it arrived, through
+        // the vault factory's one free-credit host (#2624; this facet has no
+        // EIP-170 room for the arrival inline).
+        if (holderShare > 0) {
+            LibFacet.crossFacetCall(
+                abi.encodeCall(VaultFactoryFacet.vaultCreditFromDiamondERC20, (lenderHolder, t.asset, holderShare)),
+                bytes4(0)
+            );
+        }
         _paid(t, payer, t.amount, false);
     }
 
@@ -692,8 +704,10 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         // The whole collateral moves, so the lien goes first (it would
-        // otherwise block the vault withdrawal).
-        LibEncumbrance.releaseCollateralLien(loanId);
+        // otherwise block the vault withdrawal). #4399 — through the lien
+        // host, so this facet does not inline the pledged-total write
+        // behind the release (EIP-170).
+        _releaseCollateralLien(loanId);
         arrived = _moveToStoredLender(
             s, loan, loanId, loan.borrower, loan.collateralAsset, loan.collateralAssetType,
             loan.collateralTokenId,
@@ -783,7 +797,7 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         delete s.parkedLenderLeg[loanId];
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
-        if (p.collateralLien) LibEncumbrance.releaseCollateralLien(loanId);
+        if (p.collateralLien) _releaseCollateralLien(loanId);
         else {
             LibEncumbrance.releaseParkedLeg(p.payer, p.asset, p.amount);
             // #4211 (S5) — the proof that the release draws the parked leg's
@@ -892,6 +906,16 @@ contract SettlementLegFacet is IVaipakamErrors, DiamondReentrancyGuard, DiamondP
         LibFacet.crossFacetCall(
             abi.encodeCall(LenderSideFacet.bookHeldArrival, (loanId, asset, amount, gross, net)),
             bytes4(0)
+        );
+    }
+
+    /// @dev #4399 — a collateral lien release through its one host,
+    ///      `CollateralLienFacet.releaseCollateralLien`, rather than inlined:
+    ///      the release carries the pledged-total record behind it, and this
+    ///      facet has no EIP-170 room for that.
+    function _releaseCollateralLien(uint256 loanId) private {
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(CollateralLienFacet.releaseCollateralLien.selector, loanId), bytes4(0)
         );
     }
 

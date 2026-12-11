@@ -82,6 +82,32 @@ library LibIntentTerms {
         return until == 0 || block.timestamp + MIN_LEND_WINDOW <= until;
     }
 
+    /// @notice #3934 (K3) — the slot's "lend again what comes back" setting
+    ///         values in `relendReturns`: unset follows the default.
+    uint8 internal constant RELEND_UNSET = 0;
+    uint8 internal constant RELEND_ON = 1;
+    uint8 internal constant RELEND_OFF = 2;
+
+    /// @notice #3934 (K3) — whether the slot lends again what comes back, the
+    ///         one read the roll, the re-commit and the view share: the
+    ///         owner's own setting where one is made, otherwise on for a slot
+    ///         with no end date (that is what no end date means) and off for a
+    ///         slot with one. With it on, anyone may run the roll and the
+    ///         re-commit for the slot's loans; with it off only the owner may,
+    ///         and the money otherwise stays free in the owner's lending
+    ///         balance.
+    function relendOn(
+        LibVaipakam.Storage storage s,
+        address owner,
+        address lendingAsset,
+        address collateralAsset,
+        uint8 slot
+    ) internal view returns (bool) {
+        uint8 setting = s.relendReturns[owner][lendingAsset][collateralAsset][slot];
+        if (setting == RELEND_UNSET) return s.lenderIntent[owner][lendingAsset][collateralAsset][slot].lendUntil == 0;
+        return setting == RELEND_ON;
+    }
+
     /// @notice Whether a lend-until time is acceptable when the intent is set
     ///         now: none (0), or late enough that a one-day loan still fits
     ///         once the new terms may be filled. Every set restarts the terms

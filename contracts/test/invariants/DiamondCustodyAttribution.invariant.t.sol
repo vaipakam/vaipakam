@@ -31,8 +31,7 @@ import {TestMutatorFacet} from "../mocks/TestMutatorFacet.sol";
  *
  *         V0 (`afterInvariant`) -- every action ran, and every custody family was OBSERVED in every
  *            run: fallback entered through both producers, a failed retry that restored the
- *            custody row (S2b), a successful retry, the in-kind dispose, the backstop absorb, cure
- *            by top-up, cure by repayment, a FallbackPending partial match leg, a full match
+ *            custody row (S2b), a successful retry, the in-kind dispose, cure by top-up, cure by repayment, a FallbackPending partial match leg, a full match
  *            rescue, and intent commit, fill and cancel. An invariant over a path the run never
  *            took proves nothing.
  *         V0b -- the protocol-owned balances outside the handler's closed action set stay zero
@@ -211,8 +210,6 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
         assertGt(handler.disposed(), 0, _why());
         handler.claimLender(33, 2);
         assertGt(handler.retrySucceeded(), 0, _why());
-        handler.absorb(34);
-        assertGt(handler.absorbed(), 0, _why());
         handler.cure(35, 10e18);
         assertGt(handler.cured(), 0, _why());
         handler.repayCure(36);
@@ -245,7 +242,7 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
     // ============================================================================================
 
     function _assertV0() internal view {
-        bytes32[18] memory names = handler.actionNames();
+        bytes32[17] memory names = handler.actionNames();
         for (uint256 i; i < names.length; ++i) {
             assertGt(handler.calls(names[i]), 0, string.concat("V0: action never ran: ", vm.toString(names[i])));
         }
@@ -267,7 +264,6 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
             assertGt(handler.retrySucceeded(), 0, "V0: claim-time retry succeeded");
         }
         assertGt(handler.disposed(), 0, "V0: in-kind fallback distribution (dispose)");
-        assertGt(handler.absorbed(), 0, "V0: backstop absorb");
         assertGt(handler.cured(), 0, "V0: cure by top-up");
         assertGt(handler.repayCured(), 0, "V0: cure by full repayment");
         assertGt(handler.fallbackPartialLegs(), 0, "V0: FallbackPending partial internal-match leg");
@@ -287,7 +283,6 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
         console.log("V0 retryFailed", handler.retryFailed());
         console.log("V0 retrySucceeded", handler.retrySucceeded());
         console.log("V0 disposed", handler.disposed());
-        console.log("V0 absorbed", handler.absorbed());
         console.log("V0 cured", handler.cured());
         console.log("V0 repayCured", handler.repayCured());
         console.log("V0 fallbackPartialLegs", handler.fallbackPartialLegs());
@@ -297,9 +292,9 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
         console.log("V0 intentCancels", handler.intentCancels());
         console.log("V0 retryAttemptsWorkingVenue", handler.retryAttemptsWorkingVenue());
         console.log("V0 retryAttemptsFailingVenue", handler.retryAttemptsFailingVenue());
-        string[9] memory sites = [
+        string[8] memory sites = [
             "openLoan.create", "openLoan.accept", "liquidate", "defaultLoan", "internalMatch",
-            "absorb", "cure", "commitIntent", "fillIntent"
+            "cure", "commitIntent", "fillIntent"
         ];
         for (uint256 i; i < sites.length; ++i) {
             bytes32 key = bytes32(bytes(sites[i]));
