@@ -103,6 +103,25 @@ A shortfall is paid once, from one round. Nothing carries forward to a later rou
 
 ## 8. Funding and custody
 
+> **Amended by #4226 (owner decision 2026-12-02).** The first three bullets below and the floor half rule describe the initiation fee as it was. Now the opening fee is counted per day (a first-period rate by the day up
+> to a first period, then a yearly rate added by the day past it; defaults
+> 0.2%, 30 days, 0.8%), and it is divided in fixed slices of the fee the
+> borrower is charged (after the holder's discount and the invited
+> reduction): the matcher 20% when a third party made the fill, a named
+> integrator 20%, the inviter 10% during the referral period, and the
+> remainder, never under half of the fee charged, half to the treasury and
+> half to the reserve (the treasury's part bounded 25% to 75%). An invited
+> borrower is charged 10% less (bounded 0 to 30%). Each slice is bounded 0
+> to 30% and the three together at most 50%, checked by every setter; no
+> slice depends on another, and a slice with no payee, refused or
+> undelivered stays in the remainder. Nothing goes to a party to the loan
+> or to a flagged wallet, so a direct accept pays no matcher slice. An
+> extension's added fee carries no slices and is split like a remainder.
+> The 0.1% principal floor on the opening fee, the part above it, the
+> per-loan ceiling and the order of reduction are removed. The treasury's
+> floor on the interest share is unchanged.
+> So on the opening fee the reserve receives half of the remainder (by default), at least a quarter of the fee charged with every payee present, and half the whole fee with none; the treasury's part rounds up. The added fee of an extension is split the same way, so a term reached in one step or in several gives the treasury and the reserve the same totals. The interest share keeps its floor and the half rule as written.
+
 - **Source (owner decision 2026-11-15): the treasury keeps its floor first, and the reserve receives only what arrives above it.** Two fees feed the reserve: the loan initiation fee and the treasury share of interest. Each has a treasury floor: 0.1% of the loan's principal for the initiation fee, and 1% of the interest for the interest share. When a fee is collected, the treasury receives the amount up to the floor and the reserve receives the rest, in the asset it was paid in. A fee discount therefore comes out of the reserve's part first and never out of the treasury's floor; a fee that arrives at or below the floor sends nothing to the reserve. The floors are what the platform needs to operate, so they do not shrink as discounts grow. The initiation fee's floor is taken **once per loan, at acceptance**. The added fee an extension pays (`FeeLevelsDesign.md`) carries no floor and goes to the reserve whole, so the amounts the treasury and the reserve receive from a loan do not depend on whether its term was reached in one step or in many. Every other fee goes to the treasury whole.
 - **What comes out of the above-floor part before the reserve (added 2026-11-17).** On the initiation fee only, the above-floor part first carries the matcher's share, a registered integrator's share and, for a referred new user, their cut and the inviter's share (`IntegratorFeeShareDesign.md`, `ReferralFeeShareDesign.md`). One per-loan ceiling keeps these together to a set part of the above-floor amount (default 60%, bounded 40 to 70%), so the reserve receives at least the remainder on every loan, and the treasury's floor is never touched. The interest share carries none of them.
 - With the fee levels in `FeeLevelsDesign.md` (an initiation fee that starts at 0.2% and grows to 1% for each year of term, and 10% of interest, as raised on 2026-11-17) and the largest holding discount of 24%, the reserve receives between about a third of a fee (a discounted initiation fee on a loan of up to 30 days) and about nine tenths (the interest share, and the initiation fee from one year), before the amounts of the bullet above. Where a loan carries them at the ceiling, the reserve's part of that loan's initiation fee is the remaining 40% of its above-floor amount by default.

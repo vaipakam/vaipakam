@@ -20,18 +20,23 @@ library LibIntegrator {
         NotRegistered,
         Suspended,
         Flagged,
-        BorrowerIsIntegrator
+        BorrowerIsIntegrator,
+        LenderIsIntegrator
     }
 
-    /// @notice The default rate for an entry that carries none.
-    function defaultRateBps() internal view returns (uint256) {
-        uint16 v = LibVaipakam.storageSlot().feeShareCfg.integratorDefaultBps;
-        return v == 0 ? LibVaipakam.INTEGRATOR_SHARE_BPS_DEFAULT : v;
+    /// @notice #4226 — the integrator slice, in basis points of the fee
+    ///         charged, default resolved: the rate an entry with no rate of its
+    ///         own is paid at, and the most any entry is paid at.
+    function sliceBps() internal view returns (uint256) {
+        LibVaipakam.FeeShareConfig storage c = LibVaipakam.storageSlot().feeShareCfg;
+        return c.integratorSet ? uint256(c.integratorBps) : LibVaipakam.INTEGRATOR_SHARE_BPS_DEFAULT;
     }
 
-    /// @notice An entry's rate: its own, or the default.
+    /// @notice An entry's rate: its own (0 ⇒ the slice), never above the
+    ///         slice, so a slice lowered after an entry was set bounds it.
     function rateOf(LibVaipakam.IntegratorEntry storage e) internal view returns (uint256) {
-        return e.rateBps == 0 ? defaultRateBps() : e.rateBps;
+        uint256 slice = sliceBps();
+        return e.rateBps == 0 || e.rateBps > slice ? slice : e.rateBps;
     }
 
     /// @notice The rate `integrator` is paid at on a loan borrowed by
@@ -50,6 +55,22 @@ library LibIntegrator {
             return (0, Refusal.Flagged);
         }
         return (rateOf(e), Refusal.None);
+    }
+
+    /// @notice #4226 — the rate `integrator` is paid at on a loan between
+    ///         `borrower` and `lender`: {rateFor}, and 0 with
+    ///         `LenderIsIntegrator` when the lender is the integrator, its
+    ///         payout account or one of its declared contracts. No slice
+    ///         reaches a party to the loan.
+    function rateForLoan(address integrator, address borrower, address lender)
+        internal
+        view
+        returns (uint256 rateBps, Refusal refusal)
+    {
+        (rateBps, refusal) = rateFor(integrator, borrower);
+        if (refusal == Refusal.None && LibVaipakam.storageSlot().integratorOfAddress[lender] == integrator) {
+            return (0, Refusal.LenderIsIntegrator);
+        }
     }
 
     /// @notice Record that loan `loanId` was brought by `integrator` (a

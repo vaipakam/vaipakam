@@ -143,10 +143,9 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice Range Orders Phase 1 — match a lender offer against a
     ///         borrower offer. Permissionless; `msg.sender` is recorded
     ///         on the resulting loan as the matcher and receives the
-    ///         LIF kickback (see `cfgLifMatcherFeeBps`) at terminal
-    ///         (lender-asset path: at match via `_acceptOffer` LIF
-    ///         split; VPFI path: at proper close / default via
-    ///         `LibVPFIDiscount`).
+    ///         matcher's slice of the initiation fee charged (see
+    ///         `cfgLifMatcherFeeBps`, #4226), at match, through the
+    ///         `_acceptOffer` fee charge.
     /// @dev    Gated on the `partialFillEnabled` master flag (default
     ///         off on a fresh deploy). When active, validates via
     ///         `LibOfferMatch.previewMatch`, carries the match terms,

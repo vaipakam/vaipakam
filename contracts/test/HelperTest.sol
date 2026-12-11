@@ -749,11 +749,13 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](2);
+        selectors = new bytes4[](3);
         // #1352 — diamond-internal borrower LIF charge, `crossFacetCall`-routed.
         selectors[0] = OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector;
         // W6b — the opened loan's record and details event, self-called by LoanFacet.
         selectors[1] = OfferAcceptFeeFacet.recordOpenedLoan.selector;
+        // #4226 — the matcher slice's isolated delivery.
+        selectors[2] = OfferAcceptFeeFacet.deliverMatcherSlice.selector;
         return selectors;
     }
 
@@ -1211,16 +1213,15 @@ contract HelperTest {
     /// @dev #3649 — the initiation fee's term schedule.
     ///      Mirrors `DeployDiamond._getFeeLevelsSelectors`.
     function getFeeLevelsFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](9);
-        selectors[0] = FeeLevelsFacet.setLoanInitiationFeeTerms.selector;
-        selectors[1] = FeeLevelsFacet.getLoanInitiationFeeTerms.selector;
+        selectors = new bytes4[](8);
+        selectors[0] = FeeLevelsFacet.setLoanInitiationFee.selector;
+        selectors[1] = FeeLevelsFacet.getLoanInitiationFee.selector;
         selectors[2] = FeeLevelsFacet.quoteLoanInitiationFee.selector;
         selectors[3] = FeeLevelsFacet.quoteExtensionFee.selector;
-        selectors[4] = FeeLevelsFacet.setTreasuryFeeFloors.selector;
-        selectors[5] = FeeLevelsFacet.getTreasuryFeeFloors.selector;
-        selectors[6] = FeeLevelsFacet.setFeeShareCeiling.selector;
-        selectors[7] = FeeLevelsFacet.getFeeShareCeiling.selector;
-        selectors[8] = FeeLevelsFacet.setLifMatcherFeeBps.selector;
+        selectors[4] = FeeLevelsFacet.setTreasuryFeeSplit.selector;
+        selectors[5] = FeeLevelsFacet.getTreasuryFeeSplit.selector;
+        selectors[6] = FeeLevelsFacet.getFeeSettings.selector;
+        selectors[7] = FeeLevelsFacet.setLifMatcherFeeBps.selector;
     }
 
     function getIntegratorFacetSelectors() public pure returns (bytes4[] memory selectors) {
@@ -2501,7 +2502,7 @@ contract HelperTest {
         returns (bytes4[] memory selectors)
     {
         selectors = new bytes4[](87);
-        selectors[0] = ConfigFacet.setFeesConfig.selector;
+        selectors[0] = ConfigFacet.setTreasuryFeeBps.selector;
         selectors[1] = ConfigFacet.setLiquidationConfig.selector;
         selectors[2] = ConfigFacet.setRiskConfig.selector;
         // #687-B: setStakingApr (was [3]) / getStakingAprBps (was [9]) removed

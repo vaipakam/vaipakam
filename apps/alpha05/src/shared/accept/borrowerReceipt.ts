@@ -23,7 +23,7 @@ type Hex = `0x${string}`;
 export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): Receipt {
   const { text, format } = copy;
   const o = r.offer;
-  const f = acceptFigures(r.preview, o.durationDays, r.matcher);
+  const f = acceptFigures(r.preview, o.durationDays);
   const lending = o.lendingAsset;
   const collateral = o.collateralAsset;
   const amount = (asset: Hex, value: bigint) => ({
@@ -51,15 +51,6 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
       value: amount(lending, f.fee),
       binding: true,
     },
-    ...(f.feeBack > 0n
-      ? [
-          {
-            label: text('accept.rowFeeBack'),
-            value: amount(lending, f.feeBack),
-            binding: true,
-          },
-        ]
-      : []),
     {
       label: text('accept.rowFeeRule'),
       value: {

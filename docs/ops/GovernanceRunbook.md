@@ -539,7 +539,9 @@ dashboard surfacing these is recommended but not strictly required.
 
 #### Fee retunes apply PROSPECTIVELY (#957)
 
-`ConfigFacet.setFeesConfig(treasuryFeeBps, loanInitiationFeeBps)` — like the
+`ConfigFacet.setTreasuryFeeBps(treasuryFeeBps)` and
+`FeeLevelsFacet.setLoanInitiationFee(firstPeriodBps, firstPeriodDays, yearlyBps)`
+(#4226) — like the
 loan-admission Health-Factor floor — is **snapshotted onto each loan at
 origination**. A retune therefore affects **only loans created after it lands**;
 every already-open loan keeps settling at the treasury-fee and initiation-fee

@@ -62,8 +62,8 @@ test('a borrower takes a lender offer whole: signed terms, an exact approval, an
   await expect(receipt).toContainText('Paid into your vault, yours to withdraw', { timeout: 60_000 });
   await expect(receipt).toContainText('Loan initiation fee, taken from the amount');
   await expect(receipt).toContainText('You lock in your vault');
-  // The protocol pays the sender a share of the fee; on a direct take that is the borrower.
-  await expect(receipt).toContainText('Of that fee, paid back to you as the sender');
+  // No part of the fee is paid to a party of the loan (#4226): a direct take pays the borrower none.
+  await expect(receipt).not.toContainText('as the sender');
   await expect(receipt).toContainText('2,000');
   await expect(receipt).toContainText('You owe on the due date, if the protocol never pauses');
   // Every lifecycle term the signature binds is stated, defaults included.
@@ -102,7 +102,7 @@ test('a borrower takes a lender offer whole: signed terms, an exact approval, an
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   await expect(finish).toContainText('with you as the borrower');
   await expect(finish).toContainText('credited to your vault, free to withdraw');
-  await expect(finish).toContainText('of the fee paid back to you as the sender');
+  await expect(finish).not.toContainText('as the sender');
   await expect(finish).not.toContainText('previewed');
   await expect(review.getByTestId('accept-withdraw')).toHaveAttribute('href', '/vault');
   await expect(finish).toContainText('locked in your vault');
@@ -110,14 +110,13 @@ test('a borrower takes a lender offer whole: signed terms, an exact approval, an
   expect(flags.sentTransactions).toBe(sent + 2);
 
   // The chain agrees: the offer is taken, the borrower's new vault holds
-  // the amount less the fee, the wallet only the fee share paid back to the
-  // sender, and no approval is left standing.
+  // the amount less the fee, the wallet receives nothing of the fee, and no
+  // approval is left standing.
   const offer = await sc.read<{ accepted: boolean }>('getOffer', [offerId]);
   expect(offer.accepted).toBe(true);
   const vaultAfter = await sc.read<Hex>('getUserVaultAddress', [borrower]);
   expect((await balance(vaultAfter)) - vaultBefore).toBe(parseEther('0.3992'));
-  const feeBack = (await balance(borrower)) - before;
-  expect(feeBack > 0n && feeBack < parseEther('0.0008')).toBe(true);
+  expect(await balance(borrower)).toBe(before);
   expect(await sc.pub.readContract({ address: tliq, abi: erc20Abi, functionName: 'allowance', args: [borrower, sc.diamond] })).toBe(0n);
   const next = finish.locator('a[href^="/positions/"]');
   await expect(next).toContainText(/Open loan #\d+/);

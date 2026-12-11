@@ -59,7 +59,7 @@ import { chainNotServed } from './servedChain';
  *  backstop covers any future setter missing from this list. */
 const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   // ConfigFacet
-  'FeesConfigSet',
+  'TreasuryFeeBpsSet',
   'LiquidationConfigSet',
   'MaxSwapToRepaySlippageBpsSet',
   'RiskConfigSet',
@@ -71,7 +71,10 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   'PartialFillEnabledSet',
   'GraceBucketsUpdated',
   'AssetMinPartialBpsUpdated',
+  // FeeLevelsFacet (#4226): the opening fee's rate and the matcher slice
+  // both reach the served bundle.
   'LifMatcherFeeBpsSet',
+  'LoanInitiationFeeSet',
   'PrepayListingBufferBpsSet',
   'PrepayListingEnabledSet',
   'PrepayListingDutchGraceMarginSecSet',

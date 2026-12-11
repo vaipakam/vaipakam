@@ -300,6 +300,10 @@
       "actor": "user",
       "message": "Invalid loan — loan not found or not in expected state."
     },
+    "InvalidLoanInitiationFee": {
+      "actor": "operator",
+      "message": "An opening-fee setting is outside its limits: the first-period rate may be 0% to 0.5%, the first period 7 to 90 days and the yearly rate after it 0% to 2%. Nothing was changed."
+    },
     "InvalidLoanStatus": {
       "actor": "user",
       "message": "Loan is not in the required status for this action."
@@ -347,6 +351,10 @@
     "InvalidTosVersion": {
       "actor": "user",
       "message": "The Terms of Service version you signed for is no longer current. Reload the app, review the updated Terms, and re-sign."
+    },
+    "InvalidTreasuryFeeSplit": {
+      "actor": "operator",
+      "message": "The treasury's part of the opening fee's remainder must be 25% to 75%, and the treasury's floor on the interest share at most 5% and at most half of the interest share in force. Nothing was changed."
     },
     "IocRequiresExpiry": {
       "actor": "user",
@@ -789,6 +797,14 @@
     "SourceShapeRefused": {
       "actor": "operator",
       "message": "The price source proposed for this setting answers in a form the platform does not accept, so the change was refused. Check the address and the source type."
+    },
+    "SliceAboveLimit": {
+      "actor": "operator",
+      "message": "A slice of the opening fee may be at most 30% of the fee charged. Nothing was changed."
+    },
+    "SlicesAboveLimit": {
+      "actor": "operator",
+      "message": "The matcher's, the integrator's and the inviter's slices of the opening fee together may be at most 50% of the fee charged, so the remainder is never under half. Lower another slice first. Nothing was changed."
     },
     "StalePriceData": {
       "actor": "user",

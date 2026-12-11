@@ -184,6 +184,8 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // #3682 / #3722 — a fee share settled for a loan: the integrator that
   // brought it, and the invited wallet and its inviter.
   ['IntegratorShareSettled', ['integrator']],
+  // #4226 — the matcher's slice of a loan's opening fee.
+  ['MatcherSliceSettled', ['matcher']],
   ['ReferralShareSettled', ['newUser', 'inviter']],
   // The new wallet's own one-time binding to the wallet that invited it.
   ['InviterBound', ['newUser', 'inviter']],
@@ -541,6 +543,14 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'DiamondCut',
       'EmergencyRoleRevoked',
       'FusionLimitOrderProtocolSet',
+      // #4226 — the opening fee's settings, each naming who changed it.
+      'IntegratorDefaultRateSet',
+      'LifMatcherFeeBpsSet',
+      'LoanInitiationFeeSet',
+      'ReferralPeriodSet',
+      'ReferralRatesSet',
+      'TreasuryFeeBpsSet',
+      'TreasuryFeeSplitSet',
       'LaunchedThroughGate',
       'MirrorRewardDeploymentSet',
       'OwnershipTransferred',

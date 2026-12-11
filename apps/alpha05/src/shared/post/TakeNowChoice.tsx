@@ -1,7 +1,6 @@
 import { useCopy } from '../copy/useCopy';
 import { OfferRow } from '../offers/MatchingOffers';
 import type { MatchRow } from '../offers/matches';
-import type { MatcherTerms } from '../offers/reads';
 import type { TokenMetaMap } from '../reads/tokens';
 import type { PostSide } from './postModel';
 
@@ -24,7 +23,6 @@ export function TakeNowChoice({
   side,
   picks,
   stale,
-  matcher,
   meta,
   takeDisabled,
   onTake,
@@ -34,7 +32,6 @@ export function TakeNowChoice({
   side: PostSide;
   picks: MatchRow[];
   stale: boolean;
-  matcher: MatcherTerms | null;
   meta: TokenMetaMap | null;
   takeDisabled: boolean;
   onTake: (id: bigint) => void;
@@ -61,7 +58,7 @@ export function TakeNowChoice({
       ) : (
         <ul className="rows offer-rows">
           {picks.map((row) => (
-            <OfferRow key={row.offer.id.toString()} role={side} row={row} matcher={matcher} meta={meta} onTake={onTake} takeDisabled={takeDisabled} />
+            <OfferRow key={row.offer.id.toString()} role={side} row={row} meta={meta} onTake={onTake} takeDisabled={takeDisabled} />
           ))}
         </ul>
       )}

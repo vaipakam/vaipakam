@@ -1949,6 +1949,18 @@
         "W|vaipakam@786[uint256]@0[]|96"
       ],
       "reason": "#4137, both sides against W7 2343f8d8e98: the backstop is removed before any live deploy. The claims side removes the absorb route (Role B) and its buckets, caps and exposure; the fills side removes the fill route (Role A), the backstop vault, its template and pointer, its capital records, its daily limit and oracle-coverage settings, the backstop switches and delay, and the offer's eligibility time. Every later field moves up. Fresh deploy only; no chain is upgraded in place across this."
+    },
+    {
+      "baseSha256": "4e878bfa032fa0d959296b250c6baf993e89907a08ddd8535f1ff5fc4707aa0e",
+      "lines": [
+        "L|vaipakam|724|0|uint16|lifTermCfg.baseTermDays",
+        "L|vaipakam|724|2|uint16|lifTermCfg.yearlyBps",
+        "L|vaipakam|724|4|uint16|lifTermCfg.yearDays",
+        "L|vaipakam|742|0|uint16|feeFloorCfg.initiationBps",
+        "L|vaipakam|748|0|uint16|feeShareCfg.integratorDefaultBps",
+        "L|vaipakam|748|2|uint16|feeShareCfg.ceilingBps"
+      ],
+      "reason": "#4226 (owner decision 2026-12-02, simple opening fee): the opening fee's three settings replace the #3649 term curve (lifTermCfg now holds the first-period rate, the first period and the yearly rate with a set mark); the 0.1% principal floor on the opening fee is gone, so feeFloorCfg's first field is now the treasury's part of the remainder; the per-loan share ceiling is gone and feeShareCfg holds the integrator and matcher slices with set marks. The fields take new meanings, so this is a break, not a rename. Prelive; every chain takes the next fresh deploy, none is upgraded in place across this."
     }
   ]
 }

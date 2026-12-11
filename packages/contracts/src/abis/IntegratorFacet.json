@@ -104,12 +104,12 @@
     "inputs": [],
     "outputs": [
       {
-        "name": "defaultRateBps",
+        "name": "sliceBps",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "ceilingBps",
+        "name": "maxSliceBps",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -394,7 +394,19 @@
     "name": "IntegratorDefaultRateSet",
     "inputs": [
       {
-        "name": "rateBps",
+        "name": "by",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "oldRateBps",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "newRateBps",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
@@ -4690,6 +4702,48 @@
     "inputs": [
       {
         "name": "dayId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SliceAboveLimit",
+    "inputs": [
+      {
+        "name": "rateBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "limitBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SlicesAboveLimit",
+    "inputs": [
+      {
+        "name": "matcherBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "integratorBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "inviterBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "limitBps",
         "type": "uint256",
         "internalType": "uint256"
       }

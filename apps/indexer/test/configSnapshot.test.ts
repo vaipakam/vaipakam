@@ -146,7 +146,7 @@ const SERVED_RPC = 'http://127.0.0.1:9';
 describe('configSnapshot', () => {
   it('matches every governance setter shape (representatives)', () => {
     for (const name of [
-      'FeesConfigSet',
+      'TreasuryFeeBpsSet',
       'RiskConfigSet',
       'MaxOfferDurationDaysSet',
       'PartialFillEnabledSet',
@@ -234,7 +234,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: h.client,
       diamond: DIAMOND,
-      scannedEventNames: ['OfferCreated', 'FeesConfigSet'],
+      scannedEventNames: ['OfferCreated', 'TreasuryFeeBpsSet'],
       blockNumber: 100n, // far behind…
       headBlock: 1_000n, // …the head → historic read, skip the eth_calls
     });
@@ -260,7 +260,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: h.client,
       diamond: DIAMOND,
-      scannedEventNames: ['FeesConfigSet'],
+      scannedEventNames: ['TreasuryFeeBpsSet'],
       blockNumber: 100n,
       headBlock: 1_000n,
     });
@@ -272,7 +272,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: h.client,
       diamond: DIAMOND,
-      scannedEventNames: ['FeesConfigSet'],
+      scannedEventNames: ['TreasuryFeeBpsSet'],
       blockNumber: 80n,
       headBlock: 1_000n,
     });
@@ -333,7 +333,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: h.client,
       diamond: DIAMOND,
-      scannedEventNames: ['FeesConfigSet'],
+      scannedEventNames: ['TreasuryFeeBpsSet'],
       blockNumber: 100n,
       headBlock: 110n,
     });
@@ -344,7 +344,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: h.client,
       diamond: DIAMOND,
-      scannedEventNames: ['FeesConfigSet'],
+      scannedEventNames: ['TreasuryFeeBpsSet'],
       blockNumber: 100n,
       headBlock: 1_000n,
     });
@@ -425,7 +425,7 @@ describe('configSnapshot', () => {
       chainId: 84532,
       client: refreshHarness().client,
       diamond: DIAMOND,
-      scannedEventNames: ['FeesConfigSet'],
+      scannedEventNames: ['TreasuryFeeBpsSet'],
       blockNumber: 101n,
       headBlock: 110n,
     });
@@ -643,7 +643,7 @@ describe('configSnapshot', () => {
       for (const n of ['Paused', 'Unpaused', 'AutoPaused', 'PauseIntervalClosed']) {
         expect(isPauseEventName(n), n).toBe(true);
       }
-      for (const n of ['FeesConfigSet', 'LoanRepaid', 'AssetPauseEnabled']) {
+      for (const n of ['TreasuryFeeBpsSet', 'LoanRepaid', 'AssetPauseEnabled']) {
         expect(isPauseEventName(n), n).toBe(false);
       }
     });
@@ -744,7 +744,7 @@ describe('configSnapshot', () => {
       });
       seed(h, '[]', fresh());
       // The mark is for a fee change; the log stays populated.
-      await refresh(h, ['FeesConfigSet'], 1_000n);
+      await refresh(h, ['TreasuryFeeBpsSet'], 1_000n);
       expect(h.row()).toMatchObject({ ua: 0, pl: '[]' });
       await maybeRefreshProtocolConfig({
         env: h.env,

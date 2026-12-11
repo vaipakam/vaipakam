@@ -294,21 +294,14 @@ library LibOfferMatch {
         return true;
     }
 
-    /// @notice The matcher's share (default 1%) of `totalFee`.
-    /// @dev    The LIF is charged in the lending asset at `_acceptOffer`
-    ///         and split there; this is the single source of truth for
-    ///         the matcher's rate so its semantics never drift between call
-    ///         sites. (The VPFI path that deferred the split to settlement
-    ///         was removed in #1980.) #3649 stage 3 — the caller passes the
-    ///         part of the fee ABOVE the treasury floor
-    ///         (`LibFeeFloor.aboveFloor`): the matcher is paid from the
-    ///         reserve's part, never from the treasury's floor.
-    function matcherShareOf(uint256 totalFee) internal view returns (uint256) {
-        // Reads governance-tunable BPS from storage so the kickback
-        // can be dialed without a contract upgrade. Falls back to
-        // LIF_MATCHER_FEE_BPS (100 = 1%) when unset; capped at 50%
-        // by the setter (`FeeLevelsFacet.setLifMatcherFeeBps`).
-        return (totalFee * LibVaipakam.cfgLifMatcherFeeBps()) / LibVaipakam.BASIS_POINTS;
+    /// @notice #4226 — the matcher's slice (default 20%) of `fee`, the
+    ///         initiation fee the borrower is charged.
+    /// @dev    The single source of the matcher's rate, so its meaning never
+    ///         drifts between call sites. The rate is a setting
+    ///         (`FeeLevelsFacet.setLifMatcherFeeBps`), bounded with the other
+    ///         slices so the remainder is never under half of the fee charged.
+    function matcherShareOf(uint256 fee) internal view returns (uint256) {
+        return (fee * LibVaipakam.cfgLifMatcherFeeBps()) / LibVaipakam.BASIS_POINTS;
     }
 
     /// @notice #3326 — the collateral a borrower offer can still post to a

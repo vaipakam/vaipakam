@@ -1,29 +1,141 @@
 [
   {
     "type": "function",
-    "name": "getFeeShareCeiling",
+    "name": "getFeeSettings",
     "inputs": [],
     "outputs": [
       {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
+        "name": "f",
+        "type": "tuple",
+        "internalType": "struct FeeLevelsFacet.FeeSettings",
+        "components": [
+          {
+            "name": "firstPeriodBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "firstPeriodDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "yearlyBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "matcherBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "integratorBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "inviterBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "invitedReductionBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "referralPeriodDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "remainderTreasuryBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "interestFloorBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxFirstPeriodBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "minFirstPeriodDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxFirstPeriodDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxYearlyBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxSliceBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxSlicesSumBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxInvitedReductionBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "minReferralPeriodDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxReferralPeriodDays",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "minRemainderTreasuryBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxRemainderTreasuryBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "maxInterestFloorBps",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
       }
     ],
     "stateMutability": "view"
   },
   {
     "type": "function",
-    "name": "getLoanInitiationFeeTerms",
+    "name": "getLoanInitiationFee",
     "inputs": [],
     "outputs": [
       {
-        "name": "baseBps",
+        "name": "firstPeriodBps",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "baseTermDays",
+        "name": "firstPeriodDays",
         "type": "uint256",
         "internalType": "uint256"
       },
@@ -33,7 +145,22 @@
         "internalType": "uint256"
       },
       {
-        "name": "yearDays",
+        "name": "maxFirstPeriodBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "minFirstPeriodDays",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxFirstPeriodDays",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "maxYearlyBps",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -42,16 +169,16 @@
   },
   {
     "type": "function",
-    "name": "getTreasuryFeeFloors",
+    "name": "getTreasuryFeeSplit",
     "inputs": [],
     "outputs": [
       {
-        "name": "initiationBps",
+        "name": "remainderTreasuryBps",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "interestBps",
+        "name": "interestFloorBps",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -133,19 +260,6 @@
   },
   {
     "type": "function",
-    "name": "setFeeShareCeiling",
-    "inputs": [
-      {
-        "name": "ceilingBps",
-        "type": "uint16",
-        "internalType": "uint16"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "setLifMatcherFeeBps",
     "inputs": [
       {
@@ -159,20 +273,20 @@
   },
   {
     "type": "function",
-    "name": "setLoanInitiationFeeTerms",
+    "name": "setLoanInitiationFee",
     "inputs": [
       {
-        "name": "baseTermDays",
+        "name": "firstPeriodBps",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "firstPeriodDays",
         "type": "uint16",
         "internalType": "uint16"
       },
       {
         "name": "yearlyBps",
-        "type": "uint16",
-        "internalType": "uint16"
-      },
-      {
-        "name": "yearDays",
         "type": "uint16",
         "internalType": "uint16"
       }
@@ -182,15 +296,15 @@
   },
   {
     "type": "function",
-    "name": "setTreasuryFeeFloors",
+    "name": "setTreasuryFeeSplit",
     "inputs": [
       {
-        "name": "initiationBps",
+        "name": "remainderTreasuryBps",
         "type": "uint16",
         "internalType": "uint16"
       },
       {
-        "name": "interestBps",
+        "name": "interestFloorBps",
         "type": "uint16",
         "internalType": "uint16"
       }
@@ -200,21 +314,20 @@
   },
   {
     "type": "event",
-    "name": "FeeShareCeilingSet",
+    "name": "LifMatcherFeeBpsSet",
     "inputs": [
       {
-        "name": "ceilingBps",
+        "name": "by",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "oldBps",
         "type": "uint16",
         "indexed": false,
         "internalType": "uint16"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "LifMatcherFeeBpsSet",
-    "inputs": [
+      },
       {
         "name": "newBps",
         "type": "uint16",
@@ -226,22 +339,46 @@
   },
   {
     "type": "event",
-    "name": "LoanInitiationFeeTermsSet",
+    "name": "LoanInitiationFeeSet",
     "inputs": [
       {
-        "name": "baseTermDays",
+        "name": "by",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "oldFirstPeriodBps",
         "type": "uint16",
         "indexed": false,
         "internalType": "uint16"
       },
       {
-        "name": "yearlyBps",
+        "name": "oldFirstPeriodDays",
         "type": "uint16",
         "indexed": false,
         "internalType": "uint16"
       },
       {
-        "name": "yearDays",
+        "name": "oldYearlyBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "newFirstPeriodBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "newFirstPeriodDays",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "newYearlyBps",
         "type": "uint16",
         "indexed": false,
         "internalType": "uint16"
@@ -251,16 +388,34 @@
   },
   {
     "type": "event",
-    "name": "TreasuryFeeFloorsSet",
+    "name": "TreasuryFeeSplitSet",
     "inputs": [
       {
-        "name": "initiationBps",
+        "name": "by",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "oldRemainderTreasuryBps",
         "type": "uint16",
         "indexed": false,
         "internalType": "uint16"
       },
       {
-        "name": "interestBps",
+        "name": "oldInterestFloorBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "newRemainderTreasuryBps",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "newInterestFloorBps",
         "type": "uint16",
         "indexed": false,
         "internalType": "uint16"
@@ -297,37 +452,15 @@
   },
   {
     "type": "error",
-    "name": "InvalidFeeBps",
+    "name": "InvalidLoanInitiationFee",
     "inputs": [
       {
-        "name": "bps",
+        "name": "firstPeriodBps",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "maxAllowed",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "InvalidFeeShareCeiling",
-    "inputs": [
-      {
-        "name": "ceilingBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "InvalidLoanInitiationFeeTerms",
-    "inputs": [
-      {
-        "name": "baseTermDays",
+        "name": "firstPeriodDays",
         "type": "uint256",
         "internalType": "uint256"
       },
@@ -335,46 +468,20 @@
         "name": "yearlyBps",
         "type": "uint256",
         "internalType": "uint256"
-      },
-      {
-        "name": "yearDays",
-        "type": "uint256",
-        "internalType": "uint256"
       }
     ]
   },
   {
     "type": "error",
-    "name": "InvalidTreasuryFeeFloors",
+    "name": "InvalidTreasuryFeeSplit",
     "inputs": [
       {
-        "name": "initiationBps",
+        "name": "remainderTreasuryBps",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "interestBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ]
-  },
-  {
-    "type": "error",
-    "name": "MatcherAndCutAboveCeiling",
-    "inputs": [
-      {
-        "name": "matcherBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "cutBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "ceilingBps",
+        "name": "interestFloorBps",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -384,5 +491,47 @@
     "type": "error",
     "name": "PositionNFTNotSet",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "SliceAboveLimit",
+    "inputs": [
+      {
+        "name": "rateBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "limitBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SlicesAboveLimit",
+    "inputs": [
+      {
+        "name": "matcherBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "integratorBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "inviterBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "limitBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   }
 ]

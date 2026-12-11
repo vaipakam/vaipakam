@@ -2707,7 +2707,7 @@
       "lenderRentalFee": "Vaipakam conserva {{pct}} de las comisiones de alquiler que ganas.",
       "lateFee": "El pago atrasado añade 1% del monto pendiente después del primer día, crece 0.5% por día y tiene tope de 5%.",
       "faqQuestion": "¿Qué comisiones cobra Vaipakam?",
-      "faqAnswer": "Vaipakam cobra una comisión de iniciación de préstamo sobre el importe prestado que depende del plazo del préstamo: {{basePct}} para un plazo de hasta {{baseDays}} días, subiendo de forma uniforme hasta {{yearPct}} a los {{yearDays}} días y, pasados los {{yearDays}} días, {{yearPct}} por cada {{yearDays}} días del plazo, de forma proporcional. Vaipakam conserva {{yieldPct}} de los intereses que ganas. El reembolso tardío añade 1% del importe pendiente después del primer día, creciendo 0.5% por día, con tope de 5%. El gas de red es separado y va a la blockchain, no a Vaipakam.",
+      "faqAnswer": "Vaipakam cobra una comisión de iniciación de préstamo sobre el importe prestado que depende del plazo del préstamo: {{firstPct}} para un plazo de {{firstDays}} días, por día si el plazo es más corto y, pasados los {{firstDays}} días, {{firstPct}} más {{yearPct}} al año por los días adicionales, de forma proporcional. Vaipakam conserva {{yieldPct}} de los intereses que ganas. El reembolso tardío añade 1% del importe pendiente después del primer día, creciendo 0.5% por día, con tope de 5%. El gas de red es separado y va a la blockchain, no a Vaipakam.",
       "faqAnswerGeneric": "Vaipakam cobra una comisión de inicio de préstamo sobre el monto pedido, que crece con el plazo del préstamo, y retiene una parte del interés que gana un prestamista. El pago atrasado añade 1% del monto pendiente después del primer día, crece 0.5% por día y tiene tope de 5%. El gas de red es independiente y va a la blockchain, no a Vaipakam. Conecta tu billetera para ver las tasas actuales exactas."
     },
     "faucet": {
@@ -3079,6 +3079,7 @@
         "LenderIntentRateTermsSet": "Vínculo de tasa de Auto-lend definido",
         "RelendReturnsSet": "Ajuste de Auto-lend para volver a prestar lo que regresa cambiado",
         "IntegratorShareSettled": "Parte de la comisión del integrador liquidada",
+        "MatcherSliceSettled": "Parte de la comisión del emparejador liquidada",
         "ReferralShareSettled": "Parte de la comisión por referido liquidada",
         "InviterBound": "Invitación aceptada",
         "AccountClawedBack": "Saldo trasladado a la dirección de recuperación",
@@ -3661,17 +3662,15 @@
       "feesHeading": "Comisiones",
       "treasuryFee": "Comisión de tesorería",
       "treasuryFeeHint": "Parte del interés al liquidar.",
-      "loanInitiationFee": "Comisión de apertura, tasa base",
-      "loanInitiationFeeHint": "Se cobra una vez, al aceptar, para los plazos más cortos; la tasa sube con un plazo más largo.",
-      "lifBaseTerm": "Comisión de apertura, plazo base",
-      "lifBaseTermHint": "El plazo más largo al que se cobra la tasa base.",
+      "loanInitiationFee": "Comisión de apertura, tasa del primer período",
+      "loanInitiationFeeHint": "Se cobra una vez, al aceptar: la tasa de un préstamo por todo el primer período. Un préstamo más corto la paga por día.",
+      "lifFirstPeriod": "Comisión de apertura, primer período",
+      "lifFirstPeriodHint": "Los días que cubre la tasa del primer período; un préstamo de hasta este plazo la paga por día.",
       "lifYearlyRate": "Comisión de apertura, tasa anual",
-      "lifYearlyRateHint": "La tasa en el punto de un año; un plazo más largo paga esta tasa por año, a prorrata. Entre el plazo base y el punto de un año la tasa sube en línea recta.",
-      "lifYearPoint": "Comisión de apertura, punto de un año",
-      "lifYearPointHint": "El plazo en el que se alcanza la tasa anual.",
+      "lifYearlyRateHint": "Se suma por día después del primer período: un préstamo más largo paga la tasa del primer período más esta tasa por cada año posterior al primer período, a prorrata.",
       "liquidationHandlingFee": "Comisión de gestión de liquidación",
       "matcherFee": "Comisión del emparejador",
-      "matcherFeeHint": "Se paga a quien envía un emparejamiento: esta tasa sobre la parte de la comisión de apertura que supera el mínimo de la tesorería, contada sobre la comisión antes de cualquier descuento por referido. El préstamo instantáneo que pide el propio prestatario no paga ninguna.",
+      "matcherFeeHint": "Se paga solo a un tercero que envía un emparejamiento, nunca al prestatario ni al prestamista del préstamo: esta parte de la comisión de apertura que se cobra al prestatario. Aceptar una oferta usted mismo no paga ninguna, ni tampoco el préstamo instantáneo que pide el propio prestatario.",
       "riskHeading": "Riesgo",
       "maxSlippage": "Deslizamiento máximo en liquidación",
       "maxIncentive": "Incentivo máximo del liquidador",
@@ -5369,6 +5368,10 @@
     "VaultOwnBalanceShort": "El saldo propio de este activo en tu Vault es demasiado pequeño para este pago. El dinero retenido para un préstamo, una oferta, una reserva u otra parte no puede pagar. Añade a tu Vault o paga desde tu billetera.",
     "CrossCheckReadingNeeded": "El precio de este activo no ha cambiado en un tiempo y su fuente de verificación cruzada no ha publicado una lectura reciente que lo confirme, así que el precio no es fiable para este paso. Un nuevo préstamo o retiro espera una lectura; una liquidación o un impago pueden seguir una vez anunciado el silencio en la cadena y transcurrida una espera completa. Inténtalo de nuevo en breve.",
     "VaultRepayNeedsErc20Loan": "Solo un préstamo de un activo ERC-20 puede pagarse desde tu Vault. Paga este préstamo desde tu billetera.",
-    "ExternalUrlBaseInvalid": "Se rechazó la base de enlace de los tokens de posición. Debe ser solo el origen de la app: empezar con https://, usar caracteres imprimibles simples sin comillas, barra invertida ni espacios, y no terminar en barra. La posición indicada es el primer carácter incorrecto. No se cambió nada."
+    "ExternalUrlBaseInvalid": "Se rechazó la base de enlace de los tokens de posición. Debe ser solo el origen de la app: empezar con https://, usar caracteres imprimibles simples sin comillas, barra invertida ni espacios, y no terminar en barra. La posición indicada es el primer carácter incorrecto. No se cambió nada.",
+    "InvalidTreasuryFeeSplit": "La parte del tesoro del resto de la comisión de apertura debe ser del 25 % al 75 %, y el mínimo del tesoro sobre la parte de intereses como máximo el 5 % y como máximo la mitad de la parte de intereses vigente. No se cambió nada.",
+    "SlicesAboveLimit": "Las partes de la comisión de apertura del emparejador, del integrador y de quien invita no pueden superar juntas el 50 % de la comisión cobrada, para que el resto nunca sea menor que la mitad. Reduzca primero otra parte. No se cambió nada.",
+    "InvalidLoanInitiationFee": "Un ajuste de la comisión de apertura está fuera de sus límites: la tasa del primer período puede ser del 0 % al 0,5 %, el primer período de 7 a 90 días y la tasa anual posterior del 0 % al 2 %. No se cambió nada.",
+    "SliceAboveLimit": "Una parte de la comisión de apertura puede ser como máximo el 30 % de la comisión cobrada. No se cambió nada."
   }
 }

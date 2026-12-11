@@ -2,60 +2,58 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
-import {LibFeeFloor} from "./LibFeeFloor.sol";
 import {LibInitiationFee} from "./LibInitiationFee.sol";
 import {LibVPFIDiscount} from "./LibVPFIDiscount.sol";
 
 /**
  * @title  LibReferral
  * @author Vaipakam Developer Team
- * @notice #3722 — the one rule for a new loan's initiation fee with the
- *         referral applied (`ReferralFeeShareDesign.md`). A wallet that bound
- *         an inviter pays, inside the period fixed at its binding, a lower fee
- *         (the cut), and its inviter receives a share of what is collected.
- *         Both are rates of A, the fee's part above the treasury floor after
+ * @notice #3722 / #4226 — the one rule for a new loan's initiation fee with
+ *         the referral applied (`ReferralFeeShareDesign.md`). A wallet that
+ *         bound an inviter pays, inside the period fixed at its binding, a
+ *         lower fee: the invited reduction (the cut), a rate of the fee after
  *         the borrower's hold discount. The cut is never more than the
  *         allowance the hold discount leaves under the fee-discount ceiling
- *         (`MAX_FEE_DISCOUNT_BPS` of the full fee), so the two discounts
- *         together never pass it. The inviter's share is bounded later, with
- *         the integrator's, by {LibFeeShares.bound}. The settings keep the
- *         cut rate plus the matcher's rate under the per-loan ceiling
- *         ({LibFeeShares.requireMatcherAndCutFit}), so the cut is never
- *         reduced there.
+ *         (`MAX_FEE_DISCOUNT_BPS` of the list fee), so the two discounts
+ *         together never pass it. Its inviter receives a slice of C, the fee
+ *         charged after both, at the inviter's rate (`LibFeeShares`).
  *
  *         The acceptance charge and every borrow preview read this one rule;
  *         the vault outflow policy reads {activeInviter} to derive the payee.
  */
 library LibReferral {
-    /// @notice Where an inviter's share went. `Paid`: to the inviter's
-    ///         wallet. `NoShare`: nothing to pay (a rate of zero, or the
-    ///         per-loan ceiling took it all). The other three sent it to the
-    ///         reserve: the inviter was flagged by the sanctions list at that
-    ///         moment, the payment failed, or it delivered less than was sent.
+    /// @notice Where an inviter's slice went. `Paid`: to the inviter's
+    ///         wallet. `NoShare`: nothing to pay (a rate of zero, or a slice
+    ///         that rounds to zero). The other four left it in the remainder:
+    ///         the inviter was flagged by the sanctions list at that moment,
+    ///         the payment failed, it delivered less than was sent, or the
+    ///         inviter is the loan's lender (#4226: no slice reaches a party
+    ///         to the loan). APPEND-ONLY.
     enum Outcome {
         Paid,
         NoShare,
         InviterFlagged,
         PaymentFailed,
-        DeliveredShort
+        DeliveredShort,
+        InviterIsLender
     }
 
     /// @notice One loan's fee with the referral applied.
-    /// @param fee     What the borrower pays: the discounted fee less the cut.
-    /// @param above   A: the discounted fee's part above the treasury floor,
-    ///                the base every share is sized on.
+    /// @param fee     C, what the borrower is charged: the discounted fee less
+    ///                the cut. Every slice is a rate of it.
     /// @param cut     The part of the fee not charged (0 without a referral).
-    /// @param share   The inviter's share before the per-loan ceiling.
+    /// @param share   The inviter's slice of C (0 without a referral).
     /// @param inviter The inviter in force (address(0) when none).
     struct Quote {
         uint256 fee;
-        uint256 above;
         uint256 cut;
         uint256 share;
         address inviter;
     }
 
-    /// @notice The two rates in force, defaults resolved, in basis points of A.
+    /// @notice The two rates in force, defaults resolved, in basis points:
+    ///         the cut of the fee after the hold discount, and the inviter's
+    ///         slice of the fee charged.
     function rates() internal view returns (uint256 cutBps, uint256 shareBps) {
         LibVaipakam.ReferralConfig storage c = LibVaipakam.storageSlot().referralCfg;
         if (!c.ratesSet) return (LibVaipakam.REFERRAL_CUT_BPS_DEFAULT, LibVaipakam.REFERRAL_SHARE_BPS_DEFAULT);
@@ -85,18 +83,19 @@ library LibReferral {
     {
         uint256 base = LibInitiationFee.feeOf(principal, termDays);
         uint256 discounted = LibVPFIDiscount.borrowerLifDiscounted(borrower, base, isLiquid, fullMode);
-        q.above = LibFeeFloor.aboveFloor(discounted, principal);
         q.inviter = activeInviter(borrower);
-        if (q.inviter != address(0) && q.above > 0) {
-            (uint256 cutBps, uint256 shareBps) = rates();
-            // The allowance the hold discount leaves under the ceiling.
-            uint256 ceiling = (base * LibVaipakam.MAX_FEE_DISCOUNT_BPS) / LibVaipakam.BASIS_POINTS;
-            uint256 taken = base - discounted;
-            uint256 allowance = ceiling > taken ? ceiling - taken : 0;
-            q.cut = (q.above * cutBps) / LibVaipakam.BASIS_POINTS;
-            if (q.cut > allowance) q.cut = allowance;
-            q.share = (q.above * shareBps) / LibVaipakam.BASIS_POINTS;
+        if (q.inviter == address(0)) {
+            q.fee = discounted;
+            return q;
         }
+        (uint256 cutBps, uint256 shareBps) = rates();
+        // The allowance the hold discount leaves under the ceiling.
+        uint256 ceiling = (base * LibVaipakam.MAX_FEE_DISCOUNT_BPS) / LibVaipakam.BASIS_POINTS;
+        uint256 taken = base - discounted;
+        uint256 allowance = ceiling > taken ? ceiling - taken : 0;
+        q.cut = (discounted * cutBps) / LibVaipakam.BASIS_POINTS;
+        if (q.cut > allowance) q.cut = allowance;
         q.fee = discounted - q.cut;
+        q.share = (q.fee * shareBps) / LibVaipakam.BASIS_POINTS;
     }
 }

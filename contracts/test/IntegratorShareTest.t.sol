@@ -5,8 +5,8 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibIntegrator} from "../src/libraries/LibIntegrator.sol";
+import {LibFeeShares} from "../src/libraries/LibFeeShares.sol";
 import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
-import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -26,13 +26,14 @@ import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 
 /// @title IntegratorShareTest — #3682 / #3719 / #3720
-/// @notice The integrator registry and the integrator's share of the loan
-///         initiation fee. On a 10,000 loan for 30 days the fee is 20 (0.2%);
-///         the treasury's floor is 10 (0.1%), and from the 10 above it the
-///         matcher takes 1% (0.1) and the integrator its rate (10% = 1). The
-///         treasury leg is the rest: 18.9 when the share is paid, 19.9 when
-///         it is not (an unpaid share is the reserve's). The borrower's net
-///         principal is 9,980 either way.
+/// @notice The integrator registry and the integrator's slice of the loan
+///         opening fee (#4226). On a 10,000 loan for 30 days the fee charged
+///         is 20 (0.2%). The integrator takes its rate of it (the 20% slice
+///         by default, 4). On a direct accept the accepting party made the
+///         fill, so no matcher slice is paid and the treasury leg is 16 when
+///         the slice is paid, 20 when it is not (an unpaid slice stays in the
+///         remainder). A third-party match also pays the matcher 20% (4), so
+///         the leg is 12. The borrower's net principal is 9,980 either way.
 contract IntegratorShareTest is SetupTest {
     event IntegratorShareSettled(
         uint256 indexed loanId,
@@ -46,8 +47,10 @@ contract IntegratorShareTest is SetupTest {
 
     uint256 internal constant PRINCIPAL = 10_000 ether;
     uint256 internal constant FEE = 20 ether;
-    uint256 internal constant MATCHER = 0.1 ether;
-    uint256 internal constant SHARE_10PCT = 1 ether;
+    /// @dev The matcher's 20% slice of the fee, paid only on a third-party match.
+    uint256 internal constant MATCHER = 4 ether;
+    /// @dev The integrator's 20% slice of the fee (the default rate).
+    uint256 internal constant SLICE = 4 ether;
 
     address internal treasury;
     address internal integ;
@@ -175,11 +178,11 @@ contract IntegratorShareTest is SetupTest {
         assertEq(list[0].payout, payout);
         assertEq(list[0].name, "Acme Wallet");
         assertEq(uint8(list[0].status), uint8(LibVaipakam.IntegratorStatus.Active));
-        assertEq(list[0].rateBps, 1000, "no rate = the 10% default");
+        assertEq(list[0].rateBps, 2000, "no rate = the 20% slice");
         assertEq(reg.integratorOf(payout), integ, "the payout account belongs to it");
-        (uint256 dflt, uint256 ceiling) = reg.getIntegratorShareSettings();
-        assertEq(dflt, 1000);
-        assertEq(ceiling, 6000);
+        (uint256 slice, uint256 maxSlice) = reg.getIntegratorShareSettings();
+        assertEq(slice, 2000);
+        assertEq(maxSlice, 3000);
     }
 
     function test_names_uniqueRegardlessOfCase() public {
@@ -205,11 +208,13 @@ contract IntegratorShareTest is SetupTest {
         _register(other, payout, 0, "Other");
     }
 
-    function test_rate_atMostHalf() public {
-        vm.expectRevert(abi.encodeWithSelector(IntegratorFacet.IntegratorRateInvalid.selector, uint256(5001)));
-        _register(integ, payout, 5001, "Acme");
-        vm.expectRevert(abi.encodeWithSelector(IntegratorFacet.IntegratorRateInvalid.selector, uint256(5001)));
-        reg.setIntegratorDefaultRate(5001);
+    /// An entry's own rate stays inside the slice, and the slice inside its
+    /// coded limit of 30%.
+    function test_rate_atMostTheSlice() public {
+        vm.expectRevert(abi.encodeWithSelector(IntegratorFacet.IntegratorRateInvalid.selector, uint256(2001)));
+        _register(integ, payout, 2001, "Acme");
+        vm.expectRevert(abi.encodeWithSelector(LibFeeShares.SliceAboveLimit.selector, uint256(3001), uint256(3000)));
+        reg.setIntegratorDefaultRate(3001);
     }
 
     function test_roles_adminAndPauser() public {
@@ -234,11 +239,11 @@ contract IntegratorShareTest is SetupTest {
         assertEq(rate, 0);
         assertEq(uint8(why), uint8(LibIntegrator.Refusal.Suspended));
         // A change keeps a suspended entry suspended.
-        _register(integ, payout, 2000, "Acme");
+        _register(integ, payout, 1500, "Acme");
         assertEq(uint8(reg.getIntegrator(integ).status), uint8(LibVaipakam.IntegratorStatus.Suspended));
         reg.restoreIntegrator(integ);
         (rate, why) = reg.integratorRateFor(integ, borrower);
-        assertEq(rate, 2000);
+        assertEq(rate, 1500);
         assertEq(uint8(why), uint8(LibIntegrator.Refusal.None));
         vm.expectRevert(abi.encodeWithSelector(IntegratorFacet.IntegratorNotSuspended.selector, integ));
         reg.restoreIntegrator(integ);
@@ -336,12 +341,12 @@ contract IntegratorShareTest is SetupTest {
         uint256 offerId = _lenderOffer();
         uint256 t0 = _treasuryBal();
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, SHARE_10PCT, true, LibIntegrator.Refusal.None);
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, SLICE, true, LibIntegrator.Refusal.None);
         uint256 loanId = _acceptVia(offerId, integ);
         assertEq(loanId, _nextLoanId() - 1, "the settlement named the loan it opened");
 
-        assertEq(_vaultBal(payout), SHARE_10PCT, "the share lands in the payout account's vault");
-        assertEq(_treasuryBal() - t0, FEE - MATCHER - SHARE_10PCT, "treasury leg is the rest");
+        assertEq(_vaultBal(payout), SLICE, "the share lands in the payout account's vault");
+        assertEq(_treasuryBal() - t0, FEE - SLICE, "treasury leg is the rest");
         assertEq(_vaultBal(borrower), PRINCIPAL - FEE, "the borrower's net principal is unchanged");
         assertEq(reg.getIntegrator(integ).loansBrought, 1, "the loan is counted");
     }
@@ -350,7 +355,7 @@ contract IntegratorShareTest is SetupTest {
         uint256 offerId = _lenderOffer();
         uint256 t0 = _treasuryBal();
         _acceptVia(offerId, address(0));
-        assertEq(_treasuryBal() - t0, FEE - MATCHER);
+        assertEq(_treasuryBal() - t0, FEE);
         assertEq(_vaultBal(borrower), PRINCIPAL - FEE);
     }
 
@@ -360,7 +365,7 @@ contract IntegratorShareTest is SetupTest {
         vm.expectEmit(true, true, true, true, address(diamond));
         emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 0, false, LibIntegrator.Refusal.NotRegistered);
         _acceptVia(offerId, integ);
-        assertEq(_treasuryBal() - t0, FEE - MATCHER, "the unpaid share stays in the treasury leg");
+        assertEq(_treasuryBal() - t0, FEE, "the unpaid share stays in the treasury leg");
         assertEq(_vaultBal(borrower), PRINCIPAL - FEE);
     }
 
@@ -373,7 +378,7 @@ contract IntegratorShareTest is SetupTest {
         emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 0, false, LibIntegrator.Refusal.Suspended);
         _acceptVia(offerId, integ);
         assertEq(_vaultBal(payout), 0);
-        assertEq(_treasuryBal() - t0, FEE - MATCHER);
+        assertEq(_treasuryBal() - t0, FEE);
         assertEq(reg.getIntegrator(integ).loansBrought, 1, "a suspended entry's loans still count");
     }
 
@@ -387,7 +392,7 @@ contract IntegratorShareTest is SetupTest {
         emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 0, false, LibIntegrator.Refusal.BorrowerIsIntegrator);
         _acceptVia(offerId, integ);
         assertEq(_vaultBal(payout), 0);
-        assertEq(_treasuryBal() - t0, FEE - MATCHER);
+        assertEq(_treasuryBal() - t0, FEE);
     }
 
     function test_failedDelivery_shareToTheReserve_loanStillOpens() public {
@@ -398,39 +403,69 @@ contract IntegratorShareTest is SetupTest {
         );
         uint256 t0 = _treasuryBal();
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, SHARE_10PCT, false, LibIntegrator.Refusal.None);
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, SLICE, false, LibIntegrator.Refusal.None);
         uint256 loanId = _acceptVia(offerId, integ);
         assertGt(loanId, 0);
         assertEq(_vaultBal(payout), 0);
-        assertEq(_treasuryBal() - t0, FEE - MATCHER, "the undelivered share went to the reserve");
+        assertEq(_treasuryBal() - t0, FEE, "the undelivered share went to the reserve");
         assertEq(_vaultBal(borrower), PRINCIPAL - FEE);
     }
 
-    function test_ceilingBindsTheIntegrator() public {
-        _register(integ, payout, 5000, "Acme");
-        FeeLevelsFacet(address(diamond)).setFeeShareCeiling(4000);
+    /// An entry's own rate below the slice is what it is paid: 10% of 20.
+    function test_entryRateBelowTheSlice_isPaid() public {
+        _register(integ, payout, 1000, "Acme");
         uint256 offerId = _lenderOffer();
         uint256 t0 = _treasuryBal();
-        // 40% of the 10 above the floor is 4; the matcher's 0.1 is filled
-        // first, so the integrator's 5 is held to 3.9.
-        uint256 cut = 4 ether - MATCHER;
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, cut, true, LibIntegrator.Refusal.None);
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 2 ether, true, LibIntegrator.Refusal.None);
         _acceptVia(offerId, integ);
-        assertEq(_vaultBal(payout), cut);
-        assertEq(_treasuryBal() - t0, FEE - 4 ether);
+        assertEq(_vaultBal(payout), 2 ether);
+        assertEq(_treasuryBal() - t0, FEE - 2 ether);
     }
 
-    function test_ceiling_bounds() public {
-        FeeLevelsFacet levels = FeeLevelsFacet(address(diamond));
+    /// Lowering the slice below an entry's own rate holds the entry to the
+    /// slice, so the settings alone keep the remainder at least half.
+    function test_sliceLowered_bindsTheEntryRate() public {
+        _register(integ, payout, 2000, "Acme");
+        reg.setIntegratorDefaultRate(1000);
+        uint256 offerId = _lenderOffer();
+        uint256 t0 = _treasuryBal();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 2 ether, true, LibIntegrator.Refusal.None);
+        _acceptVia(offerId, integ);
+        assertEq(_vaultBal(payout), 2 ether);
+        assertEq(_treasuryBal() - t0, FEE - 2 ether);
+    }
+
+    event IntegratorDefaultRateSet(address indexed by, uint256 oldRateBps, uint256 newRateBps);
+
+    /// The slice setter takes zero (no integrator slice), states who changed
+    /// it and the old and new values, and is admin only.
+    function test_sliceSetter_zeroEventAndAdminOnly() public {
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit IntegratorDefaultRateSet(address(this), 2000, 0);
+        reg.setIntegratorDefaultRate(0);
+        (uint256 slice,) = reg.getIntegratorShareSettings();
+        assertEq(slice, 0, "zero is a value, not 'use the default'");
+        vm.prank(makeAddr("stranger"));
         vm.expectRevert();
-        levels.setFeeShareCeiling(3999);
-        vm.expectRevert();
-        levels.setFeeShareCeiling(7001);
-        levels.setFeeShareCeiling(7000);
-        assertEq(levels.getFeeShareCeiling(), 7000);
-        levels.setFeeShareCeiling(0);
-        assertEq(levels.getFeeShareCeiling(), 6000, "0 restores the default");
+        reg.setIntegratorDefaultRate(1000);
+    }
+
+    /// No slice reaches a party to the loan: an integrator whose declared
+    /// addresses include the lender is refused, and its slice stays in the
+    /// remainder.
+    function test_lenderIsTheIntegrator_sliceStaysInTheRemainder() public {
+        address[] memory declared = new address[](1);
+        declared[0] = lender;
+        reg.setIntegrator(integ, payout, 0, "Acme", declared);
+        uint256 offerId = _lenderOffer();
+        uint256 t0 = _treasuryBal();
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, 0, false, LibIntegrator.Refusal.LenderIsIntegrator);
+        _acceptVia(offerId, integ);
+        assertEq(_vaultBal(payout), 0);
+        assertEq(_treasuryBal() - t0, FEE);
     }
 
     function test_borrowerOffer_integratorPaidOnAccept() public {
@@ -443,13 +478,13 @@ contract IntegratorShareTest is SetupTest {
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         uint256 t0 = _treasuryBal();
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, SHARE_10PCT, true, LibIntegrator.Refusal.None);
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, offerId, SLICE, true, LibIntegrator.Refusal.None);
         // The lender accepts; any integrator it names is ignored.
         uint256 loanId =
             LibAcceptTestSigner.signAndAcceptVia(address(diamond), lender, lenderPk, offerId, makeAddr("lenderDoor"));
         assertEq(loanId, _nextLoanId() - 1);
-        assertEq(_vaultBal(payout), SHARE_10PCT);
-        assertEq(_treasuryBal() - t0, FEE - SHARE_10PCT - _matcherOf(lender));
+        assertEq(_vaultBal(payout), SLICE);
+        assertEq(_treasuryBal() - t0, FEE - SLICE, "the accepting lender is a party: no matcher slice");
     }
 
     /// A match fills the borrower's offer, so it reads that offer's
@@ -465,11 +500,11 @@ contract IntegratorShareTest is SetupTest {
         LibTestTiming.waitOutTermsAge(address(diamond), bo);
         uint256 t0 = _treasuryBal();
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, bo, SHARE_10PCT, true, LibIntegrator.Refusal.None);
+        emit IntegratorShareSettled(_nextLoanId(), integ, mockERC20, bo, SLICE, true, LibIntegrator.Refusal.None);
         uint256 loanId = OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
         assertEq(loanId, _nextLoanId() - 1);
-        assertEq(_vaultBal(payout), SHARE_10PCT);
-        assertEq(_treasuryBal() - t0, FEE - MATCHER - SHARE_10PCT);
+        assertEq(_vaultBal(payout), SLICE);
+        assertEq(_treasuryBal() - t0, FEE - MATCHER - SLICE);
     }
 
     function test_lenderOffer_lenderNamedIntegratorIgnored() public {
@@ -482,7 +517,7 @@ contract IntegratorShareTest is SetupTest {
         uint256 t0 = _treasuryBal();
         _acceptVia(offerId, address(0));
         assertEq(_vaultBal(payout), 0, "a lender's offer earns no share");
-        assertEq(_treasuryBal() - t0, FEE - MATCHER);
+        assertEq(_treasuryBal() - t0, FEE);
         assertEq(reg.getIntegrator(integ).loansBrought, 0);
     }
 
@@ -492,16 +527,17 @@ contract IntegratorShareTest is SetupTest {
         return FeeEntitlementFacet(address(diamond)).getFeeEntitlement(loanId).keptFeeOpen;
     }
 
-    /// @dev #3360 — a direct accept through the real fee host: the matcher's
-    ///      and the integrator's shares leave the fee, so the kept fee the loan
-    ///      records is the rest, which is exactly what the treasury received.
+    /// @dev #3360 — a direct accept through the real fee host: the
+    ///      integrator's slice leaves the fee (no matcher slice: the accepting
+    ///      party made the fill), so the kept fee the loan records is the
+    ///      rest, which is exactly what the treasury received.
     function test3360_keptFee_directAccept_netOfMatcherAndIntegrator() public {
         _register(integ, payout, 0, "Acme");
         uint256 offerId = _lenderOffer();
         uint256 t0 = _treasuryBal();
         uint256 loanId = _acceptVia(offerId, integ);
         uint256 kept = _keptFee(loanId);
-        assertEq(kept, FEE - MATCHER - SHARE_10PCT, "the matcher's and integrator's shares are not kept");
+        assertEq(kept, FEE - SLICE, "the matcher's and integrator's shares are not kept");
         assertEq(kept, _treasuryBal() - t0, "kept = what the fee host received");
     }
 
@@ -518,22 +554,17 @@ contract IntegratorShareTest is SetupTest {
         uint256 t0 = _treasuryBal();
         uint256 loanId = OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
         uint256 kept = _keptFee(loanId);
-        assertEq(kept, FEE - MATCHER - SHARE_10PCT, "match core: shares are not kept");
+        assertEq(kept, FEE - MATCHER - SLICE, "match core: shares are not kept");
         assertEq(kept, _treasuryBal() - t0, "kept = what the fee host received");
     }
 
-    /// @dev #3360 — with no integrator named, only the matcher's share leaves.
+    /// @dev #3360 — with no integrator named and no third-party matcher, the
+    ///      whole fee is kept.
     function test3360_keptFee_noIntegrator_onlyMatcherShareLeaves() public {
         uint256 offerId = _lenderOffer();
         uint256 t0 = _treasuryBal();
         uint256 loanId = _acceptVia(offerId, address(0));
-        assertEq(_keptFee(loanId), FEE - MATCHER);
+        assertEq(_keptFee(loanId), FEE);
         assertEq(_keptFee(loanId), _treasuryBal() - t0);
-    }
-
-    /// @dev The matcher's 1% of the above-floor part (the accepting caller is
-    ///      the matcher on a direct accept).
-    function _matcherOf(address) internal pure returns (uint256) {
-        return MATCHER;
     }
 }

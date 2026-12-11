@@ -226,10 +226,12 @@ Zwei Gebühren, beide klein:
   einem 30-Tage-Kredit zu 8 % APR über 1.000 USDC verdient der
   Kreditgeber ~6,58 USDC Zinsen, davon sind ~0,132 USDC die
   Zinsgebühr beim Standard-Satz.
-- **Kreditinitiierungsgebühr** — eine einmalige Gebühr auf den
-  Verleihbetrag, vom Kreditnehmer bei der Erstellung gezahlt. Ihr
-  Tarif wird vor dem Start überarbeitet. Beim 30-Tage-Kredit über
-  1.000 USDC oben sind das nach heutigen Einstellungen `{liveValue:exampleInitiationFee}` USDC.
+- **Kreditinitiierungsgebühr** — ein Anteil des Verleihbetrags, der
+  pro Tag der Laufzeit des Kredits berechnet wird, vom Kreditnehmer bei der
+  Erstellung gezahlt: `{liveValue:loanInitiationFeeBps}` % über die ersten
+  `{liveValue:lifFirstPeriodDays}` Tage, tageweise, danach `{liveValue:lifYearlyBps}` % pro Jahr,
+  tageweise, für jeden weiteren Tag. Beim 30-Tage-Kredit über
+  1.000 USDC oben sind das `{liveValue:exampleInitiationFee}` USDC.
 
 Beide Gebühren können um **bis zu `{liveValue:tier4DiscountBps}` %
 rabattiert** werden, indem Sie VPFI im Vault halten (siehe unten).

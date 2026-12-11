@@ -203,7 +203,7 @@ function borrowerCtx(over = {}) {
     headroom: HEADROOM,
     topUp: TOP_UP,
     bound: BOUND,
-    lifTerms: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n },
+    lifTerms: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n },
     termDays: 30n,
     treasuryFeeBps: 200n,
     clamped: true,
@@ -350,7 +350,7 @@ describe('reviewTerms — the real loan-22 receipts', () => {
   it('the borrower review is refused on a wrong payoff, fee or lifetime branch', () => {
     expect(compareBorrowerReceipt(BORROWER_ROWS, borrowerCtx({ payoffNow: 5_100_000_000_000_000n })).mismatches.length).toBeGreaterThan(0);
     expect(
-      compareBorrowerReceipt(BORROWER_ROWS, borrowerCtx({ lifTerms: { baseBps: 30n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n } })).mismatches,
+      compareBorrowerReceipt(BORROWER_ROWS, borrowerCtx({ lifTerms: { firstPeriodBps: 30n, firstPeriodDays: 30n, yearlyBps: 50n } })).mismatches,
     ).toHaveLength(1);
     // #3649: the same settings at a longer new term charge more than the
     // base rate, so a review still printing 0.2% is refused.

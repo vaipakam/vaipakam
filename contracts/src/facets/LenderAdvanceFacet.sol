@@ -654,7 +654,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         LibEncumbrance.unlienLendingBalance(slotOwner, lend, p.amount);
         // #3396 — a fee the treasury refuses stays in the slot owner's vault
         // under a lien for the treasury; `feePaid` is then 0.
-        uint256 feePaid = p.fee == 0 ? 0 : LibFacet.treasuryShareOrPark(1, slotOwner, lend, p.fee, LibFeeFloor.initiation(p.amount));
+        uint256 feePaid = p.fee == 0 ? 0 : LibFacet.treasuryShareOrPark(1, slotOwner, lend, p.fee, LibFeeFloor.initiation());
         uint256 send = p.amount - p.fee;
         LibAdvancePayAuth.authorize(loanId, LibAdvancePayAuth.TO_HOLDER, send);
         received = LibVaultOutflow.toAdvanceHolder(slotOwner, lend, send, loanId, loan.lenderTokenId);

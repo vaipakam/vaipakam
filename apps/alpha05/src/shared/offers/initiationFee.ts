@@ -1,11 +1,11 @@
 /**
- * #3649 — the loan initiation fee's TERM RULE, as the protocol applies it.
- * The fee is not one flat rate: it depends on the loan's agreed term, under
- * four settings the protocol reports (`getLoanInitiationFeeTerms`):
+ * #4226 — the loan opening fee's RULE, as the protocol applies it. Under
+ * three settings the protocol reports (`getLoanInitiationFee`):
  *
- * - the base rate for a term up to the base term;
- * - from there a straight line to the yearly rate at the one-year point;
- * - past the one-year point, the yearly rate pro rata (yearly × term / year).
+ * - a term up to the first period pays the first-period rate by the day
+ *   (rate × term / first period);
+ * - a longer term pays the first-period rate plus the yearly rate by the day
+ *   after the first period (rate + yearly × (term − first period) / 365).
  *
  * The rate is a fraction of one basis point; the fee on an amount is
  * `amount × num / (den × 10 000)`, rounded down, as the protocol charges it.
@@ -18,35 +18,40 @@ type Hex = `0x${string}`;
 
 const FEE_LEVELS = FeeLevelsFacetABI as Abi;
 const BPS = 10_000n;
+/** The rule's year, in days (fixed in the protocol, not a setting). */
+export const LIF_YEAR_DAYS = 365n;
 
-/** The four settings in force, defaults already resolved by the protocol. */
+/** The three settings in force, defaults resolved by the protocol. */
 export interface LifTerms {
-  /** Rate for a term up to `baseTermDays`, in basis points. */
-  baseBps: bigint;
-  /** The longest term charged the base rate, in days. */
-  baseTermDays: bigint;
-  /** Rate at `yearDays`, and the yearly rate pro rata beyond it. */
+  /** The rate a loan of the whole first period pays, in basis points. */
+  firstPeriodBps: bigint;
+  /** The first period, in days. */
+  firstPeriodDays: bigint;
+  /** The yearly rate added by the day after the first period, in basis points. */
   yearlyBps: bigint;
-  /** The rule's one-year point, in days. */
-  yearDays: bigint;
+}
+
+/** The settings from `getLoanInitiationFee`'s answer (output order: the
+ *  three settings, then their four bounds). */
+export function lifTermsOf(r: readonly bigint[]): LifTerms {
+  return { firstPeriodBps: r[0]!, firstPeriodDays: r[1]!, yearlyBps: r[2]! };
 }
 
 export async function readLifTerms(client: PublicClient, diamond: Hex): Promise<LifTerms> {
-  const [baseBps, baseTermDays, yearlyBps, yearDays] = (await client.readContract({
+  const r = (await client.readContract({
     address: diamond,
     abi: FEE_LEVELS,
-    functionName: 'getLoanInitiationFeeTerms',
-  })) as readonly [bigint, bigint, bigint, bigint];
-  return { baseBps, baseTermDays, yearlyBps, yearDays };
+    functionName: 'getLoanInitiationFee',
+  })) as readonly bigint[];
+  return lifTermsOf(r);
 }
 
 /** The rate for an agreed term of `termDays`, as `num / den` basis points. */
 export function lifRateFraction(terms: LifTerms, termDays: number | bigint): { num: bigint; den: bigint } {
   const t = BigInt(termDays);
-  const { baseBps: b, baseTermDays: t0, yearlyBps: y, yearDays: d } = terms;
-  if (t <= t0) return { num: b, den: 1n };
-  if (t <= d) return { num: b * (d - t) + y * (t - t0), den: d - t0 };
-  return { num: y * t, den: d };
+  const { firstPeriodBps: r1, firstPeriodDays: n, yearlyBps: y } = terms;
+  if (t <= n) return { num: r1 * t, den: n };
+  return { num: r1 * LIF_YEAR_DAYS + y * (t - n), den: LIF_YEAR_DAYS };
 }
 
 /** The fee on `amount` for `termDays`, before any discount, rounded down. */
@@ -74,5 +79,5 @@ export function lifRateText(terms: LifTerms, termDays: number | bigint): string 
 
 /** Whether two reads of the settings agree. */
 export function sameLifTerms(a: LifTerms, b: LifTerms): boolean {
-  return a.baseBps === b.baseBps && a.baseTermDays === b.baseTermDays && a.yearlyBps === b.yearlyBps && a.yearDays === b.yearDays;
+  return a.firstPeriodBps === b.firstPeriodBps && a.firstPeriodDays === b.firstPeriodDays && a.yearlyBps === b.yearlyBps;
 }

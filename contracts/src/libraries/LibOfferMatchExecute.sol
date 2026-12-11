@@ -730,11 +730,11 @@ library LibOfferMatchExecute {
             mr.matchAmount,
             mr.matchRateBps,
             lenderRemaining,
-            // lifMatcherFee (event display, gross): the matcher share of the
-            // LIST-rate LIF. #1352 — the actual matcher payment inside
-            // `_acceptOffer` is on the borrower's HoldOnly-DISCOUNTED LIF, so a
-            // consenting tier-holder's real matcher fee is lower than this
-            // figure; the exact paid amount is the on-chain transfer. Computed
+            // lifMatcherFee (event display, gross): the matcher slice of the
+            // LIST-rate fee. The slice actually paid is of the fee CHARGED
+            // (after the holder's discount and the invited reduction, #4226),
+            // so it can be lower than this figure; `MatcherSliceSettled`
+            // states the slice paid and whether it was delivered. Computed
             // at the list rate here on purpose: threading the borrower's
             // hold-tier discount into this facet inlines the discount resolver
             // and pushes OfferMatchFacet past the EIP-170 runtime-size limit,

@@ -31,7 +31,7 @@ import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import type { BookRow } from '../offers/book';
-import { lifFeeOf, sameLifTerms, type LifTerms } from '../offers/initiationFee';
+import { lifFeeOf, lifTermsOf, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import { answerOrNull } from '../reads/answer';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import type { LegOutcome } from '../tx/outcome';
@@ -238,10 +238,9 @@ export interface MatchSettings {
   switchOn: boolean | null;
   /** The initiation fee's term rule (#3649). */
   lif: LifTerms | null;
+  /** The matcher's slice of the opening fee charged (`getLifMatcherFeeBps`,
+   *  #4226), paid only to a sender who is neither party to the loan. */
   matcherBps: bigint | null;
-  /** The treasury's initiation floor (`getTreasuryFeeFloors`, first value):
-   *  the matcher's share is sized on the fee above it (#3649 stage 3). */
-  floorBps: bigint | null;
   /** Whether a matching-capacity limit is in force (the solver curve has a
    *  free tier); null when unread. */
   capacityLimited: boolean | null;
@@ -264,15 +263,14 @@ export async function readMatchSettings(c: PublicClient, diamond: Hex, blockNumb
   const at = { blockNumber };
   const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) =>
     answerOrNull(c.readContract({ address: diamond, abi, functionName, args, ...at }) as Promise<T>);
-  const [switchOn, lifRaw, matcherBps, floors, curve] = await Promise.all([
+  const [switchOn, lifRaw, matcherBps, curve] = await Promise.all([
     read<boolean>(CONFIG, 'getPartialFillEnabled'),
-    read<readonly [bigint, bigint, bigint, bigint]>(FEE_LEVELS, 'getLoanInitiationFeeTerms'),
+    read<readonly bigint[]>(FEE_LEVELS, 'getLoanInitiationFee'),
     read<bigint>(CONFIG, 'getLifMatcherFeeBps'),
-    read<readonly [bigint, bigint]>(FEE_LEVELS, 'getTreasuryFeeFloors'),
     read<{ freeTier: bigint }>(CAPACITY, 'getCapacityCurve', [SOLVER_ROLE]),
   ]);
-  const lif = lifRaw === null ? null : { baseBps: lifRaw[0], baseTermDays: lifRaw[1], yearlyBps: lifRaw[2], yearDays: lifRaw[3] };
-  return { switchOn, lif, matcherBps, floorBps: floors === null ? null : floors[0], capacityLimited: curve === null ? null : curve.freeTier > 0n };
+  const lif = lifRaw === null ? null : lifTermsOf(lifRaw);
+  return { switchOn, lif, matcherBps, capacityLimited: curve === null ? null : curve.freeTier > 0n };
 }
 
 export async function readPairVerdict(c: PublicClient, diamond: Hex, pair: MatchPair, sender: Hex, blockNumber: bigint): Promise<PairVerdict | null> {
@@ -325,15 +323,13 @@ export function bandState(found: Pick<OverlapPairs, 'pairs' | 'crossed' | 'ownLe
 }
 
 /** The most the sender's share can be for a match of `amount` over a term
- *  of `termDays`: the matcher's part of the full initiation fee at that term
- *  (#3649: the fee is term-scaled) above the treasury's floor, which the
- *  protocol rounds up (#3649 stage 3: the matcher is paid from the reserve's
- *  part, never the treasury's), the share rounded down as the protocol
- *  rounds it. A borrower's fee discount lowers it. */
-export function shareAtMost(amount: bigint, lif: LifTerms, termDays: bigint, matcherBps: bigint, floorBps: bigint): bigint {
-  const fee = lifFeeOf(amount, lif, termDays);
-  const floor = (amount * floorBps + 9_999n) / 10_000n;
-  return fee > floor ? ((fee - floor) * matcherBps) / 10_000n : 0n;
+ *  of `termDays` (#4226): the matcher's slice of the list initiation fee at
+ *  that term (#3649: the fee is term-scaled), rounded down as the protocol
+ *  rounds it. The protocol sizes the slice on the fee the borrower is
+ *  charged, so a borrower's fee discount or invitation reduction can only
+ *  lower it. It is paid only to a sender who is neither party to the loan. */
+export function shareAtMost(amount: bigint, lif: LifTerms, termDays: bigint, matcherBps: bigint): bigint {
+  return (lifFeeOf(amount, lif, termDays) * matcherBps) / 10_000n;
 }
 
 /** The review of one match, read at one block. */
@@ -401,7 +397,7 @@ export function matchChanged(a: MatchReview, b: MatchReview, copy: Pick<CopyAcce
   const sb = b.settings;
   if (sa.switchOn !== sb.switchOn) return text('matchBand.changedSwitch');
   const lifMoved = sa.lif === null || sb.lif === null ? sa.lif !== sb.lif : !sameLifTerms(sa.lif, sb.lif);
-  if (lifMoved || sa.matcherBps !== sb.matcherBps || sa.floorBps !== sb.floorBps) return text('matchBand.changedShare');
+  if (lifMoved || sa.matcherBps !== sb.matcherBps) return text('matchBand.changedShare');
   if (sa.capacityLimited !== sb.capacityLimited) return text('matchBand.changedCapacity');
   if ((a.dryRun === null) !== (b.dryRun === null) || (a.dryRun === 'unread') !== (b.dryRun === 'unread')) return text('matchBand.changedVerdict');
   return null;
@@ -412,9 +408,9 @@ export type AmountWords = (asset: Hex, v: bigint, exact?: boolean) => string;
 
 /** The share line: what it is at most, or why it cannot be stated. */
 export function shareText(amount: bigint, termDays: bigint, lending: Hex, s: MatchSettings, words: AmountWords, copy: Copy, exact = false): string {
-  if (s.lif === null || s.matcherBps === null || s.floorBps === null) return copy.text('matchBand.shareUnread');
+  if (s.lif === null || s.matcherBps === null) return copy.text('matchBand.shareUnread');
   return copy.format('matchBand.shareAtMost', {
-    amount: words(lending, shareAtMost(amount, s.lif, termDays, s.matcherBps, s.floorBps), exact),
+    amount: words(lending, shareAtMost(amount, s.lif, termDays, s.matcherBps), exact),
     pct: formatBps(s.matcherBps),
   });
 }

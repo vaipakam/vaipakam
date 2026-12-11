@@ -2707,7 +2707,7 @@
       "lenderRentalFee": "Vaipakam은 당신이 얻는 rental fees의 {{pct}}를 보유합니다.",
       "lateFee": "연체 상환은 첫날 이후 미상환 금액의 1%가 추가되며, 하루에 0.5%씩 증가하고 최대 5%까지 부과됩니다.",
       "faqQuestion": "Vaipakam은 어떤 수수료를 부과하나요?",
-      "faqAnswer": "Vaipakam은 차입 금액에 대해 대출 기간에 따라 달라지는 대출 개시 수수료를 부과합니다. 기간 {{baseDays}}일까지는 {{basePct}}, 이후 {{yearDays}}일에 {{yearPct}}까지 고르게 오르며, {{yearDays}}일을 넘으면 기간 {{yearDays}}일마다 {{yearPct}}가 비례하여 적용됩니다. Vaipakam은 당신이 얻는 interest의 {{yieldPct}}를 보유합니다. late repayment는 첫날 이후 outstanding amount의 1%를 더하고, 하루 0.5%씩 증가하며, 5%가 cap입니다. network gas는 별도이며 Vaipakam이 아니라 blockchain에 지급됩니다.",
+      "faqAnswer": "Vaipakam은 차입 금액에 대해 대출 기간에 따라 달라지는 대출 개시 수수료를 부과합니다. 기간 {{firstDays}}일에 {{firstPct}}, 더 짧은 기간은 일할로 적용되며, {{firstDays}}일을 넘으면 {{firstPct}}에 넘은 날짜만큼 연 {{yearPct}}가 일할로 더해집니다. Vaipakam은 당신이 얻는 interest의 {{yieldPct}}를 보유합니다. late repayment는 첫날 이후 outstanding amount의 1%를 더하고, 하루 0.5%씩 증가하며, 5%가 cap입니다. network gas는 별도이며 Vaipakam이 아니라 blockchain에 지급됩니다.",
       "faqAnswerGeneric": "Vaipakam은 차입 금액에 대해 대출 기간과 함께 커지는 대출 개시 수수료를 부과하고 대출자가 얻는 이자의 일부를 가져갑니다. 연체 상환은 첫날 이후 미상환 금액의 1%가 추가되며, 하루에 0.5%씩 증가하고 최대 5%까지 부과됩니다. 네트워크 가스는 별도이며 Vaipakam이 아니라 블록체인으로 갑니다. 정확한 현재 금리를 보려면 지갑을 연결하세요."
     },
     "faucet": {
@@ -3079,6 +3079,7 @@
         "LenderIntentRateTermsSet": "Auto-lend 금리 연동 설정",
         "RelendReturnsSet": "돌아온 자금을 다시 빌려주는 Auto-lend 설정 변경됨",
         "IntegratorShareSettled": "통합사 수수료 몫 정산",
+        "MatcherSliceSettled": "매처 수수료 몫 정산",
         "ReferralShareSettled": "추천 수수료 몫 정산",
         "InviterBound": "초대 수락",
         "AccountClawedBack": "잔액을 복구 주소로 이동",
@@ -3661,17 +3662,15 @@
       "feesHeading": "수수료",
       "treasuryFee": "트레저리 수수료",
       "treasuryFeeHint": "정산 시 이자에서 차감되는 몫.",
-      "loanInitiationFee": "대출 개시 수수료, 기본 요율",
-      "loanInitiationFeeHint": "수락 시 한 번, 가장 짧은 기간에 적용됩니다. 기간이 길수록 요율이 오릅니다.",
-      "lifBaseTerm": "대출 개시 수수료, 기본 기간",
-      "lifBaseTermHint": "기본 요율이 적용되는 가장 긴 기간.",
+      "loanInitiationFee": "대출 개시 수수료, 첫 기간 요율",
+      "loanInitiationFeeHint": "수락 시 한 번 부과됩니다: 첫 기간 전체 대출의 요율입니다. 더 짧은 대출은 일할로 냅니다.",
+      "lifFirstPeriod": "대출 개시 수수료, 첫 기간",
+      "lifFirstPeriodHint": "첫 기간 요율이 적용되는 일수입니다. 이 기간 이하의 대출은 그 요율을 일할로 냅니다.",
       "lifYearlyRate": "대출 개시 수수료, 연간 요율",
-      "lifYearlyRateHint": "1년 지점의 요율이며, 더 긴 기간은 이 요율을 연 단위로 비례해 냅니다. 기본 기간과 1년 지점 사이에서는 요율이 직선으로 오릅니다.",
-      "lifYearPoint": "대출 개시 수수료, 1년 지점",
-      "lifYearPointHint": "연간 요율에 도달하는 기간.",
+      "lifYearlyRateHint": "첫 기간 이후 일할로 더해집니다: 더 긴 대출은 첫 기간 요율에 첫 기간을 넘는 기간 1년마다 이 요율을 비례해 더해 냅니다.",
       "liquidationHandlingFee": "청산 처리 수수료",
       "matcherFee": "매처 수수료",
-      "matcherFeeHint": "매칭을 제출한 사람에게 지급됩니다: 개설 수수료 중 트레저리 하한을 넘는 부분에 이 비율을 적용하며, 추천 할인 전의 수수료로 계산합니다. 차입자 본인의 즉시 대출에는 지급되지 않습니다.",
+      "matcherFeeHint": "매칭을 제출한 제3자에게만 지급되며, 해당 대출의 차입자나 대출자에게는 지급되지 않습니다: 차입자에게 부과되는 개설 수수료 중 이 비율입니다. 직접 오퍼를 수락하면 지급되지 않으며, 차입자 본인의 즉시 대출에도 지급되지 않습니다.",
       "riskHeading": "위험",
       "maxSlippage": "청산 최대 슬리피지",
       "maxIncentive": "청산자 최대 인센티브",
@@ -5369,6 +5368,10 @@
     "VaultOwnBalanceShort": "내 볼트에 있는 이 자산의 자체 잔액이 이 지급에 부족합니다. 대출, 오퍼, 예비금 또는 다른 당사자를 위해 보유된 돈으로는 지급할 수 없습니다. 볼트에 추가하거나 지갑에서 지급하세요.",
     "CrossCheckReadingNeeded": "이 자산의 가격이 한동안 바뀌지 않았고 교차 확인 출처도 이를 확인하는 최신 읽기를 게시하지 않아, 이 단계에서는 가격을 신뢰할 수 없습니다. 새 차입이나 출금은 읽기를 기다립니다. 청산이나 채무불이행은 침묵이 온체인에 알려지고 대기 시간이 모두 지난 뒤 진행될 수 있습니다. 잠시 후 다시 시도하세요.",
     "VaultRepayNeedsErc20Loan": "ERC-20 대출 자산의 대출만 볼트에서 상환할 수 있습니다. 이 대출은 지갑에서 상환하세요.",
-    "ExternalUrlBaseInvalid": "포지션 토큰의 링크 기본 주소가 거부되었습니다. 앱 출처만이어야 합니다. https://로 시작하고, 따옴표·백슬래시·공백이 없는 일반 인쇄 가능 문자를 쓰며, 슬래시로 끝나면 안 됩니다. 표시된 위치는 처음 잘못된 문자입니다. 아무것도 변경되지 않았습니다."
+    "ExternalUrlBaseInvalid": "포지션 토큰의 링크 기본 주소가 거부되었습니다. 앱 출처만이어야 합니다. https://로 시작하고, 따옴표·백슬래시·공백이 없는 일반 인쇄 가능 문자를 쓰며, 슬래시로 끝나면 안 됩니다. 표시된 위치는 처음 잘못된 문자입니다. 아무것도 변경되지 않았습니다.",
+    "InvalidTreasuryFeeSplit": "개시 수수료 잔여분 중 재무부 몫은 25%에서 75% 사이여야 하며, 이자 몫에 대한 재무부 하한은 5% 이하이면서 적용 중인 이자 몫의 절반 이하여야 합니다. 아무것도 변경되지 않았습니다.",
+    "SlicesAboveLimit": "개시 수수료 중 매처, 통합자, 초대자 몫의 합계는 청구된 수수료의 50%를 넘을 수 없으며, 잔여분이 절반 미만이 되지 않도록 합니다. 먼저 다른 몫을 낮추세요. 아무것도 변경되지 않았습니다.",
+    "InvalidLoanInitiationFee": "개시 수수료 설정이 한도를 벗어났습니다. 첫 기간 요율은 0%에서 0.5%, 첫 기간은 7일에서 90일, 그 이후의 연 요율은 0%에서 2%까지 가능합니다. 아무것도 변경되지 않았습니다.",
+    "SliceAboveLimit": "개시 수수료의 한 몫은 청구된 수수료의 30%를 넘을 수 없습니다. 아무것도 변경되지 않았습니다."
   }
 }

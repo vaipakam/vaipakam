@@ -91,7 +91,7 @@ describe('refinanceWalletPullOf', () => {
   // #3042 — the new principal less its initiation fee pays the old lender
   // inside the accept, so the wallet pays only the rest of the payoff.
   // #3649 — the fee is term-scaled; at a 30-day request it is the base rate.
-  const lif = { requestAmount: 0n, lifTerms: { baseBps: 20, baseTermDays: 30, yearlyBps: 50, yearDays: 365 }, termDays: 30 };
+  const lif = { requestAmount: 0n, lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50 }, termDays: 30 };
   const net = (amount: bigint) => amount - (amount * 20n) / 10_000n;
 
   it('is the payoff minus the net new principal (interest + initiation fee)', () => {
@@ -126,10 +126,13 @@ describe('refinanceWalletPullOf', () => {
 
   it('takes the fee at the request\'s own term (#3649)', () => {
     const asOf = live.startTime + DAY;
-    // A one-year request pays the yearly rate (50 bps), not the base rate.
+    // #4226 — a one-year request pays the first-period rate plus the
+    // yearly rate (50 bps here) by the day for the 335 days past the first
+    // period, not the first-period rate alone.
+    const fee = (live.principal * (20n * 365n + 50n * 335n)) / (365n * 10_000n);
     expect(
       refinanceWalletPullOf(live, { ...lif, requestAmount: live.principal, termDays: 365 }, asOf),
-    ).toBe(refinancePayoffOf(live, asOf) - (live.principal - (live.principal * 50n) / 10_000n));
+    ).toBe(refinancePayoffOf(live, asOf) - (live.principal - fee));
   });
 });
 
