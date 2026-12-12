@@ -2985,6 +2985,7 @@
         "HeldLegReleased": "سُلِّمت دفعة المُقرض المحتجزة",
         "LenderLegPaid": "دُفعت دفعة المُقرض",
         "RepaymentPaidFromVault": "سداد مدفوع من Vault",
+        "RepaidWithVaultAsset": "سداد ببيع رمز من Vault",
         "CollateralAddedFromVault": "ضمان مضاف من Vault",
         "ForcedSaleFallbackDeferred": "فشل بيع الضمان؛ يمكن إعادة المحاولة",
         "ExtensionFeeCharged": "دُفعت رسوم الإنشاء عن المدة المضافة",

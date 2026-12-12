@@ -2985,6 +2985,7 @@
         "HeldLegReleased": "Paiement retenu au prêteur livré",
         "LenderLegPaid": "Paiement au prêteur effectué",
         "RepaymentPaidFromVault": "Remboursement payé depuis le Vault",
+        "RepaidWithVaultAsset": "Remboursé par la vente d’un jeton du Vault",
         "CollateralAddedFromVault": "Garantie ajoutée depuis le Vault",
         "ForcedSaleFallbackDeferred": "Échec de la vente de la garantie ; elle peut être retentée",
         "ExtensionFeeCharged": "Frais de mise en place payés pour la durée ajoutée",

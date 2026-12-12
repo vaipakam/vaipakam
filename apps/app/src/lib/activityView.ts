@@ -180,6 +180,9 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // vault; each is emitted beside the ordinary repayment or top-up event,
   // which represents the row.
   RepaymentPaidFromVault: { label: 'Repayment paid from vault', category: 'loan-repay', priority: 15 },
+  // #4210 — a repayment paid by selling another token from the holder's own
+  // vault; emitted beside the ordinary repayment event, which represents the row.
+  RepaidWithVaultAsset: { label: 'Repaid by selling a vault token', category: 'loan-repay', priority: 15 },
   CollateralAddedFromVault: { label: 'Collateral added from vault', category: 'collateral', priority: 15 },
   // A forced sale that failed and was deferred: the fallback opens only after
   // the minimum span, so the sale can be submitted again first.

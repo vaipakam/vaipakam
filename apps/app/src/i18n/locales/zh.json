@@ -2985,6 +2985,7 @@
         "HeldLegReleased": "保留的出借人款项已交付",
         "LenderLegPaid": "已向出借人付款",
         "RepaymentPaidFromVault": "从 Vault 支付的还款",
+        "RepaidWithVaultAsset": "出售 Vault 中的代币还款",
         "CollateralAddedFromVault": "从 Vault 追加的抵押品",
         "ForcedSaleFallbackDeferred": "抵押品出售失败；可以再次尝试",
         "ExtensionFeeCharged": "已支付新增期限的发起费",

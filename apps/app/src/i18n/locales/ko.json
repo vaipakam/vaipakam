@@ -2985,6 +2985,7 @@
         "HeldLegReleased": "보류된 대출자 지급 전달됨",
         "LenderLegPaid": "대출자 지급 완료",
         "RepaymentPaidFromVault": "Vault에서 상환",
+        "RepaidWithVaultAsset": "Vault 토큰을 매도해 상환",
         "CollateralAddedFromVault": "Vault에서 담보 추가",
         "ForcedSaleFallbackDeferred": "담보 매각 실패, 다시 시도할 수 있음",
         "ExtensionFeeCharged": "추가 기간의 개설 수수료 지급됨",

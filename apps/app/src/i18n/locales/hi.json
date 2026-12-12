@@ -2985,6 +2985,7 @@
         "HeldLegReleased": "ऋणदाता का रोका गया भुगतान पहुँचाया गया",
         "LenderLegPaid": "ऋणदाता को भुगतान किया गया",
         "RepaymentPaidFromVault": "Vault से पुनर्भुगतान",
+        "RepaidWithVaultAsset": "Vault के टोकन को बेचकर पुनर्भुगतान",
         "CollateralAddedFromVault": "Vault से संपार्श्विक जोड़ा गया",
         "ForcedSaleFallbackDeferred": "कोलैटरल की बिक्री विफल; इसे फिर से आज़माया जा सकता है",
         "ExtensionFeeCharged": "जोड़ी गई अवधि का आरंभ शुल्क चुकाया गया",

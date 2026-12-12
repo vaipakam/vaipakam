@@ -7354,6 +7354,7 @@ const copySource = {
       HeldLegReleased: 'Held lender payment delivered',
       LenderLegPaid: 'Lender payment made',
       RepaymentPaidFromVault: 'Repayment paid from vault',
+      RepaidWithVaultAsset: 'Repaid by selling a vault token',
       CollateralAddedFromVault: 'Collateral added from vault',
       ForcedSaleFallbackDeferred: 'Collateral sale failed; it can be tried again',
       ExtensionFeeCharged: 'Initiation fee paid for the added term',

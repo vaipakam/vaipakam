@@ -2985,6 +2985,7 @@
         "HeldLegReleased": "Einbehaltene Zahlung an den Kreditgeber zugestellt",
         "LenderLegPaid": "Zahlung an den Kreditgeber geleistet",
         "RepaymentPaidFromVault": "Rückzahlung aus dem Vault",
+        "RepaidWithVaultAsset": "Durch Verkauf eines Tokens aus dem Vault zurückgezahlt",
         "CollateralAddedFromVault": "Sicherheit aus dem Vault hinzugefügt",
         "ForcedSaleFallbackDeferred": "Sicherheitenverkauf fehlgeschlagen; er kann erneut versucht werden",
         "ExtensionFeeCharged": "Abschlussgebühr für die hinzugekommene Laufzeit bezahlt",

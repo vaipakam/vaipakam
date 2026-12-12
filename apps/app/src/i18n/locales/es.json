@@ -2985,6 +2985,7 @@
         "HeldLegReleased": "Pago retenido al prestamista entregado",
         "LenderLegPaid": "Pago al prestamista realizado",
         "RepaymentPaidFromVault": "Reembolso pagado desde el Vault",
+        "RepaidWithVaultAsset": "Reembolsado vendiendo un token del Vault",
         "CollateralAddedFromVault": "Garantía añadida desde el Vault",
         "ForcedSaleFallbackDeferred": "Falló la venta de la garantía; puede intentarse de nuevo",
         "ExtensionFeeCharged": "Comisión de apertura pagada por el plazo añadido",

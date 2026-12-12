@@ -2985,6 +2985,7 @@
         "HeldLegReleased": "保留中の貸し手への支払いを引き渡し",
         "LenderLegPaid": "貸し手への支払い済み",
         "RepaymentPaidFromVault": "Vault から返済",
+        "RepaidWithVaultAsset": "Vault 内のトークンを売却して返済",
         "CollateralAddedFromVault": "Vault から担保を追加",
         "ForcedSaleFallbackDeferred": "担保の売却に失敗（再試行可能）",
         "ExtensionFeeCharged": "追加期間の組成手数料を支払い",
