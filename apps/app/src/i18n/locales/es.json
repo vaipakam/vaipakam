@@ -5373,6 +5373,26 @@
     "InvalidTreasuryFeeSplit": "La parte del tesoro del resto de la comisión de apertura debe ser del 25 % al 75 %, y el mínimo del tesoro sobre la parte de intereses como máximo el 5 % y como máximo la mitad de la parte de intereses vigente. No se cambió nada.",
     "SlicesAboveLimit": "Las partes de la comisión de apertura del emparejador, del integrador y de quien invita no pueden superar juntas el 50 % de la comisión cobrada, para que el resto nunca sea menor que la mitad. Reduzca primero otra parte. No se cambió nada.",
     "InvalidLoanInitiationFee": "Un ajuste de la comisión de apertura está fuera de sus límites: la tasa del primer período puede ser del 0 % al 0,5 %, el primer período de 7 a 90 días y la tasa anual posterior del 0 % al 2 %. No se cambió nada.",
-    "SliceAboveLimit": "Una parte de la comisión de apertura puede ser como máximo el 30 % de la comisión cobrada. No se cambió nada."
+    "SliceAboveLimit": "Una parte de la comisión de apertura puede ser como máximo el 30 % de la comisión cobrada. No se cambió nada.",
+    "ConfidenceAtTop": "Este token ya tiene el nivel de confianza más alto y lo ha demostrado, así que no hay otro paso que dar.",
+    "ConfidenceStepNotDue": "El siguiente paso de confianza de este token aún no toca: la cadena no ha contado suficientes horas limpias para él. Inténtalo de nuevo cuando las horas contadas lleguen al número necesario; la vista de confianza del token muestra ambos.",
+    "KeeperRewardMaxTipWeiOutOfBounds": "El tope de la propina de recompensa del keeper está fuera de sus límites (0,001 a 100 gwei por unidad de gas). Elige un valor dentro de ellos, o 0 para el predeterminado. No se cambió nada.",
+    "ConfidenceHoldInvalid": "La retención del keeper indicaba un nivel igual o superior al más alto, o ningún motivo de la lista fija, así que se rechazó. No cambió nada.",
+    "NoRecoveryInForce": "Una recuperación necesita tu dirección de recuperación en vigor, y todavía no hay ninguna. Si hay una en espera, la recuperación se abre a la hora indicada; si no, configura una primero.",
+    "ExposureLimitReached": "Este préstamo llevaría el total comprometido en su activo de garantía por encima del límite actual de la plataforma para ese activo, así que no se envió nada. El rechazo indica el margen restante en unidades del activo. El margen vuelve a medida que se cierran préstamos en este activo o el activo demuestra mercados más profundos.",
+    "VaultAssetSaleBelowFloor": "La venta obtuvo menos que su mínimo, así que no se vendió nada. Inténtalo más tarde o con otras rutas.",
+    "ConfidenceNotLowered": "No hay ninguna rebaja de la gobernanza vigente sobre este token, así que no hay nada que levantar.",
+    "PledgeBelowLiens": "Se rechazó la corrección de la gobernanza del total comprometido de un activo: es inferior al total de los gravámenes de garantía activos del activo, que el rechazo indica. Fíjala en esa cifra o más, o ejecuta el recuento.",
+    "SaleProceedsShort": "Lo que obtendría la venta no cubre lo que el reembolso necesita ahora. No se movió nada. Vende un poco más o reembolsa una parte.",
+    "VaultAssetSaleAllRoutesFailed": "Ninguna ruta pudo vender el token por al menos el mínimo que fijaste. No se vendió nada. Inténtalo más tarde, o con otras rutas u otra cifra.",
+    "VaultAssetRepayNeedsErc20Loan": "Reembolsar vendiendo un token de tu Vault solo está disponible para un préstamo cuyo activo prestado es un ERC-20.",
+    "TooManyPendingRows": "Tu cuenta ya tiene el máximo de pagos en espera que puede tener a la vez (el número indicado). Libera uno que esté listo, o cancela uno, y vuelve a pedirlo.",
+    "KeeperRewardMaxPerCallVpfiOutOfBounds": "El tope de recompensa del keeper por llamada está fuera de sus límites (1 a 10.000 VPFI). Elige un valor dentro de ellos, o 0 para el predeterminado. No se cambió nada.",
+    "ConfidenceStepLapsed": "El paso de confianza de este token ha caducado o aún se está restableciendo, así que ninguna hora cuenta para el siguiente paso. Las lecturas deben reanudarse y estar limpias varias horas seguidas primero.",
+    "PledgeRecordShort": "Los nuevos préstamos con este activo de garantía están detenidos: una liberación tomó una vez más de lo que contenía el registro de la plataforma del total comprometido en él, así que el registro es insuficiente hasta que se corrija con un recuento de los gravámenes activos (cualquiera puede ejecutarlo) o por la gobernanza. Los préstamos ya abiertos no se ven afectados y no se envió nada.",
+    "VaultAssetUnpricedNeedsConsent": "Uno de estos tokens no tiene precio ahora. Indica el mínimo que aceptarás en el activo prestado y acepta vender sin precio, o elige otro token.",
+    "ConfidenceStepCapped": "La gobernanza ha rebajado el nivel de confianza de este token, así que no puede subir por encima de ese nivel hasta que se levante la rebaja.",
+    "VaultAssetNotSellable": "Elige un token distinto del activo prestado del préstamo y una cantidad mayor que cero. Para pagar en el propio activo prestado, reembolsa directamente desde tu Vault.",
+    "ConfidenceStepPaused": "Las lecturas recientes de este token están fallando, así que el recuento hacia su siguiente paso de confianza está en pausa hasta que vuelvan a estar limpias."
   }
 }

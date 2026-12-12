@@ -5373,6 +5373,26 @@
     "InvalidTreasuryFeeSplit": "La part du trésor sur le reste des frais d’ouverture doit être de 25 % à 75 %, et le plancher du trésor sur la part des intérêts au plus 5 % et au plus la moitié de la part des intérêts en vigueur. Rien n’a été modifié.",
     "SlicesAboveLimit": "Les parts des frais d’ouverture revenant à l’apparieur, à l’intégrateur et à la personne qui invite ne peuvent dépasser ensemble 50 % des frais facturés, afin que le reste ne soit jamais inférieur à la moitié. Réduisez d’abord une autre part. Rien n’a été modifié.",
     "InvalidLoanInitiationFee": "Un réglage des frais d’ouverture est hors de ses limites : le taux de la première période peut aller de 0 % à 0,5 %, la première période de 7 à 90 jours et le taux annuel ensuite de 0 % à 2 %. Rien n’a été modifié.",
-    "SliceAboveLimit": "Une part des frais d’ouverture peut être au plus 30 % des frais facturés. Rien n’a été modifié."
+    "SliceAboveLimit": "Une part des frais d’ouverture peut être au plus 30 % des frais facturés. Rien n’a été modifié.",
+    "ConfidenceAtTop": "Ce jeton détient déjà le niveau de confiance le plus élevé et l’a prouvé : il n’y a pas d’étape suivante.",
+    "ConfidenceStepNotDue": "La prochaine étape de confiance de ce jeton n’est pas encore due : la chaîne n’a pas compté assez d’heures sans incident. Réessayez quand les heures comptées atteindront le nombre requis ; la vue de confiance du jeton affiche les deux.",
+    "KeeperRewardMaxTipWeiOutOfBounds": "Le plafond du pourboire de récompense des keepers est hors de ses bornes (0,001 à 100 gwei par unité de gas). Choisissez une valeur dans ces bornes, ou 0 pour la valeur par défaut. Rien n’a été modifié.",
+    "ConfidenceHoldInvalid": "La retenue du keeper indiquait un niveau égal ou supérieur au plus haut, ou aucun motif de la liste fixe, elle a donc été refusée. Rien n’a changé.",
+    "NoRecoveryInForce": "Une récupération nécessite une adresse de récupération en vigueur, et aucune ne l’est encore. Si une adresse est en attente, la récupération s’ouvre à l’heure indiquée ; sinon, définissez-en une d’abord.",
+    "ExposureLimitReached": "Ce prêt porterait le total engagé dans son actif de garantie au-delà de la limite actuelle de la plateforme pour cet actif, donc rien n’a été envoyé. Le refus indique la marge restante dans les unités de l’actif. La marge revient à mesure que des prêts dans cet actif se clôturent ou que l’actif prouve des marchés plus profonds.",
+    "VaultAssetSaleBelowFloor": "La vente a rapporté moins que son montant minimal, donc rien n’a été vendu. Réessayez plus tard ou avec d’autres routes.",
+    "ConfidenceNotLowered": "Aucun abaissement par la gouvernance ne s’applique à ce jeton, il n’y a donc rien à lever.",
+    "PledgeBelowLiens": "La correction par la gouvernance du total engagé d’un actif a été refusée : elle est inférieure au total des nantissements de garantie actifs de l’actif, que le refus indique. Fixez-la à ce montant ou plus, ou lancez le décompte.",
+    "SaleProceedsShort": "Ce que la vente rapporterait ne couvre pas ce dont le remboursement a besoin maintenant. Rien n’a bougé. Vendez un peu plus, ou remboursez une partie.",
+    "VaultAssetSaleAllRoutesFailed": "Aucune route n’a pu vendre le jeton pour au moins le minimum que vous avez fixé. Rien n’a été vendu. Réessayez plus tard, ou avec d’autres routes ou un autre montant.",
+    "VaultAssetRepayNeedsErc20Loan": "Le remboursement par la vente d’un jeton de votre vault n’est possible que pour un prêt dont l’actif prêté est un ERC-20.",
+    "TooManyPendingRows": "Votre compte a déjà le nombre maximal de paiements en attente qu’il peut détenir à la fois (le nombre affiché). Libérez-en un qui est prêt, ou annulez-en un, puis redemandez.",
+    "KeeperRewardMaxPerCallVpfiOutOfBounds": "Le plafond de récompense des keepers par appel est hors de ses bornes (1 à 10 000 VPFI). Choisissez une valeur dans ces bornes, ou 0 pour la valeur par défaut. Rien n’a été modifié.",
+    "ConfidenceStepLapsed": "L’étape de confiance de ce jeton a expiré ou est encore en cours de rétablissement, donc aucune heure ne compte pour l’étape suivante. Les relevés doivent d’abord reprendre et rester sans incident plusieurs heures d’affilée.",
+    "PledgeRecordShort": "Les nouveaux prêts garantis par cet actif sont arrêtés : une libération a un jour pris plus que ce que le registre de la plateforme du total engagé contenait, donc le registre est insuffisant jusqu’à sa correction par un décompte des nantissements actifs (que n’importe qui peut lancer) ou par la gouvernance. Les prêts déjà ouverts ne sont pas concernés, et rien n’a été envoyé.",
+    "VaultAssetUnpricedNeedsConsent": "L’un de ces jetons n’a pas de prix pour le moment. Indiquez le minimum que vous accepterez dans l’actif prêté et acceptez de vendre sans prix, ou choisissez un autre jeton.",
+    "ConfidenceStepCapped": "La gouvernance a abaissé le niveau de confiance de ce jeton, il ne peut donc pas dépasser ce niveau tant que l’abaissement n’est pas levé.",
+    "VaultAssetNotSellable": "Choisissez un jeton autre que l’actif prêté du prêt, et un montant supérieur à zéro. Pour payer dans l’actif prêté lui-même, remboursez directement depuis votre vault.",
+    "ConfidenceStepPaused": "Les relevés récents de ce jeton échouent, donc le décompte vers sa prochaine étape de confiance est en pause jusqu’à ce qu’ils redeviennent sans incident."
   }
 }
