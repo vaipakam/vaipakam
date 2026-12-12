@@ -393,26 +393,27 @@ export function useExtendFunding(loanId: number) {
   return { ...q, data: freshData(q) };
 }
 
-/** `LibVaipakam.KEEPER_ACTION_EXTEND`. */
-export const KEEPER_ACTION_EXTEND = 0x20;
-
 /**
- * Whether a keeper the borrower allows could send the extension: keeper
- * access on, and at least one approved keeper with the extend permission
- * that is switched on for this loan. A keeper whose permission read failed
- * (`actions: null`) is an unknown, never a "no": unless another keeper is
- * already confirmed ready, the verdict is `unknown` while any keeper switched
- * on for the loan has an unread permission.
+ * #3934 (K3) — who may send this loan's extension now. The extension needs
+ * no keeper permission: once both sides' limits are on and admit a rate and
+ * an end date, ANYONE may send it while the protocol's automatic-extension
+ * switch is on, and the borrower-position holder (or its manager) may send it
+ * even while the switch is off. So the verdict reads only the two consents
+ * and the switch:
+ * - `anyone`: both limits admit an extension and the switch is on;
+ * - `holderOnly`: both limits admit one but the switch is off (the holder
+ *   may still extend directly on the contract);
+ * - `needsBoth`: the limits do not admit one yet (a side is off, the rates
+ *   do not overlap, or no end date both accept is after the current one).
+ * Whether the window is open, and the funding, are stated elsewhere on the
+ * card; this promises nothing about either.
  */
-export function keeperVerdict(
-  config: { enabled: boolean; keepers: readonly { keeper: string; actions: number | null }[] },
-  loanEnables: Readonly<Record<string, boolean>>,
-): 'ready' | 'none' | 'unknown' {
-  if (!config.enabled) return 'none';
-  const onForLoan = config.keepers.filter((k) => loanEnables[k.keeper.toLowerCase()] === true);
-  if (onForLoan.some((k) => k.actions !== null && (k.actions & KEEPER_ACTION_EXTEND) !== 0)) return 'ready';
-  if (onForLoan.some((k) => k.actions === null)) return 'unknown';
-  return 'none';
+export function extendEligibility(
+  band: ConsentBand,
+  switchOn: boolean,
+): 'anyone' | 'holderOnly' | 'needsBoth' {
+  if (band.kind !== 'overlap') return 'needsBoth';
+  return switchOn ? 'anyone' : 'holderOnly';
 }
 
 // ─── Withdrawal outcomes ───────────────────────────────────────────────

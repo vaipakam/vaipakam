@@ -346,11 +346,18 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         whenNotPaused
         returns (uint256 b)
     {
-        LibVaipakam._assertNotSanctioned(msg.sender);
         if (termDays != 0 && !LibAutoExtend.isBaseTerm(termDays)) revert TermNotABaseTerm(termDays);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         b = LibBorrowing.resolveOrOpen(s, borrowingId, loanId);
         LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, b);
+        // A setting (PLT-065 O rows): a longer term than the one in effect
+        // widens what the borrowing commits to after an extension and asks
+        // the strict gate; the same or a shorter term, or the default, asks
+        // only the fail-open gate, so the owner can always step back while
+        // the screen cannot be read.
+        (uint16 before, ) = LibAutoExtend.termAfterContinuing(br);
+        uint16 next = termDays == 0 ? LibAutoExtend.DEFAULT_TERM_DAYS : termDays;
+        LibVaipakam.assertSettingScreen(msg.sender, next > before);
         br.termAfterContinuingDays = termDays;
         (uint16 inEffect, bool isDefault) = LibAutoExtend.termAfterContinuing(br);
         emit TermAfterContinuingSet(b, br.owner, msg.sender, inEffect, isDefault, LibBorrowing.bumpVersion(br));

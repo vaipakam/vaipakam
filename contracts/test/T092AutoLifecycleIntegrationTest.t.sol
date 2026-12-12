@@ -212,6 +212,32 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertTrue(isDefault, "said to be the default");
     }
 
+    /// @notice Wave 8 — the term after continuing is a setting (PLT-065 O
+    ///         rows): while the sanctions screen cannot be read, the owner may
+    ///         still shorten it or return it to the default's length or less,
+    ///         but a longer term than the one in effect asks the strict gate.
+    function test_3934_TermAfterContinuing_LongerTermAsksTheStrictScreen() public {
+        uint256 loanId = _setupExtendableLoan();
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setRevertOnRead(true);
+
+        vm.prank(borrower);
+        uint256 b = _s().setTermAfterContinuing(0, loanId, 7); // 30 -> 7: shorter, fail-open
+        (uint16 termDays,) = _s().getTermAfterContinuing(b);
+        assertEq(termDays, 7, "a shorter term is set while the screen is unreadable");
+
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _s().setTermAfterContinuing(b, 0, 0); // 7 -> default 30: longer, strict
+
+        m.setRevertOnRead(false);
+        vm.prank(borrower);
+        _s().setTermAfterContinuing(b, 0, 0);
+        (termDays,) = _s().getTermAfterContinuing(b);
+        assertEq(termDays, 30, "the longer term is set once the screen reads clean");
+    }
+
     /// @notice One TermAfterContinuingSet per change, naming who set it, the
     ///         term in effect and whether it is the default.
     function test_3934_TermAfterContinuingSet_StatesTheTermInEffect() public {

@@ -4584,10 +4584,9 @@
         "fees": "Aucuns frais de protocole pour fixer des limites. Le protocole prend sa part habituelle des intérêts que vous verse chaque prolongation.",
         "whenThisEnds": "Quand vous les désactivez, que la position prêteur passe à quelqu’un d’autre ou que le prêt prend fin."
       },
-      "keeperReady": "Un keeper que vous autorisez peut envoyer la prolongation pour vous.",
-      "keeperNone": "Aucun keeper n’est encore autorisé à prolonger ce prêt pour vous. Dans Paramètres, activez l’accès des keepers et donnez à un keeper la permission de prolongation ; puis, en mode avancé, activez ce keeper pour ce prêt sur cette page.",
-      "keeperUnknown": "Nous n’avons pas pu vérifier vos permissions de keeper pour ce prêt.",
-      "keeperRetired": "Ce compte a été remplacé, donc les autorisations de keeper qu’il a accordées ne comptent plus : aucun keeper ne peut envoyer une prolongation pour lui.",
+      "extendAnyone": "Les limites des deux côtés permettent une prolongation : n’importe qui peut donc l’envoyer pendant la fenêtre, à un taux compris dans les deux limites. Aucune autorisation de keeper n’est nécessaire.",
+      "extendHolderOnly": "Les limites des deux côtés permettent une prolongation, mais la prolongation automatique du protocole est désactivée : seul le détenteur de la position emprunteur peut l’envoyer, directement sur le contrat.",
+      "extendNeedsBoth": "Personne ne peut encore envoyer de prolongation : les deux côtés doivent avoir des limites activées partageant un taux et une nouvelle date de fin postérieure à l’actuelle.",
       "lenderFunding": "L’emprunteur paie les frais de chaque prolongation depuis son vault. Vous les recevez en intérêts, moins la part habituelle du protocole, comme au remboursement.",
       "reserve": {
         "title": "Réserve de prolongation",

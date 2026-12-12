@@ -2603,10 +2603,9 @@
         "fees": "No protocol fee to set limits. The protocol takes its usual cut of the interest each extension pays you.",
         "whenThisEnds": "When you turn them off, the lender position passes to someone else, or the loan ends."
       },
-      "keeperReady": "A keeper you allow may send the extension for you.",
-      "keeperNone": "No keeper is allowed to extend this loan for you yet. In Settings, turn keeper access on and give a keeper the extend permission; then, with advanced mode on, switch that keeper on for this loan on this page.",
-      "keeperUnknown": "We couldn’t check your keeper permissions for this loan.",
-      "keeperRetired": "This account has been replaced, so the keeper permissions it gave no longer count: no keeper can send an extension for it.",
+      "extendAnyone": "Both sides’ limits allow an extension, so anyone may send it in the window, at a rate inside both limits. No keeper permission is needed.",
+      "extendHolderOnly": "Both sides’ limits allow an extension, but the protocol’s automatic extension is switched off: only the borrower-position holder can send it, directly on the contract.",
+      "extendNeedsBoth": "No one can send an extension yet: both sides need limits on that share a rate and a new end date after the current one.",
       "lenderFunding": "The borrower pays each extension’s charge from their vault. You receive it as interest, less the protocol’s usual cut, as at repayment.",
       "reserve": {
         "title": "Extension reserve",

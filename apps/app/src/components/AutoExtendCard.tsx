@@ -26,17 +26,15 @@ import { ensureAllowance, trackApproval, useTokenMeta } from '../contracts/erc20
 import { assertErc20BalanceLive, assertPositionNftHeldLive } from '../contracts/preflights';
 import { readLoanLive } from '../contracts/loanLive';
 import { assertWalletNotSanctionedLive } from '../data/sanctions';
-import { useKeeperConfig, useLoanKeeperEnables } from '../data/keepers';
 import { ownFundingVerdict, ownWithdrawalVerdict, useProtectedAccount } from '../data/protectedAccount';
 import { captureTxError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
 import { MAX_INTEREST_BPS, percentToBps } from '../lib/offerSchema';
-import { freshData } from '../lib/freshData';
 import {
   capsArgs,
   consentBand,
   fundingCover,
-  keeperVerdict,
+  extendEligibility,
   readAutoExtendState,
   reserveKey,
   setByEarlierHolder,
@@ -58,6 +56,7 @@ import {
   type ExtendCaps,
   type ExtendFunding,
   type ExtendScope,
+  type ConsentBand,
 } from '../data/autoExtend';
 
 type Meta = { decimals: number; symbol: string } | undefined;
@@ -709,31 +708,18 @@ function LimitsEditor({
   );
 }
 
-/** Whether a keeper the borrower allows can send the extension. */
-function KeeperLine({ loanId }: { loanId: number }) {
-  const config = useKeeperConfig();
-  const cfg = freshData(config);
-  const keepers = (cfg?.keepers ?? []).map((k) => k.keeper);
-  const enables = useLoanKeeperEnables(loanId, keepers, keepers.length > 0);
-  const loanEnables = freshData(enables);
-  // A retired account's keeper grants stay stored but are void: the contract
-  // lets a keeper act only for a holder that is still its own manager.
-  const protection = useProtectedAccount();
-  const eligibility = ownFundingVerdict(protection.data, protection.isError);
+/**
+ * #3934 (K3) — who may send the extension. It needs no keeper permission:
+ * once both sides' limits admit one, anyone may send it while the
+ * automatic-extension switch is on, and the borrower-position holder may
+ * always send it directly. Read from the two consents and the switch only.
+ */
+function ExtendEligibilityLine({ band, switchOn }: { band: ConsentBand; switchOn: boolean }) {
   const a = copy.autoExtend;
-  // #3934 (K3): the keeper pause does not reach the open extension (only
-  // the automatic-extension switch stops it), so it is not shown here.
-  if (eligibility.kind === 'retired') return <p className="muted">{a.keeperRetired}</p>;
-  // Unread while still loading says nothing yet; unread after a failed read
-  // (or a record that could not be read) says it could not check.
-  const eligibilityFailed = eligibility.kind === 'unread' && (protection.isError || protection.data !== undefined);
-  if (config.isError || enables.isError || eligibilityFailed) return <p className="muted">{a.keeperUnknown}</p>;
-  if (eligibility.kind === 'unread') return null;
-  if (!cfg || (keepers.length > 0 && !loanEnables)) return null;
-  const verdict = keeperVerdict(cfg, loanEnables ?? {});
+  const verdict = extendEligibility(band, switchOn);
   return (
-    <p className="muted">
-      {verdict === 'ready' ? a.keeperReady : verdict === 'unknown' ? a.keeperUnknown : a.keeperNone}
+    <p className="muted" data-testid="auto-extend-eligibility" data-verdict={verdict}>
+      {verdict === 'anyone' ? a.extendAnyone : verdict === 'holderOnly' ? a.extendHolderOnly : a.extendNeedsBoth}
     </p>
   );
 }
@@ -979,7 +965,7 @@ function AutoExtendCardBody({
       ))}
       {holdsBorrower ? (
         <>
-          <KeeperLine loanId={loanId} />
+          <ExtendEligibilityLine band={band} switchOn={s.switchOn} />
           {reservePanel(!s.paused ? 'open' : 'closed', phase ?? 'noWindow')}
         </>
       ) : (
