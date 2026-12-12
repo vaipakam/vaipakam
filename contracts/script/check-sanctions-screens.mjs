@@ -170,11 +170,6 @@ export const LENIENT_SITES = [
     reason: "A collection of what a loan owes.",
   },
   {
-    site: "src/facets/ClaimFacet.sol:ClaimFacet._claimViaBackstopImpl",
-    uses: 2,
-    reason: "Retired backstop route (#4137), removed in the refactor; a collection.",
-  },
-  {
     site: "src/facets/ClaimFacet.sol:ClaimFacet.claimAsBorrower",
     uses: 1,
     reason: "A collection of what a loan owes.",
@@ -423,11 +418,6 @@ export const LENIENT_SITES = [
     site: "src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.getOrCreateUserVault",
     uses: 2,
     reason: "A vault holds what a wallet is owed; every opening step that uses it asks the strict screen.",
-  },
-  {
-    site: "src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.vaultDeliverERC20From",
-    uses: 1,
-    reason: "Routing: tags locked proceeds for a flagged recipient.",
   },
   {
     site: "src/facets/VPFIDiscountFacet.sol:VPFIDiscountFacet.pokeMyTier",
