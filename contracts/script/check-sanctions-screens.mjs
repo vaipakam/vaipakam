@@ -55,6 +55,11 @@ export const REGISTRY = 'sanctionsConfirmedFlagged';
 /** Sites that may touch the registry directly, with their counts. */
 export const REGISTRY_SITES = [
   {
+    site: "src/libraries/LibVaipakam.sol:LibVaipakam.assertOwnerOwnListingClear",
+    uses: 1,
+    reason: "The owner wallet's own marker only, for the steps that pay an account's recovery address (the clawback, the sweep, the escape to it): they pay an address fixed in advance and screened itself (#4379, owner decision 2026-12-09).",
+  },
+  {
     site: "src/facets/InteractionRewardsLensFacet.sol:InteractionRewardsLensFacet.getRewardSanctionsStatus",
     uses: 1,
     reason: "A view of this address's own raw marker.",

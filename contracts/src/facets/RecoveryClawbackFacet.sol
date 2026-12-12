@@ -223,13 +223,10 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
     /// @dev #4379 — the sweep's screen: no screen set refuses nothing; a
     ///      flagged wallet is refused by name; a screen that is set and cannot
     ///      be read refuses every sweep (the glossary's screen-unreadable
-    ///      condition). The clawback keeps the payee's softer read
+    ///      condition), the opening rule's read. The clawback keeps the payee's softer read
     ///      ({LibVaipakam.assertRecipientNotBarred}), as VLT-621 states.
     function _requireScreenClear(address who) private view {
-        if (LibVaipakam.storageSlot().sanctionsOracle == address(0)) return;
-        LibVaipakam.SanctionsRead st = LibVaipakam.sanctionsStatus(who);
-        if (st == LibVaipakam.SanctionsRead.Flagged) revert LibVaipakam.SanctionedAddress(who);
-        if (st == LibVaipakam.SanctionsRead.Unavailable) revert IVaipakamErrors.SanctionsOracleUnavailable();
+        LibVaipakam.assertMayOpenScreen(who);
     }
 
     function _recoveryOf(address account) private view returns (address recovery, bool recovered) {

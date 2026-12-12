@@ -24,8 +24,8 @@ contract VaultCreationInAPauseTest is SetupTest {
 
     function setUp() public {
         setupHelper();
-        mockOraclePrice(mockERC20, 1_000 * 1e8, 8);
-        mockOraclePrice(mockCollateralERC20, 1_000 * 1e8, 8);
+        mockOraclePrice(mockERC20, 1e8, 8);
+        mockOraclePrice(mockCollateralERC20, 1e8, 8);
         vm.prank(lender);
         uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(
             LibVaipakam.CreateOfferParams({
