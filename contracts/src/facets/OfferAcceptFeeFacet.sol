@@ -363,7 +363,8 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
     ///         delivered stayed in the remainder in the same transaction).
     ///         `loanId` is the loan this accept of `offerId` created. Not
     ///         emitted when no slice was owed: no matcher, or a matcher that
-    ///         is a party to the loan or flagged.
+    ///         is a party to the loan or that the opening screen refuses
+    ///         (flagged, or the screen set and unreadable).
     /// @custom:event-category informational/settlement
     event MatcherSliceSettled(
         uint256 indexed loanId,
@@ -415,10 +416,12 @@ contract OfferAcceptFeeFacet is IVaipakamErrors {
             LibIntegrator.rateForLoan(c.integrator, c.borrower, c.lender);
         // A matcher slice is paid only to a matcher that made the fill: not to
         // a party to the loan (a direct accept's own caller is one), not to a
-        // flagged wallet, and not when no matcher is named (the instant
-        // market's own borrow, #3656). Otherwise it stays in the remainder.
+        // wallet the opening screen refuses (flagged, or the screen is set and
+        // cannot be read: PLT-065, a new payment to a third party), and not
+        // when no matcher is named (the instant market's own borrow, #3656).
+        // Otherwise it stays in the remainder; the loan opens either way.
         uint256 matcherCut = c.matcher == address(0) || c.matcher == c.borrower || c.matcher == c.lender
-            || LibVaipakam.isSanctionedAddress(c.matcher) ? 0 : LibOfferMatch.matcherShareOf(c.fee);
+            || LibVaipakam.openingScreenBlocks(c.matcher) ? 0 : LibOfferMatch.matcherShareOf(c.fee);
         uint256 integratorCut = LibFeeShares.sliceOf(c.fee, rateBps);
 
         bool delivered;
