@@ -1,0 +1,50 @@
+{
+  "about": "alpha05 speed budgets (#4443 part 2). Each measure has a budget, the most a change may reach, and a tolerance: the share above the budget still accepted, stated so that ordinary noise does not fail a change while a real regression does. A change that goes past budget x (1 + tolerance) fails the check unless the same change raises the budget here, adding a history entry with its reason. Raising a budget without a new history entry also fails. 'before' is the figure before part 1 (#4485), kept as a record; it is never checked. The 'before' figures come from the kB figures in #4485's description, so they are rounded to the kB.",
+  "measures": {
+    "firstLoad.gzip": {
+      "source": "build",
+      "unit": "bytes",
+      "what": "Scripts and stylesheets index.html loads for the first screen, summed after gzip at level 9. Measured from the built app by scripts/measure-first-load.mjs.",
+      "budget": 1466649,
+      "tolerance": 0.01,
+      "toleranceReason": "Ordinary copy and layout changes move the first screen by a few kB. One percent is about 14 kB gzip; a regression such as an ABI chunk back on the first screen is tens of kB or more.",
+      "before": 2000896,
+      "history": [
+        {
+          "budget": 1466649,
+          "reason": "Set at the figure after part 1 (#4485): ABIs shared once, pages loaded when visited."
+        }
+      ]
+    },
+    "firstLoad.brotli": {
+      "source": "build",
+      "unit": "bytes",
+      "what": "The same files as firstLoad.gzip, summed after brotli at quality 11.",
+      "budget": 972227,
+      "tolerance": 0.01,
+      "toleranceReason": "As firstLoad.gzip.",
+      "before": 1160192,
+      "history": [
+        {
+          "budget": 972227,
+          "reason": "Set at the figure after part 1 (#4485)."
+        }
+      ]
+    },
+    "firstLoad.abiGzip": {
+      "source": "build",
+      "unit": "bytes",
+      "what": "The contract ABI chunks among the first-screen files, summed after gzip.",
+      "budget": 195335,
+      "tolerance": 0.005,
+      "toleranceReason": "The ABIs change only when the contracts do, and such a change should state its cost here. Half a percent (about 1 kB) covers compression differences between Node versions.",
+      "before": 378880,
+      "history": [
+        {
+          "budget": 195335,
+          "reason": "Set at the figure after part 1 (#4485): the shared errors and events once, the whole Diamond ABI, and the shell's facets."
+        }
+      ]
+    }
+  }
+}
