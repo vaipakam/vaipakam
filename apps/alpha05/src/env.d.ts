@@ -8,6 +8,9 @@ interface ImportMetaEnv {
   readonly VITE_BUILD_HASH?: string;
   readonly VITE_BUILD_TIME?: string;
   readonly VITE_INDEXER_ORIGIN?: string;
+  /** #4427 A5 — further indexer origins, comma-separated; the app reads the
+   *  freshest one whose health proves this build's contract. */
+  readonly VITE_INDEXER_FALLBACK_ORIGINS?: string;
   readonly VITE_AGENT_ORIGIN?: string;
   readonly VITE_RPC_PROXY_ORIGIN?: string;
   readonly VITE_WALLETCONNECT_PROJECT_ID?: string;

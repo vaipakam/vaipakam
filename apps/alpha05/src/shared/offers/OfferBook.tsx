@@ -152,6 +152,16 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
           {format('offerBook.fromChain', { reason, block: fromChain.block.toString() })}
         </p>
       )}
+      {fromChain !== null && (
+        <p className="tier-a" data-testid="offer-book-chain-unchecked">
+          {text('offerBook.chainUnchecked')}
+        </p>
+      )}
+      {fromChain !== null && chainBook.error !== null && (
+        <p className="tier-a" data-testid="offer-book-chain-stale">
+          {format('offerBook.chainRefreshFailed', { block: fromChain.block.toString() })}
+        </p>
+      )}
       {!failed && book.data === undefined && <p className="tier-b">{text('offerBook.reading')}</p>}
       {unread > 0 && <p className="tier-a">{format(fromChain ? 'offerBook.chainUnread' : 'offerBook.unread', { count: String(unread) })}</p>}
       {(book.data !== undefined || fromChain !== null) && (
@@ -172,7 +182,7 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
           )}
           {/* "Nothing listed" only from a complete, current read with every
               record understood; otherwise the failure or unread notice stands. */}
-          {rows.length === 0 && !book.hasNextPage && (!failed || (fromChain !== null && fromChain.notRead === 0n)) && unread === 0 && inTab === 0 && (token !== null ? (
+          {rows.length === 0 && !book.hasNextPage && (!failed || (fromChain !== null && fromChain.notRead === 0n && chainBook.error === null)) && unread === 0 && inTab === 0 && (token !== null ? (
             <p className="tier-b" data-testid="offer-book-token-none">
               {format('offerBook.tokenNone', { chain: chain.name })}
             </p>

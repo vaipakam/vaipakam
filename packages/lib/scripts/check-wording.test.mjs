@@ -251,3 +251,12 @@ test('the command line names the file, line and remedy of an unreadable tree', (
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the retired support address is refused in a copy string and in every locale file (#4471)', () => {
+  const copy = "export const copy = { mailButton: 'Email support@vaipakam.com' };";
+  assert.deepEqual(ids(checkFile(rules, 'apps/app/src/content/copy.ts', copy)), ['retired-support-address']);
+  const ja = JSON.stringify({ support: { mail: 'support@vaipakam.com にメール' } });
+  assert.deepEqual(ids(checkFile(rules, 'apps/app/src/i18n/locales/ja.json', ja)), ['retired-support-address']);
+  const ok = JSON.stringify({ support: { mail: 'Email {{supportEmail}}', other: 'helpdesk@vaipakam.com' } });
+  assert.deepEqual(checkFile(rules, 'apps/app/src/i18n/locales/en.json', ok), []);
+});

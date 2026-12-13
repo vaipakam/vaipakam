@@ -51,7 +51,9 @@
     "discord": "Discord",
     "disclaimer": "Vaipakam is a decentralized, non-custodial protocol. Users are responsible for their own regulatory compliance.",
     "protocolConsole": "Protocol Console",
-    "forProjects": "For projects"
+    "forProjects": "For projects",
+    "support": "Support",
+    "incidents": "Incidents"
   },
   "languagePicker": {
     "ariaLabel": "Display language"
@@ -188,7 +190,7 @@
   "hero": {
     "brand": "Vaipakam",
     "titleLine1": "Vault-to-Vault",
-    "titleLine2": "<rate>Fixed Rate.</rate> <term>Fixed Term.</term>",
+    "titleLine2": "<rate>Fixed Rate.</rate> <term>Fixed Term.</term> <vault>Your Own Vault.</vault>",
     "subtitlePrefix": "Vaipakam",
     "subtitleBody": "lets you lend and borrow tokens at a fixed rate and term agreed between lender and borrower, and rent NFTs. Lending funds and collateral wait in each user's own non-custodial vault. Every position is tracked by its own NFT, so each step from offer to settlement is visible on chain.",
     "launchApp": "Launch Vaipakam",
@@ -561,6 +563,14 @@
     "notFound": {
       "title": "Page not found — Vaipakam",
       "description": "This address is not a page on vaipakam.com."
+    },
+    "support": {
+      "title": "Support and official contacts — Vaipakam",
+      "description": "How to get help from Vaipakam, what support can and cannot do, where to report a security problem, and the only official Vaipakam contacts."
+    },
+    "incidents": {
+      "title": "Incidents — Vaipakam",
+      "description": "What happens on Vaipakam during an incident: where updates appear, what a pause stops and what stays open, how a pause ends, and how to check a message is official."
     }
   },
   "forProjects": {

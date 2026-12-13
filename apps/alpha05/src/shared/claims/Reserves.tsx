@@ -15,7 +15,7 @@ import { reviewIdentity } from '../ui/ActionFlow';
 import { FormField } from '../ui/FormField';
 import { OwnStamp } from '../ui/OwnStamp';
 import { readPaused } from './sellerClaim';
-import { ChainFindsNote, useChainFinds, useRememberShown } from './chainFinds';
+import { ChainFindsNote, chainFindsNoteFacts, useChainFinds, useRememberShown } from './chainFinds';
 import { discoverReserveBorrowings, readBorrowingOf, readReserveRow, reserveDrawable, reserveRowShown, reserveVerdict, type ReserveRow } from './reserve';
 import type { ReserveReview } from './reserveReview';
 import type { FrozenState } from '../sanctions/posture';
@@ -44,7 +44,7 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   const configured = world.indexer.origin !== null;
   const discovery = useQuery({
     queryKey: worldKey(chain.chainId, 'reserveBorrowings', wallet.toLowerCase()),
-    queryFn: () => discoverReserveBorrowings(world.indexer, chain.chainId, wallet),
+    queryFn: () => discoverReserveBorrowings(world.indexerFor(chain.chainId), chain.chainId, wallet),
     enabled: configured,
     refetchInterval: DISCOVERY_POLL_MS,
     refetchIntervalInBackground: false,
@@ -114,7 +114,7 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
         </p>
       )}
       {discovery.data?.complete === false && <p className="tier-a">{text('reserve.discoveryIncomplete')}</p>}
-      <ChainFindsNote finds={chainFinds} prefix="reserve" testId="reserve-chain" />
+      <ChainFindsNote finds={chainFindsNoteFacts(chainFinds)} prefix="reserve" testId="reserve-chain" />
       {rows.state === 'failed' && rows.data === null && <p className="tier-a">{format('reserve.rowsFailed', { reason: rows.error ?? '' })}</p>}
       {shown.length + held.length > 0 && (
         <ul className="rows" data-testid="reserve-rows">

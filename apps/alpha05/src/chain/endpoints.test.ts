@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectSources, rpcConfigProblems, rpcEndpointsFor, rpcProxyOrigin, serviceOriginProblem } from './endpoints';
+import { connectSources, indexerOrigins, rpcConfigProblems, rpcEndpointsFor, rpcProxyOrigin, serviceOriginProblem } from './endpoints';
 
 const TESTNETS = [84532, 421614, 97];
 
@@ -78,5 +78,23 @@ describe('connectSources', () => {
     expect(sources).toContain('wss://indexer.vaipakam.com');
     expect(sources).toContain('https://sepolia.base.org');
     expect(new Set(sources).size).toBe(sources.length);
+  });
+});
+
+describe('indexer fallback origins (#4427 A5)', () => {
+  it('lists the first origin, then each further one, without repeats', () => {
+    expect(
+      indexerOrigins({ VITE_INDEXER_ORIGIN: 'https://indexer.vaipakam.com', VITE_INDEXER_FALLBACK_ORIGINS: ' https://indexer2.vaipakam.com , https://indexer.vaipakam.com,' }),
+    ).toEqual(['https://indexer.vaipakam.com', 'https://indexer2.vaipakam.com']);
+    expect(indexerOrigins({})).toEqual([]);
+  });
+  it('refuses a fallback entry that is not an origin, and a list with no first origin', () => {
+    const bad = rpcConfigProblems({ VITE_INDEXER_ORIGIN: 'https://indexer.vaipakam.com', VITE_INDEXER_FALLBACK_ORIGINS: 'https://ok.example,http://plain.example' }, TESTNETS);
+    expect(bad).toEqual([expect.stringMatching(/VITE_INDEXER_FALLBACK_ORIGINS entry 2 uses http/)]);
+    expect(rpcConfigProblems({ VITE_INDEXER_FALLBACK_ORIGINS: 'https://ok.example' }, TESTNETS)).toEqual([expect.stringMatching(/VITE_INDEXER_ORIGIN is not/)]);
+  });
+  it('names every indexer origin, and its socket, in connect-src', () => {
+    const sources = connectSources({ VITE_INDEXER_ORIGIN: 'https://indexer.vaipakam.com', VITE_INDEXER_FALLBACK_ORIGINS: 'https://indexer2.vaipakam.com' }, [84532]);
+    expect(sources).toEqual(expect.arrayContaining(['https://indexer2.vaipakam.com', 'wss://indexer2.vaipakam.com', 'wss://indexer.vaipakam.com']));
   });
 });

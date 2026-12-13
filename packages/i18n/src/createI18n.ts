@@ -104,6 +104,12 @@ export interface VaipakamI18nOptions {
   translatedLocales?: readonly string[];
   /** Override the localStorage key (default `vaipakam:language`). */
   storageKey?: string;
+  /**
+   * Values every translated string may name without its caller passing
+   * them (#4471: the published contact addresses, `{{supportEmail}}`).
+   * A value the caller passes wins.
+   */
+  defaultVariables?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -234,6 +240,7 @@ export function initVaipakamI18n(options: VaipakamI18nOptions): I18nInstance {
       interpolation: {
         // React already escapes interpolated values; no double-escape.
         escapeValue: false,
+        ...(options.defaultVariables ? { defaultVariables: { ...options.defaultVariables } } : {}),
       },
       detection: {
         order: ['localStorage', 'navigator', 'htmlTag'],

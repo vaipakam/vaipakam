@@ -22,7 +22,7 @@ Already decided and not reopened here: the opening fee and the yield fee are the
 - **Nine places read or move that figure:** the slot's fund, withdraw, roll and re-commit steps; the shared slot-fill rule (`LibIntentFill`); the instant fill's sizing; the takeover's incoming slot; the match preview; the slot views; the market ledger; the backstop vault's seed; and the registry that lists a slot for keepers once its capital covers one smallest fill.
 - **The ledger** keeps, per asset and per pair, Declared (the sum of the largest exposure of open slots), Available (the sum of each slot's lesser of capital and unused exposure) and Lent, with day buckets so a slot with an end date leaves at the end of its closing UTC day without a transaction. No rule on-chain reads Declared or Available; only views do.
 - **A lender leaves** an instant-market loan by a takeover at face value when another slot is ready, started by the lender. Otherwise the lender turns renewal off and waits for the loan's due date, which is up to one base term away.
-- **A loan's due date** is read only through `LibLoanClock`, from the loan's start and term. The grace period is read from the term (`gracePeriod(durationDays)`: one hour under 7 days, one day under 30, three days under 90). The extension window opens three days before the due date, or one day after the start if that is later (`AUTO_EXTEND_WINDOW`). A loan's start and term have three listed writers, held by the pre-deploy check of step 1d4.
+- **A loan's due date** is read only through `LibLoanClock`, from the loan's start and term. The grace period is read from the term (`gracePeriod(durationDays)`: one hour under 7 days, one day under 30, three days under 90). The extension window opens three days before the due date, or one day after the start if that is later (`AUTO_EXTEND_WINDOW`). (Amended 2026-12-13, owner decision: the grace period under 7 days becomes six hours, a setting, and every automatic window scales to the term with no first-day floor, `DueDatePlanDesign.md` 4.6. This section records the code as it stood when it was written.) A loan's start and term have three listed writers, held by the pre-deploy check of step 1d4.
 - **An in-place extension is refused while a refinance request is live on the loan** (`LibRefinanceRequest.assertNone`).
 - **Floating loans and floating slots are designed and not yet on main.** Sections 4 and 6 are built on them.
 
@@ -193,6 +193,8 @@ The base term of an instant-market loan stays 7 or 30 days, floating or fixed. A
 - the extension window opens at the later of three days before the due date and one day after the start, so on a 1-day loan it would open at the due date and the borrower's plan would have no time to run;
 - a term under 7 days has a grace period of one hour;
 - the short exit a 1-day term was meant to give the lender is what notice gives, with three days for the borrower.
+
+Amended 2026-12-13: the first two reasons no longer hold as written. The window now opens half a term before a short loan's due date, and grace under 7 days is six hours (`DueDatePlanDesign.md` 4.6). The base terms stay 7 and 30 days until a decision changes them.
 
 No work follows from this section.
 

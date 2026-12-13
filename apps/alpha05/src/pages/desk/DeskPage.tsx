@@ -146,6 +146,11 @@ export function DeskPage() {
             {markets.data !== undefined && (
               <>
                 {markets.data.truncated && <p className="tier-a">{text('desk.marketsTruncated')}</p>}
+                {world.sources.chosen !== 0 && (
+                  <p className="tier-a" data-testid="desk-markets-signed-elsewhere">
+                    {format('desk.marketsSignedElsewhere', { n: String(world.sources.chosen + 1) })}
+                  </p>
+                )}
                 {markets.data.unread > 0 && <p className="tier-a">{format('desk.marketsUnread', { count: String(markets.data.unread) })}</p>}
                 {list.length === 0 && !marketsFailed && markets.data.unread === 0 && (
                   <p className="tier-b home-empty" data-testid="desk-markets-none">

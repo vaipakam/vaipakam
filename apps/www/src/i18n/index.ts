@@ -20,6 +20,7 @@
 
 import { initVaipakamI18n } from '@vaipakam/i18n/createI18n';
 import { TRANSLATED_LOCALES } from './glossary';
+import { CONTACT_VARIABLES } from '@vaipakam/lib/contacts';
 
 // English — eager. Always available so the fallback chain renders
 // readable copy instead of raw keys while a non-English bundle is
@@ -28,6 +29,8 @@ import en from './locales/en.json';
 
 const i18n = initVaipakamI18n({
   en,
+  // #4471: copy names the support address as {{supportEmail}}.
+  defaultVariables: CONTACT_VARIABLES,
   // Gates what a bare navigator detection may persist at init — a
   // placeholder locale must not be cookie'd / stamped on <html lang>
   // over English fallback text. Explicit choices always honoured.

@@ -70,6 +70,8 @@ export const ROUTES = [
   '/discord',
   '/terms',
   '/privacy',
+  '/support',
+  '/incidents',
   '/data-rights',
   // The console runbook is env-gated (above). Its body is English today
   // (`AdminConfigurableKnobsAndSwitches.en.md`, auditor-facing copy), and

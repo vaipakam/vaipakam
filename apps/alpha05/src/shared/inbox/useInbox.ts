@@ -23,7 +23,7 @@ export function useInbox() {
   const world = useWorldRail();
   const query = useInfiniteQuery({
     queryKey: worldKey(chain?.chainId ?? 0, 'inbox', account?.toLowerCase() ?? ''),
-    queryFn: ({ pageParam }) => readInboxPage(world.indexer, chain!.chainId, account!, pageParam),
+    queryFn: ({ pageParam }) => readInboxPage(world.indexerFor(chain!.chainId), chain!.chainId, account!, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextBefore,
     enabled: chain !== null && account !== null && world.indexer.origin !== null,
@@ -44,7 +44,7 @@ export function useInboxNewer(seen: number | null) {
   const world = useWorldRail();
   return useQuery({
     queryKey: worldKey(chain?.chainId ?? 0, 'inboxNewer', account?.toLowerCase() ?? '', seen),
-    queryFn: () => readInboxNewer(world.indexer, chain!.chainId, account!, seen!),
+    queryFn: () => readInboxNewer(world.indexerFor(chain!.chainId), chain!.chainId, account!, seen!),
     enabled: chain !== null && account !== null && seen !== null && world.indexer.origin !== null,
     refetchInterval: INBOX_POLL_MS,
     refetchIntervalInBackground: false,
