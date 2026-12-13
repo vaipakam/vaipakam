@@ -17,7 +17,7 @@ import { OwnStamp } from '../ui/OwnStamp';
 import { discoverSoldLoans, mineGross, mineNet, readPaused, readSellerRow, rowFeeBps, sellerRowShown, sellerVerdict, splitFinal, splitPart, type SellerRow } from './sellerClaim';
 import type { SellerClaimReview } from './sellerClaimReview';
 import type { FrozenState } from '../sanctions/posture';
-import { ChainFindsNote, useChainFinds, useRememberShown } from './chainFinds';
+import { ChainFindsNote, chainFindsNoteFacts, useChainFinds, useRememberShown } from './chainFinds';
 import { SELLER_CLAIM_KEY_PREFIX, SellerClaim, sellerClaimKey, sellerWords, useSellerClaimHeld } from './SellerClaim';
 
 /** How often the index is asked again for the wallet's sold loans. */
@@ -107,7 +107,7 @@ export function SellerClaims({ own, chain, frozen }: { own: OwnStateClient; chai
         </p>
       )}
       {discovery.data?.complete === false && <p className="tier-a">{text('sellerClaim.discoveryIncomplete')}</p>}
-      <ChainFindsNote finds={chainFinds} prefix="sellerClaim" testId="seller-chain" />
+      <ChainFindsNote finds={chainFindsNoteFacts(chainFinds)} prefix="sellerClaim" testId="seller-chain" />
       {rows.state === 'failed' && rows.data === null && <p className="tier-a">{format('sellerClaim.rowsFailed', { reason: rows.error ?? '' })}</p>}
       {shown.length + held.length > 0 && (
         <ul className="rows" data-testid="seller-rows">

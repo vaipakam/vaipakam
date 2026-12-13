@@ -213,7 +213,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-541 | N | New. Raised by the conflict read; the security review. Approved by the owner on 2026-11-22, 15:05 UTC. Changed: an obligation handover is named among the steps that take on new exposure, and counts only the increase, as a loan that replaces a loan does. Raised by the exposure limit's build (#4164); the owner approved on 2026-12-09, 08:26 UTC. | dd94141f34d398e4 |
 | PRC-542 | C | Raised by threats PRC-T22, PRC-T23, PRC-T28, PRC-T43. Changed: the top step is proven only after the proving time of clearing hours. Approved by the owner on 2026-11-29, 14:02 UTC. | 69f10882121d9787 |
 | PRC-543 | N | New. Raised by threat PRC-T40; the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 2359e22fa150dffb |
-| PRC-544 | N | New. The design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`, rule 1: a reading is the chain's own measurement around averages, recorded by anyone. Approved by the owner on 2026-11-29, 14:02 UTC. | 867b4f2e4d548472 |
+| PRC-544 | N | New. The design `docs/DesignsAndPlans/OnChainConfidenceTierDesign.md`, rule 1: a reading is the chain's own measurement around averages, recorded by anyone. Approved by the owner on 2026-11-29, 14:02 UTC. Changed: how far a sale can follow the average depth is read from the pool's liquidity at each price as it stands, each part of the range credited the lower of the two and none past where the reading stops, and liquidity added never lowers a reading. It had said nothing done in one block changes a reading. Raised in review of the confidence tier's build (#4083); the owner approved the text on 2026-12-13, 04:08 UTC. Changed: a pool's present price is read only as PRC-552 says, with the owner's approval of 2026-12-13, 04:17 UTC. | 8303969d28d47574 |
 | PRC-545 | N | New. The same design, rules 2 and 3: an hour's verdict is its lowest reading, and only ended hours count. Approved by the owner on 2026-11-29, 14:02 UTC. | f11a052224ea6c8f |
 | PRC-546 | N | New. Raised by threat PRC-T44; the security review's read of 2026-11-29. Approved by the owner on 2026-11-29, 14:02 UTC. | 2105d2938d0684ce |
 | PRC-547 | N | New. The same design, rule 7, and the owner's decision of 2026-11-29, 12:34 UTC: the keeper only holds. Approved by the owner on 2026-11-29, 14:02 UTC. | dbfcf897f7a09cd6 |
@@ -221,6 +221,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-549 | N | New. The same design, rule 5, and PRC-513: a pool with no average record gives no reading. Approved by the owner on 2026-11-29, 14:02 UTC. | 4686d47f3e22f90f |
 | PRC-550 | K | PR, risk model, the last point: every figure is bounded and changed under a delay, and the quick levers only take away. | 078e5698fd92ab7e |
 | PRC-551 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 15:05 UTC. | 3dc6cb92c4091bb7 |
+| PRC-552 | N | New. Raised in review of the confidence tier's build (#4083): a pool priced apart from its own average refuses a reading only where it is deep enough to count. Approved by the owner on 2026-12-13, 04:17 UTC. | 595311423f6279ac |
 | PRC-600 | K | PR, the valuing rule: one rule for every value, the debt side rounds up, the collateral side and a value set against a threshold round down. PRC-011 for a distrusted price. | d954fbcc665fc350 |
 | PRC-601 | K | PR, risk model and "LTV Breach": the two ratios, the health read against the line the loan recorded. PRC-253 and PRC-340 for the version and the settling time. | 2ff653812d4705c3 |
 | PRC-602 | K | PR, the valuing rule: a bound a preview derives is one the binding check accepts. | b98a18542228fdcc |
@@ -237,7 +238,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-618 | N | New. Raised by the security review. Approved by the owner on 2026-11-22, 16:24 UTC. | 6b1e73dfc96b1e98 |
 | PRC-619 | N | New. Raised by threats PRC-T32, PRC-T39. Added on the security review's read, under the owner's approval of 2026-11-22, 16:24 UTC. | 25d90c479aebbba8 |
 | PRC-620 | C | PR, "Discount Fixed at Loan Start", "LTV Breach", "Optional Per-Asset Initiation-LTV Ceiling" (each loan records the cap it was admitted under) and CC section 3 (the level of concentration). Changed: the health floor is recorded too, and no extension moves a recorded figure. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | 1a1b611a9cfb8e91 |
-| PRC-621 | K | LS section 9, "What stays live": depth and tier, the checkpoints and the calm test. PRC-550 for the figures of the liquidity test. | 10a3f228c98a32d1 |
+| PRC-621 | C | LS section 9, "What stays live": depth and tier, the checkpoints and the calm test. PRC-550 for the figures of the liquidity test. Changed: the tier of that moment can only tighten a sale's floor (PRC-650). Raised in review of the confidence tier's build (#4083); the owner approved on 2026-12-13, 04:17 UTC. | 3a7a5acf565a6aa6 |
 | PRC-622 | N | New. Raised by threat PRC-T25; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | 7e730f11b485702d |
 | PRC-623 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | 4499dc7268e8b3b9 |
 | PRC-624 | N | New. Raised by threats PRC-T34, PRC-T25; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. | a45e3fc286c93ea8 |
@@ -254,7 +255,7 @@ OA the owner's answer of 2026-11-22, 13:30 UTC, on the three price rules.
 | PRC-641 | K | PR, the forced-sale floor and the price-move guard: one calm rule, the bound against the hourly checkpoint of each of the two hours before the current one. LS section 9: both ends at the slot's version. Changed: the two checkpoints are named as those of the two hours before the current one. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 16:24 UTC. | 7a35fda02234ef0d |
 | PRC-642 | K | PR: what cannot be established is not calm. LS section 9: a slot at a retired version, which only a daily slot is read long enough to reach (small point). PRC-344 for a replacement. PRC-401 for a change of unit. Changed: one sentence on the hours after a gap in the slots. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 16:24 UTC. | 4ecf1df177cd02e3 |
 | PRC-643 | N | New. Raised by threat PRC-T36; the conflict read. Approved by the owner on 2026-11-22, 16:24 UTC. Changed: it names the same two checkpoints as PRC-641. Entered for the owner's confirmation with this folder. | 3945b201d29ad135 |
-| PRC-650 | C | PR, "a forced sale's slippage floor is tighter where the sale is safe to tighten": the tight floor of each tier, the calm test and the coverage. Changed with PRC-522: the tier is the effective tier, where PR reads the depth alone. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | 1f5cb5d87f227b86 |
+| PRC-650 | C | PR, "a forced sale's slippage floor is tighter where the sale is safe to tighten": the tight floor of each tier, the calm test and the coverage. Changed with PRC-522: the tier is the effective tier, where PR reads the depth alone. Changed with the owner's approval of 2026-11-22, 16:24 UTC. Changed: the tier is the higher of the effective tier the loan recorded at its opening and the one of that moment, so nothing after the opening widens a loan's floor. It had read the effective tier of that moment alone. Raised in review of the confidence tier's build (#4083); the owner approved on 2026-12-13, 04:17 UTC. | 96a401913cc29630 |
 | PRC-651 | K | PR, the same rule: a missing input only returns a sale to the full floor, for every kind of forced sale. | 8891f42f2935a72d |
 | PRC-660 | C | PR, risk model, the bounded settings. Changed: no setting of this section gives a named asset a figure of its own (worded so since the references of PRC-613 are named), which drops the per-asset ceiling on the cap, the per-asset cap on the liquidation bonus and the per-asset thresholds of concentration. Changed with the owner's approval of 2026-11-22, 16:24 UTC. | 36a09cbb21b1c16b |
 
@@ -320,6 +321,24 @@ owner's confirmation. Each was read for conflict before it was entered.
   so the folder has one measure of concentration. PRC-541 names the obligation handover as new
   exposure that counts only the increase. Raised by the exposure limit's build (#4164); the owner
   approved on 2026-12-09, 08:26 UTC.
+- PRC-544 reads how far a sale can follow the average depth from the pool's liquidity at each
+  price as it stands, crediting each part of the range the lower of the two and none past where
+  the reading stops. Liquidity added never lowers a reading, and a reading raised in its block
+  is answered by the hour's verdict, its lowest reading (PRC-545, unchanged). It had read the
+  range up to the first price at which any position starts or ends, however small, and said
+  nothing done in one block changes a reading. Raised in review of the confidence tier's build
+  (#4083); the owner approved the text on 2026-12-13, 04:08 UTC.
+- PRC-552 is added, with its figure PRM-115: a reading taken while one of the asset's pools is
+  priced apart from its own average is refused where that pool is at least half as deep as the
+  deepest, and otherwise is recorded with that pool giving nothing and named. PRC-544 points to
+  it in place of the check of PRC-515. Raised in review of the confidence tier's build (#4083);
+  the owner approved on 2026-12-13, 04:17 UTC.
+- PRC-650 holds a forced sale to the tight floor of the higher of the effective tier its loan
+  recorded at its opening (PRC-620) and the effective tier of that moment, so nothing after the
+  opening widens a loan's floor; a sale that cannot clear at its floor takes the rules for a
+  failed sale. It had read the effective tier of that moment alone. PRC-621 says the tier of
+  that moment can only tighten a floor. Raised in review of the confidence tier's build
+  (#4083); the owner approved on 2026-12-13, 04:17 UTC.
 
 ## Dropped
 
