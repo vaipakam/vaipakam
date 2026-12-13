@@ -42,7 +42,7 @@ export function SellerClaims({ own, chain, frozen }: { own: OwnStateClient; chai
   const configured = world.indexer.origin !== null;
   const discovery = useQuery({
     queryKey: worldKey(chain.chainId, 'sellerLoans', wallet.toLowerCase()),
-    queryFn: () => discoverSoldLoans(world.indexer, chain.chainId, wallet),
+    queryFn: () => discoverSoldLoans(world.indexerFor(chain.chainId), chain.chainId, wallet),
     enabled: configured,
     refetchInterval: DISCOVERY_POLL_MS,
     refetchIntervalInBackground: false,

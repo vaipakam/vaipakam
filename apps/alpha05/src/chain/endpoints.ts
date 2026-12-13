@@ -61,6 +61,37 @@ export function indexerOrigin(env: EnvLike): string | null {
   return configured(env, 'VITE_INDEXER_ORIGIN');
 }
 
+/** #4427 A5 — further indexer origins, comma-separated, tried beside
+ *  `VITE_INDEXER_ORIGIN` (the mainnet second indexer). Each entry is an
+ *  origin under the same rule as every service origin. */
+export const INDEXER_FALLBACK_KEY = 'VITE_INDEXER_FALLBACK_ORIGINS';
+
+/** The raw entries of {@link INDEXER_FALLBACK_KEY}, trimmed, empties dropped. */
+function fallbackEntries(env: EnvLike): string[] {
+  return (env[INDEXER_FALLBACK_KEY] ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+/** Every indexer origin this build may read, the configured one first and
+ *  each further one after it, without repeats. Empty when the build names
+ *  none. A fallback entry that is not an origin throws, naming the
+ *  variable, for the same reason {@link indexerOrigin} does: the build
+ *  refuses it first ({@link rpcConfigProblems}). */
+export function indexerOrigins(env: EnvLike): string[] {
+  const primary = indexerOrigin(env);
+  if (primary === null) return [];
+  const out = [primary];
+  for (const raw of fallbackEntries(env)) {
+    const problem = serviceOriginProblem(raw);
+    if (problem !== null) throw new Error(`endpoints: ${INDEXER_FALLBACK_KEY} entry ${problem}`);
+    const origin = new URL(raw).origin;
+    if (!out.includes(origin)) out.push(origin);
+  }
+  return out;
+}
+
 /** The agent Worker's origin (alerts, Telegram link), or `null`. */
 export function agentOrigin(env: EnvLike): string | null {
   return configured(env, 'VITE_AGENT_ORIGIN');
@@ -134,6 +165,17 @@ export function rpcConfigProblems(env: EnvLike, deployedChainIds: readonly numbe
     const problem = serviceOriginProblem(raw);
     if (problem !== null) problems.push(`${key} ${problem} (value not echoed).`);
   }
+  // Each further indexer origin passes the same rule, and a list of them
+  // with no first origin is refused: which one the app reads first would
+  // otherwise be a guess.
+  const fallbacks = fallbackEntries(env);
+  fallbacks.forEach((raw, i) => {
+    const problem = serviceOriginProblem(raw);
+    if (problem !== null) problems.push(`${INDEXER_FALLBACK_KEY} entry ${i + 1} ${problem} (value not echoed).`);
+  });
+  if (fallbacks.length > 0 && !env.VITE_INDEXER_ORIGIN?.trim()) {
+    problems.push(`${INDEXER_FALLBACK_KEY} is set but VITE_INDEXER_ORIGIN is not; name the first indexer origin too.`);
+  }
   const serviceOk = (key: string) => !env[key]?.trim() || serviceOriginProblem(env[key]!.trim()) === null;
   // Every `VITE_*` value is compiled into the bundle whether or not the code
   // reads it (`chains.ts` hands the whole env to the resolver), so a per-chain
@@ -188,9 +230,10 @@ export function connectSources(env: EnvLike, deployedChainIds: readonly number[]
   const addOrigin = (url: string | null) => {
     if (url !== null) out.add(new URL(url).origin);
   };
-  const indexer = indexerOrigin(env);
-  addOrigin(indexer);
-  if (indexer?.startsWith('https://')) out.add('wss://' + indexer.slice('https://'.length));
+  for (const indexer of indexerOrigins(env)) {
+    addOrigin(indexer);
+    if (indexer.startsWith('https://')) out.add('wss://' + indexer.slice('https://'.length));
+  }
   addOrigin(agentOrigin(env));
   for (const chainId of deployedChainIds) {
     if (!knowsChain(chainId)) continue;

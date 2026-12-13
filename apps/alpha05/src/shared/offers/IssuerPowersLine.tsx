@@ -29,7 +29,7 @@ export function useIssuerPowers(chain: SupportedChain, asset: Hex): IssuerPowers
   const configured = world.indexer.origin !== null;
   const q = useQuery({
     queryKey: worldKey(chain.chainId, 'issuerPowers', asset.toLowerCase()),
-    queryFn: () => readIssuerPowers(world.indexer, chain.chainId, asset),
+    queryFn: () => readIssuerPowers(world.indexerFor(chain.chainId), chain.chainId, asset),
     enabled: configured,
     staleTime: ISSUER_STALE_MS,
     retry: 1,

@@ -78,7 +78,7 @@ export function AutoLendForm({ chain, own, lending, collateral, meta, onReview, 
   });
   const factsRead = useOwnRead(
     ['autolend', 'preset', lending.toLowerCase(), collateral.toLowerCase()],
-    async (c) => readPresetFacts(c, diamond, own.account, chain.chainId, lending, collateral, FIRST_SLOT, await readRollRunner(world.indexer, chain.chainId, diamond)),
+    async (c) => readPresetFacts(c, diamond, own.account, chain.chainId, lending, collateral, FIRST_SLOT, await readRollRunner(world.indexerFor(chain.chainId), chain.chainId, diamond)),
     { enabled: !isChange },
   );
   const facts = factsRead.data;

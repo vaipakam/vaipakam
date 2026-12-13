@@ -206,7 +206,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
   const mounted = useMounted();
   const load = async () => {
     try {
-      const next = await readAutoLendReview(own, diamond, draft, identity, world.indexer);
+      const next = await readAutoLendReview(own, diamond, draft, identity, world.indexerFor(chain.chainId));
       if (!mounted.current) return;
       setLoadError(null);
       setReview(next);
@@ -221,7 +221,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
     chainId: chain.chainId,
     active: onReview,
     review,
-    read: (before) => readAutoLendReview(own, diamond, before.draft, before.identity, world.indexer),
+    read: (before) => readAutoLendReview(own, diamond, before.draft, before.identity, world.indexerFor(chain.chainId)),
     sameSubject: (a, b) => a.draft === b.draft,
     changed: (before, next) => reviewKey(before) !== reviewKey(next),
     setReview,
@@ -243,7 +243,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
       setDone(null);
       setRiskOpen(null);
       let live = true;
-      readAutoLendReview(own, diamond, draft, identity, world.indexer).then(
+      readAutoLendReview(own, diamond, draft, identity, world.indexerFor(chain.chainId)).then(
         (next) => {
           if (!live) return;
           setLoadError(null);
@@ -268,7 +268,7 @@ export function AutoLendSetup({ draft, chain, own, meta, terms, onEdit, onClose,
     let nowTerms: TermsState;
     try {
       [next, nowTerms] = await Promise.all([
-        readAutoLendReview(own, diamond, review.draft, review.identity, world.indexer),
+        readAutoLendReview(own, diamond, review.draft, review.identity, world.indexerFor(chain.chainId)),
         own.read((c) => readTerms(c, diamond, account)).then((x) => x.value),
       ]);
     } catch (e) {

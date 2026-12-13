@@ -44,7 +44,7 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   const configured = world.indexer.origin !== null;
   const discovery = useQuery({
     queryKey: worldKey(chain.chainId, 'reserveBorrowings', wallet.toLowerCase()),
-    queryFn: () => discoverReserveBorrowings(world.indexer, chain.chainId, wallet),
+    queryFn: () => discoverReserveBorrowings(world.indexerFor(chain.chainId), chain.chainId, wallet),
     enabled: configured,
     refetchInterval: DISCOVERY_POLL_MS,
     refetchIntervalInBackground: false,
