@@ -676,7 +676,9 @@ journalctl -u vaipakam-keeper -f
    from hour 0. Lending is announced only once each launch asset holds its first two
    steps, about 48 clearing hours later (see "Warm-up before announcing
    lending" in [`DeploymentRunbook.md`](DeploymentRunbook.md)). Its read-only
-   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`,
+   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`, and its alert for hours with
+   no verdict on a held step (as many in a row as a loss needs, #4450) is
+   `CONFIDENCE_NO_VERDICT_ALERT_ENABLED`,
    `REWARD_STAGING_UPKEEP_ENABLED` (`rewardStagingUpkeep`, hourly at :51:
    moves held reward claim days on to payment; its unwind step also needs
    `REWARD_STAGING_UNWIND_ENABLED`), and

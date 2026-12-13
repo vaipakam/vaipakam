@@ -15,6 +15,9 @@ import {
   readSubmissionRoutes,
   resetSubmissionRoutes,
   submissionRouteFor,
+  pendingTxsArePublic,
+  unseenSendRoute,
+  withPrivateOnly,
   type PrivateRoute,
 } from '../src/submissionRoute';
 import {
@@ -773,5 +776,57 @@ describe('#4320 — the lease is asked again at the broadcast seam (Codex #4331 
     expect(isDefinitiveRejection(err)).toBe(false);
     expect(s.calls.map((c) => c.name)).toEqual(['a']);
     expect(s.pubCalls).toEqual([]);
+  });
+});
+
+describe('#4451 — sends that go only by a private route', () => {
+  it('counts every network as showing pending transactions except the single-sequencer ones', () => {
+    for (const id of [8453, 84532, 42161, 421614, 10, 11155420, 31337]) expect(pendingTxsArePublic(id)).toBe(false);
+    for (const id of [1, 11155111, 56, 97, 137, 1101, 999_999]) expect(pendingTxsArePublic(id)).toBe(true);
+  });
+
+  it('says how an unseen send can go: open, private, or refused with the reason', () => {
+    armSubmissionRoutes(readSubmissionRoutes(`1=${URL_ETH}`, '1'), memoryNonceReservations());
+    expect(unseenSendRoute(8453)).toEqual({ how: 'open' });
+    expect(unseenSendRoute(1)).toEqual({ how: 'private' });
+    expect(unseenSendRoute(56)).toMatchObject({ refused: expect.stringContaining('no private route') });
+    armSubmissionRoutes(readSubmissionRoutes('garbage', ''));
+    expect(unseenSendRoute(1)).toMatchObject({ refused: expect.any(String) });
+  });
+
+  it('refuses a public route before anything is read, inside the scope only', async () => {
+    const calls: string[] = [];
+    const wallet = createWalletClient({ account, transport: rpc(async () => keccak256(RAW), calls, 'public') });
+    const send = vi.fn();
+    const err = await withPrivateOnly('a confidence reading', () =>
+      withSubmissionSlot(wallet, 56, account.address, FAR, send),
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SubmissionRouteUnread);
+    expect(String(err)).toContain('a confidence reading goes only by a private route');
+    expect(send).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    // Outside the scope the same chain sends as before.
+    await broadcastSigned(wallet, 56, RAW, FAR);
+    expect(calls).toEqual(['public']);
+  });
+
+  it('never falls back to the public RPC, even on a chain whose route allows it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const s = setupTwo({ fallback: true, a: async () => { throw rpcRefusal(); }, b: async () => { throw rpcRefusal(); } });
+    await expect(withPrivateOnly('a confidence reading', () => broadcastSigned(s.wallet, 1, RAW, FAR))).rejects.toThrow();
+    expect(s.pubCalls).toEqual([]);
+    expect(s.alerts).toEqual([]);
+    // The same failure outside the scope does fall back.
+    await broadcastSigned(s.wallet, 1, RAW, FAR);
+    expect(s.pubCalls).toEqual(['public']);
+  });
+
+  it('records no accepted send for a later public copy', async () => {
+    const s = setupTwo({ fallback: true, a: async () => keccak256(RAW), b: async () => keccak256(RAW) });
+    expect(await withPrivateOnly('a confidence reading', () => broadcastSigned(s.wallet, 1, RAW, FAR))).toBe(keccak256(RAW));
+    expect(s.accepted).toEqual([]);
+    expect(s.pubCalls).toEqual([]);
+    await broadcastSigned(s.wallet, 1, RAW, FAR);
+    expect(s.accepted).toHaveLength(1);
   });
 });

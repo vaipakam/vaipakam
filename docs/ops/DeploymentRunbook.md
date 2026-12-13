@@ -419,7 +419,12 @@ window before anyone is invited.
    Those sends need `KEEPER_ENABLED` and `CONFIDENCE_READING_ENABLED`. Arm
    them as soon as the `contracts` phase has written the Diamond, so readings
    count from hour 0; `LIQUIDITY_TIER_ENABLED` (the keeper's hold, which can
-   only lower a tier) may be armed with them. `LIQUIDITY_TIER_ALERT_ENABLED` may be armed with it. See
+   only lower a tier) may be armed with them. `LIQUIDITY_TIER_ALERT_ENABLED` and
+   `CONFIDENCE_NO_VERDICT_ALERT_ENABLED` (read-only ops alerts) may be armed with it.
+   On a network whose pending transactions are public (every network but Base,
+   Arbitrum and OP Mainnet and their Sepolia networks), readings go only by a
+   private route (`PRIVATE_TX_RPCS`), never by a public one: without one the
+   pass skips the readings and alerts the ops chat. See
    [`KeeperMachine.md`](KeeperMachine.md) §5, where the flag is listed.
 
    **On a mainnet the keeper's readings go by private send, at varied times
