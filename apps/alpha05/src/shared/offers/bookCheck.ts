@@ -141,10 +141,13 @@ export function checkRow(row: BookRow, chain: ChainReading | undefined): Checked
  *  says it is unchecked rather than taking its absence for agreement. */
 export async function readBookChecks(c: PublicClient, diamond: Hex, ids: readonly bigint[]): Promise<Map<string, ChainReading>> {
   const out = new Map<string, ChainReading>();
+  // One block for every read, so an offer's terms and its state never come
+  // from opposite sides of a fill or a cancellation.
+  const at = { blockNumber: await c.getBlockNumber({ cacheTime: 0 }) };
   await Promise.all(
     ids.map(async (id) => {
       try {
-        const [stored, state] = await Promise.all([readOffer(c, diamond, id), readOfferState(c, diamond, id)]);
+        const [stored, state] = await Promise.all([readOffer(c, diamond, id, at), readOfferState(c, diamond, id, at)]);
         out.set(id.toString(), { stored, state });
       } catch {
         // Unread: the row keeps the index's figures and says they are unchecked.

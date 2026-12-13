@@ -48,13 +48,19 @@ function offer(id: bigint, over: Partial<StoredOffer> = {}): StoredOffer {
 
 const offers = new Map<bigint, StoredOffer>();
 const states = new Map<bigint, OfferState>();
+/** The block each read asked for, by reader. */
+const blocks: { offer: (bigint | undefined)[]; state: (bigint | undefined)[] } = { offer: [], state: [] };
 vi.mock('./reads', () => ({
-  readOffer: async (_c: unknown, _d: unknown, id: bigint) => {
+  readOffer: async (_c: unknown, _d: unknown, id: bigint, at?: { blockNumber: bigint }) => {
+    blocks.offer.push(at?.blockNumber);
     const o = offers.get(id);
     if (!o) throw new Error('unreadable');
     return o;
   },
-  readOfferState: async (_c: unknown, _d: unknown, id: bigint) => states.get(id) ?? 'open',
+  readOfferState: async (_c: unknown, _d: unknown, id: bigint, at?: { blockNumber: bigint }) => {
+    blocks.state.push(at?.blockNumber);
+    return states.get(id) ?? 'open';
+  },
 }));
 
 const { chainBookRow } = await import('./chainBook');
@@ -152,9 +158,14 @@ describe('index disagreement (#4427 item 6)', () => {
   it('reads each offer and its state, entering what could not be read as unread', async () => {
     offers.set(5n, offer(5n));
     states.set(5n, 'accepted');
-    const out = await readBookChecks({} as PublicClient, DIAMOND, [5n, 6n]);
+    blocks.offer.length = 0;
+    blocks.state.length = 0;
+    const client = { getBlockNumber: async () => 77n } as unknown as PublicClient;
+    const out = await readBookChecks(client, DIAMOND, [5n, 6n]);
     expect([...out.keys()].sort()).toEqual(['5', '6']);
     expect(out.get('5')?.state).toBe('accepted');
     expect(out.get('6')).toBeNull();
+    // Terms and state are read at one block, never across a cancellation.
+    expect([...blocks.offer, ...blocks.state]).toEqual([77n, 77n, 77n, 77n]);
   });
 });
