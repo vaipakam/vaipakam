@@ -17,6 +17,7 @@ import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
@@ -736,7 +737,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](163);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](164);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1506,6 +1507,12 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(LoanOpenRecordFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getLoanOpenRecordFacetSelectors()
+        });
+        // #4475 — the cadence rule's host, split off OfferPreviewFacet (EIP-170).
+        cuts[163] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getCadenceAdmissionFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).

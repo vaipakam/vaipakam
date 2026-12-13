@@ -24,6 +24,7 @@ import {LegalFacet} from "./LegalFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
+import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
 import {ReferralFacet} from "./ReferralFacet.sol";
@@ -542,7 +543,7 @@ contract OfferPreviewFacet {
         // reported here rather than discovered at signing. The lender-sale
         // vehicle is exempt there, so it is here.
         if (_saleLoanId == 0) {
-            try OfferPreviewFacet(address(this)).requireCadenceAdmitted(
+            try CadenceAdmissionFacet(address(this)).requireCadenceAdmitted(
                 LibCadenceAdmission.originationTermsFromMemory(offer, preview.effectivePrincipal)
             ) {} catch {
                 preview.errorCode = OfferAcceptFacet.AcceptError.CadenceNotAdmitted;
@@ -837,36 +838,8 @@ contract OfferPreviewFacet {
         CadenceAdmission[] cadences;
     }
 
-    /**
-     * @notice Reverts with the refusal offer creation raises for a cadence on
-     *         these terms, or returns when it is admitted. The rule is
-     *         {LibCadenceAdmission}'s, the one creation and offer mutation
-     *         enforce; this entry exists so {previewCadenceAdmission} can
-     *         collect each refusal's exact revert data.
-     */
-    function requireCadenceAdmitted(LibCadenceAdmission.Terms calldata terms) external view {
-        LibCadenceAdmission.enforce(terms);
-    }
-
-    /**
-     * @notice #3025 — reverts with the rule's refusal when a loan opened now
-     *         on these terms may not carry the offer's cadence; returns when
-     *         it may. Loan creation calls it for every origination from an
-     *         offer, and the origination preview
-     *         (`OfferPriceGuardFacet.previewOriginationRefusal`) calls it to
-     *         report the same refusal before anyone signs.
-     * @dev Diamond-only (#3851): it takes figures carried from the offer
-     *      value, which may not be stored. The terms are the offer's own,
-     *      the funded principal and both legs' liquidity read now, against
-     *      the live switch and threshold. A lender-sale vehicle is exempt
-     *      from the rule; its callers do not ask.
-     * @param f The offer's cadence figures and the principal the loan funds
-     *          (the borrower offer's on a match).
-     */
-    function requireOriginationCadenceAdmitted(LibCarried.CadenceTerms calldata f) external view {
-        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
-        LibCadenceAdmission.enforce(LibCadenceAdmission.originationTermsFromFigures(f));
-    }
+    // #4475 — `requireCadenceAdmitted` and `requireOriginationCadenceAdmitted`
+    // moved to `CadenceAdmissionFacet` (selectors unchanged) for EIP-170 room.
 
     /// @dev #3734 / #3864 — the opening rule's refusal for a loan between
     ///      `a` and `b` (0 = skip), asked of the rule's one host: the closing
@@ -951,7 +924,7 @@ contract OfferPreviewFacet {
         for (uint256 i; i < count; ++i) {
             terms.cadence = LibVaipakam.PeriodicInterestCadence(i);
             preview.cadences[i].cadence = terms.cadence;
-            try OfferPreviewFacet(address(this)).requireCadenceAdmitted(terms) {
+            try CadenceAdmissionFacet(address(this)).requireCadenceAdmitted(terms) {
                 preview.cadences[i].admitted = true;
             } catch (bytes memory reason) {
                 preview.cadences[i].refusal = reason;

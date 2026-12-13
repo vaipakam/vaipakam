@@ -8,6 +8,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
+import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 
 /**
  * @title CollateralConcentrationFacet
@@ -188,6 +189,26 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
     {
         Concentration memory c = _concentration(collateralAsset, true);
         return (c.capBps, c.tier, c.level, c.loweredCapBinds);
+    }
+
+    /// @notice #4475 — the liquidation line and the liquidation discount a
+    ///         loan on `collateralAsset` would stamp at opening now, read by
+    ///         the stamp's own rule ({LibCollateralStamp}). A borrower's bound
+    ///         is set against these: the loan opens only if its stamp is at or
+    ///         above the bound's line and at or below its discount. For a
+    ///         liquid collateral only: collateral that is not liquid stamps
+    ///         neither, and meets any bound.
+    /// @return liquidationLtvBps The liquidation line it would stamp.
+    /// @return liqDiscountBps    The discount it would stamp; 0 when the
+    ///                           discounted route would be closed for it.
+    function getOpeningStamp(address collateralAsset)
+        external
+        view
+        returns (uint16 liquidationLtvBps, uint16 liqDiscountBps)
+    {
+        liquidationLtvBps = LibCollateralStamp.liquidationLtvBps(collateralAsset);
+        uint8 tier = LibCollateralStamp.liqDiscountTier(collateralAsset);
+        if (tier != 0) liqDiscountBps = uint16(LibVaipakam.effectiveTierLiqDiscountBps(tier));
     }
 
     /// @notice The concentration level `loanId`'s collateral had when the

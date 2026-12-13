@@ -63,6 +63,7 @@ import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
 import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {LoanOpenRecordFacet} from "../src/facets/LoanOpenRecordFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -470,7 +471,11 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // split off LoanFacet when same-call loan creation left it no EIP-170
     // room. Its one selector, `recordLoanOpened`, is new (an Add); LoanFacet
     // self-calls it for every loan, so the two are refreshed together.
-    uint256 public constant EXPECTED_FACETS = 162;
+    // 162 -> 163: CadenceAdmissionFacet (#4475) - the cadence rule's two
+    // Diamond-only hosts, moved off OfferPreviewFacet for EIP-170 room. Same
+    // selectors (Replace onto the new address); refreshed with the creators,
+    // the mutator, loan creation and OfferPreviewFacet.
+    uint256 public constant EXPECTED_FACETS = 163;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -1785,6 +1790,12 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "loanOpenRecordFacet",
             ArtifactDeploy.deploy(type(LoanOpenRecordFacet).name),
             _getLoanOpenRecordSelectors()
+        );
+        // #4475 — the cadence rule's host, split off OfferPreviewFacet.
+        items[162] = Item(
+            "cadenceAdmissionFacet",
+            ArtifactDeploy.deploy(type(CadenceAdmissionFacet).name),
+            _getCadenceAdmissionSelectors()
         );
         items[26] = Item("rewardReporterFacet", ArtifactDeploy.deploy(type(RewardReporterFacet).name), _getRewardReporterSelectors());
         // #1222 M3 B3 — `getChainRecycledLedger` /

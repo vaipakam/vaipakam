@@ -9,7 +9,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LegalFacet} from "./LegalFacet.sol";
-import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 
 /**
  * @title  OfferPriceGuardFacet
@@ -236,7 +236,7 @@ contract OfferPriceGuardFacet is DiamondPausable, IVaipakamErrors {
         if (held == OriginationRefusal.None && otherOfferId != 0) held = _holderRefusal(s, otherOfferId);
         if (held != OriginationRefusal.None) return held;
         if (blocked != address(0)) return OriginationRefusal.TermsNotAccepted;
-        try OfferPreviewFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(s.offers[offerId], principal)) {} catch {
+        try CadenceAdmissionFacet(address(this)).requireOriginationCadenceAdmitted(_cadenceTerms(s.offers[offerId], principal)) {} catch {
             return OriginationRefusal.CadenceNotAdmitted;
         }
         if (s.offerPriceGuard[offerId].maxMoveBps != 0 || s.offerPriceGuard[otherOfferId].maxMoveBps != 0) {

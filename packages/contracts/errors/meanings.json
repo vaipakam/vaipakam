@@ -1587,6 +1587,10 @@
     "WithdrawalDelayOutOfRange": {
       "actor": "operator",
       "message": "The withdrawal delay for every account must be between 12 and 72 hours."
+    },
+    "OpeningStampBelowBound": {
+      "actor": "user",
+      "message": "The loan would open with a liquidation line lower, or a liquidation discount larger, than the bound you set. The collateral's market depth changed since you set it. Review the new figures and set the bound again if you accept them."
     }
   }
 }

@@ -29,7 +29,7 @@ import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaipakamNFTMetadataFacet} from "../src/facets/VaipakamNFTMetadataFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
-import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
@@ -1263,7 +1263,8 @@ contract RedeployFacets is Script {
     ///      the cadence admission host. LoanFacet re-admits the cadence of
     ///      every loan it opens, and OfferMatchFacet previews the same answer,
     ///      through a self-call to `requireOriginationCadenceAdmitted`, a
-    ///      selector only OfferPreviewFacet carries. This curated set refreshes
+    ///      selector OfferPreviewFacet carried until #4475 moved it, unchanged,
+    ///      to CadenceAdmissionFacet. This curated set refreshes
     ///      LoanFacet and OfferMatchFacet but not OfferPreviewFacet, so run on
     ///      an older Diamond it would leave every loan creation reverting
     ///      `FunctionDoesNotExist`. Crossing the boundary is a fresh deploy,
@@ -1273,7 +1274,7 @@ contract RedeployFacets is Script {
     ///      selectors. Called before the broadcast starts.
     function _requireCadenceAdmissionHost(address diamond) internal view {
         if (
-            IDiamondLoupe(diamond).facetAddress(OfferPreviewFacet.requireOriginationCadenceAdmitted.selector)
+            IDiamondLoupe(diamond).facetAddress(CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector)
                 == address(0)
         ) revert PredatesCadenceAdmissionHost(diamond);
     }

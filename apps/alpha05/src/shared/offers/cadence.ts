@@ -7,8 +7,8 @@
  * the rest are closed. Nothing here re-derives the rule: a refusal is only
  * classified from the error the protocol raised, for its sentence.
  */
-import { decodeErrorResult, type Abi, type PublicClient } from 'viem';
-import { OFFER_PREVIEW } from './reads';
+import { decodeErrorResult, type PublicClient } from 'viem';
+import { CADENCE_ADMISSION, OFFER_PREVIEW } from './reads';
 import { interestAtDue } from './model';
 import { formatScaled } from '../ui/format';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
@@ -106,7 +106,7 @@ export function classifyCadenceError(errorName: string, args: readonly unknown[]
 export function cadenceRefusal(data: Hex): CadenceRefusal {
   if (data === '0x') return { kind: 'unknown', code: 'no data' };
   try {
-    const { errorName, args } = decodeErrorResult({ abi: OFFER_PREVIEW as Abi, data });
+    const { errorName, args } = decodeErrorResult({ abi: CADENCE_ADMISSION, data });
     return classifyCadenceError(errorName, args ?? []) ?? { kind: 'unknown', code: errorName };
   } catch {
     return { kind: 'unknown', code: data.slice(0, 10) };

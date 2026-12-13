@@ -384,7 +384,11 @@ library LibOfferMatchExecute {
             chargeLoanId: 0,
             integrator: address(0),
             sourceKind: kind,
-            sourceRef: ref
+            sourceRef: ref,
+            // #4475 — a match accepts the borrower side `B`, whose own bound
+            // loan creation applies; the fill carries none.
+            boundMinLiquidationLtvBps: 0,
+            boundMaxLiqDiscountBps: 0
         });
 
         // T-407-C (#566) — release this fill's principal from its hold BEFORE

@@ -235,6 +235,8 @@ export async function seedDeskOffer(opts: {
     linkKind: 0, // #3635 A — no market link
     linkMarginBps: 0,
     rateFarFromAverageAcknowledged: false, // #3713
+    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+    maxLiqDiscountBps: 10_000,
   };
   // The transaction deadline (#3412): the chain's latest block time plus
   // the shared window, never the host clock (the e2e chain's clock is warped).
@@ -418,6 +420,9 @@ const ACCEPT_TERMS_TYPES = {
     // #3682 — the integrator a borrower acceptor names, last in the typehash.
     { name: 'integrator', type: 'address' },
     { name: 'rateFarFromAverageAcknowledged', type: 'bool' },
+    // #4475 — a borrower acceptor's bound on the opening stamp, last in the typehash.
+    { name: 'minLiquidationLtvBps', type: 'uint16' },
+    { name: 'maxLiqDiscountBps', type: 'uint16' },
   ],
 } as const;
 
@@ -552,6 +557,8 @@ export async function acceptOfferDirect(
     acceptorAllowFullDowngrade: false,
     integrator: ZERO as `0x${string}`, // #3682 — none named
     rateFarFromAverageAcknowledged: false, // #3713
+    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+    maxLiqDiscountBps: 10_000,
   };
   const signature = await account.signTypedData({
     domain: {

@@ -208,7 +208,15 @@ const ADDRESS_FIELDS = [
  *  fees here: the fees are governance-tunable, so like every other DYNAMIC
  *  rule the fill re-checks them (a cap below today's fee refuses today's
  *  fill and the app's preview says so). */
-const U16_FIELDS = ['maxTreasuryFeeBps', 'maxLoanInitiationFeeBps'] as const;
+const U16_FIELDS = [
+  'maxTreasuryFeeBps',
+  'maxLoanInitiationFeeBps',
+  'minLiquidationLtvBps', // #4475
+  'maxLiqDiscountBps', // #4475
+] as const;
+/** #4475 — both stamp-bound fields are basis points of the collateral's worth:
+ *  a line above 10000 refuses every loan, so such an order can never fill. */
+const STAMP_BOUND_MAX_BPS = 10_000;
 /** #3635 A — `LibVaipakam.MAX_INTEREST_BPS`: the furthest a link's margin
  *  may sit from the linked rate, either way. */
 const MAX_LINK_MARGIN_BPS = 10_000;
@@ -265,7 +273,7 @@ function validateOrder(
   raw: Record<string, unknown>,
   now: number,
 ): { order: SignedOrderWire } | { error: string } {
-  // Exactly the 49 struct fields — unknown keys are rejected so order_json
+  // Exactly the 51 struct fields — unknown keys are rejected so order_json
   // stays the canonical replay payload (extra junk would survive into the
   // stored JSON otherwise).
   const keys = Object.keys(raw);
@@ -329,6 +337,12 @@ function validateOrder(
       return { error: `invalid-${f}` };
     }
     out[f] = v;
+  }
+
+  // #4475 — the borrower's bound on the opening stamp. Beyond 100% it is an
+  // order no fill can meet (the line) or a meaningless ceiling (the discount).
+  for (const f of ['minLiquidationLtvBps', 'maxLiqDiscountBps'] as const) {
+    if (Number(out[f]) > STAMP_BOUND_MAX_BPS) return { error: `invalid-${f}` };
   }
 
   // #3635 A — the link margin, in basis points, may be negative; the contract
@@ -578,7 +592,7 @@ function validateOrder(
 /**
  * POST /signed-offers
  *
- * Body: `{ chainId: number, order: <49-field SignedOffer wire object>,
+ * Body: `{ chainId: number, order: <51-field SignedOffer wire object>,
  *          signature: 0x-hex, set?: { others: 0x-hash[], index: number } }` —
  * every uint as a decimal string, addresses 0x-40-hex, bools as booleans (the
  * same shape GET returns and takers replay on-chain). `set` is present only

@@ -87,6 +87,7 @@ library LibAcceptTestSigner {
         t.parallelSaleOrderHash = o.parallelSaleOrderHash;
         t.periodicInterestCadence = uint8(o.periodicInterestCadence);
         t.riskAndTermsConsent = consent;
+        t.maxLiqDiscountBps = 10_000; // #4475 — a bound of none
         t.acknowledgedIlliquidLendingAsset = _ack(diamond, o.lendingAsset);
         t.acknowledgedIlliquidCollateralAsset = _ack(diamond, o.collateralAsset);
         t.nonce = offerId; // collision-free per acceptor (offer accepted once)

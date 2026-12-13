@@ -15,7 +15,7 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OfferCreateFacet} from "./OfferCreateFacet.sol";
-import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
+import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {OfferBookFacet} from "./OfferBookFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
@@ -914,13 +914,13 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     ) private view {
         // #3009 — the new amount is re-admitted by the one rule offer
         // creation applies ({LibCadenceAdmission}, through the same self-call
-        // to OfferPreviewFacet), against the liquidity
+        // to CadenceAdmissionFacet), against the liquidity
         // classes the offer recorded at creation. Only the amount moves, so
         // only the threshold rows can change their answer while the switch
         // and the legs stand as they were; but the rule is read whole, so a
         // mutation can never admit what a create on the same terms would
         // refuse.
-        OfferPreviewFacet(address(this)).requireCadenceAdmitted(
+        CadenceAdmissionFacet(address(this)).requireCadenceAdmitted(
             LibCadenceAdmission.Terms({
                 lendingAsset: offer.lendingAsset,
                 amount: newAmount,

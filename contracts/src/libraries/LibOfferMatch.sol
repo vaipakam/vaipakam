@@ -94,7 +94,7 @@ library LibOfferMatch {
         // posted. Reported only by `OfferMatchFacet.previewMatch`, after the
         // capacity check, because loan creation runs after the match core and
         // the charge. The exact refusal is
-        // `OfferPreviewFacet.requireOriginationCadenceAdmitted`'s revert for
+        // `CadenceAdmissionFacet.requireOriginationCadenceAdmitted`'s revert for
         // the borrower offer and `matchAmount`. Appended last to keep every
         // prior ordinal ABI-stable.
         CadenceNotAdmitted,

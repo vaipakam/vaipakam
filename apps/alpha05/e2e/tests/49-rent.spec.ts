@@ -96,6 +96,8 @@ test('an empty rental book offers the faucet; an owner lists an NFT and a renter
       linkKind: 0, // #3635 A — no market link
       linkMarginBps: 0,
       rateFarFromAverageAcknowledged: false, // #3713
+      minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+      maxLiqDiscountBps: 10_000,
     },
     await txDeadline(sc),
   ]);

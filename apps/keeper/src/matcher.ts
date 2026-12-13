@@ -198,6 +198,20 @@ export interface OfferLite {
   // re-priced offers.
   createdAt: bigint;
   termsSetAt: bigint;
+  // #4475 — the borrower's bound on the loan's opening stamp: the lowest
+  // liquidation line and the largest liquidation discount the borrower
+  // accepts. Read only on a borrower's offer ({@link stampMissesBound}).
+  minLiquidationLtvBps: number;
+  maxLiqDiscountBps: number;
+}
+
+/** #4475 — what a loan on one collateral would stamp at opening now
+ *  (`getOpeningStamp`), and whether the collateral is liquid: collateral
+ *  that is not liquid stamps no line and no discount, so it meets any bound. */
+export interface OpeningStamp {
+  liquid: boolean;
+  line: number;
+  discount: number;
 }
 
 export interface MatchPreview {
@@ -517,7 +531,77 @@ function liftOffer(raw: Record<string, unknown>): OfferLite {
     allowsPartialRepay: Boolean(raw['allowsPartialRepay']),
     createdAt: BigInt((raw['createdAt'] as bigint | number | undefined) ?? 0),
     termsSetAt: BigInt((raw['termsSetAt'] as bigint | number | undefined) ?? 0),
+    // An offer read from a Diamond that predates #4475 carries no bound:
+    // read it as none, so nothing is skipped on its account.
+    minLiquidationLtvBps: Number((raw['minLiquidationLtvBps'] as number | undefined) ?? 0),
+    maxLiqDiscountBps: Number((raw['maxLiqDiscountBps'] as number | undefined) ?? 10_000),
   };
+}
+
+/**
+ * #4475 — true when a loan opened from borrower offer `o` now would take a
+ * stamp outside the borrower's bound, so any match or fill of it would revert
+ * `OpeningStampBelowBound`. The keeper drops such an offer before paying for a
+ * preview. A lender's offer, an unread stamp or a collateral that is not
+ * liquid is never dropped: the contract is the judge, and this only saves a
+ * call that would fail.
+ */
+export function stampMissesBound(o: OfferLite, stamp: OpeningStamp | undefined): boolean {
+  if (o.offerType !== OFFER_TYPE_BORROWER || !stamp || !stamp.liquid) return false;
+  return stamp.line < o.minLiquidationLtvBps || stamp.discount > o.maxLiqDiscountBps;
+}
+
+/** `getOpeningStamp` and `checkLiquidity`, from the combined Diamond ABI so a
+ *  later move of either host cannot leave the read unencodable. */
+const OPENING_STAMP_ABI: Abi = (DIAMOND_ABI_VIEM as Abi).filter(
+  (x) => x.type === 'function' && (x.name === 'getOpeningStamp' || x.name === 'checkLiquidity'),
+);
+
+/** `LibVaipakam.LiquidityStatus.Liquid`. */
+const LIQUIDITY_LIQUID = 0;
+
+/**
+ * #4475 — the opening stamp of each ERC-20 collateral a borrower's offer in
+ * `offers` names, keyed by lower-cased address. One batched read for the lot;
+ * an asset whose read fails is left out, so its offers are not dropped.
+ */
+export async function readOpeningStamps(
+  ctx: KeeperContext,
+  offers: readonly OfferLite[],
+): Promise<Map<string, OpeningStamp>> {
+  const assets = [
+    ...new Set(
+      offers
+        .filter((o) => o.offerType === OFFER_TYPE_BORROWER && o.collateralAssetType === 0)
+        .map((o) => o.collateralAsset.toLowerCase()),
+    ),
+  ] as Address[];
+  const out = new Map<string, OpeningStamp>();
+  if (assets.length === 0) return out;
+  let results: Awaited<ReturnType<typeof batchedRead>>;
+  try {
+    results = await batchedRead(
+      ctx.client,
+      assets.flatMap((asset) => [
+        { address: ctx.diamond, abi: OPENING_STAMP_ABI, functionName: 'checkLiquidity' as const, args: [asset] as const },
+        { address: ctx.diamond, abi: OPENING_STAMP_ABI, functionName: 'getOpeningStamp' as const, args: [asset] as const },
+      ]),
+      `matcher chain=${ctx.chainId} openingStamp`,
+      undefined,
+      'unread', // one subrequest whatever happens; an unread stamp drops nothing
+    );
+  } catch (err) {
+    console.log(`[matcher] chain=${ctx.chainId} opening stamp read failed: ${summarizeFailure(err, 200)}`);
+    return out;
+  }
+  assets.forEach((asset, i) => {
+    const liq = results[2 * i];
+    const stamp = results[2 * i + 1];
+    if (liq?.status !== 'success' || stamp?.status !== 'success') return;
+    const [line, discount] = stamp.result as readonly [number, number];
+    out.set(asset, { liquid: Number(liq.result) === LIQUIDITY_LIQUID, line: Number(line), discount: Number(discount) });
+  });
+  return out;
 }
 
 /** The active offers, walked from an offer that moves each run, each page
@@ -2322,7 +2406,12 @@ async function runOfferMatcherTickForChain(
     if (!overBudget()) await runIntentRollPass(ctx, overBudget, 0, run, recommitArmed, chainEnd);
     return;
   }
-  const { lenders, borrowers } = partitionByBucket(offers);
+  // #4475 — a borrower's offer whose bound the collateral's stamp would miss
+  // now cannot be matched or filled; leave it out of this pass's walks.
+  const stamps = await readOpeningStamps(ctx, offers);
+  const { lenders, borrowers } = partitionByBucket(
+    offers.filter((o) => !stampMissesBound(o, stamps.get(o.collateralAsset.toLowerCase()))),
+  );
 
   // #3622 B2 — the fresh lane's offers and caps for this pass.
   const nowSec = Math.floor(Date.now() / 1000);

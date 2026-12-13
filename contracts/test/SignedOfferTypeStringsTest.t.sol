@@ -24,7 +24,8 @@ contract SignedOfferTypeStringsTest is Test {
         "uint16 maxLoanInitiationFeeBps,address allowedTaker,address coSigner,address signer,"
         "uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,"
         "bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,"
-        "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged)";
+        "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,bool rateFarFromAverageAcknowledged,"
+        "uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps)";
 
     function test_offerTypehashIsTheBody() public pure {
         assertEq(LibSignedOffer.SIGNED_OFFER_TYPEHASH, keccak256(bytes(BODY)));
@@ -52,6 +53,6 @@ contract SignedOfferTypeStringsTest is Test {
         bytes memory b = bytes(BODY);
         uint256 commas;
         for (uint256 i; i < b.length; ++i) if (b[i] == ",") ++commas;
-        assertEq(commas + 1, 49);
+        assertEq(commas + 1, 51);
     }
 }

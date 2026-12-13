@@ -14,6 +14,7 @@ import {
   OfferCancelFacetABI,
   OfferBookFacetABI,
   OfferPreviewFacetABI,
+  CadenceAdmissionFacetABI,
   OracleFacetABI,
   RiskAccessFacetABI,
   RiskPreviewFacetABI,
@@ -34,6 +35,10 @@ export const READY_BALANCE = ReadyBalanceFacetABI as Abi;
 export const OFFER_CANCEL = OfferCancelFacetABI as Abi;
 export const OFFER_BOOK = OfferBookFacetABI as Abi;
 export const OFFER_PREVIEW = OfferPreviewFacetABI as Abi;
+/** #4475 — the cadence rule's host: its refusals (`CadenceNotAllowed`,
+ *  `PeriodicInterestDisabled`, ...) are declared here, not on the preview
+ *  facet, so the preview's collected revert data decodes against this ABI. */
+export const CADENCE_ADMISSION = CadenceAdmissionFacetABI as Abi;
 export const ORACLE = OracleFacetABI as Abi;
 export const RISK_ACCESS = RiskAccessFacetABI as Abi;
 export const RISK_PREVIEW = RiskPreviewFacetABI as Abi;

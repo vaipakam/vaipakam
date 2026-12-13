@@ -64,6 +64,9 @@ export const ACCEPT_TERMS_TYPES = {
     { name: 'acceptorAllowFullDowngrade', type: 'bool' },
     { name: 'integrator', type: 'address' },
     { name: 'rateFarFromAverageAcknowledged', type: 'bool' },
+    // #4475 — a borrower acceptor's bound on the opening stamp, last in the typehash.
+    { name: 'minLiquidationLtvBps', type: 'uint16' },
+    { name: 'maxLiqDiscountBps', type: 'uint16' },
   ],
 } as const;
 
@@ -206,6 +209,8 @@ export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTerm
     acceptorAllowFullDowngrade: false,
     integrator: ctx.integrator ?? ZERO_ADDRESS,
     rateFarFromAverageAcknowledged: false,
+    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
+    maxLiqDiscountBps: 10_000,
   };
 }
 

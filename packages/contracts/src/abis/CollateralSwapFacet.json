@@ -57,6 +57,23 @@
         "internalType": "uint256"
       },
       {
+        "name": "bound",
+        "type": "tuple",
+        "internalType": "struct LibCollateralStamp.Bound",
+        "components": [
+          {
+            "name": "minLiquidationLtvBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "maxLiqDiscountBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      },
+      {
         "name": "adapterCalls",
         "type": "tuple[]",
         "internalType": "struct LibSwap.AdapterCall[]",
@@ -820,6 +837,16 @@
         "name": "refusal",
         "type": "bytes",
         "internalType": "bytes"
+      },
+      {
+        "name": "liquidationLtvBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "liqDiscountBps",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   },
@@ -2395,6 +2422,32 @@
     "type": "error",
     "name": "OpenedLoanRecordFailed",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "OpeningStampBelowBound",
+    "inputs": [
+      {
+        "name": "lineBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "boundLineBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "discountBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "boundDiscountBps",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

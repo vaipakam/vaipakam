@@ -296,7 +296,7 @@ contract OfferAcceptFacet is
             _acceptOffer(
                 offerId,
                 terms.riskAndTermsConsent,
-                LibCarried.direct(),
+                LibCarried.acceptedBy(address(0), terms.minLiquidationLtvBps, terms.maxLiqDiscountBps),
                 /*usePermit=*/ false,
                 _emptyPermit(),
                 ""
@@ -450,7 +450,7 @@ contract OfferAcceptFacet is
             _acceptOffer(
                 offerId,
                 terms.riskAndTermsConsent,
-                LibCarried.direct(),
+                LibCarried.acceptedBy(address(0), terms.minLiquidationLtvBps, terms.maxLiqDiscountBps),
                 /*usePermit=*/ true,
                 permit,
                 permitSignature
@@ -1800,7 +1800,7 @@ contract OfferAcceptFacet is
         // #3025 — loan creation would refuse the offer's periodic-interest
         // cadence on the loan this accept opens: the switch, the threshold or
         // a leg's liquidity has moved since the offer was posted. The exact
-        // refusal is `OfferPreviewFacet.requireOriginationCadenceAdmitted`'s
+        // refusal is `CadenceAdmissionFacet.requireOriginationCadenceAdmitted`'s
         // revert for the same offer and principal. The creator must cancel and
         // re-post. APPENDED; prior values stay stable.
         CadenceNotAdmitted,
