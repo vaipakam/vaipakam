@@ -3926,6 +3926,12 @@ library LibVaipakam {
         uint8 failLevel;
         uint8 clearLevel;
         uint8 minLive;
+        /// @dev HR-1 (PRC-527): `clearedAtHour[s]` is the last ended hour
+        ///      whose verdict cleared step `s` (1..3; zero = none). A clearing
+        ///      hour clears every step up to its level. A held step that no
+        ///      ended hour has cleared within the confidence age is lapsed;
+        ///      the keeper's last reading no longer keeps it from lapsing.
+        uint32[4] clearedAtHour;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the

@@ -815,8 +815,8 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
      *         line, the graded response to concentration and the class of
      *         assets an account admits.
      * @dev    The confidence tier only ever takes away: an asset that has
-     *         earned no step, or whose last reading is older than the
-     *         confidence age, reads 0 here however deep it measures, and is
+     *         earned no step, or whose held step no ended hour has cleared
+     *         within the confidence age, reads 0 here however deep it measures, and is
      *         then given the most careful figures (PRC-526).
      */
     function getEffectiveLiquidityTier(address asset) external view returns (uint8 tier) {

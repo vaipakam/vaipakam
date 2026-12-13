@@ -449,7 +449,11 @@ const DIAMOND_STORAGE_BASE = 0x76f6f3ffb4e1cbadb2d289330bfeb7bd9d50e6e2407a61733
  *  the Storage slot of the mapping, and each field's word and byte in the
  *  record, read from the storage golden file so a layout change moves this
  *  with it. */
-function confidencePlaces(): { slot: bigint; field: Record<string, { word: number; byte: number }> } {
+function confidencePlaces(): {
+  slot: bigint;
+  field: Record<string, { word: number; byte: number }>;
+  clearedWord: number;
+} {
   const golden = fs.readFileSync(path.join(CONTRACTS_DIR, 'storage-layout', 'layout.golden.json'), 'utf8');
   const re = /"L\|vaipakam@(\d+)\[address\]\|(\d+)\|(\d+)\|[a-z0-9]+\|confidenceTier\[\]\.(\w+)"/g;
   let slot: bigint | null = null;
@@ -463,7 +467,10 @@ function confidencePlaces(): { slot: bigint; field: Record<string, { word: numbe
       throw new Error(`the storage golden file has no first-word confidenceTier[].${f.name} line; update confidencePlaces`);
     }
   }
-  return { slot: slot!, field };
+  // HR-1: the last hour that cleared each step, a word of its own.
+  const cleared = /"L\|vaipakam@\d+\[address\]\|(\d+)\|0\|uint32\[4\]\|confidenceTier\[\]\.clearedAtHour"/.exec(golden);
+  if (!cleared) throw new Error('the storage golden file has no confidenceTier[].clearedAtHour line; update confidencePlaces');
+  return { slot: slot!, field, clearedWord: Number(cleared[1]!) };
 }
 
 /** The first-word fields of the confidence record the fixture writes, and
@@ -518,9 +525,10 @@ async function fixtureTokens(url: string, artifact: Record<string, unknown>): Pr
  * design, PRC-521), so every pair would read as "any asset" and every loan
  * large enough for a spec would refuse `ExposureLimitReached`. The measured
  * tier stays the real pools' answer; this only lets the platform rely on it.
- * A held step reads as none once its last reading is older than the
- * confidence age, so a tier that moves the chain's clock stamps again after
- * each move.
+ * A held step reads as none once no ended hour has cleared it within the
+ * confidence age (HR-1), so each step is stamped as cleared by the hour
+ * before the latest block's, and a tier that moves the chain's clock stamps
+ * again after each move.
  *
  * `tier` (default 3, the top) is the step stamped as held and proven. A spec
  * about what a lower confidence tier changes (the risk access level a pair
@@ -534,7 +542,7 @@ export async function stampFixtureConfidence(
 ): Promise<void> {
   const anvil = anvilControl(url);
   const pub = createPublicClient({ transport: http(url) });
-  const { slot, field } = confidencePlaces();
+  const { slot, field, clearedWord } = confidencePlaces();
   const now = (await pub.getBlock({ blockTag: 'latest' })).timestamp;
   const hour = now / 3600n;
   const values: Record<string, bigint> = {
@@ -550,6 +558,11 @@ export async function stampFixtureConfidence(
       word = (word & ~mask) | ((values[f.name]! << shift) & mask);
     }
     await anvil.rpc('anvil_setStorageAt', [diamond, key, `0x${word.toString(16).padStart(64, '0')}`]);
+    // clearedAtHour[1..tier] = the hour before this one (element 0 unused).
+    let cleared = 0n;
+    for (let s = 1; s <= tier; s++) cleared |= (hour - 1n) << BigInt(32 * s);
+    const clearedKey = `0x${(BigInt(key) + BigInt(clearedWord)).toString(16).padStart(64, '0')}`;
+    await anvil.rpc('anvil_setStorageAt', [diamond, clearedKey, `0x${cleared.toString(16).padStart(64, '0')}`]);
   }
 }
 

@@ -1355,7 +1355,9 @@ contract DepthTieredLtv is Test {
     function test_hour_failNeedsTwoKeeperReadingsBelowAsItStands() public {
         _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
         _earn(2);
-        _nextHour();
+        // HR-1: an hour that clears the held step, so it reads through the
+        // hours below.
+        _readHours(1);
         _readingSees(L_TIER1);
         _keeperRead();
         _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
@@ -1389,7 +1391,9 @@ contract DepthTieredLtv is Test {
     function test_hour_averageDraggedDownFailsNothing() public {
         _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
         _earn(2);
-        _nextHour();
+        // HR-1: an hour that clears the held step, so it reads through the
+        // hours below.
+        _readHours(1);
         _readingSees(L_TIER1);
         _presentTick(_uni(), 0, L_TIER3);
         (uint8 tier,, uint8 live) = _tiers();
@@ -1410,12 +1414,13 @@ contract DepthTieredLtv is Test {
     }
 
     /// @notice A refused keeper reading marks its hour refused: held steps
-    ///         neither lapse nor are lost by silence, and the hour counts
-    ///         nothing. A stranger's refused reading reverts.
+    ///         are not lost by silence and the hour counts nothing, but a
+    ///         refused hour clears nothing, so the held step lapses (HR-1).
+    ///         A stranger's refused reading reverts.
     /// @custom:spec PRC-554 functional
     /// @custom:spec PRC-527 functional
     /// @custom:spec PRC-552 functional
-    function test_hour_refusedKeeperHoursKeepStepsAndCountNothing() public {
+    function test_hour_refusedKeeperHoursLapseButLoseNothing() public {
         _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
         _earn(1);
         _presentTick(_uni(), 400, L_TIER3);
@@ -1435,8 +1440,100 @@ contract DepthTieredLtv is Test {
         }
         ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
         assertEq(v.held, 1, "not lost by silence");
-        assertFalse(v.lapsed, "not lapsed");
+        assertTrue(v.lapsed, "lapsed: no hour cleared it");
+        assertEq(v.readsAs, 0);
         assertEq(v.failingHours, 0);
+    }
+
+    // ─── HR-1: the lapse keys on the last hour that cleared the step ─────
+
+    /// @notice A held step reads until the confidence age has run from the
+    ///         end of the last ended hour that cleared it, and not a second
+    ///         longer, whatever the keeper read since.
+    /// @custom:spec PRC-527 functional
+    function test_lapse_runsFromTheLastClearingHour() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        uint256 lastCleared = vm.getBlockTimestamp() / 1 hours - 1;
+        uint256 until = (lastCleared + 1) * 1 hours + LibConfidenceTier.confidenceAgeSec();
+        assertEq(v.heldClearedUntil, until);
+        vm.warp(until);
+        _refreshFeeds();
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 1, "at the age: still reads");
+        vm.warp(until + 1);
+        _refreshFeeds();
+        v = _ct().getConfidenceTier(mockAsset);
+        assertTrue(v.lapsed, "one second after: lapsed");
+        assertEq(v.readsAs, 0);
+        assertEq(v.held, 1, "a lapse is not a loss");
+    }
+
+    /// @notice Keeper hours with no verdict (one reading an hour, or two
+    ///         that clear nothing) and strangers' readings do not keep a
+    ///         held step from lapsing, and do not lose it by silence; three
+    ///         clearing hours in a row restore it.
+    /// @custom:spec PRC-527 functional
+    /// @custom:spec PRC-545 functional
+    function test_lapse_noVerdictHoursDoNotKeepAStep() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        for (uint256 i; i < 26; ++i) {
+            _nextHour();
+            _keeperRead(); // one keeper reading: no pair, no verdict
+            _strangerRead();
+            _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+            _strangerRead();
+        }
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.held, 1, "the keeper was not silent");
+        assertTrue(v.lapsed);
+        assertEq(v.readsAs, 0);
+        _nextHour();
+        _readHours(2);
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 0, "restoring");
+        _readHours(1);
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 1, "restored");
+    }
+
+    /// @notice A restore needs its clearing hours strictly in a row: an hour
+    ///         with no verdict among them starts the run again.
+    /// @custom:spec PRC-527 functional
+    function test_lapse_restoreRunBrokenByAnHourWithNoVerdict() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        vm.warp(vm.getBlockTimestamp() + 3 hours);
+        _nextHour();
+        _readHours(2);
+        _keeperRead(); // this hour: one reading, no verdict
+        _nextHour();
+        _readHours(2);
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 0, "the run started again");
+        _readHours(1);
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 1, "three in a row");
+    }
+
+    /// @notice A clearing hour clears every step up to its level: while hours
+    ///         clear only the first step, the held second step lapses and
+    ///         the first still reads.
+    /// @custom:spec PRC-527 functional
+    function test_lapse_aLowerStepClearedKeepsReading() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(2);
+        _readingSees(L_TIER1); // the average clears only the first step
+        _presentTick(_uni(), 0, L_TIER3); // and the pool as it stands fails nothing
+        for (uint256 i; i < 4; ++i) {
+            _nextHour();
+            _keeperRead();
+            _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+            _keeperRead();
+        }
+        _nextHour();
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.held, 2);
+        assertEq(v.failingHours, 0, "nothing failed");
+        assertTrue(v.lapsed, "the second step lapsed");
+        assertEq(v.readsAs, 1, "the first step still reads");
     }
 
     /// @notice A recorded keeper reading beats a refusal in the same hour,

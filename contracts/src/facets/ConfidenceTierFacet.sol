@@ -22,8 +22,9 @@ import {IConfidenceTierCap} from "../interfaces/IConfidenceTierCap.sol";
  *           (PRC-544), taken by `OracleFacet.readConfidenceTier` around each
  *           pool's average price and depth over the reading window, in two
  *           figures. It moves no balance and gives the recorder nothing.
- *           Only the keeper's readings give an hour its verdict and keep the
- *           tier from lapsing (PRC-528, PRC-545); anyone else's is published
+ *           Only the keeper's readings give an hour its verdict, and only an
+ *           hour that clears a held step keeps it from lapsing (PRC-527,
+ *           PRC-528, PRC-545); anyone else's is published
  *           and changes nothing.
  *         - {callStep}: anyone calls a step that is due (PRC-521), or the
  *           proof of the top step (PRC-542).
@@ -106,10 +107,14 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
     /// @custom:event-category informational/config
     event ConfidenceStepLost(address indexed asset, uint8 from, uint8 to, LibConfidenceTier.LossCause cause);
 
-    /// @notice A reading came after the confidence age: `asset`'s held step
-    ///         reads as none until clearing hours in a row restore it.
+    /// @notice A keeper reading found `asset`'s held step lapsed: no ended
+    ///         hour had cleared it within the confidence age (PRC-527). The
+    ///         step does not read until clearing hours in a row restore it;
+    ///         the steps below it read while hours clear them.
+    /// @param  secondsSinceCleared Seconds since the end of the last hour
+    ///         that cleared the step (0 = no hour has cleared it).
     /// @custom:event-category informational/config
-    event ConfidenceLapsed(address indexed asset, uint8 step, uint256 silentSeconds);
+    event ConfidenceLapsed(address indexed asset, uint8 step, uint256 secondsSinceCleared);
 
     /// @notice `asset`'s lapsed step was restored (PRC-527).
     /// @custom:event-category informational/config
@@ -166,14 +171,15 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
     /**
      * @notice Record a reading of `asset`'s tier (PRC-544). Anyone may call,
      *         for any asset, and every reading is published; only the
-     *         keeper's give an hour its verdict and keep the tier from
-     *         lapsing (PRC-528, PRC-545). Anyone else's changes nothing.
+     *         keeper's give an hour its verdict (PRC-528, PRC-545), and only
+     *         an hour that clears a held step keeps it from lapsing
+     *         (PRC-527). Anyone else's changes nothing.
      * @dev    The keeper is told from anyone else by {LibAuth.isActiveKeeper}.
      *         A keeper reading the chain refuses (a pool deep enough to count
      *         is priced apart from its own average, PRC-552) is not reverted:
      *         it marks its hour refused, unless a keeper reading is recorded
-     *         in it, and counts as the keeper's last reading for the lapse
-     *         (PRC-527, PRC-554). Anyone else's refused reading reverts. A
+     *         in it, and counts as the keeper's last reading against loss by
+     *         silence (PRC-527, PRC-554). Anyone else's refused reading reverts. A
      *         size the reading could not decide that decides the tier refuses
      *         anyone else's reading ({ReadingUndecided}); in the keeper's it
      *         says nothing on that step (PRC-553).
@@ -397,6 +403,10 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         ///      of the top), and how many it needs.
         uint256 counted;
         uint256 needed;
+        /// @dev HR-1 (PRC-527): when the held step lapses unless another
+        ///      ended hour clears it (0 = none held, or no hour has cleared
+        ///      it).
+        uint256 heldClearedUntil;
     }
 
     /// @inheritdoc IConfidenceTierCap
@@ -503,6 +513,7 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         v.holdReason = HoldReason(c.holdReason);
         v.holdUntil = c.holdTier == 0 ? 0 : uint256(c.holdAt) + LibConfidenceTier.confidenceAgeSec();
         v.lastReadingAt = c.lastReadingAt;
+        v.heldClearedUntil = c.held == 0 ? 0 : LibConfidenceTier.clearedUntil(c, c.held);
         if (c.held < 3) {
             uint8 step = c.held + 1;
             v.needed = step == 3 ? LibConfidenceTier.topStepHours() : LibConfidenceTier.firstStepHours();
@@ -594,9 +605,10 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
     }
 
     /// @dev A keeper reading the chain refused: its hour is refused unless a
-    ///      keeper reading is recorded in it, and it is the keeper's last
-    ///      reading for the lapse (PRC-527, PRC-554). It clears nothing,
-    ///      restores nothing and adds nothing to any count.
+    ///      keeper reading is recorded in it (PRC-554), and it counts as the
+    ///      keeper's last reading against loss by silence (PRC-527). It
+    ///      clears nothing, so it does not keep a held step from lapsing
+    ///      (HR-1); it restores nothing and adds nothing to any count.
     function _keeperRefused(address asset, address pool) private {
         uint256 nowTs = block.timestamp;
         uint256 hour = nowTs / 1 hours;
@@ -614,14 +626,19 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         emit ConfidenceReadingRefused(asset, hour, pool, msg.sender);
     }
 
-    /// @dev PRC-527: a keeper reading after the confidence age finds the held
-    ///      step lapsed. A lapse is not a loss; clearing hours in a row
-    ///      restore the step, and none of them counts toward a step up.
+    /// @dev PRC-527 (HR-1): a keeper reading, recorded or refused, finds the
+    ///      held step lapsed once no ended hour has cleared it within the
+    ///      confidence age. Readings that give no verdict, and refused ones,
+    ///      do not keep it from lapsing. A lapse is not a loss; clearing
+    ///      hours in a row restore the step, and none of them counts toward
+    ///      a step up.
     function _noteLapse(address asset, LibVaipakam.ConfidenceTier memory c, uint256 nowTs) private {
-        if (c.held != 0 && !c.restoring && nowTs - c.lastReadingAt > LibConfidenceTier.confidenceAgeSec()) {
+        if (c.held != 0 && !c.restoring && LibConfidenceTier.lapsed(c, nowTs)) {
             c.restoring = true;
             c.restoreRun = 0;
-            emit ConfidenceLapsed(asset, c.held, nowTs - c.lastReadingAt);
+            uint256 until = LibConfidenceTier.clearedUntil(c, c.held);
+            uint256 since = until == 0 ? 0 : nowTs - (until - LibConfidenceTier.confidenceAgeSec());
+            emit ConfidenceLapsed(asset, c.held, since);
         }
     }
 

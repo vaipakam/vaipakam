@@ -13,7 +13,7 @@ import {LibPriceRoute} from "../oracle/LibPriceRoute.sol";
  *        confidence tier (#4083, PRC-521..529, PRC-542..547).
  * @notice An asset earns its confidence tier from readings (PRC-544).
  *         Anyone may record one, but only the keeper's give an hour its
- *         verdict and keep a tier from lapsing (PRC-528). Each reading
+ *         verdict (PRC-528). Each reading
  *         carries two figures: one credited no more than the average depth,
  *         which can clear a step, and one credited the liquidity as it
  *         stands, which can fail one. An hour fails a step when two keeper
@@ -23,13 +23,15 @@ import {LibPriceRoute} from "../oracle/LibPriceRoute.sol";
  *         otherwise it says nothing on that step (PRC-545). A verdict is
  *         final once the hour has ended. A step up is held once clearing
  *         hours add up to the step's time at depth inside twice that time,
- *         after the step below was held (PRC-521). A held step reads as none
- *         once the keeper's last reading, recorded or refused, is older than
- *         the confidence age, and comes back after as many clearing hours in
- *         a row as a loss needs, while the silence lasted no longer than the
- *         first steps' time at depth; after that every step is lost
- *         (PRC-527). An hour whose keeper readings were all refused keeps the
- *         held steps from lapsing and does nothing else (PRC-554). Failing
+ *         after the step below was held (PRC-521). A held step is lapsed,
+ *         and does not read, once no ended hour has cleared it within the
+ *         confidence age (HR-1): hours with no verdict, and refused hours,
+ *         do not keep it. It comes back after as many clearing hours in a
+ *         row as a loss needs, while the keeper's silence lasted no longer
+ *         than the first steps' time at depth; a keeper silence (no reading
+ *         recorded or refused) longer than that loses every step (PRC-527).
+ *         A refused hour keeps the held steps from being lost by silence and
+ *         does nothing else (PRC-554). Failing
  *         hours put new loans one step down and pause the count, and as many
  *         of them, with no clearing hour among them, lose the step at once,
  *         by the least loss any of them shows (PRC-546).
@@ -395,20 +397,43 @@ library LibConfidenceTier {
         }
     }
 
-    /// @notice The held step as it reads: none while lapsed or restoring
-    ///         (PRC-527), one step down while hours are failing (PRC-546),
-    ///         never above a lowering (PRC-543).
+    /// @notice The held step as it reads: the highest step at or below it
+    ///         that an ended hour has cleared within the confidence age, the
+    ///         held step itself not while it is being restored (PRC-527,
+    ///         HR-1); one step below the held step while hours are failing
+    ///         (PRC-546); never above a lowering (PRC-543).
     function held(LibVaipakam.ConfidenceTier memory c, uint256 nowTs) internal view returns (uint8 t) {
         t = c.held;
         if (t == 0) return 0;
-        if (c.restoring || nowTs - c.lastReadingAt > confidenceAgeSec()) return 0;
-        if (c.failRun != 0) t -= 1;
+        if (c.restoring || c.failRun != 0) t -= 1;
+        uint256 age = confidenceAgeSec();
+        while (t != 0 && !_clearedWithin(c, t, nowTs, age)) --t;
         if (c.lowered != 0 && c.lowered - 1 < t) t = c.lowered - 1;
     }
 
-    /// @notice Whether `c`'s held step is lapsed or still being restored.
+    /// @notice Whether `c`'s held step is lapsed (no ended hour has cleared
+    ///         it within the confidence age) or still being restored.
     function lapsed(LibVaipakam.ConfidenceTier memory c, uint256 nowTs) internal view returns (bool) {
-        return c.held != 0 && (c.restoring || nowTs - c.lastReadingAt > confidenceAgeSec());
+        return c.held != 0 && (c.restoring || !_clearedWithin(c, c.held, nowTs, confidenceAgeSec()));
+    }
+
+    /// @notice When step `step` lapses unless another hour clears it: the
+    ///         end of the last ended hour that cleared it plus the
+    ///         confidence age (0 = no hour has cleared it).
+    function clearedUntil(LibVaipakam.ConfidenceTier memory c, uint8 step) internal view returns (uint256) {
+        uint32 h = c.clearedAtHour[step];
+        return h == 0 ? 0 : (uint256(h) + 1) * 1 hours + confidenceAgeSec();
+    }
+
+    /// @dev Whether an ended hour cleared `step` within `age` of `nowTs`
+    ///      (PRC-527): the age runs from the end of that hour.
+    function _clearedWithin(LibVaipakam.ConfidenceTier memory c, uint8 step, uint256 nowTs, uint256 age)
+        private
+        pure
+        returns (bool)
+    {
+        uint32 h = c.clearedAtHour[step];
+        return h != 0 && nowTs <= (uint256(h) + 1) * 1 hours + age;
     }
 
     /// @dev Lose every step above `to`: the held step falls to `to`, the
@@ -488,8 +513,14 @@ library LibConfidenceTier {
     ///      restore counts. An hour that neither fails nor clears the held
     ///      step does nothing, as an hour with no reading does (PRC-545).
     function _finalize(LibVaipakam.ConfidenceTier memory c, Settled memory o, uint32 hour, uint256 b) private view {
+        if (b & HOUR_HAS_VERDICT == 0) return;
+        // HR-1 (PRC-527): the hour cleared every step up to its level; that
+        // is what keeps a held step from lapsing.
+        // forge-lint: disable-next-line(unsafe-typecast)
+        uint8 clearedTo = uint8(b & HOUR_TIER_MASK);
+        for (uint8 s = 1; s <= clearedTo; ++s) c.clearedAtHour[s] = hour;
         uint8 h = c.held;
-        if (h == 0 || b & HOUR_HAS_VERDICT == 0) return;
+        if (h == 0) return;
         // forge-lint: disable-next-line(unsafe-typecast)
         uint8 failTo = uint8((b >> HOUR_FAIL_SHIFT) & 3);
         uint256 need = lossHours();
