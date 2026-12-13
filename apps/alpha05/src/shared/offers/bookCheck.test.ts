@@ -80,8 +80,9 @@ describe('index disagreement (#4427 item 6)', () => {
     expect(c.row.amountFilled).toBe(40n);
     expect(c.row.creator).toBe('0x4444444444444444444444444444444444444444');
     expect(c.row.interestRateBps).toBe(600n);
-    // What only the index knows is kept.
-    expect(c.row.makerTerms).toBe('current');
+    // What only the index knows is kept; the Terms standing was the index's
+    // creator's, so with another creator it is unknown.
+    expect(c.row.makerTerms).toBe('unknown');
     expect(c.row.moved).toBe(false);
     expect(c.chainState).toBeNull();
   });
@@ -91,6 +92,34 @@ describe('index disagreement (#4427 item 6)', () => {
     const c = checkRow(filed, { stored: offer(3n), state: 'cancelled' });
     expect(c.disagrees).toEqual(['state']);
     expect(c.chainState).toBe('cancelled');
+  });
+
+  it('keeps the index row for an offer the chain has deleted, marking only its state', () => {
+    const filed = indexRow(offer(5n));
+    // A cancelled offer reads back as a zeroed record.
+    const c = checkRow(filed, { stored: offer(0n, { creator: ZERO, amount: 0n, amountMax: 0n }), state: 'cancelled' });
+    expect(c.row).toBe(filed);
+    expect(c.disagrees).toEqual(['state']);
+    expect(c.chainState).toBe('cancelled');
+  });
+
+  it('does not carry the index’s Terms standing to a different creator', () => {
+    const filed = indexRow(offer(6n));
+    const c = checkRow(filed, { stored: offer(6n, { creator: '0x4444444444444444444444444444444444444444' }), state: 'open' });
+    expect(c.disagrees).toEqual(['creator']);
+    expect(c.row.makerTerms).toBe('unknown');
+  });
+
+  it('compares which NFT is lent and which NFT is pledged, not only the amounts', () => {
+    const o = offer(7n);
+    const filed = indexRow(o);
+    expect(indexDisagreement(filed, { stored: { ...o, tokenId: o.tokenId + 1n }, state: 'open' })).toEqual(['amount']);
+    expect(indexDisagreement(filed, { stored: { ...o, quantity: o.quantity + 1n }, state: 'open' })).toEqual(['amount']);
+    expect(indexDisagreement(filed, { stored: { ...o, assetType: o.assetType + 1 }, state: 'open' })).toEqual(['amount']);
+    expect(indexDisagreement(filed, { stored: { ...o, lendingAsset: '0x5555555555555555555555555555555555555555' }, state: 'open' })).toEqual(['amount']);
+    expect(indexDisagreement(filed, { stored: { ...o, collateralTokenId: o.collateralTokenId + 1n }, state: 'open' })).toEqual(['collateral']);
+    expect(indexDisagreement(filed, { stored: { ...o, collateralQuantity: o.collateralQuantity + 1n }, state: 'open' })).toEqual(['collateral']);
+    expect(indexDisagreement(filed, { stored: { ...o, collateralAssetType: o.collateralAssetType + 1 }, state: 'open' })).toEqual(['collateral']);
   });
 
   it('leaves an unread row as the index filed it, claiming nothing', () => {

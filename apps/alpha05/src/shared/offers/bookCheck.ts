@@ -50,12 +50,26 @@ export function indexDisagreement(row: BookRow, chain: ChainOffer): BookField[] 
   const out: BookField[] = [];
   if (chain.state !== 'open' && chain.state !== 'expired') out.push('state');
   if (o.creator.toLowerCase() !== row.creator.toLowerCase()) out.push('creator');
-  if (o.amount !== row.amount || o.amountMax !== row.amountMax) out.push('amount');
+  // What is lent, not only how much: the asset, its kind, the NFT and its
+  // unit count, and which side the offer is on.
+  if (
+    o.offerType !== row.offerType ||
+    o.assetType !== row.assetType ||
+    o.lendingAsset.toLowerCase() !== row.lendingAsset.toLowerCase() ||
+    o.tokenId !== row.tokenId ||
+    o.quantity !== row.quantity ||
+    o.amount !== row.amount ||
+    o.amountMax !== row.amountMax
+  )
+    out.push('amount');
   if (o.amountFilled !== row.amountFilled) out.push('filled');
   if (o.interestRateBps !== row.interestRateBps || o.interestRateBpsMax !== row.interestRateBpsMax) out.push('rate');
   const chainCollateralMax = chainBookRow(o).collateralAmountMax;
   if (
+    o.collateralAssetType !== row.collateralAssetType ||
     o.collateralAsset.toLowerCase() !== row.collateralAsset.toLowerCase() ||
+    o.collateralTokenId !== row.collateralTokenId ||
+    o.collateralQuantity !== row.collateralQuantity ||
     o.collateralAmount !== row.collateralAmount ||
     (row.collateralAmountMax !== null && chainCollateralMax !== row.collateralAmountMax)
   )
@@ -68,12 +82,18 @@ export function indexDisagreement(row: BookRow, chain: ChainOffer): BookField[] 
 /** The row to show for `row` given what the chain says (undefined: not read). */
 export function checkRow(row: BookRow, chain: ChainOffer | undefined): CheckedRow {
   if (chain === undefined) return { row, disagrees: [], chainState: null };
+  // A deleted offer reads back as a zeroed record (id 0): the chain has no
+  // figures to show, so keep the index's row and mark only its state.
+  if (chain.stored.id === 0n) return { row, disagrees: ['state'], chainState: chain.state === 'open' ? null : chain.state };
   const disagrees = indexDisagreement(row, chain);
   const chainState = chain.state === 'open' ? null : chain.state;
   if (disagrees.length === 0) return { row, disagrees, chainState };
   // The chain's figures, keeping what only the index knows (what the offer
-  // is for, whether its position moved, the maker's Terms standing).
-  return { row: { ...chainBookRow(chain.stored), kind: row.kind, moved: row.moved, makerTerms: row.makerTerms }, disagrees, chainState };
+  // is for, whether its position moved, the maker's Terms standing). The
+  // Terms standing belongs to the index's creator, so it is unknown when the
+  // chain names someone else.
+  const makerTerms = disagrees.includes('creator') ? 'unknown' : row.makerTerms;
+  return { row: { ...chainBookRow(chain.stored), kind: row.kind, moved: row.moved, makerTerms }, disagrees, chainState };
 }
 
 /** Each offer as the chain reads it, keyed by its id as a decimal string. An

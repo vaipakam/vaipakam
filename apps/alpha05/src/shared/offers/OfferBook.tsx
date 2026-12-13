@@ -15,7 +15,7 @@ import { listedInBook, useBookLinks } from './bookLinks';
 import { checkRow, useBookChecks, type BookField, type CheckedRow } from './bookCheck';
 import { readChainBook } from './chainBook';
 import { useChainRead } from '../reads/chainRead';
-import { BOOK_SIDES, BOOK_TABS, inBook, lapsed, readBookPage, type BookKind, type BookRow, type BookSide, type BookTab } from './book';
+import { BOOK_SIDES, BOOK_TABS, inBook, lapsed, readBookPage, type BookKind, type BookSide, type BookTab } from './book';
 import { collateralWords } from './collateralWords';
 import { offerLine } from './offerLine';
 
