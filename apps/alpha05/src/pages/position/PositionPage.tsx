@@ -31,6 +31,7 @@ import { LoanActions } from './LoanActions';
 import { FallbackEndCard, useFallbackFinishHeld } from './FallbackEndCard';
 import { RunItYourselfCard, useRunHeld } from './RunItYourselfCard';
 import { StandingStepsCard, useStandingHeld } from './StandingStepsCard';
+import { ExitRunCard, useExitHeld } from './ExitRunCard';
 import { dueRunStep } from '../../shared/runYourself/due';
 import { LoanStatement } from './LoanStatement';
 import { LoanClaims } from './LoanClaims';
@@ -184,6 +185,8 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
   // #4428 part 2 — the plain steps (payments, a rental's rent, the
   // borrower's top-up), offered to the parties; a run under way stays.
   const standingHeld = useStandingHeld(loanId);
+  // #4428 part 3 — the borrower's own exit instruction; a run under way stays.
+  const exitHeld = useExitHeld(loanId);
   // What a running loan already paid that waits for the lender's claim, in
   // the loan's payment token (the principal token, or a rental's prepay
   // token).
@@ -258,6 +261,7 @@ function LoanBody({ loanId, view: v, own, chain, meta }: { loanId: bigint; view:
       {(holder || standingHeld !== null) && (
         <StandingStepsCard loanId={loanId} chain={chain} own={own} meta={meta} party={holder} borrowerHolder={v.holders.borrower} />
       )}
+      {(holder || exitHeld !== null) && <ExitRunCard loanId={loanId} chain={chain} own={own} meta={meta} borrowerHolder={v.holders.borrower} />}
       {/* #3865 — a loan in fallback: its dated end, read from the protocol only
           (the date moves with pauses and outages), and the finish anyone may
           take once the protocol allows it. */}
