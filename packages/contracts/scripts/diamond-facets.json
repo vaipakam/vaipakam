@@ -190,6 +190,7 @@
     "PositionNFT",
     "ProtocolRegistry",
     "PriceGuard",
+    "SequencerOutageRecord",
     "VaipakamVaultImplementation",
     "VaultProtection",
     "VaultRecovery",

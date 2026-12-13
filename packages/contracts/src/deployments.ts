@@ -397,6 +397,10 @@ export interface Deployment {
    *  sequencer outage time (split from the reader for room). Fixed in the
    *  reader's code: a new clock means a new reader and guard. */
   sequencerOutageClock?: HexAddress;
+  /** #4455 — the platform's own SequencerOutageRecord the clock reads
+   *  outage history from. Anyone may call its `record()`; the keeper's
+   *  sequencer record pass does. Fixed in the clock's code. */
+  sequencerOutageRecord?: HexAddress;
   /** #3893: the aggregator adapter feature's shared implementation, deployed once per Diamond at configure. */
   aggregatorAdapterTemplate?: HexAddress;
   /** #3337 part 1 — the RateReference: the rate reference per series, read
