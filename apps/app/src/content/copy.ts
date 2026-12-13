@@ -3757,7 +3757,7 @@ const copySource = {
   keepers: {
     title: 'Keeper permissions',
     blurb:
-      'Keepers are third-party services (or your own bot) you can allow to run specific loan actions FOR you. Today that is one action: extending a loan in place. Closing a loan early and selling a position need no keeper permission: you start them yourself, or through your own sale instruction. Everything here is off until you turn it on, and three switches must all agree before a keeper can act: the master switch, the action on that keeper, and a per-loan switch on each loan’s page.',
+      'Keepers are third-party services (or your own bot) you can allow to act FOR you. Today you can grant one action here: locking your protected account when you send LOCK from your linked chat. Extending a loan, closing it early and selling a position need no keeper permission: an extension both sides agreed to can be run by anyone, and the rest you start yourself or through your own instructions. Everything here is off until you turn it on, and two switches must both agree before a keeper can act: the master switch and the action on that keeper.',
     safetyNote:
       'A keeper can never receive your money — payouts always go to whoever holds the position. You can revoke any keeper (or flip the master switch off) at any time, and the protocol can pause all keepers at once. If a position changes hands, these permissions apply to the new holder’s settings, not yours.',
     masterLabel:
@@ -3766,20 +3766,20 @@ const copySource = {
     // One entry per grantable action, keyed by name so the bit table
     // in data/keepers.ts can never drift by reordering.
     actions: {
-      extend: {
-        label: 'Extend a loan in place for me',
-        side: 'acts on loans you borrowed',
+      lock: {
+        label: 'Lock my protected account for me',
+        side: 'acts on your account',
         blurb:
-          'Extend a loan without reopening it — only when BOTH sides have opted into extension limits.',
+          'Lock your protected account at once when you send LOCK from your linked chat. It works only while protection is on, and it can never unlock or move anything.',
       },
     },
     enabledOn:
-      'Keeper access enabled. Keepers can now act where you granted permissions AND the loan’s own switch is on.',
+      'Keeper access enabled. Keepers can now act where you granted permissions.',
     enabledOff:
       'Keeper access disabled — no keeper can act for you anywhere while this stays off.',
     addTitle: 'Approve a keeper',
     add: 'Approve keeper',
-    added: 'Keeper approved. Remember: it can only act on loans where you also flip that loan’s keeper switch.',
+    added: 'Keeper approved.',
     alreadyListed:
       'That keeper is already approved — edit its permissions above instead.',
     save: 'Save permissions',
@@ -3789,31 +3789,18 @@ const copySource = {
     maskUnreadable:
       'We couldn’t read this keeper’s current permissions, so editing is disabled (saving now could silently overwrite them). Retry in a moment; revoking still works.',
     retiredBitsNote:
-      'This keeper still holds older permissions (early close, offset close, listing or completing a position sale) that no longer let it do anything: those steps are yours alone now. Saving clears them.',
+      'This keeper still holds older permissions (early close, offset close, listing or completing a position sale, extending a loan, or putting repaid money back into your offers) that no longer let it do anything. Saving clears them.',
     extraBitsNote:
       'This keeper also holds advanced permissions not shown here — they are preserved unchanged when you save.',
     atCap: tmpl(
       `You’ve reached the maximum of {{max}} approved keepers — revoke one to add another.`,
       ['max'],
     ),
-    perLoanReminder:
-      'Approving a keeper here is not enough by itself: each loan’s page has a per-loan keeper switch that must also be on.',
     loading: 'Loading your keeper settings…',
     staleWarning:
       'We couldn’t refresh your keeper settings just now — what’s shown may be slightly stale. Revoking and saving still work.',
     unavailable:
       'We couldn’t load your keeper settings right now — please try again in a moment.',
-    loanTitle: 'Keepers for this loan',
-    loanBlurb:
-      'Your approved keepers can act on this loan only while its switch is on. Actions stay bounded by the permissions you granted in Settings.',
-    loanToggleOn: 'Keeper enabled for this loan.',
-    loanToggleOff: 'Keeper disabled for this loan.',
-    loanEnablesUnavailable:
-      'We couldn’t read this loan’s keeper switches right now — the toggles are paused until the read succeeds (their shown state may be stale).',
-    loanNoKeepers:
-      'You haven’t approved any keepers yet — set them up under Settings → Keeper permissions.',
-    loanMasterOff:
-      'Your keeper master switch is off, so nothing can run even with this loan’s switch on — turn it on under Settings → Keeper permissions.',
   },
 
   /** Lender-side Layer 1 awareness card (LenderEarlyWithdrawalUXDesign

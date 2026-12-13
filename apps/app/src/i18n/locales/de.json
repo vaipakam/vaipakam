@@ -1520,42 +1520,34 @@
     },
     "keepers": {
       "title": "Keeper-Berechtigungen",
-      "blurb": "Keeper sind Drittanbieter-Dienste (oder Ihr eigener Bot), denen Sie erlauben können, bestimmte Kreditaktionen FÜR Sie auszuführen. Derzeit ist das eine Aktion: einen Kredit verlängern, ohne ihn neu zu eröffnen. Für das vorzeitige Schließen eines Kredits und den Verkauf einer Position braucht es keine Keeper-Berechtigung: Sie starten beides selbst oder über Ihre eigene Verkaufsanweisung. Alles hier ist aus, bis Sie es einschalten, und drei Schalter müssen gemeinsam an sein, bevor ein Keeper handeln darf: der Hauptschalter, die Aktion beim jeweiligen Keeper und ein Schalter pro Kredit auf dessen Seite.",
+      "blurb": "Keeper sind Drittanbieter-Dienste (oder Ihr eigener Bot), denen Sie erlauben können, FÜR Sie zu handeln. Derzeit können Sie hier eine Aktion erteilen: Ihr geschütztes Konto sperren, wenn Sie LOCK aus Ihrem verknüpften Chat senden. Für das Verlängern eines Kredits, das vorzeitige Schließen und den Verkauf einer Position braucht es keine Keeper-Berechtigung: Eine von beiden Seiten vereinbarte Verlängerung darf jeder ausführen, alles andere starten Sie selbst oder über Ihre eigenen Anweisungen. Alles hier ist aus, bis Sie es einschalten, und zwei Schalter müssen beide an sein, bevor ein Keeper handeln darf: der Hauptschalter und die Aktion beim jeweiligen Keeper.",
       "safetyNote": "Ein Keeper kann nie Ihr Geld erhalten — Auszahlungen gehen immer an den Halter der Position. Sie können jeden Keeper jederzeit widerrufen (oder den Hauptschalter ausschalten), und das Protokoll kann alle Keeper auf einmal pausieren. Wechselt eine Position den Besitzer, gelten diese Berechtigungen nach den Einstellungen des neuen Halters, nicht nach Ihren.",
       "masterLabel": "Meinen freigegebenen Keepern das Handeln erlauben (Hauptschalter — solange er aus ist, läuft nichts)",
       "addressPlaceholder": "0x… keeper Adresse",
       "actions": {
-        "extend": {
-          "label": "Für mich einen Kredit direkt verlängern",
-          "side": "wirkt auf Kredite, bei denen Sie Kreditnehmer sind",
-          "blurb": "Verlängert einen Kredit, ohne ihn neu zu eröffnen — nur wenn BEIDE Seiten Verlängerungslimits aktiviert haben."
+        "lock": {
+          "label": "Mein geschütztes Konto für mich sperren",
+          "side": "wirkt auf Ihr Konto",
+          "blurb": "Sperrt Ihr geschütztes Konto sofort, wenn Sie LOCK aus Ihrem verknüpften Chat senden. Das geht nur, solange der Schutz an ist, und es kann nie etwas entsperren oder bewegen."
         }
       },
-      "enabledOn": "Keeper-Zugriff aktiviert. Keeper können jetzt dort handeln, wo Sie Berechtigungen erteilt haben UND der Schalter des jeweiligen Kredits an ist.",
+      "enabledOn": "Keeper-Zugriff aktiviert. Keeper können jetzt dort handeln, wo Sie Berechtigungen erteilt haben.",
       "enabledOff": "Keeper-Zugriff deaktiviert — kein Keeper kann für Sie handeln, solange dies ausgeschaltet bleibt.",
       "addTitle": "Keeper genehmigen",
       "add": "Keeper genehmigen",
-      "added": "Keeper freigegeben. Denken Sie daran: Er kann nur bei Krediten handeln, bei denen Sie zusätzlich den Keeper-Schalter des jeweiligen Kredits umlegen.",
+      "added": "Keeper freigegeben.",
       "alreadyListed": "Dieser Keeper ist bereits freigegeben — bearbeiten Sie stattdessen oben seine Berechtigungen.",
       "save": "Berechtigungen speichern",
       "updated": "Keeper-Berechtigungen aktualisiert.",
       "revoke": "Widerrufen",
       "revoked": "Keeper widerrufen — er kann nirgends mehr für Sie handeln.",
       "maskUnreadable": "Wir konnten die aktuellen Berechtigungen dieses Keepers nicht lesen, daher ist das Bearbeiten deaktiviert (ein Speichern könnte sie jetzt unbemerkt überschreiben). Versuchen Sie es gleich noch einmal; der Widerruf funktioniert trotzdem.",
-      "retiredBitsNote": "Dieser Keeper hält noch ältere Berechtigungen (vorzeitiges Schließen, Schließen per Verrechnung, Inserieren oder Abschließen eines Positionsverkaufs), mit denen er nichts mehr tun kann: Diese Schritte gehören jetzt allein Ihnen. Beim Speichern werden sie entfernt.",
+      "retiredBitsNote": "Dieser Keeper hält noch ältere Berechtigungen (vorzeitiges Schließen, Schließen per Verrechnung, Inserieren oder Abschließen eines Positionsverkaufs, Verlängern eines Kredits oder Zurücklegen zurückgezahlten Geldes in Ihre Angebote), mit denen er nichts mehr tun kann. Beim Speichern werden sie entfernt.",
       "extraBitsNote": "Dieser Keeper hält außerdem erweiterte Berechtigungen, die hier nicht angezeigt werden — beim Speichern bleiben sie unverändert erhalten.",
       "atCap": "Sie haben das Maximum von {{max}} genehmigten Keepern erreicht — widerrufen Sie einen, um einen weiteren hinzuzufügen.",
-      "perLoanReminder": "Einen Keeper hier freizugeben genügt für sich allein nicht: Auf der Seite jedes Kredits gibt es einen eigenen Keeper-Schalter, der ebenfalls an sein muss.",
       "loading": "Ihre Keeper-Einstellungen werden geladen…",
       "staleWarning": "Wir konnten Ihre Keeper-Einstellungen gerade nicht aktualisieren — die Anzeige ist möglicherweise leicht veraltet. Widerrufen und Speichern funktionieren trotzdem.",
-      "unavailable": "Wir konnten Ihre Keeper-Einstellungen gerade nicht laden — bitte versuchen Sie es gleich noch einmal.",
-      "loanTitle": "Keeper für diesen Kredit",
-      "loanBlurb": "Ihre freigegebenen Keeper können bei diesem Kredit nur handeln, solange sein Schalter an ist. Aktionen bleiben durch die Berechtigungen begrenzt, die Sie in den Einstellungen erteilt haben.",
-      "loanToggleOn": "Keeper für diesen Kredit aktiviert.",
-      "loanToggleOff": "Keeper für diesen Kredit deaktiviert.",
-      "loanEnablesUnavailable": "Wir konnten die Keeper-Schalter dieses Kredits gerade nicht lesen — die Schalter sind pausiert, bis das Lesen gelingt (der angezeigte Zustand ist möglicherweise veraltet).",
-      "loanNoKeepers": "Sie haben noch keine Keeper freigegeben — richten Sie sie unter Einstellungen → Keeper-Berechtigungen ein.",
-      "loanMasterOff": "Ihr Keeper-Hauptschalter ist aus, daher kann selbst mit eingeschaltetem Kredit-Schalter nichts laufen — schalten Sie ihn unter Einstellungen → Keeper-Berechtigungen ein."
+      "unavailable": "Wir konnten Ihre Keeper-Einstellungen gerade nicht laden — bitte versuchen Sie es gleich noch einmal."
     },
     "periodicInterest": {
       "title": "Zinszahlungen",

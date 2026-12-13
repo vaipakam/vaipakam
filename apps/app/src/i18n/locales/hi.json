@@ -1520,42 +1520,34 @@
     },
     "keepers": {
       "title": "Keeper अनुमतियाँ",
-      "blurb": "Keepers third-party services (या आपका अपना bot) हैं जिन्हें आप specific loan actions आपके लिए चलाने की अनुमति दे सकते हैं। अभी यह एक ही action है: loan को दोबारा खोले बिना extend करना। Loan को जल्दी close करने और position बेचने के लिए keeper permission की ज़रूरत नहीं है: इन्हें आप खुद शुरू करते हैं, या अपने sale instruction से। यहाँ सब off रहता है जब तक आप on न करें, और keeper act करे उससे पहले three switches agree करने चाहिए: master switch, उस keeper पर action, और हर loan page पर per-loan switch।",
+      "blurb": "कीपर तृतीय-पक्ष सेवाएँ (या आपका अपना बॉट) हैं जिन्हें आप अपनी ओर से काम करने की अनुमति दे सकते हैं। आज आप यहाँ एक कार्रवाई दे सकते हैं: जब आप अपनी जुड़ी चैट से LOCK भेजें, तब अपना सुरक्षित खाता लॉक करना। ऋण बढ़ाने, उसे जल्दी बंद करने और पोज़िशन बेचने के लिए कीपर अनुमति की ज़रूरत नहीं: जिस विस्तार पर दोनों पक्ष सहमत हों उसे कोई भी चला सकता है, और बाकी आप खुद या अपने निर्देशों से शुरू करते हैं। यहाँ सब कुछ तब तक बंद है जब तक आप इसे चालू न करें, और किसी कीपर के कार्य करने से पहले दो स्विच दोनों चालू होने चाहिए: मुख्य स्विच और उस कीपर पर दी गई कार्रवाई।",
       "safetyNote": "Keeper कभी आपका पैसा receive नहीं कर सकता — payouts हमेशा position holder को जाते हैं। आप कभी भी keeper revoke कर सकते हैं (या master switch off कर सकते हैं), और protocol सभी keepers एक साथ pause कर सकता है। Position हाथ बदलती है तो ये permissions new holder की settings पर apply होती हैं, आपकी पर नहीं।",
       "masterLabel": "मेरे approved keepers को act करने दें (master switch — यह off है तो कुछ नहीं चलता)",
       "addressPlaceholder": "0x… keeper पता",
       "actions": {
-        "extend": {
-          "label": "मेरे लिए loan in place extend करें",
-          "side": "आपके borrowed loans पर act करता है",
-          "blurb": "Loan reopen किए बिना extend करें — सिर्फ तब जब BOTH sides extension limits opt into कर चुके हों।"
+        "lock": {
+          "label": "मेरे लिए मेरा सुरक्षित खाता लॉक करें",
+          "side": "आपके खाते पर काम करता है",
+          "blurb": "जब आप अपनी जुड़ी चैट से LOCK भेजते हैं, तो आपका सुरक्षित खाता तुरंत लॉक करता है। यह केवल तब काम करता है जब सुरक्षा चालू हो, और यह कभी कुछ अनलॉक या स्थानांतरित नहीं कर सकता।"
         }
       },
-      "enabledOn": "Keeper access enabled. Keepers अब वहाँ act कर सकते हैं जहाँ आपने permissions दीं AND loan का अपना switch on है।",
+      "enabledOn": "कीपर पहुँच चालू हुई। कीपर अब वहाँ कार्य कर सकते हैं जहाँ आपने अनुमति दी है।",
       "enabledOff": "Keeper access disabled — यह off रहने तक कोई keeper आपके लिए कहीं act नहीं कर सकता।",
       "addTitle": "Keeper approve करें",
       "add": "Keeper approve करें",
-      "added": "Keeper approved. याद रखें: यह केवल उन loans पर act कर सकता है जहाँ आप उस loan का keeper switch भी flip करते हैं।",
+      "added": "कीपर स्वीकृत।",
       "alreadyListed": "वह keeper पहले से approved है — ऊपर उसकी permissions edit करें।",
       "save": "Permissions save करें",
       "updated": "Keeper अनुमतियाँ अपडेट हो गईं।",
       "revoke": "Revoke",
       "revoked": "Keeper revoked — यह अब आपके लिए कहीं act नहीं कर सकता।",
       "maskUnreadable": "इस keeper की current permissions read नहीं कर सके, इसलिए editing disabled है (अभी save करने से silently overwrite हो सकता है)। थोड़ी देर में retry करें; revoking फिर भी काम करता है।",
-      "retiredBitsNote": "इस keeper के पास अभी भी पुरानी permissions हैं (early close, offset close, position sale list या पूरा करना) जिनसे वह अब कुछ नहीं कर सकता: ये steps अब सिर्फ़ आपके हैं। Save करने पर ये हट जाती हैं।",
+      "retiredBitsNote": "इस कीपर के पास अब भी पुरानी अनुमतियाँ हैं (जल्दी बंद करना, समायोजन से बंद करना, पोज़िशन बिक्री सूचीबद्ध या पूरी करना, ऋण बढ़ाना, या चुकाया गया पैसा आपके ऑफ़र में वापस लगाना) जिनसे वह अब कुछ नहीं कर सकता। सहेजने पर ये हट जाती हैं।",
       "extraBitsNote": "इस keeper के पास advanced permissions भी हैं जो यहाँ shown नहीं — save करते समय वे unchanged preserve होती हैं।",
       "atCap": "आप approved keepers की maximum {{max}} limit पर पहुँच गए हैं — नया जोड़ने के लिए एक revoke करें।",
-      "perLoanReminder": "यहाँ keeper approve करना अपने आप enough नहीं है: हर loan page में per-loan keeper switch भी on होना चाहिए।",
       "loading": "आपकी keeper settings load हो रही हैं…",
       "staleWarning": "अभी keeper settings refresh नहीं कर सके — shown थोड़ा stale हो सकता है। Revoking और saving फिर भी काम करते हैं।",
-      "unavailable": "अभी keeper settings load नहीं कर सके — थोड़ी देर में try करें।",
-      "loanTitle": "इस loan के keepers",
-      "loanBlurb": "आपके approved keepers इस loan पर सिर्फ तब act कर सकते हैं जब इसका switch on हो। Actions Settings में दी permissions से bounded रहते हैं।",
-      "loanToggleOn": "इस loan के लिए keeper enabled.",
-      "loanToggleOff": "इस loan के लिए keeper disabled.",
-      "loanEnablesUnavailable": "अभी इस loan के keeper switches read नहीं कर सके — read success तक toggles paused हैं (shown state stale हो सकती है)।",
-      "loanNoKeepers": "आपने अभी कोई keeper approve नहीं किया — Settings → Keeper permissions में set up करें।",
-      "loanMasterOff": "आपका keeper master switch off है, इसलिए loan switch on होने पर भी कुछ नहीं चलेगा — Settings → Keeper permissions में on करें।"
+      "unavailable": "अभी keeper settings load नहीं कर सके — थोड़ी देर में try करें।"
     },
     "periodicInterest": {
       "title": "ब्याज भुगतान",
