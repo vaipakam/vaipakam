@@ -576,9 +576,10 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             // recorded it in this transaction. Paid into its vault as free
             // money, which the borrower withdraws.
             // #3851 — an offer carried as a value (`ref` 0) has no record:
-            // its accept names the borrower for this one delivery.
+            // its accept passes the borrower it resolved in `o.to` (this entry
+            // is Diamond-only), and the policy pays that borrower's vault.
             if (o.ref == 0) {
-                payeeOwner = LibAcceptContext.valueBorrower();
+                payeeOwner = o.to;
             } else {
                 LibVaipakam.Offer storage offer = s.offers[o.ref];
                 if (offer.offerType == LibVaipakam.OfferType.Borrower) {

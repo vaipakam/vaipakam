@@ -1155,9 +1155,9 @@ contract OfferAcceptFacet is
                 // and integrator it settled for, which loan creation checks
                 // and records.
                 // #3851 — a value built in the call has no record the
-                // delivery could derive its borrower from, so the accept
-                // names it for this one delivery and clears it after.
-                if (offer.id == 0) LibAcceptContext.setValueBorrower(borrowerParty);
+                // delivery could derive its borrower from: the borrower
+                // crosses as the `borrowerParty` argument below, never
+                // through a shared slot.
                 (fill.chargeLoanId, fill.integrator) = abi.decode(
                     LibFacet.crossFacetCallReturn(
                         abi.encodeWithSelector(
@@ -1179,7 +1179,6 @@ contract OfferAcceptFacet is
                     // The `LibCarried.Charge` it returns: loan id, integrator.
                     (uint256, address)
                 );
-                if (offer.id == 0) LibAcceptContext.setValueBorrower(address(0));
             }
         } else {
             if (offer.offerType == LibVaipakam.OfferType.Lender) {

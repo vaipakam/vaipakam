@@ -156,6 +156,9 @@ contract RedeployFacets is Script {
     /// @notice The target Diamond predates the split of the fallback record's
     ///         side of a match leg; see {_requireFallbackMatchLegHost}.
     error PredatesFallbackMatchLegHost(address diamond);
+    /// @notice #3851 stage 2 - the target Diamond predates loan creation from
+    ///         an offer value; see {_requireSameCallStage2}.
+    error PredatesSameCallStage2(address diamond);
 
     function run() external {
         // Read from deployments/<chain>/addresses.json with chain-prefixed
@@ -216,6 +219,8 @@ contract RedeployFacets is Script {
         // #3412 - and one from before the required transaction deadlines.
         _requireValidUntilEntries(diamond);
         _requireFallbackMatchLegHost(diamond);
+        // #3851 stage 2 - and one from before loan creation took an offer value.
+        _requireSameCallStage2(diamond);
         // #3272 part 2 - and one from before the price guard.
         PriceGuardCrossing.requireRecorded(diamond);
         // #666 - and one whose OracleFacet cannot answer the fallback's
@@ -1027,6 +1032,23 @@ contract RedeployFacets is Script {
     function _requireFallbackMatchLegHost(address diamond) internal view {
         if (IDiamondLoupe(diamond).facetAddress(FallbackMatchLegFacet.settleMatchLeg.selector) == address(0)) {
             revert PredatesFallbackMatchLegHost(diamond);
+        }
+    }
+
+    /// @dev #3851 stage 2 - loan creation takes the fill as a value whose
+    ///      shape changed, so `LoanFacet.initiateLoan` has a new selector, and
+    ///      its callers (the accept, the match core, the slot and instant
+    ///      fills) moved to the new shape in the same change. This curated set
+    ///      refreshes LoanFacet but not OfferAcceptFacet or the fill hosts, so
+    ///      on a Diamond from before the change its fixed LoanFacet Replace
+    ///      would revert on the unrouted selector, and the accept left on old
+    ///      code would call the old one. Crossing is a fresh deploy or the
+    ///      all-facets refresh. The marker is the routing of the compiled
+    ///      `initiateLoan`. Called before the broadcast starts, so a refused
+    ///      run sends nothing.
+    function _requireSameCallStage2(address diamond) internal view {
+        if (IDiamondLoupe(diamond).facetAddress(LoanFacet.initiateLoan.selector) == address(0)) {
+            revert PredatesSameCallStage2(diamond);
         }
     }
 
