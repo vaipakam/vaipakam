@@ -29,7 +29,7 @@ import { refusalFromError } from '../eligibility/refusal';
 import { chainValidUntil } from '../tx/deadline';
 import { isRevert } from '../tx/simulate';
 import { VPFITokenFacetABI } from '@vaipakam/contracts/abis';
-import { changeCall, liveActions, networkKeeper, PROFILE_ABI, MAX_KEEPERS, readKeeperSettings, type KeeperChange, type KeeperGrant, type KeeperSettings } from '../keepers/keepers';
+import { addRoom, changeCall, liveActions, networkKeeper, PROFILE_ABI, readKeeperSettings, type KeeperChange, type KeeperGrant, type KeeperSettings } from '../keepers/keepers';
 import type { BatchStep } from '../tx/batch';
 import { readKeeperSteps, ROLL_STEP, runnerState, type RunnerState } from '../keepers/keeperSteps';
 import type { IndexerClient } from '../reads/world/indexerClient';
@@ -100,7 +100,7 @@ export function relendState(settings: KeeperSettings | null, keeper: Hex | null,
   if (settings.access && holdsRoll) return { kind: 'given' };
   const changes: KeeperChange[] = [];
   if (grant === null) {
-    if (settings.keepers.length >= MAX_KEEPERS) return { kind: 'full' };
+    if (addRoom(settings) !== 'open') return { kind: 'full' };
     changes.push({ kind: 'approve', keeper, actions: AUTO_ROLL });
   } else if (!holdsRoll) {
     changes.push({ kind: 'actions', keeper, actions: liveActions(grant.actions) | AUTO_ROLL });

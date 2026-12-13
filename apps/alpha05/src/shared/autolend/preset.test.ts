@@ -82,6 +82,9 @@ describe('relendState (#3761 §3.2)', () => {
   it('states a full whitelist rather than build a call the protocol refuses', () => {
     const five = ['6', '7', '8', '9', 'a'].map((n) => ({ keeper: `0x${n.repeat(40)}` as Hex, actions: 0x20 }));
     expect(relendState(settings(true, five), KEEPER, false)).toEqual({ kind: 'full' });
+    // #4378 — a keeper the platform stopped leaves a place free.
+    const oneStopped = five.map((k, i) => ({ ...k, stopped: i === 0 }));
+    expect(relendState(settings(true, oneStopped), KEEPER, false)).toMatchObject({ kind: 'grant' });
   });
 });
 
