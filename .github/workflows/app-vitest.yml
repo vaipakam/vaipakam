@@ -45,7 +45,10 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    # main, plus session branches (`claude/<topic>`), as in ci.yml: a push to
+    # a working branch is tested without a per-task PR (owner decision
+    # 2026-12-13). A branch with an open PR is left to that PR's run.
+    branches: [main, 'claude/**']
 
 permissions:
   contents: read
@@ -68,6 +71,11 @@ jobs:
     timeout-minutes: 3
     outputs:
       defi: ${{ steps.diff.outputs.defi }}
+    # pull-requests: read lets a session-branch push ask whether the branch
+    # already has an open PR. Nothing else is granted.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -82,11 +90,27 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          # A session-branch push whose branch has an open PR is checked by
+          # that PR's run; skip here. A failed lookup falls open (runs).
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            OPEN=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq 'length' 2>/dev/null || echo "unknown")
+            if [ "$OPEN" != "unknown" ] && [ "$OPEN" -gt 0 ]; then
+              echo "Branch ${GITHUB_REF_NAME} has an open PR; its PR run checks this commit."
+              echo "defi=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             BASE="${PR_BASE_SHA}"
             HEAD="${PR_HEAD_SHA}"
+          elif [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            # Session-branch push: the whole branch against main, as a PR
+            # would (fetch-depth: 0 fetched main).
+            HEAD="${GITHUB_SHA}"
+            BASE=$(git merge-base origin/main "$HEAD")
           else
             # `push` event — diff the pushed commit against its parent.
             BASE="${PUSH_BEFORE_SHA}"
