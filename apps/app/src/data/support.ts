@@ -13,7 +13,10 @@ import { noteReference, referenceOf, serviceFetch } from '../lib/serviceRequest'
 
 const TIMEOUT_MS = 8_000;
 
-export const SUPPORT_EMAIL = 'support@vaipakam.com';
+import { SUPPORT_EMAIL } from '@vaipakam/lib/contacts';
+
+/** The published support address, from the one contact setting (#4471). */
+export { SUPPORT_EMAIL };
 
 function agentOrigin(): string | null {
   return configuredAgentOrigin(import.meta.env);

@@ -17,6 +17,7 @@ import type { StoredOffer } from '../offers/acceptTerms';
 import { readSignedPreview, readSignedRiskBlocks, storedOfferFromSigned, type SignedFillPreview, type SignedRiskBlocks } from '../desk/signedFill';
 import type { RiskPair } from '../risk/riskAccess';
 import { sourceKey, type AcceptSource } from './acceptSource';
+import { readSaleFacts, saleFactsKey, type SaleFacts } from './saleFacts';
 import { acceptorRole, gateBlock, payLeg, shortfall, type AcceptRole, type GateBlock } from '../offers/model';
 import { readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import {
@@ -84,6 +85,10 @@ export interface AcceptReview {
   state: OfferState;
   preview: AcceptPreview;
   linkedLoanId: bigint;
+  /** For a sale listing (a borrow-side offer linked to a loan), the running
+   *  loan whose lender position the taker buys; null otherwise, and null
+   *  when it could not be read (the review then refuses to go on). */
+  sale: SaleFacts | null;
   riskTermsHash: Hex;
   lendingClass: AssetClass;
   collateralClass: AssetClass;
@@ -212,6 +217,10 @@ export async function readAcceptReview(
     ).catch((): PriceRisk => ({ kind: 'unread' })),
     r<LateFeeSchedule | null>((c) => readLateFeeSchedule(c, diamond)).catch(() => null),
   ]);
+  // A sale listing sells a running loan's lender position: the review
+  // states that loan, read from the protocol, or refuses.
+  const sale =
+    role === 'lender' && linkedLoanId !== 0n ? await r<SaleFacts>((c) => readSaleFacts(c, diamond, linkedLoanId)).catch((): SaleFacts | null => null) : null;
   const termsAge = preview.error === 'TermsTooFresh' && stored ? await r<TermsAge>((c) => readTermsAge(c, diamond, id)).catch(() => null) : null;
   const pay = payLeg(role, offer, preview).amount;
   const approvalSteps =
@@ -227,6 +236,7 @@ export async function readAcceptReview(
     state,
     preview,
     linkedLoanId,
+    sale,
     riskTermsHash,
     lendingClass,
     collateralClass,
@@ -363,6 +373,12 @@ export function termsAgeText(t: TermsAge, copy: Pick<CopyAccess, 'text' | 'forma
   });
 }
 
+/** Whether this review takes a sale listing: a lender buying the lender
+ *  position of a running loan. */
+export function isSaleTake(r: Pick<AcceptReview, 'role' | 'linkedLoanId'>): boolean {
+  return r.role === 'lender' && r.linkedLoanId !== 0n;
+}
+
 export function reviewBlockers(r: AcceptReview, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): string[] {
   const out: string[] = [];
   if (r.state !== 'open') out.push(copy.format('accept.blockState', { state: stateText(r.state, copy, r.role) }));
@@ -375,9 +391,10 @@ export function reviewBlockers(r: AcceptReview, meta: TokenMetaMap | null, copy:
   if (r.state === 'open' && r.routeDead === true) out.push(copy.text('accept.blockRouteDead'));
   else if (r.state === 'open' && r.routeDead === null && r.positionFlow === 'moved') out.push(copy.text('accept.blockPositionMoved'));
   // A borrow-side offer linked to a loan is a sale of that loan's lender
-  // position: taking it buys a running loan, which this review does not
-  // describe, so it is never taken here.
-  if (r.role === 'lender' && r.linkedLoanId !== 0n) out.push(copy.format('lendAccept.blockPositionSale', { id: r.linkedLoanId.toString() }));
+  // position: taken here only once the loan it sells is read, and only
+  // while that loan runs.
+  if (isSaleTake(r) && r.sale === null) out.push(copy.format('saleTake.blockUnread', { id: r.linkedLoanId.toString() }));
+  else if (isSaleTake(r) && r.sale !== null && !r.sale.active) out.push(copy.format('saleTake.blockNotRunning', { id: r.linkedLoanId.toString() }));
   for (const [asset, cls] of [
     [r.offer.lendingAsset, r.lendingClass],
     [r.offer.collateralAsset, r.collateralClass],
@@ -456,5 +473,6 @@ export function changedBetween(a: AcceptReview, b: AcceptReview, copy: Pick<Copy
   )
     return copy.text('accept.changedFunds');
   if (a.vault.toLowerCase() !== b.vault.toLowerCase()) return copy.text('accept.changedVault');
+  if (saleFactsKey(a.sale) !== saleFactsKey(b.sale)) return copy.text('saleTake.changed');
   return null;
 }

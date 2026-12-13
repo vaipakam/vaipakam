@@ -614,13 +614,13 @@ const copySource = {
        relink. Claiming a control erases more than it does is the exact
        defect this page is built to avoid, and I wrote it. */
     scopeAlerts:
-      'Alerts. If you linked Telegram, that connection is held by the alerts service, not by your browser. Unlinking in Settings removes the Telegram connection itself; your alert preferences stay on that service so they are there if you link again. Email support@vaipakam.com to have those removed too.',
+      'Alerts. If you linked Telegram, that connection is held by the alerts service, not by your browser. Unlinking in Settings removes the Telegram connection itself; your alert preferences stay on that service so they are there if you link again. Email {{supportEmail}} to have those removed too.',
     /* #2002 — the promised in-app signed erasure now exists (the card
        above), so this line points UP at it rather than at email. The
        email route stays named: it works, and it is the only route in
        a build with no support-service connection. */
     scopeDiagnostics:
-      'Error reports kept by our support service. Those are separate from your browser, so the local erase above does not reach them — the "error reports" section on this page sends a signed erasure request for them, and emailing support@vaipakam.com works as well.',
+      'Error reports kept by our support service. Those are separate from your browser, so the local erase above does not reach them — the "error reports" section on this page sends a signed erasure request for them, and emailing {{supportEmail}} works as well.',
     /* #2002 — the signed server-side erasure card. The service's
        responses are DELIBERATELY uniform (a legal hold — possibly one
        the service is forbidden to mention — must be indistinguishable
@@ -638,7 +638,7 @@ const copySource = {
        the request arrives, so both routes say a request is PROCESSED,
        never that removal is guaranteed. */
     diagNotConfigured:
-      'This build is not connected to the support service, so the signed request cannot be sent from here. Email support@vaipakam.com and we will process an erasure request for your wallet.',
+      'This build is not connected to the support service, so the signed request cannot be sent from here. Email {{supportEmail}} and we will process an erasure request for your wallet.',
     /* #2009 — the service verifies smart-account signatures
        on-chain (ERC-1271/6492), so every account type gets the
        signature controls and the old detection-and-email-route
@@ -647,7 +647,7 @@ const copySource = {
        chain to verify, which is neither "invalid" nor a generic
        failure — retrying immediately cannot help. */
     diagVerifyUnavailable:
-      'The support service could not verify your wallet\u2019s signature right now \u2014 the network your wallet account lives on was not reachable from the service. This does not mean the signature was wrong. Try again in a little while, or email support@vaipakam.com and we will process an erasure request for your wallet.',
+      'The support service could not verify your wallet\u2019s signature right now \u2014 the network your wallet account lives on was not reachable from the service. This does not mean the signature was wrong. Try again in a little while, or email {{supportEmail}} and we will process an erasure request for your wallet.',
     /* #2008 rounds 3–5 — the signature stays valid for ten minutes
        from the moment the prompt opens. This one message covers BOTH
        expiry routes honestly: a late approval held back before
@@ -673,17 +673,17 @@ const copySource = {
        describe: still honest about the one-network scope, just
        without the name. */
     diagProcessedChainOnly: tmpl(
-      'Your erasure request was processed for records from {{network}} only. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch to another network and repeat the request there, or email support@vaipakam.com and we will process it for your wallet everywhere.',
+      'Your erasure request was processed for records from {{network}} only. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch to another network and repeat the request there, or email {{supportEmail}} and we will process it for your wallet everywhere.',
       ['network'],
     ),
     diagProcessedChainUnknown:
-      'Your erasure request was processed for one network’s records only — the network that verified your wallet’s signature. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch networks and repeat the request there, or email support@vaipakam.com and we will process it for your wallet everywhere.',
+      'Your erasure request was processed for one network’s records only — the network that verified your wallet’s signature. A smart-account wallet’s signature is verified on one network at a time, so records captured on other networks are not covered — switch networks and repeat the request there, or email {{supportEmail}} and we will process it for your wallet everywhere.',
     diagUniformNote:
       'The confirmation is deliberately the same for every wallet: it does not say whether any records existed, so nothing about your records can be read from it. Where the law requires some records to be kept, the check below reports that only when the law allows saying so.',
     diagStatusClear: 'No retained records are reported for this wallet.',
     diagRetainedLabel: 'The service reports that some records were retained:',
     diagUnavailable:
-      'The support service cannot process erasure requests right now. Try again later, or email support@vaipakam.com and we will process an erasure request for your wallet.',
+      'The support service cannot process erasure requests right now. Try again later, or email {{supportEmail}} and we will process an erasure request for your wallet.',
     diagError:
       'The request could not be completed, and nothing may have been erased. Try again in a moment.',
     /* Review round 2 P2 — the export reads only THIS tab's session
@@ -1356,7 +1356,7 @@ const copySource = {
       ['id'],
     ),
     mailHint: 'Prefer email, or want to add more? Write to us quoting the ticket number:',
-    mailButton: 'Email support@vaipakam.com',
+    mailButton: 'Email {{supportEmail}}',
     invalidMessage: 'Write a few words about what happened first.',
     invalidEmail:
       'That email doesn’t look complete — fix it or clear the field (it’s optional).',
@@ -7699,7 +7699,7 @@ const copySource = {
     recourseTestListUpstreamUnread:
       'This wallet is on this test network’s own test list. Whether the sanctions list it extends also flags it could not be checked just now. If you did not expect this, contact the operator of this test network.',
     recourseOtherList:
-      'This wallet is on a sanctions list this network screens against. If you believe this is an error, email support@vaipakam.com.',
+      'This wallet is on a sanctions list this network screens against. If you believe this is an error, email {{supportEmail}}.',
     recourseBannedSource:
       'None of the lists this deployment screens against flags the wallet itself: it is flagged because the sender it declared when recovering tokens is. The flag lifts on its own once that sender is removed from the list that flags it.',
     // Shown AFTER the wallet's own line, when its declared recovery sender
@@ -7719,7 +7719,7 @@ const copySource = {
     recourseSenderTestListUpstreamUnread:
       'That sender is on this test network’s own test list. Whether the sanctions list it extends also flags it could not be checked just now. If you did not expect this, contact the operator of this test network.',
     recourseSenderOtherList:
-      'That sender is on a sanctions list this network screens against. If you believe this is an error, email support@vaipakam.com.',
+      'That sender is on a sanctions list this network screens against. If you believe this is an error, email {{supportEmail}}.',
     recourseBannedSourceUnread:
       'This wallet also declared a sender when recovering tokens, and whether that sender is flagged too could not be checked just now. If it is, the wallet stays flagged until that sender is also removed from the list.',
     // The lookup itself failed: not even whether a sender was declared is

@@ -37,7 +37,8 @@ import { erc20Pair, needFromAcceptCode, needFromRefusal, riskRefusalActor, type 
 import { signedFillCall, signedFillFrom } from '../desk/signedFill';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
-import { changedBetween, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
+import { changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
+import { saleCompleted } from './saleFacts';
 import { indexerPositionFlowReader } from '../offers/positionFlow';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { acceptReceipt } from './receipt';
@@ -174,6 +175,11 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
         // A signed order's fill binds the terms to the order's hash.
         ...(r.source.kind === 'signed' ? { offerKey: r.source.order.orderHash } : {}),
         ...(integrator !== null ? { integrator } : {}),
+        // A sale take signs the running loan's principal, term and collateral
+        // floor, as reviewed (the protocol binds those to the loan).
+        ...(isSaleTake(r) && r.sale !== null
+          ? { sale: { principal: r.sale.principal, collateralAmount: r.sale.collateralAmount, durationDays: r.sale.durationDays } }
+          : {}),
       });
       say(text('accept.stepSign'));
       const signature = await signTypedDataFor(config, chain.chainId, {
@@ -378,6 +384,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
    *  fee share other than the preview's (the borrower's discount or Full
    *  tariff is settled as the loan opens) is named, never assumed. */
   const measureLender = (r: AcceptReview, offerId: bigint | null, logs: readonly Log[]): LegOutcome[] => {
+    if (isSaleTake(r)) return measureSale(r, logs);
     const f = lenderFigures(r.preview, r.offer.durationDays, r.matcher, 0n);
     const lending = r.offer.lendingAsset;
     const legs: LegOutcome[] = [loanLeg(r, offerId === null ? null : openedLoan(logs, diamond, offerId, r.offer.creator), 'lendAccept.legLoan')];
@@ -406,6 +413,30 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
             },
       );
     }
+    return legs;
+  };
+
+  // A sale listing taken: the sale's completion for this buyer, and what
+  // the wallet paid, from the transaction's own logs.
+  const measureSale = (r: AcceptReview, logs: readonly Log[]): LegOutcome[] => {
+    const lending = r.offer.lendingAsset;
+    const pay = r.preview.effectivePrincipal;
+    const soldLabel = format('saleTake.legBought', { id: r.linkedLoanId.toString() });
+    const legs: LegOutcome[] = [
+      saleCompleted(logs, diamond, r.linkedLoanId, account) ? { status: 'done', label: soldLabel } : { status: 'not-done', label: soldLabel, reason: text('saleTake.legMissing') },
+    ];
+    const lent = moved(logs, lending, account, null);
+    const lentLabel = format('saleTake.legPaid', { amount: amt(lending, pay) });
+    const lv = legVerdict(lent, pay);
+    legs.push(
+      lv === 'done'
+        ? { status: 'done', label: lentLabel }
+        : {
+            status: lv,
+            label: lentLabel,
+            reason: lv === 'not-done' ? text('lendAccept.lentNone') : format('lendAccept.lentOther', { amount: exact(lending, lent), expected: exact(lending, pay) }),
+          },
+    );
     return legs;
   };
 
@@ -558,7 +589,11 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
             ) : (
               review.consent === false && <p className="tier-b">{text(lender ? 'lendAccept.shareOff' : 'accept.feeOff')}</p>
             )}
-            <WhyLink summaryKey={lender ? 'lendAccept.feeSummary' : 'accept.feeSummary'} detailKey={lender ? 'lendAccept.feeWhy' : 'accept.feeWhy'} />
+            {isSaleTake(review) ? (
+              <WhyLink summaryKey="saleTake.feeSummary" detailKey="saleTake.feeWhy" />
+            ) : (
+              <WhyLink summaryKey={lender ? 'lendAccept.feeSummary' : 'accept.feeSummary'} detailKey={lender ? 'lendAccept.feeWhy' : 'accept.feeWhy'} />
+            )}
             <WhyLink summaryKey="accept.signSummary" detailKey={lender ? 'lendAccept.signWhy' : 'accept.signWhy'} />
             <ApprovalWindowChoice step="acceptOffer" chain={chain} state={approvalWindow} />
             {blockers.length === 0 && (

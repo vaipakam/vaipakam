@@ -52,19 +52,28 @@ export interface FallbackEnd {
    *  the finish by name (`FallbackLenderLegParked`) until that leg is
    *  released, so the page says why instead of a generic hold. */
   lenderLegParked: boolean;
+  /** The time of the block these were read at (#4428: the finish counts as
+   *  overdue on the chain's clock, never the device's); null when unread. */
+  chainNow: bigint | null;
 }
 
 export async function readFallbackEnd(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint): Promise<FallbackEnd> {
   // Both reads at one block, so the parked leg and the protocol's answer
   // describe the same state.
   const at = blockNumber ?? (await c.getBlockNumber({ cacheTime: 0 }));
-  const [ends, parked] = await Promise.all([
+  const [ends, parked, chainNow] = await Promise.all([
     c.readContract({ address: diamond, abi: FALLBACK_CUSTODY, functionName: 'getFallbackEnd', args: [loanId], blockNumber: at }),
     c.readContract({ address: diamond, abi: SETTLEMENT_LEG, functionName: 'getParkedLenderLeg', args: [loanId], blockNumber: at }),
+    // Only the overdue note reads it, so an unread time hides the note
+    // rather than failing the dated end.
+    c.getBlock({ blockNumber: at }).then(
+      (b) => b.timestamp,
+      () => null,
+    ),
   ]);
   const [enteredAt, waitSeconds, endAt, finishable] = ends as readonly [bigint, bigint, bigint, boolean];
   const payer = (parked as { payer: Hex }).payer;
-  return { enteredAt, waitSeconds, endAt, finishable, lenderLegParked: BigInt(payer) !== 0n };
+  return { enteredAt, waitSeconds, endAt, finishable, lenderLegParked: BigInt(payer) !== 0n, chainNow };
 }
 
 /** What the page can say of the dated end now. */
