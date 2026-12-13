@@ -1084,6 +1084,10 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
     enabled:
       Boolean(readClient) && isAddressLike(liqLegA) && isAddressLike(liqLegB),
     staleTime: 60_000,
+    // #4475 — polled like the opening stamp it gates: a collateral that
+    // turns liquid while the review is open must show the figures its
+    // signature now binds (Codex #4486 r4).
+    refetchInterval: idleAware(60_000),
     queryFn: async () => {
       // failClosed: an unreadable liquidity status must land the query
       // in error/retry — silently rendering "no warning" would let the
@@ -1889,6 +1893,11 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
           walletChain.diamondAddress,
           form.collateralAsset as Address,
         ),
+    }).catch((err: unknown) => {
+      // Shown again with the current liquidity and figures.
+      void queryClient.invalidateQueries({ queryKey: ['legLiquidity'] });
+      void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
+      throw err;
     });
     // What is SENT: the consent as the review holds it now (canSign required it).
     const payload = toCreateOfferPayload(withConsent(form, consent.given), {
@@ -2270,6 +2279,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
         void queryClient.invalidateQueries({ queryKey: ['offerSaleReview'] });
         void queryClient.invalidateQueries({ queryKey: ['offerLinkedLoan'] });
         void queryClient.invalidateQueries({ queryKey: ['offerLifecycle'] });
+        // #4475 — a stamp refusal: re-read the liquidity and the figures.
+        void queryClient.invalidateQueries({ queryKey: ['legLiquidity'] });
+        void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
       }
       throw err;
     }

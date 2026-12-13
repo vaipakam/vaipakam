@@ -425,6 +425,10 @@ export function OrderTicket({
       reviewed: openingStamp.stamp ?? null,
       collateralIlliquidNow: false,
       readLive: () => readOpeningStamp(client, diamond, collateralAsset as `0x${string}`),
+    }).catch((err: unknown) => {
+      // Shown again with the current figures.
+      void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
+      throw err;
     });
 
   // ---- consent ---------------------------------------------------------
