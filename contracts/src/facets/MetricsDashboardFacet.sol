@@ -564,14 +564,22 @@ contract MetricsDashboardFacet {
     }
 
     /**
-     * @notice #3214 — whether a claim on each loan side would pay now: the
+     * @notice #3214 — whether each loan side still has a claim PENDING: the
      *         one claim-pending rule ({LibCloseoutFreeze.lenderClaimPending} /
      *         {borrowerClaimPending}, #941) the claimables views and the claim
      *         calls use, per position. Lets a wallet holding a position it
-     *         received on an ended loan learn whether claiming it pays,
-     *         without re-implementing the rule. The rule reads the loan, not
-     *         the caller; the claim itself pays whoever holds the side's
-     *         position token.
+     *         received on an ended loan learn whether a claim is still open
+     *         on it, without re-implementing the rule. The rule reads the
+     *         loan, not the caller; the claim itself pays whoever holds the
+     *         side's position token.
+     *
+     *         Pending is not "pays now". The claim call can still refuse a
+     *         pending side: its own holder and sanctions checks, and on the
+     *         lender side a lender leg parked at settlement because its
+     *         token refused it (#3669), which the claim first moves to the
+     *         lender's vault and which reverts the claim while the token
+     *         still refuses. A caller that needs the outcome simulates the
+     *         claim itself.
      * @dev    STRICTLY POSITIONAL, like {getLoansBatch}: `pending[i]` answers
      *         `loanIds[i]` on side `borrowerSide[i]`. An unknown id answers
      *         false. Caller MUST chunk to ≤ {MAX_BATCH_IDS}; over-cap reverts

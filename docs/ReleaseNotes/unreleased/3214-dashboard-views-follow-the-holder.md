@@ -16,6 +16,8 @@ cancelled offer, whose record is gone, and an offer past its expiry are no
 longer shown as open.
 
 A new read, the claim-pending batch, answers for each loan side whether a
-claim would pay now, using the same rule the claim itself applies. A wallet
+claim is still pending, using the same rule the claim itself applies. A wallet
 holding a position it received on an ended loan can ask it directly instead
-of guessing.
+of guessing. Pending does not promise the claim pays now: the claim can still
+refuse, for instance while a lender payment parked at settlement is still
+refused by its token.
