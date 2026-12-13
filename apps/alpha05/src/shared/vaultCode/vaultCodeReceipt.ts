@@ -64,6 +64,7 @@ export function pinReceipt(r: PinReview, copy: Copy): Receipt {
     if (r.action === 'cancel') consequences.push(text('vaultCode.cancelKeeps'));
     else consequences.push(text('vaultCode.applyNoSig'), text('vaultCode.applyLapses'));
   }
+  if (f.paused === true) consequences.push(text('vaultCode.pausedOpen'));
   if (f.proposal === undefined) consequences.push(text('vaultCode.proposalUnread'));
   if (needsSignature(r.action)) consequences.push(text('vaultCode.signs'));
   else consequences.push(text('vaultWithdraw.noApproval'));
