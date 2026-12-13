@@ -5,7 +5,9 @@
  * and email. Anything not on it is not Vaipakam, so a new channel is added
  * here first and nowhere else.
  */
-export const SUPPORT_EMAIL = 'support@vaipakam.com';
+/** The one published support address (owner, 2026-12-13). Replies go out
+ *  from it. An older address forwards into it and is never published. */
+export const SUPPORT_EMAIL = 'helpdesk@vaipakam.com';
 export const SECURITY_EMAIL = 'security@vaipakam.com';
 export const SITE_URL = 'https://vaipakam.com';
 export const APP_URL = 'https://app.vaipakam.com';

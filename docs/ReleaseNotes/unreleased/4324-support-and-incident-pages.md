@@ -3,7 +3,7 @@
 Two new pages on the site, linked from the footer.
 
 **Support and official contacts** (`/support`) names the one support
-channel, support@vaipakam.com, which the Vaipakam team reads. It states no
+channel, helpdesk@vaipakam.com, which the Vaipakam team reads. It states no
 hours and no deadline: we aim to respond. It says what to include in a
 request, that nobody should ever send a recovery phrase or a private key,
 and that support cannot reverse a transaction, pause the platform, or move,
