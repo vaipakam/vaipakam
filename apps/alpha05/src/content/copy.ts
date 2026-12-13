@@ -2143,6 +2143,11 @@ export const copy = {
     rowCalm: B('Fast-market wait'),
     calmOn: B('On: it waits while the price moves fast'),
     calmOff: B('Off: you chose to act in a fast market'),
+    rowCalmNow: B('Price check now'),
+    calmNowCalm: B('Calm against the last two hourly prices'),
+    calmNowMissing: B('An hourly price check is missing'),
+    calmNowMoving: B('The price is moving fast'),
+    calmNowUnknown: B('Not known'),
     loseExitSale: A(
       'Your collateral is sold through the route quoted here. The protocol refuses any sale that raises less than the least shown.',
     ),

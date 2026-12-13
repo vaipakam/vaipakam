@@ -29,7 +29,7 @@ import { BorrowingFacetABI, ExitInstructionFacetABI, ExitInstructionSettingsFace
 import type { AdapterCall } from '@vaipakam/lib/swapRoutes';
 import type { NoQuoteReason, RoutePosture } from '@vaipakam/lib/routeBuilder';
 import type { OwnStateClient } from '../../chain/ownRail';
-import type { CopyAccess } from '../copy/useCopy';
+import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
@@ -280,6 +280,9 @@ export function healthText(hf: bigint): string {
   return Number(formatUnits(hf, 18)).toFixed(2);
 }
 
+/** The calm rule's reading now, stated whether or not the wait is on. */
+const CALM_NOW: Record<number, CopyKey> = { 0: 'runYourself.calmNowCalm', 1: 'runYourself.calmNowMissing', 2: 'runYourself.calmNowMoving' };
+
 export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
   const { text, format } = copy;
   const v = r.read.preview;
@@ -304,6 +307,7 @@ export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
     });
   rows.push(
     { label: text('runYourself.rowCalm'), value: { kind: 'text', text: text(v.waitOff ? 'runYourself.calmOff' : 'runYourself.calmOn') }, binding: false },
+    { label: text('runYourself.rowCalmNow'), value: { kind: 'text', text: text(CALM_NOW[v.calm] ?? 'runYourself.calmNowUnknown') }, binding: false },
     { label: text('runYourself.rowWho'), value: { kind: 'text', text: text('runYourself.anyone') }, binding: false },
     { label: text('runYourself.rowBonus'), value: { kind: 'text', text: text('runYourself.bonusNone') }, binding: false },
     { label: text('runYourself.rowGas'), value: { kind: 'text', text: text('runYourself.gasYours') }, binding: false },
@@ -326,13 +330,18 @@ export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
 }
 
 type Parsed = { eventName: string; args: Record<string, unknown> };
+const RUN_EVENTS = new Set(['ExitInstructionRun', 'ExitReductionRun', 'StandingInstructionSkipped']);
 
 /** RB-CONFIDENCE — what the run did, from the Diamond's own logs. */
 export function measureExit(r: ExitReview, logs: readonly Log[], diamond: Hex, amount: (asset: Hex, v: bigint) => string, copy: Copy): LegOutcome[] {
   const { text, format } = copy;
   const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
   const id = r.read.loanId;
-  const evs = (parseEventLogs({ abi: EXIT, logs: own, strict: false }) as unknown as Parsed[]).filter((e) => BigInt(e.args.loanId as bigint) === id);
+  // Only the run, reduce and skip events name a loan: a pending change the
+  // run applies first emits ExitInstructionChangeApplied, which does not.
+  const evs = (parseEventLogs({ abi: EXIT, logs: own, strict: false }) as unknown as Parsed[]).filter(
+    (e) => RUN_EVENTS.has(e.eventName) && e.args.loanId !== undefined && BigInt(e.args.loanId as bigint) === id,
+  );
   const p = r.read.principalAsset;
   const c = r.read.collateralAsset;
   const legs: LegOutcome[] = [];

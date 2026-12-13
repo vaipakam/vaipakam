@@ -119,6 +119,11 @@ describe('run it yourself part 3: before sending', () => {
     expect(reduce.rows.some((row) => row.label === 'runYourself.rowTarget')).toBe(true);
     expect(healthText((11n * E18) / 10n)).toBe('1.10');
   });
+  it('states the price check now, even with the wait switched off', () => {
+    const off = exitReceipt(review({ read: read({ preview: preview({ waitOff: true, calm: 2 }) }) }), copy);
+    const row = off.rows.find((r) => r.label === 'runYourself.rowCalmNow');
+    expect(row?.value).toEqual({ kind: 'text', text: 'runYourself.calmNowMoving' });
+  });
 });
 
 function eventLog(name: string, values: Record<string, unknown>): Log {
@@ -135,7 +140,7 @@ function eventLog(name: string, values: Record<string, unknown>): Log {
 
 describe('run it yourself part 3: what the run did', () => {
   it('states a close: sold, debt paid, surplus and collateral back', () => {
-    const logs = [eventLog('ExitInstructionRun', { loanId: 7n, collateralSold: 50n, proceeds: 48n, debtPaid: 45n, surplus: 3n, collateralReleased: 9n })];
+    const logs = [eventLog('ExitInstructionChangeApplied', { borrowingId: 3n, settings: { form: 1, actInFastMarket: false, toleranceBps: 300, levelHf: 1n, targetHf: 0n } }), eventLog('ExitInstructionRun', { loanId: 7n, collateralSold: 50n, proceeds: 48n, debtPaid: 45n, surplus: 3n, collateralReleased: 9n })];
     const legs = measureExit(review(), logs, DIAMOND, amount, copy);
     expect(legs.map((l) => l.label.split('{')[0])).toEqual([
       'runYourself.legExitClosed',
