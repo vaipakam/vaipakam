@@ -20,6 +20,16 @@ would leave the loan in fallback, or whose ending the node did not show, is
 not sent from here, and an unread or refused dry run offers no send and says
 why. The fallback card says when the in-kind finish is overdue.
 
+When no sale route is found, the review says why: the venues declined, a
+venue did not answer, or this app's deployment cannot ask them at all, which
+says nothing about the market. A settlement is tied to the period reviewed:
+if someone else settles it first, the review stops and asks for a fresh one,
+and the outcome says if a later period was settled instead. The outcome
+reports every ending a default can have once it lands (defaulted, settled by
+an internal match, a failed sale recorded with the loan left open, or the
+fallback state), never "nothing changed". An NFT rental's default is not sent
+from here.
+
 Part 2 (the standing-instruction and exit runs) follows. Every keeper step in
 the permissionless ledger is placed by a unit test as offered, offered later,
 or not offered with its reason.

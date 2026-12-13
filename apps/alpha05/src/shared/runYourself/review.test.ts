@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
-import { ForcedSaleFacetABI } from '@vaipakam/contracts/abis';
-import { bonusFromLogs, runBlockers, runChanged, runReceipt, type RunGate, type RunReview } from './review';
+import { DefaultedFacetABI, ForcedSaleFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
+import { bonusFromLogs, measureRun, runBlockers, runChanged, runReceipt, type RunGate, type RunReview } from './review';
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
@@ -10,14 +10,14 @@ const OTHER = '0x00000000000000000000000000000000000000bb' as Hex;
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => `${k}${v ? JSON.stringify(v) : ''}` } as never;
 const amount = (v: bigint) => `${v}`;
 
-const gate = (over: Partial<RunGate> = {}): RunGate => ({ block: 1n, quoteAccepted: true, saleDue: true, dryRun: null, ending: 'sale', defaulted: true, bonus: 5n, ...over });
+const gate = (over: Partial<RunGate> = {}): RunGate => ({ block: 1n, quoteAccepted: true, saleDue: true, dryRun: null, ending: 'sale', defaulted: true, bonus: 5n, periodEnd: null, ...over });
 const review = (over: Partial<RunReview> = {}, g: Partial<RunGate> = {}): RunReview => ({
   identity: '1:0xaa',
   step: 'default',
   loan: { id: 7n, principalAsset: '0x0000000000000000000000000000000000000001', collateralAsset: '0x0000000000000000000000000000000000000002', assetType: 0, collateralAssetType: 0 },
   dueAt: 1_000,
   overdueAt: 2_200,
-  quote: { step: 'default', loanId: 7n, sell: 100n, calls: [], route: 'found' },
+  quote: { step: 'default', loanId: 7n, sell: 100n, calls: [], route: 'found', periodEnd: null },
   gate: gate(g),
   readAt: 1,
   ...over,
@@ -60,12 +60,29 @@ describe('run it yourself: what stops the send', () => {
     expect(runBlockers(review({}, { defaulted: false }), copy)).toEqual(['runYourself.endingUnknown']);
   });
   it('no route or a quote out of range is said', () => {
-    expect(runBlockers(review({ quote: { step: 'default', loanId: 7n, sell: 100n, calls: [], route: 'not-found' } }), copy)).toEqual(['runYourself.noRoute']);
+    const nf = (noQuote: 'declined' | 'unconfigured' | 'unreachable', posture?: 'no-enabled-venue') =>
+      runBlockers(review({ quote: { step: 'default', loanId: 7n, sell: 100n, calls: [], route: 'not-found', noQuote, posture, periodEnd: null } }), copy);
+    expect(nf('declined')).toEqual(['runYourself.noRouteDeclined', 'runYourself.noRouteRunner']);
+    // A deployment that cannot ask the venues says so, never "no market".
+    expect(nf('unconfigured')).toEqual(['runYourself.noRouteUnconfigured', 'runYourself.noRouteRunner']);
+    expect(nf('unreachable')).toEqual(['runYourself.noRouteUnreachable', 'runYourself.noRouteRunner']);
+    expect(nf('unreachable', 'no-enabled-venue')).toEqual(['runYourself.noRouteNoVenue']);
     expect(runBlockers(review({}, { quoteAccepted: false }), copy)).toEqual(['runYourself.changedQuote']);
   });
   it('a period stamp is ready when its dry run passes', () => {
-    const stamp = review({ step: 'settle', quote: { step: 'settle', loanId: 7n, sell: 0n, calls: [], route: 'none' } }, { ending: 'stamp', saleDue: false, defaulted: false, bonus: 0n });
+    const stamp = review({ step: 'settle', quote: { step: 'settle', loanId: 7n, sell: 0n, calls: [], route: 'none', periodEnd: 500n } }, { ending: 'stamp', saleDue: false, defaulted: false, bonus: 0n, periodEnd: 500n });
     expect(runBlockers(stamp, copy)).toEqual([]);
+  });
+  it('an NFT rental default is not sent from here', () => {
+    expect(runBlockers(review({ quote: { step: 'default', loanId: 7n, sell: 0n, calls: [], route: 'not-offered', periodEnd: null } }), copy)).toEqual(['runYourself.notOfferedRental']);
+  });
+  it('a settlement whose period moved on since the quote is stopped and reported', () => {
+    const q = { step: 'settle' as const, loanId: 7n, sell: 0n, calls: [], route: 'none' as const, periodEnd: 500n };
+    const before = review({ step: 'settle', quote: q }, { ending: 'stamp', saleDue: false, defaulted: false, bonus: 0n, periodEnd: 500n });
+    const after = review({ step: 'settle', quote: q }, { ending: 'stamp', saleDue: false, defaulted: false, bonus: 0n, periodEnd: 600n });
+    expect(runBlockers(after, copy)).toEqual(['runYourself.changedPeriod']);
+    expect(runChanged(before, after, copy)).toBe('runYourself.changedPeriod');
+    expect(runBlockers(review({ step: 'settle', quote: q }, { ending: 'stamp', saleDue: false, defaulted: false, periodEnd: 'unread' }), copy)).toEqual(['runYourself.dryRunUnread']);
   });
   it('a change of ending between reads is reported', () => {
     expect(runChanged(review(), review({}, { ending: 'fallback' }), copy)).toBe('runYourself.changedEnding');
@@ -87,5 +104,42 @@ describe('run it yourself: the receipt', () => {
   it('states an unknown bonus as unknown', () => {
     const r = runReceipt(review({}, { bonus: null }), amount, copy);
     expect(r.rows.find((x) => x.label === 'runYourself.rowBonus')?.value.kind).toBe('unknown');
+  });
+});
+
+function eventLog(abi: Abi, eventName: string, values: Record<string, unknown>): Log {
+  const event = abi.find((e) => e.type === 'event' && e.name === eventName) as unknown as { inputs: { name: string; type: string; indexed?: boolean }[] };
+  const args: Record<string, unknown> = Object.fromEntries(
+    event.inputs.map((i) => [i.name, i.type === 'bool' ? false : i.type === 'address' ? ME : i.type.startsWith('uint') ? 0n : 0]),
+  );
+  Object.assign(args, values);
+  const topics = encodeEventTopics({ abi, eventName, args } as never);
+  const plain = event.inputs.filter((i) => !i.indexed);
+  return { address: DIAMOND, topics, data: encodeAbiParameters(plain, plain.map((i) => args[i.name])) } as unknown as Log;
+}
+
+describe('run it yourself: what the send did', () => {
+  it('a default that defaulted is done', () => {
+    const legs = measureRun(review(), [eventLog(DefaultedFacetABI as Abi, 'LoanDefaulted', { loanId: 7n })], DIAMOND, ME, amount, copy);
+    expect(legs[0].status).toBe('done');
+  });
+  it('a default that went into the fallback reports that, not "nothing changed"', () => {
+    const legs = measureRun(review(), [eventLog(DefaultedFacetABI as Abi, 'LoanFallbackPending', { loanId: 7n })], DIAMOND, ME, amount, copy);
+    expect(legs.map((l) => l.status)).toEqual(['done', 'not-done']);
+    expect(legs[0].label).toContain('runYourself.legFallback');
+  });
+  it('a recorded failed sale reports the deferral', () => {
+    const legs = measureRun(review(), [eventLog(ForcedSaleFacetABI as Abi, 'ForcedSaleFallbackDeferred', { loanId: 7n, fallbackOpensAt: 1_000n })], DIAMOND, ME, amount, copy);
+    expect(legs[0].label).toContain('runYourself.legDeferred');
+  });
+  it('a receipt with none of the endings is unknown', () => {
+    const legs = measureRun(review(), [], DIAMOND, ME, amount, copy);
+    expect(legs).toEqual([{ status: 'unknown', label: 'runYourself.legDefault{"id":"7"}', reason: 'runYourself.endingNotRead' }]);
+  });
+  it('a settlement of a later period than the one reviewed says so', () => {
+    const q = { step: 'settle' as const, loanId: 7n, sell: 0n, calls: [], route: 'none' as const, periodEnd: 500n };
+    const r = review({ step: 'settle', quote: q }, { ending: 'stamp', periodEnd: 500n });
+    const legs = measureRun(r, [eventLog(RepayPeriodicFacetABI as Abi, 'PeriodicInterestSettled', { loanId: 7n, periodEndAt: 600n })], DIAMOND, ME, amount, copy);
+    expect(legs.some((l) => l.label.includes('runYourself.legOtherPeriod'))).toBe(true);
   });
 });

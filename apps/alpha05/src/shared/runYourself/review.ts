@@ -15,15 +15,18 @@
  * is stated as unknown.
  */
 import { encodeFunctionData, parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { DefaultedFacetABI, ForcedSaleFacetABI, RepayPeriodicFacetABI } from '@vaipakam/contracts/abis';
+import { DefaultedFacetABI, ForcedSaleFacetABI, RepayPeriodicFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
 import {
   FORCED_SALE_KIND,
   forcedSaleQuoteAccepted,
   forcedSaleQuoteAmount,
+  noQuoteReason,
   previewCloseOutDetail,
   readForcedSalePlan,
   type CloseOutPreview,
   type ForcedSalePlan,
+  type NoQuoteReason,
+  type RoutePosture,
 } from '@vaipakam/lib/routeBuilder';
 import type { AdapterCall } from '@vaipakam/lib/swapRoutes';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -60,14 +63,23 @@ export interface RunLoan {
 export type SaleStep = Extract<RunStep, 'default' | 'settle'>;
 
 /** What the step is sent with. `route` is the venues' answer for a sale;
- *  `none` means no sale is due, so nothing is quoted. */
+ *  `none` means no sale is due, so nothing is quoted; `not-offered` is a
+ *  loan whose default moves assets this page does not describe (an NFT
+ *  rental), so it is not sent from here. */
 export interface RunQuote {
   step: SaleStep;
   loanId: bigint;
   /** The collateral the call is told it sells; 0 when no sale is due. */
   sell: bigint;
   calls: readonly AdapterCall[];
-  route: 'none' | 'found' | 'not-found' | 'not-swappable';
+  route: 'none' | 'found' | 'not-found' | 'not-swappable' | 'not-offered';
+  /** Why no route was found, as the shared builder decides it, and what
+   *  this deployment could ask at all. Set only for `not-found`. */
+  noQuote?: NoQuoteReason;
+  posture?: RoutePosture;
+  /** The end of the period a settlement settles, read with the quote
+   *  (`nextPeriodCheckpoint`); null for a default. */
+  periodEnd: bigint | null;
 }
 
 /** How the dry run ended. `stamp` is a period settled with nothing to sell. */
@@ -91,6 +103,11 @@ export interface RunGate {
   /** The caller's bonus in the lending asset, from the dry run's own
    *  `ForcedSaleSettled`; 0 when no forced sale ran; null when unknown. */
   bonus: bigint | null;
+  /** The end of the period a settlement would settle at this block, or
+   *  'unread'; null for a default. Another caller's settlement moves it on,
+   *  and the call itself is not bound to a period, so a moved period ends
+   *  the review. */
+  periodEnd: bigint | null | 'unread';
 }
 
 export interface RunReview {
@@ -127,21 +144,32 @@ function planSells(step: SaleStep, plan: ForcedSalePlan): boolean {
  * platform's own runner builds them. Asked once per review.
  */
 export async function readRunQuote(own: OwnStateClient, diamond: Hex, loan: RunLoan, step: SaleStep): Promise<RunQuote> {
-  const base = { step, loanId: loan.id };
-  const plan = await own.read((c) => readForcedSalePlan({ client: c, diamond, loanId: loan.id, kind: saleKind(step) })).then((x) => x.value);
+  if (loan.assetType !== ERC20) {
+    // An NFT rental's default revokes the renter and divides the prepaid
+    // rent and buffer; this page does not describe that, so it is not sent
+    // from here (a rental has no periodic sale either).
+    return { step, loanId: loan.id, sell: 0n, calls: [], route: 'not-offered', periodEnd: null };
+  }
+  const { plan, periodEnd } = await own
+    .read(async (c) => ({
+      plan: await readForcedSalePlan({ client: c, diamond, loanId: loan.id, kind: saleKind(step) }),
+      periodEnd: step === 'settle' ? await readPeriodEnd(c, diamond, loan.id) : null,
+    }))
+    .then((x) => x.value);
+  const base = { step, loanId: loan.id, periodEnd };
   if (!planSells(step, plan)) return { ...base, sell: 0n, calls: [], route: 'none' };
   const sell = forcedSaleQuoteAmount(plan);
   if (sell === null) return { ...base, sell: 0n, calls: [], route: 'none' };
-  if (loan.assetType !== ERC20 || loan.collateralAssetType !== ERC20) {
-    // A default of a loan with a non-ERC-20 leg settles in kind and is told
-    // it sells nothing; a period's shortfall on one cannot be sold at all.
+  if (loan.collateralAssetType !== ERC20) {
+    // A default against NFT collateral moves it whole to the lender side and
+    // is told it sells nothing; a period's shortfall on one cannot be sold.
     return { ...base, sell: step === 'default' ? 0n : sell, calls: [], route: step === 'default' ? 'none' : 'not-swappable' };
   }
   const origin = quoteOrigin();
-  const route = await own
+  const { standing, route } = await own
     .read(async (c) => {
       const standing = await readRouteStanding({ client: c, diamond, chainId: own.chainId, origin });
-      return buildRoute({
+      const route = await buildRoute({
         client: c,
         chainId: own.chainId,
         diamond,
@@ -149,9 +177,16 @@ export async function readRunQuote(own: OwnStateClient, diamond: Hex, loan: RunL
         sale: { sellToken: loan.collateralAsset, buyToken: loan.principalAsset, sellAmount: sell },
         origin,
       });
+      return { standing, route };
     })
     .then((x) => x.value);
-  return route.kind === 'route' ? { ...base, sell, calls: route.calls, route: 'found' } : { ...base, sell, calls: [], route: 'not-found' };
+  if (route.kind === 'route') return { ...base, sell, calls: route.calls, route: 'found' };
+  return { ...base, sell, calls: [], route: 'not-found', noQuote: noQuoteReason(route, standing.read), posture: standing.posture };
+}
+
+/** The end of the period a settlement settles now. */
+function readPeriodEnd(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint): Promise<bigint> {
+  return c.readContract({ address: diamond, abi: PERIODIC, functionName: 'nextPeriodCheckpoint', args: [loanId], ...(blockNumber === undefined ? {} : { blockNumber }) }) as Promise<bigint>;
 }
 
 type Simulated = { kind: 'ok'; logs: readonly Log[] | null } | { kind: 'reverted'; error: unknown };
@@ -199,11 +234,20 @@ export async function readRunGate(own: OwnStateClient, diamond: Hex, quote: RunQ
       } catch (e) {
         if (!isRevert(e)) throw e;
       }
+      let periodEnd: bigint | null | 'unread' = null;
+      if (quote.step === 'settle') {
+        try {
+          periodEnd = await readPeriodEnd(c, diamond, quote.loanId, block);
+        } catch (e) {
+          if (!isRevert(e)) throw e;
+          periodEnd = 'unread';
+        }
+      }
       const saleDue = plan === null ? 'unread' : planSells(quote.step, plan);
       const quoteAccepted = quote.sell === 0n ? true : plan === null ? 'unread' : forcedSaleQuoteAccepted(plan, quote.sell);
       const sim = await simulate(c, diamond, account, quote, block);
       if (sim.kind === 'reverted') {
-        return { block, quoteAccepted, saleDue, dryRun: refusalFromError(sim.error), ending: 'unknown', defaulted: false, bonus: null };
+        return { block, quoteAccepted, saleDue, dryRun: refusalFromError(sim.error), ending: 'unknown', defaulted: false, bonus: null, periodEnd };
       }
       if (quote.step === 'default') {
         const detail = await previewCloseOutDetail({ client: c, diamond, account, loanId: quote.loanId, sellAmount: quote.sell, calls: quote.calls, blockNumber: block });
@@ -216,6 +260,7 @@ export async function readRunGate(own: OwnStateClient, diamond: Hex, quote: RunQ
           ending: detail.preview,
           defaulted: detail.defaulted,
           bonus: bonusFromLogs(logs, diamond, quote.loanId, account),
+          periodEnd,
         };
       }
       return {
@@ -226,6 +271,7 @@ export async function readRunGate(own: OwnStateClient, diamond: Hex, quote: RunQ
         ending: quote.sell === 0n ? 'stamp' : sim.logs === null ? 'unknown' : 'sale',
         defaulted: false,
         bonus: bonusFromLogs(sim.logs, diamond, quote.loanId, account),
+        periodEnd,
       };
     })
     .then((x) => x.value);
@@ -248,10 +294,32 @@ export async function readRunReview(
 /** What a re-read found changed, in words, or null. The bonus moves with
  *  the debt every block, so it is shown and not compared. */
 export function runChanged(a: RunReview, b: RunReview, copy: Pick<CopyAccess, 'text'>): string | null {
+  if (periodMoved(b)) return copy.text('runYourself.changedPeriod');
   if (a.gate.ending !== b.gate.ending || a.gate.defaulted !== b.gate.defaulted) return copy.text('runYourself.changedEnding');
   if (b.gate.quoteAccepted === false) return copy.text('runYourself.changedQuote');
   if (a.gate.saleDue !== b.gate.saleDue && b.gate.saleDue !== 'unread') return copy.text('runYourself.changedQuote');
   return null;
+}
+
+/** Whether the period a settlement would settle is no longer the one the
+ *  review was quoted for (or could not be read). */
+function periodMoved(r: RunReview): boolean {
+  return r.step === 'settle' && r.gate.periodEnd !== r.quote.periodEnd;
+}
+
+/** Why no route was found, in words: what was asked and what could not be. */
+function noRouteWords(q: RunQuote, text: Copy['text']): string[] {
+  if (q.posture === 'no-enabled-venue') return [text('runYourself.noRouteNoVenue')];
+  const key = {
+    unread: 'runYourself.noRouteUnread',
+    unanswered: 'runYourself.noRouteUnanswered',
+    'unanswered-partly-reached': 'runYourself.noRouteUnansweredPartly',
+    unconfigured: 'runYourself.noRouteUnconfigured',
+    unreachable: 'runYourself.noRouteUnreachable',
+    'partly-reached': 'runYourself.noRoutePartly',
+    declined: 'runYourself.noRouteDeclined',
+  } as const;
+  return [text(q.noQuote === undefined ? 'runYourself.noRouteUnread' : key[q.noQuote]), text('runYourself.noRouteRunner')];
 }
 
 /** What stops the run here, in words (empty when nothing does). */
@@ -259,8 +327,10 @@ export function runBlockers(r: RunReview, copy: Copy): string[] {
   const { text, format } = copy;
   const q = r.quote;
   const g = r.gate;
-  if (q.route === 'not-found') return [text('runYourself.noRoute')];
+  if (q.route === 'not-offered') return [text('runYourself.notOfferedRental')];
+  if (q.route === 'not-found') return noRouteWords(q, text);
   if (q.route === 'not-swappable') return [text('runYourself.notSwappable')];
+  if (periodMoved(r)) return [text(g.periodEnd === 'unread' ? 'runYourself.dryRunUnread' : 'runYourself.changedPeriod')];
   if (g.quoteAccepted === false || (q.sell > 0n && g.saleDue === false) || (q.sell === 0n && g.saleDue === true && q.step === 'settle'))
     return [text('runYourself.changedQuote')];
   if (g.dryRun === 'unread') return [text('runYourself.dryRunUnread')];
@@ -285,6 +355,9 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
     { label: text('runYourself.rowStep'), value: { kind: 'text', text: text(r.step === 'default' ? 'runYourself.stepDefault' : 'runYourself.stepSettle') }, binding: true },
     { label: text('runYourself.rowWho'), value: { kind: 'text', text: text('runYourself.anyone') }, binding: false },
     { label: text('runYourself.rowDue'), value: { kind: 'time', unixSeconds: r.dueAt }, binding: false },
+    ...(r.step === 'settle' && typeof r.quote.periodEnd === 'bigint'
+      ? [{ label: text('runYourself.rowPeriod'), value: { kind: 'time' as const, unixSeconds: Number(r.quote.periodEnd) }, binding: false }]
+      : []),
     { label: text('runYourself.rowRunner'), value: { kind: 'text', text: format('runYourself.runnerLate', { at: formatUtc(r.overdueAt) }) }, binding: false },
     {
       label: text('runYourself.rowEnding'),
@@ -327,7 +400,8 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
     consequences: [
       text(r.step === 'default' ? 'runYourself.loseDefault' : 'runYourself.loseSettle'),
       ...(g.bonus !== null && g.bonus > 0n ? [text('runYourself.loseBonusFirst')] : []),
-      text('runYourself.loseOthers'),
+      text(r.step === 'default' ? 'runYourself.loseOthers' : 'runYourself.loseOthersSettle'),
+      ...(r.step === 'default' ? [text('runYourself.loseEndingMayDiffer')] : []),
       text('runYourself.loseGasLost'),
     ],
     prompts: 1,
@@ -335,23 +409,67 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
   };
 }
 
-/** The run's record, from the Diamond's own logs. */
+type Parsed = { eventName: string; args: Record<string, unknown> };
+
+/** The Diamond's own events in a receipt, decoded against `abi`. */
+function events(abi: Abi, logs: readonly Log[], diamond: Hex): Parsed[] {
+  const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
+  return parseEventLogs({ abi, logs: own, strict: false }) as unknown as Parsed[];
+}
+
+const MATCH = RiskMatchLiquidationFacetABI as Abi;
+
+/**
+ * The run's record, from the Diamond's own logs. A successful default call
+ * can end other ways than `LoanDefaulted`, each with effects: an internal
+ * match settles the loan against another, a failed sale records the
+ * failure (the loan stays open) or moves the collateral into the fallback.
+ * Each is reported as what it is; a receipt with none of the step's
+ * endings is reported as unknown, never as "nothing changed".
+ */
 export function measureRun(r: RunReview, logs: readonly Log[], diamond: Hex, account: Hex, amount: (v: bigint) => string, copy: Copy): LegOutcome[] {
   const { text, format } = copy;
   const id = r.loan.id.toString();
-  const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
+  const loanId = r.loan.id;
   const label = format(r.step === 'default' ? 'runYourself.legDefault' : 'runYourself.legSettle', { id });
-  const done =
-    r.step === 'default'
-      ? (parseEventLogs({ abi: DEFAULTED, logs: own, eventName: 'LoanDefaulted', strict: false }) as unknown as { args: Record<string, unknown> }[]).some(
-          (e) => BigInt(e.args.loanId as bigint) === r.loan.id,
-        )
-      : (parseEventLogs({ abi: PERIODIC, logs: own, strict: false }) as unknown as { eventName: string; args: Record<string, unknown> }[]).some(
-          (e) => (e.eventName === 'PeriodicInterestSettled' || e.eventName === 'PeriodicInterestAutoLiquidated') && BigInt(e.args.loanId as bigint) === r.loan.id,
-        );
-  if (!done) return [{ status: 'not-done', label, reason: text('runYourself.notDone') }];
-  const bonus = bonusFromLogs(logs, diamond, r.loan.id, account);
-  const legs: LegOutcome[] = [{ status: 'done', label }];
-  if (bonus !== null && bonus > 0n) legs.push({ status: 'done', label: format('runYourself.legBonus', { amount: amount(bonus) }) });
+  const forLoan = (e: Parsed, key = 'loanId') => e.args[key] !== undefined && BigInt(e.args[key] as bigint) === loanId;
+  const deferred = events(FORCED_SALE, logs, diamond).find((e) => e.eventName === 'ForcedSaleFallbackDeferred' && forLoan(e));
+  const bonus = bonusFromLogs(logs, diamond, loanId, account);
+  const bonusLeg: LegOutcome[] = bonus !== null && bonus > 0n ? [{ status: 'done', label: format('runYourself.legBonus', { amount: amount(bonus) }) }] : [];
+
+  if (r.step === 'default') {
+    const own = events(DEFAULTED, logs, diamond);
+    if (own.some((e) => e.eventName === 'LoanDefaulted' && forLoan(e))) return [{ status: 'done', label }, ...bonusLeg];
+    if (own.some((e) => e.eventName === 'LoanFallbackPending' && forLoan(e)))
+      return [{ status: 'done', label: format('runYourself.legFallback', { id }) }, { status: 'not-done', label, reason: text('runYourself.notDefaultedFallback') }];
+    const matched = events(MATCH, logs, diamond).some(
+      (e) => (e.eventName === 'InternalMatchLegSettled' && (forLoan(e) || forLoan(e, 'payingLoanId'))) || (e.eventName === 'InternalMatchExecuted' && (forLoan(e, 'loanIdA') || forLoan(e, 'loanIdB') || forLoan(e, 'loanIdC'))),
+    );
+    if (matched)
+      return [{ status: 'done', label: format('runYourself.legMatched', { id }) }, { status: 'not-done', label, reason: text('runYourself.notDefaultedMatched') }];
+    if (deferred)
+      return [
+        { status: 'done', label: format('runYourself.legDeferred', { id, at: formatUtc(Number(deferred.args.fallbackOpensAt as bigint)) }) },
+        { status: 'not-done', label, reason: text('runYourself.notDefaultedDeferred') },
+      ];
+    return [{ status: 'unknown', label, reason: text('runYourself.endingNotRead') }];
+  }
+
+  const settled = events(PERIODIC, logs, diamond).filter(
+    (e) => (e.eventName === 'PeriodicInterestSettled' || e.eventName === 'PeriodicInterestAutoLiquidated') && forLoan(e),
+  );
+  if (settled.length === 0) {
+    if (deferred)
+      return [
+        { status: 'done', label: format('runYourself.legDeferred', { id, at: formatUtc(Number(deferred.args.fallbackOpensAt as bigint)) }) },
+        { status: 'not-done', label, reason: text('runYourself.notSettledDeferred') },
+      ];
+    return [{ status: 'unknown', label, reason: text('runYourself.endingNotRead') }];
+  }
+  const legs: LegOutcome[] = [{ status: 'done', label }, ...bonusLeg];
+  const ends = settled.map((e) => e.args.periodEndAt).filter((v): v is bigint => typeof v === 'bigint');
+  if (r.quote.periodEnd !== null && ends.length > 0 && !ends.includes(r.quote.periodEnd)) {
+    legs.push({ status: 'done', label: format('runYourself.legOtherPeriod', { at: formatUtc(Number(ends[0])) }) });
+  }
   return legs;
 }
