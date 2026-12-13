@@ -3238,20 +3238,23 @@ never adds any.
 ### PRC-527 · rule
 
 **Who:** any step that reads a confidence tier.
-**When:** the asset's last reading is older than the confidence age.
+**When:** the keeper's last reading of the asset, recorded or refused, is older than the confidence
+age.
 
-A held step whose last reading is older than the confidence age [PRM-065] is lapsed, and reads
-as none: a tier nobody has read is not relied on.
-A lapse is not a loss. Clearing verdicts in as many ended hours in a row as a loss needs
-[PRM-104], with no empty hour among them, restore the step with no new wait, while the silence
-has lasted no longer than the time at depth of the first steps [PRM-064].
+A held step whose last reading by the keeper (PRC-528), recorded or refused (PRC-552), is older
+than the confidence age [PRM-065] is lapsed, and reads as none: a tier nobody has read is not
+relied on. A lapse is not a loss. Clearing verdicts in as many ended hours in a
+row as a loss needs [PRM-104], with no empty hour among them, restore the step with no new wait,
+while the silence has lasted no longer than the time at depth of the first steps [PRM-064].
 After that every held step is lost, and the asset starts again from none (PRC-521).
 No hour counts toward a step up or the proving time (PRC-542) while the step below is lapsed.
+A refused hour keeps a held step from lapsing and from being lost by silence (PRC-554).
 
 - **Tests owed:** the defaults for a rule, with a tier read one second before and after the
-  confidence age, a restoring tried with one hour fewer than needed and with an empty hour among
-  the hours, a silence one second shorter and longer than the time at depth,
-  and an hour counted while lapsed.
+  confidence age, the keeper's last reading recorded and refused, a stranger's reading after the
+  keeper's last, a restoring tried with one hour fewer than needed and with an empty hour among
+  the hours, a silence one second shorter and longer than the time at depth, and an hour counted
+  while lapsed.
 
 ### PRC-528 · rule
 
@@ -3259,16 +3262,19 @@ No hour counts toward a step up or the proving time (PRC-542) while the step bel
 **When:** the keeper's pass for readings runs.
 
 The pass records readings for every asset that a live record names and every asset that anyone
-has asked it to cover, by one published rule, at times that cannot be foretold inside the hour.
-It has no power that a stranger lacks. Anyone may record a reading for any asset (PRC-544), and
-the asking and the recording give the asset nothing but the reading.
-It publishes each asset it did not read with the reason, and anyone can see which (PLT-123).
-Governance may change the keeper
+has asked it to cover, by one published rule, at least twice in each hour, at times nobody can
+foretell. On a network whose pending transactions are public it sends every reading by a private
+route, never by a public one. Its readings alone give an hour its verdict (PRC-545) and keep a
+tier from lapsing (PRC-527). Anyone may record a reading as well (PRC-544); it is published beside
+the keeper's and changes nothing. The keeper has no other power that a stranger lacks. It
+publishes each asset it did not read, with the reason (PLT-123). Governance may change the keeper
 (KOP owed: the keeper pass that records readings).
 
-- **Tests owed:** the defaults for a rule, with an asset no record names that is asked for, a
-  reading by a stranger beside the keeper's in one hour, and two assets of the same depth
-  compared.
+- **Against:** PRC-T48.
+- **Tests owed:** the defaults for a rule, with an asset no record names that is asked for, two
+  assets of the same depth compared, a reading by a stranger beside the keeper's in one hour,
+  failing and clearing, a stranger's readings alone across the confidence age, and a reading on a
+  network with public pending transactions while the private route is down.
 
 ### PRC-529 · rule
 
@@ -3279,8 +3285,8 @@ Readings are recorded while the platform is paused and before a launch, so tiers
 the time lending opens.
 The launch check reports each asset's measured tier and confidence tier
 (DPL owed: the launch check's report of each asset's two tiers).
-An asset of a live record with no reading for longer than the confidence age raises an alert
-(KOP owed: the alert for assets with no reading).
+An asset of a live record with no reading by the keeper for longer than the confidence age raises
+an alert (KOP owed: the alert for assets with no reading).
 Silence puts new loans on the most careful figures (PRC-526) until the step is restored
 (PRC-527), and never lowers the exposure limit (PRC-540).
 
@@ -3295,30 +3301,56 @@ Silence puts new loans on the most careful figures (PRC-526) until the step is r
 A reading is the chain's own measurement of an asset's tier (PRC-520), taken as a close-out reads
 depth (PRC-514): on each pool's average price and average depth over the reading window [PRM-103].
 A pool's present price is read only as PRC-552 says, not by PRC-515. How far a sale can follow that
-depth is read from the pool's liquidity at each price as it stands: each part of the range is
-credited the lower of that liquidity and the average depth, and none past where the reading stops.
-Liquidity added never lowers a reading. A size the reading cannot follow is not passed. Recording a
-reading moves no balance and gives the recorder nothing. Each reading is published with the asset,
-the tier read, the pools read and who recorded it.
+depth is read from the pool's liquidity at each price as it stands, none past where the reading
+stops, in two figures: one credits each part of the range the lower of that liquidity and the
+average depth, and can clear a step; the other credits that liquidity, and can fail one (PRC-545).
+Liquidity added never lowers a reading. Recording one moves no balance and gives the recorder
+nothing. Each is published with the asset, the tiers read, the pools read and who recorded it.
 
 - **Tests owed:** the defaults for a rule, with liquidity added in the block of the reading (a
   little at the average price, and across a fall in the pool's liquidity), liquidity taken out
-  and a price moved in that block, a size that leaves what the reading can follow, a reading that
-  stops before the size, a reading by the keeper and by a stranger, and the recorder's balances
-  before and after.
+  and a price moved in that block, liquidity taken out for a few blocks inside the window and
+  read by the keeper after it is back and by a stranger, both figures of one reading, a reading
+  by the keeper and by a stranger, and the recorder's balances before and after.
+
+### PRC-553 · rule
+
+**Who:** anyone.
+**When:** a reading reaches the end of its fixed bounds before it can decide a size.
+
+A size the reading cannot follow is not passed, and a size it cannot decide inside its fixed
+bounds is not failed either. In the figure credited no more than the average depth, a size the
+rest of the range could not carry, even with all of it credited at the average depth, is failed.
+Where a size still undecided decides the tier, a reading by the keeper says nothing on that step
+(PRC-545), and a reading by anyone else is refused (PRC-552), whatever the pool's depth.
+Where it does not decide the tier, the reading is recorded and names the pool.
+
+- **Tests owed:** the defaults for a rule, with the walk's bounds spent before a size is decided,
+  the size deciding the tier and not, in a pool deep enough to count and a shallower one, read by
+  the keeper and by a stranger, a size the rest of the range could and could not carry at the
+  average depth, and a reading that stops before the size.
 
 ### PRC-545 · rule
 
 **Who:** the platform.
 **When:** an hour of readings ends.
 
-An hour's verdict for an asset is the lowest reading recorded in it, whoever recorded first.
-An hour with no reading has no verdict: it adds nothing to any count and takes nothing from one.
+An hour's verdict for an asset is read step by step. Only the keeper's readings count (PRC-528).
+An hour fails a step when two of them, in blocks at least the confirmation gap apart [PRM-116],
+are both below that step at the liquidity as it stands. The lesser loss of the two is its loss.
+An hour clears a step when two of them, the same gap apart, both clear it at the figure credited
+no more than the average depth, and none of them is below it at the liquidity as it stands.
+Otherwise the hour says nothing on that step: it adds nothing to any count and takes nothing from
+one, as an hour with no reading does. So does a size a reading could not decide (PRC-553).
 A verdict is final when its hour has ended, and only a final verdict is counted.
 
-- **Tests owed:** the defaults for a rule, with several readings in one hour and the lowest
-  first, last and between, an empty hour between two clearing hours, and a count read in the
-  hour's last second and the next hour's first.
+- **Against:** PRC-T44, PRC-T48.
+- **Tests owed:** the defaults for a rule, with one keeper reading below a step and its second
+  one second inside the gap and at it, two in the same block, and the second in the next hour; a
+  stranger's reading below and above a step in every hour; two clearing readings with the
+  average dragged down between them; a keeper reading below as it stands beside two clearing
+  ones; several readings with the lowest first, last and between; an empty hour between two
+  clearing hours; and a count read in the hour's last second and the next hour's first.
 
 ### PRC-546 · never
 
@@ -3326,19 +3358,19 @@ A verdict is final when its hour has ended, and only a final verdict is counted.
 **When:** a reading is below a step the asset holds.
 
 A failing reading never decides alone.
-No step is lost on fewer than the hours a loss needs [PRM-104]: ended hours whose verdicts are
-below the step, with no clearing verdict among them.
+No step is lost on fewer than the hours a loss needs [PRM-104]: ended hours that fail the step
+(PRC-545), with no hour that clears it among them.
 From the first such hour until then, new loans read one step below the held step, and the count
 toward the next step is paused. A clearing verdict ends both, and resets nothing.
-On the last of those hours the step is lost at once, by the least loss any of their verdicts
-shows, and every count of that asset starts again from none.
+On the last of those hours the step is lost at once, by the least loss any of those hours shows,
+and every count of that asset starts again from none.
 
 - **Against:** PRC-T44.
-- **Watch:** every loss of a step by readings followed that many ended hours with failing
-  verdicts and no clearing verdict among them, and no count was reset by fewer.
+- **Watch:** every loss of a step by readings followed that many ended hours that failed it and
+  no hour that cleared it among them, and no count was reset by fewer.
 - **Tests owed:** the defaults for a never, with one failing hour and a new loan in the next, a
   clearing hour after it and the count read again, failing hours one fewer than needed, the
-  hours with a clearing hour among them, verdicts that show different losses, and a failing
+  hours with a clearing hour among them, hours that show different losses, and a failing
   reading recorded by a stranger in every hour.
 
 ### PRC-547 · rule
@@ -3396,21 +3428,42 @@ no tier (PRC-526).
 
 **Who:** anyone.
 **When:** a reading of an asset is recorded while one of its pools has a present price further
-than the consistency band [PRM-063] from that pool's own average price over the reading window.
+than the consistency band [PRM-063] from that pool's own average price over the reading window,
+or while a size the reading cannot decide decides the tier and the reader is not the keeper
+(PRC-553).
 
-Where that pool is deep enough to count [PRM-115], the reading is refused and nothing is
-recorded. An hour with no reading has no verdict (PRC-545).
-Where it is shallower, the reading is recorded, that pool gives it nothing, and the reading names
-the pool.
+The reading is refused where that size decides the tier, or where that pool is deep enough to
+count [PRM-115]: no reading is recorded, and a refused reading by the keeper marks its hour
+refused unless one of its readings is recorded in it (PRC-554).
+Where the pool priced apart is shallower, the reading is recorded, that pool gives it nothing,
+and the reading names the pool.
 A pool's depth here is its depth at its average price and average liquidity over the reading
 window, measured against the deepest of the asset's pools.
 
-- **Refused as:** a pool deep enough to count is priced apart from its own average; the reading
-  can be tried again when it is not.
+- **Refused as:** a pool deep enough to count is priced apart from its own average, or a size the
+  reading could not decide decides the tier; the reading can be tried again when it is not.
 - **Refused for:** anyone.
 - **Tests owed:** the defaults for a refusal, with a pool deep enough to count one step inside
   and outside the band, a shallower pool outside it, two pools of equal depth, the deepest pool
-  moved in the reader's own transaction, and a reading in a later block.
+  moved in the reader's own transaction, a reading in a later block, an undecided size that
+  decides the tier read by a stranger and by the keeper, and a refused reading by the keeper with
+  and without a recorded one in its hour.
+
+### PRC-554 · rule
+
+**Who:** the platform.
+**When:** an hour ends with a refused reading by the keeper in it and no recorded one.
+
+That hour is a refused hour. A refused hour keeps every held step from lapsing and from being
+lost by silence (PRC-527), and does nothing else: it clears no step, restores none, and adds
+nothing to any count. A refused reading by anyone else makes no hour refused.
+As many refused hours in a row as a loss needs [PRM-104] raise an alert
+(KOP owed: the alert for refused hours).
+
+- **Tests owed:** the defaults for a rule, with a refused hour at the confidence age and at the
+  time at depth, a refused hour among restoring hours, a refused and a recorded reading by the
+  keeper in one hour, a refused reading by a stranger, and the alert one hour before and at the
+  count.
 
 ### Model: one step of an asset's confidence tier
 
@@ -3418,22 +3471,23 @@ window, measured against the deepest of the asset's pools.
 
 - Not recorded (start): the asset does not hold this step, and no hour is counted toward it.
 - Waiting: clearing hours are counted toward the step. A step held below it still reads.
-- Held: the step reads, and the asset's last reading is within the confidence age.
-- Lapsed: the last reading is older than the confidence age. The step reads as none.
+- Held: the step reads; the keeper's last reading, recorded or refused, is in the confidence age.
+- Lapsed: the keeper's last reading, recorded or refused, is past the confidence age. Reads as none.
 - Lost (end): the step was lost. Earning it again is a new life.
 
 **Steps:**
 
 | From | Step | Who | Guarded by | To |
 | --- | --- | --- | --- | --- |
-| Not recorded | A clearing verdict ends | Anyone, by a reading | PRC-544, PRC-545 | Waiting |
-| Waiting | A clearing verdict ends | Anyone, by a reading | PRC-545 | Waiting |
+| Not recorded | A clearing verdict ends | The keeper, by its readings | PRC-544, PRC-545 | Waiting |
+| Waiting | A clearing verdict ends | The keeper, by its readings | PRC-545 | Waiting |
 | Waiting | Call the step | Anyone | PRC-521, PRC-524 | Held |
 | Held | Record a reading | Anyone | PRC-544 | Held |
-| Held | The confidence age passes with no reading | Nobody: the clock | PRC-527 | Lapsed |
-| Lapsed | Clearing verdicts restore the step | Anyone, by readings | PRC-527 | Held |
-| Lapsed | The time at depth passes with no reading | Nobody: the clock | PRC-527 | Lost |
-| Held | The last failing verdict a loss needs ends | Anyone, by a reading | PRC-546 | Lost |
+| Held | A refused hour ends | The keeper, by a refused reading | PRC-552, PRC-554 | Held |
+| Held | The confidence age passes with no reading by the keeper | Nobody: the clock | PRC-527 | Lapsed |
+| Lapsed | Clearing verdicts restore the step | The keeper, by its readings | PRC-527 | Held |
+| Lapsed | The time at depth passes with no reading by the keeper | Nobody: the clock | PRC-527 | Lost |
+| Held | The last failing verdict a loss needs ends | The keeper, by its readings | PRC-545, PRC-546 | Lost |
 | Waiting | Lower | Governance | PRC-543 | Lost |
 | Held | Lower | Governance | PRC-543 | Lost |
 | Lapsed | Lower | Governance | PRC-543 | Lost |
@@ -3445,10 +3499,11 @@ window, measured against the deepest of the asset's pools.
 | A clearing verdict ends | It counts for nothing while the step below is not held, or is lapsed, PRC-521, PRC-527 |
 | Call the step | Before the hours add up, or with hours outside twice the time at depth, PRC-524 |
 | Record a reading | Around the moment's price or depth, PRC-544 |
-| The confidence age passes with no reading | Nothing keeps a tier from lapsing but a reading, PRC-527 |
+| The confidence age passes with no reading by the keeper | Nothing keeps a tier from lapsing but the keeper's readings, recorded or refused, PRC-527, PRC-554 |
 | Clearing verdicts restore the step | With fewer hours than needed, or after the time at depth: the step is lost, PRC-527 |
-| The time at depth passes with no reading | Nothing keeps a lapsed tier past it, PRC-524, PRC-527 |
-| The last failing verdict a loss needs ends | With a clearing verdict among the hours, PRC-546 |
+| The time at depth passes with no reading by the keeper | Nothing but the keeper's readings, recorded or refused, keeps a lapsed tier past it, PRC-524, PRC-527, PRC-554 |
+| The last failing verdict a loss needs ends | With an hour that clears the step among them, PRC-546 |
+| A refused hour ends | Where a reading by the keeper is recorded in the hour, or the refused reading is a stranger's, PRC-554 |
 | Lower | By anyone but governance, PRC-543 |
 
 **Dimensions:**
@@ -3458,7 +3513,8 @@ window, measured against the deepest of the asset's pools.
 | The step | First, second, third | PRC-520 |
 | The measured tier beside it | Above, equal, below | PRC-522 |
 | Who recorded | The keeper, a stranger | PRC-528, PRC-544 |
-| The readings in the hour | One; several with the lowest first, last | PRC-545 |
+| The keeper's readings in the hour | One; two less than the gap apart; two the gap apart or more | PRC-545 |
+| A refused reading | None, by the keeper, by a stranger | PRC-552, PRC-554 |
 | The pool's average record | Kept, not kept, shorter than the window | PRC-549 |
 | The keeper's hold | None, in force, lapsed | PRC-547 |
 | The platform | Running, paused, not yet launched | PRC-529 |
