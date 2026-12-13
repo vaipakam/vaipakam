@@ -117,7 +117,7 @@ The order comes from each step's window and one check, not from stored state.
 - **Step 2's rising ceiling** reaches the borrower's highest rate at L / 3 before the due date (`BorrowingDesign.md` section 10).
 - **Every window still closes at the end of grace.** A step that could not run before the due date (no lender ready yet, a market that is not calm, a short reserve) may still run in grace, with the late fee of that moment, which ends the loan more cheaply than a default for both sides. Every first attempt lands before the due date. The borrower's own "last day of grace" choice for step 4 stays.
 - **The first-day floor goes.** L is never more than half the term, so no step runs in the first half of a loan. The floor protected interest accrued by the day, and accrual is per second since #3169.
-- **The due date is `LibLoanClock`'s,** so every window moves with a pause and with a sequencer outage as the due date does. One library computes the windows and one view reports them per loan (#4424); the keeper and the app read that view and never compute a window themselves. The guards of #2738 (an extension that would shorten the grace period, or run after it, is refused) stay.
+- **The due date is `LibLoanClock`'s,** so every opening moves with a pause, as the due date does. A sequencer outage moves neither the due date nor any opening (PLT-091): it moves only the end of grace, so it lengthens the time every window stays open and never shortens it. One library computes the windows and one view reports them per loan (#4424); the keeper and the app read that view and never compute a window themselves. The guards of #2738 (an extension that would shorten the grace period, or run after it, is refused) stay.
 
 | Term | Continuation steps open | Repayment steps open, at the longest lead |
 | --- | --- | --- |
@@ -172,7 +172,7 @@ The accrual segment's restart at a continuation goes through the one writer of `
 9. A loan carrying both the health level and the date: each runs on its own condition, and the event names which.
 10. Protected account: setting the collateral repayment, raising the highest rate and switching the floating rate on each wait the delay; clearing is immediate.
 11. All four steps may be set on one loan; the old refusal is gone.
-12. The windows (4.6): on 1-, 2-, 3- and 6-day loans and a 30-day loan, the continuation and repayment windows open at the times of the table, each to the second, and close at the end of grace; no step opens in the first half of the term; an extension resets T and the windows with it; a pause and a sequencer outage move the windows with the due date; the view reports exactly the window each entry enforces; a borrower's lead above L / 3 is read as L / 3.
+12. The windows (4.6): on 1-, 2-, 3- and 6-day loans and a 30-day loan, the continuation and repayment windows open at the times of the table, each to the second, and close at the end of grace; no step opens in the first half of the term; an extension resets T and the windows with it; a pause moves every opening with the due date; a sequencer outage moves no opening and moves the close of every window with the end of grace; the view reports exactly the window each entry enforces; a borrower's lead above L / 3 is read as L / 3.
 
 ## 7. Alternatives considered
 
