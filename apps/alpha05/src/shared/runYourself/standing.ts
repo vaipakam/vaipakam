@@ -25,7 +25,15 @@
  * no longer due. The caller is paid nothing: the wallet pays the gas.
  */
 import { parseEventLogs, zeroAddress, type Abi, type Log, type PublicClient } from 'viem';
-import { BorrowingFacetABI, LoanFacetABI, RepayPeriodicFacetABI, StandingInstructionFacetABI, StandingInstructionPlanFacetABI } from '@vaipakam/contracts/abis';
+import {
+  BorrowingFacetABI,
+  LoanFacetABI,
+  RepayPeriodicFacetABI,
+  SettlementLegFacetABI,
+  StandingInstructionFacetABI,
+  StandingInstructionPlanFacetABI,
+  TreasuryParkFacetABI,
+} from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
@@ -45,6 +53,8 @@ const PLAN = StandingInstructionPlanFacetABI as Abi;
 const BORROWING = BorrowingFacetABI as Abi;
 const LOAN = LoanFacetABI as Abi;
 const PERIODIC = RepayPeriodicFacetABI as Abi;
+const SETTLEMENT_LEG = SettlementLegFacetABI as Abi;
+const TREASURY_PARK = TreasuryParkFacetABI as Abi;
 
 export const ONE_DAY = 86_400n;
 
@@ -343,15 +353,19 @@ export function standingReceipt(r: StandingReview, amount: (asset: Hex, v: bigin
     const d = r.read.rental;
     rows.push({ label: text('runYourself.rowDue'), value: { kind: 'time', unixSeconds: Number(d.dueAt) }, binding: false });
     rows.push({ label: text('runYourself.rowDayFee'), value: { kind: 'amount', asset: d.asset, amount: d.dayFee }, binding: true });
-    rows.push({ label: text('runYourself.rowPrepayLeft'), value: { kind: 'text', text: amount(d.asset, d.prepay - d.dayFee) }, binding: false });
+    // The last day's deduction also closes the rental: what is left is the
+    // buffer, which becomes the borrower's claim.
+    const last = d.daysLeft === 1n;
+    rows.push({ label: text(last ? 'runYourself.rowBufferLeft' : 'runYourself.rowPrepayLeft'), value: { kind: 'text', text: amount(d.asset, d.prepay - d.dayFee) }, binding: false });
     consequences.push(text('runYourself.loseDeduct'));
+    if (last) consequences.push(text('runYourself.loseDeductFinal'));
   }
   rows.push({ label: text('runYourself.rowWho'), value: { kind: 'text', text: text('runYourself.anyone') }, binding: false });
   rows.push({ label: text('runYourself.rowBonus'), value: { kind: 'text', text: text('runYourself.bonusNone') }, binding: false });
   rows.push({ label: text('runYourself.rowGas'), value: { kind: 'text', text: text('runYourself.gasYours') }, binding: false });
   consequences.push(text('runYourself.loseRunnerFirst'), text('runYourself.loseGasLost'));
   return {
-    title: format(TITLE[r.step], { id: r.read.loanId.toString() }),
+    title: format(r.step === 'deduct' && r.read.rental?.daysLeft === 1n ? 'runYourself.titleDeductFinal' : TITLE[r.step], { id: r.read.loanId.toString() }),
     rows,
     consequences,
     prompts: 1,
@@ -373,7 +387,10 @@ export function measureStanding(r: StandingReview, logs: readonly Log[], diamond
     );
     const asset = r.read.rental?.asset;
     if (!ev || !asset) return [{ status: 'not-done', label: format('runYourself.legDeduct', { id: r.read.loanId.toString(), amount: '' }), reason: text('runYourself.notRun') }];
-    return [{ status: 'done', label: format('runYourself.legDeduct', { id: r.read.loanId.toString(), amount: amount(asset, BigInt(ev.args.dayFeeDeducted as bigint)) }) }];
+    return [
+      { status: 'done', label: format('runYourself.legDeduct', { id: r.read.loanId.toString(), amount: amount(asset, BigInt(ev.args.dayFeeDeducted as bigint)) }) },
+      ...parkedLegs(own, amount, copy),
+    ];
   }
   const names =
     r.step === 'payments'
@@ -395,5 +412,31 @@ export function measureStanding(r: StandingReview, logs: readonly Log[], diamond
       legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id }), reason: text('runYourself.attemptFailed') });
   }
   if (legs.length === 0) return [{ status: 'not-done', label: format(TITLE[r.step], { id: r.read.loanId.toString() }), reason: text('runYourself.notRun') }];
-  return legs;
+  return [...legs, ...parkedLegs(own, amount, copy)];
+}
+
+/** Every leg the token refused in this transaction, stated as waiting where
+ *  it is held, never as delivered: a lender-side leg (`SettlementLegParked`,
+ *  `HeldLegParked`, which carry the repayment-from-reserve and interest
+ *  parks) and a treasury share (`TreasuryShareParked`). */
+export function parkedLegs(own: readonly Log[], amount: (asset: Hex, v: bigint) => string, copy: Copy): LegOutcome[] {
+  const { text, format } = copy;
+  const out: LegOutcome[] = [];
+  const lender = parseEventLogs({ abi: SETTLEMENT_LEG, logs: [...own], strict: false }).filter(
+    (e) => e.eventName === 'SettlementLegParked' || e.eventName === 'HeldLegParked',
+  ) as unknown as Parsed[];
+  for (const e of lender)
+    out.push({
+      status: 'not-done',
+      label: format('runYourself.legLenderParked', { id: String(e.args.loanId), amount: amount(e.args.asset as Hex, BigInt(e.args.amount as bigint)) }),
+      reason: text('runYourself.lenderParkedWhy'),
+    });
+  const treasury = parseEventLogs({ abi: TREASURY_PARK, logs: [...own], eventName: 'TreasuryShareParked', strict: false }) as unknown as Parsed[];
+  for (const e of treasury)
+    out.push({
+      status: 'not-done',
+      label: format('runYourself.legTreasuryParked', { amount: amount(e.args.asset as Hex, BigInt(e.args.amount as bigint)) }),
+      reason: text('runYourself.treasuryParkedWhy'),
+    });
+  return out;
 }

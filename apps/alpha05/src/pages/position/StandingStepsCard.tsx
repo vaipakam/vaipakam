@@ -18,7 +18,6 @@ import {
   standingChanged,
   standingOffers,
   standingReceipt,
-  stillDue,
   type Reader,
   type StandingOffer,
   type StandingReview,
@@ -163,7 +162,10 @@ function StandingFlow({ loanId, step, chain, own, meta, onClose }: { loanId: big
       // Design ruling: read the plan again right before sending; a step no
       // longer due is said and nothing is sent.
       const fresh = await read(review.identity);
-      if (!stillDue(step, fresh.read)) return stop(text('runYourself.noLongerDue'));
+      // A changed plan is refused too: the walk would move amounts or loans
+      // the reviewed receipt does not show.
+      const moved = standingChanged(review, fresh, copy);
+      if (moved !== null) return stop(moved);
       const call = standingCall(step, fresh.read);
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('runYourself.dryRunRefused', { reason: refusalFromError(dry.error).reason }));

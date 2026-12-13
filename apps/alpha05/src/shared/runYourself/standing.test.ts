@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
-import { RepayPeriodicFacetABI, StandingInstructionFacetABI } from '@vaipakam/contracts/abis';
+import { RepayPeriodicFacetABI, SettlementLegFacetABI, StandingInstructionFacetABI, TreasuryParkFacetABI } from '@vaipakam/contracts/abis';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE } from '../positions/model';
 import {
   measureStanding,
@@ -9,6 +9,7 @@ import {
   standingBlockers,
   standingChanged,
   standingOffers,
+  standingReceipt,
   stillDue,
   type StandingPlan,
   type StandingRead,
@@ -146,5 +147,31 @@ describe('run it yourself part 2: what the step did', () => {
     const legs = measureStanding(r, [eventLog(RepayPeriodicFacetABI, 'AutoDailyDeducted', { loanId: 7n, dayFeeDeducted: 10n })], DIAMOND, amount, copy);
     expect(legs).toEqual([{ status: 'done', label: expect.stringContaining('"amount":"10"') }]);
     expect(measureStanding(r, [], DIAMOND, amount, copy)[0]!.status).toBe('not-done');
+  });
+});
+
+describe('run it yourself part 2: refused legs and the last rental day', () => {
+  it('states a refused lender leg and treasury share as waiting, not delivered', () => {
+    const r: StandingReview = { identity: 'x', step: 'payments', read: read({ plan: plan() }), dryRun: null, readAt: 1 };
+    const logs = [
+      eventLog(StandingInstructionFacetABI, 'DueRepaymentRun', { loanId: 7n, amount: 9n }),
+      eventLog(SettlementLegFacetABI, 'SettlementLegParked', { loanId: 7n, asset: PAY, amount: 8n }),
+      eventLog(TreasuryParkFacetABI, 'TreasuryShareParked', { asset: PAY, amount: 1n }),
+    ];
+    const legs = measureStanding(r, logs, DIAMOND, amount, copy);
+    expect(legs.map((l) => l.status)).toEqual(['done', 'not-done', 'not-done']);
+    expect(legs[1]!.label).toContain('runYourself.legLenderParked');
+    expect(legs[2]!.label).toContain('runYourself.legTreasuryParked');
+  });
+
+  it('says the last day closes the rental, and names the buffer', () => {
+    const rental = { dueAt: 1n, dayFee: 10n, prepay: 15n, asset: PAY, daysLeft: 1n };
+    const r: StandingReview = { identity: 'x', step: 'deduct', read: read({ rental }), dryRun: null, readAt: 1 };
+    const receipt = standingReceipt(r, amount, copy);
+    expect(receipt.title).toContain('runYourself.titleDeductFinal');
+    expect(receipt.consequences).toContain('runYourself.loseDeductFinal');
+    expect(receipt.rows.map((x) => x.label)).toContain('runYourself.rowBufferLeft');
+    const mid = standingReceipt({ ...r, read: read({ rental: { ...rental, daysLeft: 2n } }) }, amount, copy);
+    expect(mid.consequences).not.toContain('runYourself.loseDeductFinal');
   });
 });

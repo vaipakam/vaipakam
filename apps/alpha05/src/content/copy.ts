@@ -2078,6 +2078,15 @@ export const copy = {
     rowTopUp: B('Collateral added to loan #{{id}}'),
     rowDayFee: B('Rent taken'),
     rowPrepayLeft: B('Prepaid rent left after it'),
+    rowBufferLeft: B('Buffer left for the borrower’s claim'),
+    titleDeductFinal: B('Take the last day’s rent and close rental #{{id}}'),
+    loseDeductFinal: A(
+      'This is the rental’s last day. The step also closes the rental: the loan becomes Repaid, the renter loses use of the NFT, the borrower can claim the buffer, and the lender side can claim the NFT back.',
+    ),
+    legLenderParked: B('Loan #{{id}}: {{amount}} waits for the lender side'),
+    lenderParkedWhy: A('The token refused the move, so this amount stays held in the payer’s vault for the lender side until it is released.'),
+    legTreasuryParked: B('{{amount}} waits for the treasury'),
+    treasuryParkedWhy: A('The token refused the treasury, so this share stays held in the payer’s vault for the treasury until it is released.'),
     losePaymentsReserve: A('Every amount above comes from the borrower’s payment reserve, never from your wallet.'),
     losePaymentsWalk: A(
       'The step pays every payment the protocol’s plan lists for the whole borrowing, on every loan in it, not only this one.',
