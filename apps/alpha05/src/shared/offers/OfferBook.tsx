@@ -12,6 +12,7 @@ import { useWorldRail } from '../reads/world/WorldRailContext';
 import { formatUtc, shortAddress } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { listedInBook, useBookLinks } from './bookLinks';
+import { checkRow, useBookChecks, type BookField, type CheckedRow } from './bookCheck';
 import { readChainBook } from './chainBook';
 import { useChainRead } from '../reads/chainRead';
 import { BOOK_SIDES, BOOK_TABS, inBook, lapsed, readBookPage, type BookKind, type BookRow, type BookSide, type BookTab } from './book';
@@ -92,12 +93,17 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
   // The chain's own records keep a loan-bound offer or a takeover request
   // (#3844) out of the book, whatever the index returned.
   const links = useBookLinks(chain, fromChain ? [] : all);
-  const listed = all.filter((r) => listedInBook(links.data?.get(r.id.toString())));
-  const hidden = fromChain ? fromChain.heldBack : all.length - listed.length;
-  const rows = listed.filter((r) => inBook(r, { tab, side, hide: hideMine ? viewer : null, token }));
+  const kept = all.filter((r) => listedInBook(links.data?.get(r.id.toString())));
+  const hidden = fromChain ? fromChain.heldBack : all.length - kept.length;
+  // #4427 item 6: each index row is read again from the chain; a row the
+  // chain reads differently is shown with the chain's answer and a notice,
+  // never dropped. The chain-read book needs no second read.
+  const checks = useBookChecks(chain, fromChain ? [] : kept);
+  const listed = kept.map((r) => checkRow(r, checks.data?.get(r.id.toString())));
+  const rows = listed.filter((c) => inBook(c.row, { tab, side, hide: hideMine ? viewer : null, token }));
   /** What this tab holds before the side and hide-mine filters: the book is
    *  empty only when this is, otherwise the filters hide what there is. */
-  const inTab = listed.filter((r) => inBook(r, { tab, side: 'all', hide: null, token })).length;
+  const inTab = listed.filter((c) => inBook(c.row, { tab, side: 'all', hide: null, token })).length;
   const meta = useTokenMeta(all.flatMap((r) => [r.lendingAsset, r.collateralAsset, r.prepayAsset])).data;
   const reason = world.indexer.origin === null ? text('offerBook.noIndex') : indexReason(book.error, text);
   const nowSec = useNow() / 1000;
@@ -194,8 +200,8 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
           )}
           {rows.length > 0 && (
             <ul className="rows offers-list" data-testid="offer-book-rows">
-              {rows.map((r) => (
-                <BookRowItem key={r.id.toString()} row={r} viewer={viewer} meta={meta} copy={copy} expired={lapsed(r, nowSec)} />
+              {rows.map((c) => (
+                <BookRowItem key={c.row.id.toString()} checked={c} viewer={viewer} meta={meta} copy={copy} expired={lapsed(c.row, nowSec)} />
               ))}
             </ul>
           )}
@@ -211,9 +217,58 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
   );
 }
 
-function BookRowItem({ row: r, viewer, meta, copy, expired }: { row: BookRow; viewer: Hex; meta: TokenMetaMap | null; copy: CopyAccess; expired: boolean }) {
+const FIELD_KEY: Record<BookField, CopyKey> = {
+  state: 'offerBook.fieldState',
+  creator: 'offerBook.fieldCreator',
+  amount: 'offerBook.fieldAmount',
+  filled: 'offerBook.fieldFilled',
+  rate: 'offerBook.fieldRate',
+  collateral: 'offerBook.fieldCollateral',
+  term: 'offerBook.fieldTerm',
+  expiry: 'offerBook.fieldExpiry',
+};
+const CHAIN_STATE_KEY: Record<NonNullable<CheckedRow['chainState']>, CopyKey> = {
+  accepted: 'offers.stateAccepted',
+  cancelled: 'offers.stateCancelled',
+  'sale-consumed': 'offers.stateSaleConsumed',
+  expired: 'offers.stateExpired',
+};
+
+/** The notice on a row the chain reads differently from the index. */
+function Disagreement({ checked, copy }: { checked: CheckedRow; copy: CopyAccess }) {
   const { text, format } = copy;
+  const id = checked.row.id.toString();
+  return (
+    <p className="tier-a" role="note" data-testid={`book-disagrees-${id}`} data-fields={checked.disagrees.join(' ')}>
+      {format('offerBook.indexDisagrees', { fields: checked.disagrees.map((f) => text(FIELD_KEY[f])).join(', ') })}
+    </p>
+  );
+}
+
+function BookRowItem({ checked, viewer, meta, copy, expired }: { checked: CheckedRow; viewer: Hex; meta: TokenMetaMap | null; copy: CopyAccess; expired: boolean }) {
+  const { text, format } = copy;
+  const r = checked.row;
   const id = r.id.toString();
+  const closed = checked.chainState !== null && checked.chainState !== 'expired' ? checked.chainState : null;
+  if (closed !== null) {
+    // The chain says the offer is no longer open (a cancelled offer's terms
+    // are cleared there), so its state is the chain's whole answer.
+    return (
+      <li className="card" data-offer-id={id} data-testid={`book-row-${id}`}>
+        <p className="row-head">
+          <Link to={`/offers/${id}`} data-testid={`book-link-${id}`}>
+            {format('offers.offerNumber', { id })}
+          </Link>
+        </p>
+        <p className="row-badges">
+          <span className="badge" data-testid={`book-chain-state-${id}`}>
+            {text(CHAIN_STATE_KEY[closed])}
+          </span>
+        </p>
+        <Disagreement checked={checked} copy={copy} />
+      </li>
+    );
+  }
   const mine = r.creator.toLowerCase() === viewer.toLowerCase();
   const lend = r.offerType === OFFER_TYPE_LENDER;
   const kind = KIND_KEY[r.kind];
@@ -245,6 +300,7 @@ function BookRowItem({ row: r, viewer, meta, copy, expired }: { row: BookRow; vi
           </span>
         )}
       </p>
+      {checked.disagrees.length > 0 && <Disagreement checked={checked} copy={copy} />}
     </li>
   );
 }
