@@ -18,8 +18,10 @@
  * missed at least one full turn.
  */
 
-/** The steps part 1 offers on a loan's page. */
-export type RunStep = 'default' | 'settle' | 'finish';
+/** The DATED steps the loan's page offers once overdue: part 1's three,
+ *  and part 2's standing-instruction payments and the NFT rental's daily
+ *  deduction. */
+export type RunStep = 'default' | 'settle' | 'finish' | 'payments' | 'deduct';
 
 export interface OfferedStep {
   /** The ledger row's key: the facet and the full signature. */
@@ -49,16 +51,41 @@ export const OFFERED: Readonly<Record<RunStep, OfferedStep>> = {
     pass: 'positionUpkeep',
     cadenceSec: 60n * 60n,
   },
+  payments: {
+    // The borrowing's one payment walk: interest from the payment reserve
+    // at each period's end, a repayment at the due date. Due from the
+    // earliest `fellDueAt` the protocol's own plan lists for this loan.
+    signature: 'StandingInstructionFacet.runPayments(uint256)',
+    pass: 'standingInstructions',
+    cadenceSec: 60n,
+  },
+  deduct: {
+    // The NFT rental's daily rent, from the prepaid amount; due a day after
+    // the last deduction. Runs in the positionUpkeep slot.
+    signature: 'RepayPeriodicFacet.autoDeductDaily(uint256)',
+    pass: 'positionUpkeep',
+    cadenceSec: 60n * 60n,
+  },
 };
 
-/** Steps on one loan that a later part of #4428 will offer. */
-export const PART_TWO: Readonly<Record<string, string>> = {
+/**
+ * Steps with NO due date: they run when a condition holds (a health factor
+ * below the borrower's own trigger), so nothing on chain says since when.
+ * The design ruling on #4428 part 2: offer one as soon as the protocol's own
+ * plan says a run would move something now, with no margin, only to the
+ * borrower position holder whose instruction it is, and never call it late.
+ */
+export type OnPlanStep = 'topUp';
+
+export const ON_PLAN: Readonly<Record<OnPlanStep, { signature: string; pass: string }>> = {
+  topUp: { signature: 'StandingInstructionFacet.runCollateralTopUp(uint256)', pass: 'standingInstructions' },
+};
+
+/** Steps on one loan that a later part of #4428 will offer: the exit
+ *  instruction's runs, which sell collateral and so need a sale route. */
+export const LATER: Readonly<Record<string, string>> = {
   'ExitInstructionFacet.runExit(uint256,struct:LibSwap.AdapterCall[],uint64)': 'exitRunner',
   'ExitInstructionFacet.runReduce(uint256,struct:LibSwap.AdapterCall[],uint64)': 'exitRunner',
-  'StandingInstructionFacet.runCollateralTopUp(uint256)': 'standingInstructions',
-  'StandingInstructionFacet.runPayments(uint256)': 'standingInstructions',
-  'LenderIntentFacet.rollIntentLoan(uint256)': 'matcher',
-  'RepayPeriodicFacet.autoDeductDaily(uint256)': 'positionUpkeep',
 };
 
 /** Why a keeper-backed step is not offered on a loan's page. */
@@ -71,6 +98,9 @@ export type NotOfferedReason =
   /** The owner's own step, already on its own page (a held payment
    *  re-lent from the Claims panel). */
   | 'ownStepElsewhere'
+  /** The slot owner's own convenience: an unrolled repayment is still
+   *  claimed by the lender side as any other, so nobody is left stuck. */
+  | 'claimInstead'
   /** The retired backstop's fill; the platform does not lend (#4137). */
   | 'backstopRetired'
   /** Platform upkeep that touches no single loan's outcome. */
@@ -107,6 +137,7 @@ export const NOT_OFFERED_STEPS: Readonly<Record<string, NotOfferedReason>> = {
   'OfferMatchFacet.matchOffers': 'matching',
   'OfferMatchIntentFacet.matchIntent': 'matching',
   'LenderIntentFacet.recommitHeldToIntent': 'ownStepElsewhere',
+  'LenderIntentFacet.rollIntentLoan': 'claimInstead',
 };
 
 /** Fifteen minutes past the pass's own interval. */

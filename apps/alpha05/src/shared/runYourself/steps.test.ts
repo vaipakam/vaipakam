@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isOverdue, NOT_OFFERED_PASSES, NOT_OFFERED_STEPS, OFFERED, overdueAt, OVERDUE_MARGIN_SEC, PART_TWO } from './steps';
+import { isOverdue, NOT_OFFERED_PASSES, NOT_OFFERED_STEPS, OFFERED, overdueAt, OVERDUE_MARGIN_SEC, LATER, ON_PLAN } from './steps';
 
 const root = new URL('../../../../../', import.meta.url);
 const ledger = JSON.parse(readFileSync(new URL('contracts/permissionless-steps.json', root), 'utf8')) as {
@@ -30,21 +30,21 @@ const bare = (signature: string) => signature.replace(/\(.*$/, '');
 describe('#4428 — the step list matches the ledger', () => {
   const keeperRows = Object.entries(ledger.steps).filter(([, r]) => r.class === 'keeper');
 
-  it('places every keeper-backed row: offered, part two, or not offered with a reason', () => {
-    const offered = new Set(Object.values(OFFERED).map((s) => s.signature));
+  it('places every keeper-backed row: offered, offered on the plan, later, or not offered with a reason', () => {
+    const offered = new Set([...Object.values(OFFERED), ...Object.values(ON_PLAN)].map((s) => s.signature));
     const unplaced = keeperRows
-      .filter(([sig, r]) => !offered.has(sig) && !(sig in PART_TWO) && !(bare(sig) in NOT_OFFERED_STEPS) && !(r.pass! in NOT_OFFERED_PASSES))
+      .filter(([sig, r]) => !offered.has(sig) && !(sig in LATER) && !(bare(sig) in NOT_OFFERED_STEPS) && !(r.pass! in NOT_OFFERED_PASSES))
       .map(([sig]) => sig);
     expect(unplaced).toEqual([]);
   });
 
-  it('names each offered and part-two step with its ledger pass', () => {
-    for (const s of Object.values(OFFERED)) {
+  it('names each offered and later step with its ledger pass', () => {
+    for (const s of [...Object.values(OFFERED), ...Object.values(ON_PLAN)]) {
       expect(ledger.steps[s.signature], s.signature).toBeDefined();
       expect(ledger.steps[s.signature]!.class).toBe('keeper');
       expect(ledger.steps[s.signature]!.pass).toBe(s.pass);
     }
-    for (const [sig, pass] of Object.entries(PART_TWO)) {
+    for (const [sig, pass] of Object.entries(LATER)) {
       expect(ledger.steps[sig], sig).toBeDefined();
       expect(ledger.steps[sig]!.pass).toBe(pass);
     }
@@ -58,7 +58,7 @@ describe('#4428 — the step list matches the ledger', () => {
   });
 
   it('never marks a pass not offered while one of its steps is offered', () => {
-    const offeredPasses = [...Object.values(OFFERED).map((s) => s.pass), ...Object.values(PART_TWO)];
+    const offeredPasses = [...Object.values(OFFERED).map((s) => s.pass), ...Object.values(ON_PLAN).map((s) => s.pass), ...Object.values(LATER)];
     expect(offeredPasses.filter((p) => p in NOT_OFFERED_PASSES)).toEqual([]);
   });
 
@@ -67,6 +67,8 @@ describe('#4428 — the step list matches the ledger', () => {
     expect(OFFERED.settle.cadenceSec).toBe(passCadence('periodicSettle.ts'));
     expect(OFFERED.finish.cadenceSec).toBe(passCadence('fallbackEnd.ts'));
     expect(OFFERED.finish.cadenceSec).toBe(passCadence('positionUpkeep.ts'));
+    expect(OFFERED.payments.cadenceSec).toBe(passCadence('standingInstructions.ts'));
+    expect(OFFERED.deduct.cadenceSec).toBe(passCadence('positionUpkeep.ts'));
   });
 });
 
