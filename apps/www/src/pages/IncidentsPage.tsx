@@ -60,9 +60,11 @@ export default function IncidentsPage() {
             </li>
           </ul>
           <p>
-            Whether the platform is paused is also public on chain, and the
-            app&apos;s Home page reads it there and shows it for your
-            network. If a post and the chain disagree, the chain is right.
+            Whether the platform is paused is also public on chain. The
+            app&apos;s{' '}
+            <a href={`${APP_URL}/protocol-console`}>protocol console</a>{' '}
+            reads it there and shows it for each network, with no wallet
+            needed. If a post and the chain disagree, the chain is right.
           </p>
         </section>
 
