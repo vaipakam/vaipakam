@@ -26,12 +26,14 @@ const CONTRACTS_SRC = path.resolve(
 
 /** Every per-facet ABI concatenated — the Diamond surface. Selector
  *  uniqueness across facets is enforced by the contracts repo's
- *  SelectorCoverageTest, so a flat concat is unambiguous. */
+ *  SelectorCoverageTest, so a flat concat is unambiguous. The facet files
+ *  hold their own functions only; the errors and events they share are in
+ *  `_shared.json` (#4443), so that one `_` file is read too. */
 export function loadDiamondAbi(): Abi {
   const dir = path.join(CONTRACTS_SRC, 'abis');
   const out: unknown[] = [];
   for (const f of fs.readdirSync(dir)) {
-    if (!f.endsWith('.json') || f.startsWith('_')) continue;
+    if (!f.endsWith('.json') || (f.startsWith('_') && f !== '_shared.json')) continue;
     const parsed = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
     if (Array.isArray(parsed)) out.push(...parsed);
   }
