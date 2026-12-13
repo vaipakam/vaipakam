@@ -36,7 +36,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, posix, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SPDX_RE = /^\s*(?:\/\/+|#|\/\*+|\*|<!--)\s*SPDX-License-Identifier:\s*([A-Za-z0-9.+\- ()]+?)\s*(?:\*\/|-->)?\s*$/;
@@ -58,11 +58,46 @@ export function spdxOf(text) {
 export function groupOf(map, path) {
   for (const [name, g] of Object.entries(map.groups)) {
     if (name === map.defaultGroup) continue;
+    if ((g.except ?? []).some((e) => covers(e.path, path))) continue;
     for (const p of g.paths) {
-      if (p.endsWith('/') ? path.startsWith(p) : path === p) return name;
+      if (covers(p, path)) return name;
     }
   }
   return map.defaultGroup;
+}
+
+/** Whether a map entry (a folder ending in '/', else one file) covers `path`. */
+function covers(entry, path) {
+  return entry.endsWith('/') ? path.startsWith(entry) : path === entry;
+}
+
+/**
+ * The repository paths a Solidity file imports: relative imports resolved
+ * against the file, remapped ones through `contracts/remappings.txt`. An
+ * import no remapping or relative path explains is returned as null.
+ */
+export function solidityImports(root, path, text) {
+  const remaps = [];
+  const remapFile = join(root, 'contracts/remappings.txt');
+  if (existsSync(remapFile)) {
+    for (const line of readFileSync(remapFile, 'utf8').split('\n')) {
+      const m = /^\s*([^=\s]+)=(\S+)\s*$/.exec(line);
+      if (m) remaps.push([m[1], posix.join('contracts', m[2])]);
+    }
+    remaps.sort((a, b) => b[0].length - a[0].length);
+  }
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  const out = [];
+  for (const m of code.matchAll(/\bimport\b[^;]*?["']([^"']+)["']\s*;/g)) {
+    const spec = m[1];
+    if (spec.startsWith('./') || spec.startsWith('../')) {
+      out.push(posix.normalize(posix.join(posix.dirname(path), spec)));
+      continue;
+    }
+    const r = remaps.find(([from]) => spec.startsWith(from));
+    out.push(r ? posix.normalize(r[1] + spec.slice(r[0].length)) : null);
+  }
+  return out;
 }
 
 export function isExcluded(map, path) {
@@ -169,6 +204,11 @@ export function renderDoc(map) {
       out.push('Paths:', '');
       for (const p of g.paths) out.push(`- \`${p}\``);
       out.push('');
+      if (g.except?.length) {
+        out.push('Except, under the default license:', '');
+        for (const e of g.except) out.push(`- \`${e.path}\`: ${e.reason}.`);
+        out.push('');
+      }
     }
     out.push(`License text: ${g.licenseFiles.map((f) => `\`${f}\``).join(', ')}. Notice: ${g.noticeFiles.map((f) => `\`${f}\``).join(', ')}.`, '');
     out.push(`A \`package.json\` in this group says \`"license": "${map.packageFields[name]}"\`.`, '');
@@ -177,6 +217,7 @@ export function renderDoc(map) {
   out.push('- Any SDK package made later goes under Apache-2.0, in its own folder with the Apache-2.0 `LICENSE` and a copy of `NOTICE`.');
   out.push('- Anything an outsider needs to find and run a match lives in the public keeper bot (MIT) or the SDK (Apache-2.0), not only in `apps/keeper`.');
   out.push('- Only Solidity files carry SPDX headers as a rule. TypeScript and JavaScript files take their license from this map, their group `LICENSE` and their package field.');
+  out.push('- A Solidity file outside the default license imports only files under its own license, outside copies or excluded dependencies, so it can be taken under that license alone.');
   out.push('- Copies of outside code keep their upstream license and notice, and are never relicensed.');
   out.push('- Each release sets the Change Date in `LICENSE` to its own release day plus four years, in the release commit. The release gate refuses a `v*` tag whose Change Date is not the tagged commit\'s day (UTC) plus four years.');
   out.push(`- The apps show the copyright line from ${(map.holderMirrors ?? []).map((m) => `\`${m.path}\``).join(', ')}, which must name the same holder as this map.`, '');
@@ -205,6 +246,12 @@ export function check({ root, base = null, releaseDay = null }) {
   for (const t of map.thirdParty) {
     if (!existsSync(join(root, t.path))) errors.push(`${t.path}: listed as an outside copy but missing`);
   }
+  // So must the files a group takes out of itself.
+  for (const [name, g] of Object.entries(map.groups)) {
+    for (const e of g.except ?? []) {
+      if (!existsSync(join(root, e.path))) errors.push(`${e.path}: listed as an exception to the ${name} group but missing`);
+    }
+  }
 
   for (const path of listFiles(root)) {
     if (isExcluded(map, path)) continue;
@@ -220,6 +267,18 @@ export function check({ root, base = null, releaseDay = null }) {
       const id = spdxOf(text);
       if (!id) errors.push(`${path}: no SPDX header (expected ${expected})`);
       else if (id !== expected) errors.push(headerError(path, id, expected, third.has(path)));
+      // A file outside the default group is a surface others take under
+      // that group's license alone, so everything it imports must be
+      // under the same license, an outside copy, or an excluded dependency.
+      if (group !== map.defaultGroup && !third.has(path)) {
+        for (const dep of solidityImports(root, path, text)) {
+          if (dep === null || isExcluded(map, dep) || third.has(dep)) continue;
+          const depGroup = groupOf(map, dep);
+          if (map.groups[depGroup].license !== map.groups[group].license) {
+            errors.push(`${path}: is ${map.groups[group].license} but imports ${dep}, which is ${map.groups[depGroup].license}; move the shared types into the ${group} group or take this file out of it`);
+          }
+        }
+      }
       continue;
     }
     if (fileName === 'package.json') {

@@ -13,6 +13,10 @@
         "contracts/src/crosschain/ICrossChainMessenger.sol",
         "docs/PublicDataFeed.md"
       ],
+      "except": [
+        {"path": "contracts/src/interfaces/ILaunchGate.sol", "reason": "the launch's own call on its readiness gate, built on the gate's BUSL readiness types; not an integration interface"},
+        {"path": "contracts/src/interfaces/ISwapAttemptHost.sol", "reason": "a Diamond-internal self-call host built on the BUSL swap library's types; not an integration interface"}
+      ],
       "licenseFiles": [
         "packages/contracts/LICENSE",
         "packages/lend-kit/LICENSE",

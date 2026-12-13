@@ -41,6 +41,7 @@ function fixture({ withGit = false } = {}) {
     if (g.changeLicenseTerm) copy(g.changeLicenseTerm);
   }
   MAP.thirdParty.forEach((t) => copy(t.path));
+  for (const g of Object.values(MAP.groups)) (g.except ?? []).forEach((e) => write(root, e.path, '// SPDX-License-Identifier: BUSL-1.1\npragma solidity 0.8.29;\n'));
   (MAP.holderMirrors ?? []).forEach((m) => copy(m.path));
   write(root, 'contracts/src/Own.sol', '// SPDX-License-Identifier: BUSL-1.1\npragma solidity 0.8.29;\n');
   write(root, 'contracts/src/interfaces/IOwn.sol', '// SPDX-License-Identifier: Apache-2.0\npragma solidity 0.8.29;\n');
@@ -214,4 +215,36 @@ test('apply-headers brings a broken tree back, touching only the license lines',
 
 test('setLicenseField replaces an existing field in place', () => {
   assert.equal(setLicenseField('{\n  "name": "x",\n  "license": "MIT"\n}\n', 'BUSL-1.1'), '{\n  "name": "x",\n  "license": "BUSL-1.1"\n}\n');
+});
+
+test('an Apache file importing a BUSL file is refused', () => {
+  const root = fixture();
+  write(root, 'contracts/src/interfaces/IOwn.sol', '// SPDX-License-Identifier: Apache-2.0\npragma solidity 0.8.29;\nimport {Own} from "../Own.sol";\n');
+  has(run(root), 'contracts/src/interfaces/IOwn.sol: is Apache-2.0 but imports contracts/src/Own.sol, which is BUSL-1.1');
+});
+
+test('an Apache file importing Apache files, remapped dependencies or outside copies passes', () => {
+  const root = fixture();
+  write(root, 'contracts/remappings.txt', '@openzeppelin/contracts/=lib/oz/contracts/\n');
+  write(root, 'contracts/src/interfaces/IOther.sol', '// SPDX-License-Identifier: Apache-2.0\npragma solidity 0.8.29;\n');
+  write(
+    root,
+    'contracts/src/interfaces/IOwn.sol',
+    '// SPDX-License-Identifier: Apache-2.0\npragma solidity 0.8.29;\n// import {Own} from "../Own.sol";\nimport {IOther} from "./IOther.sol";\nimport {IERC20} from\n  "@openzeppelin/contracts/token/ERC20/IERC20.sol";\nimport "./IERC4907.sol";\n',
+  );
+  assert.deepEqual(run(root), []);
+});
+
+test('a file the Apache group excepts takes the default license', () => {
+  const root = fixture();
+  const e = MAP.groups.apache.except[0].path;
+  write(root, e, '// SPDX-License-Identifier: Apache-2.0\npragma solidity 0.8.29;\n');
+  has(run(root), `${e}: header says Apache-2.0, the map says BUSL-1.1`);
+});
+
+test('an exception the map lists must exist', () => {
+  const root = fixture();
+  const e = MAP.groups.apache.except[0].path;
+  rmSync(join(root, e));
+  has(run(root), `${e}: listed as an exception to the apache group but missing`);
 });

@@ -48,7 +48,11 @@ generated from the map.
   loaders (`packages/contracts`), the platform's own Solidity interfaces,
   the messenger port, the embedded lending kit and the public data feed's
   format. Any SDK package made later goes there too. Apache-2.0 code can be
-  used inside GPL-3.0 work.
+  used inside GPL-3.0 work. An Apache-2.0 Solidity file may import only
+  Apache-2.0 files, outside copies or dependencies, so it can be taken under
+  Apache-2.0 alone; the two interfaces that are internal plumbing built on
+  BUSL types (the launch's call on its readiness gate and the Diamond's
+  swap-attempt host) stay under the BUSL and are listed as exceptions.
 - **Copies of outside code** keep their upstream license and are listed in
   the map with their origin.
 - The public reference keeper bot stays MIT, as ADR-0009 decided.
