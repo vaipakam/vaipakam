@@ -25,11 +25,13 @@ admitted for the same asset on a network, so that lenders have a choice
 | C3 | Placing and bringing back are immediate: no queue, no waiting period, no lockup | Record; a withdrawal limited by the venue's free liquidity is stated as such |
 | C4 | No fee on entry or exit, or a fee the record names and the margin covers | Record |
 | C5 | Shares do not rebase and carry no transfer hook | Record |
-| C6 | **The scheduled-change rule** (design 4.1, 2026-12-13). The venue's code is fixed, or every change to it is scheduled on chain with the new code fixed and visible when scheduled, takes effect 3 or more days later, and has no faster path. A role that can only pause or cancel a scheduled change is fine; any role that can install code at once fails. A forum or governance notice alone does not count. A proxy's implementation, its admin and every role over it are recorded | Record; the admitted code is checked at every placement and return, and the upgrade watch reads every scheduled change |
+| C6 | **The scheduled-change rule** (design 4.1, 2026-12-13, with security's conditions). The venue's code is fixed, or every change to it is scheduled on chain and takes effect 3 or more days later with no faster path. A change counts as scheduled only when the on-chain schedule names the new implementation address and its code hash. The 3 days count from when the schedule is on chain on the venue's own network; a schedule bridged from another network counts only if the venue's network has no faster path. This covers proxies, beacons and modules. No faster path means no role that can install code at once; a role that can only pause or cancel is fine. A forum or governance notice alone does not count. A proxy's implementation, its admin and every role over it are recorded | Record; the admitted code is checked at every placement and return, and the upgrade watch reads every scheduled change |
 | C7 | Total assets and share supply above a stated floor | Checked at admission and at each placement |
 | C8 | Reviewed by outside reviewers, and live for a stated time with a clean record of honouring withdrawals | Record |
 | C9 | The measured gas of bringing money back is within the return gas, at most 600,000 | Measured by the gas suite before the proposal |
-| C10 | Where the venue has a manager who can change where its money is placed (a curator, an allocator or an allocation list), every change that widens the placements meets the same scheduled-change rule as C6 (on chain, fixed, 3 or more days, no faster path), or the placements are fixed. A change that only narrows them (lowering a cap, removing a market) may be immediate | Record; the upgrade watch also reads scheduled placement changes, so a widening is seen while it waits |
+| C10 | Where the venue has a manager who can change where its money is placed (a curator, an allocator or an allocation list), every change that widens the placements (a new market, a raised limit) meets the same scheduled-change rule as C6, or the placements are fixed. A change that only narrows them (lowering a cap, removing a market) may be immediate | Record; the upgrade watch also reads scheduled placement changes, so a widening is seen while it waits |
+| C11 | Every setting an admin can change at once that alters what a withdrawal returns (an exit fee, a withdrawal limit) stays within the venue's margin, or waits like code under C6. The record lists each such setting, its bound and who can change it. A withdrawal pause is allowed, and is watched | Record, per venue |
+| C12 | The record names how the upgrade watch reads each change path (the schedule contract and the event or view it reads). A venue whose schedule the watch cannot read is marked not counted, and is not admitted | Record, per venue |
 
 A venue built to take its depositors' money to cover losses as a backstop is
 out, whatever else it meets: a stability pool that absorbs liquidations, a
@@ -57,6 +59,7 @@ are filled in here when they are.
 | C4 | No entry or exit fee. Aave keeps a reserve share of the interest |
 | C5 | The wrapper's shares do not rebase (the aToken underneath does) |
 | C6 | **To confirm on chain against the scheduled-change rule.** The wrapper is an upgradeable proxy whose admin is Aave governance's Level 1 executor. In Aave governance a change is a payload registered on chain before the vote, so the new code is fixed when it is scheduled; a Level 1 change then waits a 1-day voting delay, a 3-day vote and a 1-day timelock, about 5 days. The wrapper qualifies only if the record confirms on chain, per network, that the proxy's admin is that executor, that the payload is fixed when scheduled, and that no other role (an emergency admin or guardian) can upgrade it; a guardian that can only cancel is fine |
+| Networks other than Ethereum | Aave governance votes on Ethereum and its payload is carried to each network's own executor. By C6 the 3 days count from when the payload is on chain on that network, and only if that network has no faster path; to confirm per network |
 | C8 | Formal verification of the wrapper is published; Aave v3 has run since 2022 |
 | Networks | Aave v3 runs on all six; each wrapper address to confirm on chain |
 | Bad debt | A loss the pool cannot recover from its borrowers is recorded as a deficit; what the Aave stakers' cover does not pay falls on the asset's suppliers, and so on the wrapper's share price |
@@ -127,7 +130,11 @@ outside reviewers, and its upgrade path meets C6.
 
 1. On chain, for each candidate: the address, the proxy and implementation,
    the upgrade or vault timelock, the size against the floor, and the
-   asset's tier. Each record above is filled in.
+   asset's tier. Each record also lists, for C6 and C10, every change
+   path with the schedule that names the new implementation and its code
+   hash; for C11, every instant setting that alters a withdrawal, its bound
+   and who can change it; and for C12, how the watch reads each path. Each
+   record above is filled in.
 2. The gas suite measures the return gas of each candidate (C9).
 3. Each venue that meets every criterion gets its own admission proposal
    through the timelock, with a low cap, published here before its delay
