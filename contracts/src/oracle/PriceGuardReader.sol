@@ -18,6 +18,7 @@ import {IRateReader} from "../interfaces/IRateReader.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {PriceGuardState} from "./PriceGuardState.sol";
 import {LibSafeRead} from "./LibSafeRead.sol";
+import {LibPriceRoute} from "./LibPriceRoute.sol";
 import {SequencerOutageClock} from "./SequencerOutageClock.sol";
 
 /**
@@ -446,7 +447,9 @@ contract PriceGuardReader is PriceGuardState {
         return CLOCK.outageBetween(feed, sequencerEpisode, _unknownCap(), since, block.timestamp);
     }
 
-    /// @dev The Chainlink primary, quoted in the numeraire.
+    /// @dev The Chainlink primary, quoted in the numeraire, on the route
+    ///      {LibPriceRoute} names (the confidence tier's departure check asks
+    ///      the same rule, PRC-542).
     ///      - Retail (PAD is the numeraire): the asset/numeraire feed from the
     ///        registry, else asset/ETH × ETH/numeraire. WETH reads the ETH
     ///        anchor directly.
@@ -459,20 +462,27 @@ contract PriceGuardReader is PriceGuardState {
         returns (uint256 price, uint8 decimals, uint256 at)
     {
         _requireSequencerHealthy(v);
-        if (padIsNumeraire()) return _padPrice(asset, v);
-
-        address direct = _ca(Kind.AssetDirectFeed, _w(asset), v);
-        if (direct != address(0)) return _readStrict(direct, true, v);
-        (uint256 padPrice, uint8 padDec, uint256 padAt) = _padPrice(asset, v);
+        bool retail = padIsNumeraire();
+        address direct = retail ? address(0) : _ca(Kind.AssetDirectFeed, _w(asset), v);
+        LibPriceRoute.Route route =
+            LibPriceRoute.routeOf(retail, direct, asset != address(0) && asset == _ca(Kind.Weth, 0, v));
+        if (route == LibPriceRoute.Route.Direct) return _readStrict(direct, true, v);
+        (uint256 padPrice, uint8 padDec, uint256 padAt) = _padPrice(asset, route == LibPriceRoute.Route.Weth, v);
+        if (retail) return (padPrice, padDec, padAt);
         (uint256 fx, uint8 fxDec, uint256 fxAt) = _padNumeraireRate(asset, v);
         (price, decimals) = _composePrice(padPrice, padDec, fx, fxDec);
         at = padAt < fxAt ? padAt : fxAt;
     }
 
-    /// @dev The asset's price in PAD units.
-    function _padPrice(address asset, Ver memory v) private view returns (uint256 price, uint8 decimals, uint256 at) {
+    /// @dev The asset's price in PAD units. `isWeth`: the route is the ETH
+    ///      anchor ({LibPriceRoute.Route.Weth}).
+    function _padPrice(address asset, bool isWeth, Ver memory v)
+        private
+        view
+        returns (uint256 price, uint8 decimals, uint256 at)
+    {
         address anchor = _ethAnchorFeed(v);
-        if (asset != address(0) && asset == _ca(Kind.Weth, 0, v)) {
+        if (isWeth) {
             if (anchor == address(0)) revert NoPriceFeed();
             (price, decimals, at) = _readStrict(anchor, false, v);
             _validatePythCrossCheck(asset, price, decimals, v);

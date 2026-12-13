@@ -459,10 +459,6 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         return int256(uint256(_cfg[_id(Kind.FeedMinAnswer, _w(feed))]));
     }
 
-    function assetDirectFeed(address asset) external view returns (address) {
-        return _addr(_cfg[_id(Kind.AssetDirectFeed, _w(asset))]);
-    }
-
     function stableRefFeed(bytes32 symbol) external view returns (address) {
         return _addr(_cfg[_id(Kind.StableRef, symbol)]);
     }

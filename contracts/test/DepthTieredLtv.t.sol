@@ -1675,4 +1675,60 @@ contract DepthTieredLtv is Test {
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "the binding was its source");
     }
 
+    /// @dev The guard as an industrial one (PAD not the numeraire) that
+    ///      prices `mockAsset` from its own direct feed `feed` (zero: none),
+    ///      as the confidence tier's departure check reads it.
+    function _industrialDirect(address feed) internal {
+        address g = LibTestPriceGuard.guardOf(address(diamond));
+        vm.mockCall(g, abi.encodeWithSelector(IPriceGuard.PAD_DENOMINATOR.selector), abi.encode(makeAddr("pad")));
+        vm.mockCall(g, abi.encodeWithSelector(IPriceGuard.assetDirectFeed.selector, mockAsset), abi.encode(feed));
+    }
+
+    /// @notice On an industrial guard pricing the asset from its own direct
+    ///         feed, the register's entries are not the asset's source: their
+    ///         departure leaves the proven tier as it is, on the read and on
+    ///         the next write (owner-account review, #4409 r2: one route rule,
+    ///         {LibPriceRoute}, for pricing and the departure check).
+    /// @custom:spec PRC-542 extra
+    function test_proven_industrialDirectFeedContinues_registerDepartureIgnored() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _register(5, 0);
+        _industrialDirect(makeAddr("directFeed"));
+        _earn(2);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
+        // The register's entries for the asset leave; the direct feed stays.
+        _register(6, 6);
+        vm.expectCall(mockRegistry, abi.encodeWithSelector(IVersionedFeedRegistry.departedSince.selector), 0);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2, "the direct feed is the source");
+        vm.prank(rando);
+        _ct().recordReading(mockAsset);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2, "and the write keeps it");
+        assertEq(_ct().getConfidenceTier(mockAsset).held, 2);
+    }
+
+    /// @notice A record written while the guard priced the asset from its own
+    ///         direct feed has left once that feed is gone, as a rate-bound
+    ///         one has once its binding is.
+    /// @custom:spec PRC-542 extra
+    function test_proven_industrialDirectFeedGone_returnsToNone() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _register(5, 0);
+        _industrialDirect(makeAddr("directFeed"));
+        _earn(2);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
+        _industrialDirect(address(0));
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "the direct feed was its source");
+    }
+
+    /// @notice A retail guard never reads a direct feed: the register's entries
+    ///         stay the source whatever the guard holds for the asset.
+    /// @custom:spec PRC-542 extra
+    function test_proven_retailIgnoresADirectFeed() public {
+        _provenTwo();
+        address g = LibTestPriceGuard.guardOf(address(diamond));
+        vm.mockCall(g, abi.encodeWithSelector(IPriceGuard.assetDirectFeed.selector, mockAsset), abi.encode(makeAddr("f")));
+        _register(6, 6);
+        assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "the register's departure counts");
+    }
+
 }

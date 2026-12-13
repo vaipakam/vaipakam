@@ -262,6 +262,11 @@ interface IPriceGuard {
     ///         while unset.
     function weth() external view returns (address);
 
+    /// @notice `asset`'s direct asset/<numeraire> feed, read before the PAD
+    ///         pivot on an industrial guard; zero while unset, and never set
+    ///         on a retail guard. The route rule is {LibPriceRoute}.
+    function assetDirectFeed(address asset) external view returns (address);
+
     /// @notice The ETH/<numeraire> feed; zero while unset.
     function ethNumeraireFeed() external view returns (address);
 

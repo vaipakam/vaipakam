@@ -3875,6 +3875,10 @@ library LibVaipakam {
         /// @dev Whether the price guard priced the asset through a rate
         ///      binding (by its underlying) when the record was written.
         bool sourceRate;
+        /// @dev Whether the price guard priced the asset from its own direct
+        ///      feed ({LibPriceRoute.Route.Direct}, industrial guards) when
+        ///      the record was written.
+        bool sourceDirect;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the

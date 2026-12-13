@@ -6,6 +6,7 @@ import {LibPriceGuard} from "./LibPriceGuard.sol";
 import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
 import {IVersionedFeedRegistry} from "../interfaces/IVersionedFeedRegistry.sol";
 import {LibSafeRead} from "../oracle/LibSafeRead.sol";
+import {LibPriceRoute} from "../oracle/LibPriceRoute.sol";
 
 /**
  * @title LibConfidenceTier — the one rule for an asset's on-chain
@@ -233,26 +234,31 @@ library LibConfidenceTier {
 
     /// @notice Whether `asset`'s primary source still stands against `c`'s
     ///         stamp (PRC-542), judged on the route the price guard prices
-    ///         from: the register's price entries for the asset quoted in
-    ///         the guard's PAD and ETH denominators. An entry the guard does
-    ///         not read keeps nothing alive, and a change of source that
-    ///         leaves one of those entries bound is not a departure. WETH,
-    ///         priced from the guard's own ETH anchor, and an asset the guard
-    ///         prices through a rate binding have no register route; a
-    ///         rate-priced record whose binding is gone has left. A record
-    ///         never written against a register stands; a register replaced
-    ///         since the stamp counts as left.
-    /// @dev    A rate binding removed and set again between two reads is not
-    ///         seen: the guard keeps no history of its bindings.
+    ///         from, named by the guard's own rule ({LibPriceRoute}). On the
+    ///         register route, the source is the register's price entries for
+    ///         the asset quoted in the guard's PAD and ETH denominators; an
+    ///         entry the guard does not read keeps nothing alive, and a change
+    ///         of source that leaves one of those entries bound is not a
+    ///         departure. An asset priced through a rate binding, from the
+    ///         guard's own direct feed (industrial guards) or, as WETH, from
+    ///         the guard's own ETH anchor has no register route: it stands
+    ///         while that route holds, and a record written on a rate binding
+    ///         or a direct feed that is gone has left. A record never written
+    ///         against a register stands; a register replaced since the stamp
+    ///         counts as left.
+    /// @dev    A rate binding or a direct feed removed and set again between
+    ///         two reads is not seen: the guard keeps no history of them.
     function source(address asset, LibVaipakam.ConfidenceTier memory c) internal view returns (Source) {
         if (c.sourceRegistry == address(0)) return Source.Stands;
         (bool hasGuard, bool ok, address reg) = currentRegister();
         if (!hasGuard || !ok) return Source.Unreadable;
         if (reg != c.sourceRegistry) return Source.Left;
-        (bool routed, bool rate, address[] memory quotes) = _route(IPriceGuard(_guard()), asset);
+        (bool routed, bool rate, LibPriceRoute.Route route, address[] memory quotes) = _route(IPriceGuard(_guard()), asset);
         if (!routed) return Source.Unreadable;
         if (rate) return Source.Stands;
         if (c.sourceRate) return Source.Left;
+        if (route == LibPriceRoute.Route.Direct) return Source.Stands;
+        if (c.sourceDirect) return Source.Left;
         if (quotes.length == 0) return Source.Stands;
         (bool read, bytes memory ret) = LibSafeRead.read(
             reg,
@@ -267,32 +273,39 @@ library LibConfidenceTier {
     }
 
     /// @dev The price guard's route for `asset`: whether it is priced
-    ///      through a rate binding, and else the register quotes it is read
-    ///      in (none for WETH, which reads the guard's own anchor). `ok` is
-    ///      false when the guard cannot be asked.
+    ///      through a rate binding, else its primary route by the guard's own
+    ///      rule ({LibPriceRoute}), and on the register route the quotes it
+    ///      is read in. `ok` is false when the guard cannot be asked.
     function _route(IPriceGuard g, address asset)
         private
         view
-        returns (bool ok, bool rate, address[] memory quotes)
+        returns (bool ok, bool rate, LibPriceRoute.Route route, address[] memory quotes)
     {
         try g.isRatePriced(asset) returns (bool r) {
             rate = r;
         } catch {
-            return (false, false, quotes);
+            return (false, false, route, quotes);
         }
-        if (rate) return (true, true, quotes);
-        address weth;
+        if (rate) return (true, true, route, quotes);
         address pad;
+        bool isWeth;
+        address direct;
+        try g.weth() returns (address w) { isWeth = asset != address(0) && asset == w; } catch { return (false, false, route, quotes); }
+        try g.PAD_DENOMINATOR() returns (address p) { pad = p; } catch { return (false, false, route, quotes); }
+        bool retail;
+        try g.NUMERAIRE_DENOMINATOR() returns (address n) { retail = pad == n; } catch { return (false, false, route, quotes); }
+        if (!retail) {
+            try g.assetDirectFeed(asset) returns (address d) { direct = d; } catch { return (false, false, route, quotes); }
+        }
+        route = LibPriceRoute.routeOf(retail, direct, isWeth);
+        if (route != LibPriceRoute.Route.Registry) return (true, false, route, quotes);
         address ethQuote;
-        try g.weth() returns (address w) { weth = w; } catch { return (false, false, quotes); }
-        if (asset != address(0) && asset == weth) return (true, false, quotes);
-        try g.PAD_DENOMINATOR() returns (address p) { pad = p; } catch { return (false, false, quotes); }
-        try g.ETH_DENOMINATOR() returns (address e) { ethQuote = e; } catch { return (false, false, quotes); }
-        uint256 n = (pad != address(0) ? 1 : 0) + (ethQuote != address(0) ? 1 : 0);
-        quotes = new address[](n);
-        n = 0;
-        if (pad != address(0)) quotes[n++] = pad;
-        if (ethQuote != address(0)) quotes[n] = ethQuote;
+        try g.ETH_DENOMINATOR() returns (address e) { ethQuote = e; } catch { return (false, false, route, quotes); }
+        uint256 count = (pad != address(0) ? 1 : 0) + (ethQuote != address(0) ? 1 : 0);
+        quotes = new address[](count);
+        count = 0;
+        if (pad != address(0)) quotes[count++] = pad;
+        if (ethQuote != address(0)) quotes[count] = ethQuote;
         ok = true;
     }
 
@@ -304,7 +317,7 @@ library LibConfidenceTier {
 
     /// @notice Stamp `c` with the register and epoch it is written against
     ///         (PRC-542), and with whether the guard prices the asset through
-    ///         a rate binding. No register, or one that keeps no epoch (not a
+    ///         a rate binding or through its own direct feed. No register, or one that keeps no epoch (not a
     ///         Vaipakam register of feeds; every deploy names one), stamps
     ///         zero: there is no departure record to compare with. Reverts
     ///         {SourceRegisterUnreadable} when the guard cannot be asked.
@@ -321,15 +334,17 @@ library LibConfidenceTier {
             if (!read) reg = address(0);
         }
         bool rate;
+        LibPriceRoute.Route route;
         if (hasGuard && reg != address(0)) {
             bool routed;
-            (routed, rate,) = _route(IPriceGuard(_guard()), asset);
+            (routed, rate, route,) = _route(IPriceGuard(_guard()), asset);
             if (!routed) revert SourceRegisterUnreadable(asset);
         }
         c.sourceRegistry = reg;
         // forge-lint: disable-next-line(unsafe-typecast)
         c.sourceEpoch = reg == address(0) ? 0 : uint64(e);
         c.sourceRate = rate;
+        c.sourceDirect = !rate && route == LibPriceRoute.Route.Direct;
     }
 
     /// @notice The register of feeds the price guard reads now. Without a

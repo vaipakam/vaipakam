@@ -1843,6 +1843,7 @@
     "L|vaipakam@796[address]|3|0|address|confidenceTier[].sourceRegistry",
     "L|vaipakam@796[address]|3|20|uint64|confidenceTier[].sourceEpoch",
     "L|vaipakam@796[address]|3|28|bool|confidenceTier[].sourceRate",
+    "L|vaipakam@796[address]|3|29|bool|confidenceTier[].sourceDirect",
     "L|vaipakam@797[address]@0[uint256]|0|0|uint256|confidenceHours[][]",
     "L|vaipakam@79[uint256]|0|0|bool|knownGlobalSet[]",
     "L|vaipakam@800[address]|0|0|bool|pledgeRecord[].short",
