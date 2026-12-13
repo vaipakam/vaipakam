@@ -44,6 +44,7 @@ function view(over: Partial<ConfidenceView> = {}): ConfidenceView {
     lastReadingAt: 0,
     counted: 0,
     needed: 24,
+    heldClearedUntil: 0,
     ...over,
   };
 }
@@ -63,9 +64,9 @@ describe('toConfidenceView', () => {
     const v = toConfidenceView({
       held: 2, readsAs: 1, cap: 1, proven: 2, lapsed: false, failingHours: 3n, restoringHours: 0n,
       lowered: true, loweredTo: 1, holdInForce: true, holdTier: 0, holdReason: 1, holdUntil: 99n,
-      lastReadingAt: 7n, counted: 5n, needed: 24n,
+      lastReadingAt: 7n, counted: 5n, needed: 24n, heldClearedUntil: 1234n,
     });
-    expect(v).toMatchObject({ held: 2, readsAs: 1, failingHours: 3, lowered: true, holdUntil: 99, counted: 5, needed: 24 });
+    expect(v).toMatchObject({ held: 2, readsAs: 1, failingHours: 3, lowered: true, holdUntil: 99, counted: 5, needed: 24, heldClearedUntil: 1234 });
   });
 });
 

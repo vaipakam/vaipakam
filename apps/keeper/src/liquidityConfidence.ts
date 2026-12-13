@@ -782,7 +782,7 @@ async function runRelayForChain(
     (lossHours ??= client
       .readContract({ address: diamond, abi: RELAY_ABI, functionName: 'getConfidenceTierConfig' })
       .then((c) => Number((c as { lossHours: number | bigint }).lossHours), () => null));
-  const noVerdict = (asset: Address, held: number, nowSec: number): void => {
+  const noVerdict = (asset: Address, held: number, heldClearedUntil: number, nowSec: number): void => {
     const settledKey = `${chain.id}:${asset.toLowerCase()}`;
     const lastEnded = Math.floor(nowSec / 3600) - 1;
     if (noVerdictSettled.get(settledKey) === lastEnded) return;
@@ -816,6 +816,7 @@ async function runRelayForChain(
         asset,
         held,
         lossHours: loss,
+        heldClearedUntil,
         nowSec,
       });
       if (r.settled) noVerdictSettled.set(settledKey, lastEnded);
@@ -873,7 +874,7 @@ async function runRelayForChain(
       }
     }
     // The hours with no verdict on the held step (PRC-554), once an hour.
-    if (noVerdictArmed) noVerdict(asset, view.held, nowSec);
+    if (noVerdictArmed) noVerdict(asset, view.held, view.heldClearedUntil, nowSec);
     // 2. A step the chain says is due (PRC-521, PRC-542).
     if (stepDue(view)) {
       if (readingBlocker !== null) console.log(`${head}: step due (not sent: ${readingBlocker})`);

@@ -9,6 +9,7 @@ import {
   toConfidenceHour,
   type ConfidenceHour,
   type NoVerdictDeps,
+  lapseLine,
 } from '../src/confidenceNoVerdict';
 import type { OpsAlertOutcome } from '../src/opsAlert';
 
@@ -43,7 +44,7 @@ function deps(hours: Record<number, ConfidenceHour>, open = false, outcome: OpsA
   return { d, sent, resolved, read };
 }
 
-const ctx = { chainName: 'Base', chainId: 8453, asset: ASSET, held: 2, lossHours: 3, nowSec: NOW };
+const ctx = { chainName: 'Base', chainId: 8453, asset: ASSET, held: 2, lossHours: 3, heldClearedUntil: NOW + 3600, nowSec: NOW };
 
 describe('runNoVerdictAlert', () => {
   it('alerts when the ended hours in a row with no verdict reach the loss hours, naming each reason', async () => {
@@ -59,6 +60,14 @@ describe('runNoVerdictAlert', () => {
     expect(t.sent[0].text).toContain(`hour ${LAST} refused`);
     expect(t.sent[0].text).toContain(`hour ${LAST - 1} no keeper reading landed`);
     expect(t.sent[0].text).toContain('not settled');
+    expect(t.sent[0].text).toContain('Such hours do not keep the step');
+    expect(t.sent[0].text).toContain(`lapses at ${new Date((NOW + 3600) * 1000).toISOString().replace('.000Z', 'Z')} unless`);
+  });
+
+  it('states a lapse already past, and a step no hour has cleared', () => {
+    expect(lapseLine(NOW - 60, NOW)).toContain('it lapsed at');
+    expect(lapseLine(NOW - 60, NOW)).toContain('clearing hours restore it');
+    expect(lapseLine(0, NOW)).toBe('no ended hour has cleared it, so it does not read now.');
   });
 
   it('does not alert below the loss hours, and stops reading at the first hour with a verdict', async () => {

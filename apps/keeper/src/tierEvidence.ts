@@ -65,6 +65,10 @@ export interface ConfidenceView {
   readonly lastReadingAt: number;
   readonly counted: number;
   readonly needed: number;
+  /** HR-1 (PRC-527): when the held step lapses unless another ended hour
+   *  clears it (0 = none held, or no hour has cleared it). Hours with no
+   *  verdict, and refused hours, do not move it. */
+  readonly heldClearedUntil: number;
 }
 
 /** Decode the view's tuple (viem returns a struct as an object). */
@@ -86,6 +90,7 @@ export function toConfidenceView(r: Record<string, unknown>): ConfidenceView {
     lastReadingAt: n('lastReadingAt'),
     counted: n('counted'),
     needed: n('needed'),
+    heldClearedUntil: n('heldClearedUntil'),
   };
 }
 

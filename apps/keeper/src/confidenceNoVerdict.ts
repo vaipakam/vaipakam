@@ -2,14 +2,17 @@
  * apps/keeper — the ops alert for hours with no verdict on a held confidence
  * step (#4450, PRC-554).
  *
- * An asset holding a confidence step keeps it only while the keeper's hourly
- * readings say something about it. When, for as many hours in a row as a loss
+ * A held confidence step reads only while an ended hour has cleared it within
+ * the confidence age (HR-1, PRC-527): hours with no verdict, and refused
+ * hours, do not keep it, so a run of them lapses the step. When, for as many
+ * hours in a row as a loss
  * needs (PRM-104, `getConfidenceTierConfig().lossHours`), the keeper's
  * readings neither cleared nor failed the held step, the operator is told:
  * the readings were refused (a pool off the band), none landed, or a size
  * that decides the step was left undecided (PRC-553) or the readings were too
- * close together to pair (PRM-116). The step itself is not touched; the chain
- * decides lapse and loss on its own.
+ * close together to pair (PRM-116). The alert says when the step lapses
+ * unless an hour clears it (`heldClearedUntil`). The step itself is not
+ * touched; the chain decides lapse and loss on its own.
  *
  * Read-only, behind `CONFIDENCE_NO_VERDICT_ALERT_ENABLED` (shipped off). The
  * alert repeats once a day while the run lasts, and a recovery is posted once
@@ -59,7 +62,19 @@ export interface NoVerdictContext {
   readonly held: number;
   /** PRM-104: the hours in a row a loss needs. */
   readonly lossHours: number;
+  /** HR-1: when the held step lapses unless an ended hour clears it
+   *  (`getConfidenceTier().heldClearedUntil`; 0 = no hour has cleared it). */
+  readonly heldClearedUntil: number;
   readonly nowSec: number;
+}
+
+/** When the held step lapses, as the alert states it (HR-1). */
+export function lapseLine(clearedUntil: number, nowSec: number): string {
+  if (clearedUntil <= 0) return 'no ended hour has cleared it, so it does not read now.';
+  const at = new Date(clearedUntil * 1000).toISOString().replace('.000Z', 'Z');
+  return clearedUntil < nowSec
+    ? `it lapsed at ${at}, the confidence age after the last hour that cleared it, and reads again only after clearing hours restore it.`
+    : `it lapses at ${at} unless an ended hour clears it first.`;
 }
 
 /** The alert's key for an asset on a chain. */
@@ -123,9 +138,9 @@ export async function runNoVerdictAlert(
     const hours = run.map((r) => `hour ${r.hour} ${r.reason}`).join('; ');
     const text =
       `Confidence readings gave no verdict on ${where}'s held step ${ctx.held} for ${run.length} ` +
-      `hour(s) in a row, as many as a loss needs (${ctx.lossHours}): ${hours}. The chain changes nothing ` +
-      `on this; the step lapses if no keeper reading is recorded for the confidence age. Check the ` +
-      `keeper's readings of this asset and its pools.`;
+      `hour(s) in a row, as many as a loss needs (${ctx.lossHours}): ${hours}. Such hours do not keep ` +
+      `the step: ${lapseLine(ctx.heldClearedUntil, ctx.nowSec)} Check the keeper's readings of this ` +
+      `asset and its pools.`;
     const outcome = await deps.send(key, text, NO_VERDICT_REPEAT_SEC);
     return { note: `no-verdict alert: ${run.length} hour(s) with no verdict on step ${ctx.held}; ${outcome}`, settled: outcome !== 'failed' };
   }
