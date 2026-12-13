@@ -811,7 +811,9 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         // asset lent (#3683): every loan the auction would open is refused
         // at settle, so the open and each bid refuse it now.
         LibPriceGuard.requireNotRatePricedLending(lendingAsset);
-        LibVaipakam._assertNotSanctioned(party);
+        // An opening step: the strict screen, refused while it cannot be
+        // read (PLT-065).
+        LibVaipakam.assertMayOpenScreen(party);
         LibProtectedAccount.requireCanOpen(party);
         LibTerms.requireMayOpen(party);
         LibFacet.requireAssetNotPaused(lendingAsset);
