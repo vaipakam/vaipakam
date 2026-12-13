@@ -6203,10 +6203,10 @@ export const copy = {
       'Part of the held funds can be interest held back while the seller could not receive it. The sale pays that part to the seller, not to you, and the protocol does not show how much it is, so what moves to you can be less than the held amount.',
     ),
     earlyProRata: A(
-      'If the borrower repays halfway between now and the due date, about {{date}}, the loan pays about {{half}} more interest instead of {{full}}. The seller’s unpaid interest and any earlier holders’ claims are paid from it first; your share is what remains, before the protocol’s share.',
+      'If the borrower repays halfway between now and the due date, about {{date}}, the interest for the time after your purchase is about {{half}} instead of {{full}}. That part is yours, before the protocol’s share; the interest earned before now goes to the seller and any earlier holders.',
     ),
     earlyFull: A(
-      'If the borrower repays early, the whole term’s interest is still owed: about {{full}} beyond what was earned before now. The seller’s unpaid interest and any earlier holders’ claims are paid from it first; your share is what remains, before the protocol’s share.',
+      'If the borrower repays early, the whole term’s interest is still owed. The part for the time after now, about {{full}}, is yours, before the protocol’s share; the interest earned before now goes to the seller and any earlier holders.',
     ),
     loseAdvance: A('An advance against this position is open: what it is owed is paid first from what reaches the position.'),
     loseTopUp: A('The seller pays the extra interest at the listing’s rate for the rest of the term into the funds held for you, at the sale.'),
