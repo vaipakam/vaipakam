@@ -151,7 +151,7 @@ export async function readIntentGates(client: PublicClient, diamond: Hex, blockN
  * skip an intent that moved between them and still look complete, and a
  * gate read at another block could describe a different moment.
  */
-export async function readLenderIntents(client: PublicClient, diamond: Hex): Promise<IntentsRead> {
+export async function readLenderIntents(client: PublicClient, diamond: Hex, opts: { includeEmpty?: boolean } = {}): Promise<IntentsRead> {
   const blockNumber = await client.getBlockNumber();
   const atRead = client.getBlock({ blockNumber }).then((b) => b.timestamp);
   const read = <T>(abi: Abi, functionName: string, args?: readonly unknown[]) =>
@@ -168,14 +168,16 @@ export async function readLenderIntents(client: PublicClient, diamond: Hex): Pro
     // Each listed balance, then the owner's intents on that asset, at the
     // same block. A slot whose lend-until time has closed, or whose share of
     // the balance is below its smallest fill, could fill nothing now and is
-    // left out. A balance whose intents could not be read is not counted as
+    // left out, unless the caller asks for every slot (`includeEmpty`): a
+    // slot that buys an existing loan is judged on the loan's price, not on
+    // what it could lend new, so the cash-out door keeps it. A balance whose intents could not be read is not counted as
     // read, so the list reads as incomplete rather than as fewer lenders.
     const slots = await Promise.allSettled(rows.map((b) => read<readonly IntentSummary[]>(INTENT_VIEW, 'getOwnerAssetSlots', [b.owner, b.lendingAsset])));
     slots.forEach((r, k) => {
       if (r.status !== 'fulfilled') return;
       const b = rows[k]!;
       balances.set(balanceKey(b.owner, b.lendingAsset), b.balance);
-      intents.push(...r.value.filter((i) => i.couldFill > 0n));
+      intents.push(...(opts.includeEmpty ? r.value : r.value.filter((i) => i.couldFill > 0n)));
       scanned += 1;
     });
     if (offset + BigInt(INTENT_PAGE) >= all) break;

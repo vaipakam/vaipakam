@@ -94,7 +94,9 @@ export interface VaultCodeFacts {
   codeDelay: number | null;
   /** The account's protected posture; null when unread. */
   posture: PinPosture | null;
-  /** The protocol pause, which refuses a pin request (not a cancel). */
+  /** The protocol pause. A pin change is a safety setting and stays open
+   *  while the platform is paused (VLT-232), so this refuses nothing; the
+   *  review says the change stays open. Null when unread. */
   paused: boolean | null;
   /** The block's time in unix seconds. */
   chainNow: number;
@@ -325,7 +327,6 @@ export type PinRefusal =
   | { key: 'vaultCode.notDue'; at: number }
   | { key: 'vaultCode.locked' }
   | { key: 'vaultCode.cooldown'; at: number }
-  | { key: 'vaultCode.paused' }
   | { key: 'vaultCode.nothingToChange' };
 
 export function pinRefusals(action: PinAction, f: VaultCodeFacts, now: number): PinRefusal[] {
@@ -342,8 +343,6 @@ export function pinRefusals(action: PinAction, f: VaultCodeFacts, now: number): 
   if (f.posture === null) out.push({ key: 'vaultCode.unread' });
   else if (f.posture.enabled && f.posture.locked) out.push({ key: 'vaultCode.locked' });
   else if (f.posture.enabled && now < f.posture.cooldownUntil) out.push({ key: 'vaultCode.cooldown', at: f.posture.cooldownUntil });
-  if (f.paused === true) out.push({ key: 'vaultCode.paused' });
-  if (f.paused === null) out.push({ key: 'vaultCode.unread' });
   if (!pinChoices({ ...f, pendingPin: null }, now).includes(action)) out.push({ key: 'vaultCode.nothingToChange' });
   return out;
 }

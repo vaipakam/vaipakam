@@ -6,15 +6,19 @@ import { useCopy, type CopyAccess } from '../../shared/copy/useCopy';
 import { refusalFromError, StatedRefusal } from '../../shared/eligibility/refusal';
 import {
   cashLogs,
-  directSaleCall,
   listingCall,
+  MAX_SELL_NOW_SOURCES,
   quoteListing,
   readGetCash,
+  sameSource,
   searchedAll,
-  takeoverCall,
+  sellNowCall,
+  sourceKey,
   type CashLoan,
   type GetCash as GetCashRead,
   type RouteState,
+  type SellOption,
+  type SellSource,
 } from '../../shared/exit/getCash';
 import type { LoanView } from '../../shared/positions/loanView';
 import { parseDays, parseRateBps } from '../../shared/post/postModel';
@@ -32,7 +36,13 @@ import { Notice } from '../../shared/ui/Notice';
 import { formatBps, formatUtc, shortAddress } from '../../shared/ui/format';
 
 type Hex = `0x${string}`;
-type Route = 'handover' | 'sale' | 'list';
+type Route = 'now' | 'list';
+
+/** A route kept by an older build ('handover', 'sale') reads as the sale now. */
+function routeOf(stored: string | null): Route | null {
+  if (stored === null) return null;
+  return stored === 'list' ? 'list' : 'now';
+}
 
 /** The store key a loan's cash-out door keeps its state under. */
 export function getCashKey(loanId: bigint): string {
@@ -58,7 +68,7 @@ interface GetCashProps {
  */
 export function useCashFlowHeld(loanId: bigint): boolean {
   const key = getCashKey(loanId);
-  const [route] = useStoredValue<Route>(`${key}:route`);
+  const [route] = useStoredValue<string>(`${key}:route`);
   const entry = useTxEntry(key);
   return route !== null || holdsFlow(entry.phase);
 }
@@ -80,8 +90,8 @@ export function cashLoanOf(loanId: bigint, v: LoanView): CashLoan {
 /**
  * #3763 / #3760 — "Get cash from this loan" on a live ERC-20 loan, for the
  * lender position's holder. The entry always opens: Leave it comes first,
- * then Sell now (a handover at face value, or a sale into a standing buy
- * offer) and Sell at my price (a listing). A route that is not open says
+ * then Sell now (every buyer that would take the loan now, listed by what
+ * the seller receives, with its source) and Sell at my price (a listing). A route that is not open says
  * why and from when, in the protocol's words. Each signing route is a
  * review of exactly one call, dry-run from the wallet before it opens, and
  * measured from the transaction's own log.
@@ -92,7 +102,8 @@ export function GetCash(props: GetCashProps) {
   const { text, format } = copy;
   const key = getCashKey(loanId);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
-  const [route, setRoute] = useStoredValue<Route>(`${key}:route`);
+  const [storedRoute, setRoute] = useStoredValue<string>(`${key}:route`);
+  const route = routeOf(storedRoute);
   const entry = useTxEntry(key);
   const [read, setRead] = useState<GetCashRead | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +114,7 @@ export function GetCash(props: GetCashProps) {
   useEffect(() => {
     if (open !== true || inFlow) return;
     let live = true;
-    readGetCash(own, chain.diamondAddress, loan).then(
+    readGetCash(own, chain.diamondAddress, loan, v.loan.lenderTokenId).then(
       (x) => {
         if (!live) return;
         setError(null);
@@ -175,36 +186,38 @@ export function GetCash(props: GetCashProps) {
           <h4>{text('getCash.nowTitle')}</h4>
           {read === null && error === null && <p className="tier-b">{text('getCash.reading')}</p>}
           {read !== null && read.direct.kind === 'closed' && closedLines(read.direct, text('getCash.nowClosed'), 'get-cash-now-closed')}
-          {read !== null && read.direct.kind === 'open' && read.handover.kind === 'ready' && (
-            <div data-testid="get-cash-handover" data-receives={read.handover.receives.toString()}>
-              <p className="tier-a">{format('getCash.handoverValue', { amount: amount(read.handover.receives) })}</p>
+          {read !== null && read.direct.kind === 'open' && read.sellNow.options.length > 0 && (
+            <div data-testid="get-cash-options" data-count={read.sellNow.options.length} data-searched={searchedAll(read) ? 'all' : 'some'}>
+              <p className="tier-b">{text('getCash.optionsLead')}</p>
+              {!searchedAll(read) && <p className="tier-a">{text('getCash.optionsPartial')}</p>}
+              <ol className="get-cash-options">
+                {read.sellNow.options.map((o, n) => (
+                  <li key={n} data-testid="get-cash-option" data-kind={o.source.kind} data-received={o.received.toString()} data-offer={o.source.kind === 'buyOffer' ? o.source.offerId.toString() : ''}>
+                    <p className="tier-a">{sourceText(o.source, copy)}</p>
+                    <p className="tier-a">{format('getCash.optionReceive', { amount: amount(o.received) })}</p>
+                    {o.received < read.principal && <p className="tier-b">{format('getCash.optionCost', { cost: amount(read.principal - o.received) })}</p>}
+                    {o.held > 0n && <p className="tier-b">{format('getCash.saleHeldMoves', { amount: amount(o.held) })}</p>}
+                  </li>
+                ))}
+              </ol>
               <p className="tier-a">{text('getCash.interestStays')}</p>
-              <button type="button" className="btn btn-primary" onClick={() => setRoute('handover')} data-testid="get-cash-handover-go">
-                {text('getCash.handoverGo')}
+              <p className="tier-b">{format('getCash.nowRuns', { count: String(Math.min(read.sellNow.options.length, MAX_SELL_NOW_SOURCES)) })}</p>
+              <button type="button" className="btn btn-primary" onClick={() => setRoute('now')} data-testid="get-cash-now-go">
+                {text('getCash.nowGo')}
               </button>
             </div>
           )}
-          {read !== null && read.direct.kind === 'open' && read.handover.kind !== 'ready' && read.sale.kind === 'ready' && (
-            <div data-testid="get-cash-sale" data-net={read.sale.net.toString()} data-offer={read.sale.offerId.toString()}>
-              <p className="tier-a">{format('getCash.saleValue', { rate: formatBps(read.sale.rateBps), amount: amount(read.sale.net) })}</p>
-              {read.sale.net < read.principal && <p className="tier-a">{format('getCash.saleCost', { cost: amount(read.principal - read.sale.net) })}</p>}
-              {read.sale.held > 0n && <p className="tier-a">{format('getCash.saleHeldMoves', { amount: amount(read.sale.held) })}</p>}
-              <p className="tier-a">{text('getCash.interestStays')}</p>
-              <button type="button" className="btn btn-primary" onClick={() => setRoute('sale')} data-testid="get-cash-sale-go">
-                {text('getCash.saleGo')}
-              </button>
-            </div>
-          )}
-          {read !== null && read.direct.kind === 'open' && read.handover.kind !== 'ready' && read.sale.kind !== 'ready' && (
+          {read !== null && read.direct.kind === 'open' && read.sellNow.options.length === 0 && (
             <div data-testid="get-cash-now-none" data-searched={searchedAll(read) ? 'all' : 'some'}>
               <p className="tier-a">{text(searchedAll(read) ? 'getCash.nowNone' : 'getCash.nowNoneFound')}</p>
-              {read.handover.kind === 'none' &&
-                read.handover.refusals.map((r, n) => (
-                  <p key={n} className="tier-b">
-                    {format('getCash.handoverRefused', { reason: r.reason })}
-                  </p>
-                ))}
             </div>
+          )}
+          {read !== null && read.direct.kind === 'open' && read.sellNow.refused.length > 0 && (
+            <ul className="tier-b" data-testid="get-cash-refused">
+              {read.sellNow.refused.map((r, n) => (
+                <li key={n}>{format('getCash.sourceRefused', { who: sourceText(r.source, copy), reason: r.refusal.reason })}</li>
+              ))}
+            </ul>
           )}
         </li>
         <li data-testid="get-cash-list">
@@ -342,32 +355,47 @@ interface ListChoice {
   days: number;
 }
 
-/** The figures a route's review was built from, read again before signing. */
+/** The figures a route's review was built from, read again before signing.
+ *  A sale now carries every buyer found, best first: the transaction tries
+ *  them in that order and takes no less than the first pays now. */
 export type Plan =
-  | { route: 'handover'; owner: Hex; slot: number; receives: bigint }
-  | { route: 'sale'; offerId: bigint; rateBps: bigint; net: bigint; maxHeld: bigint; principal: bigint }
+  | { route: 'now'; options: SellOption[]; least: bigint; maxHeld: bigint; principal: bigint }
   | { route: 'list'; rateBps: bigint; days: number; minNet: bigint; maxHeld: bigint };
 
+/** A plan an older build stored ('handover', 'sale') is not reviewed again. */
+function currentPlan(p: unknown): Plan | null {
+  if (p === null || typeof p !== 'object') return null;
+  const r = (p as { route?: unknown }).route;
+  return r === 'now' || r === 'list' ? (p as Plan) : null;
+}
+
 function planKey(p: Plan): string {
-  if (p.route === 'handover') return `h:${p.owner}:${p.slot}:${p.receives}`;
-  if (p.route === 'sale') return `s:${p.offerId}:${p.net}:${p.maxHeld}:${p.principal}`;
+  if (p.route === 'now') return `n:${p.options.map((o) => `${sourceKey(o.source)}=${o.received}`).join(',')}:${p.least}:${p.maxHeld}`;
   return `l:${p.rateBps}:${p.days}:${p.minNet}:${p.maxHeld}`;
 }
 
 /**
  * Whether a fresh read of the plan still honours the one under review: the
- * same route and counterparty, at least as much for the lender, and no more
- * of the held payments swept. A listing's floor and a sale's net move with
- * every block when the rate differs from the loan's, so an improvement keeps
- * the reviewed figures (the transaction is sent with them) and only an
- * adverse change asks for a fresh review.
+ * same first buyer, at least as much for the lender, and no more of the held
+ * payments swept. A listing's floor and a sale's figure move with every block
+ * when a rate differs from the loan's, so an improvement keeps the reviewed
+ * figures (the transaction is sent with them) and only an adverse change asks
+ * for a fresh review.
  */
 export function planHolds(reviewed: Plan, next: Plan): boolean {
-  if (reviewed.route === 'handover')
-    return next.route === 'handover' && next.owner.toLowerCase() === reviewed.owner.toLowerCase() && next.slot === reviewed.slot && next.receives >= reviewed.receives;
-  if (reviewed.route === 'sale')
-    return next.route === 'sale' && next.offerId === reviewed.offerId && next.rateBps === reviewed.rateBps && next.net >= reviewed.net && next.maxHeld <= reviewed.maxHeld;
+  if (reviewed.route === 'now') {
+    if (next.route !== 'now') return false;
+    const first = next.options[0];
+    const was = reviewed.options[0];
+    return first !== undefined && was !== undefined && sameSource(first.source, was.source) && first.received >= reviewed.least && next.maxHeld <= reviewed.maxHeld;
+  }
   return next.route === 'list' && next.rateBps === reviewed.rateBps && next.days === reviewed.days && next.minNet >= reviewed.minNet && next.maxHeld <= reviewed.maxHeld;
+}
+
+/** Who a sale source is, in words. */
+export function sourceText(s: SellSource, copy: CopyAccess): string {
+  if (s.kind === 'buyOffer') return copy.format('getCash.srcBuyOffer', { id: s.offerId.toString(), rate: formatBps(s.rateBps) });
+  return copy.format(s.kind === 'takeover' ? 'getCash.srcTakeover' : 'getCash.srcBuyingSlot', { owner: s.owner });
 }
 
 /** One route's review and transaction. */
@@ -382,7 +410,8 @@ function CashFlow(props: GetCashProps & { route: Route; read: GetCashRead | null
   const key = getCashKey(loanId);
   const loan = cashLoanOf(loanId, v);
   const [list, setList] = useStoredValue<ListChoice>(`${key}:list`);
-  const [plan, setPlan] = useStoredValue<Plan>(`${key}:plan`);
+  const [storedPlan, setPlan] = useStoredValue<Plan>(`${key}:plan`);
+  const plan = currentPlan(storedPlan);
   const [planFor, setPlanFor] = useStoredValue<string>(`${key}:planFor`);
   /** The wallet and network the review was opened for, kept with it: a
    *  review opened for one wallet is never sent for another. */
@@ -402,24 +431,21 @@ function CashFlow(props: GetCashProps & { route: Route; read: GetCashRead | null
       ).value;
       return { route: 'list', rateBps: list.rateBps, days: list.days, minNet: q.minNet, maxHeld: q.maxHeld };
     }
-    const g = await readGetCash(own, diamond, loan);
+    const g = await readGetCash(own, diamond, loan, v.loan.lenderTokenId);
     if (g.direct.kind === 'closed') throw new StatedRefusal({ ...g.direct.refusals[0]!, reason: format('getCash.refused', { reason: g.direct.refusals[0]!.reason }) });
-    if (route === 'handover') {
-      if (g.handover.kind !== 'ready') throw new StatedRefusal({ code: 'NoHandover', reason: text(searchedAll(g) ? 'getCash.nowNone' : 'getCash.nowNoneFound'), reopensAt: null, remedy: null });
-      return { route: 'handover', owner: g.handover.owner, slot: g.handover.slot, receives: g.handover.receives };
-    }
-    if (g.sale.kind !== 'ready') throw new StatedRefusal({ code: 'NoBuyOffer', reason: text(searchedAll(g) ? 'getCash.nowNone' : 'getCash.nowNoneFound'), reopensAt: null, remedy: null });
-    // The sale is bound to the net and the held amount its preview showed.
-    return { route: 'sale', offerId: g.sale.offerId, rateBps: g.sale.rateBps, net: g.sale.net, maxHeld: g.sale.held, principal: g.principal };
+    const options = g.sellNow.options.slice(0, MAX_SELL_NOW_SOURCES);
+    const first = options[0];
+    if (first === undefined) throw new StatedRefusal({ code: 'NoBuyer', reason: text(searchedAll(g) ? 'getCash.nowNone' : 'getCash.nowNoneFound'), reopensAt: null, remedy: null });
+    // The sale takes no less than the best buyer pays now, and sweeps no more
+    // of the held payments than the previews showed.
+    return { route: 'now', options, least: first.received, maxHeld: g.sellNow.maxHeld, principal: g.principal };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route, list, own, diamond, loanId]);
 
   const callOf = (p: Plan, validUntil: bigint) =>
-    p.route === 'handover'
-      ? takeoverCall(loanId, p.owner, p.slot, validUntil)
-      : p.route === 'sale'
-        ? directSaleCall(loanId, p.offerId, p.net, p.maxHeld, validUntil)
-        : listingCall(loanId, p.rateBps, true, BigInt(p.days) * 86_400n, p.minNet, p.maxHeld, validUntil);
+    p.route === 'now'
+      ? sellNowCall(v.loan.lenderTokenId, p.options, p.least, p.maxHeld, validUntil)
+      : listingCall(loanId, p.rateBps, true, BigInt(p.days) * 86_400n, p.minNet, p.maxHeld, validUntil);
 
   const tx = useTrackedTx({
     key,
@@ -440,13 +466,9 @@ function CashFlow(props: GetCashProps & { route: Route; read: GetCashRead | null
     measure: async (receipt): Promise<LegOutcome[]> => {
       const got = cashLogs(receipt.logs, diamond, loanId);
       if (!plan) return [];
-      if (plan.route === 'handover') {
-        const label = format('getCash.legHandover', { amount: tokenAmount(got.takenOverPaid ?? plan.receives, loan.lending, meta, format) });
-        return [got.takenOverPaid !== null ? { status: 'done', label } : { status: 'not-done', label, reason: text('getCash.legMissing') }];
-      }
-      if (plan.route === 'sale') {
-        const label = text('getCash.legSold');
-        return [got.sold ? { status: 'done', label } : { status: 'not-done', label, reason: text('getCash.legMissing') }];
+      if (plan.route === 'now') {
+        const label = format('getCash.legSoldNow', { amount: tokenAmount(got.soldNow?.received ?? plan.least, loan.lending, meta, format) });
+        return [got.soldNow !== null ? { status: 'done', label } : { status: 'not-done', label, reason: text('getCash.legMissing') }];
       }
       const label = text('getCash.legListed');
       return [got.listed ? { status: 'done', label } : { status: 'not-done', label, reason: text('getCash.legMissing') }];
@@ -551,25 +573,19 @@ export function cashReceipt(p: Plan, loan: CashLoan, meta: TokenMetaMap | null, 
   const exact = (x: bigint) => exactTokenAmount(x, loan.lending, meta, format);
   const rows: ReceiptRow[] = [{ label: text('getCash.rowLoan'), value: { kind: 'text', text: format('getCash.loanValue', { id: loan.loanId.toString() }) }, binding: true }];
   const consequences: string[] = [];
-  if (p.route === 'handover') {
+  if (p.route === 'now') {
+    const first = p.options[0];
+    if (first !== undefined) rows.push({ label: text('getCash.rowBuyer'), value: { kind: 'text', text: sourceText(first.source, copy) }, binding: true });
     rows.push(
-      { label: text('getCash.rowTo'), value: { kind: 'text', text: format('getCash.toValue', { owner: p.owner }) }, binding: true },
-      { label: text('getCash.rowReceive'), value: { kind: 'amount', asset: loan.lending, amount: p.receives }, binding: true },
+      { label: text('getCash.rowReceiveLeast'), value: { kind: 'amount', asset: loan.lending, amount: p.least }, binding: true },
       { label: text('getCash.rowWhere'), value: { kind: 'text', text: text('getCash.whereVault') }, binding: true },
-      { label: text('getCash.rowFee'), value: { kind: 'text', text: text('getCash.feeNone') }, binding: true },
-      { label: text('getCash.rowEarned'), value: { kind: 'text', text: text('getCash.earnedValue') }, binding: false },
     );
-    consequences.push(text('getCash.loseLoan'), text('getCash.loseRewards'), text('getCash.loseFirst'));
-  } else if (p.route === 'sale') {
-    rows.push(
-      { label: text('getCash.rowOffer'), value: { kind: 'text', text: format('getCash.offerValue', { id: p.offerId.toString(), rate: formatBps(p.rateBps) }) }, binding: true },
-      { label: text('getCash.rowReceive'), value: { kind: 'amount', asset: loan.lending, amount: p.net }, binding: true },
-      { label: text('getCash.rowWhere'), value: { kind: 'text', text: text('getCash.whereVault') }, binding: true },
-      { label: text('getCash.rowCost'), value: { kind: 'text', text: exact(p.principal > p.net ? p.principal - p.net : 0n) }, binding: true },
-      { label: text('getCash.rowEarned'), value: { kind: 'text', text: text('getCash.earnedValue') }, binding: false },
-    );
+    if (p.principal > p.least) rows.push({ label: text('getCash.rowCost'), value: { kind: 'text', text: exact(p.principal - p.least) }, binding: true });
+    if (p.options.length > 1)
+      rows.push({ label: text('getCash.rowFallback'), value: { kind: 'text', text: format('getCash.fallbackValue', { count: String(p.options.length) }) }, binding: true });
     if (p.maxHeld > 0n) rows.push({ label: text('getCash.rowMaxHeld'), value: { kind: 'amount', asset: loan.lending, amount: p.maxHeld }, binding: true });
-    consequences.push(text('getCash.loseLoan'), text('getCash.loseRewards'), text('getCash.loseFirst'));
+    rows.push({ label: text('getCash.rowEarned'), value: { kind: 'text', text: text('getCash.earnedValue') }, binding: false });
+    consequences.push(text('getCash.loseLoan'), text('getCash.loseRewards'), text('getCash.loseNoneAtLeast'));
   } else {
     rows.push(
       { label: text('getCash.rowRate'), value: { kind: 'text', text: formatBps(p.rateBps) }, binding: true },
@@ -581,6 +597,6 @@ export function cashReceipt(p: Plan, loan: CashLoan, meta: TokenMetaMap | null, 
     if (p.maxHeld > 0n) rows.push({ label: text('getCash.rowMaxHeld'), value: { kind: 'amount', asset: loan.lending, amount: p.maxHeld }, binding: true });
     consequences.push(text('getCash.loseListing'), text('getCash.loseListingFloor'), text('getCash.loseLoan'), text('getCash.loseRewards'));
   }
-  const title = text(p.route === 'handover' ? 'getCash.handoverTitle' : p.route === 'sale' ? 'getCash.saleTitle' : 'getCash.listingTitle');
+  const title = text(p.route === 'now' ? 'getCash.nowSellTitle' : 'getCash.listingTitle');
   return { title, rows, consequences, prompts: 1, readAt: Date.now() };
 }
