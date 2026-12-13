@@ -4117,6 +4117,73 @@ contract PrecloseFacetTest is Test {
         assertEq(after_.lender, before_.lender, "lender unchanged by obligation transfer");
     }
 
+    /// @notice PLT-060: a flagged borrower-position holder cannot hand its
+    ///         obligation over: refused naming the leaving holder, and nothing
+    ///         changed: the loan's borrower, the holder's position and
+    ///         collateral, and the incoming borrower's offer.
+    /// @custom:spec PLT-060 functional flagged-leaving-holder
+    function test_PLT060_flaggedLeavingHolder_handoverRefused_nothingChanged() public {
+        vm.prank(newBorrower);
+        uint256 validOffer = OfferCreateFacet(address(diamond)).createTakeoverOffer(
+            activeLoanId,
+            LibVaipakam.CreateOfferParams({
+                integrator: address(0),
+                lifecycleFlex: 0,
+                offerType: LibVaipakam.OfferType.Borrower,
+                lendingAsset: mockERC20,
+                amount: PRINCIPAL,
+                interestRateBps: 500,
+                collateralAsset: mockCollateralERC20,
+                collateralAmount: COLLATERAL,
+                durationDays: 20,
+                assetType: LibVaipakam.AssetType.ERC20,
+                tokenId: 0,
+                quantity: 0,
+                creatorRiskAndTermsConsent: true,
+                prepayAsset: mockERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                collateralTokenId: 0,
+                collateralQuantity: 0,
+                allowsPartialRepay: false,
+                allowsPrepayListing: false,
+                allowsParallelSale: false,
+                amountMax: PRINCIPAL,
+                interestRateBpsMax: 500,
+                collateralAmountMax: COLLATERAL,
+                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
+                expiresAt: 0,
+                fillMode: LibVaipakam.FillMode.Partial,
+                refinanceTargetLoanId: 0,
+                useFullTermInterest: false,
+                linkKind: 0,
+                linkMarginBps: 0,
+                rateFarFromAverageAcknowledged: false
+            }),
+            type(uint64).max
+        );
+        LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
+
+        LibVaipakam.Loan memory before_ = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        address holder = LibTestPositionNFT.core(address(diamond)).ownerOf(before_.borrowerTokenId);
+        address holderVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder);
+        uint256 collBefore = ERC20(mockCollateralERC20).balanceOf(holderVault);
+
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(holder, true);
+
+        vm.prank(holder);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, holder));
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, validOffer, type(uint64).max);
+
+        LibVaipakam.Loan memory after_ = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        assertEq(after_.borrower, before_.borrower, "the loan's borrower is the same");
+        assertEq(uint8(after_.status), uint8(before_.status), "the loan's state is the same");
+        assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(before_.borrowerTokenId), holder, "the holder keeps the position");
+        assertEq(ERC20(mockCollateralERC20).balanceOf(holderVault), collBefore, "no collateral moved");
+        assertFalse(OfferCancelFacet(address(diamond)).getOffer(validOffer).accepted, "the incoming offer stands");
+    }
+
     /// @dev Covers precloseDirect _getOrCreateVault failure (line 709) in ERC20 path.
     ///      When getOrCreateUserVault fails for the lender during precloseDirect.
     function testPrecloseDirectGetLenderVaultFails() public {

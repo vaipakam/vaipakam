@@ -19,6 +19,8 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
 import {LibTestProtection as P} from "./helpers/LibTestProtection.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 
 /**
  * @title  RecoveryClawbackTest
@@ -249,6 +251,28 @@ contract RecoveryClawbackTest is SetupTest {
         (,, bool recovered) = _recovery();
         assertTrue(locked, "locked");
         assertTrue(recovered, "recovered");
+    }
+
+    /// PLT-060: a clawback would pay a flagged recovery address, so it is
+    ///         refused naming that address, and nothing changed: the free
+    ///         balance stays in the vault and the account is neither locked
+    ///         nor recovered.
+    /// @custom:spec PLT-060 functional flagged-recovery-address
+    function test_PLT060_flaggedRecoveryAddress_clawbackRefused_nothingChanged() public {
+        _protectWithRec();
+        _deposit(acct, 100 ether);
+        MockSanctionsList m = new MockSanctionsList();
+        vm.prank(owner);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(rec, true);
+
+        bytes memory data = abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(acct)));
+        _expectProtectRevert(acct, data, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, rec));
+
+        assertEq(tok.balanceOf(rec), 0, "nothing reached the flagged address");
+        assertEq(tok.balanceOf(address(vault)), 100 ether, "the balance stays in the vault");
+        (,, bool recovered) = _recovery();
+        assertFalse(recovered, "the account is not recovered");
     }
 
     function test_aSignerClawsBackUnderAThiefsLock() public {
