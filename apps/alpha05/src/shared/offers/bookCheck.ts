@@ -5,8 +5,9 @@
  * kept and shown with the chain's answer and a notice that the index
  * disagrees, never dropped and never shown with the index's figures alone.
  *
- * Compared: the offer's state, its creator, its amounts (asked, ceiling,
- * filled), its rates, its collateral, its term and its expiry. An expired
+ * Compared: the offer's state and every field the book shows from it (its
+ * creator, what is lent and its amounts, a rental fee's payment asset, the
+ * filled amount, its rates, its collateral, its term and its expiry). An expired
  * state on chain is not a disagreement by itself: expiry is lazy on chain
  * and the book already marks a lapsed offer from its expiry, which is
  * compared. A row whose chain records could not be read stays as the index
@@ -44,39 +45,63 @@ export interface CheckedRow {
   chainState: Exclude<OfferState, 'open'> | null;
 }
 
+/** Which part of the offer each chain-read field of a book row belongs to.
+ *  Every field `chainBookRow` fills from the chain is listed, and the type
+ *  makes the list complete: a field added to a book row fails to compile
+ *  until it is placed here, so nothing the book shows goes uncompared. The
+ *  three left out are not the chain's to say: the offer's id (the key both
+ *  readings share), what it is for (`kind`), and the two figures only the
+ *  index keeps (`moved`, `makerTerms`). */
+const FIELD_OF: Record<Exclude<keyof BookRow, 'id' | 'kind' | 'moved' | 'makerTerms'>, Exclude<BookField, 'state'>> = {
+  creator: 'creator',
+  // What is lent, not only how much: the side, the asset, its kind, the NFT
+  // and its unit count, and the asset a rental's daily fee is paid in.
+  offerType: 'amount',
+  assetType: 'amount',
+  lendingAsset: 'amount',
+  tokenId: 'amount',
+  quantity: 'amount',
+  amount: 'amount',
+  amountMax: 'amount',
+  prepayAsset: 'amount',
+  amountFilled: 'filled',
+  interestRateBps: 'rate',
+  interestRateBpsMax: 'rate',
+  collateralAssetType: 'collateral',
+  collateralAsset: 'collateral',
+  collateralTokenId: 'collateral',
+  collateralQuantity: 'collateral',
+  collateralAmount: 'collateral',
+  collateralAmountMax: 'collateral',
+  durationDays: 'term',
+  expiresAt: 'expiry',
+};
+const COMPARED = Object.keys(FIELD_OF) as (keyof typeof FIELD_OF)[];
+
+/** One field as compared: an address in lower case, anything else as text. */
+function norm(v: unknown): string {
+  return typeof v === 'string' ? v.toLowerCase() : String(v);
+}
+
 /** The parts of `row` the chain reads differently, in `BOOK_FIELDS` order. */
 export function indexDisagreement(row: BookRow, chain: ChainOffer): BookField[] {
-  const o = chain.stored;
-  const out: BookField[] = [];
-  if (chain.state !== 'open' && chain.state !== 'expired') out.push('state');
-  if (o.creator.toLowerCase() !== row.creator.toLowerCase()) out.push('creator');
-  // What is lent, not only how much: the asset, its kind, the NFT and its
-  // unit count, and which side the offer is on.
-  if (
-    o.offerType !== row.offerType ||
-    o.assetType !== row.assetType ||
-    o.lendingAsset.toLowerCase() !== row.lendingAsset.toLowerCase() ||
-    o.tokenId !== row.tokenId ||
-    o.quantity !== row.quantity ||
-    o.amount !== row.amount ||
-    o.amountMax !== row.amountMax
-  )
-    out.push('amount');
-  if (o.amountFilled !== row.amountFilled) out.push('filled');
-  if (o.interestRateBps !== row.interestRateBps || o.interestRateBpsMax !== row.interestRateBpsMax) out.push('rate');
-  const chainCollateralMax = chainBookRow(o).collateralAmountMax;
-  if (
-    o.collateralAssetType !== row.collateralAssetType ||
-    o.collateralAsset.toLowerCase() !== row.collateralAsset.toLowerCase() ||
-    o.collateralTokenId !== row.collateralTokenId ||
-    o.collateralQuantity !== row.collateralQuantity ||
-    o.collateralAmount !== row.collateralAmount ||
-    (row.collateralAmountMax !== null && chainCollateralMax !== row.collateralAmountMax)
-  )
-    out.push('collateral');
-  if (o.durationDays !== row.durationDays) out.push('term');
-  if (o.expiresAt !== row.expiresAt) out.push('expiry');
-  return out;
+  const c = chainBookRow(chain.stored);
+  const found = new Set<BookField>();
+  if (chain.state !== 'open' && chain.state !== 'expired') found.add('state');
+  for (const key of COMPARED) {
+    // A borrower request's collateral ceiling the index has not read is not
+    // a claim either way (#2382).
+    if (key === 'collateralAmountMax' && row.collateralAmountMax === null) continue;
+    if (norm(c[key]) !== norm(row[key])) found.add(FIELD_OF[key]);
+  }
+  return BOOK_FIELDS.filter((f) => found.has(f));
+}
+
+/** The compared fields of each row, for the check's key: when the index
+ *  files new terms for an offer (a rate change, a fill), the chain is read
+ *  again for them rather than an older reading being held against them. */
+export function bookFingerprint(rows: readonly BookRow[]): string[] {
+  return rows.map((r) => [r.id.toString(), ...COMPARED.map((k) => norm(r[k]))].join(':')).sort();
 }
 
 /** The row to show for `row` given what the chain says (undefined: not read). */
@@ -116,7 +141,7 @@ export async function readBookChecks(c: PublicClient, diamond: Hex, ids: readonl
 /** Every offer in `rows` as the chain reads it, on `chain`. */
 export function useBookChecks(chain: SupportedChain, rows: readonly BookRow[]) {
   const ids = [...new Set(rows.map((r) => r.id.toString()))].sort();
-  return useChainRead(['bookChecks', chain.diamondAddress, ...ids], (c) => readBookChecks(c, chain.diamondAddress as Hex, ids.map((i) => BigInt(i))), {
+  return useChainRead(['bookChecks', chain.diamondAddress, ...bookFingerprint(rows)], (c) => readBookChecks(c, chain.diamondAddress as Hex, ids.map((i) => BigInt(i))), {
     chain,
     enabled: ids.length > 0,
   });

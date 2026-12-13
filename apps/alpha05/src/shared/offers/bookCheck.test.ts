@@ -58,12 +58,25 @@ vi.mock('./reads', () => ({
 }));
 
 const { chainBookRow } = await import('./chainBook');
-const { checkRow, indexDisagreement, readBookChecks } = await import('./bookCheck');
+const { bookFingerprint, checkRow, indexDisagreement, readBookChecks } = await import('./bookCheck');
 
 /** The index's row for an offer the chain stores as `o`. */
 const indexRow = (o: StoredOffer) => ({ ...chainBookRow(o), kind: 'plain' as const, moved: false, makerTerms: 'current' as const });
 
 describe('index disagreement (#4427 item 6)', () => {
+  it('compares a rental fee\u2019s payment asset', () => {
+    const filed = indexRow(offer(7n));
+    const chain = offer(7n, { prepayAsset: '0x5555555555555555555555555555555555555555' });
+    expect(indexDisagreement(filed, { stored: chain, state: 'open' })).toEqual(['amount']);
+  });
+
+  it('the check key changes when the index files new terms for the same offer', () => {
+    const before = bookFingerprint([indexRow(offer(8n))]);
+    const after = bookFingerprint([indexRow(offer(8n, { interestRateBps: 900n, interestRateBpsMax: 900n }))]);
+    expect(after).not.toEqual(before);
+    expect(bookFingerprint([indexRow(offer(8n))])).toEqual(before);
+  });
+
   it('finds no disagreement where the index and the chain agree', () => {
     const o = offer(1n);
     expect(indexDisagreement(indexRow(o), { stored: o, state: 'open' })).toEqual([]);
