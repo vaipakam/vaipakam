@@ -1411,7 +1411,7 @@ contract HelperTest {
     /// @dev #3685 — the new-loan cap host and collateral concentration.
     ///      Mirrors `DeployDiamond._getCollateralConcentrationSelectors`.
     function getCollateralConcentrationFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](8);
+        selectors = new bytes4[](9);
         selectors[0] = CollateralConcentrationFacet.setConcentrationConfig.selector;
         selectors[1] = CollateralConcentrationFacet.setAssetConcentrationConfig.selector;
         selectors[2] = CollateralConcentrationFacet.getConcentrationConfig.selector;
@@ -1420,6 +1420,7 @@ contract HelperTest {
         selectors[5] = CollateralConcentrationFacet.newLoanInitLtvCapBps.selector;
         selectors[6] = CollateralConcentrationFacet.loanConcentrationAtInit.selector;
         selectors[7] = CollateralConcentrationFacet.getOpeningStamp.selector;
+        selectors[8] = CollateralConcentrationFacet.openingStampOutsideBound.selector; // #4475
     }
 
     /// @dev #3681 — the loan reserve and the standing instructions.

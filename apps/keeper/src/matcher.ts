@@ -562,12 +562,15 @@ const LIQUIDITY_LIQUID = 0;
 
 /**
  * #4475 — the opening stamp of each ERC-20 collateral a borrower's offer in
- * `offers` names, keyed by lower-cased address. One batched read for the lot;
- * an asset whose read fails is left out, so its offers are not dropped.
+ * `offers` names, keyed by lower-cased address. One read for the lot, under
+ * the run's read deadline (`settledRead`): an asset whose read fails or is
+ * still in flight at `deadlineMs` is left out, so its offers are not dropped
+ * and the filter never spends the walk's time.
  */
 export async function readOpeningStamps(
   ctx: KeeperContext,
   offers: readonly OfferLite[],
+  deadlineMs: number,
 ): Promise<Map<string, OpeningStamp>> {
   const assets = [
     ...new Set(
@@ -578,17 +581,16 @@ export async function readOpeningStamps(
   ] as Address[];
   const out = new Map<string, OpeningStamp>();
   if (assets.length === 0) return out;
-  let results: Awaited<ReturnType<typeof batchedRead>>;
+  let results: Awaited<ReturnType<typeof settledRead>>;
   try {
-    results = await batchedRead(
+    results = await settledRead(
       ctx.client,
       assets.flatMap((asset) => [
         { address: ctx.diamond, abi: OPENING_STAMP_ABI, functionName: 'checkLiquidity' as const, args: [asset] as const },
         { address: ctx.diamond, abi: OPENING_STAMP_ABI, functionName: 'getOpeningStamp' as const, args: [asset] as const },
       ]),
       `matcher chain=${ctx.chainId} openingStamp`,
-      undefined,
-      'unread', // one subrequest whatever happens; an unread stamp drops nothing
+      deadlineMs, // an unread stamp drops nothing
     );
   } catch (err) {
     console.log(`[matcher] chain=${ctx.chainId} opening stamp read failed: ${summarizeFailure(err, 200)}`);
@@ -2408,7 +2410,12 @@ async function runOfferMatcherTickForChain(
   }
   // #4475 — a borrower's offer whose bound the collateral's stamp would miss
   // now cannot be matched or filled; leave it out of this pass's walks.
-  const stamps = await readOpeningStamps(ctx, offers);
+  // The read stops at the run's read cutoff, like listing and hydration.
+  const stamps = await readOpeningStamps(
+    ctx,
+    offers,
+    Math.min(readCutoffMs(ctx.notAfterMs), tickStart + PER_CHAIN_WALL_TIME_BUDGET_MS),
+  );
   const { lenders, borrowers } = partitionByBucket(
     offers.filter((o) => !stampMissesBound(o, stamps.get(o.collateralAsset.toLowerCase()))),
   );

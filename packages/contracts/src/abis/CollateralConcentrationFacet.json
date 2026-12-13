@@ -211,6 +211,25 @@
   },
   {
     "type": "function",
+    "name": "openingStampOutsideBound",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "setAssetConcentrationConfig",
     "inputs": [
       {

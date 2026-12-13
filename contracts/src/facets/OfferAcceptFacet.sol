@@ -1886,7 +1886,11 @@ contract OfferAcceptFacet is
         // consumes it, so `_acceptOffer` reverts `TakeoverOfferNotFillable`.
         // Ordered where `_acceptOffer` orders it, beside the collection-parent
         // refusal. APPENDED.
-        TakeoverOffer
+        TakeoverOffer,
+        // #4475 — the collateral's opening stamp is outside the bound the
+        // borrower offer carries; loan creation reverts
+        // `OpeningStampBelowBound`. Appended.
+        OpeningStampOutsideBound
     }
 
     /// @notice Projection of the loan that would land if the supplied

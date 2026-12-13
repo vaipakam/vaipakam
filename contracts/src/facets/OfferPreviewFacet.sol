@@ -25,6 +25,7 @@ import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
+import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
 import {ReferralFacet} from "./ReferralFacet.sol";
@@ -555,6 +556,13 @@ contract OfferPreviewFacet {
         // same entry, so a fill the guard would refuse is reported here.
         if (!_priceGuardsClear(s, offerId, 0)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.PriceGuardRefused;
+            return preview;
+        }
+
+        // #4475 — loan creation stamps the collateral inside the bound a
+        // borrower's offer carries (the host answers false for any other).
+        if (CollateralConcentrationFacet(address(this)).openingStampOutsideBound(offerId)) {
+            preview.errorCode = OfferAcceptFacet.AcceptError.OpeningStampOutsideBound;
             return preview;
         }
 

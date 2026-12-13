@@ -39,16 +39,23 @@ import {CollateralConcentrationFacet} from "../facets/CollateralConcentrationFac
  *         liquid stamps no line and no discount, so it meets any bound.
  */
 library LibCollateralStamp {
-    /// @notice #4475 — the borrower's bound on what a stamp may record. A
-    ///         bound of none is `minLiquidationLtvBps = 0` and
-    ///         `maxLiqDiscountBps = 10000`.
+    /// @notice #4475 — the borrower's bound on what a stamp may record.
+    ///         "No bound" is `minLiquidationLtvBps = 0` and
+    ///         `maxLiqDiscountBps = 10000` ({none}); a client that does not
+    ///         set a bound must sign exactly that. The two fields are not
+    ///         symmetric: a zero `minLiquidationLtvBps` accepts any line,
+    ///         but a zero `maxLiqDiscountBps` accepts NO discount, so it
+    ///         refuses every liquid collateral that stamps one (fails
+    ///         closed). Collateral that is not liquid meets any bound.
     struct Bound {
         uint16 minLiquidationLtvBps; // the lowest liquidation line accepted
         uint16 maxLiqDiscountBps; // the largest liquidation discount accepted
     }
 
     /// @notice #4475 — the stamp would record a liquidation line below the
-    ///         borrower's bound, or a discount above it.
+    ///         borrower's bound, or a discount above it. A `boundDiscountBps`
+    ///         of 0 means the borrower accepted no discount at all (see
+    ///         {Bound}), so any stamped discount raises this.
     /// @param  lineBps          The liquidation line the stamp would record.
     /// @param  boundLineBps     The lowest line the borrower accepts.
     /// @param  discountBps      The discount the stamp would record.
@@ -87,12 +94,16 @@ library LibCollateralStamp {
         loan.initLtvCapBpsAtInit = uint16(assetCap);
         if (level != 0 || !fresh) LibVaipakam.storageSlot().loanConcentrationAtInit[loan.id] = level;
         _stampLiqDiscount(loan, fresh);
-        _requireInsideBound(loan, bound);
+        requireInsideBound(loan, bound);
     }
 
-    /// @dev #4475 — the one check of the borrower's bound, on the figures
-    ///      just recorded.
-    function _requireInsideBound(LibVaipakam.Loan storage loan, Bound memory bound) private view {
+    /// @notice #4475 — the one check of the borrower's bound, on the figures
+    ///         the loan records: run after a fresh stamp, and by a step that
+    ///         hands a loan's existing stamp to a new borrower (the
+    ///         obligation handover), which stamps nothing. A loan whose
+    ///         collateral is not liquid records no stamp and meets any bound.
+    function requireInsideBound(LibVaipakam.Loan storage loan, Bound memory bound) internal view {
+        if (loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid) return;
         uint256 line = loan.liquidationLtvBpsAtInit;
         uint256 discount = loan.liqDiscountBpsAtInit;
         if (line < bound.minLiquidationLtvBps || discount > bound.maxLiqDiscountBps) {
