@@ -209,8 +209,31 @@ library LibBorrowing {
     ///         stored list, then record the loan. The caller has checked who
     ///         may add and whether the loan may carry the borrowing's
     ///         settings; this checks the loan and the pair.
+    ///         While the borrowing keeps places for a rate auction, the cap
+    ///         for any other loan is the lower of the cap in force and the
+    ///         one recorded at the auction's open (#4132 AUC-056b): a cap
+    ///         raised and lowered again while the auction settles can then
+    ///         never let other loans take the places kept for it.
     function add(LibVaipakam.Storage storage s, uint256 b, uint256 loanId) internal {
-        _add(s, b, loanId, cap(s), keptPlaces(s, b));
+        (uint256 c, uint256 kept) = ordinaryCap(s, b);
+        _add(s, b, loanId, c, kept);
+    }
+
+    /// @notice The one rule for how many loans borrowing `b` may list for any
+    ///         loan that is not a rate auction's own: the cap that applies and
+    ///         the places the list must leave free. Read by {add} and by every
+    ///         room a preview states, so the two cannot differ.
+    function ordinaryCap(LibVaipakam.Storage storage s, uint256 b)
+        internal
+        view
+        returns (uint256 c, uint256 kept)
+    {
+        c = cap(s);
+        kept = keptPlaces(s, b);
+        if (kept != 0) {
+            uint256 atOpen = s.rateAuctions[s.borrowings[b].rateAuctionId].loanCap;
+            if (atOpen < c) c = atOpen;
+        }
     }
 
     /// @notice #4132 AUC-056b — add a rate auction's loan to the borrowing

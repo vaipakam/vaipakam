@@ -11,6 +11,7 @@ import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibLendingBalance} from "../libraries/LibLendingBalance.sol";
@@ -374,6 +375,11 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
                 && sel != LibEncumbrance.LendingBalanceInsufficient.selector
                 && sel != LibLendingBalance.LendingSlotLimitReached.selector
                 && sel != LibLendingBalance.LendingClosingDayLimitReached.selector
+                // The bidder's own protected account, locked or retired since
+                // it bid (RateAuctionDesign.md section 5: it stops only that
+                // party's loans).
+                && sel != LibProtectedAccount.ProtectedVaultLocked.selector
+                && sel != LibProtectedAccount.AccountRetired.selector
         ) return false;
         uint256 who;
         // The first argument, the wallet the refusal names.

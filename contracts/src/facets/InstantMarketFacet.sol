@@ -708,9 +708,11 @@ contract InstantMarketFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             if (br.lendingAsset != req.lendingAsset || br.collateralAsset != req.collateralAsset) {
                 revert LibBorrowing.BorrowingPairMismatch(b, 0);
             }
-            uint256 n = LibBorrowing.countedCount(s, b);
-            if (n >= room) revert LibBorrowing.BorrowingFull(b, room);
-            room -= n;
+            // The add's own rule: the places a rate auction keeps are not room.
+            (uint256 c, uint256 kept) = LibBorrowing.ordinaryCap(s, b);
+            uint256 n = LibBorrowing.countedCount(s, b) + kept;
+            if (n >= c) revert LibBorrowing.BorrowingFull(b, c);
+            room = c - n;
         }
         if (room < maxFills) maxFills = room;
     }

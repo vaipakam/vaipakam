@@ -16,6 +16,8 @@ import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {LibRiskAccess} from "../src/libraries/LibRiskAccess.sol";
 import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
@@ -307,6 +309,21 @@ contract RateAuctionTest is SetupTest {
         RateAuctionFacet.OpenRequest memory r = _req();
         vm.prank(taker);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockCollateralERC20));
+        RateAuctionFacet(address(diamond)).openRateAuction(r);
+    }
+
+    /// An auction loan carries no periodic cadence, so a multi-year term the
+    /// cadence rule refuses without one is refused at the open, before any
+    /// collateral or bid is held, not found at the settle.
+    function test_open_refusedMultiYearTermWhileAnnualFloorBinds() public {
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setMaxOfferDurationDays(730);
+        vm.prank(owner);
+        NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(true);
+        RateAuctionFacet.OpenRequest memory r = _req();
+        r.termDays = 400;
+        vm.prank(taker);
+        vm.expectPartialRevert(IVaipakamErrors.CadenceNotAllowed.selector);
         RateAuctionFacet(address(diamond)).openRateAuction(r);
     }
 
@@ -872,6 +889,29 @@ contract RateAuctionTest is SetupTest {
         assertEq(left, COLL - 4_000 ether * COLL / WANT, "the collateral no loan took");
     }
 
+    /// AUC-063a, design section 5: a bidder that locks its protected
+    /// account after bidding stops only its own loan. Its bid is skipped
+    /// with the lock's own refusal and the settle opens the next bid.
+    function test_settle_skipsBidderWhoseProtectedAccountLocked() public {
+        uint256 id = _open(_req());
+        uint256 cheap = _bid(bidderA, id, 6_000 ether, 800);
+        uint256 dear = _bid(bidderB, id, 4_000 ether, 900);
+        vm.warp(_view(id).auction.closeAt);
+        _settle().closeRateAuction(id);
+        LibTestProtection.enableWithNfts(address(diamond), bidderA, 2 days);
+        LibTestProtection.lock(address(diamond), bidderA, bidderA);
+        bytes memory reason = abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, bidderA);
+        (uint256 opened, bool done, RateAuctionSettleFacet.SettleOutcome[] memory out) =
+            _settle().settleRateAuction(id, 2);
+        assertEq(opened, 1, "the next bid still opens");
+        assertTrue(done);
+        assertEq(out[0].bidId, cheap);
+        assertEq(out[0].outcome, LibRateAuction.SETTLE_SKIPPED, "the bidder's own lock, not shared");
+        assertEq(out[0].reason, reason);
+        assertEq(out[1].bidId, dear);
+        assertEq(out[1].outcome, LibRateAuction.SETTLE_OPENED);
+    }
+
     /// AUC-063a: a shared refusal (the pair's price) spends no turn: the
     /// settle reports the bid waiting, stops, and opens it once the price
     /// is back; the bids behind it keep their order.
@@ -1111,6 +1151,54 @@ contract RateAuctionTest is SetupTest {
         assertEq(BorrowingFacet(address(diamond)).getBorrowingLoans(b1).length, 2);
     }
 
+    /// AUC-056b: a cap raised while the auction settles does not let other
+    /// loans take its kept places: while places are kept, other loans join
+    /// under the lower of the cap in force and the cap recorded at the open,
+    /// so the auction's loan still opens after the cap is lowered again.
+    function test_settle_keptPlacesSurviveCapRaisedThenLowered() public {
+        vm.prank(owner);
+        BorrowingFacet(address(diamond)).setBorrowingConfig(4);
+        vm.prank(owner);
+        RateAuctionFacet(address(diamond)).setRateAuctionSettings(1_000, 100, 72 hours, 6 hours, 1_000, 4);
+        RateAuctionFacet.OpenRequest memory r = _req();
+        r.smallestBid = 5_000 ether; // 2 x 10,000 / 4
+        uint256 first = _open(r);
+        _bid(bidderA, first, 5_000 ether, 800);
+        uint256 a2 = _bid(bidderB, first, 5_000 ether, 800);
+        uint256[3] memory others;
+        uint256[3] memory otherBids;
+        for (uint256 i; i < 3; ++i) {
+            others[i] = _open(r);
+            otherBids[i] = _bid(bidderC, others[i], WANT, 800);
+        }
+        vm.warp(_view(first).auction.closeAt);
+        _settle().closeRateAuction(first);
+        _settleNext(first, 1);
+        uint256 b1 = _view(first).auction.borrowingId;
+        uint256[3] memory otherLoans;
+        for (uint256 i; i < 3; ++i) {
+            _settle().closeRateAuction(others[i]);
+            _settleNext(others[i], 1);
+            otherLoans[i] = RateAuctionFacet(address(diamond)).getAuctionBid(otherBids[i]).loanId;
+        }
+
+        vm.prank(owner);
+        BorrowingFacet(address(diamond)).setBorrowingConfig(16);
+        vm.startPrank(taker);
+        BorrowingFacet(address(diamond)).gather(b1, otherLoans[0]);
+        BorrowingFacet(address(diamond)).gather(b1, otherLoans[1]);
+        // One listed, two others and one kept place fill the recorded cap.
+        vm.expectRevert(abi.encodeWithSelector(LibBorrowing.BorrowingFull.selector, b1, 4));
+        BorrowingFacet(address(diamond)).gather(b1, otherLoans[2]);
+        vm.stopPrank();
+
+        vm.prank(owner);
+        BorrowingFacet(address(diamond)).setBorrowingConfig(2);
+        assertEq(_settleNext(first, 1), 1, "the kept place still takes the auction's loan");
+        assertEq(RateAuctionFacet(address(diamond)).getAuctionBid(a2).state, LibRateAuction.BID_LOAN_OPENED);
+        assertEq(BorrowingFacet(address(diamond)).getBorrowingLoans(b1).length, 4);
+    }
+
     /// AUC-056b: a place kept for a loan that never opened is given up at the
     /// end time.
     function test_settle_placeGivenUpAtEndTime() public {
@@ -1176,6 +1264,49 @@ contract RateAuctionTest is SetupTest {
         vm.warp(_view(id).auction.closeAt);
         _settle().closeRateAuction(id);
         assertEq(_settleNext(id, 1), 1, "committed at level 1, the loan opens");
+    }
+
+    /// AUC-065, design 13 item 4: the strict-mode standing is recorded
+    /// whatever the pair's class at the commitment. A bidder in strict mode
+    /// with no acknowledgement bids on a top-tier pair; the pair falls to
+    /// the mid tier before the settle, and the bid is skipped with the
+    /// acknowledgement refusal (the standing it committed with, not a pass).
+    function test_settle_strictModeRecordedWhateverThePairClass() public {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(3))
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockERC20),
+            abi.encode(uint8(3))
+        );
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
+        vm.prank(taker);
+        RiskAccessFacet(address(diamond)).setVaultRiskTier(1);
+        vm.prank(bidderA);
+        RiskAccessFacet(address(diamond)).setVaultRiskTier(1);
+        vm.prank(bidderA);
+        RiskAccessFacet(address(diamond)).setRiskStrictMode(true);
+        uint256 id = _open(_req());
+        uint256 b = _bid(bidderA, id, WANT, 800);
+        vm.warp(_view(id).auction.closeAt);
+        _settle().closeRateAuction(id);
+        // The collateral falls to the mid tier before the settle.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(1))
+        );
+        (uint256 opened, bool done, RateAuctionSettleFacet.SettleOutcome[] memory out) =
+            _settle().settleRateAuction(id, 1);
+        assertEq(opened, 0, "no acknowledgement at the commitment, no loan");
+        assertTrue(done);
+        assertEq(out[0].bidId, b);
+        assertEq(out[0].outcome, LibRateAuction.SETTLE_SKIPPED);
+        assertEq(bytes4(out[0].reason), LibRiskAccess.MidTierPairNotAcknowledged.selector);
     }
 
     /// AUC-056a: settle gas for 1, 3 and 8 loans (8 is the largest auction

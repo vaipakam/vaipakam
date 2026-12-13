@@ -286,6 +286,21 @@ library LibRiskAccess {
         if (_pairRequiredLevel(p) != LibVaipakam.RiskAccessLevel.BroadLiquid) {
             return false;
         }
+        return strictModeWouldBlock(s, actor, p);
+    }
+
+    /// @notice Whether `actor`'s strict mode, as it stands now, would block
+    ///         this pair IF the pair required the mid tier: strict mode in
+    ///         effect and no fresh, armed acknowledgement for it. Unlike
+    ///         {midTierStrictBlock} it does not read the pair's present class,
+    ///         so a standing recorded at a commitment (#4132, the rate
+    ///         auction) can be tested later against the class the pair has
+    ///         then.
+    function strictModeWouldBlock(
+        LibVaipakam.Storage storage s,
+        address actor,
+        PairId memory p
+    ) internal view returns (bool) {
         return _strictModeEffective(s, actor)
             && !_midTierAckEffective(s, actor, pairKey(p));
     }

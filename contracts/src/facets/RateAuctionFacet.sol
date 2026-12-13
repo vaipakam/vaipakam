@@ -24,6 +24,8 @@ import {RiskPreviewFacet} from "./RiskPreviewFacet.sol";
 import {RiskAccessFacet} from "./RiskAccessFacet.sol";
 import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {IntegratorFacet} from "./IntegratorFacet.sol";
+import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
+import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
 
 /**
  * @title  RateAuctionFacet
@@ -702,6 +704,22 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
         if (r.termDays == 0 || r.termDays > LibVaipakam.cfgMaxOfferDurationDays()) {
             revert IVaipakamErrors.ParameterOutOfRange("termDays", r.termDays, 1, LibVaipakam.cfgMaxOfferDurationDays());
         }
+        // Every auction loan carries no periodic cadence, so the term must be
+        // one the cadence rule admits without one (a multi-year term is
+        // refused while the annual floor binds); asked of the rule's one
+        // host, with both legs liquid ERC-20 as every auction pair is.
+        OfferPreviewFacet(address(this)).requireCadenceAdmitted(
+            LibCadenceAdmission.Terms({
+                lendingAsset: r.lendingAsset,
+                amount: r.smallestBid,
+                durationDays: r.termDays,
+                cadence: LibVaipakam.PeriodicInterestCadence.None,
+                assetType: LibVaipakam.AssetType.ERC20,
+                collateralAssetType: LibVaipakam.AssetType.ERC20,
+                principalLiquidity: LibVaipakam.LiquidityStatus.Liquid,
+                collateralLiquidity: LibVaipakam.LiquidityStatus.Liquid
+            })
+        );
         if (r.maxRateBps == 0 || r.maxRateBps > LibVaipakam.MAX_INTEREST_BPS) {
             revert IVaipakamErrors.ParameterOutOfRange("maxRateBps", r.maxRateBps, 1, LibVaipakam.MAX_INTEREST_BPS);
         }
@@ -857,7 +875,10 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
 
     /// @dev The party's risk-access standing as it commits (design 13 item 4,
     ///      AUC-015, AUC-037): the effective tier, and that its strict mode
-    ///      does not block the pair.
+    ///      would not block the pair if the pair required the mid tier. Read
+    ///      whatever the pair's class is now, so a pair that becomes mid tier
+    ///      before the settle is tested against the acknowledgement the party
+    ///      held when it committed.
     function _standing(LibVaipakam.Storage storage s, address party, address lendingAsset, address collateralAsset)
         private
         view
@@ -865,7 +886,7 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
     {
         return LibRateAuction.packStanding(
             uint8(LibRiskAccess.effectiveTier(s, party)),
-            !LibRiskAccess.midTierStrictBlock(s, party, _pair(lendingAsset, collateralAsset))
+            !LibRiskAccess.strictModeWouldBlock(s, party, _pair(lendingAsset, collateralAsset))
         );
     }
 
