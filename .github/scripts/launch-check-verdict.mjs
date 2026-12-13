@@ -9,6 +9,7 @@
 //   LAUNCH_CHECK_PAUSED=<asset address>   (one per asset paused now)
 //   LAUNCH_CHECK_PRICE_SOURCES=<counts>|ok|differs|unknown   (#3937)
 //   LAUNCH_CHECK_FLASH=<fee bounds; probe counts>|ok|differs|unknown   (#3937)
+//   LAUNCH_CHECK_GRACE=<grace read back; row counts>|ok|differs|unknown   (#4423)
 //   LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
 //   LAUNCH_CHECK_ADDRESS_PLAN=<counts>|ok|differs|unknown   (#4365)
 //   LAUNCH_CHECK_TOKEN_IDS=<what was read>|ok|differs|unknown   (#4365)
@@ -96,6 +97,9 @@ export function judge(log, pauseLogText = '', slug = '') {
   // printed; a run that predates them prints neither.
   let plan = null;
   let tokenIds = null;
+  // #4423: the grace schedule. Read when printed; a run that predates it
+  // does not print it.
+  let grace = null;
   const paused = new Set();
   for (const raw of log.split(/\r?\n/)) {
     const line = raw.trim();
@@ -108,6 +112,7 @@ export function judge(log, pauseLogText = '', slug = '') {
     else if ((m = /^LAUNCH_CHECK_PRICE_SOURCES=(.*)\|(ok|differs|unknown)$/.exec(line))) sources = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_FLASH=(.*)\|(ok|differs|unknown)$/.exec(line))) flash = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_ADDRESS_PLAN=(.*)\|(ok|differs|unknown)$/.exec(line))) plan = { text: m[1], status: m[2] };
+    else if ((m = /^LAUNCH_CHECK_GRACE=(.*)\|(ok|differs|unknown)$/.exec(line))) grace = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_TOKEN_IDS=(.*)\|(ok|differs|unknown)$/.exec(line))) tokenIds = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_PAUSED=(0x[0-9a-fA-F]{40})$/.exec(line))) paused.add(m[1].toLowerCase());
   }
@@ -147,6 +152,10 @@ export function judge(log, pauseLogText = '', slug = '') {
   }
   if (tokenIds && tokenIds.status !== 'ok') {
     problems.push({ text: `position token ids — ${tokenIds.text}`, key: `token-ids:${tokenIds.status}` });
+  }
+  // The grace schedule (#4423): the key carries the status only.
+  if (grace && grace.status !== 'ok') {
+    problems.push({ text: `grace schedule — ${grace.text}`, key: `grace:${grace.status}` });
   }
   // The script's own verdict and the lines must agree: a pass with a
   // difference listed (or the reverse) is a broken run, not a pass.
@@ -263,6 +272,12 @@ function selftest() {
   const tiU = judge(`${ap}LAUNCH_CHECK_ADDRESS_PLAN=7 rows: 7 hold, 0 differ, 0 unknown|ok\nLAUNCH_CHECK_TOKEN_IDS=base not read|unknown\nLAUNCH_CHECK_VERDICT=unknown`);
   ok(tiU.verdict === 'unknown' && tiU.problems[0].key === 'token-ids:unknown', 'an unread token id base is unknown');
   ok(judge(`${ap}LAUNCH_CHECK_ADDRESS_PLAN=7 rows: 6 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a plan difference is broken');
+  const grOk = judge(`${ap}LAUNCH_CHECK_GRACE=grace 1d 21600s, 6d 21600s, 7d 86400s; 6 rows, 0 differ|ok\nLAUNCH_CHECK_VERDICT=pass`);
+  ok(!grOk.broken && grOk.problems.length === 0, 'the expected grace schedule passes');
+  const grD = judge(`${ap}LAUNCH_CHECK_GRACE=grace 1d 3600s, 6d 3600s, 7d 86400s; 0 rows, 6 differ|differs\nLAUNCH_CHECK_VERDICT=differences`);
+  ok(grD.problems.length === 1 && grD.problems[0].key === 'grace:differs', 'the compiled 1-hour default differs');
+  ok(judge(`${ap}LAUNCH_CHECK_GRACE=the grace rows are unreadable|unknown\nLAUNCH_CHECK_VERDICT=unknown`).problems[0].key === 'grace:unknown', 'unread grace is unknown');
+  ok(judge(`${ap}LAUNCH_CHECK_GRACE=grace 1d 3600s; 0 rows, 6 differ|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a grace difference is broken');
   if (failed) process.exit(1);
   console.log('launch-check-verdict selftest: ok');
 }

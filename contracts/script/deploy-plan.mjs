@@ -60,7 +60,7 @@ export const CHAINS = {
 export const CARRIED = 'carried from the deployment being replaced, not an owner decision';
 const ROLE_RE = /^[A-Z][A-Z0-9_]*_ROLE$/;
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
-const SIG_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\([a-z0-9,\[\]]*\)$/;
+const SIG_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\(([a-z0-9,\[\]]|\([a-z0-9,\[\]]+\))*\)$/; // #4423: a tuple-list parameter, such as (uint256,uint256)[]
 const GETTER_RE = /^[a-zA-Z_][a-zA-Z0-9_]*\([a-z0-9,\[\]]*\)\([a-z0-9,\[\]()]+\)$/;
 
 /** Every `*_ENABLED` flag the keeper's environment type names. */
@@ -97,9 +97,32 @@ export function addressGetters(root = REPO_ROOT) {
 
 const MIN_REASON = 20;
 
-/** A setting's setter arguments, getter arguments and expected read-back words. */
+/**
+ * A setting's setter arguments, getter arguments and expected read-back words.
+ * An argument is one plain word, or (#4423) a list for an array parameter:
+ * each item a plain word, or a list of plain words for a tuple. A setter
+ * such as setGraceBuckets((uint256,uint256)[]) takes its whole schedule that
+ * way, as [["7","21600"],["30","86400"],...].
+ */
 export const settingArgs = (s) => s.args ?? (s.value === undefined ? [] : [s.value]);
 export const settingExpect = (s) => s.expect ?? (s.value === undefined ? [] : [s.value]);
+
+/** Every plain word in a setting's arguments, list arguments flattened. */
+export const argWords = (args) => args.flatMap((a) => (Array.isArray(a) ? a.flatMap((t) => (Array.isArray(t) ? t : [t])) : [a]));
+
+/** One argument as cast reads it: a word as is, a list as '[(a,b),(c,d)]'. */
+export const castArg = (a) => (Array.isArray(a) ? `'[${a.map((t) => (Array.isArray(t) ? `(${t.join(',')})` : t)).join(',')}]'` : a);
+
+/**
+ * The read-backs of a setting: the getter at its getterArgs against its
+ * expected words, then (#4423) each of `reads`, the same getter at other
+ * arguments, for a setting one read cannot show whole (a schedule read back
+ * at several loan lengths).
+ */
+export const settingReads = (s) => [
+  { getterArgs: s.getterArgs ?? [], expect: settingExpect(s) },
+  ...(s.reads ?? []).map((r) => ({ getterArgs: r.getterArgs ?? [], expect: r.expect ?? [] })),
+];
 
 export const canonicalOf = (d) => Object.entries(d.chains).find(([, c]) => c.role === 'canonical')?.[0];
 export const settingChains = (s, d) => (s.chains === 'all' ? Object.keys(d.chains) : s.chains);
@@ -159,9 +182,19 @@ export function validate(d, { flags, terms, getters }) {
     const where = `settings[${i}] ${s.setter ?? ''}`;
     if (!SIG_RE.test(s.setter ?? '')) p.push(`${where}: setter must be a signature like setX(bool)`);
     if (!GETTER_RE.test(s.getter ?? '')) p.push(`${where}: getter must be a signature with its return, like getX()(bool)`);
-    const words = [...settingArgs(s), ...(s.getterArgs ?? []), ...settingExpect(s)];
+    const listArgs = settingArgs(s).filter(Array.isArray);
+    if (listArgs.some((a) => !a.length || a.some((t) => Array.isArray(t) && (!t.length || t.some(Array.isArray))))) {
+      p.push(`${where}: a list argument needs items, each a plain word or a list of plain words`);
+    }
+    if (s.reads !== undefined && (!Array.isArray(s.reads) || s.reads.some((r) => !Array.isArray(r?.expect) || !r.expect.length || (r.getterArgs !== undefined && !Array.isArray(r.getterArgs))))) {
+      p.push(`${where}: reads must be a list of { getterArgs, expect } with expected words`);
+    }
+    const reads = settingReads(s);
+    const words = [...argWords(settingArgs(s)), ...reads.flatMap((r) => [...(Array.isArray(r.getterArgs) ? r.getterArgs : [r.getterArgs]), ...(Array.isArray(r.expect) ? r.expect : [r.expect])])];
     if (!settingArgs(s).length || !settingExpect(s).length) p.push(`${where}: needs value, or args and expect`);
-    if (words.some((w) => typeof w !== 'string' || !w || /[#'"`$\\\s(),]/.test(w))) p.push(`${where}: each value must be one plain word`);
+    // An allow-list, not a deny-list: a word reaches the shell unquoted, so
+    // anything but letters, digits and . _ : - is refused (#4423).
+    if (words.some((w) => typeof w !== 'string' || !/^[A-Za-z0-9_.:-]+$/.test(w))) p.push(`${where}: each value must be one plain word`);
     if (typeof s.source !== 'string' || s.source.length < 10) p.push(`${where}: source must say where the value comes from (an owner decision, or "${CARRIED}")`);
     else if (s.source === CARRIED && d.network === 'mainnet') p.push(`${where}: a mainnet value is the owner's to decide; a carried row is refused`);
     const on = s.chains === 'all' ? slugs : s.chains;
@@ -367,12 +400,14 @@ export function buildPlan(d, { anchor, terms, desiredDigest, desiredPath }) {
   for (const s of ordered) {
     for (const st of d.settings ?? []) {
       if (!settingChains(st, d).includes(s)) continue;
-      const exp = settingExpect(st);
-      const gargs = (st.getterArgs ?? []).map((a) => ` ${a}`).join('');
-      cmd(s, `${on(s)} vk_cast_send ADMIN "$D" '${st.setter}' ${settingArgs(st).join(' ')} --rpc-url "$R"`);
-      // The read-back compares the first words of the getter's output, with
+      cmd(s, `${on(s)} vk_cast_send ADMIN "$D" '${st.setter}' ${settingArgs(st).map(castArg).join(' ')} --rpc-url "$R"`);
+      // Each read-back compares the first words of the getter's output, with
       // cast's [1e18] annotations, tuple brackets and commas removed.
-      cmd(s, `${on(s)} test "$(cast call "$D" '${st.getter}'${gargs} --rpc-url "$R" | sed 's/ \\[[^]]*\\]//g' | tr -d '(),' | tr -s ' \\n' '  ' | cut -d' ' -f1-${exp.length} | tr 'A-F' 'a-f')" = "${exp.join(' ').toLowerCase()}"`);
+      for (const rd of settingReads(st)) {
+        const exp = rd.expect;
+        const gargs = rd.getterArgs.map((a) => ` ${a}`).join('');
+        cmd(s, `${on(s)} test "$(cast call "$D" '${st.getter}'${gargs} --rpc-url "$R" | sed 's/ \\[[^]]*\\]//g' | tr -d '(),' | tr -s ' \\n' '  ' | cut -d' ' -f1-${exp.length} | tr 'A-F' 'a-f')" = "${exp.join(' ').toLowerCase()}"`);
+      }
     }
   }
 
