@@ -232,7 +232,14 @@ export function facetModuleProblems(manifest, dir = FACET_MODULE_DIR, write = fa
   const problems = [];
   for (const [file, text] of want) {
     const path = join(dir, file);
-    const current = existsSync(path) ? readFileSync(path, 'utf8') : null;
+    // One read, no separate existence check, so nothing can change between a
+    // check and the use of its answer.
+    let current = null;
+    try {
+      current = readFileSync(path, 'utf8');
+    } catch (e) {
+      if (e?.code !== 'ENOENT') throw e;
+    }
     if (current === text) continue;
     if (write) {
       mkdirSync(dir, { recursive: true });
