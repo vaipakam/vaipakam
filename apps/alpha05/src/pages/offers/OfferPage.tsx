@@ -331,7 +331,7 @@ function SaleListingFacts({ detail: d, chain, meta }: { detail: Extract<OfferDet
       />
       <Fact label={text('saleTake.rowAhead')} value={f.sellerClaimsAhead > 0n ? amt(f.sellerClaimsAhead) : text('saleTake.aheadNone')} unknown={unknown} />
       <Fact label={text('saleTake.rowSellerEarned')} value={format('saleTake.sellerEarnedValue', { amount: amt(f.sellerEarnedNow) })} unknown={unknown} />
-      <Fact label={text('saleTake.rowHeld')} value={amt(f.heldNow)} unknown={unknown} />
+      <Fact label={text('saleTake.rowHeld')} value={format('saleTake.heldValue', { amount: amt(f.heldNow) })} unknown={unknown} />
       {f.advance !== null && <Fact label={text('saleTake.rowAdvance')} value={amt(f.advance.owed)} unknown={unknown} />}
       <Fact label={text('saleTake.rowCollateral')} value={tokenAmount(f.collateralAmount, f.collateralAsset, meta, format)} unknown={unknown} />
       <Fact

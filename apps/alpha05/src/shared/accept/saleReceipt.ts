@@ -75,7 +75,7 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
       format('saleTake.sellerEarnedValue', { amount: exactTokenAmount(sale.sellerEarnedNow, lending, meta, format) }),
       false,
     ),
-    { label: text('saleTake.rowHeld'), value: amount(lending, sale.heldNow), binding: false },
+    line('saleTake.rowHeld', format('saleTake.heldValue', { amount: exactTokenAmount(sale.heldNow, lending, meta, format) }), false),
     ...(sale.advance !== null ? [{ label: text('saleTake.rowAdvance'), value: amount(lending, sale.advance.owed), binding: false }] : []),
     line('saleTake.rowBorrower', sale.borrower, false),
     { label: text('saleTake.rowOwed'), value: sale.owedNow === null ? unknown : amount(lending, sale.owedNow), binding: false },
@@ -114,6 +114,7 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     text('saleTake.loseAsItStands'),
     ...(sale.sellerClaimsAhead > 0n ? [text('saleTake.loseAhead')] : []),
     text('saleTake.loseSellerEarned'),
+    ...(sale.heldNow > 0n ? [text('saleTake.loseHeldParked')] : []),
     ...(sale.advance !== null ? [text('saleTake.loseAdvance')] : []),
     ...(top.kind === 'none' ? [] : [text('saleTake.loseTopUp')]),
     text('lendAccept.loseDefault'),
@@ -142,8 +143,9 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
           interest: interestToDue,
           interestText: (a) => tokenAmount(a, lending, meta, format),
           fullTermInterest: o.useFullTermInterest,
-          graceSeconds: r.graceSeconds,
+          graceSeconds: saleGraceSeconds(sale),
           lateFee: r.lateFee,
+          earlyLine: saleEarlyLine(sale, o.useFullTermInterest, interestToDue, now, (a) => tokenAmount(a, lending, meta, format), copy),
         },
         copy,
       ),
@@ -151,4 +153,27 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     prompts: promptCount(r),
     readAt: r.readAt,
   };
+}
+
+/** The running loan's own grace, as its clock reads it (`graceEnd` less
+ *  `dueAt`, from `positionWorth`): grace is chosen by the loan's original
+ *  term, never by the listing's remaining days. */
+export function saleGraceSeconds(sale: Pick<SaleFacts, 'dueAt' | 'graceEnd'>): bigint {
+  return BigInt(Math.max(0, sale.graceEnd - sale.dueAt));
+}
+
+/** The early-repayment illustration for a buyer: measured from now, not
+ *  from the loan's start, with the claims paid ahead of the buyer named. */
+export function saleEarlyLine(
+  sale: Pick<SaleFacts, 'dueAt'>,
+  fullTerm: boolean,
+  interestToDue: bigint,
+  now: number,
+  amountText: (a: bigint) => string,
+  copy: Pick<CopyAccess, 'format'>,
+): string {
+  const full = amountText(interestToDue);
+  if (fullTerm) return copy.format('saleTake.earlyFull', { full });
+  const mid = now + Math.floor(Math.max(0, sale.dueAt - now) / 2);
+  return copy.format('saleTake.earlyProRata', { date: formatUtc(mid), half: amountText(interestToDue / 2n), full });
 }

@@ -6182,7 +6182,8 @@ export const copy = {
     sellerEarnedValue: B('{{amount}} now; it grows until the sale fills'),
     rowTerm: B('Loan term, from its start'),
     termValue: B('{{days}} days'),
-    rowHeld: B('Held for the lender now, moves to you'),
+    rowHeld: B('Held for the lender now'),
+    heldValue: B('{{amount}}; at most this moves to you'),
     rowAdvance: B('Owed on an advance, paid first'),
     rowBorrower: B('Borrower'),
     rowOwed: B('The borrower owes now'),
@@ -6197,6 +6198,15 @@ export const copy = {
     loseAhead: A('Interest the earlier holders earned and were not paid is paid to them first, from the borrower’s later interest; your share starts after it.'),
     loseSellerEarned: A(
       'At the sale, the interest the seller earned and was not paid becomes their claim. It is paid to them first from the borrower’s later interest, before your share.',
+    ),
+    loseHeldParked: A(
+      'Part of the held funds can be interest held back while the seller could not receive it. The sale pays that part to the seller, not to you, and the protocol does not show how much it is, so what moves to you can be less than the held amount.',
+    ),
+    earlyProRata: A(
+      'If the borrower repays halfway between now and the due date, about {{date}}, the loan pays about {{half}} more interest instead of {{full}}. The seller’s unpaid interest and any earlier holders’ claims are paid from it first; your share is what remains, before the protocol’s share.',
+    ),
+    earlyFull: A(
+      'If the borrower repays early, the whole term’s interest is still owed: about {{full}} beyond what was earned before now. The seller’s unpaid interest and any earlier holders’ claims are paid from it first; your share is what remains, before the protocol’s share.',
     ),
     loseAdvance: A('An advance against this position is open: what it is owed is paid first from what reaches the position.'),
     loseTopUp: A('The seller pays the extra interest at the listing’s rate for the rest of the term into the funds held for you, at the sale.'),
