@@ -163,13 +163,15 @@ A joint run of the exit before liquidation follows the same conditions and is co
 
 ## 10. A rising ceiling for "continue with another lender"
 
-`InstantMarketDesign.md` 6.1 lets a loan whose lender gives no renewal continue with another lender, at that lender's minimum rate and never above the borrower's limit. Its caller chooses the lender, so a caller could pick a dear lender while a cheaper one stood ready. The borrower's limit bounded the harm; this narrows it for the first two days of the window. It does not remove it.
+`InstantMarketDesign.md` 6.1 lets a loan whose lender gives no renewal continue with another lender, at that lender's minimum rate and never above the borrower's limit. Its caller chooses the lender, so a caller could pick a dear lender while a cheaper one stood ready. The borrower's limit bounded the harm; this narrows it for the first two thirds of the window (two days on a loan of six days or more). It does not remove it.
+
+Amended 2026-12-13 (owner decision): the window is scaled to the loan's term (`DueDatePlanDesign.md` 4.6). It opens L before the due date, where L = min(3 days, half the term), and the repayment steps may begin L / 3 before it. On a loan of six days or more that is three days and one day, as before.
 
 - **The ceiling at a moment** is the most the continued loan's rate may be if the step runs at that moment.
-- **It starts at the loan's own rate** when the extension window opens, three days before the due date.
-- **It rises in a straight line to the borrower's limit**, which it reaches one day before the due date, and stays there until the end of grace. One day before the due date is when the repayment steps of the plan may begin, so the continuation has had its whole range before any repayment can run.
+- **It starts at the loan's own rate** when the extension window opens, L before the due date.
+- **It rises in a straight line to the borrower's limit**, which it reaches L / 3 before the due date, and stays there until the end of grace. L / 3 before the due date is when the repayment steps of the plan may begin, so the continuation has had its whole range before any repayment can run.
 - **Where the borrower's limit is at or below the loan's own rate,** the ceiling is the limit throughout.
-- **Where the window opens less than a day before the due date** (a very short loan), the ceiling is the limit from the start.
+- **On a short loan the rise is shorter, never absent.** The rise always takes two thirds of L: two days on a loan of six days or more, 16 hours on a 2-day loan, 8 hours on a 1-day loan.
 - **A floating loan:** the same rule on the margin, from the loan's own margin to the highest margin.
 - **A fixed loan continuing at a floating rate:** the rule applies to the starting rate (the reference at that moment plus the margin). The cap on the whole rate stays at or below the borrower's highest rate, as `DueDatePlanDesign.md` 4.4 requires.
 - **The loan's own lender at a higher rate** is a candidate under the same ceiling.
@@ -181,11 +183,11 @@ A lender whose minimum rate is under the ceiling can be taken as soon as the cei
 - Taking the cheapest lender under the ceiling is the **keeper's policy**, not a rule of the contract. The platform's keeper tries the loan's own lender first, then the cheapest lender under the ceiling.
 - Anyone else who runs the step may choose a dearer lender that is under the ceiling at that moment, even while a cheaper one stands ready.
 - A cheaper lender that appears after the ceiling has passed a dearer lender's rate has no first place. Nor does one the keeper missed earlier in the window.
-- From one day before the due date the ceiling is the borrower's limit, and the worst case is the limit, exactly as before this change.
+- From L / 3 before the due date the ceiling is the borrower's limit, and the worst case is the limit, exactly as before this change.
 
 The borrower's limit therefore stays the stated worst case in every review.
 
-**What the borrower is told** is unchanged in substance: "if your lender leaves, this loan may continue with another lender at up to X%". One line is added, and it promises only what the contract enforces: "The highest rate that may be accepted starts at this loan's rate three days before the due date and rises to X% by one day before it. Whoever runs this step chooses the lender within that limit; the platform's keeper chooses the cheapest." Where the keeper pass is not running on a network, the last clause is left out and the card says so, as for every step.
+**What the borrower is told** is unchanged in substance: "if your lender leaves, this loan may continue with another lender at up to X%". One line is added, and it promises only what the contract enforces: "The highest rate that may be accepted starts at this loan's rate on [the window's opening] and rises to X% by [L / 3 before the due date]. Whoever runs this step chooses the lender within that limit; the platform's keeper chooses the cheapest." The card shows the two times for the loan itself. Where the keeper pass is not running on a network, the last clause is left out and the card says so, as for every step.
 
 **The renewal keeper pass is on at launch** (owner, 2026-11-19), with no bounty for running it, and the operator alert for a due renewal that has not run is kept. Arming it on each network is still the owner's step.
 
@@ -246,7 +248,7 @@ Decided by the owner on 2026-11-19 with these changes:
 5. Settings: set once and read by every loan; the version rises on each change; a setting one loan cannot carry is refused with the loan named; a loan added later takes them.
 6. Actions: each equals the same single-loan calls one by one, in both modes; a loan that cannot complete is reported and the rest complete; funds for it stay with the holder; an over-long list is refused.
 7. Add: only the owner; same pair; refused on a stale settings version; a source above the borrowing's limit is skipped and reported; the cap is checked against the stored list after a prune.
-8. The ceiling: at the window's opening only a lender at the loan's own rate can be taken; halfway, only lenders up to halfway; one day before the due date and after, any lender up to the limit; a caller may take a dearer lender under the ceiling while a cheaper one stands ready, and the contract allows it (the stated limit of section 10); a limit at or below the loan's rate; a window shorter than a day; the margin for a floating loan; the starting rate for a fixed loan continuing as floating.
+8. The ceiling: at the window's opening only a lender at the loan's own rate can be taken; halfway, only lenders up to halfway; L / 3 before the due date and after, any lender up to the limit; a caller may take a dearer lender under the ceiling while a cheaper one stands ready, and the contract allows it (the stated limit of section 10); a limit at or below the loan's rate; a 1-day loan (the rise over 8 hours, from 12 hours before the due date); the margin for a floating loan; the starting rate for a fixed loan continuing as floating.
 9. A fixed loan that continues as floating stays in its borrowing and reads the highest margin from then on.
 10. Gather and separate: only the holder; the loan uses the new borrowing's reserve and settings from that moment; no fund moves; a gather is refused where the destination carries a setting the loan cannot; on a protected account a gather into a borrowing with a live collateral-sale instruction, a higher highest rate or a floating rate waits the delay, the loan keeps its old settings meanwhile, no instruction of the destination runs on it before the delay ends, and a gather that only lessens is immediate.
 11. The renewal fence: with two loans in their renewal windows, only the earlier-due loan's renewal draws on the reserve, whichever is called first, and the other uses free balance or does not run; with a reserve of 100, a repayment of 100 inside its window on one loan and a renewal charge on another, the renewal takes nothing from the reserve in either order of calls, and the same with interest due now in place of the repayment; with a reserve that covers both, both complete in either order; a charge may be met partly from what is left of the reserve and partly from free balance.
