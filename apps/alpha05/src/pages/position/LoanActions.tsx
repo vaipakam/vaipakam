@@ -4,7 +4,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
 import { AddCollateral, addCollateralKey } from '../../shared/collateral/AddCollateral';
 import { TakeBack, takeBackKey } from '../../shared/collateral/TakeBack';
-import { addCollateralVerdict } from '../../shared/eligibility/addCollateral';
+import { addCollateralVerdict, openedLiquid } from '../../shared/eligibility/addCollateral';
 import { closeRentalVerdict } from '../../shared/eligibility/closeRental';
 import { partialRepayVerdict } from '../../shared/eligibility/partialRepay';
 import { repayVerdict } from '../../shared/eligibility/repay';
@@ -60,7 +60,7 @@ interface LoanActionsProps {
  *  the page states for it, since every other is already said above. */
 const PARTIAL_ONLY = new Set(['PartialRepayNotAllowed', 'RefinanceRequestLive', 'OffsetLive']);
 /** Refusals of a top-up the page states: those no repayment shares. */
-const ADD_ONLY = new Set(['AssetPaused', 'IlliquidAsset']);
+const ADD_ONLY = new Set(['AssetPaused', 'IlliquidAsset', 'PriceUnavailable', 'PriceDistrusted']);
 /** Refusals of a withdrawal the page states, unless an action above already
  *  named the same hold. */
 const TAKE_ONLY = new Set(['EnforcedPause', 'NothingToTakeBack', 'RefinanceRequestOpen', 'IlliquidAsset']);
@@ -147,7 +147,9 @@ export function LoanActions({ loanId, view: v, role, own, chain, meta }: LoanAct
       borrowerHolder: v.holders.borrower,
       borrowerLock: v.borrowerLock,
       assetPaused: v.collateralPaused,
-      collateralLiquid: v.collateralLiquidNow,
+      openedLiquid: openedLiquid(l.collateralLiquidity),
+      priceStatus: v.collateralPriceStatus,
+      collateralLiquidNow: v.collateralLiquidNow,
     },
     own.account,
     copy,
