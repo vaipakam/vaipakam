@@ -63,17 +63,17 @@ test('all off at first; in Advanced: access on, approve, change actions, remove,
   await entry.getByTestId('settings-keepers-add-entry-checked').check();
   const picker = add.getByTestId('settings-keepers-add-actions');
   await picker.locator('input[data-bit="64"]').check();
-  await picker.locator('input[data-bit="32"]').check();
+  await picker.locator('input[data-bit="256"]').check();
   await fitsWidth(page);
   await picker.getByRole('button', { name: 'Approve this keeper' }).click();
-  await sign(page, ['Approve a keeper', 'Extend a loan within the limits', 'Fill your standing lending offers'], 'approved');
+  await sign(page, ['Approve a keeper', 'Lock your protected account', 'Fill your standing lending offers'], 'approved');
   const row = section.getByTestId('settings-keeper-row');
   await expect(row).toHaveCount(1, { timeout: 30_000 });
   await expect(row).toHaveAttribute('data-keeper', keeper.toLowerCase());
-  await expect(row).toHaveAttribute('data-actions', '96');
+  await expect(row).toHaveAttribute('data-actions', '320');
 
   const edit = row.getByTestId('settings-keeper-actions');
-  await edit.locator('input[data-bit="32"]').uncheck();
+  await edit.locator('input[data-bit="256"]').uncheck();
   await edit.getByRole('button', { name: 'Save these actions' }).click();
   await sign(page, ["Change a keeper's actions", 'Actions now', 'Actions after this'], 'changed');
   await expect(row).toHaveAttribute('data-actions', '64', { timeout: 30_000 });
@@ -118,7 +118,7 @@ test('with Terms in force, giving a keeper a permission asks for them first; rem
 
   // Giving an action asks for the Terms first, then opens the review.
   const edit = row.getByTestId('settings-keeper-actions');
-  await edit.locator('input[data-bit="32"]').check();
+  await edit.locator('input[data-bit="256"]').check();
   await edit.getByRole('button', { name: 'Save these actions' }).click();
   const dialog = page.getByRole('dialog', { name: 'Terms of Service' });
   await expect(dialog).toContainText('Giving a keeper a permission needs the Terms of Service', { timeout: 30_000 });
@@ -134,7 +134,7 @@ test('while the protocol is paused, the approved keepers stay listed and no chan
   const keeper = accountFor('visitor').address;
   const sc = scenario({ borrower: 'freshBorrower' });
   await sc.diamondWrite('borrower', 'setKeeperAccess', [true]);
-  await sc.diamondWrite('borrower', 'approveKeeper', [keeper, 0x20]);
+  await sc.diamondWrite('borrower', 'approveKeeper', [keeper, 0x40]);
   await sc.diamondWrite('admin', 'pause');
   const { page } = await launchWallet('freshBorrower');
   await page.goto('/settings');
@@ -145,7 +145,7 @@ test('while the protocol is paused, the approved keepers stay listed and no chan
   const row = section.getByTestId('settings-keeper-row');
   await expect(row).toHaveCount(1);
   await expect(row).toHaveAttribute('data-keeper', keeper.toLowerCase());
-  await expect(row).toContainText('Extend a loan within the limits both sides agreed');
+  await expect(row).toContainText('Fill your standing lending offers that ask for a keeper');
   await expect(section.getByTestId('settings-keeper-revoke')).toHaveCount(0);
   await expect(section.getByTestId('settings-keepers-access')).toHaveCount(0);
   await fitsWidth(page);
