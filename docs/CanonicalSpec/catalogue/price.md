@@ -6,8 +6,8 @@ Every test the PRC statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-231 statements and 7 models owe 3580 obligations:
-83 abuse, 2259 dimension-pair, 226 extra, 195 functional, 55 invariant, 93 pair, 205 process, 216 refused, 28 route, 62 step, 158 unit.
+232 statements and 7 models owe 3582 obligations:
+83 abuse, 2259 dimension-pair, 227 extra, 196 functional, 55 invariant, 93 pair, 205 process, 216 refused, 28 route, 62 step, 158 unit.
 
 ## Statements
 
@@ -730,7 +730,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-544 functional` |  |
 | `PRC-544 process one-step-of-an-assets-confidence-tier.clearing-verdict-ends` |  |
 | `PRC-544 process one-step-of-an-assets-confidence-tier.record-a-reading` |  |
-| `PRC-544 extra` | with depth added in the block of the reading and one block before it, depth removed and a price moved in that block, a size that leaves the range, a reading by the keeper and by a stranger, and the recorder's balances before and after |
+| `PRC-544 extra` | with liquidity added in the block of the reading (a little at the average price, and across a fall in the pool's liquidity), liquidity taken out and a price moved in that block, a size that leaves what the reading can follow, a reading that stops before the size, a reading by the keeper and by a stranger, and the recorder's balances before and after |
 | `PRC-545 unit` |  |
 | `PRC-545 functional` |  |
 | `PRC-545 process one-step-of-an-assets-confidence-tier.clearing-verdict-ends` |  |
@@ -749,6 +749,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-549 functional` |  |
 | `PRC-549 process` | on at least one path |
 | `PRC-549 extra` | with an asset whose only pools keep no record, one with a pool of each kind, and a pool whose record is shorter than the reading window |
+| `PRC-552 functional` | refused, and nothing changed |
+| `PRC-552 extra` | with a pool deep enough to count one step inside and outside the band, a shallower pool outside it, two pools of equal depth, the deepest pool moved in the reader's own transaction, and a reading in a later block |
 | `PRC-530 unit` |  |
 | `PRC-530 functional` |  |
 | `PRC-530 process` | on at least one path |
@@ -927,7 +929,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-650 unit` |  |
 | `PRC-650 functional` |  |
 | `PRC-650 process` | on at least one path |
-| `PRC-650 extra` | with each condition failing alone, the coverage one smallest part either side of its figure, a sale of each tier and of none, and a tight floor set below its least |
+| `PRC-650 extra` | with each condition failing alone, the coverage one smallest part either side of its figure, a sale of each tier and of none, the tier of that moment above and below the recorded one (a confidence tier lowered, a hold placed and the measured tier fallen after the opening, and each raised), a loan that recorded no tier on an asset that later earned one, and a tight floor set below its least |
 | `PRC-651 invariant` | held through random walks |
 | `PRC-651 abuse PRC-T37` |  |
 | `PRC-651 extra` | with each input missing alone on each kind of forced sale |

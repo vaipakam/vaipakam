@@ -352,7 +352,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'prepayAutoList',
     cadenceMinutes: PREPAY_AUTO_LIST_CADENCE_SEC / 60,
-    why: 'lists NFT collateral at the floor during grace; the shortest grace is one hour, and every unlisted minute is one a buyer at the floor cannot take it (#2984)',
+    why: 'lists NFT collateral at the floor during grace; the shortest grace in the deploy settings is six hours (#4423), and every unlisted minute is one a buyer at the floor cannot take it (#2984)',
     run: runPrepayAutoList,
   },
   {
