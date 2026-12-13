@@ -2155,7 +2155,7 @@ export const copy = {
       'The whole debt is repaid and the loan ends. What the sale raises above the debt, and the collateral left, stay in your vault for the borrower position.',
     ),
     loseExitReduce: A(
-      'Part of the debt is repaid and the loan stays open on less collateral. The next reduction can run only after the protocol’s interval.',
+      'By this read, part of the debt is repaid and the loan stays open on less collateral. If prices move before the send lands and repaying part would no longer be enough, the protocol repays the whole debt and closes the loan instead. After a reduction, the next one can run only after the protocol’s interval.',
     ),
     loseExitDeadline: A('The send must land within five minutes of the block read, or the protocol refuses it.'),
     titleExitClose: B('Run your exit instruction: close loan #{{id}}'),

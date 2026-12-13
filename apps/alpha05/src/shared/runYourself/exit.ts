@@ -245,7 +245,8 @@ export async function readExitReview(own: OwnStateClient, diamond: Hex, loanId: 
   const read = await own.read((c: PublicClient) => readExit(c, diamond, loanId)).then((x) => x.value);
   const sell = read.preview.collateralToSell;
   let quote: ExitQuote;
-  if (prior !== null && prior.sell === sell && prior.form === form) quote = prior;
+  // Only a found route is kept: a venue that did not answer is asked again.
+  if (prior !== null && prior.route === 'found' && prior.sell === sell && prior.form === form) quote = prior;
   else if (!exitStillDue(read, form)) quote = { sell, form, calls: [], route: 'not-found' };
   else {
     const q = await quoteSale(own, diamond, { sellToken: read.collateralAsset, buyToken: read.principalAsset, sellAmount: sell });
@@ -288,9 +289,10 @@ export function exitReceipt(r: ExitReview, copy: Copy): Receipt {
   const v = r.read.preview;
   const closes = v.form === EXIT_FORM.Close;
   // The sale and its least are the preview at the read block: the run works
-  // them out again from the prices when it lands, so neither binds.
+  // them out again from the prices when it lands, so neither binds. A
+  // reduction can close the loan when it lands, so its step does not bind.
   const rows: ReceiptRow[] = [
-    { label: text('runYourself.rowStep'), value: { kind: 'text', text: text(closes ? 'runYourself.stepExitClose' : 'runYourself.stepExitReduce') }, binding: true },
+    { label: text('runYourself.rowStep'), value: { kind: 'text', text: text(closes ? 'runYourself.stepExitClose' : 'runYourself.stepExitReduce') }, binding: closes },
     {
       label: text('runYourself.rowHealth'),
       value: { kind: 'text', text: format('runYourself.healthValue', { now: healthText(v.healthFactor), level: healthText(r.read.levelHf) }) },

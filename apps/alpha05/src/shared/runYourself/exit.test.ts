@@ -118,6 +118,8 @@ describe('run it yourself part 3: before sending', () => {
     expect(close.rows.some((row) => row.label === 'runYourself.rowTarget')).toBe(false);
     const reduce = exitReceipt(review({ form: EXIT_FORM.Reduce, read: read({ preview: preview({ form: EXIT_FORM.Reduce, targetUsed: 15n * 10n ** 17n }) }) }), copy);
     expect(reduce.rows.some((row) => row.label === 'runYourself.rowTarget')).toBe(true);
+    expect(reduce.rows.find((row) => row.label === 'runYourself.rowStep')?.binding).toBe(false);
+    expect(close.rows.find((row) => row.label === 'runYourself.rowStep')?.binding).toBe(true);
     expect(healthText((11n * E18) / 10n)).toBe('1.10');
   });
   it('states the price check now, even with the wait switched off', () => {
