@@ -14,7 +14,7 @@
  */
 import type { Abi, Log, PublicClient } from 'viem';
 import { parseEventLogs } from 'viem';
-import { EarlyWithdrawalSettleFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI } from '@vaipakam/contracts/abis';
+import { EarlyWithdrawalSettleFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
 
 type Hex = `0x${string}`;
 
@@ -22,6 +22,7 @@ const LOAN = LoanFacetABI as Abi;
 const WORTH = PositionWorthFacetABI as Abi;
 const ADMISSION = SaleAdmissionFacetABI as Abi;
 const SETTLE = EarlyWithdrawalSettleFacetABI as Abi;
+const SELLER = SellerClaimFacetABI as Abi;
 
 /** `LibVaipakam.LoanStatus.Active`. */
 const LOAN_ACTIVE = 0;
@@ -36,7 +37,12 @@ export interface SaleFacts {
   principal: bigint;
   /** The loan's own yearly rate, in bps. */
   loanRateBps: bigint;
+  /** The loan's own term, in days, from its start. The buyer's signature
+   *  binds this, not the listing's remaining days. */
+  durationDays: bigint;
   collateralAsset: Hex;
+  /** The collateral the loan holds now (`getLoanDetails`): the floor the
+   *  buyer's signature binds. */
   collateralAmount: bigint;
   /** What the borrower owes now, or null when the protocol could not read it. */
   owedNow: bigint | null;
@@ -49,6 +55,12 @@ export interface SaleFacts {
   /** Interest earlier holders earned and were not yet paid: it is paid
    *  first from the borrower's later interest, before the buyer's share. */
   sellerClaimsAhead: bigint;
+  /** Interest the seller (the current holder) has earned and not been paid,
+   *  as of this read (`SellerClaimFacet.getInterestLedger`). The sale turns
+   *  it into one more claim ahead of the buyer, and it keeps growing with
+   *  the loan's interest until the fill, so the claim the fill records is at
+   *  least this. */
+  sellerEarnedNow: bigint;
   /** Funds held for the lender on this loan now, which move to the buyer. */
   heldNow: bigint;
   /** An advance against the position is open (what it is owed is paid
@@ -64,6 +76,8 @@ interface LoanRow {
   borrower: Hex;
   principal: bigint;
   interestRateBps: bigint;
+  durationDays: bigint;
+  collateralAmount: bigint;
   lenderTokenId: bigint;
 }
 
@@ -88,11 +102,12 @@ interface WorthRow {
 export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint): Promise<SaleFacts> {
   const at = blockNumber === undefined ? {} : { blockNumber };
   const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], ...at })) as LoanRow;
-  const [worth, bounds] = await Promise.all([
+  const [worth, bounds, ledger] = await Promise.all([
     c.readContract({ address: diamond, abi: WORTH, functionName: 'positionWorth', args: [loan.lenderTokenId], ...at }) as Promise<WorthRow>,
     c.readContract({ address: diamond, abi: ADMISSION, functionName: 'getSaleListingBounds', args: [loanId], ...at }) as Promise<
       readonly [boolean, bigint, bigint, bigint, bigint]
     >,
+    c.readContract({ address: diamond, abi: SELLER, functionName: 'getInterestLedger', args: [loanId], ...at }) as Promise<readonly [bigint, bigint, number, readonly unknown[]]>,
   ]);
   const [recorded, minSellerNet, maxHeld, expiry, heldNow] = bounds;
   return {
@@ -102,14 +117,16 @@ export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigin
     borrower: loan.borrower,
     principal: loan.principal,
     loanRateBps: BigInt(loan.interestRateBps),
+    durationDays: BigInt(loan.durationDays),
     collateralAsset: worth.collateralAsset,
-    collateralAmount: worth.collateralAmount,
+    collateralAmount: loan.collateralAmount,
     owedNow: worth.owedKnown ? worth.owedNow : null,
     risk: worth.riskKnown ? { ltvBps: BigInt(worth.ltvBps), healthFactor: worth.healthFactor } : null,
     dueAt: Number(worth.dueAt),
     graceEnd: Number(worth.graceEnd),
     pastDue: worth.pastDue,
     sellerClaimsAhead: worth.sellerClaimsAhead,
+    sellerEarnedNow: ledger[0],
     heldNow,
     advance: worth.advanceOpen ? { owed: worth.advanceOwed } : null,
     bounds: recorded ? { minSellerNet, maxHeld, expiry: Number(expiry) } : null,
@@ -134,12 +151,12 @@ export function saleTopUp(f: Pick<SaleFacts, 'principal' | 'loanRateBps' | 'boun
 }
 
 /** A key over the facts the buyer's review states: a re-read that differs
- *  is a change to review again. Risk and what is owed move every block, so
- *  they are shown and not compared. */
+ *  is a change to review again. Risk, what is owed and the seller's earned
+ *  interest move every block, so they are shown and not compared. */
 export function saleFactsKey(f: SaleFacts | null): string {
   if (f === null) return 'unread';
   const b = f.bounds === null ? 'none' : `${f.bounds.minSellerNet}:${f.bounds.maxHeld}:${f.bounds.expiry}`;
-  return [f.loanId, f.lenderTokenId, f.active, f.principal, f.loanRateBps, f.collateralAmount, f.dueAt, f.sellerClaimsAhead, f.heldNow, f.advance?.owed ?? 'none', b].join('|');
+  return [f.loanId, f.lenderTokenId, f.active, f.principal, f.loanRateBps, f.durationDays, f.collateralAmount, f.dueAt, f.sellerClaimsAhead, f.heldNow, f.advance?.owed ?? 'none', b].join('|');
 }
 
 /** Whether this transaction completed the sale of `loanId` to `buyer`, from

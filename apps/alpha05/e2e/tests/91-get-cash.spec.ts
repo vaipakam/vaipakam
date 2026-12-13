@@ -123,6 +123,7 @@ test('buy a listed loan: the offer page states the loan for sale, and the purcha
   const facts = page.getByTestId('offer-sale-facts');
   await expect(facts).toContainText('The loan for sale', { timeout: 90_000 });
   await expect(facts).toContainText('Paid to earlier holders first');
+  await expect(facts).toContainText('The seller’s unpaid interest, paid to them first');
   await expect(page.getByTestId('offer-elsewhere')).toHaveCount(0);
   await fitsWidth(page);
   await page.getByTestId('offer-page-take').click();
@@ -133,6 +134,10 @@ test('buy a listed loan: the offer page states the loan for sale, and the purcha
   await expect(receipt).toContainText('None: a sale charges no initiation fee');
   await expect(receipt).toContainText('None: the listing’s rate is not above the loan’s');
   await expect(receipt).toContainText('You buy a running loan as it stands');
+  await expect(receipt).toContainText(`The lender position of loan #${loanId}, as a new position token`);
+  await expect(receipt).toContainText(`${terms.days} days`);
+  await expect(receipt).toContainText('Interest schedule');
+  await expect(receipt).toContainText('becomes their claim');
   await expect(receipt).toContainText('Another buyer can take this listing first.');
   await fitsWidth(page);
   await review.getByTestId('accept-consent').check();

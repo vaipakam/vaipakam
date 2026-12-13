@@ -175,6 +175,11 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
         // A signed order's fill binds the terms to the order's hash.
         ...(r.source.kind === 'signed' ? { offerKey: r.source.order.orderHash } : {}),
         ...(integrator !== null ? { integrator } : {}),
+        // A sale take signs the running loan's principal, term and collateral
+        // floor, as reviewed (the protocol binds those to the loan).
+        ...(isSaleTake(r) && r.sale !== null
+          ? { sale: { principal: r.sale.principal, collateralAmount: r.sale.collateralAmount, durationDays: r.sale.durationDays } }
+          : {}),
       });
       say(text('accept.stepSign'));
       const signature = await signTypedDataFor(config, chain.chainId, {

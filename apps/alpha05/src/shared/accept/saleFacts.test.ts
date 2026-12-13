@@ -15,6 +15,7 @@ const facts: SaleFacts = {
   borrower: '0x00000000000000000000000000000000000000f6',
   principal: 1000n,
   loanRateBps: 800n,
+  durationDays: 90n,
   collateralAsset: '0x00000000000000000000000000000000000000b2',
   collateralAmount: 5n,
   owedNow: 1010n,
@@ -23,6 +24,7 @@ const facts: SaleFacts = {
   graceEnd: 200,
   pastDue: false,
   sellerClaimsAhead: 0n,
+  sellerEarnedNow: 3n,
   heldNow: 0n,
   advance: null,
   bounds: { minSellerNet: 990n, maxHeld: 0n, expiry: 1_000 },
@@ -45,7 +47,8 @@ describe('saleTopUp', () => {
 
 describe('saleFactsKey', () => {
   it('moves with what the review states, not with risk or what is owed', () => {
-    expect(saleFactsKey(facts)).toBe(saleFactsKey({ ...facts, owedNow: 1011n, risk: { ltvBps: 1n, healthFactor: 1n } }));
+    expect(saleFactsKey(facts)).toBe(saleFactsKey({ ...facts, owedNow: 1011n, risk: { ltvBps: 1n, healthFactor: 1n }, sellerEarnedNow: 4n }));
+    expect(saleFactsKey(facts)).not.toBe(saleFactsKey({ ...facts, durationDays: 91n }));
     expect(saleFactsKey(facts)).not.toBe(saleFactsKey({ ...facts, heldNow: 1n }));
     expect(saleFactsKey(facts)).not.toBe(saleFactsKey({ ...facts, advance: { owed: 1n } }));
     expect(saleFactsKey(facts)).not.toBe(saleFactsKey(null));

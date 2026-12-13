@@ -10,6 +10,7 @@ import type { Receipt, ReceiptRow } from '../receipt/types';
 import { exactTokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatScaled, formatUtc } from '../ui/format';
 import { needsApproval, promptCount, valueRows, ZERO, type AcceptReview } from './acceptReview';
+import { lenderTermConsequences, lenderTermRows } from './lenderReceipt';
 import { saleTopUp, type SaleFacts } from './saleFacts';
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
 
@@ -27,7 +28,9 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
 
   const rows: ReceiptRow[] = [
     { label: text('saleTake.rowPay'), value: amount(lending, pay), binding: true, movesOut: true },
-    line('saleTake.rowBuy', format('saleTake.buyValue', { id: sale.loanId.toString(), token: sale.lenderTokenId.toString() }), true),
+    // The sale retires the seller's token and mints the buyer a new one, so
+    // the position is named by its loan, never by the seller's token id.
+    line('saleTake.rowBuy', format('saleTake.buyValue', { id: sale.loanId.toString() }), true),
     line('saleTake.rowSeller', o.creator, false),
     line('saleTake.rowFee', text('saleTake.feeNone'), true),
     line('saleTake.rowLoanRate', format('accept.rate', { rate: formatBps(sale.loanRateBps) }), true),
@@ -45,6 +48,13 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     sale.sellerClaimsAhead > 0n
       ? { label: text('saleTake.rowAhead'), value: amount(lending, sale.sellerClaimsAhead), binding: false }
       : line('saleTake.rowAhead', text('saleTake.aheadNone'), false),
+    // The seller's own unpaid interest becomes one more claim ahead of the
+    // buyer at the sale, and grows until the fill.
+    line(
+      'saleTake.rowSellerEarned',
+      format('saleTake.sellerEarnedValue', { amount: exactTokenAmount(sale.sellerEarnedNow, lending, meta, format) }),
+      false,
+    ),
     { label: text('saleTake.rowHeld'), value: amount(lending, sale.heldNow), binding: false },
     ...(sale.advance !== null ? [{ label: text('saleTake.rowAdvance'), value: amount(lending, sale.advance.owed), binding: false }] : []),
     line('saleTake.rowBorrower', sale.borrower, false),
@@ -61,6 +71,11 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
       binding: false,
     },
     line('saleTake.rowDue', format(sale.pastDue ? 'saleTake.duePast' : 'saleTake.dueValue', { due: formatUtc(sale.dueAt), grace: formatUtc(sale.graceEnd) }), false),
+    // The signature binds the running loan's term, as the protocol checks it.
+    line('saleTake.rowTerm', format('saleTake.termValue', { days: sale.durationDays.toString() }), true),
+    // The listing carries the running loan's own lifecycle terms, and the
+    // signature binds each of them.
+    ...lenderTermRows(o, copy),
     line('accept.rowVault', r.vault === ZERO ? text('accept.vaultNew') : r.vault, false),
     {
       label: text('accept.rowApproval'),
@@ -78,6 +93,7 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
   const consequences = [
     text('saleTake.loseAsItStands'),
     ...(sale.sellerClaimsAhead > 0n ? [text('saleTake.loseAhead')] : []),
+    text('saleTake.loseSellerEarned'),
     ...(sale.advance !== null ? [text('saleTake.loseAdvance')] : []),
     ...(top.kind === 'none' ? [] : [text('saleTake.loseTopUp')]),
     text('lendAccept.loseDefault'),
@@ -85,8 +101,10 @@ export function saleReceipt(r: AcceptReview, sale: SaleFacts, meta: TokenMetaMap
     ...(r.collateralClass === 'illiquid' ? [text('lendAccept.loseIlliquidCollateral')] : []),
     ...(r.lendingClass !== 'illiquid' && r.collateralClass !== 'illiquid' ? [text('lendAccept.loseLiquidation')] : []),
     text('lendAccept.loseLocked'),
+    ...lenderTermConsequences(o, copy),
     text('lendAccept.loseShare'),
     text('lendAccept.losePosition'),
+    text('lendAccept.losePause'),
     text('saleTake.loseFirst'),
     text('accept.loseBinding'),
   ];
