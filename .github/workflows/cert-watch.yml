@@ -1,0 +1,110 @@
+name: Certificate watch
+
+# THE LOOK-ALIKE CERTIFICATE WATCH (#4460 part 3, ops/cert-watch). Once a day
+# it asks a public certificate search for the platform's name and every
+# spelling one edit away, runs the look-alike rule on the names found, and
+# tells the ops chat about each new look-alike domain. It fails loudly: a
+# search it cannot read, a day with no complete run, or the official site's
+# own certificate missing from the search becomes an alert issue through the
+# shared alert path (alert-issue.yml), so silence never means "nothing found"
+# when the watch was blind. The rule and the failure cases are in
+# ops/cert-watch/README.md.
+#
+# The repository and its Actions logs are public, so a look-alike domain is
+# never written to the log, the job summary or an issue: it goes to the ops
+# chat only. The run's log carries counts, and its issues name no domain.
+#
+# Settings (repository variables): CERT_WATCH_MODE (unset = off, the job does
+# not run; `silent` = runs and reports failures, records look-alikes without
+# sending them; `armed` = also sends them), CERT_WATCH_SEARCH_URL (the
+# search's URL template with {q}), CERT_WATCH_OWN_DOMAINS (the official
+# domains first, then the pre-registered look-alikes), CERT_WATCH_NARROW (1 to
+# apply the narrowing rule). Secrets, in the `main-only` environment:
+# TG_OPS_BOT_TOKEN and TG_OPS_CHAT_ID. It ships off.
+
+on:
+  schedule:
+    - cron: '17 5 * * *' # daily; the window is two days
+  workflow_dispatch:
+    inputs:
+      test:
+        description: 'Also send the drill alert (a reserved .invalid name) to the ops chat'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read # the alert job adds issues: write for itself
+
+concurrency:
+  group: cert-watch
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && (vars.CERT_WATCH_MODE == 'silent' || vars.CERT_WATCH_MODE == 'armed')
+    # #3541: secrets live in the `main-only` environment, whose branch rule
+    # admits only main.
+    environment: main-only
+    runs-on: ubuntu-latest
+    # 23 searches, each up to three tries of 180 s, 30 s apart, 5 s between.
+    timeout-minutes: 60
+    outputs:
+      verdict: ${{ steps.check.outcome }}
+      problems: ${{ steps.check.outputs.problems }}
+      keys: ${{ steps.check.outputs.keys }}
+    env:
+      CERT_WATCH_MODE: ${{ vars.CERT_WATCH_MODE }}
+      CERT_WATCH_SEARCH_URL: ${{ vars.CERT_WATCH_SEARCH_URL }}
+      CERT_WATCH_OWN_DOMAINS: ${{ vars.CERT_WATCH_OWN_DOMAINS }}
+      CERT_WATCH_NARROW: ${{ vars.CERT_WATCH_NARROW }}
+      CERT_WATCH_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '' }}
+      TG_OPS_BOT_TOKEN: ${{ secrets.TG_OPS_BOT_TOKEN }}
+      TG_OPS_CHAT_ID: ${{ secrets.TG_OPS_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      # The state (what was told, which days ran complete) carries from run to
+      # run in the cache, newest first. A miss is reported by the run itself.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/cert-watch-state.json
+          key: cert-watch-state-${{ github.run_id }}
+          restore-keys: cert-watch-state-
+      - id: check
+        env:
+          CERT_WATCH_STATE_FILE: ${{ runner.temp }}/cert-watch-state.json
+        run: node ops/cert-watch/src/daily.mjs
+      - if: always()
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/cert-watch-state.json
+          key: cert-watch-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+  alert:
+    needs: probe
+    if: always() && needs.probe.result != 'skipped'
+    permissions:
+      issues: write
+    uses: ./.github/workflows/alert-issue.yml
+    with:
+      probe-result: ${{ needs.probe.result }}
+      verdict: ${{ needs.probe.outputs.verdict }}
+      problems: ${{ needs.probe.outputs.problems }}
+      keys: ${{ needs.probe.outputs.keys }}
+      assignee: vaipakam
+      unhealthy-title: Certificate watch is blind or behind
+      unhealthy-intro: 'The daily certificate watch could not do its job in full:'
+      unhealthy-headline: The certificate watch is blind or behind
+      healthy-comment: The certificate watch ran complete again
+      broken-title: Certificate watch not running
+      broken-body: The daily certificate watch failed before it could judge, so whether any look-alike certificate was issued is UNKNOWN, not known to be none. The run log says what broke.
+      broken-headline: The certificate watch failed before it could judge (state unknown)
+      footer: This issue closes itself on the first complete run. Look-alike domains are sent to the ops chat only, never here. See .github/workflows/cert-watch.yml (#4460).
+      marker: cert-watch-keys
+    secrets:
+      TG_OPS_BOT_TOKEN: ${{ secrets.TG_OPS_BOT_TOKEN }}
+      TG_OPS_CHAT_ID: ${{ secrets.TG_OPS_CHAT_ID }}

@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runDaily, emptyState, normalSerial, TEST_NAME } from '../src/daily.mjs';
+import { matchName } from '../src/match.mjs';
+
+const DAY = 86_400_000;
+const NOW = Date.parse('2026-12-13T06:00:00Z');
+const cfg = { ownDomains: ['vaipakam.com'], probeHost: 'vaipakam.com', narrow: false };
+const lists = async () => ({ confusables: new Map(), psl: { suffixLength: (l) => (l.length ? 1 : 0) } });
+const OWN = { name_value: 'vaipakam.com', entry_timestamp: '2026-11-01T00:00:00', serial_number: '0a1b2c' };
+const probeOk = async () => ({ serial: '0A:1B:2C', validFromMs: Date.parse('2026-11-01T00:00:00Z') });
+const rowsSearch = (rows) => async () => ({ rows, failed: [], searches: 23 });
+const chat = (ok = true) => {
+  const sent = [];
+  const fn = async (t) => (sent.push(t), ok);
+  fn.sent = sent;
+  return fn;
+};
+const look = (name, ms) => ({ name_value: name, entry_timestamp: new Date(ms).toISOString(), serial_number: 'ff' });
+
+function run(over) {
+  return runDaily({ cfg, state: emptyState(), now: NOW, lists, search: rowsSearch([OWN]), probeCert: probeOk, send: chat(), armed: true, ...over });
+}
+
+test('the first run says no earlier state was found; a later one does not', async () => {
+  const first = await run({ state: null });
+  assert.deepEqual(first.problems.map((p) => p.key), ['state']);
+  assert.ok(first.complete);
+  const second = await run({ state: first.state, now: NOW + DAY });
+  assert.deepEqual(second.problems, []);
+});
+
+test('armed: a new look-alike is sent once, and a send the chat refused is reported and sent again next run', async () => {
+  const rows = [OWN, look('vaipakam-help.io', NOW - 3600_000)];
+  const down = chat(false);
+  const a = await run({ search: rowsSearch(rows), send: down });
+  assert.deepEqual(a.problems.map((p) => p.key), ['delivery']);
+  assert.equal(down.sent.length, 1);
+  assert.match(down.sent[0], /vaipakam-help\.io/);
+  const up = chat(true);
+  const b = await run({ state: a.state, now: NOW + 3600_000, search: rowsSearch(rows), send: up });
+  assert.deepEqual(b.problems, []);
+  assert.equal(up.sent.length, 1);
+  assert.equal(b.counts.told, 1);
+  const again = chat(true);
+  const c = await run({ state: b.state, now: NOW + 2 * 3600_000, search: rowsSearch(rows), send: again });
+  assert.equal(again.sent.length, 0, 'told once only');
+  assert.equal(c.counts.new, 0);
+});
+
+test('silent: a look-alike is recorded, never sent, so arming does not replay it', async () => {
+  const c = chat();
+  const r = await run({ search: rowsSearch([OWN, look('vaipakan.org', NOW - 3600_000)]), send: c, armed: false });
+  assert.equal(c.sent.length, 0);
+  assert.equal(r.counts.new, 1);
+  assert.ok(r.state.seen['vaipakan.org']);
+});
+
+test('no problem text names a look-alike domain; the log and issue are public', async () => {
+  const rows = [OWN, look('vaipakam-help.io', NOW - 3600_000)];
+  const r = await run({ state: null, search: async () => ({ rows, failed: ['%x%: HTTP 500'], searches: 23 }), send: chat(false) });
+  assert.ok(r.problems.length >= 2);
+  for (const p of r.problems) assert.ok(!/vaipakam-help/.test(p.text), p.text);
+});
+
+test('a failed search makes the run incomplete; the day is then reported blind once, by date', async () => {
+  const d1 = await run({ search: async () => ({ rows: [OWN], failed: ['%a%: HTTP 503'], searches: 23 }) });
+  assert.deepEqual(d1.problems.map((p) => p.key), ['search']);
+  assert.equal(d1.complete, false);
+  assert.equal(d1.state.lastCompleteMs, null);
+  const d2 = await run({ state: d1.state, now: NOW + DAY });
+  assert.deepEqual(d2.problems.map((p) => p.key), ['blind']);
+  assert.match(d2.problems[0].text, /2026-12-13/);
+  const d3 = await run({ state: d2.state, now: NOW + 2 * DAY });
+  assert.deepEqual(d3.problems, [], 'a blind day is told once');
+});
+
+test('a run after a gap searches back to the last complete run, not only two days', async () => {
+  const d1 = await run({});
+  const later = NOW + 5 * DAY;
+  const c = chat();
+  const r = await run({ state: d1.state, now: later, search: rowsSearch([OWN, look('vaipakam-pay.io', NOW + DAY)]), send: c });
+  assert.equal(c.sent.length, 1, 'a look-alike logged during the gap is still told');
+  assert.deepEqual(r.problems.map((p) => p.key), ['blind']);
+  assert.match(r.problems[0].text, /2026-12-14, 2026-12-15, 2026-12-16, 2026-12-17/);
+});
+
+test('the lists or an empty answer fail the run as broken, never as quiet', async () => {
+  const noLists = await run({ lists: async () => { throw new Error('the public suffix list could not be fetched (HTTP 500)'); } });
+  assert.deepEqual(noLists.problems.map((p) => p.key), ['lists']);
+  assert.equal(noLists.complete, false);
+  const empty = await run({ search: rowsSearch([]) });
+  assert.deepEqual(empty.problems.map((p) => p.key), ['empty']);
+  assert.equal(empty.complete, false);
+});
+
+test('the official certificate must show in the search two days after issue, else the search is behind', async () => {
+  const fresh = await run({ probeCert: async () => ({ serial: '99', validFromMs: NOW - DAY }) });
+  assert.deepEqual(fresh.problems, [], 'one day old: not yet due');
+  const behind = await run({ probeCert: async () => ({ serial: '99', validFromMs: NOW - 3 * DAY }) });
+  assert.deepEqual(behind.problems.map((p) => p.key), ['behind']);
+  assert.equal(behind.complete, false);
+  const unread = await run({ probeCert: async () => { throw new Error('ECONNRESET'); } });
+  assert.deepEqual(unread.problems.map((p) => p.key), ['probe']);
+  assert.equal(normalSerial('00:0A:1b'), 'a1b');
+});
+
+test('the test alert goes to the chat marked TEST and is never recorded as a finding', async () => {
+  const c = chat();
+  const r = await run({ test: true, armed: false, send: c });
+  assert.deepEqual(r.problems, []);
+  assert.equal(c.sent.length, 1);
+  assert.match(c.sent[0], /TEST/);
+  assert.match(c.sent[0], new RegExp(TEST_NAME.replace('.', '\\.')));
+  assert.ok(!r.state.seen[TEST_NAME]);
+  const noChat = await run({ test: true, send: null, armed: false });
+  assert.deepEqual(noChat.problems.map((p) => p.key), ['test']);
+});
+
+test('the narrowing rule drops one-edit labels shorter than the name', () => {
+  const ctx = { confusables: new Map(), psl: { suffixLength: (l) => (l.length ? 1 : 0) }, ownDomains: [] };
+  assert.equal(matchName('vaipakm.com', ctx)?.step, 'one edit');
+  assert.equal(matchName('vaipakm.com', { ...ctx, narrow: true }), null);
+  assert.equal(matchName('vaipakan.com', { ...ctx, narrow: true })?.step, 'one edit');
+  assert.equal(matchName('vaipakam-x.com', { ...ctx, narrow: true })?.step, 'contains');
+});

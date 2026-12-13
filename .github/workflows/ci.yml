@@ -1817,9 +1817,9 @@ jobs:
         run: bash contracts/script/run-wave-suites.test.sh
 
   # The certificate watch (#4460 part 3, ops/cert-watch): the look-alike
-  # rule, the certificate reader, both log interfaces and the watch's loop,
-  # against fixtures and fake logs. No dependencies and seconds to run, so not
-  # path-gated.
+  # rule, the search patterns and the daily run, against fakes of the search,
+  # the chat and the site's certificate. No dependencies and seconds to run,
+  # so not path-gated.
   cert-watch:
     name: certificate watch (unconditional)
     runs-on: ubuntu-latest

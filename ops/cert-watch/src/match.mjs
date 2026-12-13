@@ -102,7 +102,7 @@ export function isOwn(decoded, ownDomains) {
  * matched: the registrable domain the alert is keyed by, and the step.
  *
  * @param {string} name
- * @param {{confusables: Map<string,string>, psl: {suffixLength(labels: string[]): number}, ownDomains: string[]}} ctx
+ * @param {{confusables: Map<string,string>, psl: {suffixLength(labels: string[]): number}, ownDomains: string[], narrow?: boolean}} ctx
  */
 export function matchName(name, ctx) {
   const decoded = decodeName(name);
@@ -113,7 +113,10 @@ export function matchName(name, ctx) {
   if (labels.some((l) => skeletonLabel(l, ctx.confusables).includes(BRAND))) {
     return { name: decoded, domain: key, step: 'contains' };
   }
-  if (label !== null && withinOneEdit(skeletonLabel(label, ctx.confusables), BRAND)) {
+  const skeleton = label === null ? null : skeletonLabel(label, ctx.confusables);
+  // The narrowing rule (README): with ctx.narrow, the one-edit step keeps
+  // only labels of at least the brand's length, which drops the deletions.
+  if (skeleton !== null && (!ctx.narrow || skeleton.length >= BRAND.length) && withinOneEdit(skeleton, BRAND)) {
     return { name: decoded, domain: key, step: 'one edit' };
   }
   return null;

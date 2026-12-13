@@ -1,34 +1,38 @@
 /**
  * Asking a public certificate search for the name and every spelling one
- * edit away from it, for the backtest before arming and the daily
- * cross-check (README §4, §5).
+ * edit away from it, for the daily run and the backtest (README).
  *
- * The search template's `{q}` is replaced by the URL-encoded pattern
- * `%<spelling>%` (`%` the search's wildcard); its answer must be a JSON list
- * of rows with `name_value` (names, one per line) and `entry_timestamp` (when
- * the entry was logged). A row without it is never dated by the
- * certificate's validity instead: it is counted as untimed and reported.
- * The search matches letters as written, so it is blind to
- * look-alikes in other alphabets.
+ * The search template's `{q}` is replaced by the URL-encoded pattern; `%` is
+ * the search's wildcard (any run of characters, none included). Its answer
+ * must be a JSON list of rows with `name_value` (names, one per line),
+ * `entry_timestamp` (when the entry was logged) and `serial_number`. A row
+ * without a logging time is never dated by the certificate's validity
+ * instead: it is counted as untimed and reported. The search matches letters
+ * as written, so it is blind to look-alikes in other alphabets.
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { BRAND, matchName } from './match.mjs';
 
-const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789-';
+/**
+ * The search patterns, few by using the wildcard (the card's "queries stay
+ * few"): the name itself anywhere; per letter, the letter replaced by a
+ * wildcard (that letter dropped or changed); per gap between letters, a
+ * wildcard put in (a letter added); and each pair of neighbours swapped.
+ * Every spelling one edit away matches at least one (search.test.mjs); the
+ * wildcards also let through many other names, which the rule then drops.
+ */
+export function searchPatterns(word = BRAND) {
+  const out = new Set([`%${word}%`]);
+  for (let i = 0; i < word.length; i++) out.add(`%${word.slice(0, i)}%${word.slice(i + 1)}%`);
+  for (let i = 1; i < word.length; i++) out.add(`%${word.slice(0, i)}%${word.slice(i)}%`);
+  for (let i = 0; i < word.length - 1; i++) out.add(`%${word.slice(0, i)}${word[i + 1]}${word[i]}${word.slice(i + 2)}%`);
+  return [...new Set([...out].map((p) => p.replace(/%+/g, '%')))];
+}
 
-/** The brand and every spelling one edit away from it. */
-export function oneEditSpellings(word = BRAND) {
-  const out = new Set([word]);
-  for (let i = 0; i <= word.length; i++) {
-    for (const c of ALPHABET) out.add(word.slice(0, i) + c + word.slice(i));
-    if (i < word.length) {
-      out.add(word.slice(0, i) + word.slice(i + 1));
-      for (const c of ALPHABET) out.add(word.slice(0, i) + c + word.slice(i + 1));
-    }
-    if (i < word.length - 1) out.add(word.slice(0, i) + word[i + 1] + word[i] + word.slice(i + 2));
-  }
-  // A spelling starting or ending in a hyphen is no DNS label.
-  return [...out].filter((s) => s.length > 1 && !s.startsWith('-') && !s.endsWith('-'));
+/** Whether `text` matches a search pattern (`%` any run, the rest as written). */
+export function patternMatches(pattern, text) {
+  const re = new RegExp(`^${pattern.split('%').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+  return re.test(text);
 }
 
 /**
@@ -73,28 +77,39 @@ export function countFirstSeen(rows, ctx, sinceMs) {
   return { domains: first, perDay, untimed: [...untimed] };
 }
 
+/** How often one search is asked before it counts as failed, and the wait between. */
+export const SEARCH_ATTEMPTS = 3;
+export const RETRY_WAIT_MS = 30_000;
+
 /**
- * Every spelling's search, one at a time with a pause between, so the
- * search is never pressed. A failed search is reported, never retried
- * silently or taken as "nothing found".
+ * Every pattern's search, one at a time with a pause between, so the search
+ * is never pressed. A search that fails is asked again after a wait, up to
+ * SEARCH_ATTEMPTS times; one that still fails is reported, never taken as
+ * "nothing found".
  */
-export async function searchSpellings({ template, spellings = oneEditSpellings(), delayMs = 5000, fetchImpl = fetch, onProgress = () => {} }) {
+export async function searchPatternsAll({ template, patterns = searchPatterns(), delayMs = 5000, retryWaitMs = RETRY_WAIT_MS, fetchImpl = fetch }) {
   if (!template || !template.includes('{q}')) throw new Error('the search URL must be a template containing {q}');
   const rows = [];
   const failed = [];
-  for (const [i, s] of spellings.entries()) {
-    const url = template.replace('{q}', encodeURIComponent(`%${s}%`));
-    try {
-      const res = await fetchImpl(url, { signal: AbortSignal.timeout(120_000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = await res.json();
-      if (!Array.isArray(body)) throw new Error('answer is not a list');
-      rows.push(...body);
-    } catch (e) {
-      failed.push(`${s}: ${e.message}`);
+  for (const [i, p] of patterns.entries()) {
+    const url = template.replace('{q}', encodeURIComponent(p));
+    let error = null;
+    for (let attempt = 1; attempt <= SEARCH_ATTEMPTS; attempt++) {
+      try {
+        const res = await fetchImpl(url, { signal: AbortSignal.timeout(180_000) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const body = await res.json();
+        if (!Array.isArray(body)) throw new Error('answer is not a list');
+        rows.push(...body);
+        error = null;
+        break;
+      } catch (e) {
+        error = e.message;
+        if (attempt < SEARCH_ATTEMPTS && retryWaitMs) await sleep(retryWaitMs);
+      }
     }
-    onProgress(i + 1, spellings.length);
-    if (delayMs && i < spellings.length - 1) await sleep(delayMs);
+    if (error) failed.push(`${p}: ${error}`);
+    if (delayMs && i < patterns.length - 1) await sleep(delayMs);
   }
-  return { rows, failed, searches: spellings.length };
+  return { rows, failed, searches: patterns.length };
 }

@@ -1,0 +1,268 @@
+/**
+ * The daily run of the certificate watch (#4460 part 3), as the card states
+ * it: ask a public certificate search for the name and every spelling one
+ * edit away (search.mjs), pass every name found through the look-alike rule
+ * (match.mjs), and tell the ops chat about each look-alike domain it has not
+ * told before. It fails loudly, never quietly:
+ *
+ *   - a search that cannot be read, or lists that cannot be fetched, fail
+ *     the run (the run is then not complete);
+ *   - a day with no complete run is reported once, by date ("blind");
+ *   - the official site's live certificate missing from the search two days
+ *     after it was issued is reported ("behind"): the search is behind or
+ *     incomplete, so an empty answer proves nothing;
+ *   - an alert the chat did not take is reported, and sent again next run.
+ *
+ * A failure's text names no domain: it goes to a public issue (the alert job,
+ * .github/workflows/alert-issue.yml). Look-alike domains go to the ops chat
+ * only, and the run's log carries counts only, because the log is public.
+ *
+ * `runDaily` takes everything that touches the network as a function, so the
+ * tests drive it without one; `main` wires the real ones.
+ */
+import { readFileSync, writeFileSync, existsSync, appendFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import tls from 'node:tls';
+import { fileURLToPath } from 'node:url';
+import { readConfig, loadLists } from './config.mjs';
+import { countFirstSeen, searchPatterns, searchPatternsAll } from './search.mjs';
+import { matchName } from './match.mjs';
+import { opsChat } from './alert.mjs';
+
+const DAY_MS = 86_400_000;
+/** The window the card names: the last 2 days, or back to the last complete run if that is older. */
+export const WINDOW_MS = 2 * DAY_MS;
+/** How far back a gap is looked for, and how far a catch-up search reaches. */
+export const LOOKBACK_DAYS = 30;
+/** How long the official site's certificate may take to show in the search. */
+export const BEHIND_AFTER_MS = 2 * DAY_MS;
+/** The name the manual test alert uses; `.invalid` can never be registered. */
+export const TEST_NAME = 'vaipakam-drill.invalid';
+
+export function emptyState() {
+  return { version: 1, firstDay: null, lastCompleteMs: null, completeDays: [], toldBlind: [], seen: {} };
+}
+
+const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/** The days from `fromDay` to the day before `today`, oldest first. */
+function daysBetween(fromDay, today) {
+  const out = [];
+  for (let t = Date.parse(`${fromDay}T00:00:00Z`); dayOf(t) < today; t += DAY_MS) out.push(dayOf(t));
+  return out;
+}
+
+/** A certificate serial as hex without leading zeros or separators. */
+export function normalSerial(s) {
+  return String(s ?? '').toLowerCase().replace(/[^0-9a-f]/g, '').replace(/^0+/, '');
+}
+
+/** The ops-chat text for the domains found; the only place a domain is written. */
+export function alertText(found, { test = false } = {}) {
+  const head = test
+    ? 'Certificate watch TEST: this is the drill alert, not a finding.'
+    : `Certificate watch: ${found.length} new look-alike domain(s) in public certificates.`;
+  const lines = found.map((f) => {
+    const when = f.t === null ? 'logging time not given by the search' : `first logged ${new Date(f.t).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    return `- ${f.domain} (${f.step}; ${when}; name ${f.name})`;
+  });
+  return [head, ...lines, '', 'Check each one and follow the anti-impersonation steps (#4460).'].join('\n');
+}
+
+/**
+ * One daily run. Returns the problems for the alert job and counts for the
+ * public log; changes `state` in place.
+ *
+ * @param {object} d
+ * @param {object} d.cfg readConfig's cfg
+ * @param {object|null} d.state the state from the last run, or null when none was found
+ * @param {number} d.now
+ * @param {() => Promise<object>} d.lists the confusables table and the public suffix list
+ * @param {(patterns: string[]) => Promise<{rows: object[], failed: string[], searches: number}>} d.search
+ * @param {(host: string) => Promise<{serial: string, validFromMs: number}>} d.probeCert
+ * @param {((text: string) => Promise<boolean>)|null} d.send the ops chat, or null when it is not set up
+ * @param {boolean} d.armed whether findings are sent (silent records them only)
+ * @param {boolean} [d.test] add the test name and send it as a TEST alert
+ */
+export async function runDaily({ cfg, state: loaded, now, lists, search, probeCert, send, armed, test = false }) {
+  const state = loaded ?? emptyState();
+  const today = dayOf(now);
+  const problems = [];
+  const counts = { searches: 0, failedSearches: 0, rows: 0, matched: 0, new: 0, told: 0, untimed: 0 };
+  if (!loaded) {
+    problems.push({ key: 'state', text: 'No state from an earlier run was found, so days before today cannot be checked for gaps and recent look-alikes may be told again. Expected on the first run only.' });
+  }
+  state.firstDay ??= today;
+
+  let complete = true;
+  let ctx = null;
+  try {
+    const l = await lists();
+    ctx = { confusables: l.confusables, psl: l.psl, ownDomains: cfg.ownDomains, narrow: cfg.narrow };
+  } catch (e) {
+    complete = false;
+    problems.push({ key: 'lists', text: `The look-alike lists could not be had, so no search was judged: ${e.message}.` });
+  }
+
+  let rows = [];
+  if (ctx) {
+    const patterns = searchPatterns();
+    const res = await search(patterns);
+    rows = res.rows;
+    counts.searches = res.searches;
+    counts.failedSearches = res.failed.length;
+    counts.rows = rows.length;
+    if (res.failed.length) {
+      complete = false;
+      problems.push({ key: 'search', text: `${res.failed.length} of ${res.searches} certificate searches failed after retries, so this run is incomplete.` });
+    } else if (rows.length === 0) {
+      complete = false;
+      problems.push({ key: 'empty', text: 'The certificate search answered nothing for any pattern. Even the official site\'s certificates should show, so the search is taken as broken.' });
+    }
+  }
+
+  // The window reaches back to the last complete run when that is older than
+  // two days, so a run after a gap looks at the days the gap missed.
+  const floor = now - LOOKBACK_DAYS * DAY_MS;
+  const since = Math.max(floor, Math.min(now - WINDOW_MS, state.lastCompleteMs ?? now));
+
+  if (ctx) {
+    if (test) rows = [...rows, { name_value: TEST_NAME, entry_timestamp: new Date(now).toISOString() }];
+    const { domains, untimed } = countFirstSeen(rows, ctx, since);
+    counts.matched = domains.size + untimed.length;
+    counts.untimed = untimed.length;
+    const fresh = [
+      ...[...domains].map(([domain, v]) => ({ domain, t: v.t, step: v.step, name: v.name })),
+      ...untimed.map((domain) => ({ domain, t: null, step: matchName(domain, ctx)?.step ?? 'match', name: domain })),
+    ]
+      .filter((f) => !state.seen[f.domain])
+      .sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity));
+    const testFound = fresh.filter((f) => f.domain === TEST_NAME);
+    const found = fresh.filter((f) => f.domain !== TEST_NAME);
+    counts.new = found.length;
+    if (test) {
+      if (!send) problems.push({ key: 'test', text: 'The test alert was asked for, but the ops chat is not set up, so it was not sent.' });
+      else if (!testFound.length) problems.push({ key: 'test', text: 'The test name did not pass the look-alike rule, so no test alert was sent.' });
+      else if (!(await send(alertText(testFound, { test: true })))) problems.push({ key: 'delivery', text: 'The ops chat did not take the test alert.' });
+    }
+    if (found.length) {
+      if (armed) {
+        if (send && (await send(alertText(found)))) {
+          for (const f of found) state.seen[f.domain] = today;
+          counts.told = found.length;
+        } else {
+          problems.push({ key: 'delivery', text: `The ops chat did not take an alert for ${found.length} new look-alike domain(s); it is sent again on the next run.` });
+        }
+      } else {
+        // Silent: recorded, never sent, so arming does not replay the backlog.
+        for (const f of found) state.seen[f.domain] = today;
+      }
+    }
+  }
+
+  // The official site's live certificate must show in the search once it is
+  // two days old: otherwise the search is behind and its silence means nothing.
+  if (ctx && rows.length && cfg.probeHost) {
+    try {
+      const live = await probeCert(cfg.probeHost);
+      const serial = normalSerial(live.serial);
+      const listed = rows.some((r) => normalSerial(r.serial_number) === serial);
+      if (!listed && now - live.validFromMs > BEHIND_AFTER_MS) {
+        complete = false;
+        problems.push({ key: 'behind', text: `The official site's live certificate, issued ${dayOf(live.validFromMs)}, is not in the certificate search two days on, so the search is behind or incomplete.` });
+      }
+    } catch (e) {
+      problems.push({ key: 'probe', text: `The official site's live certificate could not be read (${e.message}), so whether the search is current is unknown.` });
+    }
+  }
+
+  if (complete) {
+    state.lastCompleteMs = now;
+    if (!state.completeDays.includes(today)) state.completeDays.push(today);
+  }
+  // A day with no complete run is told once, by date.
+  const start = state.firstDay > dayOf(floor) ? state.firstDay : dayOf(floor);
+  const blind = daysBetween(start, today).filter((d) => !state.completeDays.includes(d) && !state.toldBlind.includes(d));
+  if (blind.length) {
+    problems.push({ key: 'blind', text: `No complete run on ${blind.join(', ')}: the watch was blind on those days. This run searched back to ${dayOf(since)}.` });
+    state.toldBlind.push(...blind);
+  }
+  const keep = dayOf(floor - DAY_MS);
+  state.completeDays = state.completeDays.filter((d) => d >= keep).sort();
+  state.toldBlind = state.toldBlind.filter((d) => d >= keep).sort();
+  return { state, problems, counts, complete };
+}
+
+/** The live certificate of `host`, read over TLS without trusting or sending anything. */
+export function probeCert(host, { timeoutMs = 20_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({ host, port: 443, servername: host, timeout: timeoutMs }, () => {
+      const c = socket.getPeerCertificate();
+      socket.end();
+      if (!c || !c.serialNumber) return reject(new Error('no certificate'));
+      resolve({ serial: c.serialNumber, validFromMs: Date.parse(c.valid_from) });
+    });
+    socket.on('timeout', () => socket.destroy(new Error('timed out')));
+    socket.on('error', (e) => reject(new Error(e.code ?? e.message)));
+  });
+}
+
+function readState(file) {
+  if (!existsSync(file)) return null;
+  try {
+    const s = JSON.parse(readFileSync(file, 'utf8'));
+    return s && s.version === 1 ? { ...emptyState(), ...s } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Problems and keys for the alert job, in the shape the other probes write. */
+function writeOutputs(problems) {
+  if (!process.env.GITHUB_OUTPUT || !problems.length) return;
+  const delimiter = `EOF_${randomUUID()}`;
+  const lines = problems.map((p) => p.text.replace(/[\r\n]+/g, ' ').slice(0, 500));
+  const keys = [...new Set(problems.map((p) => p.key))].sort().join(',');
+  appendFileSync(process.env.GITHUB_OUTPUT, `problems<<${delimiter}\n${lines.join('\n')}\n${delimiter}\nkeys=${keys}\n`);
+}
+
+async function main(env) {
+  const { cfg, errors } = readConfig(env);
+  if (errors.length) {
+    // Names the settings only, never their values.
+    writeOutputs(errors.map((e) => ({ key: 'config', text: e })));
+    for (const e of errors) console.log(`[cert-watch] ${e}`);
+    return 1;
+  }
+  const test = env.CERT_WATCH_TEST === '1';
+  const send = cfg.token && cfg.chatId ? opsChat({ token: cfg.token, chatId: cfg.chatId }) : null;
+  const loaded = readState(cfg.stateFile);
+  const { state, problems, counts, complete } = await runDaily({
+    cfg,
+    state: loaded,
+    now: Date.now(),
+    lists: () => loadLists(cfg),
+    search: (patterns) => searchPatternsAll({ template: cfg.searchUrl, patterns }),
+    probeCert: (host) => probeCert(host),
+    send,
+    armed: cfg.armed,
+    test,
+  });
+  writeFileSync(cfg.stateFile, JSON.stringify(state));
+  // Counts only: the log is public.
+  console.log(`[cert-watch] mode ${cfg.armed ? 'armed' : 'silent'}; ${counts.searches} searches, ${counts.failedSearches} failed; ${counts.rows} rows; ${counts.matched} look-alike domains in the window, ${counts.new} new, ${counts.told} told; run ${complete ? 'complete' : 'INCOMPLETE'}.`);
+  for (const p of problems) console.log(`::error title=Certificate watch::${p.text}`);
+  writeOutputs(problems);
+  return problems.length ? 1 : 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main(process.env).then(
+    (code) => process.exit(code),
+    (e) => {
+      // A crash names its kind only; the message could carry a fetched value.
+      console.log(`[cert-watch] the run stopped: ${e.name}`);
+      process.exit(2);
+    },
+  );
+}

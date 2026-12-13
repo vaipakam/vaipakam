@@ -1,41 +1,34 @@
-## Governance — certificate watch for look-alike domains
+## Governance — daily certificate watch for look-alike domains
 
-A new always-on process, `ops/cert-watch`, reads every Certificate
-Transparency log the browsers accept, through both the older entry-by-entry
-interface and the newer tiled one, and tells the operators' chat when a
-certificate is issued for a name that looks like ours. A copy of the app on a
-look-alike domain needs such a certificate before a browser shows it without
-a warning, so this is usually the earliest sign of one.
+A new scheduled job, `ops/cert-watch` run by `.github/workflows/cert-watch.yml`,
+asks a public certificate search once a day for certificates naming our name
+or any spelling one edit away from it, and tells the operators' chat when one
+is for a look-alike domain. A copy of the app on a look-alike domain needs a
+certificate before a browser shows it without a warning, so this is an early
+sign of one. It needs no machine of its own; its only credential is the ops
+bot token.
 
 The rule is the card's: names are lower-cased and decoded, characters from
 other alphabets are mapped to their Latin look-alikes along with the common
 look-alike sequences, and a name matches when any label contains our name or
 its registrable label is one edit away from it. Our own domains and the
-look-alikes registered in advance never match. Each look-alike domain is
-reported once, whichever log and whether precertificate or final; later
-certificates for it are counted, not sent.
+look-alikes registered in advance never match. Each look-alike domain is told
+once. The searches use the search's wildcards, so 23 of them cover every
+one-edit spelling.
 
-It skips the logs of one operator, the busiest over the last week, named in
-its settings. The browsers' Certificate Transparency policies require every
-certificate to be logged with at least two distinct operators, so every
-certificate a browser accepts is still in a log the watch reads; the settings
-check refuses skipping more than one operator. A measuring tool names the
-busiest operator. Once a day the watch also asks a public certificate search
-for the name and its one-edit spellings over the last two days, and tells the
-ops chat if that search found a look-alike the watch did not report.
+It fails loudly rather than staying quiet. A search that fails after three
+tries, lists that cannot be fetched, a search that answers nothing, or our own
+site's live certificate missing from the search two days after it was issued
+each open an alert issue and post to the ops chat. So does every day with no
+complete run, named once by date, and a run after such a gap searches back to
+the last complete one. An alert the chat does not accept is sent again on the
+next run.
 
-It runs on its own small machine, not beside the keeper, as a sandboxed unit
-at the lowest priority under CPU and memory caps, with no access to any other
-service's keys or settings; its only credential is the ops bot token. It
-fails loudly: a log not read up to date for two hours, lists not refreshed
-for a day, a missed look-alike, or the watch stopped are each told to the ops
-chat. An alert the chat does not accept is kept and sent again after the next
-pass, so a finding is never counted as told because a send was tried.
+The repository and its logs are public, so look-alike domains go to the ops
+chat only, never to the run's log or an issue.
 
-It ships disarmed. The installer never starts it, and once started it runs
-silent (findings to the journal only) until the owner arms it after the
-90-day backtest and a 14-day silent run.
+It ships off. The owner sets the search address and our domains, runs a
+90-day backtest by hand, runs it silent once, sends the test alert (a reserved
+`.invalid` name), and then arms it.
 
 Advances #4460 (part 3).
-
-> Caveat: the accepted logs grow by about 3,800 entries a second together (about 800 GB a day to download before skipping one operator), measured while building; the machine for the watch is an owner step.
