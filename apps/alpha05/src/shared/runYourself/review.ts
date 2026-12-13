@@ -175,23 +175,27 @@ export async function readRunQuote(own: OwnStateClient, diamond: Hex, loan: RunL
     // is told it sells nothing; a period's shortfall on one cannot be sold.
     return { ...base, sell: step === 'default' ? 0n : sell, calls: [], route: step === 'default' ? 'none' : 'not-swappable' };
   }
+  const sale = await quoteSale(own, diamond, { sellToken: loan.collateralAsset, buyToken: loan.principalAsset, sellAmount: sell });
+  return { ...base, sell, ...sale };
+}
+
+/** A route quote for one sale, as the platform's own runner builds it:
+ *  the venues the protocol lists, asked through this app's access. */
+export type SaleQuote =
+  | { route: 'found'; calls: readonly AdapterCall[] }
+  | { route: 'not-found'; calls: readonly AdapterCall[]; noQuote: NoQuoteReason; posture: RoutePosture };
+
+export async function quoteSale(own: OwnStateClient, diamond: Hex, sale: { sellToken: Hex; buyToken: Hex; sellAmount: bigint }): Promise<SaleQuote> {
   const origin = quoteOrigin();
   const { standing, route } = await own
     .read(async (c) => {
       const standing = await readRouteStanding({ client: c, diamond, chainId: own.chainId, origin });
-      const route = await buildRoute({
-        client: c,
-        chainId: own.chainId,
-        diamond,
-        standing,
-        sale: { sellToken: loan.collateralAsset, buyToken: loan.principalAsset, sellAmount: sell },
-        origin,
-      });
+      const route = await buildRoute({ client: c, chainId: own.chainId, diamond, standing, sale, origin });
       return { standing, route };
     })
     .then((x) => x.value);
-  if (route.kind === 'route') return { ...base, sell, calls: route.calls, route: 'found' };
-  return { ...base, sell, calls: [], route: 'not-found', noQuote: noQuoteReason(route, standing.read), posture: standing.posture };
+  if (route.kind === 'route') return { route: 'found', calls: route.calls };
+  return { route: 'not-found', calls: [], noQuote: noQuoteReason(route, standing.read), posture: standing.posture };
 }
 
 /** The end of the period a settlement settles now. */
@@ -421,7 +425,8 @@ function periodMoved(r: RunReview): boolean {
 }
 
 /** Why no route was found, in words: what was asked and what could not be. */
-function noRouteWords(q: RunQuote, text: Copy['text']): string[] {
+/** Why no route was found, in words, with what the runner may still do. */
+export function noRouteWords(q: Pick<RunQuote, 'posture' | 'noQuote'>, text: Copy['text']): string[] {
   if (q.posture === 'no-enabled-venue') return [text('runYourself.noRouteNoVenue')];
   const key = {
     unread: 'runYourself.noRouteUnread',

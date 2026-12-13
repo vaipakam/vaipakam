@@ -75,18 +75,19 @@ export const OFFERED: Readonly<Record<RunStep, OfferedStep>> = {
  * plan says a run would move something now, with no margin, only to the
  * borrower position holder whose instruction it is, and never call it late.
  */
-export type OnPlanStep = 'topUp';
+export type OnPlanStep = 'topUp' | 'exit' | 'reduce';
 
 export const ON_PLAN: Readonly<Record<OnPlanStep, { signature: string; pass: string }>> = {
   topUp: { signature: 'StandingInstructionFacet.runCollateralTopUp(uint256)', pass: 'standingInstructions' },
+  // The exit instruction's two runs (part 3): due when `previewExit` says so.
+  exit: { signature: 'ExitInstructionFacet.runExit(uint256,struct:LibSwap.AdapterCall[],uint64)', pass: 'exitRunner' },
+  reduce: { signature: 'ExitInstructionFacet.runReduce(uint256,struct:LibSwap.AdapterCall[],uint64)', pass: 'exitRunner' },
 };
 
-/** Steps on one loan that a later part of #4428 will offer: the exit
- *  instruction's runs, which sell collateral and so need a sale route. */
-export const LATER: Readonly<Record<string, string>> = {
-  'ExitInstructionFacet.runExit(uint256,struct:LibSwap.AdapterCall[],uint64)': 'exitRunner',
-  'ExitInstructionFacet.runReduce(uint256,struct:LibSwap.AdapterCall[],uint64)': 'exitRunner',
-};
+/** Steps on one loan that a later part of #4428 will offer. Empty since
+ *  part 3 offered the exit instruction's runs; kept so a new step can be
+ *  placed here, and the test still reads it. */
+export const LATER: Readonly<Record<string, string>> = {};
 
 /** Why a keeper-backed step is not offered on a loan's page. */
 export type NotOfferedReason =
