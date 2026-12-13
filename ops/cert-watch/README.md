@@ -16,7 +16,10 @@ bot token (`TG_OPS_BOT_TOKEN`, never the user-facing bot).
 - **Which logs.** The browsers' published log list (format version 3),
   refreshed every 6 hours: every log marked `usable` or `qualified`, of
   either interface, whose accepting window has not closed. A `readonly`,
-  `retired` or `rejected` log takes no new certificates.
+  `retired` or `rejected` log takes no new certificates. A log that leaves
+  the list while the watch is behind on it is still read, up to its size,
+  and forgotten only then; one that cannot be read to its end within 7 days
+  is reported to the ops chat, with its position, and dropped.
 - **One operator left out.** The logs of ONE operator are skipped
   (`CERT_WATCH_SKIP_OPERATOR`): the one whose logs took the most new entries
   over the last 7 days. Nothing is lost by it. The Chrome, Apple and Firefox

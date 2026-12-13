@@ -141,14 +141,15 @@ test('lists not refreshed for a day are reported, at most once a day', async () 
   assert.equal(sent.length, 2);
 });
 
-test('a log that leaves the accepted list is forgotten', async () => {
+test('a log that left the list with no address recorded is reported and forgotten', async () => {
   const state = emptyState();
   state.lists.refreshedAt = new Date(0).toISOString();
   state.logs.gone = { pos: 5, firstSeenAt: new Date(0).toISOString(), caughtUpAt: null };
   const t = { now: 10 };
-  const { d } = deps([], state, t);
+  const { d, sent } = deps([], state, t);
   await runPass(d);
   assert.equal(state.logs.gone, undefined);
+  assert.ok(sent.some((s) => s.includes('could not be read to its end')));
   assert.ok(readCertificate(fixture).names.length);
 });
 
@@ -183,4 +184,40 @@ test('a slow log stops at its time budget and goes on next pass', async () => {
   await runPass(d);
   assert.equal(state.logs.a.pos, 6, 'goes on from its position');
   assert.notEqual(state.logs.a.caughtUpAt, firstCaughtUp);
+});
+
+test('a log that leaves the list is read to its end before it is forgotten', async () => {
+  const a = fakeLog('a', [fixture, fixture, fixture, fixture], { size: 0 });
+  const state = emptyState();
+  state.lists.refreshedAt = new Date(0).toISOString();
+  const t = { now: 1000 };
+  const { d, sent } = deps([a], state, t);
+  await runPass(d);
+  a.client.head = async () => 4; // took two more entries, then left the list
+  d.logs = [];
+  d.maxEntriesPerLog = 256;
+  await runPass(d);
+  assert.equal(state.logs.a, undefined, 'read to its end, then dropped');
+  assert.ok(sent.some((s) => s.startsWith('Look-alike')), 'what it had taken was examined');
+});
+
+test('a retired log that cannot be read to its end is reported after the drain time, then dropped', async () => {
+  const { RETIRED_DRAIN_MS } = await import('../src/watch.mjs');
+  const a = fakeLog('a', [fixture, fixture], { size: 0 });
+  const state = emptyState();
+  state.lists.refreshedAt = new Date(0).toISOString();
+  const t = { now: 1000 };
+  const { d, sent } = deps([a], state, t);
+  await runPass(d);
+  a.client.head = async () => {
+    throw new Error('gone');
+  };
+  d.logs = [];
+  await runPass(d);
+  assert.ok(state.logs.a, 'kept while it may still be read');
+  t.now += RETIRED_DRAIN_MS + 1;
+  state.lists.refreshedAt = new Date(t.now).toISOString();
+  await runPass(d);
+  assert.equal(state.logs.a, undefined);
+  assert.ok(sent.some((s) => s.includes('could not be read to its end')));
 });

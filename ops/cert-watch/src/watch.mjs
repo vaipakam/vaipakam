@@ -54,6 +54,15 @@ function findingText(f, cert, log, entry) {
   ].join('\n');
 }
 
+/** The default time budget for reading one log in a pass. */
+export const MAX_MS_PER_LOG = 5 * 60 * 1000;
+
+/**
+ * How long a log that left the accepted list is still read to the end of
+ * what it had taken. A log still behind after this is reported and dropped.
+ */
+export const RETIRED_DRAIN_MS = 7 * 24 * 60 * 60 * 1000;
+
 /**
  * @param {object} deps
  * @param {object[]} deps.logs accepted logs (logList.acceptingLogs)
@@ -70,20 +79,42 @@ function findingText(f, cert, log, entry) {
  *   hold back the health check, the record or the alerts of the others
  * @param {number} [deps.concurrency]
  */
-/** The default time budget for reading one log in a pass. */
-export const MAX_MS_PER_LOG = 5 * 60 * 1000;
-
 export async function runPass(deps) {
   const { logs, state, now, concurrency = 4 } = deps;
-  const queue = [...logs];
+  // A log that left the accepted list takes no new certificates, but what it
+  // took before it left may not be read yet: it is still read, from its
+  // record, until its position reaches its size, and only then forgotten.
+  const current = new Set(logs.map((l) => l.id));
+  const retiring = [];
+  for (const [id, rec] of Object.entries(state.logs)) {
+    if (current.has(id)) {
+      rec.leftListAt = null;
+      continue;
+    }
+    rec.leftListAt ??= new Date(now()).toISOString();
+    if (rec.url && rec.kind) retiring.push({ id, description: rec.description ?? id, kind: rec.kind, url: rec.url, operator: rec.operator ?? '' });
+  }
+  const queue = [...logs, ...retiring];
   const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
     for (let log = queue.shift(); log; log = queue.shift()) await readLog(deps, log);
   });
   await Promise.all(workers);
 
-  // A log that left the accepted list is no longer read or checked.
-  const current = new Set(logs.map((l) => l.id));
-  for (const id of Object.keys(state.logs)) if (!current.has(id)) delete state.logs[id];
+  for (const [id, rec] of Object.entries(state.logs)) {
+    if (!rec.leftListAt) continue;
+    const drained = !rec.error && rec.size !== undefined && rec.pos !== null && rec.pos >= rec.size;
+    if (drained) {
+      deps.log(`[cert-watch] ${rec.description ?? id}: left the accepted list and is read to its end (${rec.size}); no longer read`);
+      delete state.logs[id];
+    } else if (!rec.url || !rec.kind || now() - Date.parse(rec.leftListAt) > RETIRED_DRAIN_MS) {
+      await deps.send(
+        `Certificate watch: ${rec.description ?? id} left the accepted list on ${rec.leftListAt} and could not be read to its end ` +
+          `(position ${rec.pos ?? 'none'} of ${rec.size ?? 'unknown'}${rec.error ? `; last error: ${rec.error}` : ''}). ` +
+          'It is no longer read; certificates in that remainder are not seen, unless another log the watch reads has them.',
+      );
+      delete state.logs[id];
+    }
+  }
 
   await checkStale(deps, now());
 }
@@ -99,9 +130,12 @@ async function readLog(deps, log) {
   });
   rec.kind = log.kind;
   rec.description = log.description;
+  rec.url = log.url;
+  rec.operator = log.operator;
   try {
     const headAt = now();
     const size = await deps.clientFor(log).head();
+    rec.size = size;
     if (rec.pos === null || rec.pos > size) {
       if (rec.pos !== null) deps.log(`[cert-watch] ${log.description}: position ${rec.pos} is past the log's size ${size}; restarting at ${size}`);
       rec.pos = size;
