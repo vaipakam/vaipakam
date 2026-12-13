@@ -4,11 +4,11 @@ import { confirmed, track } from '../src/debounce';
 import { NO_DEPLOYMENT, problems } from '../src/report';
 import { RpcFailure } from '../src/rpc';
 import { checkChain, type ChainStatus } from '../src/run';
-import { agreeingModel, chainLoan, DIAMOND, fakeChain, fakeIndex, indexLoan, USDC, WETH, type Model } from './model';
+import { agreeingModel, chainLoan, DIAMOND, POSITION_NFT, fakeChain, fakeIndex, indexLoan, USDC, WETH, type Model } from './model';
 
 const C = 84532;
 const run = (m: Model, previous: ChainStatus | null = null, armed: string[] = [], now = '2026-12-13T06:00:00Z') =>
-  checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, chain: fakeChain(m), index: fakeIndex(m), health: m.index.health[0], armed: new Set(armed), previous, now, random: () => 0 });
+  checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain: fakeChain(m), index: fakeIndex(m), health: m.index.health[0], armed: new Set(armed), previous, now, random: () => 0 });
 
 describe('the pinned block', () => {
   it("pins to the index's last block while the index is fresh", () => {
@@ -108,10 +108,43 @@ describe('a whole chain', () => {
     const first = await run(m);
     m.servesFrom = 1000n;
     const blind = await run(m, first);
-    expect(blind.findings).toEqual(first.findings);
+    expect(blind.findings).toEqual(first.findings.map((f) => ({ ...f, carried: true })));
     expect(blind.confirmed).toEqual([]);
     const blindAgain = await run(m, blind);
     expect(problems([blindAgain], new Map([[C, blind]])).map((p) => p.key)).toEqual([`unchecked:${C}`]);
+  });
+
+  it('keeps a confirmed difference open, not counted again, while its chain is not checked', async () => {
+    const m = agreeingModel();
+    m.index.offers = [];
+    const second = await run(m, await run(m));
+    expect(second.confirmed).toEqual([`offer:${C}:7:missing`]);
+    m.servesFrom = 1000n;
+    const blind = await run(m, second);
+    expect(blind.confirmed).toEqual([`offer:${C}:7:missing`]);
+    expect(blind.findings[0]).toMatchObject({ key: `offer:${C}:7:missing`, runs: 2, carried: true });
+    expect(problems([blind], new Map([[C, second]])).map((p) => p.key)).toEqual([`offer:${C}:7:missing`]);
+  });
+
+  it('keeps a confirmed difference open while its part cannot be read, and clears it once compared clean', async () => {
+    const m = agreeingModel();
+    m.index.offers = [];
+    const second = await run(m, await run(m));
+    const failing = fakeChain(m);
+    failing.activeOfferIds = async () => {
+      throw new RpcFailure('refused', null, 'getActiveOffersPaginated: execution reverted');
+    };
+    const blind = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain: failing, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: second, now: 'n', random: () => 0 });
+    const offer = blind.findings.find((f) => f.key === `offer:${C}:7:missing`);
+    expect(offer).toMatchObject({ runs: 2, carried: true });
+    expect(blind.confirmed).toContain(`offer:${C}:7:missing`);
+    expect(blind.line).toMatch(/1 carried from the last run \(not compared again\); not compared: offers not checked/);
+    // Intermittent failures never stop a lasting difference from confirming.
+    const fresh = await run(m);
+    const blindFirst = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain: failing, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: fresh, now: 'n', random: () => 0 });
+    expect((await run(m, blindFirst)).confirmed).toContain(`offer:${C}:7:missing`);
+    m.index.offers = [7];
+    expect((await run(m, blind)).findings).toEqual([]);
   });
 
   it('never reports a chain with no deployment as unchecked', () => {
@@ -141,7 +174,7 @@ describe('a part the chain cannot answer', () => {
     chain.loan = async () => {
       throw new RpcFailure('refused', null, "getLoanDetails: the answer does not decode with this build's ABI (the contract runs other code)");
     };
-    const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
+    const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
     expect(s.findings.map((f) => f.key)).toEqual([`unchecked:${C}:loans`, `offer:${C}:7:missing`]);
     expect(s.findings[0]!.text).toMatch(/^loans not checked: getLoanDetails: the answer does not decode/);
   });
@@ -153,7 +186,7 @@ describe('a part the chain cannot answer', () => {
     chain.activeLoanIds = async () => {
       throw new RpcFailure('refused', null, 'getActiveLoansPaginated: execution reverted');
     };
-    const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
+    const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
     expect(s.checked).not.toBeNull();
     expect(s.findings.map((f) => f.key)).toEqual([`unchecked:${C}:loans`, `offer:${C}:7:missing`]);
   });
@@ -164,7 +197,7 @@ describe('a part the chain cannot answer', () => {
     chain.loan = async () => {
       throw new RpcFailure('refused', null, 'getLoanDetails: execution reverted');
     };
-    const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
+    const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(), previous: null, now: 'n', random: () => 0 });
     expect(s.line).not.toMatch(/matches/);
     expect(s.line).toMatch(/no difference at block \d+ in what was compared; not compared: loans not checked: getLoanDetails: execution reverted/);
     const whole = await run(agreeingModel());
@@ -180,6 +213,17 @@ describe('overdue steps', () => {
     m.pricesRead.add(USDC.toLowerCase());
     return m;
   }
+
+  it('reports the periodic count as not checked when the preview reverts, never as zero', async () => {
+    const m = overdueModel();
+    const chain = fakeChain(m);
+    chain.periodicDue = async () => {
+      throw new RpcFailure('refused', null, 'previewPeriodicSettle: execution reverted');
+    };
+    const s = await checkChain({ chainId: C, name: 'base-sepolia', diamond: DIAMOND, positionNft: POSITION_NFT, chain, index: fakeIndex(m), health: m.index.health[0], armed: new Set(['PERIODIC_SETTLE_ENABLED']), previous: null, now: '2026-12-13T06:00:00Z', random: () => 0 });
+    expect(s.overdue?.periodic).toBeNull();
+    expect(s.findings.map((f) => f.key)).toContain(`unchecked:${C}:overdue steps`);
+  });
 
   it('counts nothing for a pass the chain does not arm', async () => {
     const s = await run(overdueModel());

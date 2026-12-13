@@ -32,7 +32,9 @@ checked this run (and that is said, never read as agreement).
   pairs. The count of active slots is not compared (the chain's list holds
   only balances that can fund a fill), and the run says so.
 - **Activity**: a random sample of recent `/activity` rows checked against
-  their transaction receipts (same block, same event, same values). Rows that
+  their transaction receipts (same block, same event, same values, and the
+  log emitted by the Diamond, the position token or, for a vault event, the
+  vault the factory records for the account). Rows that
   differed last run are read again from the index by position and checked
   first, so a row the index has since corrected or removed clears.
 - **Overdue steps**: loans past grace, periodic payments past grace and
@@ -45,6 +47,9 @@ A part the chain cannot answer (a view that reverts, or an answer that does
 not decode with this build's ABI because the chain runs other code) is
 reported as "not checked" for that part; the other parts still run, and the
 status line names every part not compared rather than claiming agreement.
+A difference the last run found in a part this run could not compare is
+carried as it stood: not counted as a new sighting and not cleared, so an
+unreadable part never closes an open alert.
 
 ## When it alerts
 

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { autoLendRanges } from '@vaipakam/lib/lendBookAnswer';
 import { chainBook, compareActivityRow, compareAutoLend, compareLoans, compareOffers, statusMatches } from '../src/compare';
-import { BORROWER, chainLoan, DIAMOND, indexLoan, LENDER, termsAcceptedLog, USDC, WETH } from './model';
+import { encodeAbiParameters, encodeEventTopics, type Abi } from 'viem';
+import { VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { BORROWER, chainLoan, DIAMOND, EMITTERS, indexLoan, LENDER, POSITION_NFT, termsAcceptedLog, USDC, WETH } from './model';
 import type { ChainLoan } from '../src/types';
 
 const C = 84532;
@@ -108,28 +110,48 @@ describe('sampled activity', () => {
   const { log, row } = termsAcceptedLog(90, 3, '0xaa');
 
   it('accepts a row that matches its receipt', () => {
-    expect(compareActivityRow(C, row, log, DIAMOND)).toEqual({ ok: true });
+    expect(compareActivityRow(C, row, log, EMITTERS)).toEqual({ ok: true });
   });
 
   it('reports a row whose transaction has no such event', () => {
-    const v = compareActivityRow(C, row, null, DIAMOND);
+    const v = compareActivityRow(C, row, null, EMITTERS);
     expect(v).toEqual({ finding: { key: `activity:${C}:0xaa:3`, kind: 'activity', text: 'activity row TermsAccepted at 0xaa#3: the transaction has no log at that index' } });
-    expect('finding' in compareActivityRow(C, row, 'no-receipt', DIAMOND)).toBe(true);
+    expect('finding' in compareActivityRow(C, row, 'no-receipt', EMITTERS)).toBe(true);
   });
 
   it('reports a different event name, block or value', () => {
-    expect(compareActivityRow(C, { ...row, kind: 'OfferCreated' }, log, DIAMOND)).toMatchObject({ finding: { text: expect.stringMatching(/the chain's log is TermsAccepted/) } });
-    expect(compareActivityRow(C, { ...row, blockNumber: 91 }, log, DIAMOND)).toMatchObject({ finding: { text: expect.stringMatching(/block 90 on the chain/) } });
-    expect(compareActivityRow(C, { ...row, args: { ...row.args, version: 3 } }, log, DIAMOND)).toMatchObject({ finding: { text: expect.stringMatching(/version differ/) } });
+    expect(compareActivityRow(C, { ...row, kind: 'OfferCreated' }, log, EMITTERS)).toMatchObject({ finding: { text: expect.stringMatching(/the chain's log is TermsAccepted/) } });
+    expect(compareActivityRow(C, { ...row, blockNumber: 91 }, log, EMITTERS)).toMatchObject({ finding: { text: expect.stringMatching(/block 90 on the chain/) } });
+    expect(compareActivityRow(C, { ...row, args: { ...row.args, version: 3 } }, log, EMITTERS)).toMatchObject({ finding: { text: expect.stringMatching(/version differ/) } });
   });
 
   it('ignores a field the index adds for its own readers', () => {
-    expect(compareActivityRow(C, { ...row, args: { ...row.args, creator: BORROWER } }, log, DIAMOND)).toEqual({ ok: true });
+    expect(compareActivityRow(C, { ...row, args: { ...row.args, creator: BORROWER } }, log, EMITTERS)).toEqual({ ok: true });
   });
 
-  it('leaves a log this build cannot decode unchecked, and says whose it is', () => {
-    const other = { ...log, address: '0x5555555555555555555555555555555555555555', topics: [`0x${'01'.repeat(32)}`] };
-    expect(compareActivityRow(C, row, other, DIAMOND)).toMatchObject({ unchecked: expect.stringMatching(/from 0x5555.* does not decode with this build's ABI/) });
-    expect(compareActivityRow(C, row, { ...other, address: DIAMOND }, DIAMOND)).toMatchObject({ unchecked: expect.stringMatching(/from the Diamond does not decode/) });
+  it("leaves a platform contract's log this build cannot decode unchecked, and says whose it is", () => {
+    const odd = { ...log, topics: [`0x${'01'.repeat(32)}`] };
+    expect(compareActivityRow(C, row, odd, EMITTERS)).toMatchObject({ unchecked: expect.stringMatching(/from the Diamond does not decode/) });
+    expect(compareActivityRow(C, row, { ...odd, address: POSITION_NFT }, EMITTERS)).toMatchObject({ unchecked: expect.stringMatching(/from the position token does not decode/) });
+  });
+
+  it('reports the same event from any other contract, such as another Diamond', () => {
+    const other = { ...log, address: '0x5555555555555555555555555555555555555555' };
+    expect(compareActivityRow(C, row, other, EMITTERS)).toMatchObject({
+      finding: { kind: 'activity', text: expect.stringMatching(/emitted by 0x5555.*, not by the Diamond, the position token or the account's recorded vault/) },
+    });
+  });
+
+  it("accepts a vault event only from the account's recorded vault", () => {
+    const vault = '0x6666666666666666666666666666666666666666';
+    const abi = VaultProtectionABI as Abi;
+    const topics = encodeEventTopics({ abi, eventName: 'AllowlistAddCancelled', args: { account: LENDER, destination: BORROWER } } as never) as string[];
+    const data = encodeAbiParameters([{ type: 'address' }], [LENDER]);
+    const vlog = { address: vault, topics, data, blockNumber: 90n, logIndex: 4 };
+    const vrow = { blockNumber: 90, logIndex: 4, txHash: '0xbb', kind: 'AllowlistAddCancelled', args: { account: LENDER, destination: BORROWER, by: LENDER } };
+    expect(compareActivityRow(C, vrow, vlog, { ...EMITTERS, accountVault: vault })).toEqual({ ok: true });
+    expect(compareActivityRow(C, { ...vrow, args: { ...vrow.args, by: BORROWER } }, vlog, { ...EMITTERS, accountVault: vault })).toMatchObject({ finding: { text: expect.stringMatching(/by differ/) } });
+    expect(compareActivityRow(C, vrow, vlog, EMITTERS)).toMatchObject({ finding: { text: expect.stringMatching(/emitted by 0x6666/) } });
+    expect(compareActivityRow(C, vrow, vlog, { ...EMITTERS, accountVault: '0x7777777777777777777777777777777777777777' })).toMatchObject({ finding: { text: expect.stringMatching(/emitted by 0x6666/) } });
   });
 });

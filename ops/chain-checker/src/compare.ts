@@ -3,8 +3,8 @@
  * the two sides answered. Each returns findings with stable keys (no amounts
  * in a key), so a difference seen in two runs in a row is recognised as one.
  */
-import { decodeEventLog, type Hex } from 'viem';
-import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { decodeEventLog, type Abi, type Hex } from 'viem';
+import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
 import { autoLendRanges, type BookSlot } from '@vaipakam/lib/lendBookAnswer';
 import { CHAIN_LOAN_STATUS, type ChainFunded, type ChainLoan, type ChainSlot, type Finding, type IndexActivityRow, type IndexLendBook, type IndexLoan, type ReceiptLog } from './types';
 
@@ -203,13 +203,27 @@ export function norm(v: unknown): string {
 
 export type ActivityVerdict = { finding: Finding } | { unchecked: string } | { ok: true };
 
+/** Who may emit platform activity, as the indexer itself accepts it. */
+export interface ActivityEmitters {
+  diamond: string;
+  positionNft: string;
+  /**
+   * The vault the Diamond's factory records for the account the log names
+   * (its first indexed topic), read only when the emitter is neither
+   * platform contract; null when there is none or it was not read.
+   */
+  accountVault: string | null;
+}
+
 /**
  * One sampled activity row against its transaction's receipt: the log at that
- * log index must be in the same block, decode as the same event and carry the
- * same values for every field the row and the event share. A row may carry
- * fields the index adds for its own readers; only shared fields are compared.
+ * log index must be in the same block, come from a contract the indexer reads
+ * (the Diamond, the position token, or the account's own recorded vault for a
+ * vault event), decode as the same event and carry the same values for every
+ * field the row and the event share. A row may carry fields the index adds
+ * for its own readers; only shared fields are compared.
  */
-export function compareActivityRow(chainId: number, row: IndexActivityRow, log: ReceiptLog | null | 'no-receipt', diamond: string): ActivityVerdict {
+export function compareActivityRow(chainId: number, row: IndexActivityRow, log: ReceiptLog | null | 'no-receipt', emitters: ActivityEmitters): ActivityVerdict {
   const key = `activity:${chainId}:${row.txHash.toLowerCase()}:${row.logIndex}`;
   const where = `activity row ${row.kind} at ${row.txHash}#${row.logIndex}`;
   if (log === 'no-receipt') return { finding: { key, kind: 'activity', text: `${where}: the chain has no such transaction` } };
@@ -217,16 +231,29 @@ export function compareActivityRow(chainId: number, row: IndexActivityRow, log: 
   if (Number(log.blockNumber) !== row.blockNumber) {
     return { finding: { key, kind: 'activity', text: `${where}: in block ${log.blockNumber} on the chain, ${row.blockNumber} in the index` } };
   }
+  // The emitter first: the same event from any other contract (another
+  // Diamond, a copy of a vault's events) is not this deployment's activity.
+  const emitter = log.address.toLowerCase();
+  const who =
+    emitter === emitters.diamond.toLowerCase()
+      ? 'the Diamond'
+      : emitter === emitters.positionNft.toLowerCase()
+        ? 'the position token'
+        : emitters.accountVault !== null && emitter === emitters.accountVault.toLowerCase()
+          ? "the account's vault"
+          : null;
+  if (who === null) {
+    return { finding: { key, kind: 'activity', text: `${where}: the log was emitted by ${emitter}, not by the Diamond, the position token or the account's recorded vault` } };
+  }
+  const abi = who === "the account's vault" ? (VaultProtectionABI as Abi) : DIAMOND_ABI_VIEM;
   let decoded: { eventName: string; args: Record<string, unknown> };
   try {
-    const d = decodeEventLog({ abi: DIAMOND_ABI_VIEM, topics: log.topics as [Hex, ...Hex[]], data: log.data as Hex, strict: false });
+    const d = decodeEventLog({ abi, topics: log.topics as [Hex, ...Hex[]], data: log.data as Hex, strict: false });
     decoded = { eventName: String(d.eventName), args: (d.args ?? {}) as Record<string, unknown> };
   } catch {
-    // The log is in the transaction at that index but is not an event this
-    // build compiles: the emitter runs other code (an older Diamond, or a
-    // contract whose events the Diamond ABI does not carry). The row cannot
-    // be judged by this build, which is not the same as a wrong row.
-    const who = log.address.toLowerCase() === diamond.toLowerCase() ? 'the Diamond' : log.address.toLowerCase();
+    // The log is from a contract the indexer reads but is not an event this
+    // build compiles: the emitter runs other code (an older Diamond). The row
+    // cannot be judged by this build, which is not the same as a wrong row.
     return { unchecked: `${where}: the log from ${who} does not decode with this build's ABI` };
   }
   if (decoded.eventName !== row.kind) {

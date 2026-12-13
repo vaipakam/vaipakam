@@ -93,6 +93,7 @@ async function main(): Promise<void> {
         chainId,
         name,
         diamond: dep.diamond,
+        positionNft: (dep as { positionNFT: string }).positionNFT,
         chain,
         index,
         health: health.find((h) => h.chainId === chainId),

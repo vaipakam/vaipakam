@@ -72,6 +72,8 @@ export interface ChainReader {
   ownerAssetSlots(block: bigint, owner: string, lendingAsset: string): Promise<ChainSlot[]>;
   /** The log at a log index of a transaction, 'no-receipt' when the node has no such transaction. */
   receiptLog(txHash: string, logIndex: number): Promise<ReceiptLog | null | 'no-receipt'>;
+  /** The vault the Diamond's factory records for an account at the block; null when it has none. */
+  userVault(block: bigint, account: string): Promise<string | null>;
 }
 
 /** The index's view of a loan: the fields the check compares. */

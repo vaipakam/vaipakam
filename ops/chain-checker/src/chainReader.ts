@@ -92,15 +92,16 @@ export function chainReader(rpc: Rpc, cfg: ChainReaderConfig): ChainReader {
       return r[3] as bigint;
     },
     async periodicDue(block, id) {
-      let r: readonly unknown[];
-      try {
-        r = (await d(block, 'previewPeriodicSettle', [id])) as readonly unknown[];
-      } catch (e) {
-        // A loan with no periodic cadence refuses the preview: nothing due.
-        if (e instanceof RpcFailure && e.kind === 'refused' && /revert/i.test(e.message)) return null;
-        throw e;
-      }
+      // A loan with no periodic cadence answers all zeros with canSettleNow
+      // false; it does not revert. So a revert here (a Diamond without the
+      // preview, say) is a read that failed, and the overdue part reports it
+      // as not checked instead of counting it as nothing due.
+      const r = (await d(block, 'previewPeriodicSettle', [id])) as readonly unknown[];
       return r[6] === true ? { graceEndsAt: r[2] as bigint } : null;
+    },
+    async userVault(block, account) {
+      const v = String(await d(block, 'getUserVaultAddress', [account])).toLowerCase();
+      return /^0x0{40}$/.test(v) ? null : v;
     },
     async checkpoint(block, asset, hour) {
       return (await d(block, 'getHourlyPriceCheckpoint', [asset, hour])) as bigint;

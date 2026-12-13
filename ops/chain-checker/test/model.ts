@@ -8,6 +8,9 @@ import { RpcFailure } from '../src/rpc';
 import type { ChainFunded, ChainLoan, ChainReader, ChainSlot, IndexActivityRow, IndexApi, IndexChainHealth, IndexLendBook, IndexLoan, ReceiptLog } from '../src/types';
 
 export const DIAMOND = '0x00000000000000000000000000000000000000d1';
+export const POSITION_NFT = '0x00000000000000000000000000000000000000e1';
+/** What the checker accepts as an emitter in these tests. */
+export const EMITTERS = { diamond: DIAMOND, positionNft: POSITION_NFT, accountVault: null };
 export const LENDER = '0x1111111111111111111111111111111111111111';
 export const BORROWER = '0x2222222222222222222222222222222222222222';
 export const USDC = '0x3333333333333333333333333333333333333333';
@@ -68,6 +71,8 @@ export interface Model {
   funded: ChainFunded[];
   slots: ChainSlot[];
   receipts: Map<string, ReceiptLog[]>;
+  /** Account -> the vault the factory records for it. */
+  vaults: Map<string, string>;
   index: {
     health: IndexChainHealth[];
     active: IndexLoan[];
@@ -102,6 +107,7 @@ export function agreeingModel(chainId = 84532): Model {
     funded: [],
     slots: [],
     receipts: new Map([['0xaa', [log]]]),
+    vaults: new Map(),
     index: {
       health: [{ chainId, lastBlock: 100, ageSeconds: 60 }],
       active: [indexLoan(l)],
@@ -137,6 +143,7 @@ export function fakeChain(m: Model): ChainReader {
     priceReads: async (_b, a) => m.pricesRead.has(a.toLowerCase()),
     fundedBalances: async () => m.funded,
     ownerAssetSlots: async (_b, owner, asset) => m.slots.filter((s) => s.owner === owner && s.lendingAsset === asset),
+    userVault: async (_b, account) => m.vaults.get(account.toLowerCase()) ?? null,
     receiptLog: async (tx, li) => {
       const logs = m.receipts.get(tx);
       if (!logs) return 'no-receipt';
