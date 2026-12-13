@@ -164,7 +164,16 @@ describe('run it yourself: what the send did', () => {
     expect(part[0].label).toBe('runYourself.legMatchedPart{"id":"7","amount":"40"}');
     expect(part[1]).toMatchObject({ status: 'not-done', reason: 'runYourself.notDefaultedMatchedPart' });
     expect(measureRun(review(), [log], DIAMOND, ME, amount, copy, null)[0].status).toBe('unknown');
-    expect(measureRun(review(), [log], DIAMOND, ME, amount, copy, { status: 1, principal: 0n })[0].label).toBe('runYourself.legMatched{"id":"7"}');
+    // A close needs the receipt's record to say the debt was paid in full.
+    expect(measureRun(review(), [log], DIAMOND, ME, amount, copy, { status: 1, principal: 0n })[0].status).toBe('unknown');
+    const rec = (unpaid: bigint) =>
+      eventLog(RiskMatchLiquidationFacetABI as Abi, 'OwedAtInternalMatchRecorded', {
+        loanId: 7n, asset: DIAMOND, principal: 1n, interest: 0n, lateFee: 0n, lenderProceeds: 1n, matcherFee: 0n, principalUnpaid: unpaid,
+      });
+    expect(measureRun(review(), [log, rec(0n)], DIAMOND, ME, amount, copy, { status: 1, principal: 0n })[0].label).toBe('runYourself.legMatched{"id":"7"}');
+    const short = measureRun(review(), [log, rec(25n)], DIAMOND, ME, amount, copy, { status: 1, principal: 0n });
+    expect(short[0].label).toBe('runYourself.legMatchedShort{"id":"7","amount":"25"}');
+    expect(short[1]).toMatchObject({ status: 'not-done', reason: 'runYourself.notDefaultedMatchedShort' });
   });
 });
 

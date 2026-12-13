@@ -566,6 +566,19 @@ export function measureRun(
           { status: 'done', label: format('runYourself.legMatchedPart', { id, amount: amount(after.principal) }) },
           { status: 'not-done', label, reason: text('runYourself.notDefaultedMatchedPart') },
         ];
+      // A close can also write principal off: a match that exhausts the
+      // collateral before the debt closes the loan with the rest unpaid
+      // (Codex #4448 r6). Only the receipt's record of the close says
+      // which; without it, full clearance is not claimed.
+      const closed = events(MATCH, logs, diamond).find((e) => e.eventName === 'OwedAtInternalMatchRecorded' && forLoan(e));
+      const unpaid = closed?.args.principalUnpaid;
+      if (typeof unpaid !== 'bigint')
+        return [{ status: 'unknown', label: format('runYourself.legMatchedPartUnknown', { id }), reason: text('runYourself.matchCloseUnread') }];
+      if (unpaid > 0n)
+        return [
+          { status: 'done', label: format('runYourself.legMatchedShort', { id, amount: amount(unpaid) }) },
+          { status: 'not-done', label, reason: text('runYourself.notDefaultedMatchedShort') },
+        ];
       return [{ status: 'done', label: format('runYourself.legMatched', { id }) }, { status: 'not-done', label, reason: text('runYourself.notDefaultedMatched') }];
     }
     if (deferred)
