@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import type { SupportedChain } from '../../chain/chains';
@@ -48,6 +49,13 @@ export function ActivityPage() {
   const meta = useTokenMeta(assets).data ?? null;
 
   const failed = !indexed || query.status === 'error';
+  // The search stays open through the index's retries: a retry turns the
+  // query pending for a moment, which must not unmount a search in progress.
+  // It closes only when the index answers again.
+  const [outage, setOutage] = useState(failed);
+  // Adjusted during render (React's pattern for state derived from props).
+  if (failed && !outage) setOutage(true);
+  else if (outage && indexed && query.status === 'success') setOutage(false);
   const reason = activityReason(query.error, indexed, text);
 
   return (
@@ -66,7 +74,7 @@ export function ActivityPage() {
               {format(query.data ? 'activity.failedCached' : 'activity.failed', { reason })}
             </p>
           )}
-          {failed && <ChainSearch key={`${chain.chainId}:${account}`} chain={chain} wallet={account} />}
+          {(failed || outage) && <ChainSearch key={`${chain.chainId}:${account}`} chain={chain} wallet={account} />}
           {!failed && query.data === undefined && <p className="tier-b">{text('activity.reading')}</p>}
           {walletComplete === false && (
             <p className="tier-a" data-testid="activity-incomplete">

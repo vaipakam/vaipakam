@@ -3681,6 +3681,7 @@ export const copy = {
       unreadable: A('{{count}} events at these contracts could not be read and are not shown.'),
       noneYet: B('Nothing naming this wallet in the blocks searched so far.'),
       noneAll: B('Nothing in any block on this network names this wallet.'),
+      noneDecoded: B('No event the app could read names this wallet. Some events were unreadable, so this may be incomplete.'),
       receivedTitle: B('Position tokens sent to your wallet'),
       received: B('Position token {{token}} sent to this wallet in block {{block}}'),
       inBlock: B('In block {{block}}'),

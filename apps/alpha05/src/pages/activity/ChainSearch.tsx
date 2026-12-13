@@ -61,12 +61,14 @@ function useChainSearch(chain: SupportedChain, wallet: Hex) {
       s = next;
       if (run.current === mine) setState(next);
     };
+    // Running first, so the head read shows its progress line and Stop, and
+    // the Start button is gone while it waits.
+    set({ ...s, status: 'running', error: null });
     try {
       if (s.head === null) {
         const head = await c.getBlockNumber();
-        set({ ...s, status: 'running', head, searchedFrom: head + 1n, error: null });
-      } else {
-        set({ ...s, status: 'running', error: null });
+        if (run.current !== mine) return;
+        set({ ...s, head, searchedFrom: head + 1n });
       }
     } catch (e) {
       set({ ...s, status: 'failed', error: (e as Error).message });
@@ -169,7 +171,7 @@ export function ChainSearch({ chain, wallet }: { chain: SupportedChain; wallet: 
       {s.unreadable > 0 && <p className="tier-a">{format('activity.chainSearch.unreadable', { count: String(s.unreadable) })}</p>}
       {s.status !== 'idle' && s.head !== null && s.hits.length === 0 && s.received.length === 0 && (
         <p className="tier-b" data-testid="activity-chain-search-none">
-          {text(s.status === 'done' ? 'activity.chainSearch.noneAll' : 'activity.chainSearch.noneYet')}
+          {text(s.status !== 'done' ? 'activity.chainSearch.noneYet' : s.unreadable > 0 ? 'activity.chainSearch.noneDecoded' : 'activity.chainSearch.noneAll')}
         </p>
       )}
       {s.received.length > 0 && (
