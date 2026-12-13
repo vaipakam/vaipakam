@@ -26,6 +26,7 @@ import {RateLinkFacet} from "./RateLinkFacet.sol";
 import {IntegratorFacet} from "./IntegratorFacet.sol";
 import {OfferPreviewFacet} from "./OfferPreviewFacet.sol";
 import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 
 /**
  * @title  RateAuctionFacet
@@ -796,7 +797,8 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
 
     /// @dev The refusals every committing party shares (AUC-016, AUC-035):
     ///      the pair (first version: two different ERC-20s, both liquid and
-    ///      priced), a flagged or locked account, a wallet not current on the
+    ///      priced, the asset lent not priced by an exchange rate), a flagged
+    ///      or locked account, a wallet not current on the
     ///      Terms or on a closing network, a paused asset, and a pair the
     ///      party's risk-access standing does not admit.
     function _requireParty(address party, address lendingAsset, address collateralAsset) private view {
@@ -805,6 +807,10 @@ contract RateAuctionFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAcc
                 || OracleFacet(address(this)).checkLiquidity(lendingAsset) != LibVaipakam.LiquidityStatus.Liquid
                 || OracleFacet(address(this)).checkLiquidity(collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
         ) revert RateAuctionPairNotEligible(lendingAsset, collateralAsset);
+        // A token priced by an exchange rate may be collateral but never the
+        // asset lent (#3683): every loan the auction would open is refused
+        // at settle, so the open and each bid refuse it now.
+        LibPriceGuard.requireNotRatePricedLending(lendingAsset);
         LibVaipakam._assertNotSanctioned(party);
         LibProtectedAccount.requireCanOpen(party);
         LibTerms.requireMayOpen(party);

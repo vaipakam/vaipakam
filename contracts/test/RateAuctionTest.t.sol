@@ -27,6 +27,9 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
+import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
 
 /**
  * @title  RateAuctionTest
@@ -1415,6 +1418,21 @@ contract RateAuctionTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(RateAuctionFacet.RateAuctionPairNotEligible.selector, mockERC20, mockERC20)
         );
+        RateAuctionFacet(address(diamond)).openRateAuction(r);
+    }
+
+    /// AUC-007: a lending asset priced by an exchange rate can never be lent
+    /// (#3683), so the open refuses it rather than holding collateral for
+    /// loans that could never open.
+    function test_refusal_ratePricedLendingAsset() public {
+        RateAuctionFacet.OpenRequest memory r = _req();
+        vm.mockCall(
+            LibTestPriceGuard.guardOf(address(diamond)),
+            abi.encodeCall(IPriceGuard.isRatePriced, (r.lendingAsset)),
+            abi.encode(true)
+        );
+        vm.prank(taker);
+        vm.expectRevert(abi.encodeWithSelector(LibPriceGuard.RatePricedLendingAsset.selector, r.lendingAsset));
         RateAuctionFacet(address(diamond)).openRateAuction(r);
     }
 
