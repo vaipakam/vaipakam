@@ -73,12 +73,12 @@ contract PoolRangeSaleRangeTest is Test {
         uint256 amountIn = (level * 107) / 1000;
 
         (bool passed, uint256 impact) =
-            LibPoolRange.saleImpactBps(_oneLevel(level, LibPoolRange.saleRangeTicks(MAX_SLIPPAGE)), sqrtMean, amountIn, 3000, true);
+            LibPoolRange.saleImpactBps(_oneLevel(level, LibPoolRange.saleRangeTicks(MAX_SLIPPAGE)), sqrtMean, amountIn, 3000, true, false);
         assertTrue(passed, "within the bound, the sale is read whole");
         assertGt(impact, 980);
         assertLe(impact, MAX_SLIPPAGE);
 
-        (bool oldPassed,) = LibPoolRange.saleImpactBps(_oneLevel(level, 2 * MAX_SLIPPAGE + 1), sqrtMean, amountIn, 3000, true);
+        (bool oldPassed,) = LibPoolRange.saleImpactBps(_oneLevel(level, 2 * MAX_SLIPPAGE + 1), sqrtMean, amountIn, 3000, true, false);
         assertFalse(oldPassed, "the first-order range cut this sale off");
     }
 
@@ -88,6 +88,7 @@ contract PoolRangeSaleRangeTest is Test {
         // forge-lint: disable-next-line(unsafe-typecast)
         p.edges[0] = LibPoolRange.sqrtPriceX96AtTick(-int24(int256(ticks)));
         p.levels[0] = level;
+        p.cap = level;
         p.n = 1;
     }
 
@@ -126,7 +127,7 @@ contract PoolRangeSaleRangeTest is Test {
     function test_unabsorbedSaleReportsItsLeastImpact() public pure {
         uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(0);
         // 100 ticks on a thin level; the sale is far larger than it holds.
-        (bool passed, uint256 least) = LibPoolRange.saleImpactBps(_oneLevel(1e18, 100), sqrtMean, 1e24, 3000, true);
+        (bool passed, uint256 least) = LibPoolRange.saleImpactBps(_oneLevel(1e18, 100), sqrtMean, 1e24, 3000, true, false);
         assertFalse(passed);
         // At least the fee and most of the 100 ticks' move (~1%), and no more
         // than what the end price alone gives.
@@ -143,11 +144,11 @@ contract PoolRangeSaleRangeTest is Test {
         LibPoolRange.Path memory p = _oneLevel(1e18, 100);
         p.end = LibPoolRange.sqrtPriceX96AtTick(-2224);
         p.cap = 1e18;
-        (bool passed, uint256 impact) = LibPoolRange.saleImpactBps(p, sqrtMean, 1e24, 3000, true);
+        (bool passed, uint256 impact) = LibPoolRange.saleImpactBps(p, sqrtMean, 1e24, 3000, true, false);
         assertFalse(passed);
         assertEq(impact, 10_000, "cannot fit even at the average depth");
         p.cap = 1e30;
-        (passed, impact) = LibPoolRange.saleImpactBps(p, sqrtMean, 1e24, 3000, true);
+        (passed, impact) = LibPoolRange.saleImpactBps(p, sqrtMean, 1e24, 3000, true, false);
         assertFalse(passed);
         assertLe(impact, 30 + 100, "could fit: only the least impact");
     }

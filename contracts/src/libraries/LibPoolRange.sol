@@ -64,10 +64,20 @@ library LibPoolRange {
     ///         more; a denser pool past it is read as not rebuilt.
     uint256 internal constant MAX_MEAN_CROSSINGS = 128;
 
-    /// @notice What one pool's part in a reading says (the low byte of the
-    ///         mark {ConfidenceTierFacet.readPool} returns; the depth sits
-    ///         above it). The low four bits are the note, the high four the
-    ///         sizes left UNDECIDED (bit i for tested size i).
+    /// @notice What one pool's part in a reading says: the mark
+    ///         {ConfidenceTierFacet.readPool} returns. Its low sixteen bits
+    ///         carry the note and three masks of the four tested sizes (bit
+    ///         i for size i), the next four a fourth; the pool's depth sits
+    ///         above them, from {DEPTH_SHIFT}.
+    ///         - bits 0-3, the note (below);
+    ///         - bits 4-7, the sizes left UNDECIDED in the figure credited
+    ///           no more than the average depth (PRC-544, the figure that
+    ///           can clear a step);
+    ///         - bits 8-11, the sizes that PASS in the figure credited the
+    ///           liquidity as it stands (the figure that can fail a step,
+    ///           #4083 W9, PRC-545);
+    ///         - bits 12-15, the sizes left UNDECIDED in that figure;
+    ///         - bits 16-19, the sizes that PASS in the capped figure.
     /// @dev    COUNTED: read in full. STOPPED: read, and the walk toward the
     ///         sale stopped before the probed range's edge; nothing past it
     ///         was credited and the reading names the pool.
@@ -78,16 +88,29 @@ library LibPoolRange {
     ///         {MAX_WORDS}) ended a walk before it could say whether the size
     ///         passes in this pool. Anyone can spend a budget (an initialized
     ///         tick costs dust), so an undecided size is never read as
-    ///         failing (#4083 r5): when it is the size that decides the
-    ///         tier, the whole reading records nothing, whatever the pool's
-    ///         depth; when another pool already passes it, or a smaller size
-    ///         fails, it cannot change the verdict. A pool with any undecided
-    ///         size is noted STOPPED.
+    ///         failing (#4083 r5, PRC-553): where it decides the tier, the
+    ///         keeper's reading says nothing on that step and anyone else's
+    ///         is refused; where another pool already passes it, or a smaller
+    ///         size fails, it cannot change the verdict. A pool with any
+    ///         undecided size is noted STOPPED.
     uint8 internal constant NOTE_COUNTED = 0;
     uint8 internal constant NOTE_STOPPED = 1;
     uint8 internal constant NOTE_UNREAD = 2;
     uint8 internal constant NOTE_MASK = 0x0f;
     uint8 internal constant UNDECIDED_SHIFT = 4;
+    uint8 internal constant LIVE_PASS_SHIFT = 8;
+    uint8 internal constant LIVE_UNDECIDED_SHIFT = 12;
+    uint8 internal constant CAPPED_PASS_SHIFT = 16;
+    uint8 internal constant DEPTH_SHIFT = 20;
+
+    /// @notice The tier a mask of passing sizes earns: every size up to the
+    ///         tier's own must pass, the first two together (#1007, #2752).
+    function tierOfPassing(uint256 passing) internal pure returns (uint8) {
+        if (passing & 3 != 3) return 0;
+        if (passing & 4 == 0) return 1;
+        if (passing & 8 == 0) return 2;
+        return 3;
+    }
 
     /// @notice PRM-115: a pool is material when its depth is at least
     ///         1/MATERIAL_DIVISOR of the deepest pool's in the reading.
@@ -112,7 +135,9 @@ library LibPoolRange {
     /// @notice The stretches a sale from the average tick meets, in order.
     /// @param  edges   `edges[i]` is the far end (as sqrt price, 96-bit) of
     ///                 stretch i; stretch 0 starts at the average tick.
-    /// @param  levels  The liquidity credited to each stretch.
+    /// @param  levels  Each stretch's liquidity as it stands; the figure
+    ///                 credited no more than the average takes the lower of
+    ///                 it and {cap} ({saleImpactBps}).
     /// @param  n       How many stretches are filled.
     /// @param  stopped The walk stopped at {MAX_CROSSINGS}, at the bitmap
     ///                 word bound, or at a record it could not read, before
@@ -122,7 +147,8 @@ library LibPoolRange {
     ///                 can spend a budget (initialized ticks cost dust), so a
     ///                 budget stop never lowers a reading (#4083 r5).
     /// @param  end     The price at the probed range's edge.
-    /// @param  cap     The average liquidity: no stretch is credited more.
+    /// @param  cap     The average liquidity: in the capped figure no stretch
+    ///                 is credited more.
     struct Path {
         uint160[] edges;
         uint256[] levels;
@@ -234,9 +260,10 @@ library LibPoolRange {
         return Math.mulDiv(2 * slippageBps, 10_001, BPS - slippageBps, Math.Rounding.Ceil) + 1;
     }
 
-    /// @notice The stretches a sale from `meanTick` meets, each credited the
-    ///         lower of its level and `meanLiquidity`, out to `rangeTicks`
-    ///         from the average tick (the probed range).
+    /// @notice The stretches a sale from `meanTick` meets, each with its
+    ///         level as it stands, out to `rangeTicks` from the average tick
+    ///         (the probed range); `meanLiquidity` is kept as the cap the
+    ///         average-capped figure applies.
     /// @param  down True when the sale lowers the price (the asset is the
     ///         pool's token0).
     function salePath(
@@ -273,7 +300,7 @@ library LibPoolRange {
                 return p;
             }
             if (down ? next <= end : next >= end) {
-                _push(p, sqrtPriceX96AtTick(end), level, meanLiquidity);
+                _push(p, sqrtPriceX96AtTick(end), level);
                 return p;
             }
             if (!init) {
@@ -286,7 +313,7 @@ library LibPoolRange {
                 t = down ? next - 1 : next;
                 continue;
             }
-            _push(p, sqrtPriceX96AtTick(next), level, meanLiquidity);
+            _push(p, sqrtPriceX96AtTick(next), level);
             if (p.n > MAX_CROSSINGS) {
                 p.stopped = true;
                 p.budget = true;
@@ -313,11 +340,17 @@ library LibPoolRange {
     ///         left undecided (#4083 r5); it is the full {BPS} when the rest
     ///         of the probed range could not carry what is left even if all
     ///         of it were credited the average liquidity.
+    ///         `live` picks the figure (PRC-544): false credits each stretch
+    ///         the lower of its level and the average ({Path.cap}), and can
+    ///         clear a step; true credits the level as it stands, and can
+    ///         fail one. The bound on the rest of the range is the capped
+    ///         figure's alone (PRC-553): past the path's end the live level
+    ///         is not known, so the live figure gives only the least impact.
     /// @dev    Within one stretch this is the constant-liquidity swap, the
     ///         same figure `LibSlippage.priceImpactBps` gives on the virtual
     ///         reserves; every rounding reads the pool as no deeper than the
     ///         figures.
-    function saleImpactBps(Path memory p, uint160 sqrtMean, uint256 amountIn, uint256 feePips, bool down)
+    function saleImpactBps(Path memory p, uint160 sqrtMean, uint256 amountIn, uint256 feePips, bool down, bool live)
         internal
         pure
         returns (bool passed, uint256 impactBps)
@@ -329,6 +362,7 @@ library LibPoolRange {
         for (uint256 i; i < p.n && rem != 0; ++i) {
             uint256 b = p.edges[i];
             uint256 l = p.levels[i];
+            if (!live && l > p.cap) l = p.cap;
             if (l != 0 && a != b) {
                 uint256 got;
                 (got, rem) = down ? _stepDown(l, a, b, rem) : _stepUp(l, a, b, rem);
@@ -349,7 +383,7 @@ library LibPoolRange {
             // The rest of the probed range, past where the path ends, holds
             // no more than the average liquidity: a rest it could not carry
             // even so is shown to fail (rounded so it holds at least that).
-            if (p.end != 0) {
+            if (!live && p.end != 0) {
                 uint256 rest;
                 if (down ? p.end < a : p.end > a) {
                     rest = down
@@ -399,10 +433,10 @@ library LibPoolRange {
         return (Math.mulDiv(Math.mulDiv(l, Q96, a), stop - a, stop), 0);
     }
 
-    function _push(Path memory p, uint160 edge, uint256 level, uint256 meanLiquidity) private pure {
+    function _push(Path memory p, uint160 edge, uint256 level) private pure {
         if (p.n >= p.edges.length) return;
         p.edges[p.n] = edge;
-        p.levels[p.n] = level < meanLiquidity ? level : meanLiquidity;
+        p.levels[p.n] = level;
         ++p.n;
     }
 

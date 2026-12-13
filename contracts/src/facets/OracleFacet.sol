@@ -850,58 +850,73 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
      *         price and average liquidity over the reading window alone. Each
      *         pool is read from its liquidity levels ({LibPoolRange}): the
      *         level at its average price is rebuilt from the present one, and
-     *         each stretch a sale meets is credited the lower of its level
-     *         and the average, so neither a position added for one
-     *         transaction nor one removed since can move the reading by more
-     *         than it held. A pool whose own record cannot answer for the
-     *         window gives nothing (PRC-549). A pool that cannot be read at
-     *         its average refuses the whole reading when it is material, and
-     *         is named and gives nothing otherwise (PRC-552). A size that a
-     *         walk's budget (crossings or bitmap words) left undecided is
-     *         never read as failing: when it is the size the tier turns on,
-     *         the whole reading is refused, however shallow the pool, since
-     *         anyone can spend a budget and nothing they do may lower a
-     *         reading (#4083 r5).
-     * @return tier    `0`..`3`.
-     * @return pools   The pools that counted.
-     * @return stopped Of those, the pools whose walk stopped at its bound.
-     * @return unread  The immaterial pools that gave nothing.
+     *         a sale's path is read in two figures. One credits each stretch
+     *         the lower of its level and the average, so neither a position
+     *         added for one transaction nor one removed since can raise it; it
+     *         alone can clear a step. The other credits the level as it
+     *         stands; it alone can fail a step, and only in the keeper's
+     *         readings (PRC-545). A pool whose own record cannot answer for
+     *         the window gives nothing (PRC-549). A pool that cannot be read
+     *         at its average refuses the whole reading when it is material,
+     *         and is named and gives nothing otherwise (PRC-552). A size that
+     *         a walk's budget left undecided is never read as failing
+     *         (PRC-553): the bounds below say what it could be, and the
+     *         recorder decides what that means.
+     * @return tier      The capped figure's tier: every step up to it is
+     *                   shown to clear.
+     * @return tierAtMost The capped figure's tier with every undecided size
+     *                   passing; above `tier` only when an undecided size
+     *                   decides it (PRC-553).
+     * @return liveTier  The live figure's tier with every undecided size
+     *                   passing: the reading is shown below a step only when
+     *                   the step is above this.
+     * @return pools     The pools that counted.
+     * @return stopped   Of those, the pools whose walk stopped at its bound.
+     * @return unread    The immaterial pools that gave nothing.
      */
     function readConfidenceTier(address asset)
         external
         view
-        returns (uint8 tier, address[] memory pools, address[] memory stopped, address[] memory unread)
+        returns (
+            uint8 tier,
+            uint8 tierAtMost,
+            uint8 liveTier,
+            address[] memory pools,
+            address[] memory stopped,
+            address[] memory unread
+        )
     {
         // 3 factories x 4 fee tiers per quote asset.
         uint256 n = 12 * LibVaipakam.effectivePaaAssets().length + 1;
         address[] memory slots = new address[](n);
         uint256[] memory marks = new uint256[](n);
-        if (asset != address(0)) tier = _liquidityTier(asset, LibVaipakam.storageSlot(), true, slots, marks);
+        if (asset != address(0)) _liquidityTier(asset, LibVaipakam.storageSlot(), true, slots, marks);
         // PRC-552: a pool that gave nothing refuses the whole reading when it
         // is material (at least 1/MATERIAL_DIVISOR of the deepest pool's
-        // depth, PRM-115); a lesser one is named.
-        //
-        // #4083 r5: a size a budget left undecided in some pool refuses the
-        // whole reading, whatever that pool's depth, when it is the size the
-        // tier turns on: the first size no pool passes (sizes are cleared
-        // upward; at tier 0 either of the first two, the stricter reading).
-        // An undecided size another pool passes, or one above a size shown
-        // to fail, cannot move the verdict.
-        uint256 decisive = tier == 3 ? 0 : tier == 0 ? 3 : uint256(1) << (tier + 1);
+        // depth, PRM-115); a lesser one is named. A size passes when any
+        // pool passes it, and is undecided when no pool passes it and some
+        // pool left it undecided.
         uint256 deepest;
+        uint256 any;
         uint256[3] memory count;
         for (uint256 i; i < n && slots[i] != address(0); ++i) {
-            if ((marks[i] >> LibPoolRange.UNDECIDED_SHIFT) & decisive != 0) revert ReadingRefused(asset, slots[i]);
-            if (marks[i] >> 8 > deepest) deepest = marks[i] >> 8;
+            if (marks[i] >> LibPoolRange.DEPTH_SHIFT > deepest) deepest = marks[i] >> LibPoolRange.DEPTH_SHIFT;
+            any |= marks[i];
             ++count[marks[i] & LibPoolRange.NOTE_MASK];
         }
+        uint256 passing = (any >> LibPoolRange.CAPPED_PASS_SHIFT) & 0x0f;
+        tier = LibPoolRange.tierOfPassing(passing);
+        tierAtMost = LibPoolRange.tierOfPassing(passing | ((any >> LibPoolRange.UNDECIDED_SHIFT) & 0x0f));
+        liveTier = LibPoolRange.tierOfPassing(
+            (any >> LibPoolRange.LIVE_PASS_SHIFT) | (any >> LibPoolRange.LIVE_UNDECIDED_SHIFT)
+        );
         pools = new address[](count[0] + count[1]);
         stopped = new address[](count[1]);
         unread = new address[](count[2]);
         delete count;
         for (uint256 i; i < n && slots[i] != address(0); ++i) {
             uint256 note = marks[i] & LibPoolRange.NOTE_MASK;
-            uint256 depth = marks[i] >> 8;
+            uint256 depth = marks[i] >> LibPoolRange.DEPTH_SHIFT;
             if (note == LibPoolRange.NOTE_UNREAD) {
                 if (depth != 0 && depth * LibPoolRange.MATERIAL_DIVISOR >= deepest) revert ReadingRefused(asset, slots[i]);
                 unread[count[2]++] = slots[i];

@@ -412,13 +412,26 @@ contract DepthTieredLtv is Test {
         return ConfidenceTierFacet(address(diamond));
     }
 
-    /// @dev Record one reading in each of the next `hours_` hours, a minute
-    ///      into each, and leave the clock a minute into the hour after.
+    /// @dev The keeper's two readings of this hour, the confirmation gap
+    ///      apart (PRC-545, PRM-116): the second one gap after the first.
+    function _keeperHour() internal {
+        vm.prank(keeperBot);
+        _ct().recordReading(mockAsset);
+        vm.warp(vm.getBlockTimestamp() + LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        vm.roll(block.number + 1);
+        _refreshFeeds();
+        vm.prank(keeperBot);
+        _ct().recordReading(mockAsset);
+    }
+
+    /// @dev The keeper's two readings in each of the next `hours_` hours,
+    ///      from a minute into each, and leave the clock a minute into the
+    ///      hour after.
     function _readHours(uint256 hours_) internal {
         for (uint256 i; i < hours_; ++i) {
-            vm.prank(rando);
-            _ct().recordReading(mockAsset);
+            _keeperHour();
             vm.warp((vm.getBlockTimestamp() / 1 hours + 1) * 1 hours + 60);
+            vm.roll(block.number + 1);
             _refreshFeeds();
         }
     }
@@ -461,8 +474,7 @@ contract DepthTieredLtv is Test {
         _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
         _readHours(23);
         // 23 ended hours, and the hour now running does not count.
-        vm.prank(rando);
-        _ct().recordReading(mockAsset);
+        _keeperHour();
         vm.expectRevert(
             abi.encodeWithSelector(ConfidenceTierFacet.ConfidenceStepNotDue.selector, mockAsset, uint8(1), 23, 24)
         );
@@ -675,9 +687,19 @@ contract DepthTieredLtv is Test {
             assertEq(logs[i].topics[1], bytes32(uint256(uint160(mockAsset))), "asset");
             assertEq(uint256(logs[i].topics[2]), vm.getBlockTimestamp() / 1 hours, "hour");
             assertEq(logs[i].topics[3], bytes32(uint256(uint160(rando))), "recorder");
-            (uint8 got, address[] memory pools, address[] memory stopped, address[] memory unread) =
-                abi.decode(logs[i].data, (uint8, address[], address[], address[]));
+            (
+                uint8 got,
+                uint8 atMost,
+                uint8 live,
+                bool counted,
+                address[] memory pools,
+                address[] memory stopped,
+                address[] memory unread
+            ) = abi.decode(logs[i].data, (uint8, uint8, uint8, bool, address[], address[], address[]));
             assertEq(got, tier);
+            assertEq(atMost, tier, "nothing undecided");
+            assertEq(live, 3, "the live figure");
+            assertFalse(counted, "a stranger's reading counts nothing");
             assertEq(pools.length, 1, "the one pool counted");
             assertEq(stopped.length, 0);
             assertEq(unread.length, 0);
@@ -718,7 +740,7 @@ contract DepthTieredLtv is Test {
         vm.warp(vm.getBlockTimestamp() + 3 hours);
         _refreshFeeds();
         vm.recordLogs();
-        vm.prank(rando);
+        vm.prank(keeperBot);
         _ct().recordReading(mockAsset);
         assertTrue(_emitted(vm.getRecordedLogs(), ConfidenceTierFacet.ConfidenceLapsed.selector), "lapsed");
         vm.warp((vm.getBlockTimestamp() / 1 hours + 1) * 1 hours + 60);
@@ -849,7 +871,13 @@ contract DepthTieredLtv is Test {
         view
         returns (uint8 tier, address[] memory pools, address[] memory stopped, address[] memory unread)
     {
-        return OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
+        (tier,,, pools, stopped, unread) = OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
+    }
+
+    /// @dev A reading's three tiers: the capped figure's shown and at most,
+    ///      and the live figure's at most (PRC-544, PRC-553).
+    function _tiers() internal view returns (uint8 tier, uint8 tierAtMost, uint8 liveTier) {
+        (tier, tierAtMost, liveTier,,,) = OracleFacet(address(diamond)).readConfidenceTier(mockAsset);
     }
 
     /// @notice The reading takes the window average, not the moment's depth.
@@ -918,16 +946,19 @@ contract DepthTieredLtv is Test {
         // higher and the drop is cancelled for this transaction.
         _presentTick(pool, 0, L_TIER3 * 4);
         _pathTick(pool, 1, 0);
-        vm.prank(rando);
+        vm.prank(keeperBot);
         assertEq(_ct().recordReading(mockAsset), 3, "credited no more than the average");
-        // The position is gone; another reading in the same hour.
+        // The position is gone; the keeper's second reading, the gap later.
+        vm.warp(vm.getBlockTimestamp() + LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        vm.roll(block.number + 1);
+        _refreshFeeds();
         _presentTick(pool, 0, L_TIER3);
         _pathTick(pool, 1, -int256(uint256(L_TIER3 - L_TIER1)));
         vm.prank(keeperBot);
         assertEq(_ct().recordReading(mockAsset), 2);
-        (bool has,, uint8 verdict) = _ct().getConfidenceHour(mockAsset, vm.getBlockTimestamp() / 1 hours);
+        (bool has,, uint8 verdict,,) = _ct().getConfidenceHour(mockAsset, vm.getBlockTimestamp() / 1 hours);
         assertTrue(has);
-        assertEq(verdict, 2, "the hour's verdict is its lowest reading");
+        assertEq(verdict, 2, "two readings clear only what both clear");
     }
 
     /// @notice The level at the average tick is rebuilt from the present
@@ -1004,11 +1035,22 @@ contract DepthTieredLtv is Test {
         }
     }
 
+    /// @dev A size the reading could not decide decides the tier: a
+    ///      stranger's reading is refused and nothing is written (PRC-553).
+    ///      `pool` is the pool that left it undecided, named in the figures.
     function _expectRefusedNothingWritten(address pool) internal {
-        vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, pool));
+        (uint8 tier, uint8 atMost,) = _tiers();
+        assertGt(atMost, tier, "an undecided size decides the tier");
+        (,, address[] memory stopped,) = _read();
+        bool named;
+        for (uint256 i; i < stopped.length; ++i) if (stopped[i] == pool) named = true;
+        assertTrue(named, "the pool is named");
+        vm.expectRevert(
+            abi.encodeWithSelector(ConfidenceTierFacet.ReadingUndecided.selector, mockAsset, tier, atMost)
+        );
         vm.prank(rando);
         _ct().recordReading(mockAsset);
-        (bool has,,) = _ct().getConfidenceHour(mockAsset, vm.getBlockTimestamp() / 1 hours);
+        (bool has,,,,) = _ct().getConfidenceHour(mockAsset, vm.getBlockTimestamp() / 1 hours);
         assertFalse(has, "nothing written");
     }
 
@@ -1161,7 +1203,7 @@ contract DepthTieredLtv is Test {
         vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, pool));
         vm.prank(rando);
         _ct().recordReading(mockAsset);
-        (bool has,,) = _ct().getConfidenceHour(mockAsset, vm.getBlockTimestamp() / 1 hours);
+        (bool has,,,,) = _ct().getConfidenceHour(mockAsset, vm.getBlockTimestamp() / 1 hours);
         assertFalse(has, "nothing written");
         // A later block, the price back: the reading records.
         vm.roll(block.number + 1);
@@ -1212,6 +1254,234 @@ contract DepthTieredLtv is Test {
         _presentTick(_pancake(), 400, L_TIER3);
         vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, _pancake()));
         _read();
+    }
+
+    // ─── W9: keeper-only hour verdicts and refused hours (PRC-545, PRC-554) ──
+
+    /// @dev Move to a minute into the next hour, a new block, feeds fresh.
+    function _nextHour() internal {
+        vm.warp((vm.getBlockTimestamp() / 1 hours + 1) * 1 hours + 60);
+        vm.roll(block.number + 1);
+        _refreshFeeds();
+    }
+
+    /// @dev Move `sec` seconds on, in a new block, feeds fresh.
+    function _after(uint256 sec) internal {
+        vm.warp(vm.getBlockTimestamp() + sec);
+        vm.roll(block.number + 1);
+        _refreshFeeds();
+    }
+
+    function _keeperRead() internal returns (uint8) {
+        vm.prank(keeperBot);
+        return _ct().recordReading(mockAsset);
+    }
+
+    function _strangerRead() internal returns (uint8) {
+        vm.prank(rando);
+        return _ct().recordReading(mockAsset);
+    }
+
+    function _hourNow()
+        internal
+        view
+        returns (bool has, bool counts, uint8 verdict, uint8 failsDownTo, bool refused)
+    {
+        return _ct().getConfidenceHour(mockAsset, vm.getBlockTimestamp() / 1 hours);
+    }
+
+    /// @notice One keeper reading says nothing; a second clears only once it
+    ///         is the confirmation gap after the first (PRM-116).
+    /// @custom:spec PRC-545 functional
+    function test_hour_clearNeedsTwoKeeperReadingsTheGapApart() public {
+        _readingSees(L_TIER3);
+        _nextHour();
+        _keeperRead();
+        (bool has,, uint8 verdict, uint8 failsTo,) = _hourNow();
+        assertTrue(has, "the keeper's reading is recorded");
+        assertEq(verdict, 0, "one reading clears nothing");
+        assertEq(failsTo, 3, "and fails nothing");
+        _after(LibConfidenceTier.CONFIRMATION_GAP_SEC - 1);
+        _keeperRead();
+        (,, verdict,,) = _hourNow();
+        assertEq(verdict, 0, "a second reading inside the gap clears nothing");
+        _after(1);
+        _keeperRead();
+        (,, verdict, failsTo,) = _hourNow();
+        assertEq(verdict, 3, "the gap after the first: both clear");
+        assertEq(failsTo, 3);
+    }
+
+    /// @notice Strangers' readings are published and change nothing: no
+    ///         hour verdict, no keep-alive, no failing (PRC-528).
+    /// @custom:spec PRC-528 functional
+    /// @custom:spec PRC-527 functional
+    function test_hour_strangersReadingsChangeNothing() public {
+        _readingSees(L_TIER3);
+        _nextHour();
+        _strangerRead();
+        _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        _strangerRead();
+        (bool has,,,,) = _hourNow();
+        assertFalse(has, "no verdict from strangers");
+        // A held step lapses with stranger readings alone.
+        _earn(1);
+        _readHours(1);
+        for (uint256 i; i < 3; ++i) {
+            _nextHour();
+            _strangerRead();
+            _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+            _strangerRead();
+        }
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertTrue(v.lapsed, "stranger readings keep nothing alive");
+        assertEq(v.held, 1);
+        // Below it, two stranger readings fail nothing.
+        _readHours(3);
+        _readingSees(uint128(1e20)); // below the first step
+        _nextHour();
+        _strangerRead();
+        _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        _strangerRead();
+        _nextHour();
+        _keeperRead();
+        v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.failingHours, 0, "stranger readings fail nothing");
+    }
+
+    /// @notice Failing needs two keeper readings below the step as the pool
+    ///         stands, the gap apart; one below and one clear does neither.
+    /// @custom:spec PRC-545 functional
+    function test_hour_failNeedsTwoKeeperReadingsBelowAsItStands() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(2);
+        _nextHour();
+        _readingSees(L_TIER1);
+        _keeperRead();
+        _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        _readingSees(L_TIER3);
+        _keeperRead();
+        (,, uint8 verdict, uint8 failsTo,) = _hourNow();
+        assertEq(failsTo, 3, "one reading below fails nothing");
+        assertEq(verdict, 1, "a reading below as it stands blocks the clear");
+        _nextHour();
+        _keeperRead();
+        assertEq(_ct().getConfidenceTier(mockAsset).failingHours, 0);
+        assertEq(_ct().getConfidenceTier(mockAsset).readsAs, 2);
+        // Two below, the gap apart.
+        _readingSees(L_TIER1);
+        _keeperRead();
+        _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        _keeperRead();
+        (,,, failsTo,) = _hourNow();
+        assertEq(failsTo, 1, "both below at live: fails down to 1");
+        _nextHour();
+        _keeperRead();
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.failingHours, 1);
+        assertEq(v.readsAs, 1);
+    }
+
+    /// @notice An average dragged down while the pool stands deep fails
+    ///         nothing: failing is read at live liquidity (DE-7).
+    /// @custom:spec PRC-544 functional
+    /// @custom:spec PRC-545 functional
+    function test_hour_averageDraggedDownFailsNothing() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(2);
+        _nextHour();
+        _readingSees(L_TIER1);
+        _presentTick(_uni(), 0, L_TIER3);
+        (uint8 tier,, uint8 live) = _tiers();
+        assertEq(tier, 1, "capped at the dragged average");
+        assertEq(live, 3, "the pool as it stands");
+        _keeperRead();
+        _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        _keeperRead();
+        (,, uint8 verdict, uint8 failsTo,) = _hourNow();
+        assertEq(failsTo, 3, "fails nothing");
+        assertEq(verdict, 1, "clears only what the capped figure clears");
+        _nextHour();
+        _keeperRead();
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.failingHours, 0);
+        assertEq(v.held, 2);
+        assertEq(v.readsAs, 2);
+    }
+
+    /// @notice A refused keeper reading marks its hour refused: held steps
+    ///         neither lapse nor are lost by silence, and the hour counts
+    ///         nothing. A stranger's refused reading reverts.
+    /// @custom:spec PRC-554 functional
+    /// @custom:spec PRC-527 functional
+    /// @custom:spec PRC-552 functional
+    function test_hour_refusedKeeperHoursKeepStepsAndCountNothing() public {
+        _mockPool(mockUniFactory, mockAsset, 3000, L_TIER3);
+        _earn(1);
+        _presentTick(_uni(), 400, L_TIER3);
+        vm.expectRevert(abi.encodeWithSelector(OracleFacet.ReadingRefused.selector, mockAsset, _uni()));
+        _strangerRead();
+        for (uint256 i; i < 26; ++i) {
+            _nextHour();
+            vm.expectEmit(true, true, false, true, address(diamond));
+            emit ConfidenceTierFacet.ConfidenceReadingRefused(
+                mockAsset, vm.getBlockTimestamp() / 1 hours, _uni(), keeperBot
+            );
+            _keeperRead();
+            (bool has, bool counts,,, bool refused) = _hourNow();
+            assertFalse(has);
+            assertFalse(counts);
+            assertTrue(refused);
+        }
+        ConfidenceTierFacet.ConfidenceView memory v = _ct().getConfidenceTier(mockAsset);
+        assertEq(v.held, 1, "not lost by silence");
+        assertFalse(v.lapsed, "not lapsed");
+        assertEq(v.failingHours, 0);
+    }
+
+    /// @notice A recorded keeper reading beats a refusal in the same hour,
+    ///         either way round (PRC-554).
+    /// @custom:spec PRC-554 functional
+    function test_hour_recordedKeeperReadingBeatsARefusal() public {
+        _readingSees(L_TIER3);
+        _nextHour();
+        _presentTick(_uni(), 400, L_TIER3);
+        _keeperRead();
+        (bool has,,,, bool refused) = _hourNow();
+        assertTrue(refused);
+        _after(60);
+        _presentTick(_uni(), 0, L_TIER3);
+        _keeperRead();
+        (has,,,, refused) = _hourNow();
+        assertTrue(has);
+        assertFalse(refused, "a recorded reading wins");
+        _after(60);
+        _presentTick(_uni(), 400, L_TIER3);
+        _keeperRead();
+        (has,,,, refused) = _hourNow();
+        assertTrue(has);
+        assertFalse(refused, "and a later refusal does not undo it");
+    }
+
+    /// @notice An undecided size: the keeper's reading is recorded and says
+    ///         nothing on that step; anyone else's is refused (PRC-553).
+    /// @custom:spec PRC-553 functional
+    function test_hour_undecidedSizeKeeperRecordedStrangerRefused() public {
+        _readingSees(L_TIER3);
+        _nextHour();
+        _dustOnSalePath(_uni(), LibPoolRange.MAX_CROSSINGS + 1);
+        (uint8 tier, uint8 atMost, uint8 live) = _tiers();
+        assertGt(atMost, tier);
+        assertGe(live, atMost, "the undecided size does not fail as it stands");
+        vm.expectRevert(abi.encodeWithSelector(ConfidenceTierFacet.ReadingUndecided.selector, mockAsset, tier, atMost));
+        _strangerRead();
+        assertEq(_keeperRead(), tier);
+        _after(LibConfidenceTier.CONFIRMATION_GAP_SEC);
+        _keeperRead();
+        (bool has,, uint8 verdict, uint8 failsTo,) = _hourNow();
+        assertTrue(has, "recorded");
+        assertEq(verdict, tier, "clears only the decided steps");
+        assertEq(failsTo, 3, "fails nothing");
     }
 
     // ─── ConfigFacet — knob setters (bounds + monotonicity) ─────────
@@ -1572,7 +1842,7 @@ contract DepthTieredLtv is Test {
         emit ConfidenceTierFacet.ConfidenceStepLost(mockAsset, 2, 0, LibConfidenceTier.LossCause.SourceLeft);
         vm.expectEmit(true, false, false, true, address(diamond));
         emit ConfidenceTierFacet.ProvenTierSet(mockAsset, 2, 0);
-        vm.prank(rando);
+        vm.prank(keeperBot);
         _ct().recordReading(mockAsset);
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "and the write keeps it");
     }
@@ -1583,7 +1853,7 @@ contract DepthTieredLtv is Test {
         // Left at epoch 6 and back at 7, with no reading in between.
         _register(7, 6);
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "a return gives nothing back");
-        vm.prank(rando);
+        vm.prank(keeperBot);
         _ct().recordReading(mockAsset);
         // The record is stamped at epoch 7 now: nothing has left since.
         _register(7, 0);
@@ -1604,7 +1874,7 @@ contract DepthTieredLtv is Test {
         // without one: no departure recorded.
         _register(12, 0);
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
-        vm.prank(rando);
+        vm.prank(keeperBot);
         _ct().recordReading(mockAsset);
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 2);
         assertEq(_ct().getConfidenceTier(mockAsset).held, 2);
@@ -1633,7 +1903,7 @@ contract DepthTieredLtv is Test {
         vm.mockCallRevert(mockRegistry, abi.encodeWithSelector(IVersionedFeedRegistry.departedSince.selector), "");
         assertEq(_ct().getConfidenceTier(mockAsset).proven, 0, "unknown reads as none");
         vm.expectRevert(abi.encodeWithSelector(LibConfidenceTier.SourceRegisterUnreadable.selector, mockAsset));
-        vm.prank(rando);
+        vm.prank(keeperBot);
         _ct().recordReading(mockAsset);
         // Readable again, nothing was lost.
         _register(5, 0);

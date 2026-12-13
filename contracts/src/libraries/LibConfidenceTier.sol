@@ -11,18 +11,28 @@ import {LibPriceRoute} from "../oracle/LibPriceRoute.sol";
 /**
  * @title LibConfidenceTier — the one rule for an asset's on-chain
  *        confidence tier (#4083, PRC-521..529, PRC-542..547).
- * @notice An asset earns its confidence tier from readings (PRC-544) that
- *         anyone may record. An hour's verdict is the lowest reading in it,
- *         final once the hour has ended (PRC-545). A step up is held once
- *         clearing hours add up to the step's time at depth inside twice that
- *         time, after the step below was held (PRC-521). A held step reads as
- *         none once the last reading is older than the confidence age, and
- *         comes back after as many clearing hours in a row as a loss needs,
- *         while the silence lasted no longer than the first steps' time at
- *         depth; after that every step is lost (PRC-527). Failing hours put
- *         new loans one step down and pause the count, and as many of them,
- *         with no clearing hour among them, lose the step at once, to the
- *         highest of their verdicts (PRC-546).
+ * @notice An asset earns its confidence tier from readings (PRC-544).
+ *         Anyone may record one, but only the keeper's give an hour its
+ *         verdict and keep a tier from lapsing (PRC-528). Each reading
+ *         carries two figures: one credited no more than the average depth,
+ *         which can clear a step, and one credited the liquidity as it
+ *         stands, which can fail one. An hour fails a step when two keeper
+ *         readings, at least the confirmation gap apart (PRM-116), are both
+ *         below it as it stands; it clears a step when two, the same gap
+ *         apart, both clear it capped and none is below it as it stands;
+ *         otherwise it says nothing on that step (PRC-545). A verdict is
+ *         final once the hour has ended. A step up is held once clearing
+ *         hours add up to the step's time at depth inside twice that time,
+ *         after the step below was held (PRC-521). A held step reads as none
+ *         once the keeper's last reading, recorded or refused, is older than
+ *         the confidence age, and comes back after as many clearing hours in
+ *         a row as a loss needs, while the silence lasted no longer than the
+ *         first steps' time at depth; after that every step is lost
+ *         (PRC-527). An hour whose keeper readings were all refused keeps the
+ *         held steps from lapsing and does nothing else (PRC-554). Failing
+ *         hours put new loans one step down and pause the count, and as many
+ *         of them, with no clearing hour among them, lose the step at once,
+ *         by the least loss any of them shows (PRC-546).
  *
  *         Every reader and writer goes through {settle}, which folds the
  *         last ended hour and the silence into a copy of the record, so a
@@ -54,10 +64,22 @@ library LibConfidenceTier {
     uint32 internal constant MIN_READING_WINDOW_SEC = 1 hours;
     uint32 internal constant MAX_READING_WINDOW_SEC = 24 hours;
 
-    /// @dev The bits of an hour's byte in `confidenceHours`.
+    /// @dev The bits of an hour's byte in `confidenceHours`. HAS_VERDICT: a
+    ///      keeper reading was recorded in the hour. COUNTS: the hour may
+    ///      count toward a step up (no lapse when its first reading came).
+    ///      REFUSED: a keeper reading was refused in the hour and none was
+    ///      recorded (PRC-554). The low two bits hold the highest step the
+    ///      hour clears (zero: none); the next two the step the hour fails
+    ///      down to, every step above it failed (three: fails nothing).
     uint256 internal constant HOUR_HAS_VERDICT = 0x80;
     uint256 internal constant HOUR_COUNTS = 0x40;
+    uint256 internal constant HOUR_REFUSED = 0x20;
     uint256 internal constant HOUR_TIER_MASK = 0x03;
+    uint256 internal constant HOUR_FAIL_SHIFT = 2;
+
+    /// @notice PRM-116: two keeper readings give an hour a verdict only when
+    ///         their blocks are at least this far apart. Fixed in code.
+    uint256 internal constant CONFIRMATION_GAP_SEC = 5 minutes;
 
     /// @notice Why a step was lost.
     enum LossCause { None, Failure, Silence, Lowering, SourceLeft }
@@ -402,14 +424,78 @@ library LibConfidenceTier {
         c.countFromHour = fromHour;
     }
 
-    /// @dev Fold one ended hour's verdict into the loss and restore counts.
+    /// @notice Fold a keeper reading recorded at `nowTs` (capped figure
+    ///         `tier`, live figure `live`) into `c`'s state for its hour, and
+    ///         return the hour's byte as it now stands (PRC-545).
+    /// @param  b The hour's byte before this reading.
+    function foldKeeperReading(
+        LibVaipakam.ConfidenceTier memory c,
+        uint256 b,
+        uint256 nowTs,
+        uint8 tier,
+        uint8 live
+    ) internal pure returns (uint256) {
+        uint256 hour = nowTs / 1 hours;
+        if (c.keeperHour != hour || b & HOUR_HAS_VERDICT == 0) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            c.keeperHour = uint32(hour);
+            delete c.failAt;
+            delete c.clearAt;
+            c.failLevel = 3;
+            c.clearLevel = 0;
+            c.minLive = 3;
+            // The first reading recorded in the hour decides whether it may
+            // count toward a step up (PRC-527).
+            b = HOUR_HAS_VERDICT | (c.restoring ? 0 : HOUR_COUNTS);
+        }
+        // forge-lint: disable-next-line(unsafe-typecast)
+        uint16 t = uint16(nowTs % 1 hours) + 1;
+        // Failing: paired with the earliest reading, at least the gap
+        // earlier, whose live figure was lowest. Both are below every step
+        // above the higher of the two.
+        for (uint8 v; v < 3; ++v) {
+            uint16 at = c.failAt[v];
+            if (at != 0 && uint256(at) + CONFIRMATION_GAP_SEC <= t) {
+                uint8 f = live > v ? live : v;
+                if (f < c.failLevel) c.failLevel = f;
+                break;
+            }
+        }
+        for (uint8 v = live; v < 3; ++v) {
+            if (c.failAt[v] == 0) c.failAt[v] = t;
+        }
+        // Clearing: paired with the reading, at least the gap earlier, whose
+        // capped figure was highest. Both clear every step up to the lower.
+        for (uint8 v = 3; v != 0; --v) {
+            uint16 at = c.clearAt[v - 1];
+            if (at != 0 && uint256(at) + CONFIRMATION_GAP_SEC <= t) {
+                uint8 k = tier < v ? tier : v;
+                if (k > c.clearLevel) c.clearLevel = k;
+                break;
+            }
+        }
+        for (uint8 v = 1; v <= tier; ++v) {
+            if (c.clearAt[v - 1] == 0) c.clearAt[v - 1] = t;
+        }
+        if (live < c.minLive) c.minLive = live;
+        // A step is cleared only while no keeper reading of the hour is
+        // below it as it stands.
+        uint8 cleared = c.clearLevel < c.minLive ? c.clearLevel : c.minLive;
+        return (b & (HOUR_HAS_VERDICT | HOUR_COUNTS)) | (uint256(c.failLevel) << HOUR_FAIL_SHIFT) | cleared;
+    }
+
+    /// @dev Fold one ended hour's verdict on the held step into the loss and
+    ///      restore counts. An hour that neither fails nor clears the held
+    ///      step does nothing, as an hour with no reading does (PRC-545).
     function _finalize(LibVaipakam.ConfidenceTier memory c, Settled memory o, uint32 hour, uint256 b) private view {
         uint8 h = c.held;
         if (h == 0 || b & HOUR_HAS_VERDICT == 0) return;
         // forge-lint: disable-next-line(unsafe-typecast)
-        uint8 v = uint8(b & HOUR_TIER_MASK);
+        uint8 failTo = uint8((b >> HOUR_FAIL_SHIFT) & 3);
         uint256 need = lossHours();
-        if (v >= h) {
+        if (failTo >= h) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            if (uint8(b & HOUR_TIER_MASK) < h) return;
             // A clearing verdict ends a failing run and resets nothing.
             c.failRun = 0;
             c.failMax = 0;
@@ -426,13 +512,13 @@ library LibConfidenceTier {
             }
             return;
         }
-        // A failing verdict: below the held step.
+        // A failing verdict: the hour fails the held step, down to `failTo`.
         c.restoreRun = 0;
-        c.failMax = c.failRun == 0 || v > c.failMax ? v : c.failMax;
+        c.failMax = c.failRun == 0 || failTo > c.failMax ? failTo : c.failMax;
         c.failRun += 1;
         if (c.failRun >= need) {
             // PRC-546: lost at once, by the least loss any of the hours
-            // shows (the highest of their verdicts).
+            // shows (the highest step they fail down to).
             o.lostFrom = h;
             o.lostTo = c.failMax;
             o.cause = LossCause.Failure;

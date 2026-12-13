@@ -3911,6 +3911,21 @@ library LibVaipakam {
         ///      feed ({LibPriceRoute.Route.Direct}, industrial guards) when
         ///      the record was written.
         bool sourceDirect;
+        /// @dev #4083 W9 (PRC-545): the keeper's readings in the hour
+        ///      `keeperHour`, kept so two of them the confirmation gap apart
+        ///      can be found as each arrives. `failAt[v]` is the second of
+        ///      that hour (plus one; zero = none) of the first keeper reading
+        ///      whose live figure was at most `v`; `clearAt[v - 1]` that of
+        ///      the first whose capped figure was at least `v`. `failLevel`
+        ///      is the highest step-below the hour fails down to (3 = fails
+        ///      nothing), `clearLevel` the highest step two readings cleared,
+        ///      `minLive` the lowest live figure of any keeper reading.
+        uint32 keeperHour;
+        uint16[3] failAt;
+        uint16[3] clearAt;
+        uint8 failLevel;
+        uint8 clearLevel;
+        uint8 minLive;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the

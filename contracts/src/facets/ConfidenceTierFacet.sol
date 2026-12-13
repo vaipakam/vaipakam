@@ -15,13 +15,16 @@ import {IConfidenceTierCap} from "../interfaces/IConfidenceTierCap.sol";
  * @author Vaipakam Developer Team
  * @notice #4083 — the on-chain confidence tier: how far the platform relies
  *         on an asset's measured depth tier, earned on the chain from
- *         readings anyone may record (`OnChainConfidenceTierDesign.md`,
- *         PRC-521..529, PRC-542..549).
+ *         readings (`OnChainConfidenceTierDesign.md`, PRC-521..529,
+ *         PRC-542..554).
  *
  *         - {recordReading}: anyone records a reading of an asset's tier
  *           (PRC-544), taken by `OracleFacet.readConfidenceTier` around each
- *           pool's average price and depth over the reading window. It moves
- *           no balance and gives the recorder nothing.
+ *           pool's average price and depth over the reading window, in two
+ *           figures. It moves no balance and gives the recorder nothing.
+ *           Only the keeper's readings give an hour its verdict and keep the
+ *           tier from lapsing (PRC-528, PRC-545); anyone else's is published
+ *           and changes nothing.
  *         - {callStep}: anyone calls a step that is due (PRC-521), or the
  *           proof of the top step (PRC-542).
  *         - {holdTier}: the keeper holds an asset below its confidence tier
@@ -33,8 +36,10 @@ import {IConfidenceTierCap} from "../interfaces/IConfidenceTierCap.sol";
  *
  *         Nothing here raises an asset above its measured tier (PRC-523):
  *         `OracleFacet.getEffectiveLiquidityTier` takes the lower of the two.
- *         The keeper has no power here that a stranger lacks, except the
- *         hold, which only takes away. Open loans are never touched: a loan
+ *         The keeper's readings decide the hours; beyond that its only power
+ *         is the hold, which only takes away. Its readings cannot raise a
+ *         tier past what two of them, the confirmation gap apart, both clear
+ *         at no more than the average depth. Open loans are never touched: a loan
  *         records its tier when it opens (PRC-525).
  * @dev    Every write first settles the record ({LibConfidenceTier.settle}),
  *         so the last ended hour and any silence are applied, and announced,
@@ -53,7 +58,19 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         OutsideSource
     }
 
-    /// @notice A reading of `asset`'s tier was recorded in `hour`.
+    /// @notice A reading of `asset`'s tier was recorded in `hour`, in its
+    ///         two figures (PRC-544). Only the keeper's readings give the hour
+    ///         its verdict (`counted`); anyone else's is published and changes
+    ///         nothing (PRC-528).
+    /// @param tier       The tier the figure credited no more than the
+    ///                   average depth shows cleared.
+    /// @param tierAtMost That figure's tier with every size a budget left
+    ///                   undecided passing (PRC-553); above `tier` only in a
+    ///                   keeper reading, which then says nothing on that step.
+    /// @param liveTier   The figure credited the liquidity as it stands,
+    ///                   undecided sizes passing: the reading is below every
+    ///                   step above it.
+    /// @param counted    The keeper took it.
     /// @param pools   The pools the reading counted.
     /// @param stopped Of those, the pools whose walk toward the sale stopped
     ///                at its bound: nothing past it was credited.
@@ -65,11 +82,21 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         address indexed asset,
         uint256 indexed hour,
         uint8 tier,
+        uint8 tierAtMost,
+        uint8 liveTier,
+        bool counted,
         address[] pools,
         address[] stopped,
         address[] unread,
         address indexed recorder
     );
+
+    /// @notice A keeper reading of `asset` was refused in `hour`: `pool` is
+    ///         deep enough to count and priced apart from its own average
+    ///         (PRC-552). The hour is refused unless a keeper reading is
+    ///         recorded in it (PRC-554).
+    /// @custom:event-category informational/config
+    event ConfidenceReadingRefused(address indexed asset, uint256 indexed hour, address pool, address indexed recorder);
 
     /// @notice `asset` now holds `step` (PRC-521).
     /// @custom:event-category informational/config
@@ -128,47 +155,56 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
     error ConfidenceHoldInvalid(address asset, uint8 tier, uint8 reason);
     /// @notice No lowering stands on the asset.
     error ConfidenceNotLowered(address asset);
+    /// @notice A size the reading could not decide inside its fixed bounds
+    ///         decides the tier: it reads `tier` shown and up to `tierAtMost`.
+    ///         Refused for anyone but the keeper (PRC-552, PRC-553); a later
+    ///         block may record.
+    error ReadingUndecided(address asset, uint8 tier, uint8 tierAtMost);
 
     // ─── Anyone ──────────────────────────────────────────────────────────
 
     /**
      * @notice Record a reading of `asset`'s tier (PRC-544). Anyone may call,
-     *         for any asset; the reading gives the asset nothing but itself.
-     * @return tier The tier read.
+     *         for any asset, and every reading is published; only the
+     *         keeper's give an hour its verdict and keep the tier from
+     *         lapsing (PRC-528, PRC-545). Anyone else's changes nothing.
+     * @dev    The keeper is told from anyone else by {LibAuth.isActiveKeeper}.
+     *         A keeper reading the chain refuses (a pool deep enough to count
+     *         is priced apart from its own average, PRC-552) is not reverted:
+     *         it marks its hour refused, unless a keeper reading is recorded
+     *         in it, and counts as the keeper's last reading for the lapse
+     *         (PRC-527, PRC-554). Anyone else's refused reading reverts. A
+     *         size the reading could not decide that decides the tier refuses
+     *         anyone else's reading ({ReadingUndecided}); in the keeper's it
+     *         says nothing on that step (PRC-553).
+     * @return tier The tier read in the figure credited no more than the
+     *              average depth (zero for a refused keeper reading).
      */
     function recordReading(address asset) external returns (uint8 tier) {
         if (asset == address(0)) revert IVaipakamErrors.InvalidAsset();
-        address[] memory pools;
-        address[] memory stopped;
-        address[] memory unread;
-        (tier, pools, stopped, unread) = OracleFacet(address(this)).readConfidenceTier(asset);
-        uint256 nowTs = block.timestamp;
-        uint256 hour = nowTs / 1 hours;
-        LibVaipakam.ConfidenceTier memory c = _settleAndAnnounce(asset, nowTs);
-        if (c.held != 0 && !c.restoring && nowTs - c.lastReadingAt > LibConfidenceTier.confidenceAgeSec()) {
-            // PRC-527: a lapse is not a loss; clearing hours in a row restore
-            // the step, and none of them counts toward a step up.
-            c.restoring = true;
-            c.restoreRun = 0;
-            emit ConfidenceLapsed(asset, c.held, nowTs - c.lastReadingAt);
-        }
-        if (c.lastReadingAt == 0 || hour != c.lastReadingHour) {
-            uint256 b = LibConfidenceTier.HOUR_HAS_VERDICT | uint256(tier);
-            if (!c.restoring) b |= LibConfidenceTier.HOUR_COUNTS;
-            LibConfidenceTier.setHourByte(asset, hour, b);
-            // forge-lint: disable-next-line(unsafe-typecast)
-            c.lastReadingHour = uint32(hour);
-        } else {
-            // PRC-545: the hour's verdict is its lowest reading.
-            uint256 b = LibConfidenceTier.hourByte(asset, hour);
-            if (tier < (b & LibConfidenceTier.HOUR_TIER_MASK)) {
-                LibConfidenceTier.setHourByte(asset, hour, (b & ~LibConfidenceTier.HOUR_TIER_MASK) | uint256(tier));
+        bool keeper = LibAuth.isActiveKeeper(msg.sender);
+        try OracleFacet(address(this)).readConfidenceTier(asset) returns (
+            uint8 capped,
+            uint8 cappedAtMost,
+            uint8 live,
+            address[] memory pools,
+            address[] memory stopped,
+            address[] memory unread
+        ) {
+            tier = capped;
+            _record(asset, keeper, Reading(capped, cappedAtMost, live, pools, stopped, unread));
+        } catch (bytes memory err) {
+            if (!keeper || err.length != 68 || bytes4(err) != OracleFacet.ReadingRefused.selector) {
+                assembly ("memory-safe") {
+                    revert(add(err, 0x20), mload(err))
+                }
             }
+            address pool;
+            assembly ("memory-safe") {
+                pool := mload(add(err, 68))
+            }
+            _keeperRefused(asset, pool);
         }
-        // forge-lint: disable-next-line(unsafe-typecast)
-        c.lastReadingAt = uint40(nowTs);
-        LibVaipakam.storageSlot().confidenceTier[asset] = c;
-        emit ConfidenceReadingRecorded(asset, hour, tier, pools, stopped, unread, msg.sender);
     }
 
     /**
@@ -383,17 +419,21 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         for (uint256 i; i < 4; ++i) impacts[i] = type(uint256).max;
         uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(ticks[1]);
-        mark = LibPoolRange.assetDepth(liquidity[1], sqrtMean, assetIsToken0) << 8;
+        mark = LibPoolRange.assetDepth(liquidity[1], sqrtMean, assetIsToken0) << LibPoolRange.DEPTH_SHIFT;
         int24 spacing = LibPoolRange.spacingOf(pool);
         uint8 poolLayout = LibPoolRange.LAYOUT_UNISWAP_V3;
         (bool ok, bool budget, uint256 level) = LibPoolRange.levelAtMean(
             pool, poolLayout, spacing, ticks[0], liquidity[0], ticks[1], LibVaipakam.cfgTwapConsistencyBps()
         );
         // A spent budget is no answer, and anyone can spend one: every size
-        // is undecided here, and the reading decides whether that matters
-        // (#4083 r5).
+        // is undecided here, in both figures, and the reading decides whether
+        // that matters (#4083 r5, PRC-553).
         if (budget) {
-            return (mark | LibPoolRange.NOTE_STOPPED | (uint256(0x0f) << LibPoolRange.UNDECIDED_SHIFT), impacts);
+            return (
+                mark | LibPoolRange.NOTE_STOPPED | (uint256(0x0f) << LibPoolRange.UNDECIDED_SHIFT)
+                    | (uint256(0x0f) << LibPoolRange.LIVE_UNDECIDED_SHIFT),
+                impacts
+            );
         }
         if (!ok) return (mark | LibPoolRange.NOTE_UNREAD, impacts);
         uint256 limit = LibVaipakam.cfgLiquiditySlippageBps();
@@ -401,11 +441,17 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
             pool, poolLayout, spacing, ticks[1], level, liquidity[1], assetIsToken0, LibPoolRange.saleRangeTicks(limit)
         );
         uint256 undecided;
+        // The passing and live bits, at their places in the mark.
+        uint256 bits;
         for (uint256 i; i < 4; ++i) {
             if (amountsIn[i] == 0) continue;
-            (bool passed, uint256 imp) = LibPoolRange.saleImpactBps(p, sqrtMean, amountsIn[i], fee, assetIsToken0);
+            // The figure credited no more than the average depth: it can
+            // clear a step (PRC-544).
+            (bool passed, uint256 imp) =
+                LibPoolRange.saleImpactBps(p, sqrtMean, amountsIn[i], fee, assetIsToken0, false);
             if (passed) {
                 impacts[i] = imp;
+                if (imp <= limit) bits |= uint256(1) << (LibPoolRange.CAPPED_PASS_SHIFT + i);
             } else if (p.budget && imp <= limit) {
                 // Not absorbed before a budget stop, and the least impact the
                 // whole sale can have is within the bound: undecided, never
@@ -415,9 +461,20 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
             // Otherwise the size is shown to fail here: its least impact is
             // past the bound, the walk reached the furthest a passing sale
             // can move the price, or the pool's own records ended the walk.
+            //
+            // The figure credited the liquidity as it stands can fail a step,
+            // and only the keeper's readings use it (PRC-545). No stretch is
+            // credited less here, so a size the capped figure passes passes
+            // here too.
+            (passed, imp) = LibPoolRange.saleImpactBps(p, sqrtMean, amountsIn[i], fee, assetIsToken0, true);
+            if (passed) {
+                if (imp <= limit) bits |= uint256(1) << (LibPoolRange.LIVE_PASS_SHIFT + i);
+            } else if (p.budget && imp <= limit) {
+                bits |= uint256(1) << (LibPoolRange.LIVE_UNDECIDED_SHIFT + i);
+            }
         }
         mark |= p.stopped ? LibPoolRange.NOTE_STOPPED : LibPoolRange.NOTE_COUNTED;
-        mark |= undecided << LibPoolRange.UNDECIDED_SHIFT;
+        mark |= (undecided << LibPoolRange.UNDECIDED_SHIFT) | bits;
     }
 
     /// @inheritdoc IConfidenceTierCap
@@ -459,18 +516,24 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         }
     }
 
-    /// @notice `asset`'s verdict for `hour`: whether it has one, whether it
-    ///         counts toward a step up, and the lowest reading in it.
+    /// @notice `asset`'s verdict for `hour` from the keeper's readings
+    ///         (PRC-545): whether one was recorded, whether the hour counts
+    ///         toward a step up, the highest step it clears (`verdict`), the
+    ///         step it fails down to (every step above `failsDownTo` failed;
+    ///         3 = none) and whether it is a refused hour (PRC-554).
     function getConfidenceHour(address asset, uint256 hour)
         external
         view
-        returns (bool hasVerdict, bool counts, uint8 verdict)
+        returns (bool hasVerdict, bool counts, uint8 verdict, uint8 failsDownTo, bool refused)
     {
         uint256 b = LibConfidenceTier.hourByte(asset, hour);
         hasVerdict = b & LibConfidenceTier.HOUR_HAS_VERDICT != 0;
         counts = b & LibConfidenceTier.HOUR_COUNTS != 0;
         // forge-lint: disable-next-line(unsafe-typecast)
         verdict = uint8(b & LibConfidenceTier.HOUR_TIER_MASK);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        failsDownTo = hasVerdict ? uint8((b >> LibConfidenceTier.HOUR_FAIL_SHIFT) & 3) : 3;
+        refused = !hasVerdict && b & LibConfidenceTier.HOUR_REFUSED != 0;
     }
 
     /// @notice The settings in effect (defaults where unset).
@@ -490,6 +553,77 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
     }
 
     // ─── Internals ───────────────────────────────────────────────────────
+
+    /// @dev A reading as `OracleFacet.readConfidenceTier` gave it.
+    struct Reading {
+        uint8 tier;
+        uint8 tierAtMost;
+        uint8 liveTier;
+        address[] pools;
+        address[] stopped;
+        address[] unread;
+    }
+
+    /// @dev Publish a reading, and fold it into the hour when the keeper
+    ///      took it (PRC-545).
+    function _record(address asset, bool keeper, Reading memory r) private {
+        uint256 nowTs = block.timestamp;
+        uint256 hour = nowTs / 1 hours;
+        if (keeper) {
+            LibVaipakam.ConfidenceTier memory c = _settleAndAnnounce(asset, nowTs);
+            _noteLapse(asset, c, nowTs);
+            LibConfidenceTier.setHourByte(
+                asset,
+                hour,
+                LibConfidenceTier.foldKeeperReading(
+                    c, LibConfidenceTier.hourByte(asset, hour), nowTs, r.tier, r.liveTier
+                )
+            );
+            // forge-lint: disable-next-line(unsafe-typecast)
+            c.lastReadingHour = uint32(hour);
+            // forge-lint: disable-next-line(unsafe-typecast)
+            c.lastReadingAt = uint40(nowTs);
+            LibVaipakam.storageSlot().confidenceTier[asset] = c;
+        } else if (r.tierAtMost != r.tier) {
+            // PRC-553: a size left undecided decides the tier.
+            revert ReadingUndecided(asset, r.tier, r.tierAtMost);
+        }
+        emit ConfidenceReadingRecorded(
+            asset, hour, r.tier, r.tierAtMost, r.liveTier, keeper, r.pools, r.stopped, r.unread, msg.sender
+        );
+    }
+
+    /// @dev A keeper reading the chain refused: its hour is refused unless a
+    ///      keeper reading is recorded in it, and it is the keeper's last
+    ///      reading for the lapse (PRC-527, PRC-554). It clears nothing,
+    ///      restores nothing and adds nothing to any count.
+    function _keeperRefused(address asset, address pool) private {
+        uint256 nowTs = block.timestamp;
+        uint256 hour = nowTs / 1 hours;
+        LibVaipakam.ConfidenceTier memory c = _settleAndAnnounce(asset, nowTs);
+        _noteLapse(asset, c, nowTs);
+        uint256 b = LibConfidenceTier.hourByte(asset, hour);
+        if (b & LibConfidenceTier.HOUR_HAS_VERDICT == 0) {
+            LibConfidenceTier.setHourByte(asset, hour, b | LibConfidenceTier.HOUR_REFUSED);
+        }
+        // forge-lint: disable-next-line(unsafe-typecast)
+        c.lastReadingHour = uint32(hour);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        c.lastReadingAt = uint40(nowTs);
+        LibVaipakam.storageSlot().confidenceTier[asset] = c;
+        emit ConfidenceReadingRefused(asset, hour, pool, msg.sender);
+    }
+
+    /// @dev PRC-527: a keeper reading after the confidence age finds the held
+    ///      step lapsed. A lapse is not a loss; clearing hours in a row
+    ///      restore the step, and none of them counts toward a step up.
+    function _noteLapse(address asset, LibVaipakam.ConfidenceTier memory c, uint256 nowTs) private {
+        if (c.held != 0 && !c.restoring && nowTs - c.lastReadingAt > LibConfidenceTier.confidenceAgeSec()) {
+            c.restoring = true;
+            c.restoreRun = 0;
+            emit ConfidenceLapsed(asset, c.held, nowTs - c.lastReadingAt);
+        }
+    }
 
     /// @dev Settle the record and announce what settling found. The caller
     ///      writes the copy back.
