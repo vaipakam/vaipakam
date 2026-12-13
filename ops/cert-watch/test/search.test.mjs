@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { oneEditSpellings, countFirstSeen } from '../src/backtest.mjs';
+import { oneEditSpellings, countFirstSeen } from '../src/search.mjs';
 import { withinOneEdit } from '../src/match.mjs';
 
 test('oneEditSpellings: every spelling is one edit away, and the common ones are there', () => {

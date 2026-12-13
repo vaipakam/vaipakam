@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs, or moves to a new commit, the certificate watch on the keeper
-# machine (ops/cert-watch/README.md).
+# Installs, or moves to a new commit, the certificate watch on its own small
+# machine, never the keeper's (ops/cert-watch/README.md).
 #
 #   C=<full commit sha on main>
 #   curl -fsSL -o install.sh "https://raw.githubusercontent.com/vaipakam/vaipakam/$C/ops/cert-watch/install.sh"
@@ -19,8 +19,8 @@
 # README, done once the env file is filled in.
 #
 # Needs systemd 247+ (LoadCredential=) and Node 22.18+ at /usr/local/bin/node.
-# On the keeper machine the keeper's own install provides that Node. The watch
-# has no dependencies, so nothing is downloaded but the source.
+# Install that Node first (the official Node 22 build, placed at that path).
+# The watch has no dependencies, so nothing is downloaded but the source.
 set -euo pipefail
 
 main() {
@@ -38,7 +38,7 @@ main() {
   local systemd_version
   systemd_version="$(systemctl --version | awk 'NR==1 { print $2 }')"
   [ "${systemd_version%%.*}" -ge 247 ] 2>/dev/null || die "systemd ${systemd_version:-unknown} is too old: 247 or newer is needed"
-  [ -x /usr/local/bin/node ] || die "no Node at /usr/local/bin/node: install Node 22 first (the keeper's install.sh does)"
+  [ -x /usr/local/bin/node ] || die "no Node at /usr/local/bin/node: install Node 22.18 or newer there first"
   /usr/local/bin/node --input-type=module -e 'process.exit(import.meta.main === true ? 0 : 1)' \
     || die "Node $(/usr/local/bin/node -v) at /usr/local/bin/node does not set import.meta.main: 22.18 or newer is needed"
 

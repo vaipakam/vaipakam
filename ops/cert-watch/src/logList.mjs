@@ -15,7 +15,7 @@ function stateOf(log) {
 /**
  * @param {object} list the parsed log list
  * @param {number} now milliseconds
- * @returns {{id: string, description: string, kind: 'rfc6962'|'tiled', url: string, state: string}[]}
+ * @returns {{id: string, description: string, operator: string, kind: 'rfc6962'|'tiled', url: string, state: string}[]}
  */
 export function acceptingLogs(list, now = Date.now()) {
   if (!list || !Array.isArray(list.operators)) throw new Error('unreadable log list: no operators');
@@ -30,9 +30,27 @@ export function acceptingLogs(list, now = Date.now()) {
       if (!ACCEPTING.includes(state) || !url || !l.log_id) continue;
       const end = l.temporal_interval?.end_exclusive;
       if (end && Date.parse(end) <= now) continue;
-      out.push({ id: l.log_id, description: l.description ?? l.log_id, kind, url, state });
+      out.push({ id: l.log_id, description: l.description ?? l.log_id, operator: op.name ?? '', kind, url, state });
     }
   }
   if (!out.length) throw new Error('log list names no accepting log');
   return out;
+}
+
+/**
+ * The logs the watch reads: every accepted log except those of the ONE
+ * operator the settings name (README §1). The browsers' policies require
+ * every certificate to carry proofs from logs of at least two distinct
+ * operators, so leaving out one operator's logs still sees every
+ * certificate; leaving out two would not. A setting that names no operator
+ * in the list leaves nothing out, and says so.
+ *
+ * @param {ReturnType<typeof acceptingLogs>} logs
+ * @param {string|null} skipOperator
+ */
+export function logsToRead(logs, skipOperator) {
+  if (!skipOperator) return { logs, skipped: [], skipFound: true };
+  const skipped = logs.filter((l) => l.operator === skipOperator);
+  if (!skipped.length) return { logs, skipped: [], skipFound: false };
+  return { logs: logs.filter((l) => l.operator !== skipOperator), skipped, skipFound: true };
 }

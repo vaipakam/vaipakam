@@ -11,7 +11,15 @@ const FILE = 'state.json';
 const KEEP_DAYS = 120;
 
 export function emptyState() {
-  return { version: 1, logs: {}, seen: {}, days: {}, lists: { refreshedAt: null, staleAlertedAt: null } };
+  return {
+    version: 1,
+    startedAt: null,
+    logs: {},
+    seen: {},
+    days: {},
+    lists: { refreshedAt: null, staleAlertedAt: null, skipMissingAlertedAt: null },
+    crossCheck: { lastRunAt: null },
+  };
 }
 
 export function loadState(dir) {

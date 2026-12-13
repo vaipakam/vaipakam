@@ -10,11 +10,12 @@
  * credential it ever holds is the ops bot token.
  */
 import { loadState, saveState, readCache, writeCache } from './state.mjs';
-import { acceptingLogs } from './logList.mjs';
+import { acceptingLogs, logsToRead } from './logList.mjs';
 import { parseConfusables } from './confusables.mjs';
 import { parsePsl } from './psl.mjs';
 import { rfc6962Log, tiledLog } from './ctClient.mjs';
-import { runPass } from './watch.mjs';
+import { runPass, STALE_AFTER_MS } from './watch.mjs';
+import { runCrossCheck, CROSS_CHECK_EVERY_MS } from './crossCheck.mjs';
 import { opsChat } from './alert.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -43,8 +44,21 @@ export function readConfig(env) {
     if (!Number.isInteger(v) || v < min || v > max) errors.push(`${name} must be a whole number from ${min} to ${max}`);
     return v;
   };
+  // At most ONE operator may be left out: the browsers' policies need proofs
+  // from two distinct operators' logs, so one left out still sees every
+  // certificate and two would not (README §1).
+  const skipOperator = String(env.CERT_WATCH_SKIP_OPERATOR ?? '').trim() || null;
+  if (skipOperator && /[,;\n]/.test(skipOperator)) {
+    errors.push('CERT_WATCH_SKIP_OPERATOR names more than one operator: at most one may be left out');
+  }
+  const searchUrl = String(env.CERT_WATCH_SEARCH_URL ?? '').trim();
+  if (!/^https:\/\/[^\s]+$/.test(searchUrl) || !searchUrl.includes('{q}')) {
+    errors.push('CERT_WATCH_SEARCH_URL must be an https URL template containing {q} (the daily cross-check)');
+  }
   const cfg = {
     stateDir,
+    skipOperator,
+    searchUrl,
     ownDomains,
     armed: mode === 'armed',
     token: env.TG_OPS_BOT_TOKEN || null,
@@ -97,6 +111,25 @@ export async function loadLists(cfg, { fetchImpl = fetch, now = Date.now } = {})
   };
 }
 
+/**
+ * The logs to read after a list load. A skip setting that names no operator
+ * in the list leaves nothing out, and the ops chat is told once per day it
+ * stays so: the setting is stale, and the watch reads more than it needs.
+ */
+async function chooseLogs(cfg, logs, state, send) {
+  const r = logsToRead(logs, cfg.skipOperator);
+  if (!r.skipFound) {
+    const last = Date.parse(state.lists.skipMissingAlertedAt ?? '');
+    if (!(Date.now() - last < 24 * 60 * 60 * 1000)) {
+      state.lists.skipMissingAlertedAt = new Date().toISOString();
+      await send(`Certificate watch: CERT_WATCH_SKIP_OPERATOR names "${cfg.skipOperator}", which runs no accepted log now; every log is being read. Re-measure (README §1) and update the setting.`);
+    }
+  } else {
+    state.lists.skipMissingAlertedAt = null;
+  }
+  return r;
+}
+
 async function run(cfg) {
   const send = opsChat({ token: cfg.token, chatId: cfg.chatId });
   const state = loadState(cfg.stateDir);
@@ -104,7 +137,13 @@ async function run(cfg) {
   if (!lists.logs || !lists.confusables || !lists.psl) throw new Error('a list could not be fetched and no copy is kept: cannot start');
   if (lists.allFresh) state.lists.refreshedAt = new Date().toISOString();
   let lastRefreshTry = Date.now();
-  log(`[cert-watch] started: ${lists.logs.length} logs, mode ${cfg.armed ? 'armed' : 'silent'}, own domains ${cfg.ownDomains.join(', ')}`);
+  state.startedAt ??= new Date().toISOString();
+  let reading = await chooseLogs(cfg, lists.logs, state, send);
+  log(
+    `[cert-watch] started: ${reading.logs.length} logs read, ${reading.skipped.length} left out` +
+      `${cfg.skipOperator ? ` (operator ${cfg.skipOperator})` : ''}, mode ${cfg.armed ? 'armed' : 'silent'}, own domains ${cfg.ownDomains.join(', ')}`,
+  );
+  let crossCheckRunning = null;
 
   let stopping = false;
   const stop = () => {
@@ -126,12 +165,27 @@ async function run(cfg) {
       const fresh = await loadLists(cfg);
       if (fresh.logs && fresh.confusables && fresh.psl) lists = fresh;
       if (fresh.allFresh) state.lists.refreshedAt = new Date().toISOString();
+      reading = await chooseLogs(cfg, lists.logs, state, send);
+    }
+    const ctx = { confusables: lists.confusables, psl: lists.psl, ownDomains: cfg.ownDomains };
+    const lastCheck = Date.parse(state.crossCheck.lastRunAt ?? '');
+    if (!crossCheckRunning && !(Date.now() - lastCheck < CROSS_CHECK_EVERY_MS)) {
+      // Runs beside the passes (about an hour of paced searches); the record
+      // is saved with the next pass.
+      crossCheckRunning = runCrossCheck({ state, ctx, send, log, now: Date.now, template: cfg.searchUrl, lagMs: STALE_AFTER_MS })
+        .catch(async (e) => {
+          state.crossCheck = { lastRunAt: new Date().toISOString(), error: e.message };
+          await send(`Certificate watch cross-check failed to run: ${e.message}`);
+        })
+        .finally(() => {
+          crossCheckRunning = null;
+        });
     }
     await runPass({
-      logs: lists.logs,
+      logs: reading.logs,
       clientFor,
       state,
-      ctx: { confusables: lists.confusables, psl: lists.psl, ownDomains: cfg.ownDomains },
+      ctx,
       armed: cfg.armed,
       send,
       log,
@@ -142,6 +196,7 @@ async function run(cfg) {
     saveState(cfg.stateDir, state);
     if (!stopping) await sleep(cfg.passIntervalSec * 1000, undefined, { ref: true }).catch(() => {});
   }
+  if (crossCheckRunning) log('[cert-watch] stopping with a cross-check unfinished; it runs again after the restart');
   saveState(cfg.stateDir, state);
   log('[cert-watch] stopped');
 }

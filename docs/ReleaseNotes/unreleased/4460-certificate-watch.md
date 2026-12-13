@@ -15,17 +15,26 @@ look-alikes registered in advance never match. Each look-alike domain is
 reported once, whichever log and whether precertificate or final; later
 certificates for it are counted, not sent.
 
-It runs on the keeper machine like the sanctions services, as its own
-sandboxed unit at the lowest priority under CPU and memory caps, with no
-access to any other service's keys or settings; its only credential is the
-ops bot token. It fails loudly: a log not read up to date for two hours, lists
-not refreshed for a day, or the watch stopped are each told to the ops chat.
+It skips the logs of one operator, the busiest over the last week, named in
+its settings. The browsers' Certificate Transparency policies require every
+certificate to be logged with at least two distinct operators, so every
+certificate a browser accepts is still in a log the watch reads; the settings
+check refuses skipping more than one operator. A measuring tool names the
+busiest operator. Once a day the watch also asks a public certificate search
+for the name and its one-edit spellings over the last two days, and tells the
+ops chat if that search found a look-alike the watch did not report.
+
+It runs on its own small machine, not beside the keeper, as a sandboxed unit
+at the lowest priority under CPU and memory caps, with no access to any other
+service's keys or settings; its only credential is the ops bot token. It
+fails loudly: a log not read up to date for two hours, lists not refreshed
+for a day, a missed look-alike, or the watch stopped are each told to the ops
+chat.
 
 It ships disarmed. The installer never starts it, and once started it runs
 silent (findings to the journal only) until the owner arms it after the
-90-day backtest, a 14-day silent run and a 24-hour load measurement beside
-the keeper.
+90-day backtest and a 14-day silent run.
 
 Advances #4460 (part 3).
 
-> Caveat: the accepted logs grow by about 3,800 entries a second together (about 800 GB a day to download), measured while building; the testnet run decides whether the watch stays beside the keeper or moves to its own machine.
+> Caveat: the accepted logs grow by about 3,800 entries a second together (about 800 GB a day to download before skipping one operator), measured while building; the machine for the watch is an owner step.

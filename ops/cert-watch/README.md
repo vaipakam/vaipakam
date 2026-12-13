@@ -17,6 +17,16 @@ bot token (`TG_OPS_BOT_TOKEN`, never the user-facing bot).
   refreshed every 6 hours: every log marked `usable` or `qualified`, of
   either interface, whose accepting window has not closed. A `readonly`,
   `retired` or `rejected` log takes no new certificates.
+- **One operator left out.** The logs of ONE operator are skipped
+  (`CERT_WATCH_SKIP_OPERATOR`): the one whose logs took the most new entries
+  over the last 7 days. Nothing is lost by it. The Chrome, Apple and Firefox
+  Certificate Transparency policies each require a certificate to carry
+  proof of logging (SCTs) from logs of at least **two distinct operators**,
+  so every certificate a browser accepts is also in a log the watch reads.
+  The settings check refuses a value naming more than one operator, since
+  skipping two could leave a certificate in neither. If the named operator
+  is no longer in the list the watch reads everything and tells the ops
+  chat once a day. Re-measure (§4) when the list changes much.
 - **Both interfaces.** RFC 6962 logs through `get-sth` and `get-entries`;
   static (tiled) logs through their checkpoint and data tiles.
 - **Where it starts.** A log seen for the first time is read from its size
@@ -55,7 +65,10 @@ log entry holds it.
 
 ## 3. Install and cutover
 
-On the keeper machine, beside the keeper and the sanctions services:
+On **its own small machine**, never the keeper's: it downloads several
+hundred GB a day (§4), which a keeper machine should not carry. Providing that
+machine, or room in the cloud allowance, is an owner step. It needs systemd
+247+ and Node 22.18+ at `/usr/local/bin/node`. Then:
 
 ```bash
 C=<full commit sha on main>
@@ -69,15 +82,15 @@ two units and creates `/etc/vaipakam/cert-watch.env` from the template. It
 never starts the watch: **it ships disarmed.** Then, once:
 
 ```bash
-sudoedit /etc/vaipakam/cert-watch.env   # own domains, ops bot token and chat; CERT_WATCH_MODE=silent
+sudoedit /etc/vaipakam/cert-watch.env   # own domains, skipped operator, search URL, ops bot token and chat; CERT_WATCH_MODE=silent
 systemctl enable --now vaipakam-cert-watch.service
 ```
 
-How it is held apart from the keeper:
+How it is held apart from anything else on the machine:
 
 - its own unit and a dynamic user; the env file reaches it alone, through
-  `LoadCredential`, and it starts with an empty environment, so neither the
-  keeper's nor the sanctions services' keys or settings are readable;
+  `LoadCredential`, and it starts with an empty environment, so no other
+  service's keys or settings are readable;
 - it writes only its state folder (`/var/lib/vaipakam-cert-watch`):
   positions, reported domains, daily counts and the last good copy of each
   list;
@@ -101,17 +114,20 @@ How it is held apart from the keeper:
 3. **The narrowing rule.** If either count is over 1 a day, the one-edit
    step is narrowed to registrable labels of 8 letters or more before
    arming.
-4. **Load on the keeper.** A 24-hour testnet run measures the watch's
-   bandwidth and CPU and the keeper's tick time. If the keeper's p99 tick
-   rises more than 10%, the watch moves to its own small machine; it needs
-   nothing from the keeper's.
+4. **Which operator to skip.** `node ops/cert-watch/src/measure.mjs`
+   reads each accepted log's size now and 7 days ago (a binary search over
+   its entries' timestamps), counts only logs currently taking entries, and
+   prints the entries a second per operator, the busiest one, and the rate
+   left to read without it. Put that name in `CERT_WATCH_SKIP_OPERATOR`.
+   `--skip '<operator>'` re-measures with it left out.
 
    What to expect, measured on 2026-12-13 over the 80 accepted logs: they
    grow by about **3,800 entries a second** together (about 330 million a
-   day), an entry is about 2.5 KB, so the watch downloads about **9 MB a
+   day), an entry is about 2.5 KB, so reading all of them is about **9 MB a
    second, roughly 800 GB a day** before compression, and reading the
-   entries alone costs about 15% of one core. A watch that cannot keep up
-   says so through the 2-hour alert.
+   entries alone costs about 15% of one core. Skipping the busiest operator
+   cuts that by its share. A watch that cannot keep up says so through the
+   2-hour alert.
 
 Both counts go on the card. Then set `CERT_WATCH_MODE=armed` and restart.
 
@@ -124,13 +140,27 @@ In both modes the ops chat is told when:
 - the lists have not been refreshed for **1 day** (a log added since is not
   being read), at most once a day;
 - the watch has stopped and systemd gave up restarting it (the
-  `vaipakam-cert-watch-failed` unit sends this, since a stopped watch cannot).
+  `vaipakam-cert-watch-failed` unit sends this, since a stopped watch cannot);
+- the named skipped operator is not in the list, at most once a day.
+
+**The daily cross-check.** Once a day the watch asks the public certificate
+search (`CERT_WATCH_SEARCH_URL`) for the name and every spelling one edit
+away over the last 2 days, runs what it finds through the rule, and compares
+it with what the watch itself reported. A look-alike the search found and the
+watch did not (certificates logged since the watch started, and old enough
+for the watch to have read them) is sent as **"watch missed"**, in both
+modes, once per domain. A run in which searches failed says how many. The
+search shares the backtest's blind spot (letters as written only), so the
+check proves the reading, not the rule's reach. No third-party CT feed, free
+or paid, is used.
 
 A settings error stops the watch at once (exit 2) instead of restarting it.
 
 ## 6. Settings
 
 `cert-watch.env.example` lists them: `CERT_WATCH_OWN_DOMAINS` (required),
+`CERT_WATCH_SKIP_OPERATOR` (one operator, or empty to read every log),
+`CERT_WATCH_SEARCH_URL` (required, an https template with `{q}`),
 `CERT_WATCH_MODE` (`silent` or `armed`), `TG_OPS_BOT_TOKEN` and
 `TG_OPS_CHAT_ID`, and optional tuning and list sources.
 

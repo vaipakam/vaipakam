@@ -5,12 +5,12 @@
 # sends nothing on chain and holds no key: its one credential is the ops bot
 # token, and only in CERT_WATCH_MODE=armed does it send a finding.
 #
-# It runs beside the keeper on the keeper machine at the lowest priority, with
-# hard caps, so whatever it does the keeper keeps the machine: Nice 19, the
+# It runs on its own small machine, never the keeper's (it downloads several
+# hundred GB a day), at the lowest priority with hard caps: Nice 19, the
 # smallest CPU and IO weights, a CPU quota and a memory cap. The env file is
 # root-only (0600); LoadCredential hands a copy to this service's dynamic user
-# alone, and `env -i` starts Node with an empty environment, so neither the
-# keeper's nor the sanctions services' keys or settings are ever readable here.
+# alone, and `env -i` starts Node with an empty environment, so no other
+# service's keys or settings are ever readable here.
 #
 # Logs: journalctl -u vaipakam-cert-watch
 
@@ -41,9 +41,8 @@ TimeoutStopSec=60
 
 # The caps. Measured 2026-12-13: the accepted logs grow by about 3,800
 # entries a second in all, and reading them costs about 15% of one core
-# before the network work, so the quota is three quarters of one core; the
-# weights still give the keeper the machine whenever both want it. The
-# testnet run measures whether the keeper's tick keeps its time (README §4).
+# before the network work, so the quota is three quarters of one core, less
+# once one operator's logs are skipped (README §1, §4).
 MemoryMax=256M
 CPUQuota=75%
 CPUWeight=10
