@@ -1988,7 +1988,7 @@ export const copy = {
     titleSettle: B('Settle the overdue period of loan #{{id}}'),
     loseDefault: A('The loan becomes Defaulted. The borrower can no longer repay it, and each side collects what the settlement leaves it with its own claim.'),
     loseSettle: A('Collateral is sold to pay the overdue interest. The loan stays open on its remaining collateral.'),
-    loseBonusFirst: A('The caller’s share comes out of the sale before the lender is paid, so the lender side receives that much less from it, whoever sends the step.'),
+    loseBonusFirst: A('The caller’s share is paid from the sale first. When the sale covers the debt the lender is still paid in full and the share comes out of the handling fee and what is left for the borrower; only a sale short of the debt leaves the lender side that much less.'),
     loseOthers: A('The step is the same whoever sends it. If someone else sends it first, yours is refused and only its network fee is lost.'),
     loseOthersSettle: A(
       'The step is the same whoever sends it. The call is not tied to one period: if someone else settles this period first and the next one is also past its grace, your send settles that one instead. This page checks the period every block and just before sending, but cannot stop a send that lands after another.',
