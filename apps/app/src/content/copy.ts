@@ -69,6 +69,7 @@ const copySource = {
   "notRecorded": "Not recorded",
   "partial": "Partially filled — use the rate desk to match remaining liquidity.",
   "positionMoved": "This refinance request can no longer be taken: the borrower position it is for has moved since it was posted.",
+  "positionUnknown": "We can’t tell whether this can still be taken: if it is tied to a loan position, that position may have moved since it was posted. The review checks before anything is sent.",
   "own": "Your own offer",
   "refinance": "Refinance request — review existing collateral and loan terms.",
   "collateralFloor": "Borrower collateral shown is the committed minimum; review the full range before signing.",
@@ -112,7 +113,7 @@ const copySource = {
       desk: 'Rate Desk',
       vpfi: 'VPFI discounts',
       activity: 'Activity',
-      nftVerifier: 'NFT verifier',
+      positionLookup: 'Look up a position',
       settings: 'Settings',
       help: 'Help',
     },
@@ -130,14 +131,14 @@ const copySource = {
    *  page, so no jargon and never guaranteed-yield phrasing. */
   seo: {
     home: {
-      title: 'Vaipakam — P2P lending, borrowing & NFT rental',
+      title: 'Vaipakam — vault-to-vault lending, borrowing & NFT rental',
       description:
         'Lend, borrow, and rent NFTs directly with other people. Set your own terms — your assets stay in your own vault on the blockchain, with no pool and no middleman.',
     },
     borrow: {
       title: 'Borrow assets — Vaipakam',
       description:
-        'Lock collateral you own and receive the tokens you need. Direct person-to-person loans on terms you choose, from your own vault on the blockchain.',
+        'Lock collateral you own and receive the tokens you need. Direct vault-to-vault loans at a fixed rate and term you agree, from your own vault on the blockchain.',
     },
     lend: {
       title: 'Earn by lending — Vaipakam',
@@ -157,17 +158,17 @@ const copySource = {
     desk: {
       title: 'Rate Desk — Vaipakam',
       description:
-        'Live person-to-person lending rates by asset pair and duration, executed-rate history, and the signed-offer book.',
+        'Live lending rates by asset pair and duration, executed-rate history, and the signed-offer book.',
     },
     vpfi: {
       title: 'VPFI fee discounts — Vaipakam',
       description:
         'Fee discounts for holding VPFI start with the rewards phase. Until the platform token is installed, every fee is charged at its full rate. Never required to lend, borrow, or rent.',
     },
-    nftVerifier: {
-      title: 'Position NFT verifier — Vaipakam',
+    positionLookup: {
+      title: 'Look up a position — Vaipakam',
       description:
-        'Check any Vaipakam position NFT straight from the chain: whether it exists on this network, who holds it, which loan it controls, and whether it can be transferred. Read-only: it never asks for your wallet.',
+        'Look up any Vaipakam position straight from the chain, from a token link or the wallet holding it: who holds it, which loan it controls, and whether it can move now. Read-only: it never asks for your wallet.',
     },
     help: {
       title: 'Help — Vaipakam',
@@ -759,10 +760,6 @@ const copySource = {
     // UX-012 — abandon the current (possibly expired) code and return to
     // the Link step to request a new one.
     startOver: 'Start over',
-    linked: 'Telegram linked — alerts for this wallet go to your chat.',
-    // UX3-013 — the browser only knows links made from it.
-    notLinkedHere:
-      'Not linked from this browser. This wallet may still be linked on another device; this browser can’t check that. To stop alerts from a link made elsewhere, use “Unlink this wallet” below.',
     unlink: 'Unlink',
     // UX-043 — a clear labelled action, not an ambiguous centered link.
     unlinkElsewhereTitle: 'Linked this wallet on another device?',
@@ -802,6 +799,46 @@ const copySource = {
     ),
     unlinkProtectionUnknown:
       'Nothing was changed: we could not check just now whether this wallet has protected mode on. Try again in a few minutes.',
+    /* #3573 — the link status is the alert service's answer to a signed
+       read, never what this browser remembers. A read it could not make
+       says so; nothing is shown in its place. */
+    linkStatusCheck: 'Check link status',
+    linkStatusCheckAgain: 'Check again',
+    linkStatusChecking: 'Checking…',
+    linkStatusSignNote:
+      'Checking asks your wallet to sign a free message, not a transaction: whether this wallet has Telegram alerts is yours to know, so the alert service answers only you.',
+    linkStatusNotLinkedHere:
+      'Not linked from this browser. This wallet may still be linked from another device: check the link status to see what the alert service holds.',
+    linkStatusUnconfirmed:
+      'This browser linked Telegram on this network earlier. That may have changed since (unlinked on another device, removed after protected mode’s wait), so check with the alert service to see whether it is still linked.',
+    linkStatusLinked: tmpl(
+      'Telegram is linked: the alert service sends this wallet’s alerts on this network to your chat. Checked {{date}}.',
+      ['date'],
+    ),
+    linkStatusLinkedByTest:
+      'The test alert reached your chat, so Telegram is linked on this network. Check the link status to see whether a removal or a chat change is waiting.',
+    linkStatusNotLinked: tmpl(
+      'Telegram is not linked: the alert service holds no chat for this wallet on this network. Checked {{date}}.',
+      ['date'],
+    ),
+    linkStatusRemovalPending: tmpl(
+      'A removal is waiting. Protected mode is on, so this chat keeps getting every alert until {{date}}, and then it stops.',
+      ['date'],
+    ),
+    linkStatusRemovalPendingUntold:
+      'A removal is waiting. Protected mode is on, so this chat keeps getting every alert. The wait before it stops starts only once the chat receives our message about it.',
+    linkStatusMovePending: tmpl(
+      'A chat change is waiting. Protected mode is on, so alerts keep going to the current chat until {{date}}, and then they go to the new one.',
+      ['date'],
+    ),
+    linkStatusMovePendingUntold:
+      'A chat change is waiting. Protected mode is on, so alerts keep going to the current chat. The wait before they move starts only once the current chat receives our message about it.',
+    linkStatusDue:
+      'Its wait has ended; the alert service applies it on its next run, within a few minutes.',
+    linkStatusUnavailable:
+      'The alert service could not be reached for the Telegram link status.',
+    linkStatusUnknown:
+      'Whether Telegram is linked on this network is not known right now. Check again shortly; this browser’s own record is not shown in its place.',
     toggleRepayDue: 'Message me before an interest payment comes due',
     toggleRisky: 'Message me if my loan gets risky',
     riskyOffNote:
@@ -854,6 +891,7 @@ const copySource = {
       'Nothing was sent: the connected wallet or network changed while the approval was awaited. The request is kept; reconnect the same wallet on the same network to finish it.',
     pendingKindSetPhrase: 'Set the alert phrase',
     pendingKindClearPhrase: 'Remove the alert phrase',
+    pendingKindStatus: 'Check the Telegram link',
     // #3346 — the alert phrase: a phrase only the owner knows, which our
     // Telegram messages to a private chat lead with. Telegram only.
     phraseTitle: 'Alert phrase',
@@ -1434,15 +1472,15 @@ const copySource = {
         q: 'It says I’m on the wrong network — what do I do?',
         a: 'Offers, your vault, and the faucet are all per-network. If your wallet is on a chain Vaipakam isn’t deployed to, a banner offers a one-click switch to a supported network; the app never acts on an unsupported chain.',
       },
-      nftVerifier: {
+      positionLookup: {
         q: 'How do I check a position NFT before buying it off-platform?',
-        a: 'The NFT verifier (in the navigation) reads any Vaipakam position NFT straight from the chain: whether it exists on this network, who holds it, which loan it controls, and whether it can be transferred. Check before you trust a secondary-market sale.',
+        a: '“Look up a position” (in the navigation) reads any Vaipakam position NFT straight from the chain: whether it exists on this network, who holds it, which loan it controls, and whether it can be transferred. Check before you trust a secondary-market sale.',
       },
       // #745 — the clone-verifier / wallet-drainer surface. What a user can
       // check for themselves, since a copied page can claim anything.
-      fakeVerifier: {
-        q: 'How do I spot a fake verifier or a fake position NFT?',
-        a: 'Vaipakam’s verifier only reads the blockchain. It never asks you to connect a wallet, sign a message, or approve a transfer, so a page that does is not ours, however it looks. Anyone can copy a token’s name and picture. What makes a token a Vaipakam position is the contract address it lives at, and those addresses are listed below for every network. Open Vaipakam by typing its address or from your own bookmark, not from a link inside an NFT, a message, or an email.',
+      fakeLookup: {
+        q: 'How do I spot a fake lookup page or a fake position NFT?',
+        a: 'Vaipakam’s position lookup only reads the blockchain. It never asks you to connect a wallet, sign a message, or approve a transfer, so a page that does is not ours, however it looks. Anyone can copy a token’s name and picture. What makes a token a Vaipakam position is the contract address it lives at, and those addresses are listed below for every network. Open Vaipakam by typing its address or from your own bookmark, not from a link inside an NFT, a message, or an email.',
       },
     },
     // #745 — the canonical contract per network, so "is this the real
@@ -1790,7 +1828,7 @@ const copySource = {
     listYouCanLose: 'Temporary use of the NFT while it is rented — the renter can never transfer or sell it.',
     listWhenEnds: 'When the rental ends, the renter’s rights reset automatically; you claim your fees and reclaim the NFT from the rental’s detail page.',
     rentYouMayOwe: 'Nothing more — fees are prepaid.',
-    rentFeesNote: 'The price shown is the rental fee; Vaipakam’s cut comes out of the owner’s earnings, not on top of yours.',
+    rentFeesNote: 'The price shown is the rental fee; Vaipakam’s cut comes out of the rental fee the owner receives, not on top of yours.',
     listingsLoading: 'Loading rental listings…',
     tryAgain: 'Try again',
     title: 'Rent or lend an NFT',
@@ -1810,7 +1848,7 @@ const copySource = {
     // UX-047 — a direct browse action on the otherwise-sparse landing.
     browseCta: 'Browse NFTs available to rent',
     custodyNote:
-      'The NFT never leaves vault custody. The renter receives temporary use rights only — not ownership.',
+      'The NFT stays in the owner\'s vault. The renter receives temporary use rights only — not ownership.',
     postListing: 'Post rental listing',
     listingPosted: 'Rental listing posted',
     listingPostedNext:
@@ -2727,19 +2765,92 @@ const copySource = {
     ),
   },
 
-  nftVerifier: {
-    title: 'NFT verifier',
-    lede:
-      'Vaipakam position NFTs carry real claim rights — whoever holds one controls that side of its loan. Check any token id before trusting it.',
-    placeholder: 'Position NFT token id',
+  positionLookup: {
+    title: 'Look up a position',
+    // #4358 — one paste box: a token link or a wallet address, never a bare id.
+    lede2:
+      'Vaipakam position NFTs carry real claim rights: whoever holds one controls that side of its loan. Paste a token’s link, or the wallet offering it, to check it straight from the blockchain.',
+    placeholder2: 'Paste a token link or a wallet address',
     check: 'Check',
-    chainNote: tmpl(
-
-        `Checked on {{chain}}. Token ids repeat across networks — a token that exists here says nothing about other networks.`,
-
-        ['chain'],
-
-      ),
+    pasteHelp:
+      'A token link is the token’s page on a marketplace or a block explorer. A wallet address lists the Vaipakam positions that wallet holds on every one of our networks.',
+    pasteBareTokenId:
+      'A token number alone can’t say which token you were offered: the same number exists on every network and on every NFT contract. Paste the token’s link from the marketplace or explorer instead.',
+    pasteBadChecksum:
+      'This address fails its checksum: a letter has the wrong case, so it was mistyped or changed. Copy it again from where you found it.',
+    pasteUnknownLink: tmpl(
+      `We can’t read a token from this {{site}} link. Paste the token’s page on OpenSea, Magic Eden, Rarible or a block explorer, or the holder’s wallet address.`,
+      ['site'],
+    ),
+    pasteUnreadable: 'That isn’t a token link or a wallet address.',
+    // The red verdict for a link to a token that is not ours.
+    notOursTitle: 'Not a Vaipakam position',
+    foreignContractBody: tmpl(
+      `This link points to a token at another contract on {{chain}}. Vaipakam positions on {{chain}} live only at the contract below. Whatever its name or picture, this token is not a Vaipakam position.`,
+      ['chain'],
+    ),
+    foreignNetworkBody: tmpl(
+      `This link points to a token on {{chain}}, where this site has no Vaipakam contract. It is not a Vaipakam position here.`,
+      ['chain'],
+    ),
+    linkContractLabel: 'Contract in the link',
+    // A wallet's positions, network by network.
+    walletTitle: 'Vaipakam positions in this wallet',
+    walletLabel: 'Wallet',
+    networkChecking: tmpl(`{{chain}}: checking…`, ['chain']),
+    networkPositions: tmpl(`{{chain}}: {{count}} positions`, ['chain', 'count'], {
+      one: '{{chain}}: {{count}} position',
+    }),
+    networkNone: tmpl(`{{chain}}: none`, ['chain']),
+    networkFailed: tmpl(`Couldn’t check {{chain}} right now`, ['chain']),
+    networkLimited: tmpl(`{{chain}}: too many checks, try again in a minute`, ['chain']),
+    networkUnverified: tmpl(`{{count}} more couldn’t be confirmed on the blockchain right now`, ['count'], {
+      one: '{{count}} more couldn’t be confirmed on the blockchain right now',
+    }),
+    networkTruncated: 'more than one check covers, so only the first are shown',
+    tooManyChecks: 'Too many checks, try again in a minute.',
+    // Every negative here is what the indexer's record shows, never a
+    // verdict on a token: the record can trail the chain (Codex r4, r6).
+    noneAnywhere: 'Our record shows no Vaipakam positions held by this wallet on any of our networks.',
+    noneAnywhereOffer:
+      'Our record can trail the blockchain, as shown below. To check a token you were offered from this wallet, paste its link: that reads the token itself on the blockchain.',
+    nonePartial:
+      'Our record shows no Vaipakam positions on the networks we could check. Some networks couldn’t be checked, as listed above, so check again before relying on this.',
+    onlyOursNote:
+      'Only Vaipakam positions appear here. A position received in the last few minutes may not be listed yet. To check one token, paste its link.',
+    lagNote:
+      'Positions are found from our record of each network, which can trail the blockchain by a few minutes, and each one is checked on the blockchain before it is shown. A position received in the last few minutes may not appear yet.',
+    lagAges: tmpl(`Our record was last updated: {{list}}.`, ['list']),
+    lagAgeUnderMinute: tmpl(`{{chain}} under a minute ago`, ['chain']),
+    lagAgeMinutes: tmpl(`{{chain}} {{count}} minutes ago`, ['chain', 'count'], {
+      one: '{{chain}} {{count}} minute ago',
+    }),
+    lagUnknown: 'We couldn’t read how far our record trails the blockchain right now.',
+    // One card per position; tapping it opens the full check.
+    cardTitle: tmpl(`Position #{{id}}`, ['id']),
+    cardOpen: tmpl(`Open the full check of position #{{id}} on {{chain}}`, ['id', 'chain']),
+    sideLender: 'Lender side',
+    sideBorrower: 'Borrower side',
+    sideUnknown: 'Side not read',
+    statusOffer: 'Offer open',
+    statusActive: 'Loan running',
+    statusRepaid: 'Loan repaid',
+    statusDefaulted: 'Loan defaulted',
+    statusLiquidated: 'Loan liquidated',
+    statusClosed: 'Loan closed',
+    statusFallback: 'Collateral sale pending',
+    statusUnknown: 'Status not read',
+    cardLoan: tmpl(`Loan #{{id}}`, ['id']),
+    loanOnNetwork: tmpl(`#{{id}} on {{chain}}`, ['id', 'chain']),
+    cardOffer: tmpl(`Offer #{{id}}`, ['id']),
+    cardRouteOpen: 'A protocol route is open',
+    cardRouteUnknown: 'Route not read',
+    cardLocked: 'Holder lock on',
+    cardLockUnknown: 'Holder lock not read',
+    // The full check of one token on a named network.
+    tokenNetwork: tmpl(`Checked on {{chain}}.`, ['chain']),
+    unknownNetworkRoute: 'This site has no Vaipakam contract on that network.',
+    badTokenRoute: 'That isn’t a position token number.',
     checking: 'Checking this token on-chain…',
     checkFailed: 'We couldn’t check this token right now — please try again in a moment.',
     liveTitle: tmpl(`Token #{{id}} is live on this network`, ['id']),
@@ -2798,7 +2909,10 @@ const copySource = {
     // to confirm" step that drains the wallet. The real one never asks.
     readOnlyTitle: 'This check never needs your wallet',
     readOnlyBody:
-      'It only reads the blockchain. Nothing on this page asks you to connect a wallet, sign a message, or approve a transfer. If a page calling itself a Vaipakam verifier asks for any of those, it is not ours: close it.',
+      'It only reads the blockchain. Nothing on this page asks you to connect a wallet, sign a message, or approve a transfer. If a page claiming to look up Vaipakam positions asks for any of those, it is not ours: close it.',
+    // #4358 — one plain line a reader can hold any copy of this page to.
+    fakePageLine:
+      'Vaipakam never asks you to connect a wallet or sign anything to look up a position. If a lookup page does, it is fake.',
     contractLabel: tmpl(`Vaipakam contract on {{chain}}`, ['chain']),
     contractWhy:
       'That address is what makes a token a Vaipakam position. A token’s name and picture can be copied by anyone; its contract address cannot.',
@@ -2812,8 +2926,8 @@ const copySource = {
     retiredBody:
       'This token existed here and has since been retired by the protocol, so it no longer carries any claim or role. Treat any offer to sell or transfer it as worthless.',
     neverMintedTitle: tmpl(`Token #{{id}} has never been minted on {{chain}}`, ['id', 'chain']),
-    neverMintedBody: tmpl(
-      'No position NFT with this id has been created on {{chain}}. If the position was opened on another network, switch to that network and check again.',
+    neverMintedBody2: tmpl(
+      'No position NFT with this id has been created on {{chain}}. A link to a token on another network opens the check on that network.',
       ['chain'],
     ),
     goneTitle: tmpl(`Token #{{id}} does not currently exist on this network`, ['id']),
@@ -2920,7 +3034,7 @@ const copySource = {
     // declaration (Codex #1547 r2): the wallet is flagged protocol-wide
     // and every new-position action is blocked — not just this feature.
     warnings: [
-      'If the sender you declare is on the sanctions list, your wallet is flagged and every new-position action is blocked — creating or accepting offers, deposits, recovery and the like. Existing loans can still be repaid or closed. The flag lifts only if that address is later removed from the sanctions oracle.',
+      'If the sender you declare is on the sanctions list, your wallet is flagged and every new-position action is blocked — creating or accepting offers, adding to your vault, recovery and the like. Existing loans can still be repaid or closed. The flag lifts only if that address is later removed from the sanctions oracle.',
       'Nothing leaves your vault here: the tokens are added to your vault balance, and from then on they can only leave through an ordinary withdrawal from your vault.',
       'If you did not send these tokens yourself, do not recover them. Unsolicited “dust” never affects your balances or deals — leaving it in place costs you nothing.',
     ],
@@ -3000,7 +3114,7 @@ const copySource = {
     // three surfaces say the same thing.
     bannedTitle: 'Your wallet is flagged — new positions are blocked',
     bannedBody: tmpl(
-      'The sender you declared ({{source}}) is on the sanctions list, so your wallet is flagged and every new-position action is blocked — creating or accepting offers, deposits, recovery and the like. Existing loans can still be repaid or closed. Nothing moved — the tokens stayed where they were.',
+      'The sender you declared ({{source}}) is on the sanctions list, so your wallet is flagged and every new-position action is blocked — creating or accepting offers, adding to your vault, recovery and the like. Existing loans can still be repaid or closed. Nothing moved — the tokens stayed where they were.',
       ['source'],
     ),
     bannedAutoUnlock:
@@ -3186,7 +3300,7 @@ const copySource = {
       // declaration flags the WALLET and blocks every new-position
       // action until the address is de-listed.
       body2:
-        'If you sent them yourself (or the sender acted for you), a careful flow can add them to your vault, from where you withdraw them as usual. If a stranger sent them, leave them alone: if the sender you declare turns out to be sanctions-listed, your wallet is flagged and every new-position action is blocked — creating or accepting offers, deposits, recovery and the like — until that address is de-listed (existing loans can still be repaid or closed). It’s a trap known as dust poisoning.',
+        'If you sent them yourself (or the sender acted for you), a careful flow can add them to your vault, from where you withdraw them as usual. If a stranger sent them, leave them alone: if the sender you declare turns out to be sanctions-listed, your wallet is flagged and every new-position action is blocked — creating or accepting offers, adding to your vault, recovery and the like — until that address is de-listed (existing loans can still be repaid or closed). It’s a trap known as dust poisoning.',
       link: 'Open the recovery flow',
     },
   },
@@ -3214,8 +3328,8 @@ const copySource = {
   // reports, says a protected withdrawal is queued before the user signs,
   // and points untracked assets to adoption instead of counting them.
   depository: {
-    title: 'Deposit or withdraw',
-    body: 'Keep any token or NFT in your vault without a loan. You can take out what you deposited or were paid into the vault, unless an offer or a queued payout is holding it. What the protocol keeps in your vault for a loan, an offer or a claim stays out of reach here.',
+    title: 'Add or withdraw',
+    body: 'Keep any token or NFT in your vault without a loan. You can take out what you added or were paid into the vault, unless an offer or a queued payout is holding it. What the protocol keeps in your vault for a loan, an offer or a claim stays out of reach here.',
     managedTitle: 'Withdraw from the account you manage',
     managedBody: 'This account was moved to your wallet. You can withdraw what is its owner’s to take out. It is paid to your wallet after the account’s delay.',
     assetLabel: 'Contract address',
@@ -3226,7 +3340,7 @@ const copySource = {
     decimalsUnknown: 'We couldn’t read this token’s decimal places just now, so no amount can be checked yet.',
     decimalsRetry: 'Check again',
     retiredNote: tmpl(
-      'This wallet’s account was moved to {{controller}}. That wallet manages it now: this wallet can no longer deposit into it or withdraw from it.',
+      'This wallet’s account was moved to {{controller}}. That wallet manages it now: this wallet can no longer add to it or withdraw from it.',
       ['controller'],
     ),
     rawUnitsNote: 'This token doesn’t report its decimal places, so amounts here are in its smallest raw units.',
@@ -3269,15 +3383,15 @@ const copySource = {
     queuedNote: tmpl('Protection is on, so a withdrawal waits {{delay}} before it is paid to your wallet. You or your recovery signers can cancel it meanwhile.', ['delay']),
     cosignNote: 'This account also needs a recovery signer to co-sign each payout: after the delay, it is paid only once a signer has co-signed it.',
     lockedNote: 'This account is locked, so nothing can be withdrawn until it is unlocked.',
-    deposit: 'Deposit',
+    deposit: 'Add to vault',
     withdraw: 'Withdraw to my wallet',
     withdrawQueue: 'Queue withdrawal to my wallet',
-    depositDone: 'Deposited. It can take a moment to show in your vault.',
+    depositDone: 'Added. It can take a moment to show in your vault.',
     withdrawDone: 'Withdrawn to your wallet.',
     withdrawQueued: 'Withdrawal queued. Find it under Vault protection, with its request code.',
     withdrawHeld: 'The account is locked or its queue is full, so nothing was paid: the amount stayed in your vault. Withdraw it again once the account can queue a payout.',
     queueFullNote: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
-    nftNotHeld: 'This wallet doesn’t hold that token (or not that many), so there is nothing to deposit.',
+    nftNotHeld: 'This wallet doesn’t hold that token (or not that many), so there is nothing to add.',
   },
 
   // #4064 — the protection offer on a vault's first deposit, and the one
@@ -3287,9 +3401,12 @@ const copySource = {
   // route to Ready is not on chain yet, so it is not named here.
   protectOffer: {
     title: 'Protect this account?',
-    lead: 'This is your first deposit. Protection is your choice: you can switch it on now, later, or never.',
-    off: 'As things are, what you deposit can be withdrawn to your wallet or used at once.',
-    on: 'With protection on, what you deposit would be your Protected balance: a withdrawal to a wallet waits your protection delay. Your Ready balance would be none.',
+    lead: 'This is the first time you add to your vault. Protection is your choice: you can switch it on now, later, or never.',
+    off: 'As things are, what you add can be withdrawn to your wallet or used at once.',
+    on: 'With protection on, what you add would be your Protected balance: a withdrawal to a wallet waits your protection delay. Your Ready balance would be none.',
+    // VLT-460 / VLT-470: what the wait does not cover (positions).
+    positions:
+      'The withdrawal wait covers withdrawals from your vault. It does not hold your positions: without the position NFT lock, anyone with your wallet’s key, or an approval it signed, can move a position at once, with the collateral or the repayments it carries. Switching protection on also locks your position NFTs unless you untick it; it is a separate approval in your wallet. Unlocking waits your delay. If neither protection nor the position NFT lock is on, anyone with your wallet’s key can also open a position with the money in your vault and then move it, so the withdrawal wait does not keep that money from them either.',
     ready: 'Your Ready balance is what your own steps on the platform may spend at once. You add to it straight from your wallet at once, or from the Protected balance after the delay. It never pays a wallet.',
     recovery: 'Protection needs a recovery address, which you set with that address’s own signature.',
     setUp: 'Set up now',
@@ -3303,7 +3420,7 @@ const copySource = {
 
   protection: {
     title: 'Vault protection',
-    lede: 'Make every payout from your vault to your wallet wait, so a stolen wallet key does not mean stolen funds.',
+    lede: 'Make every payout from your vault to your wallet wait the delay you choose, so there is time to cancel one you did not ask for.',
     unsupported: 'Vault protection isn’t available on this network’s deployment yet.',
     unavailable: 'We couldn’t read your protection settings right now, so no controls are shown. Try again in a moment.',
     loading: 'Reading your protection settings…',
@@ -3328,6 +3445,8 @@ const copySource = {
     statusLocked: 'Your vault is locked',
     offExplainer:
       'With protection on, every payout from your vault to your wallet waits the delay you choose, and only you or your recovery signers can cancel it in that time. Payments to the other side of a loan are never delayed, and a lock never stops loan servicing.',
+    positionsNote:
+      'The withdrawal wait covers withdrawals from your vault. It does not hold your positions: without the position NFT lock, anyone with your wallet’s key, or an approval it signed, can move a position at once, with the collateral or the repayments it carries. Switching protection on also locks your position NFTs unless you untick it; it is a separate approval in your wallet. Unlocking waits your delay. If neither protection nor the position NFT lock is on, anyone with your wallet’s key can also open a position with the money in your vault and then move it, so the withdrawal wait does not keep that money from them either.',
     watchNote:
       'A delay only helps if someone sees the request in time. Link Telegram alerts and add recovery signers who will act on them.',
     delayLabel: 'Payout delay',
@@ -3358,7 +3477,7 @@ const copySource = {
     disable: 'Turn off protection',
     tightenNote: 'Tightening takes effect at once. Loosening waits the delay and can be cancelled meanwhile.',
     lockTitle: 'Emergency lock',
-    lockBody: 'Lock at once if you think your wallet key is compromised. Every queued payout is cancelled and nothing new can be queued. Unlocking waits the delay.',
+    lockBody: 'Lock at once if you think your wallet key is compromised. Every queued payout is cancelled and nothing new can be queued. Locking your vault also locks your position NFTs. Unlocking waits the delay.',
     payoutRawUnits: tmpl('{{amount}} raw base units of {{token}} (its symbol or decimals could not be read)', ['amount', 'token']),
     lockOverBody: 'The account is locked by the owner’s wallet. Lock it again as a signer: only a signer’s lock stops the owner’s wallet from cancelling or redirecting a replacement.',
     lockNow: 'Lock my vault now',
@@ -3391,7 +3510,7 @@ const copySource = {
     summaryNftLockOff: 'Your position NFTs are not locked.',
     nftLockTitle: 'Position NFT lock',
     nftLockOn: 'Your position NFTs are locked: none of them can be transferred, and no transfer approval can be given, until they are unlocked.',
-    nftLockOff: 'Your position NFTs are not locked: they can be transferred like any other NFT.',
+    nftLockOff: 'Your position NFTs are not locked: anyone with your wallet’s key, or an approval it signed, can move a position at once, with the collateral or the repayments it carries.',
     nftLockDelay: tmpl('Unlocking waits {{delay}} after you ask.', ['delay']),
     nftLockNoDelay: 'Unlocking takes effect as soon as you ask.',
     nftUnlockPending: tmpl('An unlock was asked for. It can be applied from {{when}}; cancel it if you did not ask for it.', ['when']),
@@ -4272,7 +4391,7 @@ const copySource = {
       // P2). `FeeEntitlement` is keyed by loanId, NOT by lender, and no
       // sale path resets it — only `repriceFeeEntitlementOnExtension`
       // touches the stamp. So the lender NFT carries `lenderMode ==
-      // Full` to the buyer, who inherits the yield-fee bump for the
+      // Full` to the buyer, who inherits the interest-fee bump for the
       // remaining term without paying any `C*` of their own. The seller
       // paid that in VPFI up front and keeps only the part already
       // settled.
@@ -4849,7 +4968,7 @@ const copySource = {
         loseNothingBeyondPay: 'Nothing beyond what you pay.',
         feesRepay: 'No extra Vaipakam fee to repay — the protocol’s cut comes out of the lender’s interest.',
         feesPreclose: 'No extra Vaipakam fee to close early — the protocol’s cut comes out of the lender’s interest.',
-        feesYield: 'The protocol’s yield fee comes out of the interest before payout.',
+        feesYield: 'The interest fee (the platform’s share of the interest a lender receives) comes out of the interest before payout.',
         feesRental: 'The protocol’s cut comes out of the rental fees before payout.',
         endsRepay: 'Immediately — the loan settles and your side is released.',
         endsPreclose: 'Immediately — the loan settles today and your collateral is released.',
@@ -4872,6 +4991,20 @@ const copySource = {
         loseNormal: 'The added amount joins the existing collateral — it’s at stake the same way if the loan defaults.',
         endsImmediately: 'The top-up applies immediately.',
         fallbackWarn: 'This loan is in a failed-liquidation state. Adding collateral only brings it back to Active if the top-up restores the required health level — otherwise the lender can still claim, and the added collateral is at stake too. Repaying in full always cures. If unsure, repay instead.',
+      },
+      // #3721 — a position token you hold that carries a transfer approval.
+      approval: {
+        title: 'Approved for transfer',
+        lenderApproved: 'Your lender position token is approved for transfer to this address:',
+        borrowerApproved: 'Your borrower position token is approved for transfer to this address:',
+        whatItCanDo:
+          'That address can move the position at once, with the collateral or the repayments it carries.',
+        whenItEnds:
+          'The approval ends when you remove it, when the token moves, or when you lock your position NFTs.',
+        remove: 'Remove approval',
+        removing: 'Removing the approval…',
+        lenderUnread: 'Whether your lender position token carries a transfer approval could not be read just now.',
+        borrowerUnread: 'Whether your borrower position token carries a transfer approval could not be read just now.',
       },
       // UX3-009 — take back collateral the loan no longer needs.
       withdrawCollateral: {
@@ -5333,7 +5466,7 @@ const copySource = {
         ['count'],
       ),
       noBorrowing:
-        'This loan is not in a borrowing yet. A borrowing is your loans on one pair, managed as one; your first deposit opens one for this loan.',
+        'This loan is not in a borrowing yet. A borrowing is your loans on one pair, managed as one; the first amount you add opens one for this loan.',
       otherFree: tmpl('Other free balance in your vault: {{amount}}', ['amount']),
       chargeNow: tmpl('An extension now would charge: {{amount}}', ['amount']),
       chargeAtEnd: tmpl('At the end of the window it would charge: {{amount}}', ['amount']),
@@ -5369,7 +5502,7 @@ const copySource = {
         'We couldn’t read whether this loan can be extended right now, so adding to the reserve is off until we can. Withdrawing it is not affected.',
       amountUnread:
         'We couldn’t read this token’s details, so the amount can’t be stated exactly and the withdrawal is off until we can.',
-      review: 'Review deposit',
+      review: 'Review amount to add',
       receiptAdd: {
         youReceive: tmpl('Nothing now. {{amount}} is set aside in your vault for this loan’s borrowing.', ['amount']),
         youLock: tmpl(
@@ -5383,7 +5516,7 @@ const copySource = {
         youCanLose:
           'What extensions charge: the interest of each term they close and any late fee, under the limits both sides set.',
         fees: tmpl(
-          'No protocol fee for the deposit. Your wallet may first ask you to approve exactly {{amount}}.',
+          'No protocol fee for adding it. Your wallet may first ask you to approve exactly {{amount}}.',
           ['amount'],
         ),
         whenThisEnds: 'When you withdraw it. Repayment, default and liquidation leave it in place.',
@@ -5428,7 +5561,7 @@ const copySource = {
       unavailable: 'We couldn’t check for borrowing reserves right now. Try again shortly.',
       unread: tmpl('We couldn’t read your reserve on borrowing #{{id}} right now.', ['id']),
       truncated:
-        'Only the borrowings named by your most recent reserve deposits are checked here, so an older reserve may not be listed.',
+        'Only the borrowings named by the reserve amounts you added most recently are checked here, so an older reserve may not be listed.',
     },
   },
 
@@ -5712,6 +5845,9 @@ const copySource = {
     // #3205 — tied to a loan position that moved since it was posted.
     notTakeableMoved:
       'This can no longer be taken: the loan position it is tied to has moved to another wallet (or away and back) since it was posted, and it can complete only while that position has not moved.',
+    // #4245 — the indexer cannot tell whether that position moved.
+    notTakeableUnknown:
+      'We can’t tell whether this can still be taken: if it is tied to a loan position, that position may have moved since it was posted. The review checks before anything is sent.',
     filters: {
       showLabel: 'Show',
       sideAll: 'Everything',
@@ -6212,7 +6348,7 @@ const copySource = {
       // UX-027 — Max chip + a fee/commitment summary before consent.
       max: 'Max',
       feePreviewTitle: 'What this costs and sets aside',
-      escrowNow: tmpl(
+      setAsideNow: tmpl(
         `Set aside now: {{amount}} {{symbol}}.`,
         ['amount', 'symbol'],
       ),
@@ -6439,9 +6575,9 @@ const copySource = {
     withdrawQueueFull: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
     withdrawProtectionUnknown: 'We couldn’t read this account’s protection settings, so withdrawing is off until we can tell whether it pays now or waits.',
     withdrawProtectionBlocked: 'This account is locked or was moved to a new wallet, so VPFI can’t be withdrawn from here. Manage it on the Protection page.',
-    depositProtectionUnknown: 'We couldn’t read this account’s protection settings, so depositing is off until we can tell whether this wallet may fund it.',
+    depositProtectionUnknown: 'We couldn’t read this account’s protection settings, so adding to it is off until we can tell whether this wallet may fund it.',
     depositRetired: tmpl(
-      'This account was moved to a new wallet, so this wallet can’t deposit into it. It is now managed by {{controller}}.',
+      'This account was moved to a new wallet, so this wallet can’t add to it. It is now managed by {{controller}}.',
       ['controller'],
     ),
     checkingAvailability: tmpl('Checking VPFI availability on {{chain}}…', ['chain']),
@@ -6457,7 +6593,7 @@ const copySource = {
     receiptDeposit: {
       youReceive: 'Nothing now — a growing fee discount on eligible loans over time.',
       youCanLose: 'Nothing — free VPFI in your vault stays withdrawable.',
-      fees: 'No Vaipakam fee on deposits.',
+      fees: 'No Vaipakam fee for adding VPFI to your vault.',
       whenThisEnds: 'Withdraw your free VPFI whenever you like.',
     },
     receiptWithdraw: {
@@ -6465,7 +6601,7 @@ const copySource = {
       fees: 'No Vaipakam fee on withdrawals.',
       whenThisEnds: 'Immediately — your remaining balance keeps earning discount history.',
     },
-    depositDone: 'Deposit confirmed. Your discount history starts building from now.',
+    depositDone: 'VPFI added. Your discount history starts building from now.',
     withdrawDone: 'Withdrawal confirmed. The VPFI is back in your wallet.',
     optOutSyncFailed: 'Your opt-out is saved on this network, but syncing it to other networks didn’t go through — it will sync with your next VPFI action, or try toggling again.',
     educationTitle: 'How the discount works',
@@ -6483,7 +6619,7 @@ const copySource = {
     statusTitle: 'Your discount status',
     inYourVault: 'In your vault',
     inYourWallet: 'In your wallet',
-    depositToActivate: ' — deposit to activate',
+    depositToActivate: ' — add to your vault to activate',
     activeDiscount: 'Active discount',
     noneRightNow: 'None right now',
     warmingUp: 'Warming up',
@@ -6508,19 +6644,19 @@ const copySource = {
     consentToggleSub: 'Without this, holding VPFI gives no discount.',
     switchToChange: 'Switch to a supported network to change this.',
     vaultActionLabel: 'Vault action',
-    deposit: 'Deposit',
+    deposit: 'Add to vault',
     withdraw: 'Withdraw',
     amountLabelDeposit: 'VPFI to move into your vault',
     amountLabelWithdraw: 'VPFI to take back to your wallet',
     max: 'Max',
     overMaxHint: ' — that’s more than you have.',
-    reviewDeposit: 'Review deposit',
+    reviewDeposit: 'Review amount to add',
     reviewWithdraw: 'Review withdraw',
     phaseApproving: 'Approving VPFI…',
     phasePermitting: 'Signing the permission… — free, no gas',
     phaseSubmitting: 'Submitting…',
     phaseWaiting: 'Waiting for wallet…',
-    depositCta: 'Deposit VPFI',
+    depositCta: 'Add VPFI to your vault',
     withdrawCta: 'Withdraw VPFI',
     title: 'VPFI discounts',
     optional:
@@ -6815,7 +6951,7 @@ const copySource = {
       ['basePct', 'baseDays', 'yearPct', 'yearDays', 'yieldPct'],
     ),
     // Non-committal variant for the disconnected /help fallback — the
-    // exact loan-initiation and yield-fee percentages are live,
+    // exact loan-initiation and interest-fee percentages are live,
     // governance-tunable config (a wallet-free RPC read pulls the ABI,
     // which /help stays clear of on first paint, UX2-008). Quoting a
     // hardcoded default here could publish a stale rate if governance
@@ -6953,7 +7089,7 @@ const copySource = {
   vault: {
     unreadableCount: tmpl('{{count}} assets', ['count'], { one: 'one asset' }),
     nftCollectionsNote: tmpl(
-      'Your vault has received NFT deposits from {{list}}. That list stays after a token is withdrawn, so the app cannot tell from it what you hold now: enter a collection and token id in the deposit card to check.',
+      'Your vault has received NFTs from {{list}}. That list stays after a token is withdrawn, so the app cannot tell from it what you hold now: enter a collection and token id in the Add or withdraw card to check.',
       ['list'],
     ),
     unreadableWarn: tmpl(
@@ -6976,14 +7112,14 @@ const copySource = {
     onChain: tmpl('on {{chain}}', ['chain']),
     noVaultTitle: 'No vault yet',
     emptyTitle: 'Nothing in your vault yet',
-    emptyBody: 'Assets appear here when you post offers, open loans, or deposit VPFI.',
+    emptyBody: 'Assets appear here when you post offers, open loans, or add VPFI.',
     badgePartlyLocked: 'Partly locked',
     badgeFree: 'Free',
     lockedFreeBreakdown: tmpl('{{locked}} locked · {{free}} free', ['locked', 'free']),
     title: 'My vault',
     lede: 'Your own on-chain account. Only your wallet controls it — Vaipakam never pools user funds.',
     noVaultYet:
-      'Your vault is created automatically with your first offer, loan, or deposit. Nothing to set up.',
+      'Your vault is created automatically with your first offer, loan, or the first thing you add to it. Nothing to set up.',
     // UX-023 — both vault empty states point forward instead of
     // dead-ending.
     emptyCta: 'Get started',
@@ -7192,7 +7328,7 @@ const copySource = {
       SwapToRepayIntentCancelled: 'Swap-to-repay cancelled',
       SwapToRepayIntentForceCancelled: 'Swap-to-repay cancelled',
       SwapToRepayIntentLotPulled: 'Swap-to-repay collateral taken',
-      FallbackCustodyMoved: 'Collateral custody updated',
+      FallbackCustodyMoved: 'Collateral holding updated',
       FallbackEndScheduled: 'Settlement date set after a failed sale',
       FallbackFinishedInKind: 'Settled in kind on its settlement date',
       PeriodicInterestSettled: 'Interest settled',
@@ -7207,6 +7343,11 @@ const copySource = {
       SettlementLegReleased: 'Held payment delivered',
       TreasuryShareParked: 'Protocol fee held in the vault',
       TreasuryShareReleased: 'Held protocol fee paid',
+      HeldLegParked: 'Lender payment held in the payer’s vault',
+      HeldLegReleased: 'Held lender payment delivered',
+      LenderLegPaid: 'Lender payment made',
+      RepaymentPaidFromVault: 'Repayment paid from vault',
+      CollateralAddedFromVault: 'Collateral added from vault',
       ForcedSaleFallbackDeferred: 'Collateral sale failed; it can be tried again',
       ExtensionFeeCharged: 'Initiation fee paid for the added term',
       CollectionOfferCreated: 'Collection offer posted',
@@ -7216,7 +7357,11 @@ const copySource = {
       InstantBorrowed: 'Instant borrow',
       InstantLoanOpened: 'Loan started by an instant borrow',
       InstantSlotSet: 'Instant market settings updated',
+      FlashConsentSet: 'Flash lending setting updated',
+      FlashLoan: 'Flash loan taken and repaid',
+      FlashLoanSource: 'Your balance lent in a flash loan',
       InstantTakenOver: 'Loan taken over by another lender',
+      CollateralSwapped: 'Collateral swapped for another asset',
       LoanSoldToSlot: 'Loan sold to an Auto-lend buyer',
       ReadyMoved: 'Ready balance updated',
       ReadyTopUpRequested: 'Ready balance top-up requested',
@@ -7232,10 +7377,12 @@ const copySource = {
       SignedOfferMatched: 'Signed offers matched',
       SignedOfferCancelled: 'Signed offer cancelled',
       SignedOfferNonceBurned: 'Signed offer voided',
+      AcceptNonceVoided: 'Signed acceptance voided',
+      AdoptionNonceVoided: 'Signed approval to add tokens voided',
       SignedOfferCancelFloorRaised: 'Older signed offers cancelled',
       InteractionRewardsClaimed: 'Rewards claimed',
       RewardDeliveredToVault: 'Rewards delivered to your vault',
-      VPFIDepositedToVault: 'VPFI deposited to vault',
+      VPFIDepositedToVault: 'VPFI added to vault',
       VPFIWithdrawnFromVault: 'VPFI withdrawn from vault',
       VaultVpfiDebited: 'VPFI spent from vault',
       VaultOutflow: 'Moved out of vault',
@@ -7245,6 +7392,7 @@ const copySource = {
       AutoExtendBorrowerCapsChanged: 'Automatic extension limits updated',
       AutoExtendLenderCapsChanged: 'Automatic extension limits updated',
       AutoListOptOutCleared: 'Automatic grace-period listing on',
+      AutoListOptedOut: 'Automatic grace-period listing off',
       AutoRefinanceCapsChanged: 'Automatic refinance limits updated',
       AdvanceTaken: 'Advance taken',
       AdvanceRepaidByHolder: 'Advance repaid',
@@ -7253,9 +7401,11 @@ const copySource = {
       AdvancePayoutDeferred: 'Advance payout deferred',
       AdvanceClosed: 'Advance closed',
       AdvanceShortfallRaised: 'Advance shortfall grew',
+      AdvanceEndWaitsForParked: 'Advance waits for delayed payments',
       AdvanceInKindSplit: 'Collateral split with an advance',
       AdvanceSlotSet: 'Advance consent updated',
       BuyingSlotSet: 'Loan-buying consent updated',
+      SwapInSlotSet: 'Collateral-swap consent updated',
       SaleInstructionSet: 'Sale instruction set',
       SaleInstructionCleared: 'Sale instruction cleared',
       AdvancesEnabledSet: 'Advances switched on or off',
@@ -7328,7 +7478,7 @@ const copySource = {
       OfferCreatorFullTariffSet: 'Fee choice recorded for the offer',
       OfferKeeperEnabled: 'Keeper permission updated',
       OfferSaleProceedsCredited: 'Sale proceeds credited to the vault',
-      OfferEscrowReturned: 'Offer escrow returned to the vault',
+      OfferEscrowReturned: "Offer's set-aside amount is free in the vault again",
       OfferRefundCollected: 'Held offer refund collected',
       OfferRefundHeld: 'Offer refund held for the token holder',
       OfferFullTariffConsentBy: 'Full-tariff consent given on an offer',
@@ -7344,7 +7494,7 @@ const copySource = {
       SwapAdapterSucceeded: 'Swap route used',
       SwapAllAdaptersFailed: 'Every swap route failed',
       TierExclusionUpdated: 'VPFI discount-tier exclusion updated',
-      VPFIYieldFeeDiscountApplied: 'Yield fee discount applied (paid in VPFI)',
+      VPFIYieldFeeDiscountApplied: 'Interest fee discount applied (paid in VPFI)',
       VaultRentalUpdated: 'Rental access updated',
       ApprovalForAll: 'Approval for all position NFTs',
       NFTMinted: 'Position NFT minted',
@@ -7357,12 +7507,15 @@ const copySource = {
       IlliquidPairConsentSet: 'Consent for an illiquid asset pairing updated',
       MidTierPairAckSet: 'Mid-tier asset pairing confirmed',
       RiskStrictModeSet: 'Strict mode setting updated',
-      VaultDeposited: 'Deposited to vault',
+      VaultDeposited: 'Added to vault',
       VaultWithdrawRequested: 'Vault withdrawal requested',
       UntrackedAdopted: 'Tokens added to vault',
       UntrackedDisowned: 'Unsolicited tokens disowned',
       PayoutQueued: 'Payout queued',
       PayoutReleased: 'Payout released',
+      PayoutPartlyReleased: 'Payout partly released',
+      OutflowMetered: 'Payout counted toward the 24-hour limit',
+      OutflowQueuedByLimit: 'Payout held by the 24-hour limit',
       PayoutCancelled: 'Payout cancelled',
       PayoutHeldInVault: 'Payout kept in vault',
       PaymentCreditedToVault: 'Payment credited to vault',
@@ -7394,8 +7547,32 @@ const copySource = {
       ReplacementApproved: 'Wallet replacement approved',
       ReplacementScheduled: 'Wallet replacement scheduled',
       ReplacementCancelled: 'Wallet replacement cancelled',
+      ReplacementDelaySet: 'Wallet replacement wait changed',
+      ReplacementDelayRequested: 'Shorter wallet replacement wait requested',
+      ReplacementDelayLoweringDropped: 'Shorter wallet replacement wait withdrawn',
       PrimaryReplaced: 'Wallet replaced',
-      AutoLendConsentChanged: 'Auto-lend setting updated',
+      AccountRecovered: 'Account recovered by its recovery address',
+      DestinationVerified: 'Payout address confirmed',
+      PositionMoveRequested: 'Move of positions to another account requested',
+      PositionMoveCancelled: 'Move of positions cancelled',
+      PositionMoveDropped: 'Move of positions dropped',
+      ProtectionEnabled: 'Account protection turned on',
+      ProtectionDisabled: 'Account protection turned off',
+      ProtectionRoleChanged: 'Account manager or recovery address changed',
+      ProtectionSettingRequested: 'Account protection setting change requested',
+      ProtectionSettingCancelled: 'Account protection setting change cancelled',
+      ProtectionSettingApplied: 'Account protection setting change applied',
+      RecoveryAddressRequested: 'Recovery address change requested',
+      RecoveryAddressCancelled: 'Recovery address change cancelled',
+      RecoveryAddressDropped: 'Recovery address change dropped',
+      RecoveryAddressSet: 'Recovery address set',
+      RecoveryAddressCleared: 'Recovery address removed',
+      RecoveryClaimRequested: 'Recovery claim started',
+      RecoveryClaimEnded: 'Recovery claim ended',
+      RecoveryClaimSettingRequested: 'Recovery claim setting change requested',
+      RecoveryClaimSettingCancelled: 'Recovery claim setting change cancelled',
+      RecoveryClaimSettingChanged: 'Recovery claim setting changed',
+      SignerChangeCancelled: 'Signer change cancelled',
       AutoOptInOnNewLoanChanged: 'Automatic refinance setting for new loans updated',
       DefaultAutoRefinanceCapsChanged: 'Default automatic refinance limits updated',
       KeeperAccessUpdated: 'Keeper access setting updated',
@@ -7410,6 +7587,8 @@ const copySource = {
       LendingBalanceSet: 'Auto-lend balance updated',
       LendingBalanceWithdrawn: 'Withdrawn from Auto-lend balance',
       SlotLedgerSet: 'Amount an Auto-lend slot has lent updated',
+      LendingBalanceWaitingSince: 'Auto-lend balance waiting time updated',
+      SlotFillWaitingSince: 'Auto-lend slot lent, with how long its money waited',
       PerkPurchased: 'Perk bought with VPFI',
       PerkCreditConsumed: 'Perk credit used',
       RewardEntryHorizonStamped: 'Reward claim window started',
@@ -7503,7 +7682,7 @@ const copySource = {
     line1:
       'The connected wallet is flagged by Vaipakam’s sanctions screen, which checks the wallet and any sender it declared when recovering tokens against the configured on-chain sanctions oracle.',
     line2:
-      'New positions (offers, loans, rentals, deposits) are blocked and will not go through.',
+      'New positions (offers, loans, rentals, adding to your vault) are blocked and will not go through.',
     // The restriction holds whoever flagged the wallet, so it is shown at
     // once; only the recourse below depends on which list flagged it.
     line3:
@@ -7520,7 +7699,7 @@ const copySource = {
     recourseTestListUpstreamUnread:
       'This wallet is on this test network’s own test list. Whether the sanctions list it extends also flags it could not be checked just now. If you did not expect this, contact the operator of this test network.',
     recourseOtherList:
-      'This wallet is on the sanctions list this deployment screens against. If you believe this is an error, contact that list’s provider.',
+      'This wallet is on a sanctions list this network screens against. If you believe this is an error, email support@vaipakam.com.',
     recourseBannedSource:
       'None of the lists this deployment screens against flags the wallet itself: it is flagged because the sender it declared when recovering tokens is. The flag lifts on its own once that sender is removed from the list that flags it.',
     // Shown AFTER the wallet's own line, when its declared recovery sender
@@ -7540,7 +7719,7 @@ const copySource = {
     recourseSenderTestListUpstreamUnread:
       'That sender is on this test network’s own test list. Whether the sanctions list it extends also flags it could not be checked just now. If you did not expect this, contact the operator of this test network.',
     recourseSenderOtherList:
-      'That sender is on the sanctions list this deployment screens against. If you believe this is an error, contact that list’s provider.',
+      'That sender is on a sanctions list this network screens against. If you believe this is an error, email support@vaipakam.com.',
     recourseBannedSourceUnread:
       'This wallet also declared a sender when recovering tokens, and whether that sender is flagged too could not be checked just now. If it is, the wallet stays flagged until that sender is also removed from the list.',
     // The lookup itself failed: not even whether a sender was declared is
@@ -7551,6 +7730,80 @@ const copySource = {
     // cause without saying it is still being checked.
     recourseUnknown:
       'Why this wallet is flagged could not be read just now, so the right contact cannot be named yet. Reload to try again.',
+  },
+
+  // #4339 — the connected wallet runs another contract's code (an EIP-7702
+  // delegation). Shown on every page before anything is signed. Vaipakam
+  // keeps no register of delegates an owner chose, so every delegate is one
+  // Vaipakam does not know; a failed read is said to be unknown.
+  walletDelegation: {
+    title: 'This wallet runs another contract’s code.',
+    delegatedTo: tmpl(
+      'On this network your wallet is delegated (EIP-7702) to the contract {{delegate}}.',
+      ['delegate'],
+    ),
+    reach:
+      'That contract can take any step your wallet can, including every step on your vault, such as withdrawing from it or moving your positions.',
+    neverAsks:
+      'Vaipakam never asks you to set a delegation. Vaipakam does not know this contract. If you did not set it, do not sign anything here, and remove the delegation in your wallet.',
+    unknownTitle: 'Whether this wallet runs another contract’s code could not be read.',
+    unknownBody:
+      'A wallet can be delegated (EIP-7702) to a contract that can take any step the wallet can, including every step on your vault. Check in your wallet that it has no delegation you did not set before you sign anything here.',
+    checking:
+      'Checking whether this wallet runs another contract’s code (EIP-7702). Until that is read, do not sign anything here unless you know your wallet has no delegation you did not set.',
+  },
+
+  // #4321 — the estimated network fee beside the loan amount, on every
+  // step that opens or changes a loan. Facts only: never a suggestion of
+  // another network, size or choice.
+  networkFee: {
+    label: 'Network fee (estimate)',
+    coinValueShare: tmpl('{{coin}} {{symbol}} · {{value}} {{unit}} · {{share}}% of the loan amount', [
+      'coin',
+      'symbol',
+      'value',
+      'unit',
+      'share',
+    ]),
+    coinValue: tmpl('{{coin}} {{symbol}} · {{value}} {{unit}}; its share of the loan amount could not be read', [
+      'coin',
+      'symbol',
+      'value',
+      'unit',
+    ]),
+    coinOnly: tmpl('{{coin}} {{symbol}}; its value in the unit of account could not be read', [
+      'coin',
+      'symbol',
+    ]),
+    estimateNote:
+      'An estimate at the current network fee level. It can change before the transaction is confirmed.',
+    l1DataNote:
+      'This network also charges a data fee for posting the transaction to Ethereum, which this estimate does not include.',
+    unknown: 'The network fee could not be estimated just now, so no figure is shown.',
+    checking: 'Estimating the network fee…',
+    title: 'Before you send',
+    notSent:
+      'Nothing has been sent yet. Your wallet asks you to confirm next. The estimate is checked again every 30 seconds while this stays open.',
+    signedNote: tmpl(
+      'You have signed the terms. That signature works only from your own wallet, and only until {{time}}; if you cancel now, nothing needs undoing.',
+      ['time'],
+    ),
+    loanAmount: 'Loan amount',
+    loanAmountSeveral: tmpl('Loan amount ({{n}} loans together)', ['n']),
+    noLoanAmount: 'This loan has no amount in a token, so no share is shown.',
+    loanAmountUnread: 'The loan amount could not be read.',
+    reading: 'Reading…',
+    refused: tmpl('No fee is shown: the network refuses this step as it stands now. {{reason}}', [
+      'reason',
+    ]),
+    cancel: 'Cancel',
+    continue: 'Continue to wallet',
+    cancelled: 'You cancelled before sending. Nothing was sent.',
+    helpTitle: 'Network fee before you send',
+    helpLede:
+      'On the networks marked below, a step that opens or changes a loan first shows its estimated network fee beside the loan amount, before your wallet asks you to confirm. On the others your wallet shows the fee as usual.',
+    helpOn: 'Shown before you send',
+    helpOff: 'Shown by your wallet only',
   },
 
   risk: {
@@ -8629,6 +8882,9 @@ const copySource = {
       'How far a registered rate model may move a quote from the market rate. Each side of the band is the smaller of this cap and the share of the market rate below, but never less than the floor. With the defaults, a 4% market allows 2% to 6%.',
     rateBandMarketShare: 'Rate band: share of the market rate',
     rateBandPointsFloor: 'Rate band: floor (percentage points)',
+    riskAccessGate: 'Risk-access tiers',
+    riskAccessGateHint:
+      'While on, a wallet must have chosen a risk tier that covers the less liquid asset of a pair before it posts, accepts, matches, refinances or takes over a loan in it. Off skips this check everywhere.',
     /* #2680 — graduated partial-liquidation sizing (#395) and the
        liquidator discount. The discount tiers are LIQUIDITY tiers of the
        collateral's market, not VPFI tiers, so the labels say which. */
@@ -8714,6 +8970,33 @@ const copySource = {
     maxOpenOffers: 'Open offers per wallet',
     maxOpenOffersHint:
       'The most offers one wallet may have open at once, every offer type counted. An expired offer counts until it is cancelled. Lowering it closes no open offer. Offers that come from an existing loan are exempt.',
+    depthHeading: 'Loan-to-value by market depth',
+    depthTieredLtv: 'Depth-tiered loan-to-value',
+    depthTieredLtvHint:
+      'While on, the most a new loan may borrow against its collateral follows how deep the collateral’s market is.',
+    liquiditySlippage: 'Depth probe slippage',
+    liquiditySlippageHint: 'The price move a trade of each size below may cause and still count as that tier.',
+    twapWindow: 'Average price window',
+    twapWindowHint: 'The window the market’s average price is taken over, to check the spot price against it.',
+    twapConsistency: 'Allowed gap from average price',
+    liquidityFloorSize: 'Trade size, lowest tier',
+    liquiditySizeHint: 'The trade size a market must absorb for each tier.',
+    liquidityTier1Size: 'Trade size, tier 1',
+    liquidityTier2Size: 'Trade size, tier 2',
+    liquidityTier3Size: 'Trade size, tier 3',
+    tier1MaxInitLtv: 'Default starting loan-to-value cap, tier 1',
+    tierMaxInitLtvHint:
+      'Each depth tier’s cap on a new loan while no usable reading from other platforms exists. The tier’s own ceiling still bounds it.',
+    tier2MaxInitLtv: 'Default starting loan-to-value cap, tier 2',
+    tier3MaxInitLtv: 'Default starting loan-to-value cap, tier 3',
+    internalMatch: 'Internal-match liquidation',
+    internalMatchHint: 'Whether a loan due for liquidation may be closed against another loan inside the platform.',
+    internalMatchWindow: 'Internal-match-only band',
+    internalMatchWindowHint:
+      'How far past its liquidation line a loan’s loan-to-value may go while only an internal match may close it. Past this band, anyone may liquidate it.',
+    internalMatchFee: 'Internal-match fee per leg',
+    internalMatchFeeHint: 'What each leg of an internal match pays the matcher. Zero is a fee of zero.',
+    internalMatchFeeSet: 'Fee set by governance',
     flagsHeading: 'Feature flags',
     partialFill: 'Order matching (partial fill)',
     partialFillHint:
@@ -8739,9 +9022,6 @@ const copySource = {
     padRateFeedHint:
       'Converts prices in the anchor currency to the reference currency. Not set means the rate is worked out from the two ETH price feeds instead. Neither is used while the anchor and the reference currency are the same.',
     automationHeading: 'Automation',
-    autoLend: 'Auto-lend',
-    autoLendHint:
-      'Whether lenders may newly opt in to auto-lend. Off refuses new opt-ins only: existing consent stays, and standing offers already posted stay on the book until cancelled or matched.',
     lenderIntentFills: 'Standing-intent fills',
     lenderIntentFillsHint:
       'Whether registered lending intents can be filled. Off stops intent fills; lenders can still register intents.',
@@ -8760,10 +9040,50 @@ const copySource = {
       'Paused stops keepers from acting on other people’s positions. Owners can still act on their own, and liquidation stays open to anyone. It does not stop a keeper key from submitting reward commitments, so a compromised key must also lose its keeper role.',
     paused: 'paused',
     running: 'running',
+    keeperReward: 'Keeper reward payouts',
+    keeperRewardHint: 'Off stops every keeper reward payout. Nothing else changes.',
+    serviceCapacity: 'Service capacity posts',
+    serviceCapacityHint:
+      'Whether operators may post a service capacity amount. Off refuses new posts; an amount already posted can still be withdrawn.',
+    prepayListing: 'Collateral sale listings',
+    prepayListingHint:
+      'Whether a borrower may list an NFT held as collateral for sale to repay the loan. Off refuses new listings and changes to one.',
+    prepayListingBuffer: 'Listing price margin',
+    prepayListingBufferHint:
+      'How far above the amount owed a listing’s price must be, so interest added before a buyer fills it is still covered.',
+    prepayListingBufferUnset: 'not set, so every new listing is refused',
+    rewardsHeading: 'VPFI fee tariff and rewards',
+    fullTariff: 'Full VPFI fee tariff',
+    fullTariffHint:
+      'Shown as it acts: on only while its switch is on and this network is the main VPFI network. Off refuses every opt-in to the full tariff.',
+    tariffK: 'Tariff factor per year',
+    tariffKHint: 'The factor K in the full tariff: base initiation fee × years of term × K.',
+    rewardHaircut: 'Loan-side reward ceiling reduction',
+    recycleMargin: 'Platform recycling margin',
+    claimHorizon: 'Reward claim horizon',
+    claimHorizonHint: 'How long a reward stays claimable once it can be claimed, before notice to remove it may begin.',
+    claimHorizonOff: 'off, so no claim clock runs and no reward is removed for age; a zeroed compensation day can still lapse',
+    lapseScheduleVersion: 'Lapse schedule version',
+    lapseScheduleVersionHint:
+      'The schedule set on this network: the version a day closed here now would keep. Each change makes a new version; a closed day keeps its own. A reward mirror network does not set one: it keeps the schedule the canonical network sends with each day, so its lapse deadlines come from there.',
+    lapseScheduleNone: 'none set on this network; on a reward mirror the deadlines come from the canonical network, so a zeroed day can still lapse',
+    discountVpfiPrice: 'VPFI price for fee discounts',
+    discountVpfiPriceHint: 'The price used to value a fee discount taken in VPFI.',
+    discountVpfiPriceUnset: 'not set, so no discount is paid in VPFI; an eligible lender’s discount comes off the fee in the lending asset instead',
+    discountEthPriceAsset: 'ETH price asset for fee discounts',
+    ethPerVpfi: tmpl('{{amount}} ETH per VPFI', ['amount']),
+    padSize: tmpl('{{amount}} in the pricing anchor', ['amount']),
+    yes: 'yes',
+    no: 'no',
     crossChainHeading: 'Cross-chain reporting',
     rewardGrace: 'Day-close grace window',
     rewardGraceHint:
       'How long a day’s cross-chain accounting may wait for a chain’s report before it is closed without it.',
+    // #3606 — the remaining switches and bundles.
+    rewardMessenger: 'Reward messenger',
+    rewardMessengerHint: 'The only address allowed to deliver cross-chain reward reports and broadcasts to this network.',
+    rewardBaseChain: 'Reward base network id',
+    canonicalRewardChain: 'This network keeps the reward record',
     venuesHeading: 'Swap venues',
     pancakeswapV3Factory: 'PancakeSwap V3 factory',
     sushiswapV3Factory: 'SushiSwap V3 factory',

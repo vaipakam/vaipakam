@@ -97,7 +97,7 @@
 //    posture is `down`;
 //  - the alert service (the agent Worker, which alpha05 is pointed at here
 //    too): `GET /push/status`, `POST /link/telegram`, `POST /telegram/test`,
-//    `POST /unlink/telegram` and `PUT /thresholds`, answering as the agent
+//    `POST /unlink/telegram`, `POST /telegram/status` and `PUT /thresholds`, answering as the agent
 //    does (codes, refusals and statuses), with each signed request accepted
 //    once. It does NOT verify signatures: it records every request
 //    (`GET /__stub/agent`), and the spec checks each signature against the
@@ -117,7 +117,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createPublicClient, decodeEventLog, hashStruct, http as viemHttp, recoverTypedDataAddress, toEventSelector } from 'viem';
+import { createPublicClient, decodeEventLog, hashStruct, http as viemHttp, keccak256, recoverTypedDataAddress, toEventSelector } from 'viem';
 import { canonicalOrderJson, parseStoredOrderJson, SIGNED_OFFER_FIELDS } from '@vaipakam/lib/signedOfferWire';
 // The one wire-to-message rule the app and the indexer use (bytes32 fields
 // such as the set root stay hex), so the stand-in cannot drift from it.
@@ -937,11 +937,26 @@ function json(res, status, body) {
 }
 
 /** The alert service's routes, by method. */
-const AGENT_ROUTES = { '/link/telegram': 'POST', '/telegram/test': 'POST', '/unlink/telegram': 'POST', '/thresholds': 'PUT' };
+const AGENT_ROUTES = {
+  '/link/telegram': 'POST',
+  '/telegram/test': 'POST',
+  '/unlink/telegram': 'POST',
+  // #3573 — the owner's signed read of the Telegram link.
+  '/telegram/status': 'POST',
+  '/thresholds': 'PUT',
+  // #4207 — read-only links: the signed create, list and withdraw.
+  '/view-links': 'POST',
+  '/view-links/list': 'POST',
+  '/view-links/withdraw': 'POST',
+};
 
 function freshAgent() {
   return {
     push: 'available',
+    /** The passkey sign-up switch the stand-in answers: 'open' (the
+     *  default, as an unset var), 'switched-off', 'misconfigured', or
+     *  'down' (no answer the app can use). */
+    passkeySignup: 'open',
     /** The networks the stand-in says it bills paid push on. */
     billed: [],
     requests: [],
@@ -952,6 +967,8 @@ function freshAgent() {
     thresholds: new Map(),
     next: new Map(),
     slow: new Set(),
+    /** #4207 — read-only links by id (the hash of the secret): the agent keeps no secret. */
+    viewLinks: new Map(),
   };
 }
 /** The alert service's state: every request, the issued codes, the linked
@@ -992,7 +1009,7 @@ const server = http.createServer(async (req, res) => {
           '/vaults/:chainId/:owner/unrecognised, /__stub/arrivals',
           '/rates/curve, /rates/curve/history, /__stub/rates',
           '/signed-offers, /__stub/signed-offers',
-          '/push/status, /link/telegram, /telegram/test, /unlink/telegram, /thresholds',
+          '/push/status, /link/telegram, /telegram/test, /unlink/telegram, /telegram/status, /thresholds',
           '/__stub/agent',
           '/config/:chainId, /__stub/config',
         ],
@@ -1238,8 +1255,16 @@ const server = http.createServer(async (req, res) => {
       // { handshake: wallet } (the bot received that wallet's latest code),
       // { next: { path, status, body } } (the next request to that path gets it).
       // { slow: { path } } (the next request to that path is answered SLOW_ANSWER_MS later).
+      // { passkeySignup: 'open' | 'switched-off' | 'misconfigured' | 'down' } (the sign-up switch).
       const body = JSON.parse(await readBody(req));
       if (body.reset === true) agent = freshAgent();
+      if (body.passkeySignup !== undefined) {
+        if (!['open', 'switched-off', 'misconfigured', 'down'].includes(body.passkeySignup)) {
+          json(res, 400, { error: `unknown passkey sign-up posture ${String(body.passkeySignup)}` });
+          return;
+        }
+        agent.passkeySignup = body.passkeySignup;
+      }
       if (body.push !== undefined) {
         if (!['available', 'agent-only', 'unavailable', 'down'].includes(body.push)) {
           json(res, 400, { error: `unknown push posture ${String(body.push)}` });
@@ -1267,6 +1292,15 @@ const server = http.createServer(async (req, res) => {
       json(res, 200, { ok: true });
       return;
     }
+    // The passkey sign-up switch (`GET /passkey/signup`), as the agent answers it.
+    if (url.pathname === '/passkey/signup' && req.method === 'GET') {
+      if (agent.passkeySignup === 'down') {
+        json(res, 503, { error: 'e2e stand-in: alert service down' });
+        return;
+      }
+      json(res, 200, { open: agent.passkeySignup === 'open', reason: agent.passkeySignup });
+      return;
+    }
     if (url.pathname === '/push/status' && req.method === 'GET') {
       if (agent.push === 'down') {
         json(res, 503, { error: 'e2e stand-in: alert service down' });
@@ -1280,6 +1314,37 @@ const server = http.createServer(async (req, res) => {
           ? { available: false, reason: 'signer-unset', rail: 'agent', scope: 'service', billedChainIds: agent.billed }
           : { available: true, channel, scope: agent.push === 'agent-only' ? 'agent' : 'service', billedChainIds: agent.billed },
       );
+      return;
+    }
+    // #4207 — opening a read-only link: unsigned, the secret hashed to find
+    // the row; withdrawn, expired and unknown all answer the same.
+    if (url.pathname === '/view-links/open' && req.method === 'POST') {
+      let body;
+      try {
+        body = JSON.parse(await readBody(req));
+      } catch {
+        json(res, 400, { error: 'invalid-json' });
+        return;
+      }
+      agent.requests.push({ path: url.pathname, body: { secret: '(redacted)' } });
+      const forced = agent.next.get(url.pathname);
+      if (forced) {
+        agent.next.delete(url.pathname);
+        json(res, forced.status, forced.body);
+        return;
+      }
+      if (typeof body.secret !== 'string' || !/^0x[0-9a-f]{64}$/.test(body.secret)) {
+        json(res, 400, { error: 'invalid-payload' });
+        return;
+      }
+      const row = agent.viewLinks.get(keccak256(body.secret));
+      const now = Math.floor(Date.now() / 1000);
+      if (!row || row.expiresAt <= now) {
+        json(res, 200, { active: false });
+        return;
+      }
+      row.lastOpenedAt = now;
+      json(res, 200, { active: true, wallet: row.wallet, chainId: row.chainId, expiresAt: row.expiresAt });
       return;
     }
     if (AGENT_ROUTES[url.pathname] === req.method) {
@@ -1320,6 +1385,36 @@ const server = http.createServer(async (req, res) => {
       }
       agent.used.add(body.signature);
       const w = body.wallet.toLowerCase();
+      if (url.pathname === '/view-links') {
+        if (typeof body.id !== 'string' || !/^0x[0-9a-f]{64}$/.test(body.id) || typeof body.label !== 'string' || !Number.isSafeInteger(body.expiresAt)) {
+          json(res, 400, { error: 'invalid-payload' });
+          return;
+        }
+        if ('secret' in body) {
+          // The app never sends the secret; a body carrying one is a defect.
+          json(res, 400, { error: 'invalid-payload', reason: 'a create carries the hash only' });
+          return;
+        }
+        agent.viewLinks.set(body.id, { wallet: w, chainId: body.chain_id, label: body.label, createdAt: body.issuedAt, expiresAt: body.expiresAt, lastOpenedAt: null });
+        json(res, 200, { ok: true, id: body.id, chainId: body.chain_id, expiresAt: body.expiresAt });
+        return;
+      }
+      if (url.pathname === '/view-links/list') {
+        const links = [...agent.viewLinks].filter(([, r]) => r.wallet === w).map(([id, r]) => ({ id, chainId: r.chainId, label: r.label, createdAt: r.createdAt, expiresAt: r.expiresAt, lastOpenedAt: r.lastOpenedAt }));
+        json(res, 200, { ok: true, scope: 'wallet', links });
+        return;
+      }
+      if (url.pathname === '/view-links/withdraw') {
+        let withdrawn = 0;
+        for (const [id, r] of [...agent.viewLinks]) {
+          if (r.wallet === w && (body.all === true || id === body.id)) {
+            agent.viewLinks.delete(id);
+            withdrawn++;
+          }
+        }
+        json(res, 200, { ok: true, withdrawn, scope: 'wallet' });
+        return;
+      }
       if (url.pathname === '/link/telegram') {
         const code = `E2E${String(agent.codes.size + 1).padStart(5, '0')}`;
         agent.codes.set(code, w);
@@ -1340,6 +1435,12 @@ const server = http.createServer(async (req, res) => {
         }
         agent.lastTest.set(w, now);
         json(res, 200, { ok: true });
+        return;
+      }
+      if (url.pathname === '/telegram/status') {
+        // The agent's answer shape (#3573): never a chat id.
+        const linked = agent.linked.has(w);
+        json(res, 200, { ok: true, chain_id: body.chain_id, linked, linked_at: linked ? Math.floor(Date.now() / 1000) : null, pending: null });
         return;
       }
       if (url.pathname === '/unlink/telegram') {

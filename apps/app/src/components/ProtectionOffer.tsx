@@ -52,6 +52,7 @@ export function FirstDepositProtectionOffer() {
         <ul data-testid="protect-offer-split">
           <li>{p.off}</li>
           <li>{p.on}</li>
+          <li data-testid="protect-offer-positions">{p.positions}</li>
           <li>{p.ready}</li>
           <li>{p.recovery}</li>
         </ul>

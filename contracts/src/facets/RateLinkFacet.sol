@@ -2,6 +2,8 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibRateReference} from "../libraries/LibRateReference.sol";
 import {IRateReference} from "../interfaces/IRateReference.sol";
 import {IRateReferenceReads} from "../interfaces/IRateReferenceReads.sol";
@@ -299,7 +301,7 @@ contract RateLinkFacet {
     ///         link set it, and the taker's band check (#3635 A, #3713
     ///         section 6.4). Called once by `LoanFacet` for every loan it
     ///         opens, after it has booked `bookedRateBps`:
-    ///         - a match (the match override is active) keeps the match rate,
+    ///         - a match (the carried fill is a match) keeps the match rate,
     ///           already computed on both makers' effective bounds, and its
     ///           `rateFromLink`;
     ///         - a direct accept of a rate-linked offer opens at the offer's
@@ -312,35 +314,48 @@ contract RateLinkFacet {
     ///           acknowledgement. A third-party match asks for none.
     ///         A rental or a lender-sale offer returns `bookedRateBps`
     ///         unchanged: the band does not apply to it.
-    function originationRate(uint256 offerId, uint256 bookedRateBps)
+    /// @param  bookedRateBps The rate loan creation booked before the link.
+    /// @param  t             The accepted offer's rate terms and the fill's
+    ///                       rate facts, carried as figures (#3851): the
+    ///                       offer may not be stored.
+    function originationRate(uint256 bookedRateBps, LibCarried.RateTerms calldata t)
         external
         view
         returns (uint256 rateBps, bool fromLink)
     {
+        // Diamond-only: it takes carried figures (#3851).
+        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         rateBps = bookedRateBps;
-        (bool checked,) = offerCheckedRate(offerId);
-        if (!checked) return (rateBps, false);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Offer storage o = s.offers[offerId];
-        bool matched = s.matchOverride.active;
-        if (matched) {
-            fromLink = s.matchOverride.rateFromLink;
-        } else if (o.linkKind != 0) {
-            bool lender = o.offerType == LibVaipakam.OfferType.Lender;
-            (uint256 lo, uint256 hi, uint8 refusal) = offerRateBounds(offerId, o.durationDays);
+        // The checked-rate rule of {offerCheckedRate}, over the figures.
+        if (t.assetType != LibVaipakam.AssetType.ERC20 || s.saleVehicleCreate || t.isSaleVehicle) {
+            return (rateBps, false);
+        }
+        if (t.isMatch) {
+            fromLink = t.rateFromLink;
+        } else if (t.linkKind != 0) {
+            (uint256 lo, uint256 hi, uint8 refusal) = effectiveRateBounds(
+                t.lendingAsset,
+                t.durationDays,
+                t.linkKind,
+                t.linkMarginBps,
+                t.isLender,
+                t.interestRateBps,
+                t.interestRateBpsMax
+            );
             if (refusal == NO_OVERLAP) revert RateRangeEmpty(lo, hi);
             if (refusal != 0) revert RateLinkUnavailable(refusal);
-            rateBps = lender ? lo : hi;
+            rateBps = t.isLender ? lo : hi;
             fromLink = true;
             if (s.acceptAckActive) {
                 uint256 limit = s.acceptAckRateLimitBps;
-                if (lender ? rateBps > limit : rateBps < limit) revert RateBeyondAcceptorLimit(rateBps, limit);
+                if (t.isLender ? rateBps > limit : rateBps < limit) revert RateBeyondAcceptorLimit(rateBps, limit);
             }
         }
         if (s.instantTakerActive) {
-            checkRateWrite(o.lendingAsset, o.durationDays, rateBps, s.instantRateFarAck);
-        } else if (s.acceptAckActive && !matched) {
-            checkRateWrite(o.lendingAsset, o.durationDays, rateBps, s.acceptAckRateFarAck);
+            checkRateWrite(t.lendingAsset, t.durationDays, rateBps, s.instantRateFarAck);
+        } else if (s.acceptAckActive && !t.isMatch) {
+            checkRateWrite(t.lendingAsset, t.durationDays, rateBps, s.acceptAckRateFarAck);
         }
     }
 

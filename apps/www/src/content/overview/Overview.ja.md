@@ -75,7 +75,7 @@ Acceptされた瞬間に:
   戻す権利」を表します
 - Loan clockが動き始めます
 
-Loaned amountから小さな**Loan Initiation Fee**（loanの期間で決まります。下のfeesを参照）が差し引かれ、
+Loaned amountから小さな**Loan Initiation Fee**（下のfeesを参照）が差し引かれ、
 protocol treasuryへ送られます。そのためborrowerが受け取るのは
 1,000 USDCではなく`{liveValue:exampleBorrowerReceives}` USDCです。（**VPFI**を保有していると
 このfeeが下がり、borrowerは1,000 USDCのうちより多くを受け取れます。ただし
@@ -95,17 +95,17 @@ borrowerが**Repay**をclickし、transactionにsignすると、1,006.58
 USDCがloan settlementへ移動します。そこから:
 
 - あなたは**`{liveValue:exampleLenderNet}` USDC**を受け取ります（principal + interest
-  から、interest部分にのみかかる`{liveValue:treasuryFeeBps}`% Yield Feeを差し引いた額）
-- Treasuryは**`{liveValue:exampleTreasuryYieldFee}` USDC**をYield Feeとして受け取ります
+  から、interest部分にのみかかる`{liveValue:treasuryFeeBps}`% 利息手数料を差し引いた額）
+- Treasuryは**`{liveValue:exampleTreasuryYieldFee}` USDC**を利息手数料として受け取ります
 - BorrowerのWETHはunlockされます
 
 これらの数値はcent単位に丸めてあります。正確なinterestは6.575342 USDC、
-正確なYield Feeは`{liveValue:exampleTreasuryYieldFeeExact}` USDCなので、丸めた数値どうしを引き算すると
+正確な利息手数料は`{liveValue:exampleTreasuryYieldFeeExact}` USDCなので、丸めた数値どうしを引き算すると
 1 centずれます。protocolは丸める前の金額でsettleします。
 
 dashboardに**Claim** buttonが表示されます。clickすると、`{liveValue:exampleLenderNet}`
-USDCがsettlementからあなたのwalletへ移動します。borrowerもclaimすると、
-WETHが相手のwalletへ戻ります。これでloanはcloseされます。
+USDCがあなた自身のvaultへ移動します。borrowerもclaimすると、
+WETHが相手自身のvaultへ戻ります。これでloanはcloseされます。
 
 ### Step 4 — Borrowerがrepayしなかったら？
 
@@ -159,15 +159,11 @@ Rentalが終了すると（expiryまたはdefaultにより）、NFTはownerのva
 
 ---
 
-## 何があなたを守るのか？
+## プロトコルがすること、そして残るリスク
 
-Vaipakamでのlendingやborrowingはrisk-freeではありません。ただし、
-protocolには複数の保護layerがあります。
+Vaipakamでのlendingやborrowingにはリスクがあります。smart contractのbug、priceの変動、liquidityの薄いmarketによって、資金を失う可能性があります。Protocolには複数の層が組み込まれていますが、それぞれに限界があります。
 
-- **Per-user vault.** あなたのassetsは自分専用のvaultに置かれま
-  す。Protocolが他のusersのfundsとpoolすることはありません。その
-  ため、別のuserに影響するbugがあなたの資産をdrainすることはでき
-  ません。
+- **Per-user vault.** あなたのassetsは自分専用のvaultに置かれます。これはあなたのwalletに属するsmart contractで、他のusersのfundsと混ざることはありません。そこから引き出せるのはあなただけです。Platformが中身を動かすのは、あなたが同意したloanとofferに基づく場合だけで、vaultのcodeの変更は適用の少なくとも7日前に告知されます。Pause、account protection、withdrawal limitによって引き出しが遅れることがあります。
 - **Health Factor enforcement.** Loanは、origination時点でcollateral
   がloan valueの少なくとも1.5×ある場合にのみstartできます。loan中
   にpriceがborrowerに不利に動いた場合でも、collateralがdebtを下回
@@ -202,19 +198,17 @@ pathが説明されています。consent boxをtickするまで、appはaccept�
 
 Feesは2つだけで、どちらも小さいものです。
 
-- **Yield Fee — `{liveValue:treasuryFeeBps}`%** lenderとして得る
+- **利息手数料 — `{liveValue:treasuryFeeBps}`%** lenderとして得る
   **interest**の割合です（principalの割合ではありません）。1,000 USDC、
   30-day、8% APRのloanでは、lenderは約6.58 USDCのinterestを得て、
-  そのうちdefault rateで約0.132 USDCがYield Feeになります。
-- **Loan Initiation Fee** — loanの期間で決まるlending amountの割合で、
-  origination時にborrowerが支払います。期間 `{liveValue:lifBaseTermDays}` 日までは
-  `{liveValue:loanInitiationFeeBps}`%、`{liveValue:lifYearDays}` 日で `{liveValue:lifYearlyBps}`% まで均等に上がり、
-  それを超えると期間 `{liveValue:lifYearDays}` 日ごとに `{liveValue:lifYearlyBps}`% が日割りで
-  かかります。上の30日・1,000 USDC loanなら `{liveValue:exampleInitiationFee}` USDCです。
+  そのうちdefault rateで約0.132 USDCが利息手数料になります。
+- **Loan Initiation Fee** — lending amountにかかる一回限りのfeeで、
+  origination時にborrowerが支払います。料率はlaunch前に更新中です。
+  上の30日・1,000 USDC loanなら、現在の設定で `{liveValue:exampleInitiationFee}` USDCです。
 
 どちらのfeeも、vaultにVPFIをholdすることで**最大
 `{liveValue:tier4DiscountBps}`% discount**を受けられます（下記参照）。
-Defaultやliquidationの場合、recovered interestにYield Feeはかかりません
+Defaultやliquidationの場合、recovered interestに利息手数料はかかりません
 — protocolはfailed loanからprofitしません。
 
 Withdrawal fees、idle fees、streaming fees、principalへの
@@ -228,7 +222,7 @@ Withdrawal fees、idle fees、streaming fees、principalへの
 > そのgas feeはnetworkに行きます — **Vaipakamには行きません**。
 > 同じchain上で他のtokenを送るときに支払うfeeと同じものです。金額は
 > chainとその時点のnetwork混雑度に依存し、loanのsizeには依存しません。
-> 上記のprotocol fees（Yield Fee `{liveValue:treasuryFeeBps}`%、
+> 上記のprotocol fees（利息手数料 `{liveValue:treasuryFeeBps}`%、
 > Loan Initiation Fee）は
 > network gasとは完全に別物で、protocol自身が徴収するのはこの2つ
 > だけです。
@@ -291,7 +285,7 @@ Reward poolは最初の6か月が最も大きく、その後7年かけてtaper�
 ## 対応しているchainsは？
 
 Vaipakamは、supported chainごとにindependent deploymentとして動作します:
-**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**。
+**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**, **BNB Chain**。
 
 BaseでopenしたloanはBaseでsettleします。Arbitrumでopenしたloanは
 Arbitrumでsettleします。cross-chain debtはありません。chainsをまたぐ
@@ -318,9 +312,9 @@ chainsの間でrewardsをfairにするため）。
 2. **Offer Book**で、自分のcollateralと支払えるAPRに合うofferを
    browseします。
 3. **Accept**をclickし、2つのtransactionsにsignすると、loan amount
-   がwalletに入ります（Loan Initiation Feeを差し引いた額）。
-4. due date plus grace periodまでにrepayします。collateralはunlock
-   され、walletに戻ります。
+   があなた自身のvaultに入ります（Loan Initiation Feeを差し引いた額）。
+4. due date plus grace periodまでにrepayします。collateralはあなた自身の
+   vaultでunlockされます。
 
 **NFTをrentまたはlist**したい場合:
 

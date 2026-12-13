@@ -19,6 +19,9 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {OracleAdminFacet} from "../src/facets/OracleAdminFacet.sol";
+import {VaultBeacon} from "../src/VaultBeacon.sol";
+import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
+import {IProtocolRegistryReader} from "../src/interfaces/IProtocolRegistryReader.sol";
 import {PriceGuardCrossing} from "./lib/PriceGuardCrossing.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
@@ -58,6 +61,7 @@ import {PayrollFacet} from "../src/facets/PayrollFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
+import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrepayListingFacet} from "../src/facets/PrepayListingFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
@@ -82,6 +86,8 @@ import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {BackstopFacet} from "../src/facets/BackstopFacet.sol";
 import {BackstopAbsorbFacet} from "../src/facets/BackstopAbsorbFacet.sol";
+import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
+import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {RiskSplitLiquidationFacet} from "../src/facets/RiskSplitLiquidationFacet.sol";
 import {TrackedHoldingRollout} from "./lib/TrackedHoldingRollout.sol";
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
@@ -113,6 +119,11 @@ import {RateLinkFacet} from "../src/facets/RateLinkFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
+import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
+import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
+import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
+import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
@@ -431,11 +442,36 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
     // 152 -> 153: FallbackMatchLegFacet, the fallback record's side of an
     // internal match leg, split off RiskMatchLiquidationFacet for EIP-170.
     // Its selector is new (an Add); the two are refreshed together.
-    // 153 -> 155: #4132 the rate auction, RateAuctionFacet (the borrower's
+    // 153 -> 154: FlashLoanFacet (#3748). Its selectors are new (Adds), so
+    // this script refuses a Diamond that does not already route them
+    // (`PredatesFlashEntryLock`): the facet needs the new Diamond fallback.
+    // 154 -> 155: OfferAcceptTermsFacet (#3851) - the accept-terms check,
+    // split off OfferAcceptFacet when it passed EIP-170. Its one selector,
+    // `verifyAndBindAccept`, moves hosts by Replace; the accept facet, the
+    // signed-offer and collection facets that self-call it refresh with it.
+    // 155 -> 156: OutflowLimitFacet (#3206), the withdrawal limit's host.
+    // Its selectors are new (Adds). Every Withdraw, release and escape
+    // self-calls it, so it is refreshed with VaultDepositoryFacet,
+    // VaultPayoutFacet and VPFIDiscountFacet.
+    // 156 -> 157: SwapToRepaySettleFacet, the partial swap-to-repay's
+    // settlement, split off SwapToRepayPartialFacet for EIP-170. Its entry is
+    // new (an Add); `previewSwapToRepayPartial` moves off SwapToRepayFacet (a
+    // Replace) and `partialSwapPlan` is retired (the stale-route sweep removes
+    // it). Refreshed together with SwapToRepayPartialFacet.
+    // 153 -> 155: CollateralSwapFacet and CollateralSwapCheckFacet (#4191,
+    // the whole collateral swap and its rules). Their selectors are new (Adds);
+    // the two are refreshed together.
+    // 159 -> 160: TreasuryParkFacet (#3268), the treasury park split off
+    // SettlementLegFacet. Its three selectors move off SettlementLegFacet (a
+    // Replace each); refreshed together with SettlementLegFacet.
+    // 160 -> 161: VaultRepayFacet (#4211, repayment from the payer's own
+    // vault balance). Its selectors are new (Adds); RepayFacet self-calls
+    // its leg hosts, so the two are refreshed together.
+    // 161 -> 163: #4132 the rate auction, RateAuctionFacet (the borrower's
     // and bidder's entries) and RateAuctionSettleFacet (close, settle,
     // release). All their selectors are new (Adds); the two are refreshed
     // together.
-    uint256 public constant EXPECTED_FACETS = 155;
+    uint256 public constant EXPECTED_FACETS = 163;
 
     /// @notice #1566 slice 3 - the target Diamond predates the fill lock; see
     ///         {_requireSlice3Diamond}.
@@ -486,6 +522,75 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         if (IDiamondLoupe(diamond).facetAddress(SwapToRepayIntentFacet.getIntentCustody.selector) == address(0)) {
             revert PredatesSlice3FillLock(diamond);
         }
+    }
+
+    /// @notice #3748 - the target Diamond predates flash lending; see
+    ///         {_requireFlashDiamond}.
+    error PredatesFlashEntryLock(address diamond);
+
+    /// @dev #3748 (FlashLendingDesign section 9): flash lending changes the
+    ///      Diamond contract itself. Its fallback admits the vault's
+    ///      `flashContinue` while the fill lock is held, and a Diamond built
+    ///      before that refuses it (`FillInProgress`), so cutting FlashLoanFacet
+    ///      onto it would make every flash loan fail. No facet cut replaces the
+    ///      fallback, so the chain crosses by fresh deploy only. The marker is
+    ///      the routing of `flashLoan`, which only a Diamond built with the new
+    ///      fallback carries. Called before anything is deployed, so a refused
+    ///      run sends nothing.
+    function _requireFlashDiamond(address diamond) internal view {
+        if (IDiamondLoupe(diamond).facetAddress(FlashLoanFacet.flashLoan.selector) == address(0)) {
+            revert PredatesFlashEntryLock(diamond);
+        }
+    }
+
+    /// @notice #3206 - the target Diamond's protocol registry carries no
+    ///         withdrawal-limit settings; see {_requireOutflowLimitDiamond}.
+    error PredatesOutflowLimit(address diamond);
+
+    /// @dev #3206 - the refresh installs the withdrawal limit's host and the
+    ///      hooks on every withdrawal, payout release and escape, and each of
+    ///      them reads the settings through the registry's `OUTFLOW_LIMIT`
+    ///      pointer. Only `DeployDiamond` seeds that pointer, so a refreshed
+    ///      Diamond whose registry lacks it would refuse every one of those
+    ///      steps (`OutflowLimitUnset`). The chain crosses by fresh deploy
+    ///      (decision O1 = A: no shim seeds it here). Called before anything
+    ///      is deployed, so a refused run sends nothing.
+    function _requireOutflowLimitDiamond(address diamond) internal view {
+        address registry;
+        if (IDiamondLoupe(diamond).facetAddress(OracleAdminFacet.getProtocolRegistry.selector) != address(0)) {
+            registry = OracleAdminFacet(diamond).getProtocolRegistry();
+        }
+        if (registry == address(0) || registry.code.length == 0) revert PredatesOutflowLimit(diamond);
+        (bool ok, bytes memory ret) = registry.staticcall(
+            abi.encodeWithSelector(IProtocolRegistryReader.pointer.selector, RegistryKeys.OUTFLOW_LIMIT)
+        );
+        if (!ok || ret.length < 32 || abi.decode(ret, (address)) == address(0)) {
+            revert PredatesOutflowLimit(diamond);
+        }
+    }
+
+    /// @notice #3973 - the target Diamond's vault beacon predates the signed
+    ///         steps' expiry; see {_requireBeaconSignedExpiry}.
+    error PredatesBeaconSignedExpiry(address diamond, address beacon);
+
+    /// @dev #3973 - the beacon's signed steps (`requestPin`, `requestUnpin`,
+    ///      `cancelPin`, `setPinDelay`) now carry an expiry, and the refreshed
+    ///      facets call them in that shape. The beacon is not upgradeable and
+    ///      `initializeVaultBeacon` runs once, so a Diamond holding an older
+    ///      beacon would refuse every pin step. The marker is the beacon's
+    ///      `pinChangeDigest(address,uint256,uint64)`, which only the new
+    ///      beacon carries. Called before anything is deployed, so a refused
+    ///      run sends nothing.
+    function _requireBeaconSignedExpiry(address diamond) internal view {
+        address beacon = VaultFactoryFacet(diamond).getVaultBeacon();
+        bool ok;
+        bytes memory ret;
+        if (beacon.code.length != 0) {
+            (ok, ret) = beacon.staticcall(
+                abi.encodeWithSelector(VaultBeacon.pinChangeDigest.selector, address(1), uint256(0), uint64(0))
+            );
+        }
+        if (!ok || ret.length < 32) revert PredatesBeaconSignedExpiry(diamond, beacon);
     }
 
     /// @notice #902 - the target Diamond predates the per-rental renter rows and
@@ -686,7 +791,10 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             "RefreshAllFacetsInPlace: ADMIN_PRIVATE_KEY is not the diamond owner (handover / timelock?)"
         );
         _requireSlice3Diamond(diamond);
+        _requireFlashDiamond(diamond);
         _requireVaultBeaconDiamond(diamond);
+        _requireBeaconSignedExpiry(diamond);
+        _requireOutflowLimitDiamond(diamond);
         _requirePositionNFTDiamond(diamond);
         // #3272 part 2 - and one from before the price guard.
         PriceGuardCrossing.requireRecorded(diamond);
@@ -1646,11 +1754,38 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
             ArtifactDeploy.deploy(type(FallbackMatchLegFacet).name),
             _getFallbackMatchLegSelectors()
         );
+        items[153] = Item("flashLoanFacet", ArtifactDeploy.deploy(type(FlashLoanFacet).name), _getFlashLoanFacetSelectors());
+        // #3851 — the accept-terms check, split off OfferAcceptFacet.
+        items[154] = Item(
+            "offerAcceptTermsFacet",
+            ArtifactDeploy.deploy(type(OfferAcceptTermsFacet).name),
+            _getOfferAcceptTermsSelectors()
+        );
+        items[155] = Item(
+            "outflowLimitFacet", ArtifactDeploy.deploy(type(OutflowLimitFacet).name), _getOutflowLimitSelectors()
+        );
+        items[156] = Item(
+            "swapToRepaySettleFacet",
+            ArtifactDeploy.deploy(type(SwapToRepaySettleFacet).name),
+            _getSwapToRepaySettleSelectors()
+        );
+        items[157] = Item(
+            "collateralSwapFacet", ArtifactDeploy.deploy(type(CollateralSwapFacet).name), _getCollateralSwapSelectors()
+        );
+        items[158] = Item(
+            "collateralSwapCheckFacet",
+            ArtifactDeploy.deploy(type(CollateralSwapCheckFacet).name),
+            _getCollateralSwapCheckSelectors()
+        );
+        items[159] = Item(
+            "treasuryParkFacet", ArtifactDeploy.deploy(type(TreasuryParkFacet).name), _getTreasuryParkSelectors()
+        );
+        items[160] = Item("vaultRepayFacet", ArtifactDeploy.deploy(type(VaultRepayFacet).name), _getVaultRepaySelectors());
         // #4132 - the rate auction; refreshed together.
-        items[153] = Item(
+        items[161] = Item(
             "rateAuctionFacet", ArtifactDeploy.deploy(type(RateAuctionFacet).name), _getRateAuctionSelectors()
         );
-        items[154] = Item(
+        items[162] = Item(
             "rateAuctionSettleFacet",
             ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
             _getRateAuctionSettleSelectors()

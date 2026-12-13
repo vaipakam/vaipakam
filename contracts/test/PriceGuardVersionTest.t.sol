@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
 import {PriceGuardReader} from "../src/oracle/PriceGuardReader.sol";
+import {SequencerOutageClock} from "../src/oracle/SequencerOutageClock.sol";
 import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 import {VaipakamFeedRegistry} from "../src/oracle/VaipakamFeedRegistry.sol";
 import {PriceGuardDeployment} from "../script/lib/PriceGuardDeployment.sol";
@@ -94,6 +95,31 @@ contract PriceGuardVersionTest is Test {
         assertEq(newest, now_, "the newest version read as-of answers as the latest read");
     }
 
+    /// @notice PRC-015: "no price" is a fact about one price version. An
+    ///         asset with a source at one version and none at the next has
+    ///         no price at the newer version only; a loan read at the older
+    ///         version keeps its source.
+    /// @custom:spec PRC-015 extra
+    function test_ASourceAtOneVersionAndNoneAtTheNext() public {
+        VersionFeed a = new VersionFeed("LINK / USD", 8, 10e8);
+        _setFeed(link, address(0), address(a));
+        (uint64 g, uint64 r) = guard.priceVersion();
+
+        _setFeed(link, address(a), address(0)); // the entry is removed
+        (uint64 g2, uint64 r2) = guard.priceVersion();
+        assertEq(r2, r + 1, "the removal is a new version");
+
+        vm.expectRevert(IPriceGuard.NoPriceFeed.selector);
+        guard.getAssetPrice(link);
+        (IPriceGuard.PriceStatus s,,) = guard.getAssetPriceStatusAt(link, g2, r2);
+        assertEq(uint8(s), uint8(IPriceGuard.PriceStatus.Unavailable), "no price at the newer version");
+
+        (uint256 p,) = guard.getAssetPriceAt(link, g, r);
+        assertEq(p, 10e8, "the older version keeps its source");
+        (s,,) = guard.getAssetPriceStatusAt(link, g, r);
+        assertEq(uint8(s), uint8(IPriceGuard.PriceStatus.Priced));
+    }
+
     function test_AGuardSettingIsVersionedToo() public {
         VersionFeed a = new VersionFeed("LINK / USD", 8, 10e8);
         _setFeed(link, address(0), address(a));
@@ -134,6 +160,7 @@ contract PriceGuardVersionTest is Test {
 
     // ─── the floor ───────────────────────────────────────────────────────
 
+    /// @custom:spec PRC-021 extra
     function test_TheFloorRetiresEveryEarlierVersion() public {
         VersionFeed a = new VersionFeed("LINK / USD", 8, 10e8);
         _setFeed(link, address(0), address(a));
@@ -214,12 +241,22 @@ contract PriceGuardVersionTest is Test {
     function test_AGuardRefusesAReaderBuiltForAnotherIdentity() public {
         PriceGuardState.Identity memory other = _identity();
         other.numeraireSymbol = bytes32("eur");
-        address reader = ArtifactDeploy.deploy(type(PriceGuardReader).name, abi.encode(other));
+        address reader = ArtifactDeploy.deploy(
+            type(PriceGuardReader).name, abi.encode(other, ArtifactDeploy.deploy(type(SequencerOutageClock).name, ""))
+        );
         vm.expectRevert(abi.encodeWithSelector(PriceGuard.ReaderMismatch.selector, reader));
         ArtifactDeploy.deploy(
             type(PriceGuard).name,
             abi.encode(address(this), address(this), _identity(), uint64(0), new PriceGuardState.Change[](0), reader)
         );
+    }
+
+    /// @notice The reader pins its sequencer outage clock in its code; it
+    ///         refuses to be built on an address with no code there.
+    function test_TheReaderRefusesAClockWithNoCode() public {
+        address none = makeAddr("no-clock");
+        vm.expectRevert(abi.encodeWithSelector(PriceGuardReader.OutageClockMissing.selector, none));
+        ArtifactDeploy.deploy(type(PriceGuardReader).name, abi.encode(_identity(), none));
     }
 
     function test_ARefusedReadCarriesTheReadersRevert() public {

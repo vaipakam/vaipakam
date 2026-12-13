@@ -140,7 +140,7 @@ nivel bajo de un préstamo largo acaban dejando de contar, mientras que
 un promedio sobre toda la vida del préstamo los habría conservado. El
 cambio reforzó la defensa contra la recarga breve y acortó la memoria.
 
-**Eso vale para la comisión de rendimiento del prestamista.** La tasa del
+**Eso vale para la comisión sobre intereses del prestamista.** La tasa del
 prestatario para la comisión de iniciación se lee una sola vez al aceptarse el
 préstamo; después, ni un retiro ni una recarga la mueven.
 
@@ -1120,7 +1120,7 @@ del rol:
   principal más intereses menos el recorte de tesorería fijado al
   crear tu préstamo (`{liveValue:treasuryFeeBps}`% para préstamos
   creados a la tasa actual; reducido aún más por tu descuento de
-  yield-fee VPFI ponderado por tiempo cuando el consentimiento está
+  interest-fee VPFI ponderado por tiempo cuando el consentimiento está
   activado). Quema el NFT de
   posición de prestamista.
 - **Iniciar retiro anticipado** — pone el NFT de posición de
@@ -1481,31 +1481,36 @@ pendiente de la creación del canal.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## Verificador de NFTs
+## Buscar una posición
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Verificar un NFT
+### Comprobar una posición
 
-Dada una dirección de contrato de NFT y un id de token, el
-verificador obtiene:
+*Disponible con la próxima versión de la app.*
 
-- El propietario actual (o una señal de quemado si el token ya
-  está quemado).
-- Los metadatos JSON on-chain.
-- Una verificación cruzada del protocolo: deriva el id de
-  préstamo subyacente desde los metadatos y lee los detalles del
-  préstamo desde el protocolo para confirmar el estado.
+Las posiciones de Vaipakam son tokens y pueden aparecer en mercados.
+Antes de comprar una, o para ver qué tiene una wallet, abre **Buscar
+una posición** en la app (`app.vaipakam.com/lookup`). No necesitas
+wallet y nada ahí te pide firmar.
 
-Muestra: ¿minteado por Vaipakam? ¿qué cadena? ¿estado del
-préstamo? ¿poseedor actual? Te permite detectar una falsificación,
-una posición ya reclamada (quemada), o una posición cuyo préstamo
-se liquidó y está en medio del proceso de reclamación.
+Pega una de estas dos cosas:
 
-El NFT de posición es el instrumento al portador —verifica antes
-de comprar en un mercado secundario.
+- **Un enlace de mercado o de explorador al token.** La app lee ese
+  token en la blockchain y te dice si es una posición de Vaipakam, en
+  qué red está, el estado de su préstamo u oferta y quién lo tiene
+  ahora. Un enlace a cualquier otro contrato se indica como no nuestro.
+- **Una dirección de wallet.** La app muestra las posiciones de
+  Vaipakam que esa wallet tiene en todas nuestras redes y vuelve a
+  leer cada una en la blockchain antes de mostrarla. La lista sale de
+  nuestro registro, que puede ir unos minutos por detrás de la
+  blockchain; para confirmar un token concreto, pega su enlace.
+
+El token de posición es el derecho a cobrar de su préstamo. Vaipakam
+nunca te pide conectar una wallet ni firmar nada para buscar una
+posición. Una página de búsqueda que lo haga es falsa.
 
 ---
 
@@ -1875,7 +1880,7 @@ Enviaste los tokens tú mismo por error, controlas la billetera de origen y sabe
 
 ### Flujo de recuperación
 
-1. Visita la [página de recuperación](https://defi.vaipakam.com/recover).
+1. Visita la [página de recuperación](https://app.vaipakam.com/recover).
 2. Ingresa la dirección del contrato del token, el origen desde el que enviaste y el monto.
 3. Revisa cuidadosamente el reconocimiento en pantalla.
 4. Escribe "CONFIRM" para habilitar la firma.
@@ -1908,7 +1913,7 @@ más arriba; la gobernanza puede cambiarlos.
 
 A qué se aplica el descuento:
 
-- **Como prestamista**, a la comisión de rendimiento que el protocolo
+- **Como prestamista**, a la comisión sobre intereses que el protocolo
   retiene de los intereses que ganas. Se lee cada vez que se liquidan
   intereses, por ejemplo en el reembolso, el cierre anticipado o la
   refinanciación, con tu tier en ese momento, no con el que tenías al
@@ -2220,7 +2225,7 @@ En una testnet cuyo registro de despliegue publica activos de prueba, Home los l
 
 ### Home: descuento en comisiones
 
-`setVPFIDiscountConsent` fija una bandera por wallet en el Diamond de esta cadena. Desactivada, el descuento por tenencia es 0. Activada, la comisión de inicio del préstamo del prestatario se reduce al aceptar, en el activo prestado (la ruta de precio de VPFI nunca forma parte del camino del prestatario), y la comisión sobre el rendimiento del prestamista se descuenta en cada liquidación según el nivel efectivo vigente entonces. La entrega sigue `getVPFIDiscountConfig`: con la tasa de VPFI y su activo de referencia ambos fijados, la comisión descontada se debita en VPFI del vault del prestamista y este conserva todos los intereses; si no, se reduce la propia comisión de la tesorería y no se mueve VPFI. Si ese cargo no puede ejecutarse en una liquidación (sin cotización vigente, con poco VPFI libre registrado en el vault o con ese VPFI bloqueado como garantía), la comisión de esa liquidación no recibe descuento por tenencia. La llamada es `whenNotPaused`, así que la pausa global la cierra en ambos sentidos. Activarla está sujeto a los Términos, desactivarla no, y ninguna de las dos difunde un nivel a los mirrors. El descuento del prestatario solo se aplica si el activo prestado es líquido al aceptar (un préstamo ilíquido paga la LIF completa), y todo descuento está limitado al 50 % de la comisión. Desde #3562, el descuento por nivel de tenencia de un prestamista en un préstamo nunca supera el registrado para el titular cuando tomó la posición de prestamista (`lenderEntryDiscount`, escrito cada vez que el token del prestamista obtiene un titular; una transferencia simple conserva el menor entre la cifra registrada y la del receptor).
+`setVPFIDiscountConsent` fija una bandera por wallet en el Diamond de esta cadena. Desactivada, el descuento por tenencia es 0. Activada, la comisión de inicio del préstamo del prestatario se reduce al aceptar, en el activo prestado (la ruta de precio de VPFI nunca forma parte del camino del prestatario), y la comisión sobre los intereses del prestamista se descuenta en cada liquidación según el nivel efectivo vigente entonces. La entrega sigue `getVPFIDiscountConfig`: con la tasa de VPFI y su activo de referencia ambos fijados, la comisión descontada se debita en VPFI del vault del prestamista y este conserva todos los intereses; si no, se reduce la propia comisión de la tesorería y no se mueve VPFI. Si ese cargo no puede ejecutarse en una liquidación (sin cotización vigente, con poco VPFI libre registrado en el vault o con ese VPFI bloqueado como garantía), la comisión de esa liquidación no recibe descuento por tenencia. La llamada es `whenNotPaused`, así que la pausa global la cierra en ambos sentidos. Activarla está sujeto a los Términos, desactivarla no, y ninguna de las dos difunde un nivel a los mirrors. El descuento del prestatario solo se aplica si el activo prestado es líquido al aceptar (un préstamo ilíquido paga la LIF completa), y todo descuento está limitado al 50 % de la comisión. Desde #3562, el descuento por nivel de tenencia de un prestamista en un préstamo nunca supera el registrado para el titular cuando tomó la posición de prestamista (`lenderEntryDiscount`, escrito cada vez que el token del prestamista obtiene un titular; una transferencia simple conserva el menor entre la cifra registrada y la del receptor).
 
 <a id="home-rewards"></a>
 
@@ -2402,7 +2407,7 @@ El `periodicInterestCadence` de una oferta de préstamo sigue la regla de la sol
 
 ### Lend: La tarifa de comisión Full en una oferta
 
-La adhesión del prestamista es el mismo `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, enviado después de `createOffer`. Se rechaza con `OfferAlreadyAccepted` una vez que la oferta se toma entera o se cierra; una oferta emparejada en parte todavía la acepta, para sus préstamos posteriores. La cotización es `quoteCStar` en `amount` y `amountMax`, y el tope toma por defecto la cotización en `amountMax`. Cada préstamo se comprueba por sí solo contra `maxCStar`, al precio de su principal, con las mismas condiciones que una solicitud (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, o una degradación donde se permita); la comprobación del prestamista usa el VPFI libre actual de la bóveda. Una tarifa cobrada marca el `lenderMode` del préstamo como Full, y cada liquidación de la comisión de rendimiento del prestamista suma entonces `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) al descuento del titular de la posición sobre la parte del protocolo, con tope en `MAX_FEE_DISCOUNT_BPS` (5000), con o sin el consentimiento al descuento por tenencia. Una prórroga en el sitio (`repriceFeeEntitlementOnExtension`) pone la marca en None para el nuevo plazo.
+La adhesión del prestamista es el mismo `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, enviado después de `createOffer`. Se rechaza con `OfferAlreadyAccepted` una vez que la oferta se toma entera o se cierra; una oferta emparejada en parte todavía la acepta, para sus préstamos posteriores. La cotización es `quoteCStar` en `amount` y `amountMax`, y el tope toma por defecto la cotización en `amountMax`. Cada préstamo se comprueba por sí solo contra `maxCStar`, al precio de su principal, con las mismas condiciones que una solicitud (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, o una degradación donde se permita); la comprobación del prestamista usa el VPFI libre actual de la bóveda. Una tarifa cobrada marca el `lenderMode` del préstamo como Full, y cada liquidación de la comisión sobre intereses del prestamista suma entonces `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) al descuento del titular de la posición sobre la parte del protocolo, con tope en `MAX_FEE_DISCOUNT_BPS` (5000), con o sin el consentimiento al descuento por tenencia. Una prórroga en el sitio (`repriceFeeEntitlementOnExtension`) pone la marca en None para el nuevo plazo.
 
 <a id="lend-offer-review"></a>
 
@@ -2812,7 +2817,7 @@ La Consola lee `GET /config/:chainId` del indexador. Usa la instantánea solo cu
 
 ### Consola del protocolo: qué interruptores se leen
 
-Se leen de los ajustes: `partialFillEnabled`, `lenderIntentEnabled`, `autoLendEnabled` y `periodicInterestEnabled` (clase 1a), `autoExtendEnabled` y `autoRefinanceEnabled` (clase 1b), y `keepersPaused` (clase 4). Se nombran pero no se leen en esta versión: la tarifa completa, el límite de capacidad del solver, la liquidación por emparejamiento interno y con descuento, la venta de garantía en lista, la adhesión al respaldo, la recompensa de keepers, la puerta de acceso por riesgo, la fuente de precio del descuento, el traspaso de custodia de recompensas y el horizonte de reclamo. Los valores vienen de getters efectivos, así que rige un valor por defecto donde la gobernanza no fijó ninguno; un modelo de tasa, dirección, símbolo o id en cero se escribe sin definir, un umbral de polvo en cero como desactivado, un calendario de gracia vacío como el predeterminado, y un `autoPauseAvailableAt` en cero como nunca. Un ajuste cuyo cambio el índice no oye se marca al mostrarse desde la instantánea.
+Se leen de los ajustes: `partialFillEnabled`, `lenderIntentEnabled` y `periodicInterestEnabled` (clase 1a), `autoExtendEnabled` y `autoRefinanceEnabled` (clase 1b), y `keepersPaused` (clase 4). Se nombran pero no se leen en esta versión: la tarifa completa, el límite de capacidad del solver, la liquidación por emparejamiento interno y con descuento, la venta de garantía en lista, la adhesión al respaldo, la recompensa de keepers, la puerta de acceso por riesgo, la fuente de precio del descuento, el traspaso de custodia de recompensas y el horizonte de reclamo. Los valores vienen de getters efectivos, así que rige un valor por defecto donde la gobernanza no fijó ninguno; un modelo de tasa, dirección, símbolo o id en cero se escribe sin definir, un umbral de polvo en cero como desactivado, un calendario de gracia vacío como el predeterminado, y un `autoPauseAvailableAt` en cero como nunca. Un ajuste cuyo cambio el índice no oye se marca al mostrarse desde la instantánea.
 
 <a id="recover-adopt"></a>
 

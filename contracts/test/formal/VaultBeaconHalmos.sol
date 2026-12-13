@@ -166,10 +166,12 @@ contract VaultBeaconHalmos is Test {
 
     /// 6. Revocation is final, and ownership is never renounced.
     function check_6_revokeFinal_ownerKept() public {
+        vm.prank(OWNER);
+        uint256 fix = beacon.registerSecurityVersion(address(new FormalBeaconImpl()), 2, keccak256("note"));
         diamond.setPaused(true);
         vm.warp(T0 + 7 days);
         vm.prank(GUARDIAN);
-        beacon.guardianRevokeVersion(2, 0);
+        beacon.guardianRevokeVersion(2, fix);
         _anyCall();
         (, VaultBeacon.VersionStatus st) = beacon.versionOf(2);
         assert(st == VaultBeacon.VersionStatus.Revoked);

@@ -146,7 +146,7 @@ describe('#918 a day is sent in parts', () => {
         if (req.functionName === 'getDayClosedByRemitId') return 0n;
         throw new Error(`unexpected read ${req.functionName}`);
       },
-      waitForTransactionReceipt: async () => ({ status: 'success' }),
+      waitForTransactionReceipt: async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success' }),
     };
     const writes: unknown[][] = [];
     const ctx = {

@@ -6,8 +6,8 @@ Every test the PLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-42 statements and 0 models owe 206 obligations:
-15 abuse, 27 extra, 76 functional, 10 invariant, 27 path, 25 process, 24 unit, 2 walk.
+43 statements and 0 models owe 212 obligations:
+15 abuse, 29 extra, 78 functional, 10 invariant, 27 path, 26 process, 25 unit, 2 walk.
 
 ## Statements
 
@@ -23,6 +23,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-003 unit` |  |
 | `PLT-003 functional` |  |
 | `PLT-003 process` | on at least one path |
+| `PLT-003 extra` | with a flagged inviter and a flagged integrator at a loan's opening, and where each part goes |
 | `PLT-004 invariant` | held through random walks |
 | `PLT-004 abuse PLT-T01` |  |
 | `PLT-004 abuse PLT-T02` |  |
@@ -91,6 +92,9 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-060 functional queued-payout.queued.release.flagged-owner` | refused, and nothing changed |
 | `PLT-060 functional queued-payout.queued.release.flagged-destination` | refused, and nothing changed |
 | `PLT-060 functional queued-payout.queued.release.flagged-caller` | refused, and nothing changed |
+| `PLT-060 functional withdrawal-held-by-the-limit.not-asked.ask-a-withdrawal-the-limit-holds.flagged-owner` | refused, and nothing changed |
+| `PLT-060 functional withdrawal-held-by-the-limit.not-asked.ask-a-withdrawal-the-limit-holds.flagged-destination` | refused, and nothing changed |
+| `PLT-060 functional withdrawal-held-by-the-limit.held.release-in-part-a-room-being-short.flagged-destination` | refused, and nothing changed |
 | `PLT-060 functional flagged-holder` | refused, and nothing changed |
 | `PLT-060 functional flagged-lender` | refused, and nothing changed |
 | `PLT-060 functional flagged-borrower` | refused, and nothing changed |
@@ -100,11 +104,9 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-060 functional flagged-filler` | refused, and nothing changed |
 | `PLT-060 functional flagged-liquidator` | refused, and nothing changed |
 | `PLT-060 functional flagged-matcher` | refused, and nothing changed |
-| `PLT-060 functional flagged-inviter` | refused, and nothing changed |
-| `PLT-060 functional flagged-integrator` | refused, and nothing changed |
 | `PLT-060 functional flagged-recovery-address` | refused, and nothing changed |
 | `PLT-060 extra` | on every such step |
-| `PLT-060 process joint.queued-payout+vault` | one path through both lives |
+| `PLT-060 process joint.queued-payout+vault+withdrawal-held-by-the-limit` | one path through both lives |
 | `PLT-061 path running` | from every state it names, through running, to the outcome it promises; states not split |
 | `PLT-061 path paused` | from every state it names, through paused by a repayment, to the outcome it promises; states not split |
 | `PLT-061 path asset-paused` | from every state it names, through asset-paused, to the outcome it promises; states not split |
@@ -152,6 +154,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-066 functional` |  |
 | `PLT-066 process` | on at least one path |
 | `PLT-066 extra` | with a flagged sender of a step that lets value leave a vault and of each of the three kinds not refused, a flagged borrower's repayment from its own vault with what it is owed held, a default sent by a flagged party and by a flagged wallet that is no party, and a lot that leaves a listing-locker |
+| `PLT-067 unit` |  |
+| `PLT-067 functional` |  |
+| `PLT-067 process` | on at least one path |
+| `PLT-067 extra` | with a wallet only the second screen flags on each opening step and on a repayment, a liquidation, a claim, a withdrawal and a token move; and a second screen that reverts, burns gas or answers malformed, on the same steps |
 | `PLT-070 functional not-current-lender` | refused, and nothing changed |
 | `PLT-070 functional not-current-borrower` | refused, and nothing changed |
 | `PLT-070 functional not-current-incoming-lender` | refused, and nothing changed |
@@ -171,11 +177,11 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PLT-090 unit` |  |
 | `PLT-090 functional` |  |
 | `PLT-090 process` | on at least one path |
-| `PLT-090 extra` | a path with an outage across an end of grace, and an unreadable state one second shorter and longer than the cap |
+| `PLT-090 extra` | a path with an outage across an end of grace, a late loan with two outages after its due date, and an unreadable state one second shorter and longer than the cap |
 | `PLT-091 unit` |  |
 | `PLT-091 functional` |  |
 | `PLT-091 process` | on at least one path |
-| `PLT-091 extra` | with two outages in one loan's life |
+| `PLT-091 extra` | with two outages in one loan's life, and a record read back fewer steps than the outages after a due date |
 | `PLT-100 functional` | refused, and nothing changed |
 | `PLT-101 unit` |  |
 | `PLT-101 functional` |  |

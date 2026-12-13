@@ -84,9 +84,12 @@ export function PeriodicInterestCard({
   scheduled,
   busy,
   setBusy,
+  feeLoanStep,
 }: {
   loanId: number;
   role: Role;
+  /** #4321 — the loan amount the network fee card states beside the fee. */
+  feeLoanStep: { loan: { asset: `0x${string}`; amount: bigint } | null };
   /** The lending asset's metadata, for the amounts. `undefined` while it
    *  loads: the amounts then read as checking, not as raw units. */
   principal: { decimals: number; symbol: string } | undefined;
@@ -157,7 +160,7 @@ export function PeriodicInterestCard({
       await assertWalletNotSanctionedLive(publicClient, readChain.diamondAddress, address);
       // No sale: a zero sale size and an empty route list, which the
       // contract ignores on a fully paid period.
-      await write('settlePeriodicInterest', [BigInt(loanId), 0n, []]);
+      await write('settlePeriodicInterest', [BigInt(loanId), 0n, []], { loanStep: feeLoanStep });
       setDone(t.recorded);
       setRecordedFor(periodEndAt);
       await queryClient.invalidateQueries({

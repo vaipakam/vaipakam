@@ -50,14 +50,8 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *             updates the loan's term and rate in place (no NFT churn),
  *             and pays the keeper via `LibKeeperReward.payVpfiReward`.
  *
- *           - Auto-lend: pure dapp-side. The single boolean
- *             `autoLendConsent[user]` is an opt-in marker the dapp
- *             reads to decide whether to auto-post a standing offer
- *             when a vault deposit lands. No contract enforcement —
- *             the user posts offers manually if not consented; the
- *             dapp posts on their behalf if consented. Keepers pick up
- *             the standing offers via the existing
- *             `OfferMatchFacet.matchOffers` matcher.
+ *           Auto-lend is the funded standing intent (LenderIntentFacet);
+ *           the old per-user opt-in marker was retired in #3691.
  *
  * @dev    Sanctions gating: the extension screens the caller and both
  *         position holders (Tier-1). The settings facet gates its setters
@@ -66,7 +60,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
     // ─── Events ──────────────────────────────────────────────────────
     //
-    // The consent events (`AutoLendConsentChanged` and the five caps events)
+    // The consent events (the five caps events)
     // moved with their setters to `AutoLifecycleSettingsFacet` in #3410.
 
     // #3681 — the reserve's funding and withdrawal (and their events) moved
@@ -371,11 +365,11 @@ contract AutoLifecycleFacet is DiamondReentrancyGuard, DiamondPausable {
         // defect in the extension itself is stopped by the global pause.
         if (keeperActed && !s.protocolCfg.cfgAutoExtendEnabled) revert AutoExtendDisabled();
         if (keeperActed) LibServiceCapacity.chargeKeeper(); // #1219 — one keeper action
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         address borrowerNftOwner = LibPositionNFT.ownerOf(loan.borrowerTokenId);
         address lenderNftOwner = LibPositionNFT.ownerOf(loan.lenderTokenId);
-        LibVaipakam._assertNotSanctioned(borrowerNftOwner);
-        LibVaipakam._assertNotSanctioned(lenderNftOwner);
+        LibVaipakam.assertMayOpenScreen(borrowerNftOwner);
+        LibVaipakam.assertMayOpenScreen(lenderNftOwner);
         // #3734 / #3864 — an extension starts a new term, so it asks the
         // opening rule (the network is open) and both sides must have
         // accepted the Terms in force: the wallet that manages each position

@@ -52,7 +52,7 @@ library FacetSelectors {
     /// @dev    #3272 part 2 retired `getSequencerUptimeFeed`: the feed is the
     ///         price guard's `SequencerFeed` entry.
     function oracle() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](21);
+        s = new bytes4[](23);
         s[0] = OracleFacet.checkLiquidity.selector;
         s[1] = OracleFacet.getAssetPrice.selector;
         s[2] = OracleFacet.calculateLTV.selector;
@@ -77,6 +77,10 @@ library FacetSelectors {
         // #4003 — the sequencer check a mutating step makes: it also records
         // the recovery of an unreadable-sequencer episode.
         s[20] = OracleFacet.sequencerHealthyRecording.selector;
+        // #3987 — keeps the guard's answer for the rest of the transaction.
+        s[21] = OracleFacet.warmPricePair.selector;
+        // #4009: whether the asset's answer needs a cross-check reading now.
+        s[22] = OracleFacet.crossCheckNeeded.selector;
     }
 
     /// @notice Full external selector surface of {VaultFactoryFacet} (34).
@@ -115,9 +119,9 @@ library FacetSelectors {
         s[19] = VaultFactoryFacet.vaultDeliverERC20From.selector;
     }
 
-    /// @notice Full external selector surface of {ProfileFacet} (32).
+    /// @notice Full external selector surface of {ProfileFacet} (34).
     function profile() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](32);
+        s = new bytes4[](34);
         s[0] = ProfileFacet.updateKYCStatus.selector;
         s[1] = ProfileFacet.getUserCountry.selector;
         s[2] = ProfileFacet.isKYCVerified.selector;
@@ -154,6 +158,9 @@ library FacetSelectors {
         s[30] = ProfileFacet.setOfferCreatorFullTariff.selector;
         // #2984 — the three-way sanctions read (the keeper's sale-sync screen).
         s[31] = ProfileFacet.sanctionsStatus.selector;
+        // #3974 — the strict opening screen's marker.
+        s[32] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
+        s[33] = ProfileFacet.latchOfferKeepersToLoan.selector;
     }
 
     /// @notice Full external selector surface of {VaipakamNFTFacet} (26) — mirrors
@@ -164,7 +171,7 @@ library FacetSelectors {
     ///         VaipakamNFTMetadataFacet (#2957); `RedeployFacets` refuses a
     ///         Diamond from before that split.
     function vaipakamNFT() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](21);
+        s = new bytes4[](23);
         s[0] = VaipakamNFTFacet.mintNFT.selector;
         s[1] = VaipakamNFTFacet.updateNFTStatus.selector;
         s[2] = VaipakamNFTFacet.retirePosition.selector;
@@ -189,6 +196,9 @@ library FacetSelectors {
         s[18] = VaipakamNFTFacet.setPositionOwnMoveWaitSec.selector;
         s[19] = VaipakamNFTFacet.positionOwnMoveWaitSec.selector;
         s[20] = VaipakamNFTFacet.markOfferPositions.selector;
+        // #4365 — the network-numbered position token id base.
+        s[21] = VaipakamNFTFacet.setPositionTokenIdBase.selector;
+        s[22] = VaipakamNFTFacet.positionTokenIdBase.selector;
     }
 
     /// @notice Full external selector surface of {RiskPreviewFacet} (8) —
@@ -264,7 +274,7 @@ library FacetSelectors {
         s[2] = SaleAdmissionFacet.getSaleListingBounds.selector;
     }
 
-    /// @notice Full external selector surface of {RepayPeriodicFacet} (4).
+    /// @notice Full external selector surface of {RepayPeriodicFacet} (7).
     ///
     /// @dev    #1503 item 28, now #1209 / #1808. This facet is here for the
     ///         same reason {riskPreview} is — not for its own sake, but because
@@ -279,7 +289,7 @@ library FacetSelectors {
     ///         Its selectors are UNCHANGED by that work; only its bytecode
     ///         moved. It is a plain Replace of the whole surface.
     function repayPeriodic() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](6);
+        s = new bytes4[](7);
         s[0] = RepayPeriodicFacet.autoDeductDaily.selector;
         s[1] = RepayPeriodicFacet.nextPeriodCheckpoint.selector;
         s[2] = RepayPeriodicFacet.previewPeriodicSettle.selector;
@@ -288,14 +298,18 @@ library FacetSelectors {
         s[4] = RepayPeriodicFacet.bookInterestPayment.selector;
         // #3779 — the interest so far, from a wallet.
         s[5] = RepayPeriodicFacet.payInterest.selector;
+        // #3299 — the partial repayment preview.
+        s[6] = RepayPeriodicFacet.previewPartialRepay.selector;
     }
 
-    /// @notice Full external selector surface of {EncumbranceMutateFacet} (21).
+    /// @notice Full external selector surface of {EncumbranceMutateFacet} (15).
     ///
-    /// @dev    The other half of {repayPeriodic}: this facet hosts the
-    ///         pay-or-freeze entries every open-loan interest payout goes
-    ///         through, which pay the seller claims first (#1209). Same
-    ///         half-upgrade hazard.
+    /// @dev    It hosted the pay-or-freeze entries every open-loan interest
+    ///         payout went through until #3396 moved them to
+    ///         SettlementLegFacet as `...OrPark` entries (deliver, or park a
+    ///         leg the token refuses). The curated refreshes refuse a Diamond
+    ///         that does not already route them (`PredatesHeldLegPark`), so the
+    ///         six old selectors are never routed on a Diamond they cut.
     ///
     ///         Its SURFACE changed twice: #1503 item 28 retired the 3-argument
     ///         `holdActiveLenderResident` (the curated refresh still
@@ -305,28 +319,22 @@ library FacetSelectors {
     ///         (`PredatesInterestLedger`), so on every Diamond they cut the
     ///         #1209 selectors are already routed.
     function encumbranceMutate() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](21);
+        s = new bytes4[](15);
         s[0] = EncumbranceMutateFacet.assertNotFrozenParty.selector;
         s[1] = EncumbranceMutateFacet.createOfferPrincipalLien.selector;
         s[2] = EncumbranceMutateFacet.decrementOfferPrincipalLien.selector;
-        s[3] = EncumbranceMutateFacet.freezeLenderProceeds.selector;
-        s[4] = EncumbranceMutateFacet.holdActiveLenderFromPayer.selector;
-        s[5] = EncumbranceMutateFacet.holdActiveLenderFromVault.selector;
-        s[6] = EncumbranceMutateFacet.holdActiveLenderResident.selector;
-        s[7] = EncumbranceMutateFacet.holdBorrowerSurplus.selector;
-        s[8] = EncumbranceMutateFacet.getTierExclusion.selector;
-        s[9] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
-        s[10] = EncumbranceMutateFacet.incrementOfferPrincipalLien.selector;
-        s[11] = EncumbranceMutateFacet.parkLenderPayoffAndFreeze.selector;
-        s[12] = EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector;
-        s[13] = EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector;
-        s[14] = EncumbranceMutateFacet.refreshTierExclusion.selector;
-        s[15] = EncumbranceMutateFacet.releaseOfferPrincipalLien.selector;
-        s[16] = EncumbranceMutateFacet.syncTierExclusion.selector;
-        s[17] = EncumbranceMutateFacet.terminalize.selector;
-        s[18] = EncumbranceMutateFacet.terminalizeFromAny.selector;
-        s[19] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
-        s[20] = EncumbranceMutateFacet.settleRentalPrecloseShares.selector;
+        s[3] = EncumbranceMutateFacet.holdBorrowerSurplus.selector;
+        s[4] = EncumbranceMutateFacet.getTierExclusion.selector;
+        s[5] = EncumbranceMutateFacet.getVpfiOwedToOthers.selector;
+        s[6] = EncumbranceMutateFacet.incrementOfferPrincipalLien.selector;
+        s[7] = EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector;
+        s[8] = EncumbranceMutateFacet.recordSanctionsFrozenClaimantBoth.selector;
+        s[9] = EncumbranceMutateFacet.refreshTierExclusion.selector;
+        s[10] = EncumbranceMutateFacet.releaseOfferPrincipalLien.selector;
+        s[11] = EncumbranceMutateFacet.syncTierExclusion.selector;
+        s[12] = EncumbranceMutateFacet.terminalize.selector;
+        s[13] = EncumbranceMutateFacet.terminalizeFromAny.selector;
+        s[14] = EncumbranceMutateFacet.payHeldBorrowerExtra.selector;
     }
 
     /// @notice #1503 item 28 — the RETIRED 3-argument
@@ -568,7 +576,7 @@ library FacetSelectors {
         s[2] = NotificationFeeFacet.getNotificationFeeConsent.selector;
     }
 
-    /// @notice Full external selector surface of {SaleExitVerdictFacet} (3).
+    /// @notice Full external selector surface of {SaleExitVerdictFacet} (4).
     ///
     /// @dev    #1841. The one classifier of a lender sale exit: the chooser's
     ///         view and the guard `EarlyWithdrawalFacet` and
@@ -582,13 +590,17 @@ library FacetSelectors {
     ///         (`getSaleExitVerdictFacetSelectors`) return it, and
     ///         `RedeploySelectorParityTest` pins it to the compiled ABI.
     function saleExitVerdict() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](5);
         s[0] = SaleExitVerdictFacet.saleExitVerdict.selector;
         s[1] = SaleExitVerdictFacet.requireSaleExitOpen.selector;
         s[2] = SaleExitVerdictFacet.requireSaleAdmission.selector;
+        // #3308 — the loan's linked sale listing.
+        s[3] = SaleExitVerdictFacet.getLoanSaleOffer.selector;
+        // #3188 — the loan's linked preclose offset.
+        s[4] = SaleExitVerdictFacet.getLoanOffsetOffer.selector;
     }
 
-    /// @notice Full external selector surface of {SellerClaimFacet} (7).
+    /// @notice Full external selector surface of {SellerClaimFacet} (9).
     ///
     /// @dev    #1209 / #1808. The seller-claim host: the seller-first payout
     ///         and the terminal split every interest path and ClaimFacet
@@ -603,7 +615,7 @@ library FacetSelectors {
     ///         (`getSellerClaimFacetSelectors`) return it, and
     ///         `RedeploySelectorParityTest` pins it to the compiled ABI.
     function sellerClaim() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](8);
+        s = new bytes4[](9);
         s[0] = SellerClaimFacet.paySellersFirst.selector;
         s[1] = SellerClaimFacet.resolveSellerClaims.selector;
         s[2] = SellerClaimFacet.settleSellerClaimsFrom.selector;
@@ -612,6 +624,7 @@ library FacetSelectors {
         s[5] = SellerClaimFacet.getSellerInterestHeld.selector;
         s[6] = SellerClaimFacet.settleParkedInterestAtSale.selector;
         s[7] = SellerClaimFacet.getSellersShareOfLenderClaim.selector;
+        s[8] = SellerClaimFacet.paySellersFromVault.selector;
     }
 
     /// @notice Full external selector surface of {RefinancePayoffFacet} (3):

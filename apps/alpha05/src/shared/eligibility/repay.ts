@@ -38,6 +38,17 @@ const ASSET_ERC20 = 0;
 /** `LibERC721.LockReason.SwapToRepayIntent`. */
 export const LOCK_SWAP_INTENT = 4;
 
+/** #4245 — which copy states a pending swap-to-repay order, for the screens
+ *  whose copy group is `group`: the chain's verdict that it can no longer
+ *  fill (`true`), its failure to answer (`null`: unknown, never live), or
+ *  the plain hold (`false`, or no verdict asked for). */
+export function swapOrderKey<G extends 'repay' | 'addColl' | 'takeBack'>(
+  group: G,
+  dead: boolean | null | undefined,
+): `${G}.swapOrder` | `${G}.swapOrderDead` | `${G}.swapOrderUnread` {
+  return dead === true ? `${group}.swapOrderDead` : dead === null ? `${group}.swapOrderUnread` : `${group}.swapOrder`;
+}
+
 export interface RepayInputs {
   status: number;
   assetType: number;
@@ -52,6 +63,10 @@ export interface RepayInputs {
   chainNow: bigint;
   /** The borrower position's lock (`positionRoute`); null when unread. */
   borrowerLock: number | null;
+  /** #4245 — whether the pending swap-to-repay order can no longer fill
+   *  (the position moved after it was placed); absent or null when no
+   *  order is pending or it was not read. */
+  swapOrderDead?: boolean | null;
 }
 
 export function repayVerdict(i: RepayInputs, payer: Hex, copy: Pick<CopyAccess, 'text' | 'format'>, readAt: number): Verdict {
@@ -65,6 +80,6 @@ export function repayVerdict(i: RepayInputs, payer: Hex, copy: Pick<CopyAccess, 
   if (i.recordedLender.toLowerCase() === me || i.lenderHolder?.toLowerCase() === me) return refuse('LenderCannotRepayOwnLoan', text('repay.ownLoan'));
   if (i.lenderHolder === null || i.borrowerLock === null || (!fallback && i.graceEnd === null)) return unknownVerdict(text('repay.unread'));
   if (!fallback && i.graceEnd !== null && i.chainNow > i.graceEnd) return refuse('RepaymentPastGracePeriod', format('repay.pastGrace', { time: formatUtc(Number(i.graceEnd)) }));
-  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('LiveIntentCommit', text('repay.swapOrder'));
+  if (i.borrowerLock === LOCK_SWAP_INTENT) return refuse('LiveIntentCommit', text(swapOrderKey('repay', i.swapOrderDead)));
   return { ...OPEN, readAt, rail: 'own' };
 }

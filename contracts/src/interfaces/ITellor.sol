@@ -17,6 +17,10 @@ pragma solidity ^0.8.29;
  * does by reading {IERC20.symbol()} from the asset contract,
  * lowercasing it, and packing the standard SpotPrice query.
  *
+ * The shape is the deployed oracle's (TellorFlex): three values, the
+ * found flag first. `UsingTellor`'s two-value form is a consumer
+ * library's, not the oracle's, and the guard never reads it.
+ *
  * `getDataBefore` returns the most recent value reported before
  * `_timestamp`. The OracleFacet calls it with
  * `block.timestamp - PriceGuard.TELLOR_DISPUTE_BUFFER` (#665), so a
@@ -34,6 +38,7 @@ interface ITellor {
     ///                   seconds earlier, before anyone could dispute
     ///                   it, which is why the OracleFacet subtracts its
     ///                   dispute buffer first.
+    /// @return _ifRetrieve Whether a value was found before `_timestamp`.
     /// @return _value Encoded report payload. SpotPrice format = a
     ///                left-padded `uint256` price with 18-decimal
     ///                scaling (0xUUUU...PPPP, where PPPP is the
@@ -44,5 +49,5 @@ interface ITellor {
     function getDataBefore(
         bytes32 _queryId,
         uint256 _timestamp
-    ) external view returns (bytes memory _value, uint256 _timestampRetrieved);
+    ) external view returns (bool _ifRetrieve, bytes memory _value, uint256 _timestampRetrieved);
 }

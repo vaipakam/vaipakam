@@ -67,9 +67,17 @@ library LibRefinanceNetting {
         view
         returns (bool)
     {
-        return
-            offer.refinanceTargetLoanId != 0 &&
-            offer.offerType == LibVaipakam.OfferType.Borrower;
+        return isRefinanceAcceptOf(offer.refinanceTargetLoanId, offer.offerType);
+    }
+
+    /// @dev {isRefinanceAccept} from its two figures, for an offer carried as
+    ///      a value (#3851).
+    function isRefinanceAcceptOf(uint256 refinanceTargetLoanId, LibVaipakam.OfferType offerType)
+        internal
+        pure
+        returns (bool)
+    {
+        return refinanceTargetLoanId != 0 && offerType == LibVaipakam.OfferType.Borrower;
     }
 
     /// @dev Records that `amount` of `asset`, the net principal of the loan

@@ -17,7 +17,7 @@
 // `public/_headers`, which reflects whichever build last ran here
 // (`robotsHeaders.mjs` derives the probes): a wallet-gated
 // route carries noindex, a public route's soft-404 children carry noindex,
-// `/nft/<id>` carries noindex while `/nft` does not, and the root carries
+// `/borrow/<x>` carries noindex while `/borrow` does not, and the root carries
 // none.
 //
 // Exit 0 PASS, 1 FAIL (a served response carried the wrong robots header,

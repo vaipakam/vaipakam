@@ -243,14 +243,14 @@ collateral-exit door (`PartialWithdrawalFacet`) enforces the HF gate; the
 staking-unwind door does not.
 
 **Owner triage (2026-06-13): VPFI IS collateral-eligible — code is wrong,
-fix it.** Reasoning: Vaipakam is P2P. The own-token-collateral reflexivity
+fix it.** Reasoning: Vaipakam lends vault to vault, one lender per loan. The own-token-collateral reflexivity
 death-spiral that bars this in *pooled* protocols (Aave/Venus — bad debt
 socializes, liquidations cascade across all depositors) does not exist
 here. Each loan is bilateral; a lender who accepts VPFI collateral prices
 and bears that specific risk — same principle the spec already states for
 NFT collateral ("the decision to accept such terms rests entirely with the
 borrower"). So VPFI-as-collateral is a real value-add (token utility,
-borrowing capacity) and is safe under P2P + lender discretion. The fix is
+borrowing capacity) and is sound under one lender per loan + lender discretion. The fix is
 the encumbrance consult, NOT a collateral-eligibility carve-out.
 
 **Severity:** High (theft-of-collateral-backing / under-collateralization

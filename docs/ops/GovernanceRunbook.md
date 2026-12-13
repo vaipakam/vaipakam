@@ -42,7 +42,9 @@ than the one that operation needs:
 - **The restart wait (48h)** applies only when every call in the operation
   is on the restart list: the Diamond's `unpause()`, `unpauseAsset(address)`
   or `unpauseIfPauseEpoch(uint64)`, with no value attached.
-- **An urgent fix** may also use the restart wait, but only when the Pauser
+- **An urgent fix** may also use the restart wait, but only once the
+  urgent route is on (it is off at launch: the Timelock has no urgent
+  approver, see AdminKeysAndPause.md) and only when the Pauser
   Safe has first approved that exact operation id with `approveUrgent(id)`.
   The approval counts for 3 days, only while the approver still holds
   `URGENT_APPROVER_ROLE` under the same grant, and is spent when the
@@ -265,7 +267,7 @@ timelock.hasRole(DEFAULT_ADMIN_ROLE, deployerEOA) == false  // self-administered
 timelock.MIN_DELAY_FLOOR()                      >= 172800  // any non-testnet chain
 timelock.STANDARD_DELAY_FLOOR()                 >= 604800  // production: every non-restart op
 timelock.standardDelay()                        >= 604800
-timelock.hasRole(URGENT_APPROVER_ROLE, pauserSafe) == true // approves one urgent fix by id
+timelock.hasRole(URGENT_APPROVER_ROLE, pauserSafe) == false // at launch (TIMELOCK_URGENT_APPROVER off); true only after a Timelock grant
 
 // VPFIToken (canonical only)
 Ownable2Step(vpfiToken).owner()                 == timelock
@@ -851,7 +853,9 @@ changes.
 4. Hand over the Timelock veto and the urgent approval: schedule
    `timelock.schedule(target=timelock, ..., data=grantRole(CANCELLER_ROLE,
    newGuardian))` and `timelock.schedule(target=timelock, ...,
-   data=grantRole(URGENT_APPROVER_ROLE, newGuardian))`. The Timelock
+   data=grantRole(URGENT_APPROVER_ROLE, newGuardian))` (the second only
+   when the urgent route is on, i.e. the old Guardian holds the role; at
+   launch it does not). The Timelock
    administers itself, so these too wait the standard wait.
 5. Before revoking, the old Guardian withdraws any approval it left
    unused (`withdrawUrgentApproval(id)`), so none is outstanding. Then the
@@ -1014,6 +1018,26 @@ must exceed every number used before.
 On a fresh network step 1 ships with no on-chain action until the
 first version is published; that first `publishTos` or `announceTos`
 is the moment the rule starts asking wallets on that network.
+
+**At a fresh deploy (Terms start again at version 1).** A fresh Diamond starts with no
+Terms in force, and its first version is version 1, published in the fresh-deploy window
+while the Diamond is still paused. The order is fixed:
+
+1. Deploy `apps/www` from the commit whose registry publishes version 1 (through the
+   package `deploy` script, never a bare `wrangler deploy`). Then open `/terms/v1` on
+   the live site and confirm two things: it serves the version 1 text, and its
+   displayed fingerprint equals the hash `apps/www/src/pages/terms/versions.ts`
+   records for version 1. Do not go on while either one differs.
+2. Only then run the plan's Terms step (guide 5.3): `publishTos(1, <that hash>)`
+   from the admin key, before the governance handover.
+3. Read it back. `getCurrentTos()` must return exactly `1` and the same hash. The
+   plan's read-back line refuses anything else. A mismatch means the chain records a
+   hash the site does not show, so stop and treat it as a failed deploy step. Do not
+   launch until it is fixed.
+
+`deploy-plan.mjs` refuses a `terms.version` the registry does not publish, so the
+desired file and the site cannot name different versions. The order above ensures
+the site serves the version before the chain asks anyone to accept it.
 
 ### Enabling progressive risk access (#671)
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createParams, ZERO } from './postModel';
-import { changedBetween, judgeDryRun, judgeLimit, needsApproval, readLtv, promptCount, postBlockers, postRiskNeed, type PostReview } from './postReview';
+import { changedBetween, needsFarConfirmation, sentParams, judgeDryRun, judgeLimit, needsApproval, readLtv, promptCount, postBlockers, postRiskNeed, type PostRateBand, type PostReview } from './postReview';
 import { postReceipt } from './postReceipt';
 import { matchConsequences, rangeConsequences } from './requestReceipt';
 import { matchConsequences as lenderMatchConsequences } from './lenderPostReceipt';
@@ -60,6 +60,7 @@ function review(over: Partial<PostReview> = {}): PostReview {
     vault: ZERO,
     holding: { kind: 'erc20', funds: { balance: 10_000n, allowance: 0n }, approvalSteps: 1 },
     transfer: { kind: 'not-asked' },
+    rateBand: { kind: 'no-band', rateBps: 800n } as PostRateBand,
     readAt: 1,
     ...over,
   };
@@ -755,5 +756,26 @@ describe("a lending offer's interest schedule and Full fee tariff (OFF-14 / OFF-
     const open = tariffOffer({ enabled: false, allowDowngrade: true });
     expect(postBlockers(open, null, copy)).not.toContain('lendOffer.blockTariffEvery');
     expect(postReceipt(open, null, copy).consequences).toContain('request.loseTariffOffOpen');
+  });
+});
+
+describe('the far-rate acknowledgement (#3715)', () => {
+  const outside = { kind: 'outside' as const, above: true, averageBps: 500n, distanceBps: 300n, rateBps: 800n, windows: null };
+  it('asks for the second confirmation only when the rate is outside the band', () => {
+    expect(needsFarConfirmation(review())).toBe(false);
+    expect(needsFarConfirmation(review({ rateBand: { kind: 'inside', averageBps: 700n, rateBps: 800n } }))).toBe(false);
+    expect(needsFarConfirmation(review({ rateBand: { kind: 'unread', reason: 'x' } }))).toBe(false);
+    expect(needsFarConfirmation(review({ rateBand: outside }))).toBe(true);
+  });
+  it('sends the acknowledgement only for an outside rate the user confirmed', () => {
+    expect(sentParams(review(), true).rateFarFromAverageAcknowledged).toBe(false);
+    expect(sentParams(review({ rateBand: outside }), false).rateFarFromAverageAcknowledged).toBe(false);
+    expect(sentParams(review({ rateBand: outside }), true).rateFarFromAverageAcknowledged).toBe(true);
+    expect(review({ rateBand: outside }).params.rateFarFromAverageAcknowledged).toBe(false);
+  });
+  it('treats a band that crossed sides or moved in or out as a change', () => {
+    expect(changedBetween(review({ rateBand: outside }), review({ rateBand: { ...outside, distanceBps: 10n } }), copy)).toBeNull();
+    expect(changedBetween(review({ rateBand: outside }), review({ rateBand: { ...outside, above: false } }), copy)).toBe('termAverage.changedBand');
+    expect(changedBetween(review(), review({ rateBand: outside }), copy)).toBe('termAverage.changedBand');
   });
 });

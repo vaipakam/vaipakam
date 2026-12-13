@@ -140,6 +140,25 @@ contract SaleExitVerdictFacet {
         LibSaleSolvency.assertSaleSolvent(loanId);
     }
 
+    /// @notice The lender sale listing linked to `loanId` (#3308), or 0 when
+    ///         none. While one is linked the loan's collateral cannot be
+    ///         withdrawn (`SaleListingActive`) and the listing route refuses a
+    ///         second listing; this is the mapping both checks read.
+    function getLoanSaleOffer(uint256 loanId) external view returns (uint256) {
+        return LibVaipakam.storageSlot().loanToSaleOfferId[loanId];
+    }
+
+    /// @notice The borrower's preclose offset linked to `loanId` (#3188), or 0
+    ///         when none. While one is linked both lender exits refuse
+    ///         (`OffsetActiveOnLoan`) and the borrower position is locked.
+    ///         Every offset carries an expiry, the last moment it can still be
+    ///         accepted; once it has passed, anyone may clear the link with
+    ///         `OfferCancelFacet.cancelOffer` on this offer, which unlocks the
+    ///         position and returns the offer's principal to its holder.
+    function getLoanOffsetOffer(uint256 loanId) external view returns (uint256) {
+        return LibVaipakam.storageSlot().loanToOffsetOfferId[loanId];
+    }
+
     function _classify(uint256 loanId, address caller, SaleRoute route, bool stopAtFirst)
         private
         view

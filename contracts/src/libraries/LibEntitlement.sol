@@ -302,11 +302,13 @@ library LibEntitlement {
     ///         waterfall stays inline in each facet to respect the EIP-170
     ///         ceiling (a memory-struct-returning distributor inflates each
     ///         god-facet past 24,576 B).
-    /// @param collateralAsset  Loan collateral asset (for the per-asset cap).
+    /// @param loan             The loan: its collateral asset (for the
+    ///                         per-asset cap) and, #3534, the protocol cap it
+    ///                         originated under.
     /// @param proceeds         Actual swap proceeds.
     /// @param expectedProceeds Oracle-derived expected proceeds.
     function liquidatorIncentiveBps(
-        address collateralAsset,
+        LibVaipakam.Loan storage loan,
         uint256 proceeds,
         uint256 expectedProceeds
     ) internal view returns (uint256 incentiveBps) {
@@ -318,10 +320,10 @@ library LibEntitlement {
             if (realizedSlippageBps > maxSlippageBps) realizedSlippageBps = maxSlippageBps;
         }
         incentiveBps = maxSlippageBps - realizedSlippageBps;
-        uint256 maxIncentiveBps = LibVaipakam.cfgMaxLiquidatorIncentiveBps();
+        uint256 maxIncentiveBps = LibVaipakam.effectiveMaxLiquidatorIncentiveBps(loan);
         if (incentiveBps > maxIncentiveBps) incentiveBps = maxIncentiveBps;
         uint256 assetCapBps =
-            LibVaipakam.storageSlot().assetRiskParams[collateralAsset].liqBonusBps;
+            LibVaipakam.storageSlot().assetRiskParams[loan.collateralAsset].liqBonusBps;
         if (assetCapBps != 0 && incentiveBps > assetCapBps) incentiveBps = assetCapBps;
     }
 

@@ -7,7 +7,7 @@ import {LibTierRecord} from "../../src/libraries/LibTierRecord.sol";
 import {LibReentrancyGuard} from "../../src/libraries/LibReentrancyGuard.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibEntitlement} from "../../src/libraries/LibEntitlement.sol";
-import {EncumbranceMutateFacet} from "../../src/facets/EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "../../src/facets/SettlementLegFacet.sol";
 import {LibEncumbrance} from "../../src/libraries/LibEncumbrance.sol";
 import {LibInteractionRewards} from "../../src/libraries/LibInteractionRewards.sol";
 import {LibMetricsHooks} from "../../src/libraries/LibMetricsHooks.sol";
@@ -629,6 +629,13 @@ contract TestMutatorFacet {
     /// diamond does not cut `VPFITokenFacet` (e.g. EarlyWithdrawalFacetTest).
     function setVpfiTokenRaw(address token) external {
         LibVaipakam.storageSlot().vpfiToken = token;
+    }
+
+    /// @notice #4184 test-only — mark this Diamond the canonical VPFI network
+    ///         (only there is a tier record kept), for test Diamonds that do
+    ///         not cut VPFITokenFacet's admin setter.
+    function setCanonicalVpfiChainRaw(bool canonical) external {
+        LibVaipakam.storageSlot().isCanonicalVpfiChain = canonical;
     }
 
     /// #594 test — set a loan's per-loan lender-proceeds reservation (amount +
@@ -1849,6 +1856,13 @@ contract TestMutatorFacet {
         if (assetType == LibVaipakam.AssetType.ERC20) s.collateralPledged[asset] += amount;
     }
 
+    /// @notice #3396 PK-1 — the parked leg's lien through its one writer,
+    ///         so a test reaches the writer's own backstop directly (every
+    ///         real park site checks the free balance before it).
+    function encumberParkedLegRaw(address payer, address asset, uint256 amount) external {
+        LibEncumbrance.encumberParkedLeg(payer, asset, amount);
+    }
+
     /// @notice #2342 — seed a LEGACY (pre-#2342) swap-to-repay-FULL freeze
     ///         tier record exactly as the removed freeze code wrote it: the
     ///         per-loan amount plus the same bump on the owner aggregate. Lets
@@ -1976,7 +1990,7 @@ contract TestMutatorFacet {
     ) external {
         _selfCall(
             abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderResident.selector,
+                SettlementLegFacet.holdLenderResidentOrPark.selector,
                 loanId,
                 asset,
                 amount,
@@ -1998,7 +2012,7 @@ contract TestMutatorFacet {
     ) external {
         _selfCall(
             abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderFromPayer.selector,
+                SettlementLegFacet.holdLenderFromPayerOrPark.selector,
                 loanId,
                 payer,
                 asset,
@@ -2018,12 +2032,20 @@ contract TestMutatorFacet {
         uint256 amount
     ) external {
         _selfCall(
-            abi.encodeWithSelector(
-                EncumbranceMutateFacet.holdActiveLenderFromVault.selector,
-                loanId,
-                fromUser,
-                asset,
-                amount
+            abi.encodeCall(
+                SettlementLegFacet.holdLenderFromVaultOrPark,
+                (
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        LibVaipakam.storageSlot().loans[loanId].lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        asset,
+                        amount,
+                        0
+                    ),
+                    fromUser,
+                    uint8(22) // OutflowReason.RENTAL: the platform's daily rental fee
+                )
             )
         );
     }

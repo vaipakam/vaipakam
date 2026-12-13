@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
@@ -9,6 +10,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SwapToRepayFacet} from "../src/facets/SwapToRepayFacet.sol";
 import {SwapToRepayPartialFacet} from "../src/facets/SwapToRepayPartialFacet.sol";
+import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
@@ -21,6 +23,7 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {VPFIDiscountFacet} from "../src/facets/VPFIDiscountFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
+import {LibPartialSwapPlan} from "../src/libraries/LibPartialSwapPlan.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
@@ -140,6 +143,10 @@ contract SwapToRepayFacetTest is SetupTest {
     ) internal {
         // Mint position NFTs to the EOAs. The lender NFT ownership
         // check is the lender-self-repay guard's authority root.
+        // #4211: minted when the loan began (a day ago), so the borrower
+        // side has been held past the holder-step wait.
+        uint256 nowTs = vm.getBlockTimestamp();
+        vm.warp(nowTs - 1 days);
         TestMutatorFacet(address(diamond)).mintNFTRaw(
             lenderEoa,
             /* tokenId */ loanId * 2 - 1
@@ -148,6 +155,7 @@ contract SwapToRepayFacetTest is SetupTest {
             borrowerEoa,
             /* tokenId */ loanId * 2
         );
+        vm.warp(nowTs);
 
         LibVaipakam.Loan memory loan;
         // #1383 — the fee-entitlement eligibility read keys on `loan.id`, so a
@@ -274,6 +282,41 @@ contract SwapToRepayFacetTest is SetupTest {
         );
     }
 
+    /// #3396 second treasury-legs ruling — the full swap's treasury share,
+    /// refused by the treasury, waits in the stored borrower's vault, and the
+    /// loan still closes.
+    function test_swapToRepayFull_TreasuryShareParks() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ false, /* useFullTermInterest */ false);
+        adapter1.setOutputMultiplierBps(10_000);
+        vm.warp(block.timestamp + 10 days);
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(borrowerEoa);
+        SwapToRepayFacet(address(diamond)).swapToRepayFull(1, _adapterTryList(1), 1_100 ether, type(uint64).max);
+        vm.clearMockedCalls();
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(1);
+        assertEq(uint256(l.status), uint256(LibVaipakam.LoanStatus.Repaid), "loan closed");
+        assertGt(RefuseTreasury.parked(address(diamond), l.borrower, l.principalAsset), 0, "the treasury share parked");
+    }
+
+    /// #3396 treasury-legs ruling — the partial swap's treasury share, refused
+    /// by the treasury, waits in the stored borrower's vault, and the part
+    /// repayment completes.
+    function test_swapToRepayPartial_TreasuryShareParks() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
+        adapter1.setOutputMultiplierBps(10_000);
+        vm.warp(block.timestamp + 10 days);
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(borrowerEoa);
+        SwapToRepayPartialFacet(address(diamond)).swapToRepayPartial(1, 250 ether, _adapterTryList(1), type(uint64).max);
+        vm.clearMockedCalls();
+        LibVaipakam.Loan memory loanAfter = LoanFacet(address(diamond)).getLoanDetails(1);
+        assertEq(uint256(loanAfter.status), uint256(LibVaipakam.LoanStatus.Active), "loan stays Active");
+        assertLt(loanAfter.principal, LOAN_PRINCIPAL, "principal reduced");
+        assertGt(
+            RefuseTreasury.parked(address(diamond), loanAfter.borrower, loanAfter.principalAsset), 0, "the treasury share parked"
+        );
+    }
+
     // ── ─────────────────────────────────────────────────────── ──
     // Test #5 — Partial blocked when allowsPartialRepay = false
     // ── ─────────────────────────────────────────────────────── ──
@@ -315,6 +358,63 @@ contract SwapToRepayFacetTest is SetupTest {
         // Principal plus its fee fit in what the swap left after the interest.
         assertLt(retired + lateFee, 250 ether, "inside the swap output");
         assertGt(retired + lateFee, 240 ether, "and uses the rest of it (the interest is a few ether)");
+    }
+
+    /// #3186 — the preview sizes the legs by the entry's own rule: at a 1:1
+    /// fill it shows the principal the sale then retires, to the wei.
+    function test_previewSwapToRepayPartial_matchesTheSale() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
+        adapter1.setOutputMultiplierBps(10_000);
+        LibPartialSwapPlan.Preview memory p =
+            SwapToRepaySettleFacet(address(diamond)).previewSwapToRepayPartial(1, 250 ether);
+        assertEq(p.refusal.length, 0, "not refused");
+        assertGt(p.expectedProceeds, 0, "priced");
+        assertLt(p.minProceeds, p.expectedProceeds, "floor below the expectation");
+        assertGt(p.principalAtMin, 0, "a sale at the floor still retires principal");
+        assertLe(p.principalAtMin, p.plan.principal, "and no more than at the expectation");
+        assertEq(p.plan.treasuryShare + p.plan.lenderShare, p.plan.interest, "interest split whole");
+        assertEq(
+            p.expectedProceeds,
+            p.plan.interest + p.plan.principal + p.borrowerRemainder,
+            "every unit of the proceeds is placed"
+        );
+        assertEq(p.remainingPrincipal, LOAN_PRINCIPAL - p.plan.principal, "principal left");
+
+        vm.prank(borrowerEoa);
+        SwapToRepayPartialFacet(address(diamond)).swapToRepayPartial(
+            1, 250 ether, _adapterTryList(1), type(uint64).max
+        );
+        if (p.expectedProceeds == 250 ether) {
+            assertEq(
+                LoanFacet(address(diamond)).getLoanDetails(1).principal,
+                p.remainingPrincipal,
+                "the sale retires what the preview showed"
+            );
+        }
+    }
+
+    /// #3186 — the preview names the entry's refusal instead of reverting.
+    function test_previewSwapToRepayPartial_refusals() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ false, /* useFullTermInterest */ false);
+        LibPartialSwapPlan.Preview memory p =
+            SwapToRepaySettleFacet(address(diamond)).previewSwapToRepayPartial(1, 250 ether);
+        assertEq(p.refusal, abi.encodeWithSelector(SwapToRepayPartialFacet.PartialRepayNotAllowed.selector));
+
+        _scaffoldLoan(2, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
+        p = SwapToRepaySettleFacet(address(diamond)).previewSwapToRepayPartial(2, LOAN_COLLATERAL);
+        assertEq(p.refusal, abi.encodeWithSelector(SwapToRepayPartialFacet.PartialWouldRetireFullPrincipal.selector));
+        p = SwapToRepaySettleFacet(address(diamond)).previewSwapToRepayPartial(2, 0);
+        assertEq(p.refusal, abi.encodeWithSelector(IVaipakamErrors.InvalidAmount.selector));
+    }
+
+    /// The partial route's settlement is reached only by the Diamond's own
+    /// partial swap-to-repay: an outside caller (the borrower included) is
+    /// refused before anything is read or moved.
+    function test_settlePartialSwapProceeds_RevertWhen_NotDiamond() public {
+        _scaffoldLoan(1, /* allowsPartialRepay */ true, /* useFullTermInterest */ false);
+        vm.prank(borrowerEoa);
+        vm.expectRevert(SwapToRepaySettleFacet.OnlyDiamondInternal.selector);
+        SwapToRepaySettleFacet(address(diamond)).settlePartialSwapProceeds(1, 100 ether, 100 ether, 0, borrowerEoa, 0);
     }
 
     function test_swapToRepayPartial_RevertWhen_AllowsPartialRepayFalse() public {
@@ -798,6 +898,9 @@ contract SwapToRepayFacetTest is SetupTest {
         returns (MockSanctionsList sanctions)
     {
         LibTestPositionNFT.move(address(diamond), 2, to);
+        // #4211: the new holder has held the borrower side for the
+        // withdrawal delay before the sale to repay.
+        vm.warp(vm.getBlockTimestamp() + 1 days);
         sanctions = new MockSanctionsList();
         ProfileFacet(address(diamond)).setSanctionsOracle(address(sanctions));
         sanctions.setFlagged(to, true);
@@ -1307,11 +1410,14 @@ contract SwapToRepayFacetTest is SetupTest {
 
     /// @dev UnderDelay is unchanged: a protected holder under the holder lock
     ///      may still close, because what comes back lands in its vault under
-    ///      the payout delay.
+    ///      the payout delay. #4211: the sale waits the account's own delay
+    ///      (2 days) from when the borrower side was taken (a day before the
+    ///      scaffold), so the test steps a day on, still UnderDelay.
     function test_swapToRepayFull_UnderDelay_StillCloses() public {
         _scaffoldLoan(1, false, false);
         adapter1.setOutputMultiplierBps(10_000);
         LibTestProtection.enableWithNfts(address(diamond), borrowerEoa, 2 days);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
         assertEq(
             uint256(LibProtectedAccount.PositionExit.UnderDelay),
             uint256(_positionExit(borrowerEoa)),

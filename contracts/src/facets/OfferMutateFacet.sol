@@ -522,9 +522,9 @@ contract OfferMutateFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibFacet.requireAssetNotPaused(offer.collateralAsset);
         // Sanctions: catches the case where a creator was clean when
         // they posted the offer but got flagged before modifying it.
-        if (LibVaipakam.isSanctionedAddress(msg.sender)) {
-            revert ProfileFacet.SanctionedAddress(msg.sender);
-        }
+        // PLT-065: an edit can widen the offer, so it asks the strict opening
+        // screen; cancelling (OfferCancelFacet) stays open through an outage.
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         // T-086 Round-8 (#358) §19.6 round-3.4 — parallel-sale lock.
         // When an offer has a LIVE parallel-sale Seaport listing, any
         // mutation of the 5 load-bearing fields (amount,

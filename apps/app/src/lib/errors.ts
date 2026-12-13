@@ -13,6 +13,7 @@
  */
 import i18n from 'i18next';
 import { BaseError, UserRejectedRequestError } from 'viem';
+import { NetworkFeeCancelledError } from '../data/networkFeeConfirm';
 import { decodeContractError, extractRevertSelector } from '@vaipakam/lib';
 import { copy } from '../content/copy';
 import { recordLastError } from '../diagnostics/lastError';
@@ -32,6 +33,8 @@ export const translateContractError = (key: string, english: string): string =>
     : english;
 
 export function isUserRejection(err: unknown): boolean {
+  // #4321 — a cancel on the network fee card, before the wallet prompt.
+  if (err instanceof NetworkFeeCancelledError) return true;
   if (err instanceof BaseError) {
     return (
       err.walk((e) => e instanceof UserRejectedRequestError) !== null ||
@@ -44,6 +47,7 @@ export function isUserRejection(err: unknown): boolean {
 }
 
 export function submitErrorText(err: unknown): string {
+  if (err instanceof NetworkFeeCancelledError) return copy.networkFee.cancelled;
   if (isUserRejection(err)) return copy.errors.txRejected;
   return decodeContractError(err, {
     fallback: copy.errors.txFailed,

@@ -40,8 +40,8 @@ import {LibDefaultRoute} from "../libraries/LibDefaultRoute.sol";
 /**
  * @title DefaultedFacet
  * @author Vaipakam Developer Team
- * @notice Time-based loan default (grace period expired) for the Vaipakam
- *         P2P lending platform.
+ * @notice Time-based loan default (grace period expired) for
+ *         Vaipakam: fixed-rate, fixed-term lending and borrowing between users' own vaults.
  * @dev Part of the Diamond Standard (EIP-2535). Reentrancy-guarded, pausable.
  *      Separated from HF-based liquidation ({RiskFacet.triggerLiquidation}).
  *

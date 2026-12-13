@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * check-loan-collateral-writer.mjs — a loan's collateral amount has ONE
- * writer after origination (#3710).
+ * check-loan-collateral-writer.mjs — a loan's collateral amount and asset
+ * have ONE writer after origination (#3710; the asset since #4191, the
+ * collateral swap, `LibLoanCollateral.replaceAsset`).
  *
  * A lower collateral amount is value leaving the loan's positions, so every
  * change goes through `src/libraries/LibLoanCollateral.sol` (`reduce`, `add`,
@@ -27,7 +28,7 @@ import { termWriteSites, verdict as termsVerdict } from './check-loan-terms-writ
 
 /** The library every collateral-amount write goes through. */
 export const HOME = 'src/libraries/LibLoanCollateral.sol';
-export const FIELDS = new Set(['collateralAmount']);
+export const FIELDS = new Set(['collateralAmount', 'collateralAsset']);
 
 /**
  * The sites outside {HOME} that may write the field, with why. Origination is
@@ -40,6 +41,12 @@ export const ALLOWED = [
     reason:
       'Origination writes the loan record before its position tokens exist, so there is no holder or buyer to mark for.',
   },
+  {
+    site: 'src/facets/LoanFacet.sol:LoanFacet._copyPrincipalAssetFields',
+    writes: 1,
+    reason:
+      'Origination names the collateral asset before its position tokens exist; afterwards only the collateral swap changes it, through replaceAsset.',
+  },
 ];
 
 /** Every write to a stored loan's collateral amount in src/ outside {HOME}. Pure. */
@@ -51,8 +58,8 @@ export function collateralWriteSites(units, { sourceText = () => undefined } = {
 export function verdict(sites, allowed = ALLOWED) {
   return termsVerdict(sites, allowed).map((p) =>
     p
-      .replace("to a loan's principal or rate outside LibInterestLedger", "to a loan's collateral amount outside LibLoanCollateral")
-      .replace('use reducePrincipal / writeOffPrincipal / setRate', 'use LibLoanCollateral.reduce / add / set')
+      .replace("to a loan's principal or rate outside LibInterestLedger", "to a loan's collateral amount or asset outside LibLoanCollateral")
+      .replace('use reducePrincipal / writeOffPrincipal / setRate', 'use LibLoanCollateral.reduce / add / set / replaceAsset')
       .replace('writes neither field any more', 'no longer writes the collateral amount'),
   );
 }

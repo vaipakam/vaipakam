@@ -441,12 +441,13 @@ export function useRefinancePending(
         !record.live &&
         loanActive &&
         !offer.accepted;
-      // The indexer names the reason when it can; best effort.
-      const positionMoved = boundOfferMoved(
-        await readLoanFlows(readChain.chainId, loanId),
-        'refinance',
-        candidateId!,
-      ).moved;
+      // The indexer names the reason when it can; best effort. #4245 — it
+      // only NAMES why a request the chain says no longer stands has ended:
+      // without the chain's say-so (notStanding) the screen does not state
+      // the indexer's verdict as fact.
+      const positionMoved: FlowMoved = notStanding
+        ? boundOfferMoved(await readLoanFlows(readChain.chainId, loanId), 'refinance', candidateId!).moved
+        : 'unknown';
       // Permit route: the permit must be the request creator's, unspent,
       // live until the request's last fillable moment and large enough for
       // the bound, and the wallet's approval of Permit2 must cover it.

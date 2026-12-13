@@ -73,6 +73,20 @@ export class SettingsOrderUnavailableError extends Error {
   }
 }
 
+/** #3434 — a vault outflow choice arrived before migration 0148 added its
+ *  column. Refused (503) rather than dropped: a choice that is not stored is
+ *  a toggle that does nothing. */
+export class OutflowStorageUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super(`notify_vault_outflow column missing (migration 0148 pending): ${String(cause)}`);
+    this.name = 'OutflowStorageUnavailableError';
+  }
+}
+
+function isMissingOutflowColumn(err: unknown): boolean {
+  return /(no such column|has no column named):?\s*notify_vault_outflow/i.test(String(err));
+}
+
 function isMissingOrderColumn(err: unknown): boolean {
   return /(no such column|has no column named):?\s*settings_issued_at/i.test(String(err));
 }
@@ -105,6 +119,10 @@ type ThresholdsUpsert = Omit<
   locale?: string | null;
   /** #1033 — optional; absent keeps the historical opted-in state. */
   notify_maturity_approaching?: boolean;
+  /** #3434 — the vault outflow alert choice: true always, false never,
+   *  null the default (on while protected mode is on). Absent keeps the
+   *  stored choice. */
+  notify_vault_outflow?: boolean | null;
   /** #3836 — the time the wallet signed this save. The row keeps the
    *  newest one applied, and an older save changes nothing. */
   issued_at: number;
@@ -150,19 +168,24 @@ function hasBands(
  * inserts; a row made by the link handshake holds no time yet and takes
  * any save.
  */
-function thresholdsUpsertSql(withFlag: boolean, withBands: boolean): string {
-  const flagCol = withFlag ? ', notify_maturity_approaching' : '';
-  const flagPlaceholder = withFlag ? ', ?' : '';
+function thresholdsUpsertSql(withFlag: boolean, withBands: boolean, withOutflow = false): string {
+  const flagCol = (withFlag ? ', notify_maturity_approaching' : '') + (withOutflow ? ', notify_vault_outflow' : '');
+  const flagPlaceholder = (withFlag ? ', ?' : '') + (withOutflow ? ', ?' : '');
   const bandArm = withBands
     ? `warn_hf = excluded.warn_hf,
          alert_hf = excluded.alert_hf,
          critical_hf = excluded.critical_hf,
          `
     : '';
-  const flagArm = withFlag
-    ? `notify_maturity_approaching = excluded.notify_maturity_approaching,
+  const flagArm =
+    (withFlag
+      ? `notify_maturity_approaching = excluded.notify_maturity_approaching,
          `
-    : '';
+      : '') +
+    (withOutflow
+      ? `notify_vault_outflow = excluded.notify_vault_outflow,
+         `
+      : '');
   return `INSERT INTO user_thresholds
          (wallet, chain_id, warn_hf, alert_hf, critical_hf, push_channel, locale${flagCol}, settings_issued_at, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?${flagPlaceholder}, ?, ?, ?)
@@ -184,6 +207,7 @@ async function runUpsert(stmt: D1PreparedStatement): Promise<ThresholdsUpsertOut
     changes = Number(res.meta?.changes ?? 0);
   } catch (err) {
     if (isMissingOrderColumn(err)) throw new SettingsOrderUnavailableError(err);
+    if (isMissingOutflowColumn(err)) throw new OutflowStorageUnavailableError(err);
     throw err;
   }
   return changes > 0 ? 'applied' : 'superseded';
@@ -197,9 +221,10 @@ async function upsertThresholdsLegacy(
   t: ThresholdsUpsert,
   now: number,
 ): Promise<ThresholdsUpsertOutcome> {
+  const withOutflow = t.notify_vault_outflow !== undefined;
   return runUpsert(
     db
-      .prepare(thresholdsUpsertSql(false, hasBands(t)))
+      .prepare(thresholdsUpsertSql(false, hasBands(t), withOutflow))
       .bind(
         t.wallet.toLowerCase(),
         t.chain_id,
@@ -208,11 +233,29 @@ async function upsertThresholdsLegacy(
         t.critical_hf ?? DEFAULT_BANDS.critical_hf,
         t.push_channel ?? null,
         t.locale ?? 'en',
+        ...(withOutflow ? [outflowValue(t.notify_vault_outflow)] : []),
         t.issued_at,
         now,
         now,
       ),
   );
+}
+
+/** The stored form of the outflow choice: 1, 0, or NULL for the default. */
+function outflowValue(v: boolean | null | undefined): number | null {
+  return v === true ? 1 : v === false ? 0 : null;
+}
+
+/** #3434 — whether this database keeps the vault outflow choice (migration
+ *  0148). `GET /thresholds/fields` names the setting only then, so an app
+ *  offers no choice a save would be refused for. Null when the read failed. */
+export async function keepsVaultOutflowChoice(db: D1Database): Promise<boolean | null> {
+  try {
+    const res = await db.prepare(`SELECT name FROM pragma_table_info('user_thresholds')`).all<{ name: string }>();
+    return (res.results ?? []).some((r) => r.name === 'notify_vault_outflow');
+  } catch {
+    return null;
+  }
 }
 
 /** Upsert a user's thresholds. Called from the frontend settings page
@@ -232,10 +275,11 @@ export async function upsertThresholds(
   if (t.notify_maturity_approaching === undefined) {
     return upsertThresholdsLegacy(db, t, now);
   }
+  const withOutflow = t.notify_vault_outflow !== undefined;
   try {
     return await runUpsert(
       db
-        .prepare(thresholdsUpsertSql(true, hasBands(t)))
+        .prepare(thresholdsUpsertSql(true, hasBands(t), withOutflow))
         .bind(
           t.wallet.toLowerCase(),
           t.chain_id,
@@ -245,14 +289,16 @@ export async function upsertThresholds(
           t.push_channel ?? null,
           t.locale ?? 'en',
           t.notify_maturity_approaching ? 1 : 0,
+          ...(withOutflow ? [outflowValue(t.notify_vault_outflow)] : []),
           t.issued_at,
           now,
           now,
         ),
     );
   } catch (err) {
-    // A schema without the order column (#3836) is its own refusal.
-    if (err instanceof SettingsOrderUnavailableError) throw err;
+    // A schema without the order column (#3836), or without the outflow
+    // column (#3434), is its own refusal.
+    if (err instanceof SettingsOrderUnavailableError || err instanceof OutflowStorageUnavailableError) throw err;
     // Rollout window — migration 0027 not applied yet. Only the
     // missing-column condition gets special handling; anything else
     // (transient D1 failure, constraint error) propagates untouched.

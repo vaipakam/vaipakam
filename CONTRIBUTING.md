@@ -1,6 +1,6 @@
 # Contributing to Vaipakam
 
-Thanks for your interest in Vaipakam — a decentralised P2P lending,
+Thanks for your interest in Vaipakam — a vault-to-vault lending,
 borrowing, and NFT-rental platform built on the EIP-2535 Diamond
 Standard.
 

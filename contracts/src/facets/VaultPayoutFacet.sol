@@ -7,6 +7,7 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibOutflowLimiter} from "../libraries/LibOutflowLimiter.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
@@ -49,10 +50,6 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
     /// @notice A secondary signer co-signed queued payout `id`.
     /// @custom:event-category state-change/vault-mutation
     event PayoutCosigned(address indexed account, uint256 indexed id, address indexed signer);
-
-    function _requireLiveOrEscape() private view {
-        LibProtectedAccount.requireLiveOrEscape();
-    }
 
     function _escapeOpen() private view returns (bool) {
         return LibProtectedAccount.escapeOpen();
@@ -111,22 +108,28 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
      *         longer allowed is CANCELLED instead of paid (the asset stays in
      *         the vault). The recipient is screened fail-closed, as a claim
      *         is: a flagged recipient's row stays queued, never lost. Runs
-     *         during a long pause once the escape route is open.
+     *         during a long pause once the escape route is open (VLT-702).
      * @param id The pending payout.
      * @return delivered What the recipient measurably received (the amount
      *         for an NFT); zero when the row was cancelled.
      */
     function releasePayout(uint256 id) external nonReentrant returns (uint256 delivered) {
-        _requireLiveOrEscape();
+        bool escaping = LibProtectedAccount.requireLiveOrEscape();
         LibVaipakam.PendingPayout storage row = LibVaipakam.storageSlot().pendingPayouts[id];
         if (LibProtectedAccount.releaseCancels(row)) {
             LibProtectedAccount.cancelPayout(id, address(this));
             return 0;
         }
-        LibVaipakam.PendingPayout storage p = LibProtectedAccount.beginRelease(id);
+        // #3206 — the withdrawal limit: the whole row, or the part the rooms
+        // allow now (the rest keeps its place); refused while the price is
+        // not vouched for. The escape pays the whole row and is counted.
+        (uint256 part, uint128 share) = LibOutflowLimiter.hookRelease(
+            row.user, row.kind, row.asset, row.amount, row.limitValue, escaping
+        );
+        LibVaipakam.PendingPayout storage p = LibProtectedAccount.beginRelease(id, part, share);
         LibVaipakam.assertRecipientNotBarred(p.recipient);
-        delivered = _pay(p.kind, p.user, p.asset, p.tokenId, p.amount, p.recipient, OutflowReason.PAYOUT_RELEASE);
-        LibProtectedAccount.recordReleased(id, delivered);
+        delivered = _pay(p.kind, p.user, p.asset, p.tokenId, part, p.recipient, OutflowReason.PAYOUT_RELEASE);
+        LibProtectedAccount.recordReleased(id, part, delivered);
     }
 
     /// @dev #3205 part 2 — through the one policy: the owner's wallet (the
@@ -163,7 +166,8 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
     }
 
     /// @notice Cancel queued payout `id`; the asset stays in the vault. Works
-    ///         during a pause. Caller: the account's manager or a signer.
+    ///         during a pause. Caller: the account's manager or a signer
+    ///         (VLT-705).
     function cancelPayout(uint256 id) external nonReentrant {
         address account = LibVaipakam.storageSlot().pendingPayouts[id].user;
         if (msg.sender != LibProtectedAccount.manager(account) && !LibProtectedAccount.isSigner(account, msg.sender)) {
@@ -194,7 +198,7 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
      * @param amount  Units (one for an ERC-721).
      */
     function escapeWithdraw(uint8 kind, address asset, uint256 tokenId, uint256 amount) external nonReentrant {
-        if (!_escapeOpen()) revert LibProtectedAccount.EscapeClosed();
+        if (!_escapeOpen()) revert LibProtectedAccount.EscapeClosed(LibProtectedAccount.escapeOpensAt());
         if (LibProtectedAccount.isProtected(msg.sender)) revert EscapeNotForProtected(msg.sender);
         // Funds out: a barred wallet does not escape with them either.
         LibVaipakam.assertRecipientNotBarred(msg.sender);
@@ -205,6 +209,9 @@ contract VaultPayoutFacet is DiamondReentrancyGuard {
         uint256 own = LibDepositoryLedger.holding(msg.sender, asset, tokenId);
         if (amount > own) revert LibProtectedAccount.AmountExceedsFree(amount, own);
         LibDepositoryLedger.debit(msg.sender, asset, tokenId, amount);
+        // #3206 — the escape never waits for the withdrawal limit; it is
+        // counted, so the account's later withdrawals see it.
+        LibOutflowLimiter.hookWithdraw(msg.sender, kind, asset, amount, false, true);
         // #3246 part 2 — whenever a recovery address is in force (an account
         // that set one and then switched protected mode off keeps it), the
         // escape pays it and not the owner wallet (4.4).

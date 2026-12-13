@@ -8,6 +8,11 @@ import {DeployDiamond} from "../../script/DeployDiamond.s.sol";
 import {RefreshAllFacetsInPlace} from "../../script/RefreshAllFacetsInPlace.s.sol";
 import {DiamondFacetNames} from "./DiamondFacetNames.sol";
 import {SwapToRepayIntentFacet} from "../../src/facets/SwapToRepayIntentFacet.sol";
+import {FlashLoanFacet} from "../../src/facets/FlashLoanFacet.sol";
+import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
+import {OracleAdminFacet} from "../../src/facets/OracleAdminFacet.sol";
+import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
+import {IProtocolRegistryReader} from "../../src/interfaces/IProtocolRegistryReader.sol";
 
 /**
  * @title  RefreshScriptFacetParityTest
@@ -112,6 +117,21 @@ contract RefreshItemsProbe is RefreshAllFacetsInPlace {
     function requireSlice3Diamond(address diamond) external view {
         _requireSlice3Diamond(diamond);
     }
+
+    /// #3748 — the flash refusal `refresh()` runs before deploying anything.
+    function requireFlashDiamond(address diamond) external view {
+        _requireFlashDiamond(diamond);
+    }
+
+    /// #3206 — the withdrawal-limit refusal `refresh()` runs before deploying anything.
+    function requireOutflowLimitDiamond(address diamond) external view {
+        _requireOutflowLimitDiamond(diamond);
+    }
+
+    /// #3973 — the beacon-expiry refusal `refresh()` runs before deploying anything.
+    function requireBeaconSignedExpiry(address diamond) external view {
+        _requireBeaconSignedExpiry(diamond);
+    }
 }
 
 contract RefreshScriptFacetParityTest is Test, DiamondFacetNames {
@@ -185,6 +205,86 @@ contract RefreshScriptFacetParityTest is Test, DiamondFacetNames {
 
         vm.expectRevert(abi.encodeWithSelector(RefreshAllFacetsInPlace.PredatesSlice3FillLock.selector, diamond));
         probe.requireSlice3Diamond(diamond);
+    }
+
+    /// @notice #3748 — the in-place refresh refuses a Diamond from before flash lending, whose
+    ///         fallback refuses the vault's `flashContinue` under the fill lock. Straddle: a Diamond
+    ///         the deploy script builds today passes the same check.
+    function test_RefreshScript_RefusesADiamondBeforeFlashLending() public {
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        vm.setEnv("DEPLOY_SKIP_ARTIFACTS", "true");
+        DeployDiamond deployScript = new DeployDiamond();
+        address deployer = vm.addr(DEPLOYER_KEY);
+        deployScript.runWith(deployer, TREASURY, DEPLOYER_KEY);
+        address diamond = deployScript.diamond();
+        RefreshItemsProbe probe = new RefreshItemsProbe();
+        probe.requireFlashDiamond(diamond); // straddle: today's Diamond passes
+
+        bytes4[] memory sels = new bytes4[](1);
+        sels[0] = FlashLoanFacet.flashLoan.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut({
+            facetAddress: address(0),
+            action: IDiamondCut.FacetCutAction.Remove,
+            functionSelectors: sels
+        });
+        vm.prank(deployer);
+        IDiamondCut(diamond).diamondCut(cuts, address(0), "");
+        assertEq(IDiamondLoupe(diamond).facetAddress(sels[0]), address(0), "fixture-live: the flash marker is unrouted");
+
+        vm.expectRevert(abi.encodeWithSelector(RefreshAllFacetsInPlace.PredatesFlashEntryLock.selector, diamond));
+        probe.requireFlashDiamond(diamond);
+    }
+
+    /// @notice #3206 — the in-place refresh refuses a Diamond whose registry has no
+    ///         withdrawal-limit settings: the refreshed hooks would refuse every withdrawal,
+    ///         payout release and escape (`OutflowLimitUnset`). Straddle: a Diamond the deploy
+    ///         script builds today passes the same check.
+    function test_RefreshScript_RefusesADiamondWithoutTheOutflowLimitPointer() public {
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        vm.setEnv("DEPLOY_SKIP_ARTIFACTS", "true");
+        DeployDiamond deployScript = new DeployDiamond();
+        address deployer = vm.addr(DEPLOYER_KEY);
+        deployScript.runWith(deployer, TREASURY, DEPLOYER_KEY);
+        address diamond = deployScript.diamond();
+        RefreshItemsProbe probe = new RefreshItemsProbe();
+        probe.requireOutflowLimitDiamond(diamond); // straddle: today's Diamond passes
+
+        address registry = OracleAdminFacet(diamond).getProtocolRegistry();
+        assertTrue(
+            IProtocolRegistryReader(registry).pointer(RegistryKeys.OUTFLOW_LIMIT) != address(0),
+            "fixture-live: today's deploy seeds the pointer"
+        );
+        // A registry from before #3206: the pointer was never set.
+        vm.mockCall(
+            registry,
+            abi.encodeWithSelector(IProtocolRegistryReader.pointer.selector, RegistryKeys.OUTFLOW_LIMIT),
+            abi.encode(address(0))
+        );
+        vm.expectRevert(abi.encodeWithSelector(RefreshAllFacetsInPlace.PredatesOutflowLimit.selector, diamond));
+        probe.requireOutflowLimitDiamond(diamond);
+    }
+
+    /// @notice #3973 — the in-place refresh refuses a Diamond whose vault beacon predates the
+    ///         signed steps' expiry (the beacon is not upgradeable, and its setup runs once).
+    ///         Straddle: a Diamond the deploy script builds today passes the same check.
+    function test_RefreshScript_RefusesABeaconBeforeSignedExpiry() public {
+        // forge-lint: disable-next-line(unsafe-cheatcode)
+        vm.setEnv("DEPLOY_SKIP_ARTIFACTS", "true");
+        DeployDiamond deployScript = new DeployDiamond();
+        address deployer = vm.addr(DEPLOYER_KEY);
+        deployScript.runWith(deployer, TREASURY, DEPLOYER_KEY);
+        address diamond = deployScript.diamond();
+        RefreshItemsProbe probe = new RefreshItemsProbe();
+        probe.requireBeaconSignedExpiry(diamond); // straddle: today's Diamond passes
+
+        // An older beacon: code that answers no `pinChangeDigest(address,uint256,uint64)`.
+        address beacon = VaultFactoryFacet(diamond).getVaultBeacon();
+        vm.etch(beacon, hex"60006000fd");
+        vm.expectRevert(
+            abi.encodeWithSelector(RefreshAllFacetsInPlace.PredatesBeaconSignedExpiry.selector, diamond, beacon)
+        );
+        probe.requireBeaconSignedExpiry(diamond);
     }
 
     function test_AtomicCutGroup_MembershipIsPinned() public {

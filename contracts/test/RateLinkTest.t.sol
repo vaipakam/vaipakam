@@ -10,6 +10,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
@@ -366,7 +367,7 @@ contract RateLinkTest is SetupTest {
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
         (LibAcceptTerms.AcceptTerms memory t, bytes memory sig) = _terms(offerId, 600, false);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(OfferAcceptFacet.OfferTermsMismatch.selector, uint8(8)));
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.OfferTermsMismatch.selector, uint8(8)));
         OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
     }
 

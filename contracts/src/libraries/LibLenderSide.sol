@@ -192,7 +192,14 @@ library LibLenderSide {
     ///         everything the lender side will receive has arrived. An advance
     ///         still open closes, any part unpaid stated as its shortfall, and
     ///         what is set aside for it moves to the slot owner first.
+    ///         #3396 — refused while an open-loan record parked on the loan
+    ///         is not yet released: that record is part of what the lender
+    ///         side is owed, and once the claim is final nothing could pay it.
+    ///         Every terminal of the lender side passes here, so none can
+    ///         skip the wait.
     function markFinalClaimed(LibVaipakam.Storage storage s, uint256 loanId) internal {
+        uint256 heldOpen = s.parkedHeldCount[loanId];
+        if (heldOpen != 0) revert IVaipakamErrors.HeldLenderLegsParked(loanId, heldOpen);
         if (s.advances[loanId].open || LibAdvance.hasSetAside(s, loanId)) {
             _call(abi.encodeCall(ILenderSideHost.settleAtTake, (loanId, true)));
         }

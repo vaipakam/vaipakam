@@ -118,11 +118,13 @@ describe('the stagger reduces real dispatched work', () => {
       [
         'autoLifecycle', // bounded drain, no urgency ordering
         'commitmentReport', // resumes a persisted frontier
+        'crossCheckReading', // a silent source's wait opens a run after it is announced, and close-outs on the asset wait for it; no staggered minute is free (#4009)
         'exitRunner', // due ahead of a liquidation; no staggered minute is free (#3752)
         'keeperFeeBalance', // fees spike in the crash that makes liquidations due (#3365)
         'liquidator', // protocol safety
         'liquidityConfidence', // demotes with no window
         'matcher', // user-visible latency
+        'sanctionsFreshness', // paced hourly per chain inside; no staggered minute is free (#4319)
         'prepayAutoList', // a one-hour grace window, every minute of it unlisted is lost
         'protectedAccount', // due the second a delay ends; no staggered minute is free
         'rateReferenceUpdate', // no staggered minute is free; writes each series at its own interval (#3337)

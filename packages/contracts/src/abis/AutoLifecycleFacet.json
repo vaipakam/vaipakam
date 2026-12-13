@@ -343,6 +343,11 @@
   },
   {
     "type": "error",
+    "name": "PriceReadEmptyRevert",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "PriceReadOutOfGas",
     "inputs": []
   },
@@ -409,6 +414,11 @@
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "SanctionsOracleUnavailable",
+    "inputs": []
   },
   {
     "type": "error",

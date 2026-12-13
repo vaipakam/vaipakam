@@ -204,7 +204,7 @@ class FakeBeacon {
   getBlockNumber = async () => HEAD;
   getBlock = async ({ blockTag }: { blockTag?: string } = {}) => (blockTag === 'finalized' ? { number: FINAL, timestamp: this.now - 60n } : { number: HEAD, timestamp: this.now });
   getTransactionCount = async () => 7;
-  waitForTransactionReceipt = async () => ({ status: 'success', logs: this.dropLogs ? [] : this.lastLogs, blockNumber: HEAD + 1n });
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: this.dropLogs ? [] : this.lastLogs, blockNumber: HEAD + 1n });
 
   client(): PublicClient {
     return this as unknown as PublicClient;

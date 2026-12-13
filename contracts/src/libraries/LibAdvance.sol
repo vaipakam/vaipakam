@@ -48,7 +48,7 @@ library LibAdvance {
     ///         so the lock has no end date of its own. A view: the registry
     ///         is refreshed by the state-changing paths, never here.
     function waitsOnFlaggedPayee(LibVaipakam.Storage storage s, uint256 loanId) internal view returns (bool) {
-        return hasSetAside(s, loanId) && s.sanctionsConfirmedFlagged[s.advances[loanId].slotOwner];
+        return hasSetAside(s, loanId) && LibVaipakam.confirmedFlagged(s.advances[loanId].slotOwner);
     }
 
     /// @notice Reverts {AdvanceLocksPosition} while an advance is open on

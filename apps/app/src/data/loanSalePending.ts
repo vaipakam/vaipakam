@@ -334,7 +334,8 @@ export function useLoanSalePending(
       }
       const loanActive = live.status === LOAN_STATUS_ACTIVE;
       // #4245 — the chain's own rule for the listing route the lock read
-      // just found; the indexer's verdict only when that read fails.
+      // just found. The card states a route's fate only from this read; when
+      // it fails the verdict is unknown (the indexer only names the offer).
       const positionMoved: FlowMoved = !listed
         ? 'no'
         : await chainRouteVerdict(
@@ -346,7 +347,6 @@ export function useLoanSalePending(
                 POSITION_ROUTE.EarlyWithdrawalSale,
                 latestBlock.number!,
               ),
-            resolvedId !== null ? boundOfferMoved(flows, 'loanSale', resolvedId).moved : indexed.moved,
           );
       const { fillable, completable } = !listed || positionMoved === 'yes'
         ? { fillable: 'no' as const, completable: 'no' as const }

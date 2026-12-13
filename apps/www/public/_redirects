@@ -23,3 +23,26 @@
 /ar/buy-vpfi /ar/vpfi 301
 /ta/buy-vpfi /ta/vpfi 301
 /ko/buy-vpfi /ko/vpfi 301
+
+# /overview, /whitepaper → the help pages (#4397): the short names people
+# type and search engines have seen; they were never pages of their own.
+/overview /help/overview 301
+/whitepaper /help/technical 301
+/es/overview /es/help/overview 301
+/es/whitepaper /es/help/technical 301
+/fr/overview /fr/help/overview 301
+/fr/whitepaper /fr/help/technical 301
+/de/overview /de/help/overview 301
+/de/whitepaper /de/help/technical 301
+/ja/overview /ja/help/overview 301
+/ja/whitepaper /ja/help/technical 301
+/zh/overview /zh/help/overview 301
+/zh/whitepaper /zh/help/technical 301
+/hi/overview /hi/help/overview 301
+/hi/whitepaper /hi/help/technical 301
+/ar/overview /ar/help/overview 301
+/ar/whitepaper /ar/help/technical 301
+/ta/overview /ta/help/overview 301
+/ta/whitepaper /ta/help/technical 301
+/ko/overview /ko/help/overview 301
+/ko/whitepaper /ko/help/technical 301

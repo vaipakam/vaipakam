@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildAlertSettingsMessage, buildTelegramLinkMessage, buildTelegramTestMessage, buildTelegramUnlinkMessage } from '@vaipakam/lib/alertsMessage';
+import { buildAlertSettingsMessage, buildTelegramLinkMessage, buildTelegramStatusMessage, buildTelegramTestMessage, buildTelegramUnlinkMessage } from '@vaipakam/lib/alertsMessage';
 import { alertBody, alertMessage, alertRoute, bandsProblem, parseBand, parsePushStatus, readAlertAnswer } from './alerts';
-import { parseKnown, readKnown, writeKnown } from './known';
+import { parseKnown, readKnown, recordAnswer, writeKnown } from './known';
 
 const W = '0xAbCdEf0000000000000000000000000000000001' as const;
 const SIG = '0x1234' as const;
@@ -13,6 +13,7 @@ describe('alert messages and bodies', () => {
     expect(alertMessage('link', W, 84532, 100, KH)).toBe(buildTelegramLinkMessage(W, 84532, 100, KH));
     expect(alertMessage('unlink', W, 84532, 100, KH)).toBe(buildTelegramUnlinkMessage(W, 84532, 100, KH));
     expect(alertMessage('test-alert', W, 84532, 100, KH)).toBe(buildTelegramTestMessage(W, 84532, 100, KH));
+    expect(alertMessage('link-status', W, 84532, 100, KH)).toBe(buildTelegramStatusMessage(W, 84532, 100, KH));
     const save = { dueDateReminders: false } as const;
     expect(alertMessage({ save }, W, 84532, 100, KH)).toBe(buildAlertSettingsMessage(W, 84532, save, 100, KH));
   });
@@ -21,6 +22,7 @@ describe('alert messages and bodies', () => {
     expect(alertRoute('link')).toEqual({ method: 'POST', path: '/link/telegram' });
     expect(alertRoute('unlink')).toEqual({ method: 'POST', path: '/unlink/telegram' });
     expect(alertRoute('test-alert')).toEqual({ method: 'POST', path: '/telegram/test' });
+    expect(alertRoute('link-status')).toEqual({ method: 'POST', path: '/telegram/status' });
     expect(alertRoute({ save: {} })).toEqual({ method: 'PUT', path: '/thresholds' });
   });
 
@@ -141,6 +143,41 @@ describe('answers', () => {
       ['link', 500, null, 'other'],
     ];
     for (const [action, status, data, problem] of cases) expect(readAlertAnswer(action, status, data)).toEqual({ ok: false, problem, status });
+  });
+});
+
+describe('the link status read (#3573)', () => {
+  const ok = (over: Record<string, unknown>) => ({ ok: true, chain_id: 84532, linked: true, linked_at: 5, pending: null, ...over });
+  it('reads a link, none, and a waiting removal or chat move', () => {
+    expect(readAlertAnswer('link-status', 200, ok({}))).toEqual({ ok: true, action: 'link-status', chainId: 84532, linked: true, linkedAt: 5, pending: null });
+    expect(readAlertAnswer('link-status', 200, ok({ linked: false, linked_at: null }))).toEqual({ ok: true, action: 'link-status', chainId: 84532, linked: false });
+    expect(readAlertAnswer('link-status', 200, ok({ pending: { kind: 'unlink', delay_seconds: 60, requested_at: 1, effective_at: null } }))).toMatchObject({
+      pending: { kind: 'unlink', effectiveAt: null },
+    });
+    expect(readAlertAnswer('link-status', 200, ok({ pending: { kind: 'replace', effective_at: 1_800_000_000 } }))).toMatchObject({
+      pending: { kind: 'replace', effectiveAt: 1_800_000_000 },
+    });
+  });
+  it('never reads an odd answer as a status', () => {
+    for (const bad of [ok({ linked: 'yes' }), ok({ chain_id: 'x' }), ok({ pending: { kind: 'move', effective_at: null } }), ok({ pending: { kind: 'unlink', effective_at: 'soon' } }), ok({ linked: false, pending: { kind: 'unlink', effective_at: null } }), { ...ok({}), ok: false }]) {
+      expect(readAlertAnswer('link-status', 200, bad)).toEqual({ ok: false, problem: 'other', status: 200 });
+    }
+    expect(readAlertAnswer('link-status', 503, { error: 'status-unavailable' })).toEqual({ ok: false, problem: 'status-unavailable', status: 503 });
+    expect(readAlertAnswer('link-status', 409, { error: 'request-already-used' })).toEqual({ ok: false, problem: 'used', status: 409 });
+  });
+  it("replaces this network's hold with the service's answer, and leaves other networks'", () => {
+    const w = '0x00000000000000000000000000000000000000b1' as const;
+    recordAnswer(84532, w, 'unlink', { ok: true, action: 'unlink', scope: 'chain', pending: [{ chainId: 84532, effectiveAt: null }] }, 1);
+    writeKnown(421614, w, { held: { at: 1, pending: [{ chainId: 421614, effectiveAt: 9 }] } });
+    recordAnswer(84532, w, 'link-status', { ok: true, action: 'link-status', chainId: 84532, linked: true, linkedAt: 1, pending: { kind: 'unlink', effectiveAt: 500 } }, 2);
+    expect(readKnown(84532, w).held).toEqual({ at: 2, pending: [{ chainId: 84532, effectiveAt: 500 }] });
+    // No removal waiting any more: the hold here is gone. A chat move holds nothing.
+    recordAnswer(84532, w, 'link-status', { ok: true, action: 'link-status', chainId: 84532, linked: true, linkedAt: 1, pending: { kind: 'replace', effectiveAt: 600 } }, 3);
+    expect(readKnown(84532, w).held).toEqual({ at: 3, pending: [] });
+    expect(readKnown(421614, w).held).toEqual({ at: 1, pending: [{ chainId: 421614, effectiveAt: 9 }] });
+    // An answer about another network changes nothing here.
+    recordAnswer(84532, w, 'link-status', { ok: true, action: 'link-status', chainId: 1, linked: false }, 4);
+    expect(readKnown(84532, w).held?.at).toBe(3);
   });
 });
 

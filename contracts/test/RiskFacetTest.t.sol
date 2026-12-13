@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
+import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
@@ -125,6 +126,7 @@ import {ZeroExProxyMock} from "./mocks/ZeroExProxyMock.sol";
 import {MockZeroExLegacyAdapter} from "./mocks/MockZeroExLegacyAdapter.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
@@ -561,7 +563,9 @@ contract RiskFacetTest is Test {
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
-        cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
+        cuts = LibTestAcceptTermsCut.withAcceptTermsHost(
+            LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
+        ); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
         IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
         LibTestSettlementLeg.install(address(diamond)); // #3669
@@ -4190,7 +4194,20 @@ contract RiskFacetTest is Test {
     ///      into a partial-liquidatable state, then exercise the full
     ///      partial-liquidation flow and confirm the mutation.
     function testPartialLiq_HappyPath_RestoresHFFromNarrowDistress() public {
-        uint256 loanId = createAndAcceptOffer();
+        _partialLiqHappyPath(false);
+    }
+
+    /// @dev #3396 treasury-legs ruling — the partial liquidation's handling
+    ///      fee and interest share, refused by the treasury, wait in the
+    ///      borrower's vault, and the partial liquidation completes.
+    function testPartialLiq_TreasuryShareParks() public {
+        uint256 loanId = _partialLiqHappyPath(true);
+        address b = LoanFacet(address(diamond)).getLoanDetails(loanId).borrower;
+        assertGt(RefuseTreasury.parked(address(diamond), b, mockERC20), 0, "the treasury shares parked");
+    }
+
+    function _partialLiqHappyPath(bool refuseTreasury) internal returns (uint256 loanId) {
+        loanId = createAndAcceptOffer();
         LibVaipakam.Loan memory loanBefore = LoanFacet(address(diamond))
             .getLoanDetails(loanId);
         // Sanity: the fixture's collateral is the second mock token.
@@ -4235,6 +4252,7 @@ contract RiskFacetTest is Test {
         // (floor $2k > the position's entry size) so this pre-#395 happy-path
         // assertion still exercises.
         AdminFacet(address(diamond)).setPartialLiquidationSizing(0, 0, 2_000e18);
+        if (refuseTreasury) RefuseTreasury.refuse(address(diamond));
         // Execute the 50% partial liquidation.
         RiskFacet(address(diamond)).triggerPartialLiquidation(
             loanId,
@@ -4958,7 +4976,9 @@ contract RiskFacetTest is Test {
             abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
             abi.encode(HF_SCALE - 1)
         );
-        // Mark sequencer unhealthy — the partial path's first check.
+        // Mark sequencer unhealthy — the partial path's first check. Since
+        // #4003 the entries ask the recording read, which also records a
+        // recovery; it answers what the view would.
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
@@ -5126,6 +5146,7 @@ contract RiskFacetTest is Test {
     function testTriggerLiquidationDiscounted_RevertsSequencerUnhealthy() public {
         uint256 loanId = createAndAcceptOffer();
         TestMutatorFacet(address(diamond)).setDiscountPathEnabledRaw(true);
+        // The entry asks the recording read (#4003).
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(OracleFacet.sequencerHealthyRecording.selector),
@@ -5395,6 +5416,27 @@ contract RiskFacetTest is Test {
             "loan should be Defaulted"
         );
 
+        vm.clearMockedCalls();
+    }
+
+    /// @notice #3396 second treasury-legs ruling — a frozen treasury never
+    ///         stops a liquidation: the discounted liquidation's treasury
+    ///         share comes out of the liquidator's payment and waits in the
+    ///         liquidator's vault.
+    function testTriggerLiquidationDiscounted_TreasuryShareParksWithLiquidator() public {
+        uint256 loanId = createAndAcceptOffer();
+        vm.warp(block.timestamp + 15 days);
+        _mockDiscountPathHappy(loanId);
+        deal(mockERC20, address(this), 4000 ether);
+        IERC20(mockERC20).approve(address(diamond), 4000 ether);
+        RefuseTreasury.refuse(address(diamond));
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(loanId, "");
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "the liquidation completed"
+        );
+        assertGt(RefuseTreasury.parked(address(diamond), address(this), mockERC20), 0, "parked with the liquidator");
         vm.clearMockedCalls();
     }
 
@@ -5738,7 +5780,7 @@ contract RiskFacetTest is Test {
     /// @dev #1955 — run ONE partial liquidation on an existing loan, optionally
     ///      stamping the lender `Full` first, and return what the treasury took
     ///      and what the lender received. The lender's share lands in their
-    ///      WALLET: `holdActiveLenderResident`'s clean branch is a direct
+    ///      WALLET: `holdLenderResidentOrPark`'s clean branch is a direct
     ///      transfer (only the frozen branch vaults, and it vaults to the STORED
     ///      lender deliberately).
     function _partialAndMeasure(
@@ -5818,7 +5860,7 @@ contract RiskFacetTest is Test {
         // Partial liquidation is the ONE recovery entry that pays the holder
         // DIRECTLY: it writes no `lenderClaims` row, so there is no
         // `ownerOf`-gated claim behind the deposit to correct a stale address,
-        // and `holdActiveLenderResident` resolves the resident itself
+        // and `holdLenderResidentOrPark` resolves the resident itself
         // (RiskFacet:1239-1257). The measured party therefore has to be the
         // HOLDER — measuring `lenderAddr` here reported a zero lender delta
         // against a real treasury reduction, which is the misrouted-principal

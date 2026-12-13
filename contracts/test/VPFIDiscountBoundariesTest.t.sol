@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 
 import {VPFIToken} from "../src/token/VPFIToken.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
@@ -42,7 +43,7 @@ contract VPFIDiscountBoundariesTest is SetupTest {
             VPFIToken.initialize,
             (address(this), address(this), address(this))
         );
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), initData);
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initData))));
         vpfi = VPFIToken(address(proxy));
 
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);

@@ -12,7 +12,15 @@
  */
 import { keccak256, toHex, verifyMessage, type Hex } from 'viem';
 import type { Page } from '@playwright/test';
-import { buildAlertSettingsMessage, buildTelegramLinkMessage, buildTelegramTestMessage, buildTelegramUnlinkMessage, isRequestKey, requestKeyHash } from '@vaipakam/lib/alertsMessage';
+import {
+  buildAlertSettingsMessage,
+  buildTelegramLinkMessage,
+  buildTelegramStatusMessage,
+  buildTelegramTestMessage,
+  buildTelegramUnlinkMessage,
+  isRequestKey,
+  requestKeyHash,
+} from '@vaipakam/lib/alertsMessage';
 import { scenario } from '../lib/chain';
 import { agentState, controlAgent, type AgentRequest } from '../lib/stub';
 import { closeOutOnly, connectWallet, expect, test } from '../lib/wallet';
@@ -69,11 +77,35 @@ test('Telegram is linked with a code, proven by a test alert, and unlinked, each
   await signedBy(await lastRequest('/telegram/test'), me, buildTelegramTestMessage);
   await expect(card.getByTestId('alert-telegram-state')).toContainText('Linked: a test alert from here reached the chat at');
 
-  // What this browser did survives a reload; a second test within a minute waits.
+  // What this browser did survives a reload, labelled as only that: the
+  // link's status is the service's answer (#3573). A second test within a
+  // minute waits.
   await page.reload();
   await expect(page.getByTestId('alert-telegram-state')).toContainText('Linked: a test alert from here reached the chat at', { timeout: 30_000 });
+  await expect(page.getByTestId('alert-telegram-status')).toHaveAttribute('data-status', 'unread');
   await page.getByTestId('alert-telegram-test').click();
   await expect(page.getByTestId('alert-run')).toHaveAttribute('data-problem', 'cooldown', { timeout: 30_000 });
+
+  // #3573 — the signed status read: the service's answer replaces the
+  // browser's line; a removal waiting under protected mode is named with its
+  // time; a read the service cannot answer says the status is not known.
+  await page.getByTestId('alert-telegram-status-check').click();
+  await expect(page.getByTestId('alert-telegram-status')).toHaveAttribute('data-status', 'linked', { timeout: 30_000 });
+  await expect(page.getByTestId('alert-telegram-status')).toContainText('The alert service has Telegram linked for this wallet on Base Sepolia');
+  await expect(page.getByTestId('alert-telegram-state')).toHaveCount(0);
+  await signedBy(await lastRequest('/telegram/status'), me, buildTelegramStatusMessage);
+  await controlAgent({
+    next: { path: '/telegram/status', status: 200, body: { ok: true, chain_id: 84532, linked: true, linked_at: 1_700_000_000, pending: { kind: 'unlink', delay_seconds: 86_400, requested_at: 1_700_000_100, effective_at: 1_800_000_000 } } },
+  });
+  await page.getByTestId('alert-telegram-status-check').click();
+  await expect(page.getByTestId('alert-telegram-status-pending')).toContainText('A removal is waiting: protected mode keeps every alert going to this chat until Jan 15, 2027', { timeout: 30_000 });
+  await controlAgent({ next: { path: '/telegram/status', status: 503, body: { error: 'status-unavailable' } } });
+  await page.getByTestId('alert-telegram-status-check').click();
+  await expect(page.getByTestId('alert-telegram-status')).toHaveAttribute('data-status', 'failed', { timeout: 30_000 });
+  await expect(page.getByTestId('alert-telegram-status')).toContainText('so whether Telegram is linked on Base Sepolia is not known');
+  await expect(page.getByTestId('alert-run')).toHaveAttribute('data-problem', 'status-unavailable');
+  // The browser's own line is back, and says it is only that.
+  await expect(page.getByTestId('alert-telegram-state')).toContainText('Linked: a test alert from here reached the chat at');
 
   await page.getByTestId('alert-telegram-unlink').click();
   await expect(page.getByTestId('alert-run')).toContainText('Telegram alerts are disconnected for this wallet on every network.', { timeout: 30_000 });

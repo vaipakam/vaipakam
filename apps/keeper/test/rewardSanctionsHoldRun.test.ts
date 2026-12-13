@@ -143,7 +143,7 @@ class FakeDiamond {
     }
   }
 
-  waitForTransactionReceipt = async () => ({ status: 'success' as const, logs: [] });
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success' as const, logs: [] });
   getTransactionReceipt = async () => ({ status: 'success' as const, logs: [] });
 
   client(): PublicClient {

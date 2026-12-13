@@ -13,6 +13,7 @@ import { PrivatePage } from '../pages/private/PrivatePage';
 import { PositionPage } from '../pages/position/PositionPage';
 import { PositionsPage } from '../pages/positions/PositionsPage';
 import { ProtectionPage } from '../pages/protection/ProtectionPage';
+import { CheckupPage } from '../pages/checkup/CheckupPage';
 import { RecoverPage } from '../pages/recover/RecoverPage';
 import { RentPage } from '../pages/rent/RentPage';
 import { RewardsPage } from '../pages/rewards/RewardsPage';
@@ -62,4 +63,5 @@ export const BUILT_PAGES: Readonly<Record<string, ComponentType>> = {
   '/rates': RatesPage,
   '/kit': KitPage,
   '/private': PrivatePage,
+  '/checkup': CheckupPage,
 };

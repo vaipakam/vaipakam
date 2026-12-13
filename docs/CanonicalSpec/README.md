@@ -52,7 +52,7 @@ examples.
 | Code | Domain | Status | Held |
 | --- | --- | --- | --- |
 | PLT | The platform's rules | Canonical. Open until the domains it owes rules to are entered | 2 |
-| VLT | Vaults | Sections 1 to 7 of 8 are canonical. Section 8 is not entered | 4 |
+| VLT | Vaults | Sections 1 to 8 are canonical. Open until the domains it owes rules to are entered | 4 |
 | PRC | Prices | Sections 1 to 7 are canonical. Open until the domains it owes rules to are entered | 9 |
 
 "Held" is the count of statements held outside this folder.

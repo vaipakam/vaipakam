@@ -49,6 +49,7 @@ const EXPECTED_PRIVATE = [
   'keeper_horizon_cursor',
   'keeper_horizon_entry',
   'keeper_market_source_answer',
+  'keeper_nonce_takeover',
   'keeper_ops_alert',
   'keeper_pass_run',
   'keeper_private_nonce',
@@ -56,10 +57,12 @@ const EXPECTED_PRIVATE = [
   'keeper_remit_ack',
   'keeper_remit_ack_frontier',
   'keeper_runner_lease',
+  'keeper_sanctions_freshness',
   'keeper_sanctions_screen',
   'keeper_sanctions_watch',
   'keeper_send',
   'keeper_switch_history',
+  'keeper_tier_alert',
   'keeper_tier_evidence',
   'keeper_work_cursor',
   'keeper_work_open',
@@ -67,6 +70,9 @@ const EXPECTED_PRIVATE = [
   'match_availability_loan_look',
   'match_availability_look_week',
   'match_availability_report',
+  // The fee relayer's limits and spend ledger (#4201).
+  'safety_relayer_limits',
+  'safety_relayer_send',
   'terms_alert_sent',
 ];
 

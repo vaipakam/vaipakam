@@ -55,6 +55,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   loans: EVENT_ROW,
   loan_lifecycle_state: EVENT_ROW,
   rental_rights: EVENT_ROW,
+  user_vaults: not('one row per account, written once from the Diamond\'s UserVaultCreated and never changed after'),
   auto_lend_slot: EVENT_ROW,
   lending_balance: EVENT_ROW,
   swap_to_repay_intents: EVENT_ROW,
@@ -128,6 +129,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   diag_legal_holds: BORN_OFF_CHAIN,
   diag_legal_hold_audit: BORN_OFF_CHAIN,
   user_thresholds: BORN_OFF_CHAIN,
+  view_links: BORN_OFF_CHAIN,
   notify_state: BORN_OFF_CHAIN,
   pre_grace_notify_state: BORN_OFF_CHAIN,
   telegram_links: BORN_OFF_CHAIN,
@@ -138,6 +140,16 @@ const CLASSIFICATION: Record<string, Classification> = {
   failed_tx_cursor: PRODUCER_STATE,
   failed_tx_range: PRODUCER_STATE,
   service_build_history: BORN_OFF_CHAIN,
+  // #4201: the agent admits a signed safety step and the relayer records its outcome.
+  safety_step_queue: BORN_OFF_CHAIN,
+  // #4201: the relayer's display copy of its own address, balance, spend and limits.
+  safety_relayer_status: not('the relayer\'s own display copy of its address, balance, spend and limits, read at a block or written by the relayer, never derived from an event'),
+  // #3434: the agent's owner-alert state.
+  vault_outflow_alert_cursor: not('the owner vault-outflow alert pass\'s own position over stored events, not a figure derived from them'),
+  wallet_delegation_watch: READ,
+  vault_code_alert_cursor: not('the vault code alert pass\'s own position over stored events, not a figure derived from them'),
+  vault_code_proposal: not('the vault code alert pass\'s own record of registry changes, read only by that pass'),
+  vault_code_alert_sent: not('the vault code alert pass\'s own delivery record, not a figure derived from events'),
 };
 
 function migratedSchema(): DatabaseSync {

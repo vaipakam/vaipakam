@@ -86,8 +86,8 @@ library LibForcedSalePlan {
         plan.floorBps = cap;
         plan.debt = debt;
         plan.need = debt
-            + Math.mulDiv(debt, LibVaipakam.cfgLiquidationHandlingFeeBps(), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil)
-            + Math.mulDiv(debt, maxBonusBps(loan.collateralAsset), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil);
+            + Math.mulDiv(debt, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil)
+            + Math.mulDiv(debt, maxBonusBps(loan), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil);
         rate = LibFallback.oracleRate(address(this), loan.collateralAsset, loan.principalAsset);
         (plan.covered, plan.sell, plan.floor) =
             LibSaleSizing.sizeSaleAtRate(rate, plan.need, pledged, cap);
@@ -104,9 +104,10 @@ library LibForcedSalePlan {
     /// @dev `bMax`: the protocol's largest keeper bonus, lowered by the
     ///      collateral's own ceiling when one is set — the same two caps
     ///      {LibEntitlement.liquidatorIncentiveBps} applies to the bonus paid.
-    function maxBonusBps(address collateralAsset) internal view returns (uint256 bps) {
-        bps = LibVaipakam.cfgMaxLiquidatorIncentiveBps();
-        uint256 assetCap = LibVaipakam.storageSlot().assetRiskParams[collateralAsset].liqBonusBps;
+    ///      #3534 — the protocol cap is the loan's own, stamped at origination.
+    function maxBonusBps(LibVaipakam.Loan storage loan) internal view returns (uint256 bps) {
+        bps = LibVaipakam.effectiveMaxLiquidatorIncentiveBps(loan);
+        uint256 assetCap = LibVaipakam.storageSlot().assetRiskParams[loan.collateralAsset].liqBonusBps;
         if (assetCap != 0 && bps > assetCap) bps = assetCap;
     }
 }

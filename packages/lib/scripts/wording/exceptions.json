@@ -1,0 +1,41 @@
+{
+  "$comment": "Files allowed to carry a term a rule in rules.json refuses (#3886). Each entry: file (repository-relative), rule (a rule id), kind ('not-yet-reworded': old wording waiting for its rewrite, a list that may only shrink, held by NOT_YET_REWORDED_CEILING in check-wording.mjs; 'quote': text that must quote the term, such as the Terms or a legal page), reason.",
+  "exceptions": [
+    {
+      "file": "apps/www/src/pages/terms/v1.md",
+      "rule": "vault-custody",
+      "kind": "quote",
+      "reason": "The Terms state that Vaipakam is not a custodian; the legal statement has to name the role it denies."
+    },
+    {
+      "file": "apps/www/src/pages/PrivacyPage.tsx",
+      "rule": "site-identity-checks",
+      "kind": "quote",
+      "reason": "The privacy notice must say what the contracts can store: the dormant tier field and that no identity documents are collected. Its wording is the owner's (legal page)."
+    },
+    {
+      "file": "docs/FunctionalSpecs/WebsiteReadme.md",
+      "rule": "p2p-label",
+      "kind": "quote",
+      "reason": "The positioning rule itself: it must name the label it retires."
+    },
+    {
+      "file": "docs/ReleaseNotes/ReleaseNotes-2026-11-08.md",
+      "rule": "p2p-label",
+      "kind": "quote",
+      "reason": "The release note of the positioning rule (#3317): it names the label the copy dropped."
+    },
+    {
+      "file": "docs/ReleaseNotes/ReleaseNotes-2026-12-07.md",
+      "rule": "p2p-label",
+      "kind": "quote",
+      "reason": "The release note of the wording sweep (#4305): it names the label the copy dropped and the search keyword removed."
+    },
+    {
+      "file": "docs/ReleaseNotes/ReleaseNotes-2026-04-27.md",
+      "rule": "p2p-label",
+      "kind": "quote",
+      "reason": "A spell-check dictionary entry listed in that release (a word list, not a description of the product)."
+    }
+  ]
+}

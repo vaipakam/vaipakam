@@ -1,0 +1,60 @@
+# The fee relayer for signed safety steps (#4201), as one long-running
+# process: the keeper's own bundle in `--safety-relayer` mode
+# (docs/ops/KeeperMachine.md, "The fee relayer").
+#
+# install.sh never installs an env file for it and nothing enables it: the
+# unit is installed with every kit and stays inert until the operator writes
+# /etc/vaipakam/safety-relayer.env (from safety-relayer.env.example) and runs
+# `systemctl enable --now vaipakam-safety-relayer`. Logs:
+#   journalctl -u vaipakam-safety-relayer -f
+#
+# Its own env file, its own key: the process refuses to start while
+# KEEPER_PRIVATE_KEY is in its environment, and the keeper refuses to start
+# while SAFETY_RELAYER_PRIVATE_KEY is in its. `env -i` and LoadCredential work
+# as for the keeper (see vaipakam-keeper.service).
+
+[Unit]
+Description=Vaipakam fee relayer for signed safety steps
+Documentation=https://github.com/vaipakam/vaipakam/blob/main/docs/ops/KeeperMachine.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=safety-relayer.env:/etc/vaipakam/safety-relayer.env
+# The same kit binding as the keeper: starts only on the units of the release
+# it would run.
+ExecStartPre=/usr/bin/cmp /opt/vaipakam-keeper/kit-commit /opt/vaipakam-keeper/current/SOURCE_COMMIT
+ExecStart=/usr/bin/env -i /usr/local/bin/node --env-file=%d/safety-relayer.env /opt/vaipakam-keeper/current/keeper-host.mjs --safety-relayer
+
+# As the keeper: a stop lets the run in flight finish, since it may sit
+# between a send and its record.
+KillSignal=SIGTERM
+TimeoutStopSec=infinity
+
+Restart=always
+RestartSec=30
+
+# In the keeper's slice, below the keeper: it gets no memory protection of
+# its own, so under pressure the kernel reclaims it before the keeper.
+Slice=vaipakam.slice
+OOMScoreAdjust=-200
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+# AF_UNIX: name resolution through systemd-resolved.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+# MemoryDenyWriteExecute is deliberately NOT set: V8's JIT needs W+X pages.
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

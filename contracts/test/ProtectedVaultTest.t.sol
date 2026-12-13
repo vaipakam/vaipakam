@@ -12,6 +12,7 @@ import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
@@ -288,6 +289,7 @@ contract ProtectedVaultTest is Test {
         _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
     }
 
+    /// @custom:spec VLT-032 functional stranger
     function testOnlyTheOwnerWithdraws() public {
         _deposit20(10 ether);
         vm.prank(thief);
@@ -378,6 +380,104 @@ contract ProtectedVaultTest is Test {
         _depo().adoptUntracked(K20, address(token), 0, 10 ether, source, deadline, sig);
     }
 
+    // ─── #3973: the signer voids an unused adoption acknowledgement ─────
+
+    /// @dev Cuts in the one void entry this hand-built Diamond needs.
+    function _cutAdoptionVoid() internal {
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        bytes4[] memory sels = new bytes4[](1);
+        sels[0] = SignedOfferFacet.voidAdoptionNonce.selector;
+        cuts[0] = _cut(type(SignedOfferFacet).name, sels);
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+    }
+
+    /// @dev Void first: the acknowledgement signed before the void is refused,
+    ///      and the void is open while the platform is paused.
+    function test3973_voidedAdoptionNonceRefusesTheAcknowledgement() public {
+        _cutAdoptionVoid();
+        token.mint(_vault(user), 50 ether);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes memory sig = _adoptSig(address(token), K20, 0, source, 10 ether, deadline);
+
+        AdminFacet(address(diamond)).pause();
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit SignedOfferFacet.AdoptionNonceVoided(user, 0);
+        vm.prank(user);
+        SignedOfferFacet(address(diamond)).voidAdoptionNonce();
+        AdminFacet(address(diamond)).unpause();
+        assertEq(_depo().adoptionNonce(user), 1, "nonce moved on");
+
+        vm.prank(user);
+        vm.expectRevert(IVaipakamErrors.RecoverySignatureInvalid.selector);
+        _depo().adoptUntracked(K20, address(token), 0, 10 ether, source, deadline, sig);
+    }
+
+    /// @dev Use first: the adoption stands and a later void moves only the
+    ///      next nonce on.
+    function test3973_adoptThenVoid() public {
+        _cutAdoptionVoid();
+        token.mint(_vault(user), 50 ether);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes memory sig = _adoptSig(address(token), K20, 0, source, 10 ether, deadline);
+        vm.prank(user);
+        _depo().adoptUntracked(K20, address(token), 0, 10 ether, source, deadline, sig);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit SignedOfferFacet.AdoptionNonceVoided(user, 1);
+        vm.prank(user);
+        SignedOfferFacet(address(diamond)).voidAdoptionNonce();
+        assertEq(_tracked(user, address(token), 0), 10 ether, "adoption stands");
+        assertEq(_depo().adoptionNonce(user), 2);
+    }
+
+    // ─── VLT-173 / PLT-065: the banned source through an outage ─────────
+
+    /// @dev An adoption from a flagged source registers the SOURCE as
+    ///      confirmed flagged, so while the screen cannot be read the account
+    ///      still cannot move a position; an opening step is refused as an
+    ///      outage; a withdrawal stays open. Clearing the source lifts it.
+    function testBannedSourceHoldsThroughOutageAndLiftsWhenCleared() public {
+        _deposit20(20 ether);
+        token.mint(_vault(user), 50 ether);
+        sanctionsList.setFlagged(source, true);
+        uint256 deadline = block.timestamp + 1 hours;
+        bytes memory sig = _adoptSig(address(token), K20, 0, source, 50 ether, deadline);
+        vm.prank(user);
+        _depo().adoptUntracked(K20, address(token), 0, 50 ether, source, deadline, sig);
+        assertTrue(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(source), "source registered");
+        assertFalse(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(user), "the wallet's own entry untouched");
+        _mintTo(user, 1);
+
+        sanctionsList.setRevertOnRead(true);
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, user));
+        _core().transferFrom(user, friend, 1);
+        vm.prank(user);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _depo().depositToVault(K20, address(token), 0, 1 ether);
+
+        sanctionsList.setRevertOnRead(false);
+        sanctionsList.setFlagged(source, false);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(source);
+        assertFalse(ProfileFacet(address(diamond)).isSanctionsConfirmedFlagged(source), "source cleared");
+        sanctionsList.setRevertOnRead(true);
+        vm.prank(user);
+        _core().transferFrom(user, friend, 1);
+        assertEq(_core().ownerOf(1), friend);
+    }
+
+    /// @dev PLT-065: a wallet's own withdrawal stays open while the screen
+    ///      cannot be read; a deposit (new money in) is refused.
+    function testOutageRefusesDepositButNotWithdrawal() public {
+        _deposit20(20 ether);
+        sanctionsList.setRevertOnRead(true);
+        vm.prank(user);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        _depo().depositToVault(K20, address(token), 0, 1 ether);
+        uint256 before = token.balanceOf(user);
+        _queue(5 ether, user);
+        assertEq(token.balanceOf(user), before + 5 ether, "withdrawal paid");
+    }
+
     // ─── #3780: a contract wallet adopts through ERC-1271 ────────────────
 
     uint256 constant WALLET_OWNER_KEY = 0xB0B;
@@ -466,6 +566,7 @@ contract ProtectedVaultTest is Test {
 
     // ─── Protected mode: the payout delay ────────────────────────────────
 
+    /// @custom:spec VLT-050 functional protected
     function testProtectedWithdrawQueuesAndReleasesAfterDelay() public {
         _deposit20(100 ether);
         _enable();
@@ -485,6 +586,7 @@ contract ProtectedVaultTest is Test {
         assertEq(_pay().getPayoutEarmark(user, address(token), 0), 0);
     }
 
+    /// @custom:spec VLT-031 functional queued-payout.not-asked.ask-a-payout.owner
     function testProtectedWithdrawRefusesUnlistedRecipient() public {
         _deposit20(100 ether);
         _enable();
@@ -650,6 +752,7 @@ contract ProtectedVaultTest is Test {
         assertFalse(_enabled());
     }
 
+    /// @custom:spec VLT-012 functional queued-payout.not-asked.ask-a-payout.owner
     function testEarmarkStopsQueueingMoreThanIsFree() public {
         _deposit20(10 ether);
         _enable();
@@ -800,6 +903,7 @@ contract ProtectedVaultTest is Test {
         assertEq(token.balanceOf(friend), 3 ether, "a verified destination is paid without a co-sign");
     }
 
+    /// @custom:spec VLT-422 functional queued-payout.not-asked.ask-a-payout.owner
     function testSignerLockCancelsRowsAndBlocksNewOnes() public {
         _deposit20(10 ether);
         _enable();
@@ -832,6 +936,96 @@ contract ProtectedVaultTest is Test {
         assertTrue(_locked());
     }
 
+    // ─── Keeper stop list (#4325, VLT-420) ───────────────────────────────
+
+    function _approveLockKeeper() internal {
+        vm.startPrank(user);
+        ProfileFacet(address(diamond)).setKeeperAccess(true);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+        vm.stopPrank();
+    }
+
+    function testStoppedKeeperCannotLockAVault() public {
+        _enable();
+        _approveLockKeeper();
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        assertTrue(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+        vm.prank(keeper);
+        vm.expectRevert(IVaipakamErrors.KeeperAccessRequired.selector);
+        _prot().lockVaultFor(user);
+        assertFalse(_locked());
+    }
+
+    function testUnstoppedKeeperLocksAgain() public {
+        _enable();
+        _approveLockKeeper();
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        AdminFacet(address(diamond)).unstopKeeper(keeper);
+        assertFalse(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+        vm.prank(keeper);
+        _prot().lockVaultFor(user);
+        assertTrue(_locked());
+    }
+
+    function testApprovingAStoppedKeeperIsRefused() public {
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.KeeperStopped.selector, keeper));
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+    }
+
+    function testPauserStopsButOnlyTheAdminLiftsAStop() public {
+        address pauser = makeAddr("pauser");
+        AccessControlFacet(address(diamond)).grantRole(keccak256("PAUSER_ROLE"), pauser);
+        vm.prank(pauser);
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        assertTrue(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+        vm.prank(pauser);
+        vm.expectRevert();
+        AdminFacet(address(diamond)).unstopKeeper(keeper);
+        assertTrue(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+    }
+
+    /// @notice #4325: a stop and its lift each emit KeeperStopSet, naming
+    ///         the keeper, the new state and who changed it.
+    function testStopAndUnstopEmitKeeperStopSet() public {
+        address pauser = makeAddr("pauser");
+        AccessControlFacet(address(diamond)).grantRole(keccak256("PAUSER_ROLE"), pauser);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit AdminFacet.KeeperStopSet(keeper, true, pauser);
+        vm.prank(pauser);
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit AdminFacet.KeeperStopSet(keeper, false, address(this));
+        AdminFacet(address(diamond)).unstopKeeper(keeper);
+        assertFalse(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+    }
+
+    function testOthersCannotStopAKeeper() public {
+        vm.prank(thief);
+        vm.expectRevert();
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        assertFalse(AdminFacet(address(diamond)).isKeeperStopped(keeper));
+    }
+
+    function testStoppedKeeperDoesNotFillTheApprovedCap() public {
+        vm.startPrank(user);
+        uint256 cap = LibVaipakam.MAX_APPROVED_KEEPERS;
+        for (uint256 i; i < cap; ++i) {
+            ProfileFacet(address(diamond)).approveKeeper(
+                makeAddr(string(abi.encodePacked("k", vm.toString(i)))), LibVaipakam.KEEPER_ACTION_LOCK_VAULT
+            );
+        }
+        address extra = makeAddr("extra");
+        vm.expectRevert();
+        ProfileFacet(address(diamond)).approveKeeper(extra, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+        vm.stopPrank();
+        AdminFacet(address(diamond)).stopKeeper(makeAddr("k0"));
+        vm.prank(user);
+        ProfileFacet(address(diamond)).approveKeeper(extra, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+    }
+
     function testKeeperWithoutTheLockBitCannotLock() public {
         _enable();
         vm.prank(keeper);
@@ -841,6 +1035,7 @@ contract ProtectedVaultTest is Test {
 
     // ─── Replacement of the primary ──────────────────────────────────────
 
+    /// @custom:spec VLT-032 functional former-owner
     function testSignerMajorityReplacesPrimaryAndPayoutsFollow() public {
         _deposit20(10 ether);
         _enable();
@@ -1023,13 +1218,43 @@ contract ProtectedVaultTest is Test {
         assertFalse(_enabled());
     }
 
+    // ─── Safety steps in a pause (#3969, VLT-413) ────────────────────────
+
+    /// @dev A pause leaves open every step that only tightens: the NFT lock
+    ///      and turning the co-sign requirement on. Asking to turn it off is
+    ///      a loosening change and is refused.
+    function test3969_tighteningStepsStayOpenInAPause_looseningRefused() public {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1);
+        AdminFacet(address(diamond)).pause();
+
+        vm.prank(user);
+        _prot().lockPositionNfts(user);
+        (bool locked,,,,) = _core().lockOf(user);
+        assertTrue(locked, "NFT lock taken in a pause");
+
+        vm.prank(user);
+        _prot().setRequireCosign(user, true);
+        (, bool cosign,) = _prot().getProtection(user);
+        assertTrue(cosign, "co-sign turned on in a pause");
+
+        vm.prank(user);
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        _prot().setRequireCosign(user, false);
+    }
+
     // ─── The escape route ────────────────────────────────────────────────
 
     function testEscapeOpensOnlyAfterTheGraceOfAManualPause() public {
         _deposit20(10 ether);
         AdminFacet(address(diamond)).pause();
         vm.prank(user);
-        vm.expectRevert(LibProtectedAccount.EscapeClosed.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibProtectedAccount.EscapeClosed.selector, block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT
+            )
+        );
         _pay().escapeWithdraw(K20, address(token), 0, 10 ether);
 
         vm.warp(block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT);
@@ -1063,11 +1288,43 @@ contract ProtectedVaultTest is Test {
         uint256 id = _queue(3 ether, user);
         AdminFacet(address(diamond)).pause();
         vm.warp(block.timestamp + DELAY);
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        uint256 opensAt = _pay().escapeOpensAt();
+        assertGt(opensAt, block.timestamp, "the escape is not open yet");
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PausedUntilEscape.selector, opensAt));
         _pay().releasePayout(id);
         vm.warp(block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT);
         _pay().releasePayout(id);
         assertEq(token.balanceOf(user), 993 ether);
+    }
+
+    /// @dev #3968 (PLT-040, VLT-090) — a pause queues no new payout: before
+    ///      the escape opens a withdrawal is refused with the opening time,
+    ///      in the escape it pays the recovery address in force at once and
+    ///      adds no row, and a payout queued before the pause is released
+    ///      once the pause ends.
+    function test3968_noPayoutQueuedInAPause_queuedOneReleasesAfterTheResume() public {
+        _deposit20(10 ether);
+        _enable();
+        uint256 id = _queue(3 ether, user);
+        AdminFacet(address(diamond)).pause();
+
+        vm.prank(user);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibProtectedAccount.PausedUntilEscape.selector, _pay().escapeOpensAt())
+        );
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+
+        vm.warp(block.timestamp + LibPausable.ESCAPE_GRACE_DEFAULT);
+        assertTrue(_pay().isEscapeOpen());
+        uint256 rowsBefore = _pay().getPendingPayoutIds(user).length;
+        vm.prank(user);
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, user);
+        assertEq(_pay().getPendingPayoutIds(user).length, rowsBefore, "no row queued in the escape");
+        assertEq(token.balanceOf(P.recoveryOf(user)), 1 ether, "the escape paid the recovery address");
+
+        AdminFacet(address(diamond)).unpause();
+        _pay().releasePayout(id);
+        assertEq(token.balanceOf(user), 993 ether, "the queued payout released after the resume");
     }
 
     // ─── The escape period knob (#3173) ──────────────────────────────────
@@ -1136,7 +1393,7 @@ contract ProtectedVaultTest is Test {
         vm.warp(start + 7 days);
         assertFalse(_pay().isEscapeOpen());
         vm.prank(user);
-        vm.expectRevert(LibProtectedAccount.EscapeClosed.selector);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.EscapeClosed.selector, start + 10 days));
         _pay().escapeWithdraw(K20, address(token), 0, 10 ether);
 
         // A repeat pause inside the same manual pause keeps the period too.
@@ -2071,6 +2328,139 @@ contract ProtectedVaultTest is Test {
         _pay().releasePayout(id);
         assertEq(token.balanceOf(friendVault) - before, 2 ether, "landed in the destination's vault");
         assertEq(token.balanceOf(friend), 0, "not in its wallet");
+    }
+
+    // ─── VLT-032: a withdrawal of the account by each other kind of caller ─
+
+    /// @dev `who` asks a withdrawal of `user`'s account to its own wallet:
+    ///      refused as not the account's manager, and nothing moves.
+    function _refusedWithdrawalBy(address who) internal {
+        address v = _vault(user);
+        uint256 before = token.balanceOf(v);
+        vm.prank(who);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.NotAccountManager.selector, user, who));
+        _depo().withdrawFromVault(user, K20, address(token), 0, 1 ether, who);
+        assertEq(token.balanceOf(v), before, "nothing moved");
+    }
+
+    /// @notice A signer in force may not withdraw the account.
+    /// @custom:spec VLT-032 functional signer
+    function testVlt032_aSignerCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1);
+        _refusedWithdrawalBy(s1);
+    }
+
+    /// @notice A wallet whose addition as a signer waits may not withdraw.
+    /// @custom:spec VLT-032 functional nominee
+    function testVlt032_aNomineeCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        P.call(address(diamond), user, user, abi.encodeCall(VaultProtection.signerChange, (uint8(1), s1, P.direct(user))));
+        P.call(address(diamond), user, s1, abi.encodeCall(VaultProtection.signerChange, (uint8(2), s1, P.direct(s1))));
+        _refusedWithdrawalBy(s1);
+    }
+
+    /// @notice A destination in force may be paid, but may not withdraw.
+    /// @custom:spec VLT-032 functional destination
+    function testVlt032_aDestinationCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        P.allow(address(diamond), user, user, friend, DELAY);
+        _refusedWithdrawalBy(friend);
+    }
+
+    /// @notice A destination still waiting its delay may not withdraw.
+    /// @custom:spec VLT-032 functional waiting-destination
+    function testVlt032_aWaitingDestinationCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        P.call(address(diamond), user, user, abi.encodeCall(VaultProtection.addAllowlisted, (friend, P.direct(user))));
+        _refusedWithdrawalBy(friend);
+    }
+
+    /// @notice A destination that was removed may not withdraw.
+    /// @custom:spec VLT-032 functional former-destination
+    function testVlt032_aFormerDestinationCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        P.allow(address(diamond), user, user, friend, DELAY);
+        P.removeAllowed(address(diamond), user, user, friend);
+        _refusedWithdrawalBy(friend);
+    }
+
+    /// @notice The recovery address in force may not withdraw the account.
+    /// @custom:spec VLT-032 functional recovery-address
+    function testVlt032_theRecoveryAddressCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1); // waits for the recovery address to come into force
+        (address inForce,,,,) = _v().protectionRecovery();
+        assertEq(inForce, P.recoveryOf(user), "in force");
+        _refusedWithdrawalBy(inForce);
+    }
+
+    /// @notice A recovery address still waiting to come into force may not withdraw.
+    /// @custom:spec VLT-032 functional waiting-recovery-address
+    function testVlt032_aWaitingRecoveryAddressCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        (address inForce, address pending,,,) = _v().protectionRecovery();
+        assertEq(inForce, address(0), "not yet in force");
+        assertEq(pending, P.recoveryOf(user), "waiting");
+        _refusedWithdrawalBy(pending);
+    }
+
+    /// @notice A recovery address replaced by a later one may not withdraw.
+    /// @custom:spec VLT-032 functional former-recovery-address
+    function testVlt032_aFormerRecoveryAddressCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1);
+        address first = P.recoveryOf(user);
+        uint256 nextKey = 0xBEEF02;
+        P.requestRecovery(address(diamond), user, user, nextKey);
+        vm.warp(block.timestamp + 30 days);
+        (address inForce,,,,) = _v().protectionRecovery();
+        assertEq(inForce, vm.addr(nextKey), "the later address is in force");
+        _refusedWithdrawalBy(first);
+    }
+
+    /// @notice A keeper approved only for locking may lock, but not withdraw.
+    /// @custom:spec VLT-032 functional lock-keeper
+    function testVlt032_aLockKeeperCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        vm.startPrank(user);
+        ProfileFacet(address(diamond)).setKeeperAccess(true);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+        vm.stopPrank();
+        _refusedWithdrawalBy(keeper);
+    }
+
+    /// @notice The wallet proposed to replace the owner, before the replacement
+    ///         completes, may not withdraw.
+    /// @custom:spec VLT-032 functional waiting-owner
+    function testVlt032_aWaitingOwnerCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        _threeSigners();
+        P.propose(address(diamond), user, s1, nominee);
+        P.approve(address(diamond), user, s2, nominee);
+        _refusedWithdrawalBy(nominee);
+    }
+
+    /// @notice A signer whose removal has applied may not withdraw.
+    /// @custom:spec VLT-032 functional former-signer
+    function testVlt032_aFormerSignerCannotWithdraw() public {
+        _deposit20(10 ether);
+        _enable();
+        _addSigner(s1);
+        P.call(address(diamond), user, user, abi.encodeCall(VaultProtection.signerChange, (uint8(3), s1, P.direct(user))));
+        vm.warp(block.timestamp + DELAY);
+        _v().protect(abi.encodeCall(VaultProtection.finalizeSigner, (s1)));
+        _refusedWithdrawalBy(s1);
     }
 }
 

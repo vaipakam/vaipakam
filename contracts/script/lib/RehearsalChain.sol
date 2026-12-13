@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Vm} from "forge-std/Vm.sol";
 import {Deployments} from "./Deployments.sol";
+import {carriesLocalNodeMarker} from "./ArtifactRoot.sol";
 
 /**
  * @title RehearsalChain
@@ -20,6 +21,10 @@ import {Deployments} from "./Deployments.sol";
  *
  *         The rule:
  *           - a local Anvil (31337) is always allowed;
+ *           - a node carrying the local-node marker is always allowed: only a
+ *             dev node can place code at the marker's keyless address, so it
+ *             is a local fork (a deploy rehearsal's, #3896), whatever chain id
+ *             it presents, and nothing it does reaches the real chain;
  *           - a production chain (anything `Deployments` does not know as a
  *             testnet) is never allowed, whatever the environment says;
  *           - a known testnet is allowed only when `REHEARSAL_ALLOW_CHAIN_ID`
@@ -33,6 +38,7 @@ library RehearsalChain {
     /// @param script The calling script's name, for the refusal message.
     function requireRehearsalChain(string memory script) internal view {
         if (block.chainid == 31337) return;
+        if (carriesLocalNodeMarker()) return;
         if (Deployments.requiresProductionGovernance()) {
             revert(string.concat(
                 script, ": chain ", VM.toString(block.chainid),

@@ -1,6 +1,6 @@
 {
   "_readme": "Written by hand. What each error the platform ships means, in plain words, who can act on it (user, operator, nobody) and whether it is internal (it should be impossible; the apps then show it as a fault of the platform, never as something the user did). A key is an error NAME (applies to every error of that name) or a full signature such as NotOwner(address) (that error only; it wins over the name). message is the text shown to whoever hits the error: what happened and what they can do. shownByName lists errors users are known to reach that still show their name turned into words; give each a message and move it out. maxErrorsWithoutEntry may only fall. The generated catalogue is src/errorCatalogue.json (scripts/build-error-catalogue.mjs).",
-  "maxErrorsWithoutEntry": 1354,
+  "maxErrorsWithoutEntry": 1346,
   "shownByName": [
     "AmountMutationUnsupportedForShape",
     "InsufficientAllowance",
@@ -18,6 +18,15 @@
     "AccessControlUnauthorizedAccount": {
       "actor": "user",
       "message": "Your account does not have the required role for this action."
+    },
+    "SanctionsOracleInvalid": {
+      "actor": "operator",
+      "message": "The sanctions screen address given is not a contract that answers the screen's check (it has no code, it reverted, or its answer was not yes or no). Nothing was changed; the screen stays as it was."
+    },
+    "AdvancePayoutOutOfGas": {
+      "actor": "user",
+      "message": "The transaction did not carry enough gas for the payment owed on this position's advance, which runs in the same step. Nothing was changed. Send it again with a higher gas limit.",
+      "internal": false
     },
     "AlreadyRecorded": {
       "actor": "nobody",
@@ -126,9 +135,17 @@
       "actor": "user",
       "message": "The borrower wallet is flagged by the on-chain sanctions oracle, so this match can't proceed."
     },
+    "BorrowerSideNewlyHeld": {
+      "actor": "user",
+      "message": "You took this loan's borrower side recently, so a step that moves money or collateral out of your vault for this loan (repaying from the vault, renewing beyond its reserve, selling or listing the collateral) opens later, at the time shown. You can repay from your wallet now."
+    },
     "CancelCooldownActive": {
       "actor": "user",
       "message": "5-minute cancel cooldown is in effect for unfilled offers. The countdown on the row shows when the offer becomes cancellable."
+    },
+    "CannotHaveVault": {
+      "actor": "user",
+      "message": "No vault can be made for this address: it is the zero address, already a vault, or one of the platform's own addresses. Nothing was created."
     },
     "CollateralAmountMaxMustBePositive": {
       "actor": "user",
@@ -141,6 +158,10 @@
     "CollateralMutationUnsupportedForShape": {
       "actor": "user",
       "message": "Collateral cannot be modified on this offer shape (borrower NFT-rental offers vault prepay, not collateral). Use modifyOffer for amount or rate only."
+    },
+    "CollateralNotInCallersVault": {
+      "actor": "user",
+      "message": "This loan's collateral is held in another vault, so it cannot be topped up from yours. Add collateral from your wallet instead."
     },
     "CountriesNotCompatible": {
       "actor": "user",
@@ -600,6 +621,10 @@
       "actor": "user",
       "message": "Only the wallet that created this offer can raise its amount, because the extra is taken from that wallet's vault. You can lower it, change its terms or cancel it. Nothing was changed."
     },
+    "PriceReadEmptyRevert": {
+      "actor": "nobody",
+      "message": "A price read inside this step failed without saying why, so the step was refused rather than carrying on without the price. Nothing moved. Try again; if it keeps happening, operators should look at the price settings."
+    },
     "PriceReadOutOfGas": {
       "actor": "user",
       "message": "The transaction did not carry enough gas to read the price sources in full, so nothing was read. Send it again with a higher gas limit."
@@ -700,7 +725,7 @@
     },
     "NoVault": {
       "actor": "user",
-      "message": "This wallet has no vault yet. Open one via a deposit or your first loan, then retry."
+      "message": "This wallet has no vault yet. Open one by adding a token to it or with your first loan, then retry."
     },
     "OfferAcceptFailed": {
       "actor": "user",
@@ -922,6 +947,14 @@
       "actor": "user",
       "message": "This configuration update is not currently allowed."
     },
+    "VaultRepayNeedsErc20Loan": {
+      "actor": "user",
+      "message": "Only a loan of an ERC-20 lending asset can be repaid from your vault. Repay this loan from your wallet."
+    },
+    "VaultOwnBalanceShort": {
+      "actor": "user",
+      "message": "Your own vault balance of this asset is too small for this payment. Money held for a loan, an offer, a reserve or another party cannot pay. Add to your vault or pay from your wallet."
+    },
     "VaultResolutionFailed": {
       "actor": "user",
       "message": "Vault resolution failed — please retry."
@@ -1049,6 +1082,10 @@
       "actor": "user",
       "message": "The loan is past its grace period, so the exit instruction can no longer run. The loan now follows the default route. Nothing was sold."
     },
+    "ExternalUrlBaseInvalid": {
+      "actor": "operator",
+      "message": "The link base for position tokens was refused. It must be the app origin only: start with https://, use plain printable characters with no quote, backslash or space, and not end in a slash. The position shown is the first character at fault. Nothing was changed."
+    },
     "FallbackEndNotReached": {
       "actor": "user",
       "message": "This loan's fallback period has not ended yet, so it cannot be finished in kind. Try again after the date shown, which moves later while the platform is paused. Nothing was changed."
@@ -1065,10 +1102,6 @@
     "FallbackNotFinishable": {
       "actor": "user",
       "message": "This loan is not waiting in the fallback state with a dated end, so there is nothing to finish. Nothing was changed."
-    },
-    "FloorNotBelowCap": {
-      "actor": "user",
-      "message": "The rate floor named must be below the rate cap. Choose levels where the floor is lower. Nothing was changed."
     },
     "GatherNotDue": {
       "actor": "user",
@@ -1111,22 +1144,6 @@
       "actor": "user",
       "message": "You already have as many active Auto-lend slots on this asset as allowed. End one before setting another. Nothing was changed."
     },
-    "LevelForOtherAsset": {
-      "actor": "user",
-      "message": "The rate level named belongs to a different asset. Choose a level for this asset. Nothing was changed."
-    },
-    "LevelNotOpen": {
-      "actor": "user",
-      "message": "The rate level named has been retired. Choose an open level. Nothing was changed."
-    },
-    "LevelRefused": {
-      "actor": "operator",
-      "message": "The rate level could not be added: its rate is out of range, the list for that side is full, it would cross a level of the other side, or an open level already has that rate. Nothing was changed."
-    },
-    "LevelWrongSide": {
-      "actor": "user",
-      "message": "The rate level named is on the other side: a floor was given where a cap is needed, or the reverse. Nothing was changed."
-    },
     "LoanAlreadyInBorrowing": {
       "actor": "user",
       "message": "This loan is already in a borrowing. Name that borrowing instead. Nothing was changed."
@@ -1139,6 +1156,10 @@
       "actor": "user",
       "message": "No loan in this borrowing had this instruction due, so nothing ran. Nothing was changed."
     },
+    "PositionToAggregatorAdapter": {
+      "actor": "user",
+      "message": "Position tokens cannot be sent to an aggregator adapter: an adapter holds only the lender positions its own Auto-lend slot opens. Nothing was moved. Send the token to a wallet instead."
+    },
     "ProposerCannotApproveUrgent": {
       "actor": "operator",
       "message": "One account cannot both propose governance changes and approve urgent ones, so no single party can shorten a wait. Nothing was changed."
@@ -1146,10 +1167,6 @@
     "RestartDelayAboveStandard": {
       "actor": "operator",
       "message": "The restart wait cannot be longer than the standard wait. Nothing was changed."
-    },
-    "SeriesStale": {
-      "actor": "user",
-      "message": "The rate reference for this asset has not been updated recently enough, or is on hold, so a rate tied to it cannot be read now. Try again once it is updated. Nothing was changed."
     },
     "SlippageAboveRouteCap": {
       "actor": "user",
@@ -1171,10 +1188,6 @@
       "actor": "user",
       "message": "Your protected account already has the most changes of this kind waiting their delay. Wait for one to take effect, or cancel one, then try again."
     },
-    "UnknownLevel": {
-      "actor": "user",
-      "message": "There is no rate level with this number. Check the level you named. Nothing was changed."
-    },
     "UrgentApprovalForScheduledOperation": {
       "actor": "operator",
       "message": "This governance change is already scheduled, so an urgent approval can no longer apply to it. Nothing was changed."
@@ -1182,6 +1195,22 @@
     "UrgentApprovalNotPending": {
       "actor": "operator",
       "message": "There is no pending urgent approval for this governance change. Nothing was changed."
+    },
+    "BadReplacementDelay": {
+      "actor": "user",
+      "message": "The replacement delay must be zero (unset) or between 7 and 28 days."
+    },
+    "ReplacementOpen": {
+      "actor": "user",
+      "message": "A replacement of this account's owner is proposed. The replacement delay cannot change until that proposal is completed or withdrawn."
+    },
+    "NoReviewNote": {
+      "actor": "operator",
+      "message": "A security version of the vault code must carry the hash of its review note. Nothing was registered."
+    },
+    "NotASecurityPatch": {
+      "actor": "operator",
+      "message": "The emergency switch can only move vaults onto a security version that patches the version being revoked. Name that patch, or use the timelocked revoke."
     },
     "RenterForwardRefused": {
       "actor": "user",
@@ -1202,6 +1231,30 @@
     "TakeoverOfferNotForLoan": {
       "actor": "user",
       "message": "The handover named a request that was not posted to take over this loan. The new borrower agrees to a handover only by posting a request that names the loan. Nothing was sent."
+    },
+    "PausedUntilEscape": {
+      "actor": "user",
+      "message": "The platform is paused, so nothing can leave a vault right now. The time shown is when the escape route opens: from then on you can withdraw your own free balance to your own wallet (or to your recovery address, if one is set). A time of zero means this pause opens no escape route. Nothing was sent."
+    },
+    "NoPayoutQueuedInPause": {
+      "actor": "user",
+      "message": "The platform is paused, so no new payout can be queued. A payout queued before the pause waits until the pause ends or the escape route opens. Nothing was queued and nothing was sent."
+    },
+    "SignatureExpired": {
+      "actor": "user",
+      "message": "The signature is past the expiry it states, or states none. Sign the request again with a new expiry. Nothing changed."
+    },
+    "NotVaultOwner": {
+      "actor": "user",
+      "message": "Only the vault's owner can void its unused signatures. Nothing changed."
+    },
+    "NativeCoinRefused": {
+      "actor": "user",
+      "message": "The platform does not take the network's coin sent on its own, only as part of a step that asks for it. The coin was not taken and stays with the sender."
+    },
+    "EscapeClosed": {
+      "actor": "user",
+      "message": "The escape route is not open yet. The time shown is when it opens under the current pause; a time of zero means no administrative pause is in force, so use the ordinary withdrawal. Nothing was sent."
     },
     "HandoverOfferTokenMoved": {
       "actor": "user",
@@ -1372,6 +1425,276 @@
     "SourceNeedsHolder": {
       "actor": "user",
       "message": "Only the position holder can sell through this buyer."
+    },
+    "FlashAdapterLender": {
+      "actor": "user",
+      "message": "An aggregator adapter cannot offer flash loans: the money in its lending balance belongs to the people it acts for. Nothing changed."
+    },
+    "FlashAssetNotEligible": {
+      "actor": "user",
+      "message": "This asset cannot be flash-lent: flash lending covers only assets in the top liquidity tier that are not switched off, and never the platform token. Nothing was lent."
+    },
+    "FlashCallbackRefused": {
+      "actor": "user",
+      "message": "The borrowing contract did not confirm the flash loan with the standard answer, so the whole loan was undone. Nothing was lent."
+    },
+    "FlashContinueRefused": {
+      "actor": "nobody",
+      "message": "A flash loan step was called out of order, outside the flash loan that expected it. The platform refused it and nothing changed. Please report it with the transaction.",
+      "internal": true
+    },
+    "FlashFeeOutOfRange": {
+      "actor": "user",
+      "message": "The flash fee you chose is outside the range the platform allows (the figures give the range). Choose a fee inside it, then try again."
+    },
+    "FlashFeeBoundsUnset": {
+      "actor": "operator",
+      "message": "Flash lending cannot be switched on until the bounds on a lender's fee have been set. Nothing changed."
+    },
+    "FlashLendingDisabled": {
+      "actor": "user",
+      "message": "Flash lending is switched off on this network. Nothing was lent and nothing changed."
+    },
+    "FlashLoanInProgress": {
+      "actor": "user",
+      "message": "A flash loan is open in this transaction, and nothing else on the platform may run until it is repaid. Repay the flash loan first."
+    },
+    "FlashOutcomeRefused": {
+      "actor": "user",
+      "message": "The flash loan was undone because the borrower did not end it correctly: the receiver did not get the whole amount, or the lender's vault was not repaid the amount plus its fee. Nothing was lent."
+    },
+    "FlashReceiverNotContract": {
+      "actor": "user",
+      "message": "A flash loan is lent to the calling contract, which must repay within the same transaction, so an ordinary wallet cannot take one. Nothing was lent."
+    },
+    "FlashRequestInvalid": {
+      "actor": "user",
+      "message": "The flash loan request named no amount or no lenders. Name an amount and at least one lender, then try again."
+    },
+    "FlashRunning": {
+      "actor": "nobody",
+      "message": "A vault was asked to move money while it had funds out on a flash loan or a swap. The vault refused and nothing changed. Please report it with the transaction.",
+      "internal": true
+    },
+    "FlashSelfLending": {
+      "actor": "user",
+      "message": "A flash loan cannot borrow from your own lending balance. Remove yourself from the lenders named, then try again."
+    },
+    "FlashShort": {
+      "actor": "user",
+      "message": "The lenders named, together, cannot lend the whole amount right now (the figures say how much they can). Ask for less or name more lenders. Nothing was lent."
+    },
+    "FlashSkipConsentTooFresh": {
+      "actor": "user",
+      "message": "This lender was skipped: its flash lending agreement is too new and becomes usable after the waiting period."
+    },
+    "FlashSkipFeeAboveLimit": {
+      "actor": "user",
+      "message": "This lender was skipped: its flash fee is above the highest fee the borrower would pay."
+    },
+    "FlashSkipNoBalance": {
+      "actor": "user",
+      "message": "This lender was skipped: it has no lending balance in this asset to lend."
+    },
+    "FlashSkipNoConsent": {
+      "actor": "user",
+      "message": "This lender was skipped: it has not agreed to flash lending in this asset."
+    },
+    "FlashSkipOwnerBlocked": {
+      "actor": "user",
+      "message": "This lender was skipped: its account cannot lend right now (lending turned off, a flagged or locked account, no vault, or not current on the Terms)."
+    },
+    "FlashSourceRepeated": {
+      "actor": "user",
+      "message": "The flash loan named the same lender twice. Name each lender once, then try again."
+    },
+    "FlashTooManySources": {
+      "actor": "user",
+      "message": "The flash loan named more lenders than one flash loan may use. Name fewer lenders, then try again."
+    },
+    "PriceNotKept": {
+      "actor": "user",
+      "message": "The price of one of this loan's assets could not be read in full before the step began, so nothing was priced and nothing moved. Send it again with a higher gas limit; if it keeps failing, the price source is not answering."
+    },
+    "VaultReadFailed": {
+      "actor": "nobody",
+      "message": "A vault share's exchange rate could not be read: the vault did not answer, or answered in a form the platform does not accept. The share is treated as having no price until it does."
+    },
+    "OutflowLimitUnset": {
+      "actor": "operator",
+      "message": "The platform names no withdrawal limit settings, so withdrawals are refused rather than paid without a limit. The operator must name the settings in the protocol registry. Nothing moved."
+    },
+    "OutflowWaitsForPrice": {
+      "actor": "user",
+      "message": "This queued withdrawal waits until the asset's price is vouched for again; it is never valued at zero. Send the release again later. Nothing moved, and the withdrawal stays queued."
+    },
+    "OutflowWaitsForNumeraire": {
+      "actor": "operator",
+      "message": "The withdrawal limit settings are in another unit of account than the platform's, so valued withdrawals wait until they are set again. The withdrawal stays queued and nothing moved."
+    },
+    "OutflowRoomEmpty": {
+      "actor": "user",
+      "message": "The withdrawal limit has no room left for this asset now, in this vault or across all vaults. The room refills over time; send the release again later. The withdrawal stays queued with its place and nothing moved."
+    },
+    "OutflowLimitOnlyDiamondInternal": {
+      "actor": "nobody",
+      "message": "A step of the withdrawal limit that only the platform itself may call was called from outside. This is a fault in the caller, not in your account. Nothing changed.",
+      "internal": true
+    },
+    "LimitOutOfBounds": {
+      "actor": "operator",
+      "message": "The withdrawal limit setting is outside its coded floor and ceiling, which the error states. Nothing changed."
+    },
+    "PlatformRoomBelowVaultRooms": {
+      "actor": "operator",
+      "message": "The room for all vaults together must be at least two vault rooms, so one vault can never use the whole line. Nothing changed."
+    },
+    "LimitUnchanged": {
+      "actor": "operator",
+      "message": "The withdrawal limit setting already has this value. Nothing changed."
+    },
+    "LimitChangePending": {
+      "actor": "operator",
+      "message": "A loosening of this withdrawal limit setting is already waiting; apply or cancel it first. Nothing changed."
+    },
+    "NoLimitChange": {
+      "actor": "operator",
+      "message": "No change of this withdrawal limit setting is waiting. Nothing changed."
+    },
+    "LimitChangeTooEarly": {
+      "actor": "user",
+      "message": "This loosening of the withdrawal limit cannot apply before the time the error states. Nothing changed."
+    },
+    "KeeperStopped": {
+      "actor": "operator",
+      "message": "This keeper address has been stopped by the platform for every account, so it cannot act. The account owner can approve a different keeper; the platform's admin can lift the stop."
+    },
+    "KeeperLatchFailed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The new loan could not copy its offer's keeper settings. This is a platform fault; please retry later."
+    },
+    "OpenedLoanRecordFailed": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "The new loan could not record its opening details. This is a platform fault; please retry later."
+    },
+    "CollateralSwapLoanShape": {
+      "actor": "user",
+      "message": "This loan cannot swap its collateral: only a loan of a token against token collateral, both priced as liquid, can."
+    },
+    "CollateralSwapAssetRefused": {
+      "actor": "user",
+      "message": "That asset cannot be the new collateral. It must be a different token from the loan's collateral and lending asset, not paused, and priced as liquid now."
+    },
+    "CollateralSwapPastDue": {
+      "actor": "user",
+      "message": "The loan is past its due date, so its collateral cannot be swapped. Repay the loan instead."
+    },
+    "CollateralSwapPeriodDue": {
+      "actor": "user",
+      "message": "An interest period has ended with interest still owed. Pay the interest first, then swap the collateral."
+    },
+    "CollateralSwapLoanBusy": {
+      "actor": "user",
+      "message": "The loan is under another open step (an offset offer, a collateral sale listing, a commit, a refinance request or a lender sale listing). Close that step first, then swap the collateral."
+    },
+    "CollateralSwapInBorrowing": {
+      "actor": "user",
+      "message": "This loan counts in a borrowing. Take it out of the borrowing first, then swap its collateral."
+    },
+    "SwapInNotOffered": {
+      "actor": "user",
+      "message": "The lender has not agreed to collateral swaps onto this asset. The lender agrees by turning on the swap-in consent on their Auto-lend slot for this pair."
+    },
+    "SwapInTermPastSlot": {
+      "actor": "user",
+      "message": "The loan runs past the longest term the lender's slot for the new asset accepts, so the lender has not agreed to this swap."
+    },
+    "SwapInRateBelowSlot": {
+      "actor": "user",
+      "message": "The loan's rate is below what the lender's slot for the new asset asks for the time left, so the lender has not agreed to this swap."
+    },
+    "SwapInLtvAboveSlot": {
+      "actor": "user",
+      "message": "After the swap the loan-to-value would be above what the lender's slot for the new asset accepts. Add collateral first, then swap."
+    },
+    "CollateralSwapAllRoutesFailed": {
+      "actor": "user",
+      "message": "No swap route could sell the collateral for at least the least you accept. Nothing changed. Try again, or with a lower minimum."
+    },
+    "CollateralSwapPartialFill": {
+      "actor": "user",
+      "message": "The swap route sold only part of the collateral, and a loan holds one collateral asset, so the swap was refused. Nothing changed. Try another route."
+    },
+    "CollateralSwapSimulated": {
+      "actor": "nobody",
+      "message": "The collateral swap preview's own run, which always unwinds. It is read by the preview and should never reach a transaction. Please report it with the transaction.",
+      "internal": true
+    },
+    "PositionTokenIdRangeFull": {
+      "actor": "operator",
+      "message": "This network has used every position token number it has (ten billion), so no new offer or loan can be opened here. Nothing already open is affected."
+    },
+    "PositionTokenIdBaseAlreadySet": {
+      "actor": "operator",
+      "message": "The first position token number of this network was already set, and it can be set only once."
+    },
+    "PositionTokenIdBaseAfterFirstId": {
+      "actor": "operator",
+      "message": "A position token was already numbered on this network, so its first number can no longer be set."
+    },
+    "PositionTokenIdBaseNotThisNetwork": {
+      "actor": "operator",
+      "message": "The first position token number given is not this network's. It must be this network's chain id times ten billion."
+    },
+    "PositionTokenIdChainIdTooLarge": {
+      "actor": "operator",
+      "message": "This network's chain id is too large for its position token numbers to stay within the whole numbers apps read exactly, so the numbering cannot be set here."
+    },
+    "CrossCheckReadingNeeded": {
+      "actor": "user",
+      "message": "This asset's price has not changed for a while and its cross-check source has published no recent reading to confirm it, so the price is not trusted for this step. A new borrow or withdrawal waits for a reading; a liquidation or default may go ahead once the silence has been announced on-chain and a full wait has passed. Try again shortly."
+    },
+    "CrossCheckWaitNotAllowed": {
+      "actor": "user",
+      "message": "A silence of this asset's cross-check source cannot be announced now: either no reading is needed, a fresh reading counts, an announced silence still stands, or the network's sequencer is in an outage."
+    },
+    "OracleCrossCheckDivergence": {
+      "actor": "user",
+      "message": "The asset's price and its cross-check source's fresh reading differ by more than the allowed limit, so the price is not trusted and the step is refused. It goes ahead once the two agree again. The values give the asset, both prices, the difference and the limit."
+    },
+    "HeldLenderLegsParked": {
+      "actor": "user",
+      "message": "A payment on this loan that the lending token refused is still waiting in the payer's vault. Release each waiting payment first, then claim again."
+    },
+    "NoParkedHeldLeg": {
+      "actor": "user",
+      "message": "There is no waiting payment from this payer on this loan to release."
+    },
+    "LegTermsRefused": {
+      "actor": "nobody",
+      "message": "A payment to the lender side was described with terms that do not match the loan (another position token, no purpose, or more principal than the payment). The platform builds these terms itself, so this is a fault in the platform, not something the caller did. Nothing moved. Please report it with the transaction.",
+      "internal": true
+    },
+    "ParkedLegOverLiened": {
+      "actor": "nobody",
+      "internal": true,
+      "message": "This step would hold more of a vault's balance than it has. Nothing moved; this is a platform fault."
+    },
+    "GrantLoanUnnamed": {
+      "actor": "nobody",
+      "message": "A one-transaction approval on a vault named no loan or offer. The platform's own routes always name one, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "OutflowLoanUnnamed": {
+      "actor": "nobody",
+      "message": "A movement out of a vault into the platform named no loan, though its reason needs one. The platform's own routes always name their loan, so this is a fault in the platform, not something the caller did. Please report it with the transaction.",
+      "internal": true
+    },
+    "WithdrawalDelayOutOfRange": {
+      "actor": "operator",
+      "message": "The withdrawal delay for every account must be between 12 and 72 hours."
     }
   }
 }

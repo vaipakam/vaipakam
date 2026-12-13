@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Vaipakam — read-only view</title>
+    <!-- #4207 — the read-only link page. No inline script (its policy allows
+         the app's hashed scripts only) and no wallet code: src/view/main.tsx
+         mounts the view alone, and the build refuses a view chunk graph that
+         reaches a wallet module. -->
+    <link rel="icon" href="/icon-light.svg" type="image/svg+xml" media="(prefers-color-scheme: light)" />
+    <link rel="icon" href="/icon-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/view/main.tsx"></script>
+  </body>
+</html>

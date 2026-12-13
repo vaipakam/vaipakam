@@ -28,7 +28,7 @@ const KILL_COPY = 'switched off right now';
 // nowhere", so the sweep must cover the whole route table.
 const PAGES = [
   '/', '/borrow', '/lend', '/rent', '/positions', '/claims', '/offers',
-  '/vault', '/activity', '/vpfi', '/nft', '/settings', '/faucet', '/help',
+  '/vault', '/activity', '/vpfi', '/lookup', '/settings', '/faucet', '/help',
 ];
 
 // The post-offer review's fixtures: the faucet tokens it lends and posts as

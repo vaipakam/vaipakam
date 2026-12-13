@@ -192,10 +192,21 @@ jobs:
   # repository is public, so the job prints the verdict and counts only and
   # uploads nothing.
   #
+  # The token is a secret of the `release-gate` environment (#3541), whose
+  # deployment refs are the release/* branches and the v* tags only, so a run
+  # of any other ref (a branch's edited copy of this file included) cannot
+  # read it. A pull request into release/* runs on its merge ref, which that
+  # rule does not admit, so the job is skipped there and the aggregator below
+  # accepts the skip on a pull request only: the push of the release branch,
+  # and the tag, run it and are the decisive runs.
+  #
   # Owner step: the secret REVIEW_REPO_TOKEN (read-only on the review
-  # repository) and the variable REVIEW_REPO (its owner/name).
+  # repository) in the release-gate environment, never at the repository
+  # level, and the variable REVIEW_REPO (its owner/name).
   review-findings-closed:
     name: review findings closed
+    if: github.event_name != 'pull_request'
+    environment: release-gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -269,9 +280,16 @@ jobs:
           echo "regression-shard: $SHARDS"
           [ "$SHARDS" = success ]
 
+      # Skipped only on a pull request, which cannot reach the release-gate
+      # environment (#3541); every other run must pass it.
       - name: Review findings closed (#3937)
         env:
           REVIEW: ${{ needs.review-findings-closed.result }}
+          EVENT: ${{ github.event_name }}
         run: |
-          echo "review-findings-closed: $REVIEW"
-          [ "$REVIEW" = success ]
+          echo "review-findings-closed: $REVIEW ($EVENT)"
+          if [ "$EVENT" = pull_request ]; then
+            [ "$REVIEW" = skipped ]
+          else
+            [ "$REVIEW" = success ]
+          fi

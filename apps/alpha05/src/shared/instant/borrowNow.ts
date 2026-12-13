@@ -35,9 +35,6 @@ type Hex = `0x${string}`;
 
 export const INSTANT_MARKET = InstantMarketFacetABI as Abi;
 
-/** The protocol reads at most this many sources per call. */
-export const MAX_SOURCES = 16;
-
 /** `InstantMarketFacet.KIND_FIXED`: the only kind the market fills today. */
 export const KIND_FIXED = 0;
 
@@ -206,18 +203,20 @@ export function withOrder(t: BorrowNowTerms): BorrowNowTerms {
 const byRate = (a: Candidate, b: Candidate) => (a.rateBps !== b.rateBps ? (a.rateBps < b.rateBps ? -1 : 1) : a.room > b.room ? -1 : a.room < b.room ? 1 : 0);
 const byRoom = (a: Candidate, b: Candidate) => (a.room !== b.room ? (a.room > b.room ? -1 : 1) : a.rateBps < b.rateBps ? -1 : a.rateBps > b.rateBps ? 1 : 0);
 
-/** The sources in the chosen order, at most the number the protocol reads.
+/** The sources in the chosen order, at most `maxSources`: the most one
+ *  borrow may name on this network now (`getInstantSourceLimit`, #3985),
+ *  since a longer list is refused (`InstantTooManySources`).
  *  Each fill is priced at its own source's rate. Every source stays in the
  *  list, a lender's sibling slots included: one the protocol refuses (its
  *  smallest fill no longer fits) is skipped and the next tried, so a sibling
  *  is the fallback for it. */
-export function orderSources(cands: readonly Candidate[], order: SourceOrder = BEST_RATE): Candidate[] {
+export function orderSources(cands: readonly Candidate[], order: SourceOrder, maxSources: number): Candidate[] {
   const cheap = [...cands].sort(byRate);
-  if (order.kind === 'best-rate' || cheap.length === 0) return cheap.slice(0, MAX_SOURCES);
+  if (order.kind === 'best-rate' || cheap.length === 0) return cheap.slice(0, maxSources);
   const ceiling = cheap[0]!.rateBps + order.spreadBps;
   const within = cheap.filter((c) => c.rateBps <= ceiling).sort(byRoom);
   const beyond = cheap.filter((c) => c.rateBps > ceiling);
-  return [...within, ...beyond].slice(0, MAX_SOURCES);
+  return [...within, ...beyond].slice(0, maxSources);
 }
 
 /** One fill the read expects the protocol to make. */
@@ -301,12 +300,12 @@ export interface SourceChoice {
   other: { order: SourceOrder; estimate: SourceEstimate | null };
 }
 
-export function sourceChoice(cands: readonly Candidate[], amount: bigint, order: SourceOrder, otherSpreadBps: bigint, maxFills?: number): SourceChoice {
+export function sourceChoice(cands: readonly Candidate[], amount: bigint, order: SourceOrder, otherSpreadBps: bigint, limit: InstantLimit): SourceChoice {
   const otherOrder: SourceOrder = order.kind === 'best-rate' ? { kind: 'fewest-lenders', spreadBps: otherSpreadBps } : BEST_RATE;
   return {
     order,
-    chosen: estimateFills(orderSources(cands, order), amount, maxFills),
-    other: { order: otherOrder, estimate: estimateFills(orderSources(cands, otherOrder), amount, maxFills) },
+    chosen: estimateFills(orderSources(cands, order, limit.maxSources), amount, limit.maxFills),
+    other: { order: otherOrder, estimate: estimateFills(orderSources(cands, otherOrder, limit.maxSources), amount, limit.maxFills) },
   };
 }
 
@@ -458,10 +457,23 @@ export function borrowNowLogs(logs: readonly Log[], diamond: Hex, borrower: Hex)
   return found === null ? null : { ...found, loans };
 }
 
-/** The instant market's switch and fill bound. */
-export async function readInstantConfig(c: PublicClient, diamond: Hex): Promise<{ enabled: boolean; maxFills: number }> {
-  const [enabled, maxFills] = (await c.readContract({ address: diamond, abi: INSTANT_MARKET, functionName: 'getInstantMarketConfig' })) as readonly [boolean, number];
-  return { enabled, maxFills: Number(maxFills) };
+/** How many fills one borrow may open on this network now, and how many
+ *  sources it may name (the fill bound plus the refusals the list may
+ *  carry, #3985). Both follow the network's gas limit, so they are read,
+ *  never assumed. */
+export interface InstantLimit {
+  maxFills: number;
+  maxSources: number;
+}
+
+/** The instant market's switch and its limits, at one block. */
+export async function readInstantConfig(c: PublicClient, diamond: Hex): Promise<{ enabled: boolean } & InstantLimit> {
+  const blockNumber = await c.getBlockNumber();
+  const [[enabled], [maxSources, maxFills]] = await Promise.all([
+    c.readContract({ address: diamond, abi: INSTANT_MARKET, functionName: 'getInstantMarketConfig', blockNumber }) as Promise<readonly [boolean, number]>,
+    c.readContract({ address: diamond, abi: INSTANT_MARKET, functionName: 'getInstantSourceLimit', blockNumber }) as Promise<readonly [bigint, bigint, bigint, bigint]>,
+  ]);
+  return { enabled, maxFills: Number(maxFills), maxSources: Number(maxSources) };
 }
 
 // ─── What the borrower types ──────────────────────────────────────────────

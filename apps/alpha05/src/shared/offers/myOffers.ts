@@ -14,7 +14,7 @@ import { type Abi, type PublicClient } from 'viem';
 import { MetricsDashboardFacetABI, MetricsFacetABI } from '@vaipakam/contracts/abis';
 import { inBatches, walkInventory } from '../positions/reads';
 import { readPagedList } from '../vault/holdings';
-import { OFFER_STATES, type OfferState } from './reads';
+import { OFFER_STATES, readOfferRouteDead, type OfferState } from './reads';
 
 type Hex = `0x${string}`;
 
@@ -59,6 +59,10 @@ export interface MyOffer {
   created: boolean;
   /** The wallet holds its position token now. */
   held: boolean;
+  /** #4245 — for an open offer, whether the route it is bound to is dead
+   *  (it can never complete, and anyone may cancel it); null for an offer
+   *  not open, or when the chain gave no answer. */
+  routeDead: boolean | null;
 }
 
 export interface MyOffers {
@@ -92,6 +96,12 @@ export async function readMyOffers(client: PublicClient, diamond: Hex, account: 
     if (out.length !== chunk.length) throw new Error('offer view answered a different number of offers');
     return out;
   });
+  // #4245 — the chain's dead-route verdict for each open offer (a wallet's
+  // open offers are few: the protocol caps them). A failed read is unknown,
+  // never a verdict, and never fails the list.
+  const dead = await Promise.all(
+    ids.map((id, i) => (offerState(Number(views[i]!.state)) === 'open' ? readOfferRouteDead(client, diamond, id).catch(() => null) : Promise.resolve(null))),
+  );
   const rows = ids.map((id, i): MyOffer => {
     const v = views[i]!;
     return {
@@ -100,9 +110,19 @@ export async function readMyOffers(client: PublicClient, diamond: Hex, account: 
       terms: v.id === id ? v : null,
       created: createdSet.has(id.toString()),
       held: heldSet.has(id.toString()),
+      routeDead: dead[i] ?? null,
     };
   });
   return { rows, complete: created.complete && held.complete };
+}
+
+/** #4245 — what Your offers states about an open offer's route: `dead`
+ *  (it can never complete), `unread` (the chain gave no verdict, shown as
+ *  unknown, never as live), or nothing. The chain answers a plain offer with
+ *  a plain `false`, so a missing verdict is always a failed read. */
+export function rowRouteVerdict(o: Pick<MyOffer, 'state' | 'routeDead'>): 'dead' | 'unread' | null {
+  if (o.state !== 'open') return null;
+  return o.routeDead === true ? 'dead' : o.routeDead === null ? 'unread' : null;
 }
 
 /** The filter chips the list offers, in order. */

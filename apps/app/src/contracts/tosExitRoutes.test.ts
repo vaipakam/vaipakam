@@ -97,6 +97,10 @@ describe('isExitRoute', () => {
       '/help',
       '/activity',
       '/history',
+      // #4358 — the public position lookup and its results.
+      '/lookup',
+      '/positions/wallet/0x0000000000000000000000000000000000000001',
+      '/positions/token/84532/7',
       '/nft',
       '/nft/7',
       // The legacy alias needs its OWN entry — `isExitRoute` is
@@ -196,6 +200,20 @@ describe('isExitRoute', () => {
   it('keeps the retired routes that lead to NEW exposure behind the gate (#2076)', () => {
     // Each lands on a create or accept flow, which the gate holds.
     for (const path of ['/offers/7', '/create-offer', '/auto-lend']) {
+      expect(isExitRoute(path), path).toBe(false);
+    }
+  });
+
+  it('exempts the retired host\'s /app-prefixed paths only where the stripped path is exempt', () => {
+    // defi.vaipakam.com mounted its pages under `/app`; once it redirects
+    // here path for path, the prefix-stripping redirect renders inside the
+    // gate, so an exit reached through it must not meet the Terms prompt.
+    for (const path of ['/app', '/app/', '/app/positions/7', '/APP/claims', '/app/recover', '/app/es/claims', '/es/app/claims', '/es/app/vault', '/es/app']) {
+      expect(isExitRoute(path), path).toBe(true);
+    }
+    // ...and the prefix widens nothing: an opening route stays gated, and a
+    // segment that merely starts with "app" keeps its first segment.
+    for (const path of ['/app/borrow', '/app/lend', '/es/app/borrow', '/app/es/lend', '/application', '/apps/positions', '/es/application']) {
       expect(isExitRoute(path), path).toBe(false);
     }
   });

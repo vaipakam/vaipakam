@@ -15,6 +15,7 @@ const review: TakeBackReview = {
   loan: { status: 0, assetType: 0, collateralAsset: A, collateralAmount: 100n, principal: 10n, principalAsset: A, borrowerTokenId: 2n } as unknown as LoanDetails,
   borrowerHolder: A,
   borrowerLock: 0,
+  swapOrderDead: null,
   paused: false,
   refinanceLive: false,
   collateralLiquid: true,

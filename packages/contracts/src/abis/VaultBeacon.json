@@ -53,6 +53,19 @@
   },
   {
     "type": "function",
+    "name": "MAX_SUCCESSOR_HOPS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MIN_CODE_DELAY",
     "inputs": [],
     "outputs": [
@@ -107,6 +120,11 @@
         "internalType": "address"
       },
       {
+        "name": "expiry",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
         "name": "signature",
         "type": "bytes",
         "internalType": "bytes"
@@ -123,6 +141,11 @@
         "name": "vault",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "expiry",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "outputs": [
@@ -428,6 +451,11 @@
         "name": "target",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "expiry",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "outputs": [
@@ -471,6 +499,11 @@
         "name": "delay",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "expiry",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "outputs": [
@@ -552,6 +585,35 @@
   },
   {
     "type": "function",
+    "name": "registerSecurityVersion",
+    "inputs": [
+      {
+        "name": "impl",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "patches",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "reviewNote",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "registerVersion",
     "inputs": [
       {
@@ -591,6 +653,11 @@
         "internalType": "uint256"
       },
       {
+        "name": "expiry",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
         "name": "signature",
         "type": "bytes",
         "internalType": "bytes"
@@ -607,6 +674,11 @@
         "name": "vault",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "expiry",
+        "type": "uint64",
+        "internalType": "uint64"
       },
       {
         "name": "signature",
@@ -664,6 +736,11 @@
         "internalType": "uint256"
       },
       {
+        "name": "expiry",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
         "name": "signature",
         "type": "bytes",
         "internalType": "bytes"
@@ -692,6 +769,45 @@
     "outputs": [
       {
         "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "versionLineage",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "class_",
+        "type": "uint8",
+        "internalType": "enum VaultBeacon.VersionClass"
+      },
+      {
+        "name": "patches",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "reviewNote",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "successor",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "registeredAt",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -755,6 +871,19 @@
     "stateMutability": "nonpayable"
   },
   {
+    "type": "function",
+    "name": "voidPinNonce",
+    "inputs": [
+      {
+        "name": "vault",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
     "type": "event",
     "name": "CurrentVaultVersionProposed",
     "inputs": [
@@ -769,6 +898,24 @@
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
+      },
+      {
+        "name": "class_",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "enum VaultBeacon.VersionClass"
+      },
+      {
+        "name": "patches",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "reviewNote",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
       }
     ],
     "anonymous": false
@@ -851,6 +998,25 @@
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "PinNonceVoided",
+    "inputs": [
+      {
+        "name": "vault",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "nonce",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -1026,6 +1192,24 @@
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
+      },
+      {
+        "name": "successorClass",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "enum VaultBeacon.VersionClass"
+      },
+      {
+        "name": "successorPatches",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "successorReviewNote",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
       }
     ],
     "anonymous": false
@@ -1064,6 +1248,24 @@
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      },
+      {
+        "name": "class_",
+        "type": "uint8",
+        "indexed": false,
+        "internalType": "enum VaultBeacon.VersionClass"
+      },
+      {
+        "name": "patches",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "reviewNote",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
       }
     ],
     "anonymous": false
@@ -1242,6 +1444,27 @@
   },
   {
     "type": "error",
+    "name": "NoReviewNote",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotASecurityPatch",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "successorId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "NotAVaultImplementation",
     "inputs": [
       {
@@ -1288,6 +1511,22 @@
     "type": "error",
     "name": "NotPaused",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotVaultOwner",
+    "inputs": [
+      {
+        "name": "vault",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "caller",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",
@@ -1345,6 +1584,17 @@
         "name": "value",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SignatureExpired",
+    "inputs": [
+      {
+        "name": "expiry",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ]
   },

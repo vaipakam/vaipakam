@@ -31,7 +31,8 @@ import { askThrough } from '../tx/simulate';
 import { chainValidUntil } from '../tx/deadline';
 import { allowanceSteps } from '../tx/approval';
 import { formatBps, shortAddress } from '../ui/format';
-import { createParams, isRanged, stakeOf, type CreateParams, type ParsedPost, type PostPair, type PostSide } from './postModel';
+import { createParams, isRanged, OFFER_TYPE_LENDER, stakeOf, type CreateParams, type ParsedPost, type PostPair, type PostSide } from './postModel';
+import { bandFromRefusal, offerCheckedRate, RATE_FAR_ERROR, readBandVerdict, readWindowAverages, type BandVerdict, type WindowAverages } from '../offers/termAverage';
 import { POST_KEYS } from './postCopy';
 import { CADENCE_ERRORS, cadenceRefusalText, classifyCadenceError, periodGraceLookupDays, type CadenceRefusal } from '../offers/cadence';
 import { needFromRefusal, type RiskNeed } from '../risk/riskAccess';
@@ -118,7 +119,37 @@ export interface PostReview {
   holding: Holding;
   /** #3433: a test transfer of a pledged NFT, at the holding's block. */
   transfer: TransferProbe;
+  /** #3715: the checked rate against the warning band around the average
+   *  for this term. Outside it, the post needs the creator's second
+   *  confirmation, which sets the acknowledgement the protocol asks for. */
+  rateBand: PostRateBand;
   readAt: number;
+}
+
+/**
+ * #3715 — the posted rate against the protocol's warning band: the band's
+ * verdict on the checked rate (a lender's floor, a borrower's ceiling), or
+ * a read that failed. `outside` carries the gap and the three averages the
+ * second confirmation names; `windows` is null when they could not be read.
+ * The dry run is asked with the acknowledgement set exactly when the rate
+ * is outside, so its verdict covers every other check; the post itself
+ * carries it only after the confirmation (`sentParams`).
+ */
+export type PostRateBand =
+  | { kind: 'unread'; reason: string }
+  | (Exclude<BandVerdict, { kind: 'outside' }> & { rateBps: bigint })
+  | (Extract<BandVerdict, { kind: 'outside' }> & { rateBps: bigint; windows: WindowAverages | null });
+
+/** The parameters the post is sent with: the review's, with the
+ *  acknowledgement set only when the rate is outside the band and the
+ *  creator confirmed it (#3715). Inside the band nothing is acknowledged. */
+export function sentParams(r: Pick<PostReview, 'params' | 'rateBand'>, farConfirmed: boolean): CreateParams {
+  return { ...r.params, rateFarFromAverageAcknowledged: r.rateBand.kind === 'outside' && farConfirmed };
+}
+
+/** Whether the review waits on the second confirmation of a far rate. */
+export function needsFarConfirmation(r: Pick<PostReview, 'rateBand'>): boolean {
+  return r.rateBand.kind === 'outside';
 }
 
 /** A loan-to-value read at today's prices: the figure in bps, a collateral
@@ -349,8 +380,34 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   const transfer = await probePledge(own, { holding, draft, diamond, account, vault: vault as Hex });
   // The post exactly as it is sent: with a guard, the batch that arms it
   // (guardPost), so the protocol's verdict covers the guard too.
-  const dry = await askThrough(own, async (c) => c.simulateContract({ address: diamond, ...postCall(CREATE_ABI, params, parsed.guardBps, await chainValidUntil(c, 'postOffer')), account }));
+  // #3715: the band's own verdict on the checked rate, read first so a far
+  // rate is said before any approval. The dry run carries the
+  // acknowledgement exactly when the rate is outside, so its verdict covers
+  // the rest of the request.
+  const checkedRate = offerCheckedRate(params, OFFER_TYPE_LENDER);
+  let band: BandVerdict | { kind: 'unread'; reason: string } = await r<BandVerdict>((c) => readBandVerdict(c, diamond, pair.lending, params.durationDays, checkedRate)).catch(
+    (e: unknown) => ({ kind: 'unread' as const, reason: refusalFromError(e).reason }),
+  );
+  const dryRun = (ack: boolean) =>
+    askThrough(own, async (c) =>
+      c.simulateContract({ address: diamond, ...postCall(CREATE_ABI, { ...params, rateFarFromAverageAcknowledged: ack }, parsed.guardBps, await chainValidUntil(c, 'postOffer')), account }),
+    );
+  let dry = await dryRun(band.kind === 'outside');
+  // The band moved between the read and the dry run, or could not be read:
+  // the protocol's refusal names the gap, and the dry run is asked again
+  // with the acknowledgement for the rest of its verdict.
+  if (dry.kind === 'reverted' && band.kind !== 'outside' && refusalFromError(dry.error).code === RATE_FAR_ERROR) {
+    const fromRefusal = bandFromRefusal(revertArgs(dry.error));
+    if (fromRefusal !== null) {
+      band = fromRefusal;
+      dry = await dryRun(true);
+    }
+  }
   const verdict = judgeDryRun(dry, allowanceCovers);
+  const farAck = band.kind === 'outside';
+  const windows = band.kind === 'outside' ? await r<WindowAverages | null>((c) => readWindowAverages(c, diamond, pair.lending)).catch(() => null) : null;
+  const rateBand: PostRateBand =
+    band.kind === 'unread' ? band : band.kind === 'outside' ? { ...band, rateBps: checkedRate, windows } : { ...band, rateBps: checkedRate };
   // A token is never priced, so only a liquid ERC-20 pair has a risk figure.
   const priced = leg.kind === 'erc20' && lendingClass === 'liquid' && collateralClass === 'liquid';
   // Only a request's range has a second point to read: a lending offer's
@@ -377,7 +434,10 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
             address: diamond,
             abi: CREATE_ABI,
             functionName: 'createOffer',
-            args: [{ ...params, amountMax: parsed.amount, collateralAmountMax: parsed.collateralFloor, fillMode: 0 }, await chainValidUntil(c, 'postOffer')],
+            args: [
+              { ...params, amountMax: parsed.amount, collateralAmountMax: parsed.collateralFloor, fillMode: 0, rateFarFromAverageAcknowledged: farAck },
+              await chainValidUntil(c, 'postOffer'),
+            ],
             account,
           }),
         )
@@ -418,6 +478,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     vault,
     holding,
     transfer,
+    rateBand,
     readAt: Date.now(),
   };
 }
@@ -585,7 +646,15 @@ export function changedBetween(a: PostReview, b: PostReview, copy: Pick<CopyAcce
   if (lackKey(collateralLack(a)) !== lackKey(collateralLack(b)) || needsApproval(a) !== needsApproval(b) || approvalPrompts(a) !== approvalPrompts(b))
     return copy.text(a.holding.kind === 'erc20' ? 'accept.changedFunds' : 'request.changedToken');
   if (a.vault.toLowerCase() !== b.vault.toLowerCase()) return copy.text('accept.changedVault');
+  if (bandKey(a.rateBand) !== bandKey(b.rateBand)) return copy.text('termAverage.changedBand');
   return null;
+}
+
+/** What a second confirmation stands on: whether the rate is outside the
+ *  band and on which side. The average itself moves with every update of
+ *  the reference, so a move inside the same verdict is not a change. */
+function bandKey(b: PostRateBand): string {
+  return b.kind === 'outside' ? `outside:${b.above}` : b.kind;
 }
 
 function ltvKey(l: LtvRead | null): string {

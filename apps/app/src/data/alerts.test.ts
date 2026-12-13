@@ -8,11 +8,13 @@
  * in a subscription), and permitting a held wallet to switch one on.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildAlertSettingsMessage, isRequestKey, requestKeyHash } from '@vaipakam/lib/alertsMessage';
+import { buildAlertSettingsMessage, buildTelegramStatusMessage, isRequestKey, requestKeyHash } from '@vaipakam/lib/alertsMessage';
 import {
   DEFAULT_PREFS,
   FLOOR_BANDS,
   addsAlertOptIn,
+  fetchTelegramLinkStatus,
+  parseTelegramLinkStatus,
   saveAlertPrefs,
   unlinkTelegram,
   type AlertPrefs,
@@ -357,5 +359,75 @@ describe('unlinkTelegram scope (#2013 r4)', () => {
     expect((await unlinkTelegram(WALLET, 84532, sign)).protectionUnknown).toBe(true);
     stubUnlink({ error: 'other' }, 503);
     await expect(unlinkTelegram(WALLET, 84532, sign)).rejects.toThrow('503');
+  });
+});
+
+describe('the Telegram link status read (#3573)', () => {
+  const WALLET = '0x1DAefA360ED370285f003Fa2d92DB75628088282' as const;
+  const CHAIN = 84532;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  function stub(body: unknown, status = 200) {
+    vi.stubEnv('VITE_AGENT_ORIGIN', 'https://agent.test');
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('signs the status message and sends it with its key to /telegram/status', async () => {
+    const fetchMock = stub({ ok: true, chain_id: CHAIN, linked: false, linked_at: null, pending: null });
+    const signer = recordingSigner();
+    expect(await fetchTelegramLinkStatus(WALLET, CHAIN, signer.signMessage)).toEqual({ kind: 'not-linked' });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('https://agent.test/telegram/status');
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    expect(isRequestKey(body.requestKey)).toBe(true);
+    expect(signer.signed).toEqual([
+      buildTelegramStatusMessage(WALLET, CHAIN, body.issuedAt as number, requestKeyHash(body.requestKey as `0x${string}`)),
+    ]);
+    expect(body).toMatchObject({ wallet: WALLET, chain_id: CHAIN, signature: '0xsig1' });
+  });
+
+  it('reads a link and a waiting removal or chat move', async () => {
+    stub({ ok: true, chain_id: CHAIN, linked: true, linked_at: 1_700_000_000, pending: { kind: 'unlink', delay_seconds: 3600, requested_at: 1, effective_at: null } });
+    expect(await fetchTelegramLinkStatus(WALLET, CHAIN, recordingSigner().signMessage)).toEqual({
+      kind: 'linked',
+      linkedAt: 1_700_000_000,
+      pending: { kind: 'unlink', effectiveAt: null, delaySeconds: 3600 },
+    });
+    stub({ ok: true, chain_id: CHAIN, linked: true, linked_at: 1_700_000_000, pending: { kind: 'replace', delay_seconds: 60, requested_at: 1, effective_at: 1_800_000_000 } });
+    expect(await fetchTelegramLinkStatus(WALLET, CHAIN, recordingSigner().signMessage)).toMatchObject({
+      pending: { kind: 'replace', effectiveAt: 1_800_000_000 },
+    });
+  });
+
+  it('throws, never answers "not linked", when the service cannot tell', async () => {
+    stub({ error: 'status-unavailable' }, 503);
+    await expect(fetchTelegramLinkStatus(WALLET, CHAIN, recordingSigner().signMessage)).rejects.toThrow(/could not be reached/);
+    stub({ error: 'nope' }, 404);
+    await expect(fetchTelegramLinkStatus(WALLET, CHAIN, recordingSigner().signMessage)).rejects.toThrow(/404/);
+    // A 2xx that is not the answer's shape is not an answer.
+    stub({ ok: true, linked: 'yes' });
+    await expect(fetchTelegramLinkStatus(WALLET, CHAIN, recordingSigner().signMessage)).rejects.toThrow(/could not be reached/);
+  });
+
+  it('throws when the service cannot be reached at all', async () => {
+    vi.stubEnv('VITE_AGENT_ORIGIN', 'https://agent.test');
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    await expect(fetchTelegramLinkStatus(WALLET, CHAIN, recordingSigner().signMessage)).rejects.toThrow();
+  });
+
+  it('parses strictly: another network, a bad pending entry or a pending change with no link is no answer', () => {
+    const base = { ok: true, chain_id: CHAIN, linked: true, linked_at: 5, pending: null };
+    expect(parseTelegramLinkStatus(base, CHAIN)).toEqual({ kind: 'linked', linkedAt: 5, pending: null });
+    expect(parseTelegramLinkStatus(base, 1)).toBeNull();
+    expect(parseTelegramLinkStatus({ ...base, pending: { kind: 'move', effective_at: null } }, CHAIN)).toBeNull();
+    expect(parseTelegramLinkStatus({ ...base, pending: { kind: 'unlink', effective_at: 'soon' } }, CHAIN)).toBeNull();
+    expect(parseTelegramLinkStatus({ ...base, linked: false, pending: { kind: 'unlink', effective_at: null } }, CHAIN)).toBeNull();
+    expect(parseTelegramLinkStatus(null, CHAIN)).toBeNull();
   });
 });

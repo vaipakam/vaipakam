@@ -556,10 +556,7 @@ contract GovernanceHandoverTest is Test {
         address owner_
     ) internal returns (CrossChainGuardianHarness proxy) {
         CrossChainGuardianHarness impl = new CrossChainGuardianHarness();
-        ERC1967Proxy p = new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(CrossChainGuardianHarness.initialize, (owner_))
-        );
+        ERC1967Proxy p = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(CrossChainGuardianHarness.initialize, (owner_))))));
         return CrossChainGuardianHarness(address(p));
     }
 }

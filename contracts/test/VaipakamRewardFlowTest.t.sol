@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
 
 import {CcipMessenger} from "../src/crosschain/CcipMessenger.sol";
@@ -222,10 +223,7 @@ contract VaipakamRewardFlowTest is Test {
         CcipMessenger impl = new CcipMessenger(address(router));
         return CcipMessenger(
             address(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(CcipMessenger.initialize, (owner))
-                )
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(CcipMessenger.initialize, (owner))))))
             )
         );
     }
@@ -239,13 +237,10 @@ contract VaipakamRewardFlowTest is Test {
         VaipakamRewardMessenger impl = new VaipakamRewardMessenger();
         return VaipakamRewardMessenger(
             payable(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                         VaipakamRewardMessenger.initialize,
                         (owner, address(m), address(d), canonical, baseChainId, GAS)
-                    )
-                )
+                    )))))
             )
         );
     }

@@ -21,6 +21,14 @@ import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 import {MockVaultWithdraw} from "./helpers/MockVaultWithdraw.sol";
 import {liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+
+/// @dev #3929 — a "screen" whose answer is not a bool.
+contract NonBoolScreen {
+    function isSanctioned(address) external pure returns (uint256) {
+        return 2;
+    }
+}
 
 /**
  * @title SanctionsOracleTest
@@ -50,6 +58,13 @@ contract SanctionsOracleTest is RiskFacetTest {
     }
 
     // ─── Admin gating ──────────────────────────────────────────────────────
+
+    /// @dev #3974: the marker configure and launch read before a list with an
+    ///      outside screen may be set. True on code that carries the strict rule.
+    function test_marker_StrictOpeningScreenReadsTrue() public view {
+        assertTrue(ProfileFacet(address(diamond)).sanctionsOpeningScreenStrict());
+    }
+
 
     function test_setSanctionsOracle_NonOwnerReverts() public {
         MockSanctionsList m = new MockSanctionsList();
@@ -208,6 +223,7 @@ contract SanctionsOracleTest is RiskFacetTest {
     // carve-out: a sanctioned BORROWER can still call repay so the
     // unsanctioned lender is made whole.
 
+    /// @custom:spec VLT-202 functional vault.not-created.create.flagged-first-owner
     function test_getOrCreateUserVault_RevertsWhenSanctioned() public {
         MockSanctionsList m = _installSanctions();
         m.setFlagged(sanctionedWallet, true);
@@ -221,8 +237,15 @@ contract SanctionsOracleTest is RiskFacetTest {
         VaultFactoryFacet(address(diamond)).getOrCreateUserVault(
             sanctionedWallet
         );
+        // Nothing changed: the flagged wallet still has no vault.
+        assertEq(
+            VaultFactoryFacet(address(diamond)).getUserVaultAddress(sanctionedWallet),
+            address(0),
+            "no vault was created"
+        );
     }
 
+    /// @custom:spec PLT-060 functional flagged-holder
     function test_claimAsLender_RevertsWhenSanctioned() public {
         MockSanctionsList m = _installSanctions();
         // Build the loan first while everyone is clean, then mark
@@ -269,6 +292,7 @@ contract SanctionsOracleTest is RiskFacetTest {
     // alongside the rest of that facet's test fixture. Tracked for the
     // next pass; not blocking the present batch.
 
+    /// @custom:spec PLT-060 functional flagged-liquidator
     function test_triggerLiquidation_RevertsWhenSanctionedLiquidator() public {
         MockSanctionsList m = _installSanctions();
         uint256 loanId = createAndAcceptOffer();
@@ -293,6 +317,7 @@ contract SanctionsOracleTest is RiskFacetTest {
     // an unsanctioned lender could be stranded when their borrower
     // gets flagged after loan-init. This test pins the invariant.
 
+    /// @custom:spec PLT-061 functional running
     function test_SanctionedBorrower_CanStillRepay_LenderRecovers() public {
         MockSanctionsList m = _installSanctions();
         uint256 loanId = createAndAcceptOffer();
@@ -327,6 +352,7 @@ contract SanctionsOracleTest is RiskFacetTest {
     ///         FROZEN until the sanction clears, then succeeds. Proves the two
     ///         halves compose: deposit-in (exemption) + freeze-on-claim
     ///         (stored-owner screen).
+    /// @custom:spec PLT-062 functional
     function test_SanctionedLender_RepayLocksProceeds_ClaimFreezesUntilCleared() public {
         MockSanctionsList m = _installSanctions();
         uint256 loanId = createAndAcceptOffer();
@@ -415,6 +441,7 @@ contract SanctionsOracleTest is RiskFacetTest {
     ///      function reverts {LibVaipakam.SanctionedAddress} BEFORE any
     ///      collateral withdraw or swap — same first-line gate as
     ///      triggerLiquidation.
+    /// @custom:spec PLT-060 functional flagged-liquidator
     function testPartialLiq_SanctionedCallerReverts() public {
         uint256 loanId = createAndAcceptOffer();
         MockSanctionsList m = _installSanctions();
@@ -490,5 +517,73 @@ contract SanctionsOracleTest is RiskFacetTest {
         assertLt(loanAfter.principal, 1000 ether);
 
         vm.clearMockedCalls();
+    }
+
+    // ─── #3929 — the setter refuses a screen that cannot answer ────────────
+
+    function test_setSanctionsOracle_RefusesAddressWithoutCode() public {
+        address eoa = makeAddr("not-a-contract");
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleInvalid.selector, eoa));
+        ProfileFacet(address(diamond)).setSanctionsOracle(eoa);
+    }
+
+    function test_setSanctionsOracle_RefusesContractThatReverts() public {
+        MockSanctionsList m = new MockSanctionsList();
+        m.setRevertOnRead(true);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleInvalid.selector, address(m)));
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+    }
+
+    function test_setSanctionsOracle_RefusesNonBoolAnswer() public {
+        NonBoolScreen bad = new NonBoolScreen();
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.SanctionsOracleInvalid.selector, address(bad)));
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(bad));
+        assertEq(ProfileFacet(address(diamond)).getSanctionsOracle(), address(0), "nothing changed");
+    }
+
+    // ─── PLT-065 — the strict opening screen while the screen is unreadable ─
+
+    function test_outage_RefusesNewOffer() public {
+        MockSanctionsList m = _installSanctions();
+        m.setRevertOnRead(true);
+        vm.prank(lender);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        OfferCreateFacet(address(diamond)).createOffer(_buildLenderOfferParams(), type(uint64).max);
+    }
+
+    function test_outage_RefusesAccept() public {
+        vm.prank(lender);
+        uint256 offerId = OfferCreateFacet(address(diamond)).createOffer(_buildLenderOfferParams(), type(uint64).max);
+        MockSanctionsList m = _installSanctions();
+        LibAcceptTerms.AcceptTerms memory _t = LibAcceptTestSigner.buildTerms(
+            address(diamond), borrower, offerId, true, 0
+        );
+        bytes memory _sig = LibAcceptTestSigner.sign(address(diamond), _t, borrowerPk);
+        m.setRevertOnRead(true);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        vm.prank(borrower);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, _t, _sig);
+    }
+
+    /// @dev Close-outs and collections stay open: repay, then the lender's claim.
+    function test_outage_RepayAndClaimStayOpen() public {
+        MockSanctionsList m = _installSanctions();
+        uint256 loanId = createAndAcceptOffer();
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        uint256 owed = loan.principal + (loan.principal * 1000) / 10000;
+        ERC20Mock(loan.principalAsset).mint(borrower, owed);
+        vm.prank(borrower);
+        ERC20Mock(loan.principalAsset).approve(address(diamond), owed);
+        m.setRevertOnRead(true);
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+    }
+
+    /// @dev An unset screen checks nothing: an opening step passes.
+    function test_unsetScreen_OpeningPasses() public {
+        vm.prank(lender);
+        OfferCreateFacet(address(diamond)).createOffer(_buildLenderOfferParams(), type(uint64).max);
     }
 }

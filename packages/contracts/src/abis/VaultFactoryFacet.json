@@ -637,6 +637,21 @@
   },
   {
     "type": "error",
+    "name": "AcceptNonceUsed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AcceptSignatureInvalid",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AcceptorMismatch",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "AccessControlUnauthorizedAccount",
     "inputs": [
       {
@@ -713,6 +728,22 @@
     "type": "error",
     "name": "BaseChainIdNotSet",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "BorrowerSideNewlyHeld",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "opensAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
@@ -844,6 +875,17 @@
         "name": "cadence",
         "type": "uint8",
         "internalType": "uint8"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "CannotHaveVault",
+    "inputs": [
+      {
+        "name": "who",
+        "type": "address",
+        "internalType": "address"
       }
     ]
   },
@@ -1046,6 +1088,22 @@
         "name": "key",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "CollateralNotInCallersVault",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "collateralVaultOwner",
+        "type": "address",
+        "internalType": "address"
       }
     ]
   },
@@ -1744,6 +1802,11 @@
   },
   {
     "type": "error",
+    "name": "EnforcedPause",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "ExitLevelNotBelowTopUp",
     "inputs": [
       {
@@ -1796,6 +1859,17 @@
   },
   {
     "type": "error",
+    "name": "GrantLoanUnnamed",
+    "inputs": [
+      {
+        "name": "class_",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "HandoverOfferTokenMoved",
     "inputs": [
       {
@@ -1824,6 +1898,22 @@
     "type": "error",
     "name": "HealthFactorTooLow",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "HeldLenderLegsParked",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "count",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
@@ -2141,8 +2231,24 @@
   },
   {
     "type": "error",
+    "name": "KeeperLatchFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "KeeperNotApproved",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "KeeperStopped",
+    "inputs": [
+      {
+        "name": "keeper",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",
@@ -2538,6 +2644,17 @@
   },
   {
     "type": "error",
+    "name": "OfferTermsMismatch",
+    "inputs": [
+      {
+        "name": "field",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "OnlyDiamondInternal",
     "inputs": []
   },
@@ -2554,6 +2671,27 @@
         "name": "caller",
         "type": "address",
         "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "OpenedLoanRecordFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "OutflowLoanUnnamed",
+    "inputs": [
+      {
+        "name": "class_",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "reason",
+        "type": "uint8",
+        "internalType": "uint8"
       }
     ]
   },
@@ -2593,6 +2731,37 @@
       },
       {
         "name": "max",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ParkedLegOverLiened",
+    "inputs": [
+      {
+        "name": "owner",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "liened",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "holding",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -2741,6 +2910,17 @@
     "type": "error",
     "name": "PositionNFTNotSet",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "PositionToAggregatorAdapter",
+    "inputs": [
+      {
+        "name": "adapter",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",
@@ -4327,6 +4507,17 @@
   },
   {
     "type": "error",
+    "name": "SanctionsOracleInvalid",
+    "inputs": [
+      {
+        "name": "oracle",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "SanctionsOracleUnavailable",
     "inputs": []
   },
@@ -5425,6 +5616,17 @@
     "type": "error",
     "name": "VpfiNotAllowedAsRentalPrepay",
     "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "WithdrawalDelayOutOfRange",
+    "inputs": [
+      {
+        "name": "delay",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",

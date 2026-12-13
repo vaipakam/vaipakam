@@ -23,7 +23,7 @@ import {
   VaultFactoryFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { AtBlock } from '../tx/anchored';
-import { isContractAnswer } from '../reads/answer';
+import { answerOrNull, isContractAnswer } from '../reads/answer';
 import type { StoredOffer } from './acceptTerms';
 import { ACCEPT_ERRORS, acceptErrorName, type AcceptErrorName } from './acceptErrors';
 
@@ -243,6 +243,17 @@ export async function readLinkedLoanId(client: PublicClient, diamond: Hex, offer
     args: [offerId],
     ...at(b),
   })) as bigint;
+}
+
+/** #3336 / #4245 — whether the route `offerId` is bound to is dead, so the
+ *  offer can never complete and anyone may cancel it
+ *  (`OfferCancelFacet.isOfferRouteDead`): a loan-sale or offset offer whose
+ *  position moved or whose route closed, a refinance request that moved or
+ *  was replaced, or an offset or refinance request whose loan closed. False
+ *  for every other offer; null when the contract gave no answer (a Diamond
+ *  without the read). A failed source throws. */
+export async function readOfferRouteDead(client: PublicClient, diamond: Hex, offerId: bigint, b?: AtBlock): Promise<boolean | null> {
+  return answerOrNull(client.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'isOfferRouteDead', args: [offerId], ...at(b) }) as Promise<boolean>);
 }
 
 /** The risk-access gate's answer for this acceptor (0 = open or the gate is

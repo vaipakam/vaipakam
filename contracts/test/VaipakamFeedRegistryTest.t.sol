@@ -143,6 +143,65 @@ contract VaipakamFeedRegistryTest is Test {
         reg.execute(id, cs);
     }
 
+    /// @notice PRC-223: the guardian may refuse a due change until it is
+    ///         carried out, one second before it is due included; anyone,
+    ///         a stranger included, carries out one that is due.
+    /// @custom:spec PRC-223 unit
+    function test_GuardianRefusesOneSecondBeforeDueAndAStrangerCarriesOut() public {
+        VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
+        vm.prank(BOT);
+        uint256 id = reg.propose(cs, DIR, DIR_DATE);
+        (,,, uint64 executableAt,,,,) = reg.proposals(id);
+        vm.warp(executableAt - 1);
+        vm.prank(SAFE);
+        reg.veto(id);
+        vm.warp(executableAt);
+        linkUsd.set(2000e8, block.timestamp);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                VaipakamFeedRegistry.ProposalNotPending.selector, id, VaipakamFeedRegistry.State.Vetoed
+            )
+        );
+        reg.execute(id, cs);
+        assertEq(reg.getFeed(link, USD), address(0), "a refused change is never in force");
+
+        vm.prank(BOT);
+        uint256 again = reg.propose(cs, DIR, DIR_DATE);
+        vm.warp(block.timestamp + reg.DEFAULT_DELAY());
+        linkUsd.set(2000e8, block.timestamp);
+        vm.prank(makeAddr("stranger"));
+        reg.execute(again, cs);
+        assertEq(reg.getFeed(link, USD), address(linkUsd), "a stranger carried out exactly what waited");
+    }
+
+    /// @notice PRC-220: a proposal's entries take effect together or not at
+    ///         all. One entry that fails when it is due refuses the whole
+    ///         proposal, which stays waiting and can be carried out again.
+    /// @custom:spec PRC-220 extra
+    /// @custom:spec PRC-223 extra
+    function test_AProposalWithOneFailingEntryTakesEffectNotAtAll() public {
+        address uni = address(new RegistryTokenStub());
+        RegistryFeedStub uniUsd = new RegistryFeedStub("UNI / USD", 8);
+        VaipakamFeedRegistry.Change[] memory cs = new VaipakamFeedRegistry.Change[](2);
+        cs[0] = _change(link, USD, address(0), address(linkUsd), "LINK / USD")[0];
+        cs[1] = _change(uni, USD, address(0), address(uniUsd), "UNI / USD")[0];
+        vm.prank(BOT);
+        uint256 id = reg.propose(cs, DIR, DIR_DATE);
+
+        vm.warp(block.timestamp + reg.DEFAULT_DELAY());
+        linkUsd.set(2000e8, block.timestamp); // the first entry is still live; the second went stale
+        vm.expectRevert(abi.encodeWithSelector(VaipakamFeedRegistry.FeedNotLive.selector, 1, address(uniUsd)));
+        reg.execute(id, cs);
+        assertEq(reg.getFeed(link, USD), address(0), "the good entry did not take effect alone");
+        assertEq(reg.getFeed(uni, USD), address(0));
+        assertEq(reg.entryCount(), 0);
+
+        uniUsd.set(2000e8, block.timestamp);
+        reg.execute(id, cs);
+        assertEq(reg.getFeed(link, USD), address(linkUsd), "both take effect together");
+        assertEq(reg.getFeed(uni, USD), address(uniUsd));
+    }
+
     function test_OnlyGuardianOrOwnerVetoes() public {
         VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
         vm.prank(BOT);
@@ -434,6 +493,7 @@ contract VaipakamFeedRegistryTest is Test {
         reg.execute(id, cs);
     }
 
+    /// @custom:spec PRC-223 unit
     function test_ExecuteNeedsTheProposedListExactly() public {
         VaipakamFeedRegistry.Change[] memory cs = _change(link, USD, address(0), address(linkUsd), "LINK / USD");
         vm.prank(BOT);

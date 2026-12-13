@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
+import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
@@ -65,6 +66,7 @@ import {TestOfferFloor} from "./helpers/TestOfferFloor.sol";
 import {HelperTest} from "./HelperTest.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {MockVaultWithdraw, VaultOutflowStubFailure} from "./helpers/MockVaultWithdraw.sol";
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -359,7 +361,9 @@ contract RepayFacetTest is Test {
             functionSelectors: helperTest.getClaimFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
-        cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
+        cuts = LibTestAcceptTermsCut.withAcceptTermsHost(
+            LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
+        ); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
         IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
         LibTestSettlementLeg.install(address(diamond)); // #3669
@@ -653,6 +657,91 @@ contract RepayFacetTest is Test {
         vm.prank(borrower);
         vm.expectRevert(RepayFacet.PartialWouldRetireFullPrincipal.selector);
         RepayFacet(address(diamond)).repayPartial(1, 1000);
+    }
+
+    // ─── #3299 — the partial repayment preview reads the entry's own rule ───
+
+    /// @dev The preview's refusal is the exact revert the entry raises.
+    function _assertPreviewRefusalMatches(uint256 loanId, uint256 amount, bytes memory expected) internal {
+        RepayPeriodicFacet.PartialRepayPreview memory p =
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, amount);
+        assertEq(p.refusal, expected, "preview names the entry's refusal");
+        assertEq(p.payerTotal, 0, "no figures on a refusal");
+        vm.prank(borrower);
+        vm.expectRevert(expected);
+        RepayFacet(address(diamond)).repayPartial(loanId, amount);
+    }
+
+    function test_3299_previewRefusalsMatchEntry() public {
+        helperOfferLoan();
+        _assertPreviewRefusalMatches(1, 0, abi.encodeWithSelector(RepayFacet.InsufficientPartialAmount.selector));
+        _assertPreviewRefusalMatches(
+            1, 1000, abi.encodeWithSelector(RepayFacet.PartialWouldRetireFullPrincipal.selector)
+        );
+        _assertPreviewRefusalMatches(2, 31, abi.encodeWithSelector(RepayFacet.InsufficientPartialAmount.selector));
+        vm.warp(block.timestamp + 30 days + 3 days + 1);
+        _assertPreviewRefusalMatches(1, 500, abi.encodeWithSelector(RepayFacet.RepaymentPastGracePeriod.selector));
+    }
+
+    function test_3299_previewRefusesWithoutLenderConsent() public {
+        helperOfferLoan();
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(1);
+        loan.allowsPartialRepay = false;
+        TestMutatorFacet(address(diamond)).setLoan(1, loan);
+        _assertPreviewRefusalMatches(1, 500, abi.encodeWithSelector(RepayFacet.PartialRepayNotAllowed.selector));
+    }
+
+    /// @dev The preview's payer total is what leaves the payer, and its
+    ///      remaining principal is what the loan then holds; past the due date
+    ///      the late fee is in the charge.
+    function test_3299_previewFiguresMatchPayment() public {
+        helperOfferLoan();
+        // Past the due date, inside the grace period: interest and a late fee.
+        vm.warp(block.timestamp + 30 days + 1 days);
+        RepayPeriodicFacet.PartialRepayPreview memory p =
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(1, 400);
+        assertEq(p.refusal.length, 0, "goes ahead");
+        assertGt(p.lateFee, 0, "late fee past the due date");
+        assertGe(p.interestCharged, p.lateFee, "late fee is part of the charge");
+        assertEq(p.payerTotal, 400 + p.interestCharged, "payer pays the part plus the charge");
+        assertEq(p.treasuryShare + p.lenderShare, p.interestCharged, "split adds up");
+        assertEq(p.remainingAfter, 600, "principal left");
+
+        address asset = LoanFacet(address(diamond)).getLoanDetails(1).principalAsset;
+        uint256 before = IERC20(asset).balanceOf(borrower);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector),
+            abi.encode(uint256(2e18))
+        );
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayPartial(1, 400);
+        vm.clearMockedCalls();
+        assertEq(before - IERC20(asset).balanceOf(borrower), p.payerTotal, "preview total = what left the payer");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(1).principal, p.remainingAfter, "remaining principal");
+    }
+
+    function test_3299_previewRentalDays() public {
+        helperOfferLoan();
+        // #4211 — rent paid ahead waits while the borrower side is newly
+        // held, and the preview says so with the entry's own refusal.
+        (, uint256 opensAt) = VaultOutflowFacet(address(diamond)).holderStepBlocker(2, borrower);
+        assertEq(
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(2, 3).refusal,
+            abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, 2, opensAt),
+            "the preview names the wait"
+        );
+        _pastRentalHolderWait();
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(2);
+        RepayPeriodicFacet.PartialRepayPreview memory p =
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(2, 3);
+        assertEq(p.refusal.length, 0, "goes ahead");
+        assertEq(p.interestCharged, loan.principal * 3, "three days' fee");
+        assertEq(p.payerTotal, loan.principal * 3, "drawn from the prepaid amount");
+        assertEq(p.remainingAfter, 27, "days left");
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayPartial(2, 3);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(2).prepayAmount, loan.prepayAmount - p.payerTotal);
     }
 
     /// @dev #921 item 3 — one wei below full principal is still a valid partial
@@ -1265,9 +1354,19 @@ contract RepayFacetTest is Test {
         assertEq(loan.principal, 800, "principal didn't decrement");
     }
 
+    /// @dev #4211 — rent paid ahead from the prepayment (`repayPartial`)
+    ///      pays the lender's side from the vault at the holder's choice, so
+    ///      it waits the withdrawal delay from the opening. Past it. (A
+    ///      return is servicing and never waits.)
+    function _pastRentalHolderWait() internal {
+        (, uint256 opensAt) = VaultOutflowFacet(address(diamond)).holderStepBlocker(2, borrower);
+        if (block.timestamp < opensAt) vm.warp(opensAt);
+    }
+
     /// @dev Tests repayPartial with NFT loan (covers NFT else branch in repayPartial).
     function testRepayPartialNFTLoan() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         // loanId 2 is NFT rental, repay for 1 day (partialAmount = days)
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(2, 1);
@@ -1322,6 +1421,7 @@ contract RepayFacetTest is Test {
     ///      overdue time is the rental late fee, never an extra rental day.
     function test_3132_autoDeductDaily_refusesPastTheAgreedDays() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(2);
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(2, before.durationDays);
@@ -1346,6 +1446,7 @@ contract RepayFacetTest is Test {
     ///      fee, based on the days still owed (none), read 0.
     function test_3170_fullyPrepaidRental_settlesInGraceWithLateFee() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         LibVaipakam.Loan memory before = LoanFacet(address(diamond)).getLoanDetails(2);
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(2, before.durationDays);
@@ -1370,6 +1471,7 @@ contract RepayFacetTest is Test {
     ///      the base, not the days still owed (which would give 10 × 15 × 2% = 3).
     function test_3170_partlyDeductedRental_lateFeeOnWholeTerm() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(2, 15);
         LibVaipakam.Loan memory paid = LoanFacet(address(diamond)).getLoanDetails(2);
@@ -1417,6 +1519,7 @@ contract RepayFacetTest is Test {
     ///      only a day beyond the term).
     function test_3132_autoDeductDaily_chargesTheLastAgreedDay() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(2);
         vm.prank(borrower);
         RepayFacet(address(diamond)).repayPartial(2, loan.durationDays - 1);
@@ -1501,12 +1604,26 @@ contract RepayFacetTest is Test {
         helperOfferLoan();
         vm.warp(block.timestamp + 1 days);
 
-        // Make treasury vault withdraw fail
+        // Every vault outflow fails. The treasury share already parked
+        // (`treasuryShareOrPark`), and since #3396 the lender share parks
+        // too, in the payer's own vault under a lien for the lender side,
+        // so the repayment completes instead of reverting.
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
         RepayFacet(address(diamond)).repayLoan(2);
         vm.clearMockedCalls();
+        _assertRepaidWithLenderLegParked(2);
+    }
+
+    /// @dev #3396: a refused lender leg on a full rental repayment leaves the
+    ///      loan Repaid with the lender side's payment parked for its claim.
+    function _assertRepaidWithLenderLegParked(uint256 loanId) internal view {
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid), "repayment completed");
+        LibVaipakam.ParkedLeg memory leg =
+            SettlementLegFacet(address(diamond)).getParkedLenderLeg(loanId);
+        assertEq(leg.payer, borrower, "lender leg parked in the payer's vault");
+        assertGt(leg.amount, 0, "parked amount recorded");
     }
 
     /// @dev Tests cross-facet failure: lender share withdrawal fails in NFT repayLoan.
@@ -1514,24 +1631,19 @@ contract RepayFacetTest is Test {
         helperOfferLoan();
         vm.warp(block.timestamp + 1 days);
 
-        address borrowerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
-        // Allow first call to succeed (treasury share) but second to fail (lender share)
-        // We'll mock the second call (lenderShare withdrawal) to fail by counting:
-        // Instead, mock vaultWithdrawERC20 to succeed once then fail. Use mockCallRevert for specific args is complex.
-        // Alternative: make treasury call revert after treasury is paid. Tricky.
-        // Simpler: mock getOrCreateUserVault to fail for lender in NFT path (called after lender share withdrawal).
-        // Actually after lenderShare withdrawal succeeds, we call getOrCreateUserVault → let that fail.
-        // But first we need treasury withdraw and lender withdraw to succeed.
-        // Best approach: test the lender vault getOrCreate failure in NFT path.
+        // The lender's vault cannot be resolved. Since #3396 the lender share
+        // parks in the borrower's vault under a lien for the lender side, and
+        // the repayment completes.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
         vm.mockCallRevert(
             address(diamond),
             abi.encodeWithSelector(VaultFactoryFacet.getOrCreateUserVault.selector),
             "mock revert"
         );
         vm.prank(borrower);
-        vm.expectRevert();
         RepayFacet(address(diamond)).repayLoan(2);
         vm.clearMockedCalls();
+        _assertRepaidWithLenderLegParked(2);
     }
 
     /// @dev #921 item 3 — an ERC20 partialAmount that exceeds the remaining
@@ -1679,13 +1791,17 @@ contract RepayFacetTest is Test {
     }
 
     /// @dev Tests repayPartial NFT cross-facet failure (lender share transfer fails).
-    function testRepayPartialNFTCrossFacetFails() public {
+    /// @dev #3396 — every vault outflow refused: the lender's rent and the
+    ///      treasury's share both stay in the renter's vault for their owners,
+    ///      and the partial rental payment completes.
+    function testRepayPartialNFTCrossFacetFails_LegsPark() public {
         helperOfferLoan();
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
         vm.prank(borrower);
-        vm.expectRevert();
         RepayFacet(address(diamond)).repayPartial(2, 1);
         vm.clearMockedCalls();
+        (LibVaipakam.ParkedLeg memory leg,) = SettlementLegFacet(address(diamond)).getParkedHeldLeg(2, borrower);
+        assertGt(leg.amount, 0, "the lender's rent parked");
     }
 
     /// @dev Tests repayLoan cross-facet: NFT path reset renter fails.
@@ -1723,13 +1839,16 @@ contract RepayFacetTest is Test {
     }
 
     /// @dev Tests autoDeductDaily cross-facet: lender deduct fails.
-    function testAutoDeductDailyLenderDeductFails() public {
+    /// @dev #3396 — every vault outflow refused: the day's lender and
+    ///      treasury shares stay in the renter's vault and the day is deducted.
+    function testAutoDeductDailyLenderDeductFails_LegsPark() public {
         helperOfferLoan();
         vm.warp(block.timestamp + 1 days);
         MockVaultWithdraw.fails(address(diamond), VaultOutflowTypes.AssetKind.ERC20);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
         RepayPeriodicFacet(address(diamond)).autoDeductDaily(2);
         vm.clearMockedCalls();
+        (LibVaipakam.ParkedLeg memory leg,) = SettlementLegFacet(address(diamond)).getParkedHeldLeg(2, borrower);
+        assertGt(leg.amount, 0, "the lender's day parked");
     }
 
     /// @dev Tests repayPartial NFT with NFT update expires failing.
@@ -1978,6 +2097,7 @@ contract RepayFacetTest is Test {
 
     /// @dev #2741 — even a return in the acceptance block owes one day,
     ///      so the user right cannot be used for free inside one transaction.
+    ///      #4211 — a return is servicing, so it never waits the holder wait.
     function test_2741_rentalReturnedInTheAcceptanceBlockOwesOneDay() public {
         helperOfferLoan();
         address borrowerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
@@ -2069,15 +2189,17 @@ contract RepayFacetTest is Test {
         helperOfferLoan();
         vm.warp(block.timestamp + 1 days);
 
-        // #3205 part 2 — the lender share leaves the borrower's vault as a
-        // Diamond-transient leg (the repay then credits the lender holder's
-        // vault); that leg fails, every other leg is stubbed as delivered.
+        // #3396 — the lender share moves from the borrower's vault straight
+        // into the stored lender's vault (the ClaimCustody class); that move
+        // fails, every other leg is stubbed as delivered.
+        // Since #3396 a refused lender leg parks in the payer's own vault,
+        // so the repayment completes with the leg held for the lender side.
         MockVaultWithdraw.deliversAll(address(diamond));
-        MockVaultWithdraw.failsClass(address(diamond), VaultOutflowTypes.OutflowClass.DiamondTransient);
+        MockVaultWithdraw.failsClass(address(diamond), VaultOutflowTypes.OutflowClass.ClaimCustody);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(0)));
         RepayFacet(address(diamond)).repayLoan(2);
         vm.clearMockedCalls();
+        _assertRepaidWithLenderLegParked(2);
     }
 
     /// @dev Tests repayLoan second updateNFTStatus fails (lender NFT update).
@@ -2146,6 +2268,7 @@ contract RepayFacetTest is Test {
     ///      succeeds (durationDays 30 → 29).
     function testRepayPartialNFTSkipsMinPartialFloor() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         // Codex #978 — LoanFacet copies the offer's lending asset (the NFT
         // collection `mockNft721`) into `loan.principalAsset` for a rental, and
         // the floor is read as `assetRiskParams[loan.principalAsset]`. Set the
@@ -2174,24 +2297,74 @@ contract RepayFacetTest is Test {
 
     /// @dev Tests repayPartial NFT "Treasury share failed" path.
     ///      First vaultWithdrawERC20 (lender share) succeeds; second (treasury share) fails.
-    function testRepayPartialNFTTreasuryShareFails() public {
+    function testRepayPartialNFTTreasuryShareParks() public {
         // #2440 — a zero treasury share makes no treasury call, so the rental
         // fee must be large enough to leave one: 100/day -> 2 to the treasury.
         uint256 rentalId = _createRentalLoan(100);
+        address prepay = LoanFacet(address(diamond)).getLoanDetails(rentalId).prepayAsset;
         // Every vault withdrawal delivers in full, except the treasury share
         // (to = address(diamond), the treasury in this suite), which fails.
         MockVaultWithdraw.deliversAll(address(diamond));
         MockVaultWithdraw.failsClass(address(diamond), VaultOutflowTypes.OutflowClass.Treasury);
+        // #3396 treasury-legs ruling — the share stays in the renter's vault
+        // for the treasury and the partial rental payment completes.
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(VaultOutflowTypes.AssetKind.ERC20)));
         RepayFacet(address(diamond)).repayPartial(rentalId, 1);
         vm.clearMockedCalls();
+        assertGt(RefuseTreasury.parked(address(diamond), borrower, prepay), 0, "the treasury share parked");
+        assertEq(
+            LoanFacet(address(diamond)).getLoanDetails(rentalId).lastDeductTime,
+            LoanFacet(address(diamond)).getLoanDetails(rentalId).startTime + 1 days,
+            "the day was paid"
+        );
+    }
+
+    /// @dev #3396 treasury-legs ruling — a part repayment's treasury share
+    ///      the treasury refuses waits in the payer's vault; the principal
+    ///      still comes down.
+    function testRepayPartialERC20TreasuryShareParks() public {
+        helperOfferLoan();
+        // A rate high enough that the 1,000-unit fixture's interest leaves a
+        // non-zero treasury share.
+        LibVaipakam.Loan memory hi = LoanFacet(address(diamond)).getLoanDetails(1);
+        hi.interestRateBps = 100_000;
+        TestMutatorFacet(address(diamond)).setLoan(1, hi);
+        vm.warp(block.timestamp + 20 days);
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayPartial(1, 500);
+        vm.clearMockedCalls();
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(1).principal, 500, "principal reduced");
+        assertGt(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "the treasury share parked");
+    }
+
+    /// @dev #3396 treasury-legs ruling — an interest payment's treasury share
+    ///      (the one interest booking) waits in the borrower's vault; the
+    ///      payment still books.
+    function testPayInterestTreasuryShareParks() public {
+        helperOfferLoan();
+        // A rate high enough that the 1,000-unit fixture's interest leaves a
+        // non-zero treasury share.
+        LibVaipakam.Loan memory hi = LoanFacet(address(diamond)).getLoanDetails(1);
+        hi.interestRateBps = 100_000;
+        TestMutatorFacet(address(diamond)).setLoan(1, hi);
+        vm.warp(block.timestamp + 20 days);
+        vm.prank(borrower);
+        ERC20Mock(mockERC20).approve(address(diamond), type(uint256).max);
+        RefuseTreasury.refuse(address(diamond));
+        vm.prank(borrower);
+        uint256 paid = RepayPeriodicFacet(address(diamond)).payInterest(1, type(uint256).max);
+        vm.clearMockedCalls();
+        assertGt(paid, 0, "the payment booked");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(1).interestSettled, paid, "settled in full");
+        assertGt(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "the treasury share parked");
     }
 
     /// @dev Tests repayPartial NFT "Update expires failed" path.
     ///      Lender and treasury share succeed; vaultSetRentalUser fails.
     function testRepayPartialNFTUpdateExpiresFails2() public {
         helperOfferLoan();
+        _pastRentalHolderWait();
         // Mock vaultSetRentalUser to fail
         vm.mockCallRevert(
             address(diamond),
@@ -2216,21 +2389,50 @@ contract RepayFacetTest is Test {
         RepayPeriodicFacet(address(diamond)).autoDeductDaily(2);
     }
 
-    /// @dev Tests autoDeductDaily "Treasury deduct failed" path.
-    ///      First vaultWithdrawERC20 (lender share) succeeds; second (treasury share) fails.
-    function testAutoDeductDailyTreasuryDeductFails() public {
+    /// @dev #3396 second treasury-legs ruling — a stranger's interest
+    ///      payment from their wallet parks BOTH legs in the stranger's own
+    ///      vault (created by the payment) when the lender's vault and the
+    ///      treasury refuse; nothing lands in the borrower's vault.
+    function testPayInterestByStranger_LegsParkInPayersVault() public {
+        helperOfferLoan();
+        LibVaipakam.Loan memory hi = LoanFacet(address(diamond)).getLoanDetails(1);
+        hi.interestRateBps = 100_000;
+        TestMutatorFacet(address(diamond)).setLoan(1, hi);
+        vm.warp(block.timestamp + 20 days);
+        address friend = _payer("friend", 10_000);
+        RefuseTreasury.refuse(address(diamond));
+        vm.mockCallRevert(
+            address(diamond), abi.encodeWithSelector(SettlementLegFacet.depositToStoredLender.selector), "lender refuses"
+        );
+        vm.prank(friend);
+        uint256 paid = RepayPeriodicFacet(address(diamond)).payInterest(1, type(uint256).max);
+        vm.clearMockedCalls();
+        assertGt(paid, 0, "the payment booked");
+        (LibVaipakam.ParkedLeg memory leg,) = SettlementLegFacet(address(diamond)).getParkedHeldLeg(1, friend);
+        assertGt(leg.amount, 0, "the lender leg parked with the payer");
+        assertGt(RefuseTreasury.parked(address(diamond), friend, mockERC20), 0, "the treasury share parked with the payer");
+        (LibVaipakam.ParkedLeg memory bLeg,) = SettlementLegFacet(address(diamond)).getParkedHeldLeg(1, borrower);
+        assertEq(bLeg.amount, 0, "nothing parked with the borrower");
+        assertEq(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "nor the treasury share");
+    }
+
+    /// @dev #3396 treasury-legs ruling — the daily deduction's treasury
+    ///      share the treasury refuses stays in the renter's vault for it, and
+    ///      the day is still deducted.
+    function testAutoDeductDailyTreasuryShareParks() public {
         // #2440 — a zero treasury share makes no treasury call, so the rental
         // fee must be large enough to leave one: 100/day -> 2 to the treasury.
         uint256 rentalId = _createRentalLoan(100);
+        address prepay = LoanFacet(address(diamond)).getLoanDetails(rentalId).prepayAsset;
         vm.warp(block.timestamp + 1 days);
 
         // Every vault withdrawal delivers in full, except the treasury share
         // (to = address(diamond), the treasury in this suite), which fails.
         MockVaultWithdraw.deliversAll(address(diamond));
         MockVaultWithdraw.failsClass(address(diamond), VaultOutflowTypes.OutflowClass.Treasury);
-        vm.expectRevert(abi.encodeWithSelector(VaultOutflowStubFailure.selector, uint8(VaultOutflowTypes.AssetKind.ERC20)));
         RepayPeriodicFacet(address(diamond)).autoDeductDaily(rentalId);
         vm.clearMockedCalls();
+        assertGt(RefuseTreasury.parked(address(diamond), borrower, prepay), 0, "the treasury share parked");
     }
 
     /// @dev Tests autoDeductDaily "Update expires failed" when vaultSetRentalUser fails.

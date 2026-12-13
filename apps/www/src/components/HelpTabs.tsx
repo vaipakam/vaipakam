@@ -113,7 +113,11 @@ export function HelpTabs() {
        * and showing two side-by-side confuses users about which one
        * to use. */}
       {!isSearch && (
+        // A fixed `action` (#4389): analytics' form events report the
+        // form's destination, never the current address with its query.
         <form
+          id="help-search-bar"
+          action="/help/search"
           onSubmit={onSearchSubmit}
           role="search"
           style={{

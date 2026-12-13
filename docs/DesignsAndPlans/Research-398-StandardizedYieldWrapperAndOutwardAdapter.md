@@ -24,7 +24,7 @@ are opposite directions of integration. Both are answered here.
 
 ## 2. Inward — yield-bearing collateral wrapper: SKIP (thin-adapter-only)
 
-- **What we are:** a P2P collateralized-lending + NFT-rental platform, not a yield-tokenization
+- **What we are:** a non-custodial, vault-to-vault collateralized-lending + NFT-rental platform, not a yield-tokenization
   protocol. Asset handling assumes plain ERC-20/721/1155 collateral (`OracleFacet` pricing/
   classification ≈:132; `VaipakamVaultImplementation` custody). No yield-accounting wrapper.
 - **Do we need it?** No, not as a core abstraction. A standardized-yield wrapper standard earns

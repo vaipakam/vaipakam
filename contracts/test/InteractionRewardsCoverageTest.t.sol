@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {RewardClaimFacet} from "../src/facets/RewardClaimFacet.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
@@ -48,12 +49,12 @@ contract InteractionRewardsCoverageTest is SetupTest, IVaipakamErrors {
     function setUp() public {
         setupHelper();
 
-        VPFIToken impl = new VPFIToken();
+        VPFIToken impl = VPFIToken(ArtifactDeploy.deploy(type(VPFIToken).name));
         bytes memory initData = abi.encodeCall(
             VPFIToken.initialize,
             (address(this), address(this), address(this))
         );
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), initData);
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initData))));
         vpfi = VPFIToken(address(proxy));
 
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);

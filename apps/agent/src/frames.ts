@@ -167,19 +167,19 @@ export async function handleActiveLoansFramePost(
   const buttons = totalLoans === 0
     ? [
         { label: 'Check another wallet' },
-        { label: 'Open Vaipakam', action: `${frontendOrigin}/app` },
+        { label: 'Open Vaipakam', action: `${frontendOrigin}/` },
       ]
     : [
         { label: 'Check another wallet' },
-        // The public NFT Verifier is the natural drill-in for this
-        // Frame's wallet aggregate — its per-token detail view
-        // complements the per-wallet count we render here. Points
-        // users at the page so they can paste a Vaipakam-NFT
-        // contract + tokenId from the wallet's holdings to see
-        // each loan's full state (HF, LTV, role, fallback split).
+        // The public position lookup is the natural drill-in for this
+        // Frame's wallet aggregate: `/positions/wallet/<address>` lists
+        // the wallet's Vaipakam positions on every network, each re-read
+        // on chain, with no wallet connection (#4358). The address is
+        // the one this Frame already validated, so the link names it
+        // rather than asking the reader to paste it again.
         {
-          label: 'Open NFT Verifier',
-          action: `${frontendOrigin}/nft-verifier`,
+          label: 'See these positions',
+          action: `${frontendOrigin}/positions/wallet/${wallet}`,
         },
       ];
 
@@ -287,7 +287,7 @@ function _frameHtml(input: FrameHtmlInput): string {
   </head>
   <body>
     <p>${_esc(input.description)}</p>
-    <p><a href="${_esc(input.frontendOrigin)}/app">Open Vaipakam</a></p>
+    <p><a href="${_esc(input.frontendOrigin)}/">Open Vaipakam</a></p>
   </body>
 </html>`;
 }
@@ -299,7 +299,7 @@ function _initialSvg(): string {
     { y: 280, size: 20, weight: 400, text: 'Paste any wallet address.', color: '#e5e7eb' },
     { y: 320, size: 20, weight: 400, text: 'See active Vaipakam loans across every chain', color: '#e5e7eb' },
     { y: 350, size: 20, weight: 400, text: 'plus the lowest Health Factor.', color: '#e5e7eb' },
-    { y: 530, size: 16, weight: 400, text: 'P2P lending secure on-chain.', color: '#9ca3af' },
+    { y: 530, size: 16, weight: 400, text: 'Vault-to-vault lending at a fixed rate and term.', color: '#9ca3af' },
   ]);
 }
 
@@ -379,7 +379,7 @@ function _resultSvg(input: ResultSvgInput): string {
     y: 565,
     size: 14,
     weight: 400,
-    text: 'vaipakam.com — P2P lending secure on-chain',
+    text: 'vaipakam.com — vault-to-vault lending on-chain',
     color: '#6b7280',
   });
   return _svgFrame(lines);

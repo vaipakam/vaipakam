@@ -2,7 +2,7 @@
 
 A vault holds one owner's assets, and nothing leaves it except as these statements allow.
 Figures are named by parameter id and are in the parameters table (`parameters.md`).
-Sections 1 to 7 are entered. Section 8 follows: the limits on outflow over time.
+Sections 1 to 8 are entered.
 
 ## Section 1: what may leave a vault
 
@@ -730,15 +730,15 @@ An allowance left open by a fault stays bounded by VLT-060 until someone closes 
 
 | From | Step | Who | Guarded by | To |
 | --- | --- | --- | --- | --- |
-| None | Grant | The platform, inside a swap or a sale | VLT-061, VLT-062 | Open |
-| Closed | Grant | The platform, inside a swap or a sale | VLT-061, VLT-062 | Open |
+| None | Grant | The platform, inside a swap or a sale | VLT-061 | Open |
+| Closed | Grant | The platform, inside a swap or a sale | VLT-061 | Open |
 | Open | Close | The step that opened it, or anyone | VLT-063, VLT-064, VLT-068 | Closed |
 
 **Refusals out of state:**
 
 | Step | Refused by |
 | --- | --- |
-| Grant | While one is open, VLT-062 |
+| Grant | From Open: while one is open, VLT-062 |
 | Close | With none open a close changes nothing. VLT-064 names its only state, an allowance that is open |
 
 ## 1.6 What arrives
@@ -860,12 +860,14 @@ The owner may withdraw their own free assets from their own vault to their own w
 the pause lasts.
 A payout the owner queued before the pause is released by the escape too.
 While a recovery address is in force the escape pays that address, with protection on or off.
+A ban from an adoption (VLT-173) does not stop the escape while it pays a recovery address.
 An automatic pause during the period does not start the count again.
 The period that applies is the one in force when the pause began.
 The time the escape route opens is readable from the start of the pause.
 
 - **For the mistake:** VLT-M20, warn only. The rule is intended and must be findable.
-- **Tests owed:** the defaults for a rule, and a path that changes the period during a pause.
+- **Tests owed:** the defaults for a rule, a path that changes the period during a pause, and a
+  vault banned by an adoption, with a recovery address in force and with none.
 
 ### VLT-092 · never
 
@@ -876,8 +878,10 @@ A vault's protection never delays, redirects or blocks a payment a lien owes to 
 A payment owed to a locked owner stays in the vault and does not stop the step that pays it.
 
 - **Against:** VLT-T14.
-- **Watch:** no repayment, default or liquidation is refused for the state of a party's protection.
-- **Tests owed:** the defaults for a never, with each protection setting on each side.
+- **Watch:** no default or liquidation, and no repayment but one that VLT-422 refuses from a locked
+  account's own vault, is refused for the state of a party's protection.
+- **Tests owed:** the defaults for a never, with each protection setting on each side, and a
+  repayment from a wallet while the payer's account is locked.
 
 ### VLT-093 · rule
 
@@ -885,10 +889,14 @@ A payment owed to a locked owner stays in the vault and does not stop the step t
 **When:** the owner makes the escape withdrawal of VLT-091.
 
 The withdrawal limit does not queue the escape withdrawal: it pays at once.
-It is counted against the limit's window and rooms.
+It is counted against the limit's window and rooms. Where its asset has a price and none is
+vouched for, it counts as the whole threshold, so every later withdrawal the threshold binds
+waits until it leaves the window, and it empties the vault's and the platform's room for that
+asset.
 A lock, and the delay of protection, apply to it as VLT-050 states.
 
-- **Tests owed:** the defaults for a rule, with an escape past the threshold and past each room.
+- **Tests owed:** the defaults for a rule, with an escape past the threshold and past each room,
+  and one with no price vouched for followed by a withdrawal within the window.
 
 ## Outcome under each condition of the platform (section 1)
 
@@ -1003,14 +1011,15 @@ Any figure the platform gives for a vault's balance is a read of the vault.
 | Locked | Unlock | As section 5 states | Section 5, VLT-184 | Open |
 | Open | Claw back | The owner, a signer, or the recovery address by its claim | VLT-620, VLT-621, VLT-622, VLT-644 | Recovered |
 | Locked | Claw back | The owner, a signer, or the recovery address by its claim | VLT-620, VLT-621, VLT-622, VLT-644 | Recovered |
+| Recovered | Claw back | The owner, a signer, or the recovery address by its claim | VLT-620, VLT-621, VLT-622, VLT-630, VLT-644 | Recovered |
 
 **Refusals out of state:**
 
 | Step | Refused by |
 | --- | --- |
 | Create | A vault that exists is returned and not created again, VLT-200. An address that cannot have a vault, a flagged wallet, or a pause, VLT-202 |
-| Lock | By anyone but the owner, a signer or a keeper the owner approved for locking only, VLT-420. The platform's side is applied whole or the change is refused, VLT-184 |
-| Unlock | By anyone but the owner, before its wait is over, after it lapsed, or cancelled by a signer, VLT-411, VLT-424. As for a lock, VLT-184 |
+| Lock | By anyone but the owner, a signer or a keeper the owner approved for locking only, VLT-420. Never for the platform's side, which is applied whole, then or when brought in line, VLT-184 |
+| Unlock | By anyone but the owner, before its wait is over, after it lapsed, or cancelled by a signer, VLT-411, VLT-424. The platform's side is applied whole or the unlock is refused, VLT-184 |
 | Claw back | By anyone VLT-620 does not name, with protection off or no recovery address in force, in a pause before the escape route opens, or for a flagged party, VLT-623. A claim's run, VLT-644 |
 
 ### Notes on the life of a vault
@@ -1504,14 +1513,14 @@ The rest is released in the same call (VLT-143).
 **Who:** the vault that holds a loan's collateral.
 **When:** the loan is renewed in place with the same lender.
 
-A renewal in place pays no principal and opens no loan.
-It is a draw on the due-date plan of the borrower's side's holder (VLT-140), and only when,
-in the same call, the lender's side's vault confirms its own consent to renew.
-The interest owed and the renewal's fee leave that holder's vault as a repayment and a fee
-(VLT-151): from the loan's payment reserve first, then from the free balance
-(beyond the reserve, a protected account draws only from its Ready balance, VLT-333).
-The lien stays and takes the renewal's terms in one step (date, highest rate, budgets), with
-no highest rate above the plan's. What the loan could owe is carried over (VLT-016).
+A renewal in place pays no principal and opens no loan. It is a draw on the due-date plan of the
+borrower's side's holder (VLT-140), and only when, in the same call, the lender's side's vault
+confirms its own consent to renew. The interest owed and the renewal's fee leave that holder's
+vault as a repayment and a fee (VLT-151): from the loan's payment reserve first, then from the free
+balance (beyond the reserve, a protected account draws only from its Ready balance, VLT-333, and
+nothing is drawn while the side is newly held, VLT-157, or the account is locked, VLT-422). The
+lien stays and takes the renewal's terms in one step (date, highest rate, budgets), with no highest
+rate above the plan's. What the loan could owe is carried over (VLT-016).
 
 - **Tests owed:** the defaults for a rule, with a renewal at a higher rate followed by a
   close-out, a renewal above the plan's highest rate, one with no consent to renew, one whose
@@ -1609,6 +1618,64 @@ A cure opens part repayments again (VLT-149).
 - **Tests owed:** the defaults for a refusal, with each kind of part payment, the same in a
   pause, under an asset's pause and with a flagged lender's side, a standing instruction's
   run, a repayment to nil while split, and a part repayment accepted again after a cure.
+
+### VLT-156 · rule
+
+**Who:** the holder of a loan's borrower side.
+**When:** the holder repays the loan, in full or in part, from their own vault.
+
+The holder may pay a repayment from the free balance of their own vault in place of their wallet.
+It is the same repayment as one paid from a wallet: the same checks, amounts, splits and records,
+with the holder named as the payer.
+Only the free balance pays (VLT-011). A protected account pays only from its Ready balance
+(VLT-333). The vault pays only for a loan whose collateral lien it holds as the borrower's side,
+to the lender's side that lien names, and never more than the most the loan can owe (VLT-016).
+Anyone else pays from a wallet. It waits as VLT-157 states.
+
+- **Tests owed:** the defaults for a rule, with a full and a part repayment, a payer who is not
+  the holder, a loan whose collateral is in another vault, a free balance short of the amount while
+  a reserve or the collateral would cover it, and a token refused on delivery.
+
+### VLT-157 · refusal
+
+**Who:** the holder of a loan's borrower side, or whoever runs that holder's standing instruction.
+**When:** a step at the holder's own choice would pay the lender's side from the holder's vault,
+by its free balance, by a sale of the loan's collateral or by rent from a rental's prepayment
+before its day, or would sell that collateral for another asset (LON owed: the swap of a loan's
+collateral), before the holder has held that side for the withdrawal delay in force at that moment
+[PRM-108], counted from the later of the loan's opening and the holder's receipt of that side's
+token.
+
+Where the owner set the vault's own delay and it is in force, that one is used (VLT-094). Every such
+step waits, by whatever route it is taken. Among them are a repayment from the vault (VLT-156), a
+renewal's charge beyond the loan's reserve (VLT-145), and a sale of the collateral to repay, a
+listing of NFT collateral included (LON owed: the borrower's sale of collateral to repay). The step
+is refused, and nothing moves. A standing instruction's run is skipped with its reason (LON owed: a
+standing instruction's skip). A repayment from a wallet, a draw on a reserve, a rental's return,
+which pays only the rent then owed (VLT-148), and every step the platform takes to settle the loan
+(a default, a liquidation, a periodic settlement, a day's rent, a claim) never wait.
+
+- **Refused as:** the borrower's side is newly held, with the time the step opens.
+- **Refused for:** borrower; stranger.
+- **Tests owed:** the defaults for a refusal, with each step tried in the block the loan opens, a
+  side received by sale and by hand-over, each step an instant before and after the time, the
+  vault's own delay set longer and a looser one still waiting, a renewal paid wholly from its
+  reserve, a listing of NFT collateral, a swap of the collateral, rent paid ahead and a rental's
+  return, and a default, a liquidation and a periodic settlement inside the period.
+
+### VLT-158 · rule
+
+**Who:** the holder of a loan's borrower side.
+**When:** the holder adds collateral from their own vault.
+
+The holder may add collateral from the free balance of their own vault when that vault holds the
+loan's collateral. The amount joins the loan's collateral lien and does not leave the vault.
+Only the free balance adds (VLT-011). A protected account adds only from its Ready balance
+(VLT-333). Where the collateral is held in another vault the step is refused, and nothing moves
+between vaults. Collateral may still be added from a wallet.
+
+- **Tests owed:** the defaults for a rule, with a top-up from the Ready balance, one asked while the
+  collateral is in another vault, and one larger than the free balance.
 
 ### Model: a lien
 
@@ -1884,13 +1951,16 @@ that condition (PLT-065).
 
 Nothing is credited. The source is recorded against the vault, and PLT-060 to PLT-065 apply
 to the vault's owner as to a flagged wallet until that source is no longer flagged.
+The ban stops none of the steps that pay the account's recovery address (VLT-624): each pays only
+an address fixed in advance and screened itself, and the asset the adoption named stays untracked.
 The ban is on the vault: it holds for the owner wallet in force, the first or a replacement.
 It then lifts by itself, with no step from anyone.
 The text the owner signs says so.
 
 - **For the mistake:** VLT-M39, warn only, signed. The platform cannot tell a mistaken
   declaration from a true one.
-- **Tests owed:** the defaults for a rule, and a path where the source is later cleared.
+- **Tests owed:** the defaults for a rule, a path where the source is later cleared, and a
+  clawback, a sweep and an escape to the recovery address with the vault banned.
 
 ### VLT-174 · rule
 
@@ -1940,7 +2010,6 @@ adoption is refused.
 | --- | --- | --- | --- | --- |
 | Not in the vault | Arrive outside a step | Anyone | VLT-160, VLT-161, VLT-162 | Untracked |
 | Untracked | Adopt, source clean | The owner | VLT-170, VLT-171, VLT-172, VLT-174, VLT-175 | Adopted |
-| Untracked | Adopt, source flagged | The owner | VLT-173 | Untracked |
 | Untracked | Disown | The owner | VLT-176 | Untracked |
 
 **Refusals out of state:**
@@ -1948,15 +2017,54 @@ adoption is refused.
 | Step | Refused by |
 | --- | --- |
 | Arrive outside a step | The network's own coin, VLT-160. An NFT by a send that asks, from anyone but the owner or a step, VLT-161 |
-| Adopt, source clean | More than the untracked amount, late, reused, or the wrong kind, VLT-171. The screen unset or unreadable, VLT-172. By anyone but the owner wallet in force, VLT-175 |
-| Adopt, source flagged | As for a clean source, VLT-171, VLT-172, VLT-175 |
+| Adopt, source clean | More than the untracked amount, late, reused, or the wrong kind, VLT-171. The screen unset or unreadable, VLT-172. By anyone but the owner wallet in force, VLT-175. The vault banned, VLT-173 |
 | Disown | By anyone but the owner wallet in force, VLT-175 |
 
 ### Notes on the life of an untracked asset
 
 Disowning is a mark, not a state.
-An adoption that names a flagged source credits nothing and bans the vault (VLT-173).
+An adoption that names a flagged source credits nothing: the asset stays untracked, and the
+vault is banned (VLT-173). That ban is the vault's, not one asset's, so it has a model of its
+own, the next one. This model follows one asset in a vault that is not banned.
 An asset that leaves a vault and later returns outside a step is untracked again.
+
+### Model: a vault's adoption ban
+
+**States:**
+
+- Not banned (start): no adoption has named a flagged source.
+- Banned: an adoption named a source that is still flagged (VLT-173).
+- Lifted (end): the source is no longer flagged, and the vault is as if never banned.
+
+**Steps:**
+
+| From | Step | Who | Guarded by | To |
+| --- | --- | --- | --- | --- |
+| Not banned | Adopt an asset, source clean | The owner | VLT-170, VLT-174 | Not banned |
+| Not banned | Adopt an asset, source flagged | The owner | VLT-173 | Banned |
+| Not banned | Disown an asset | The owner | VLT-176 | Not banned |
+| Banned | Disown an asset | The owner | VLT-176 | Banned |
+| Banned | The source stops being flagged | No one: the ban lifts by itself | VLT-173 | Lifted |
+| Lifted | Adopt an asset, source clean | The owner | VLT-170, VLT-174 | Lifted |
+| Lifted | Adopt an asset, source flagged | The owner | VLT-173 | Banned |
+| Lifted | Disown an asset | The owner | VLT-176 | Lifted |
+
+**Refusals out of state:**
+
+| Step | Refused by |
+| --- | --- |
+| Adopt an asset, source clean | The vault banned, VLT-173. Otherwise as in the model of an untracked asset |
+| Adopt an asset, source flagged | The vault banned, VLT-173. As for a clean source, VLT-171, VLT-172, VLT-175 |
+| Disown an asset | By anyone but the owner wallet in force, VLT-175 |
+| The source stops being flagged | Nothing refuses it: no one takes it, VLT-173 |
+
+### Notes on a vault's adoption ban
+
+The ban covers every asset of the vault: those untracked now, those that arrive later, and
+those already adopted, which stay free balance like any other. While it holds, PLT-060 to
+PLT-065 apply to the owner on every step, adoption included. Disown stays open (VLT-176).
+The ban lifts with no step from anyone once the source is no longer flagged. A later adoption
+that names a flagged source bans the vault again.
 
 ## 2.7 The owner record and signed authority
 
@@ -2023,12 +2131,15 @@ switching protection on or off, raising the delay, a lock, an unlock, replacing 
 
 The platform's side of the change is applied in the same transaction, or the change is
 refused. A change never reports success with half of it applied.
+A lock alone is never refused for the platform's side: the vault applies it on its own record
+at once (VLT-710). Where the platform's side fails, the lock reports that side as waiting, and
+that side is applied whole when it is brought in line.
 Each lock cancels the work waiting at that lock. A later unlock does not bring it back, and
 an old lock applied late cancels nothing requested after that unlock.
 Anyone may ask the platform to bring its side in line with a vault's record.
 
-- **Tests owed:** the defaults for a rule, with the platform's side made to fail, and with
-  too little gas.
+- **Tests owed:** the defaults for a rule, with the platform's side made to fail for each
+  change, a lock among them, then brought in line, and with too little gas.
 
 ### VLT-185 · rule
 
@@ -2599,6 +2710,12 @@ retired guard too, since no other could be asked for (VLT-231). So it lapses in 
 call, and a vault waiting to change its pin ends "Unpinned" (VLT-234).
 An ordinary revoke takes one version in a call, and reaches the same end by two rows.
 
+A revoke does not visit every vault, so a waiting pin to the revoked version lapses without a
+step of its own. It is lapsed from the revoke on: it is refused if it is applied (VLT-231), a
+new pin may be asked as if nothing waited, and a read of what waits shows it lapsed. The vault
+never runs the revoked version (VLT-233). The row "The version asked for is revoked" states
+that end, whenever it is found.
+
 The pin delay is a figure beside the states, and changes none of them.
 Raising it takes effect at once, by the owner, or by the platform as far as PRM-006 with
 protection on. A lowering waits the delay in force (VLT-232).
@@ -2880,14 +2997,14 @@ on it.
 **When:** at any time.
 
 The protected balance is never committed at once. A step that commits, at once, a balance
-already in the vault draws only on the Ready balance. There are three such steps (VLT-333).
+already in the vault draws only on the Ready balance. There are five such steps (VLT-333).
 What comes from the wallet in the same step is new, and is never delayed.
 The protected balance reaches such a step only by a move into the Ready balance (VLT-325).
 
 - **Against:** VLT-T31.
-- **Watch:** every draw by one of the three steps against the Ready balance recorded before it
+- **Watch:** every draw by one of the five steps against the Ready balance recorded before it
   (VLT-332). No draw is larger, and none follows a move that had not yet waited.
-- **Tests owed:** the defaults for a never, with each of the three steps drawing on a Ready
+- **Tests owed:** the defaults for a never, with each of the five steps drawing on a Ready
   balance that covers it, covers part of it and is nil, and each step tried the instant before
   a move comes to count.
 
@@ -2895,24 +3012,25 @@ The protected balance reaches such a step only by a move into the Ready balance 
 
 **Who:** the owner of a protected account, whoever fills that owner's signed offer, and
 whoever runs the renewal of that owner's loan.
-**When:** one of the three steps of VLT-321 runs.
+**When:** one of the five steps of VLT-321 runs.
 
-The three steps are: a fill of an offer the owner signed off the book and backed with the
-vault's balance; a borrow on the instant market, for the collateral already in the vault, the
-wallet paying what the Ready balance does not cover (VLT-081); and a renewal's charge beyond
-the loan's own reserve (VLT-145). A due-date plan sets nothing aside beyond that reserve, so
-that charge is no draw on a commitment already made.
-A draw does not pass through the free balance. It goes under a lien, for a filled offer or a
-borrow's collateral, or out of the vault as a repayment and its fee, for a renewal (VLT-151).
-Each is still within VLT-121.
+The five steps are: a fill of an offer the owner signed off the book and backed with the vault's
+balance; a borrow on the instant market, for the collateral already in the vault, the wallet paying
+what the Ready balance does not cover (VLT-081); a renewal's charge beyond the loan's own reserve
+(VLT-145); a repayment from the vault (VLT-156); and collateral added from the vault (VLT-158). A
+due-date plan sets nothing aside beyond that reserve, so that charge is no draw on a commitment
+already made. A draw does not pass through the free balance. It goes under a lien, for a filled
+offer, a borrow's collateral or collateral added, or out of the vault as a repayment and its fee,
+for a renewal or a repayment from the vault (VLT-151). Each is still within VLT-121.
 
-- **Tests owed:** the defaults for a rule, with each of the three steps and where its draw is
+- **Tests owed:** the defaults for a rule, with each of the five steps and where its draw is
   recorded afterwards, a borrow whose rest the wallet pays, and a renewal run by a third party.
 
 ### VLT-322 · refusal
 
 **Who:** the owner of a protected account, or whoever fills that owner's signed offer.
-**When:** a signed offer's fill or a renewal's charge needs more than the Ready balance holds.
+**When:** a signed offer's fill, a renewal's charge, or a repayment or collateral added from the
+vault, needs more than the Ready balance holds.
 
 The step is refused, and nothing moves. The protected balance never makes up the difference.
 The refusal states what was needed and what the Ready balance holds.
@@ -3009,7 +3127,7 @@ replaced.
 
 The Ready balance returns to the protected balance, and a move that waits ends, for good
 (VLT-414 for a lock).
-This happens in the same transaction as the change (VLT-184).
+This happens with the platform's side of the change (VLT-184).
 After an unlock the Ready balance is nil, and the owner funds it again, with the wait.
 
 - **Tests owed:** the defaults for a rule, with each of the three changes, a move that had
@@ -3151,7 +3269,7 @@ No surface calls the protected balance savings.
 | Pay the rest of a fee, leaving none | While the protected balance covers the fee, VLT-323 |
 | Lapse | With no idle period set, or before it has run, VLT-329, VLT-330 |
 | Return with a lock or a replacement of the owner wallet | A change applied in part, VLT-184, VLT-328 |
-| Switch protection off | While locked, in a cool-down or on a recovered account, VLT-403, VLT-410. The Ready balance returns whole or the change is refused, VLT-184, VLT-328 |
+| Switch protection off | While locked, in a cool-down, on a replaced account or on a recovered account, VLT-403, VLT-410. The Ready balance returns whole or the change is refused, VLT-184, VLT-328 |
 
 **Dimensions:**
 
@@ -3390,16 +3508,19 @@ now in force, each counted from when it was asked. Lowering the delay never shor
 **Who:** a vault's owner.
 **When:** the owner asks to switch protection off.
 
-Switching protection off is a loosening change (VLT-410). Only the owner asks for it.
-Until it is applied the account counts as protected in every rule.
-When it is applied the account has no signers, and nothing asks for a co-signature. The Ready
-balance ends (VLT-328), and every waiting change of a destination or a signer ends (VLT-412).
-The recovery address in force stays set, and a setting or a change of it that waits ends
-(VLT-602). What happens to payouts that wait is stated with them (VLT-515).
-It is refused for good on a recovered account (VLT-630).
+Switching protection off is a loosening change (VLT-410). Only the owner asks for it. Until it is
+applied the account counts as protected in every rule. When it is applied the account has no signers
+and no destinations, and nothing asks for a co-signature. The Ready balance ends (VLT-328), every
+waiting change of a destination or a signer ends (VLT-412), and so does a replacement of the owner
+wallet that waits (VLT-450). The recovery address in force stays set, and a setting or a change of
+it that waits ends (VLT-602). What happens to payouts that wait is stated with them (VLT-515). It is
+refused for good on an account whose owner wallet was replaced, whose payouts stay under its
+protection (VLT-454), and on a recovered account (VLT-630).
 
 - **Tests owed:** the defaults for a rule, with a payout asked while the switch-off waits, a
-  switch-off cancelled by a signer, and the account's state straight after it is applied.
+  switch-off cancelled by a signer, the account's state straight after it is applied with a
+  destination in force and a replacement waiting before it, protection switched on again with no
+  destination back, and a switch-off asked on a replaced account after its cool-down.
 
 ## 5.2 Delayed changes
 
@@ -3536,23 +3657,25 @@ does not end it (VLT-451). A lock also ends a recovery address, or a change of i
 The owner or any signer may lock the account, by its own call or by a signature that anyone
 relays (VLT-181).
 A keeper the owner approved for locking only may lock it for the owner
-(KPR owed: the lock-only approval). That approval can do nothing else.
+(KPR owed: the lock-only approval), unless governance has stopped that keeper's address for
+every account (AUT owed: the stop list). That approval can do nothing else.
 A lock applies at once and waits for nothing: it only stops value leaving.
 It stays possible while the platform is paused (VLT-413).
 
 - **Tests owed:** the defaults for a rule, with a lock by each of the three, a relayed
-  signature used twice, a lock in a pause, and that keeper's approval tried for anything else.
+  signature used twice, a lock in a pause, that keeper's approval tried for anything else, and a
+  lock by a keeper whose address is stopped.
 
 ### VLT-421 · rule
 
 **Who:** the vault, and the platform's side of a lock.
 **When:** a lock is applied.
 
-In the same transaction (VLT-184): every payout that waits is cancelled (VLT-513); every scheduled
-payment ends (VLT-543); every change that waits or has waited, and the owner's own proposal of a
-replacement, end (VLT-412); the Ready balance returns to the protected balance (VLT-328); the
-account's position tokens are held fast (POS owed: the holder lock); and the owner's standing
-permissions end (VLT-425).
+With the platform's side of the lock (VLT-184): every payout that waits is cancelled (VLT-513);
+every scheduled payment ends (VLT-543); every change that waits or has waited, and the owner's
+own proposal of a replacement, end (VLT-412); the Ready balance returns to the protected balance
+(VLT-328); the account's position tokens are held fast (POS owed: the holder lock); and the
+owner's standing permissions end (VLT-425).
 
 - **For the mistake:** VLT-M30, undo. An unlock opens the account again after the delay, and
   what the lock ended is asked for again.
@@ -3566,14 +3689,16 @@ permissions end (VLT-425).
 
 Refused: the owner's withdrawal and every new payout; every new position or commitment for
 the account, by any route, the fill of its own open offers included; a release in part of
-its own collateral (VLT-128); a deposit into the Ready balance (VLT-324); and every loosening
-change but an unlock.
+its own collateral (VLT-128); a deposit into the Ready balance (VLT-324); each step of VLT-157,
+asked or run under a standing instruction; collateral added from the account's own vault
+(VLT-158); and every loosening change but an unlock.
 Not refused, for none lets value leave: a deposit, funding the reserve of the account's own
 loan, lowering or cancelling a commitment (VLT-140), and cancelling an offer.
 
 - **Refused as:** the account is locked.
 - **Refused for:** owner; filler; matcher; stranger.
-- **Tests owed:** the defaults for a refusal, with each step refused, a fill of the account's
+- **Tests owed:** the defaults for a refusal, with each step refused, each step of VLT-157 asked
+  and run under a standing instruction, collateral added from the vault, a fill of the account's
   open offer by another party, and each of the four steps that are not refused.
 
 ### VLT-423 · never
@@ -3581,16 +3706,18 @@ loan, lowering or cancelling a commitment (VLT-140), and cancelling an offer.
 **Who:** the other party of a locked account's loan, and the locked account itself.
 **When:** the account is locked, and one of its loans is serviced or settled.
 
-A lock never stops a loan being serviced. A repayment, collateral added, a reserve funded, a
-collection by the other side and every close-out stay open (VLT-092).
+A lock never stops a loan being serviced. A repayment, collateral added and a reserve funded
+from a wallet, a collection by the other side, and every default, liquidation and claim stay
+open (VLT-092). Only the steps of VLT-422 that draw on the locked account's own vault (a payment,
+or collateral added from it) or sell its collateral at its own choice are refused.
 The locked owner's own collection of what is held for its position stays open: it arrives.
 What a step pays the locked owner stays in the vault, and the step is not stopped by it.
-A setting that only applies the owner's own funds to the owner's own loan keeps running
-(VLT-425).
+A setting that only applies the owner's own funds to the owner's own loan keeps running,
+drawing on its reserve (VLT-425).
 
 - **Against:** VLT-T34.
 - **Watch:** every refusal of a repayment, a top-up of collateral, a collection or a close-out on
-  a loan with a locked party. None gives the lock as its reason.
+  a loan with a locked party. None gives the lock as its reason, but one of those steps.
 - **Tests owed:** the defaults for a never, with each servicing step on a loan of a locked
   account on each side, and a settlement that owes the locked owner an amount.
 
@@ -3955,7 +4082,7 @@ escape withdrawal to a recovery address in force (VLT-091); and the clawback (VL
 such payout is queued, and released once the account's delay has passed (VLT-510, VLT-511): the
 owner's own withdrawal, on every route that pays a wallet from the vault, and the escape withdrawal
 when no recovery address is in force. Each queued payout and each scheduled payment counts against
-the account's outflow limits (VLT owed: the outflow limits).
+the account's outflow limits (VLT-054, VLT-703).
 
 - **Tests owed:** the defaults for a rule, with each route of the owner's withdrawal, each of the
   three exceptions, a scheduled payment's setting tried at once, and an escape withdrawal with and
@@ -4422,14 +4549,16 @@ controlled: its own call, or its own signature bound to the network, the vault a
 which expires and is used once. A first setting comes into force once twice [PRM-095] the account's
 delay as it stands when asked has passed; with protection off, twice the lower bound of [PRM-005]. A
 change comes into force once [PRM-096] has passed. Each comes into force by its wait alone, with no
-further step, and is announced (KPR owed: the alerts of a recovery address).
+further step, and is announced (KPR owed: the alerts of a recovery address). A new setting or change
+asked while one waits replaces it, and waits in full from its own ask.
 
 - **For the mistake:** VLT-M62, warn only: a change waits so that a stolen owner key cannot move
   the clawback's payee, and the clawback stays open meanwhile, paying the address in force
   (VLT-624).
 - **Tests owed:** the defaults for a rule, with a proof by a call and by a signature, a signature
   for another network, vault or purpose, expired or used again, a first setting with protection on
-  and off read an instant before and after its wait, and a change read the same way.
+  and off read an instant before and after its wait, a change read the same way, and a second
+  setting and a second change asked while one waits, read when the first one's wait would pass.
 
 ### VLT-601 · never
 
@@ -4459,31 +4588,33 @@ switching protection on (VLT-400), for nominating a signer (VLT-430) and for the
 (VLT-640); a signer counts only once an address is in force (VLT-430). The owner or any signer may
 cancel it, in a pause too, and on a recovered account so may the recovery address in force, each
 step of such a change being announced to it and to the signers (VLT-600). A lock, a completed
-replacement, a switch-off of protection and a clawback end it, in the change's own transaction
-(VLT-184). An account whose first setting is cancelled or ended has no clawback until one is set
-again and comes into force.
+replacement, a switch-off of protection, a clawback and a clear (VLT-604) end it, in the change's
+own transaction (VLT-184). An account whose first setting is cancelled or ended has no clawback
+until one is set again and comes into force.
 
 - **Tests owed:** the defaults for a rule, with a cancel by the owner and by a signer, in a pause,
-  each change that ends it, a signer's addition applied while the first setting waits, a
-  clawback tried after the first setting was ended, and a change on a recovered account
-  cancelled by the recovery address an instant before it comes into force.
+  each change that ends it, a clear among them, a signer's addition applied while the first
+  setting waits, a clawback tried after the first setting was ended, and a change on a recovered
+  account cancelled by the recovery address an instant before it comes into force.
 
 ### VLT-603 · never
 
 **Who:** the vault.
-**When:** a lock, a replacement, a switch-off, a clawback or a cancel follows an address that waits.
+**When:** a lock, a replacement, a switch-off, a clawback, a cancel or a new ask follows an address
+that waits.
 
 An address whose wait has passed is in force, and nothing that follows ends it, even where no
-step has yet recorded it as in force. An address that was cancelled or ended never comes into
-force by the passing of time. Which address is in force is read from the vault's own record at
-each step that pays it or needs it.
+step has yet recorded it as in force. An address that was cancelled or ended, or that a new ask
+replaced, never comes into force by the passing of time, and the record of the new ask names the
+address it replaced. Which address is in force is read from the vault's own record at each step
+that pays it or needs it.
 
 - **Against:** VLT-T42.
 - **Watch:** every step that pays a recovery address or needs one in force, against the address
   whose wait last passed and was not ended before it passed.
 - **Tests owed:** the defaults for a never, with an address that matures and a lock, a
-  replacement or a cancel in the next block, a change still waiting at that moment, and an ended
-  setting read after its wait would have passed.
+  replacement, a cancel or a new ask in the next block, a change still waiting at that moment, and
+  an ended or replaced setting read after its wait would have passed.
 
 ### VLT-604 · rule
 
@@ -4492,10 +4623,11 @@ each step that pays it or needs it.
 
 The recovery address is cleared only while protection is off, which is never while the account
 has a signer and never on a recovered account (VLT-630). Switching protection off keeps it
-(VLT-403). Clearing applies at once.
+(VLT-403). Clearing applies at once, and also ends a first setting or a change that waits.
 
 - **Tests owed:** the defaults for a rule, with a clear tried with protection on, with a signer
-  whose addition waits, after a switch-off, and on a recovered account.
+  whose addition waits, after a switch-off, and on a recovered account, and a clear while a first
+  setting waits and while a change waits, each read after that wait would have passed.
 
 ### VLT-605 · refusal
 
@@ -4545,15 +4677,16 @@ names where it pays (VLT-624). It is one step, and once sent it is neither cance
 
 It needs protection on and a recovery address in force. It needs no co-signature (VLT-520), no proof
 from the address at that moment, and no wait: it passes through no queue, and it is not held by the
-outflow limits (VLT owed: the outflow limits). It runs while the account is locked, whoever placed
+outflow limits (VLT-056). It runs while the account is locked, whoever placed
 the lock, and in a replacement's cool-down. In a pause it is refused until the escape route opens
 (VLT-091), and open from then. A flagged owner or trigger is refused, and so is a flagged recovery
-address, the payee (PLT-060). While the screen cannot be read, it stays open for a wallet never
-confirmed flagged (PLT-065).
+address, the payee (PLT-060). A ban from an adoption does not make the owner flagged here
+(VLT-173). While the screen cannot be read, it stays open for a wallet never confirmed flagged
+(PLT-065).
 
 - **Tests owed:** the defaults for a rule, with a lock placed by a signer, a cool-down, a pause an
-  instant before and after the escape route opens, co-signing in force, each flagged party, and
-  the screen unreadable.
+  instant before and after the escape route opens, co-signing in force, each flagged party, the
+  vault banned by an adoption, and the screen unreadable.
 
 ### VLT-622 · rule
 
@@ -4661,15 +4794,16 @@ address in force, and receives nothing for it (KPR owed: the pass that releases 
 recovered account). The sweep moves only free balance, only from a recovered account, only to the
 address its own record names. With nothing free it is refused. In a pause it is refused until the
 escape route opens. A flagged owner, recovery address or caller is refused (PLT-060), and so is
-every sweep while the screen cannot be read. A protected recovery address is paid in its own vault,
-and if that account is recovered too, its own sweep moves the amount on. Its record (VLT-003) names
-the caller.
+every sweep while the screen cannot be read. A ban from an adoption does not make the owner flagged
+here (VLT-173). A protected recovery address is paid in its own vault, and if that account is
+recovered too, its own sweep moves the amount on. Its record (VLT-003) names the caller.
 
 - **For the mistake:** VLT-M70, warn only: a protected account is paid in its own vault, as every
   payout to it is (VLT-442), so the recovery address keeps its own protection.
 - **Tests owed:** the defaults for a rule, with a sweep by a stranger, with nothing free, from an
   account that is not recovered, in a pause, with the screen unreadable, with a flagged owner, a
-  flagged recovery address and a flagged caller, and on to a recovered recovery address.
+  flagged recovery address and a flagged caller, a vault banned by an adoption, and on to a
+  recovered recovery address.
 
 ### VLT-633 · never
 
@@ -4802,21 +4936,25 @@ ended. An open claim never holds back, freezes or delays anything on the account
 - Waiting: a first setting waits, and no address is in force.
 - In force: an address is in force, and no change of it waits.
 - Changing: an address is in force, and a change of it waits.
-- Gone (end): a first setting was cancelled or ended, or the address was cleared.
+- Gone (end): a first setting was cancelled or ended, or a clear ended the address and what waited.
 
 **Steps:**
 
 | From | Step | Who | Guarded by | To |
 | --- | --- | --- | --- | --- |
 | None | Set | The owner, with the address's proof | VLT-600, VLT-601, VLT-605 | Waiting |
+| Waiting | Set | The owner, with the new address's proof | VLT-600, VLT-601, VLT-603, VLT-605 | Waiting |
 | Waiting | Come into force | Nobody: the clock | VLT-600, VLT-603 | In force |
 | Waiting | Cancel | The owner or a signer | VLT-602 | Gone |
 | Waiting | End with a lock, a replacement or a switch-off | The vault, with the change | VLT-602 | Gone |
 | In force | Ask a change | The owner, with the new address's proof | VLT-600, VLT-601, VLT-605 | Changing |
+| Changing | Ask a change | The owner, with the new address's proof | VLT-600, VLT-601, VLT-603, VLT-605 | Changing |
 | Changing | Come into force | Nobody: the clock | VLT-600, VLT-603 | In force |
 | Changing | Cancel | The owner or a signer; on a recovered account also the recovery address | VLT-602 | In force |
 | Changing | End with a lock, a replacement, a switch-off or a clawback | The vault, with the change | VLT-602 | In force |
 | In force | Clear | The owner | VLT-604, VLT-605 | Gone |
+| Waiting | Clear | The owner | VLT-602, VLT-604, VLT-605 | Gone |
+| Changing | Clear | The owner | VLT-602, VLT-604, VLT-605 | Gone |
 
 **Refusals out of state:**
 
@@ -4905,3 +5043,271 @@ A cell names the statement that decides it. "Open" means the condition does not 
 | Running a claim | Refused (VLT-644) | Open (PLT-051) | PLT-060 (VLT-621) | PLT-060 (VLT-621) | Refused while the screen cannot be read (VLT-644) | Open (PLT-071) | Refused until the wait after the outage (VLT-644) |
 
 Only the clawback, a claim's run and the sweep move an asset out of a vault in this section.
+
+## Section 8: limits on outflow over time
+
+The platform's rules (PLT) and sections 1 to 7 apply throughout and are cited by id.
+Section 1 states the withdrawal limit (VLT-054 to VLT-059) and a vault's own settings of it
+(VLT-094 to VLT-098). This section states the rest: the queue a held withdrawal waits in, its
+release, its count and its cancel, the lock for every account, the platform's room and what it
+counts, the two lines that check the limit, where its settings live, and a change of the unit.
+
+## 8.1 A held withdrawal
+
+### VLT-700 · rule
+
+**Who:** a vault's owner.
+**When:** the withdrawal limit holds a withdrawal (VLT-054, VLT-055).
+
+It waits in the vault's one queue, which also holds a protected account's payouts (VLT-510).
+Its row names the asset, its token id, the amount, the recipient, why it waits, and the time
+from which it may be released. For a protected account that time is the later of the
+account's delay and the withdrawal delay.
+What the row asks for stays in the vault and is held for it, as a queued payout is.
+
+- **Tests owed:** the defaults for a rule, with each reason it waits, and a protected account
+  with each of the two waits the later.
+
+### VLT-701 · refusal
+
+**Who:** a vault's owner.
+**When:** the owner asks a withdrawal the limit would hold while the vault's most rows
+[PRM-090] already wait.
+
+The withdrawal is refused. Nothing moves, and nothing is queued (VLT-053).
+A full queue never refuses or holds back anything paid into the vault, nor anything the
+account owes another party.
+A protected account's payouts count toward the same most (VLT-530).
+
+- **Refused as:** the queue is full, with its most.
+- **Refused for:** owner.
+- **Tests owed:** the defaults for a refusal, on an account with protection off and on, the
+  same withdrawal after a row is released and after one is cancelled, and a repayment arriving
+  while the queue is full.
+
+### VLT-702 · rule
+
+**Who:** anyone.
+**When:** a held withdrawal's time has come.
+
+Anyone may release it (KPR owed: the pass that releases payouts and makes scheduled payments).
+The release checks again that the price is vouched for where the asset has one (VLT-057), and
+that the vault's room and the platform's room allow it; where a room is short it pays what the
+rooms allow, and the row keeps the rest with its time (VLT-055). A flagged recipient is refused
+and the row stays (PLT-060); a row whose recipient the vault's record no longer allows is
+cancelled by its release, as VLT-513 states. In a pause it is released at the later of its time
+and the escape route's opening (VLT-091), as the escape withdrawal is: whole, counted, and
+waiting for no room and no price (VLT-093). A locked vault releases nothing (VLT-710).
+
+- **Tests owed:** the defaults for a rule, with a flagged recipient, a recipient the vault's
+  record no longer allows, a price not vouched for, each room short in turn, a release by a
+  stranger, and one in a pause before and after the escape route opens, with a room short and
+  no price vouched for.
+
+### VLT-703 · rule
+
+**Who:** the platform and the vault.
+**When:** a withdrawal is counted toward the limit's window [PRM-109].
+
+A withdrawal paid at once counts when it pays. A held one counts as waiting while it waits
+(VLT-054), and toward the window when it is released, however long it waited.
+It counts at the larger of its value when it was held and its value when released, and a part
+released counts that share of both. Released with no price vouched for, it counts as VLT-093 states.
+A withdrawal stays counted for the whole window and at most one hour longer, never shorter.
+A cancel ends what still waits, which then counts for nothing; a part already released stays
+counted.
+
+- **Tests owed:** the defaults for a rule, with a large held withdrawal released after the
+  window and a small one asked straight after it, a price that rose and one that fell while it
+  waited, a release in parts, a cancel, and a withdrawal read at each end of its window.
+
+### VLT-704 · never
+
+**Who:** anyone.
+**When:** a withdrawal is held by the limit.
+
+No step releases a held withdrawal before its time, pays it to another recipient, pays more
+than its row has left, or pays it twice. No step changes a held row's recipient or asset, or
+raises its amount.
+A row's time is set when it is held. A later change of a setting (the withdrawal delay, a
+protected account's delay) never brings it earlier, though a raise of the account's delay
+makes it later (VLT-510). A change of the vault's code keeps every row, its time and recipient.
+Nothing waives the wait: not the owner, a signer, governance, the pause wallet, a keeper or a
+change of code.
+
+- **Against:** VLT-T49.
+- **Watch:** every release is at or after its row's time as set when it was held, to its
+  row's recipient, for no more than the row had left.
+- **Tests owed:** the defaults for a never, with a release asked by each of those parties
+  before the time, each delay shortened after a row is held, the account's delay raised after
+  one is held, and a change of the vault's code while rows wait.
+
+### VLT-705 · rule
+
+**Who:** a vault's owner, or any of its signers.
+**When:** a held withdrawal waits.
+
+The owner or a signer may cancel it at once, in a pause too.
+What it still held is free balance again and counts for nothing. A part already released stays
+counted (VLT-703).
+
+- **Tests owed:** the defaults for a rule, with a cancel by a signer, in a pause, and after a
+  release in part.
+
+### Model: a withdrawal held by the limit
+
+**States:**
+
+- Not asked (start): no withdrawal of this row waits.
+- Held: the row waits, in whole or for what a release in part left.
+- Released (end): all of it was paid to its recipient.
+- Cancelled (end): by the owner or a signer, by a lock, or by its release to a recipient gone.
+
+**Steps:**
+
+| From | Step | Who | Guarded by | To |
+| --- | --- | --- | --- | --- |
+| Not asked | Ask a withdrawal the limit holds | The owner | VLT-054, VLT-055, VLT-700, VLT-701 | Held |
+| Held | Release in part, a room being short | Anyone | VLT-055, VLT-702, VLT-704 | Held |
+| Held | Release the rest | Anyone | VLT-702, VLT-704 | Released |
+| Held | Cancel | The owner or a signer | VLT-705 | Cancelled |
+| Held | Release, its recipient no longer allowed | Anyone | VLT-513, VLT-702 | Cancelled |
+| Held | End with a lock | The platform, with the lock | VLT-710 | Cancelled |
+
+**Refusals out of state:**
+
+| Step | Refused by |
+| --- | --- |
+| Ask a withdrawal the limit holds | A full queue, VLT-701. A locked vault, VLT-710. More than the free balance, VLT-012. A flagged owner or recipient, PLT-060 for flagged owner; flagged destination |
+| Release in part, a room being short | Before its time, VLT-704. A price not vouched for, VLT-057. A flagged recipient, PLT-060 for flagged destination. A locked vault, or a pause before the escape opens, VLT-702 |
+| Release the rest | As a release in part, VLT-702, VLT-704 |
+| Release, its recipient no longer allowed | Before its time, VLT-704. A locked vault, VLT-702 |
+| Cancel | By anyone but the owner or a signer, or once released, VLT-705 |
+| End with a lock | A lock applied in part, VLT-184 |
+
+**Dimensions:**
+
+| Dimension | Values | Named by |
+| --- | --- | --- |
+| Why it waits | The withdrawal delay; a room short; both | VLT-054, VLT-055 |
+| The asset | A token with a price; a token with none; an NFT | VLT-057 |
+| Protection | Off; on | VLT-700 |
+| The platform | Running; paused; paused past the escape period | VLT-702 |
+
+## 8.2 A lock, for every account
+
+### VLT-710 · rule
+
+**Who:** a vault's owner, any of its signers, or a keeper the owner approved for locking only.
+**When:** a vault whose protection is off is locked, or asked to unlock.
+
+Every vault may be locked, protection on or off, as VLT-420 states; a keeper's lock counts only
+while the owner's approval stands. A lock ends every held withdrawal (VLT-705's cancel, made by
+the lock) and every payout that waits (VLT-513). While locked, no withdrawal to a wallet is
+asked or released, the escape withdrawal included (VLT-422).
+With protection off, an unlock is asked by the owner and applies once the withdrawal delay
+[PRM-108] in force when it was asked has passed, never a shorter one set later. The owner or a
+signer may cancel it meanwhile, and a lock placed again ends it. The vault takes a signed lock
+directly, naming the vault and the chain, so a fault in the platform cannot refuse one.
+
+- **Tests owed:** the defaults for a rule, on an account with protection off: a lock by each of
+  the three, a keeper's lock after its approval is withdrawn, a held withdrawal ended by it, an
+  unlock applied an instant before and after the delay, the delay shortened after an unlock is
+  asked, an unlock cancelled, a lock sent to the vault directly, a signed lock for another vault
+  or another chain, a signed lock used again, and the escape withdrawal while locked.
+
+## 8.3 The platform's room
+
+### VLT-720 · rule
+
+**Who:** the platform.
+**When:** an asset leaves for a wallet, the treasury or an incentive.
+
+The platform's room for an asset [PRM-112] counts every withdrawal to a wallet, from every
+vault, and every treasury and incentive movement. It holds only withdrawals.
+A treasury or incentive movement is counted and completes, and never waits for a price: with
+none vouched for it empties the room for that asset.
+A swap leg, a marketplace leg and a loan for one transaction (VLT-043), each back in the vault
+within its transaction as the vault's own records show (VLT-730), are not counted.
+
+- **Tests owed:** the defaults for a rule, with a treasury movement past the room, one with no
+  price vouched for, and a liquidation's swap leg larger than the room.
+
+### VLT-721 · rule
+
+**Who:** the platform.
+**When:** the platform's room holds a withdrawal.
+
+Each hold is published with the asset, the amount, its row and the room left.
+The room never pauses the platform (VLT-058). Holding that lasts is one of the signals the
+pause watcher reads, and any pause is the watcher's own bounded step
+(KPR owed: the pause watcher).
+
+- **Tests owed:** the defaults for a rule, with a hold read from its record alone.
+
+## 8.4 Two lines
+
+### VLT-730 · rule
+
+**Who:** the platform, then the vault.
+**When:** a withdrawal to a wallet is measured against the limit.
+
+The limit is checked twice, as every movement is (VLT-004): by the platform, and by the vault
+on its own records. The vault keeps its own window, its own rooms and its own queue, and reads
+the limit's settings from their own record (VLT-740), never from the platform's.
+The vault decides on its own records whether a movement goes uncounted (VLT-720), and only when
+it is back in the vault within the same transaction. The platform's label alone never makes it
+uncounted. A fault in either line alone never lets a withdrawal skip its wait, pass more than
+the other line's room, or be paid to another recipient.
+
+- **Tests owed:** the defaults for a rule, with each line made to pass alone, a leg the platform
+  labels as returning that does not come back within the transaction, and one that comes back
+  in a later transaction.
+
+## 8.5 The settings
+
+### VLT-740 · rule
+
+**Who:** governance.
+**When:** the limit's settings are read or changed.
+
+The limit's settings are kept in their own record, which only governance changes, within the
+bounds of VLT-059. No step of the platform writes them, and both lines read them there.
+Governance may add, for one asset, a room counted in that asset's own units beside its room in
+the unit of account. It binds whether or not the asset has a price, and it only tightens.
+A token with no price and no such room has no room: its liens bound it, and it counts nothing
+toward the threshold (VLT-057).
+
+- **Tests owed:** the defaults for a rule, with a room in an asset's own units on a token with
+  a price and on one with none, and a step of the platform that tries to write a setting.
+
+## 8.6 A change of the unit
+
+### VLT-750 · rule
+
+**Who:** a vault's owner, and governance.
+**When:** the unit of account changes (PRC-402).
+
+The limit's settings convert at the change's rate, as every figure in the unit does: a change
+of unit never sets them anew (PRC-404).
+Every room in the unit starts again empty at the change and refills from then.
+Until the window [PRM-109] and one hour more have passed since the change, and no row valued in
+the old unit waits, every withdrawal of an asset that has a price is held, never refused.
+A row valued in the old unit is valued again in the new one when it is released.
+
+- **Tests owed:** the defaults for a rule, with a withdrawal asked an instant before and after
+  the change, a row of the old unit released after it, a room in an asset's own units and the
+  NFT count across the change, and an escape withdrawal across it.
+
+## Outcome under each condition of the platform (section 8)
+
+A cell names the statement that decides it. "Open" means the condition does not refuse the step.
+
+| Step | Paused | Asset paused | Caller flagged | Screen cannot be read | Terms not current |
+| --- | --- | --- | --- | --- | --- |
+| Cancelling a held withdrawal | Open (VLT-705) | Open | Open | Open | Open (PLT-071) |
+| A lock, protection off | Open (VLT-413, VLT-710) | Open | Open | Open | Open (PLT-071) |
+| Asking for, cancelling or applying an unlock, protection off | Open (VLT-413, VLT-710) | Open | Open | Open | Open (PLT-071) |
+
+Only the release of a held withdrawal moves an asset out of a vault in this section, and its
+outcomes are section 1's for the release of a queued payout.

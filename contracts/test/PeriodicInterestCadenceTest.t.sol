@@ -13,6 +13,8 @@ import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {LibCarried} from "../src/libraries/LibCarried.sol";
+import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
@@ -536,8 +538,22 @@ contract PeriodicInterestCadenceTest is SetupTest {
         _enableFeature();
         pv = OfferPreviewFacet(address(diamond)).previewAccept(offerId, borrower);
         assertEq(uint8(pv.errorCode), uint8(OfferAcceptFacet.AcceptError.CadenceNotAdmitted));
+        LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(offerId);
+        LibCarried.CadenceTerms memory terms = LibCarried.CadenceTerms({
+            lendingAsset: o.lendingAsset,
+            assetType: o.assetType,
+            collateralAsset: o.collateralAsset,
+            collateralAssetType: o.collateralAssetType,
+            durationDays: o.durationDays,
+            cadence: o.periodicInterestCadence,
+            principal: pv.effectivePrincipal
+        });
+        // Diamond-only since #3851: it takes carried figures.
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        OfferPreviewFacet(address(diamond)).requireOriginationCadenceAdmitted(terms);
+        vm.prank(address(diamond));
         vm.expectPartialRevert(IVaipakamErrors.CadenceNotAllowed.selector);
-        OfferPreviewFacet(address(diamond)).requireOriginationCadenceAdmitted(offerId, pv.effectivePrincipal);
+        OfferPreviewFacet(address(diamond)).requireOriginationCadenceAdmitted(terms);
     }
 
     /// @dev External hop so `expectRevert` lands on the accept itself rather

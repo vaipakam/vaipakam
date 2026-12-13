@@ -1440,8 +1440,7 @@ contract ConfigFacet is DiamondAccessControl {
 
     // T-092 (#508) — auto-lifecycle admin kill switches live on
     // AdminFacet (not here) so ConfigFacet stays under EIP-170.
-    // See AdminFacet.setAutoLendEnabled / setAutoRefinanceEnabled /
-    // setAutoExtendEnabled.
+    // See AdminFacet.setAutoRefinanceEnabled / setAutoExtendEnabled.
 
     /// ─── Depth-tiered LTV (Piece B) — governance globals ────────────
     /// See docs/DesignsAndPlans/MarketRateWidgetAndDepthTieredLTV.md

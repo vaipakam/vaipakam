@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibPriceCache} from "../libraries/LibPriceCache.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable, LibPausable} from "../libraries/LibPausable.sol";
@@ -148,9 +149,8 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         `LibVPFIDiscount`).
     /// @dev    Gated on the `partialFillEnabled` master flag (default
     ///         off on a fresh deploy). When active, validates via
-    ///         `LibOfferMatch.previewMatch`, sets the per-tx
-    ///         `matchOverride` slot with the match terms + counterparty
-    ///         + matcher addresses, calls into
+    ///         `LibOfferMatch.previewMatch`, carries the match terms,
+    ///         counterparty and matcher as a fill value (#3851), calls into
     ///         `OfferFacet.acceptOfferInternal` (cross-facet) reusing
     ///         the existing vault + LIF + NFT + LoanFacet plumbing,
     ///         then increments the lender offer's `amountFilled` and
@@ -173,7 +173,7 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
         // exact thing the OFAC screen exists to prevent. The two
         // offer creators were already sanctions-checked at offer-
         // create time, so this single check covers the matcher.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.protocolCfg.partialFillEnabled) {
             // Master kill-switch: matching infra dormant until governance
@@ -181,6 +181,8 @@ contract OfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
             revert LibOfferMatchExecute.FunctionDisabled(3);
         }
 
+        // #3987 — one price per asset for the whole match.
+        LibPriceCache.warmPair(s.offers[lenderOfferId].lendingAsset, s.offers[lenderOfferId].collateralAsset);
         // No borrower collateral floor: two on-chain offers each accepted
         // their own single-value / ranged collateral semantics at create time.
         loanId = LibOfferMatchExecute.executeMatch(lenderOfferId, borrowerOfferId, 0);

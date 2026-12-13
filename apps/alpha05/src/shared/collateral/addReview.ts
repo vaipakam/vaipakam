@@ -15,7 +15,7 @@
  */
 import { erc20Abi, type Abi, type PublicClient } from 'viem';
 import { AdminFacetABI, LoanFacetABI, OracleFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
-import { positionRouteCallFor, readLiveHolderOrNull } from '../positions/positionNft';
+import { readBorrowerRoute, readLiveHolderOrNull } from '../positions/positionNft';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { addCollateralVerdict, checkTopUp, type TopUpCheck } from '../eligibility/addCollateral';
@@ -43,6 +43,9 @@ export interface AddReview {
   loan: LoanDetails;
   borrowerHolder: Hex | null;
   borrowerLock: number | null;
+  /** #4245 — whether the pending swap-to-repay order can no longer fill;
+   *  null when none is pending or unread. */
+  swapOrderDead: boolean | null;
   assetPaused: boolean | null;
   collateralLiquid: boolean | null;
   /** 1e18-scaled, as the protocol computes it; null when unread. */
@@ -67,18 +70,18 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
   const facts = await r(async (c) => {
     const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId] })) as LoanDetails;
     const read = <T>(abi: Abi, functionName: string, args: readonly unknown[] = []) => answerOrNull(c.readContract({ address: diamond, abi, functionName, args }) as Promise<T>);
-    const [borrowerHolder, borrowerLock, assetPaused, liquidity, healthFactor, ltvBps, paused] = await Promise.all([
+    const [borrowerHolder, borrowerRoute, assetPaused, liquidity, healthFactor, ltvBps, paused] = await Promise.all([
       // #3205: through the position-NFT door (the PositionNFT); a retired
       // token has no holder.
       readLiveHolderOrNull(c, diamond, loan.borrowerTokenId),
-      answerOrNull(c.readContract(positionRouteCallFor(diamond, loan.borrowerTokenId))).then((v) => (v === null ? null : Number(v))),
+      readBorrowerRoute(c, diamond, loan.borrowerTokenId),
       read<boolean>(ADMIN, 'isAssetPaused', [loan.collateralAsset]),
       read<number>(ORACLE, 'checkLiquidity', [loan.collateralAsset]).then((v) => (v === null ? null : Number(v))),
       read<bigint>(RISK, 'calculateHealthFactor', [loanId]),
       read<bigint>(RISK, 'calculateLTV', [loanId]),
       read<boolean>(ADMIN, 'paused'),
     ]);
-    return { loan, borrowerHolder, borrowerLock, assetPaused, collateralLiquid: liquidity === null ? null : liquidity === LIQUID, healthFactor, ltvBps, paused };
+    return { loan, borrowerHolder, borrowerLock: borrowerRoute.lock, swapOrderDead: borrowerRoute.swapOrderDead, assetPaused, collateralLiquid: liquidity === null ? null : liquidity === LIQUID, healthFactor, ltvBps, paused };
   });
   const { loan } = facts;
   const asset = loan.collateralAsset;
@@ -99,6 +102,7 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
       assetType: loan.assetType,
       borrowerHolder: facts.borrowerHolder,
       borrowerLock: facts.borrowerLock,
+      swapOrderDead: facts.swapOrderDead,
       assetPaused: facts.assetPaused,
       collateralLiquid: facts.collateralLiquid,
     },
@@ -113,6 +117,7 @@ export async function readAddReview(own: OwnStateClient, diamond: Hex, loanId: b
     loan,
     borrowerHolder: facts.borrowerHolder,
     borrowerLock: facts.borrowerLock,
+    swapOrderDead: facts.swapOrderDead,
     assetPaused: facts.assetPaused,
     collateralLiquid: facts.collateralLiquid,
     healthFactor: facts.healthFactor,
@@ -150,7 +155,7 @@ export const ADD_STATED_LOAN_FIELDS = [
 export function addChanged(a: AddReview, b: AddReview, copy: Pick<CopyAccess, 'text'>): string | null {
   const { text } = copy;
   if (ADD_STATED_LOAN_FIELDS.some((k) => a.loan[k] !== b.loan[k])) return text('repay.changedLoan');
-  if (a.borrowerHolder !== b.borrowerHolder || a.borrowerLock !== b.borrowerLock || a.paused !== b.paused) return text('repay.changedHolders');
+  if (a.borrowerHolder !== b.borrowerHolder || a.borrowerLock !== b.borrowerLock || a.swapOrderDead !== b.swapOrderDead || a.paused !== b.paused) return text('repay.changedHolders');
   if (a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps || a.amountCheck.ok !== b.amountCheck.ok) return text('repay.changedFunds');
   if (a.verdict.state !== b.verdict.state || a.verdict.refusals[0]?.code !== b.verdict.refusals[0]?.code) return text('repay.changedVerdict');
   return null;

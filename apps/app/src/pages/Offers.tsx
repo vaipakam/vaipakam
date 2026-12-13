@@ -54,6 +54,7 @@ import {
 } from '../lib/format';
 import type { IndexedOffer } from '../data/indexer';
 import { isRentalListing as isRental, offerAcceptPath } from '../data/offerLinks';
+import { listRowMoved } from '../data/positionFlowMoved';
 import {
   MIN_SIZE_CHOICES,
   compareBySizeDesc,
@@ -136,7 +137,11 @@ function OfferRow({
   // #3205 — a sale listing, offset offer or refinance request whose loan
   // position moved since it was posted can never complete. The row stays
   // and says so; no button is offered for it.
-  const positionMoved = offer.positionFlow?.movedSinceOpened === true;
+  const rowMoved = listRowMoved(offer);
+  const positionMoved = rowMoved === 'yes';
+  // #4245 — a position-bound row the indexer cannot place is stated as
+  // unknown, never presented as certainly takeable; the review checks.
+  const positionUnknown = rowMoved === 'unknown';
   const acceptable =
     notMine &&
     !positionMoved &&
@@ -302,6 +307,11 @@ function OfferRow({
           <>
             <br />
             <span className="row-sub muted">{notTakeableReason}</span>
+          </>
+        ) : positionUnknown && notMine ? (
+          <>
+            <br />
+            <span className="row-sub muted">{copy.offers.notTakeableUnknown}</span>
           </>
         ) : null}
         {isAdvanced && advancedBits.length > 0 ? (

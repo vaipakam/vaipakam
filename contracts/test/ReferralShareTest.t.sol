@@ -358,6 +358,7 @@ contract ReferralShareTest is SetupTest {
 
     // ── The cut and the share at acceptance ──────────────────────────────
 
+    /// @custom:spec PLT-003 functional
     function test_accept_defaultRates_cutAndSharePaid() public {
         _bind();
         uint256 offerId = _lenderOffer(30);
@@ -578,6 +579,7 @@ contract ReferralShareTest is SetupTest {
 
     function test_flaggedInviter_shareToTheReserve_cutUnchanged() public {
         address oracle = makeAddr("sanctionsOracle");
+        vm.etch(oracle, hex"00"); // #3929: the setter needs code at the screen
         vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector), abi.encode(false));
         vm.mockCall(oracle, abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, inviter), abi.encode(true));
         ProfileFacet(address(diamond)).setSanctionsOracle(oracle);

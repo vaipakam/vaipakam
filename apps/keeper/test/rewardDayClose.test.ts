@@ -471,11 +471,11 @@ class FakeDiamond {
   pendingTxs = 0;
   getTransactionCount = async ({ blockTag }: { blockTag: string }) => (blockTag === 'pending' ? 5 + this.pendingTxs : 5);
 
-  waitForTransactionReceipt = async () => {
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => {
     if (this.receiptLost) throw new Error('timed out');
     const logs = this.logs;
     this.logs = [];
-    return { status: 'success', logs, blockNumber: 100n };
+    return { transactionHash: hash, status: 'success', logs, blockNumber: 100n };
   };
 
   /** The state change a landed call makes. */

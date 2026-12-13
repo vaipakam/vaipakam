@@ -30,6 +30,8 @@ import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibSaleInstruction} from "../src/libraries/LibSaleInstruction.sol";
+import {AggregatorAdapterFactoryFacet} from "../src/facets/AggregatorAdapterFactoryFacet.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 
 /**
  * @title  InstantTakeoverTest
@@ -461,4 +463,27 @@ contract InstantTakeoverTest is InstantMarketBase {
         vm.expectRevert(abi.encodeWithSelector(LibSaleInstruction.SaleInstructionNotLive.selector, loanId));
         _takeover(lender2, loanId, lender2);
     }
+
+    /// @dev No takeover hands a loan to an aggregator adapter: it holds only
+    ///      the positions its own slot opens, which its share price relies on.
+    ///      Refused by name, and the preview says so.
+    function test_refusedIntoAnAggregatorAdapter() public {
+        vm.startPrank(owner);
+        AggregatorAdapterFactoryFacet(address(diamond)).initializeAdapterImplementation();
+        address adapter = AggregatorAdapterFactoryFacet(address(diamond)).createAggregatorAdapter(
+            makeAddr("aggregator"), mockERC20, mockCollateralERC20, 200, makeAddr("adapterKeeper"),
+            "A", "A", PRINCIPAL, 500, MAX_INIT_LTV_BPS, TERM, MIN_FILL
+        );
+        vm.stopPrank();
+        uint256 loanId = _openAndOffer(500, TERM, true);
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        LibTestCalmPair.checkpoint(address(diamond), mockERC20, mockCollateralERC20);
+
+        bytes memory refusal = abi.encodeWithSelector(IVaipakamErrors.PositionToAggregatorAdapter.selector, adapter);
+        vm.expectRevert(refusal);
+        _takeover(lender, loanId, adapter);
+        vm.expectRevert(refusal);
+        InstantTakeoverFacet(address(diamond)).requireTakeoverAdmissible(loanId, lender, adapter, 0);
+    }
+
 }

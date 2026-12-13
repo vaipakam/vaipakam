@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {VPFIToken} from "../src/token/VPFIToken.sol";
@@ -25,12 +26,12 @@ contract VPFITokenFacetTest is SetupTest {
     function setUp() public {
         setupHelper();
 
-        VPFIToken impl = new VPFIToken();
+        VPFIToken impl = VPFIToken(ArtifactDeploy.deploy(type(VPFIToken).name));
         bytes memory initData = abi.encodeCall(
             VPFIToken.initialize,
             (TOKEN_OWNER, INITIAL_RECIPIENT, INITIAL_MINTER)
         );
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), initData);
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initData))));
         token = VPFIToken(address(proxy));
     }
 
@@ -66,12 +67,12 @@ contract VPFITokenFacetTest is SetupTest {
     function testSetVPFITokenRotationEmitsPreviousAddress() public {
         _facet().setVPFIToken(address(token));
 
-        VPFIToken impl2 = new VPFIToken();
+        VPFIToken impl2 = VPFIToken(ArtifactDeploy.deploy(type(VPFIToken).name));
         bytes memory initData = abi.encodeCall(
             VPFIToken.initialize,
             (TOKEN_OWNER, INITIAL_RECIPIENT, INITIAL_MINTER)
         );
-        ERC1967Proxy proxy2 = new ERC1967Proxy(address(impl2), initData);
+        ERC1967Proxy proxy2 = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl2), initData))));
 
         // #575 — a rotation (non-zero previous → different) emits BOTH the
         // standard VPFITokenSet and the distinct VPFITokenRotated audit event.

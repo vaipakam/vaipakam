@@ -6,8 +6,8 @@ Every test the VLT statements and models owe, one row per obligation. A test nam
 obligation it satisfies by its id: `@custom:spec <id>` on a contract test, or `[<id>]` at the
 start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 
-258 statements and 14 models owe 7423 obligations:
-49 abuse, 3 deploy, 5031 dimension-pair, 221 extra, 403 functional, 42 invariant, 525 pair, 23 path, 257 process, 414 refused, 107 route, 153 step, 193 unit, 2 walk.
+273 statements and 16 models owe 8418 obligations:
+50 abuse, 14 cannot, 3 deploy, 5801 dimension-pair, 236 extra, 471 functional, 43 invariant, 568 pair, 23 path, 288 process, 429 refused, 114 route, 171 step, 205 unit, 2 walk.
 
 ## Statements
 
@@ -42,6 +42,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-011 process` | on at least one path |
 | `VLT-011 extra` | the balance check on every path |
 | `VLT-012 functional queued-payout.not-asked.ask-a-payout.owner` | refused, and nothing changed |
+| `VLT-012 functional withdrawal-held-by-the-limit.not-asked.ask-a-withdrawal-the-limit-holds.owner` | refused, and nothing changed |
+| `VLT-012 process joint.queued-payout+withdrawal-held-by-the-limit` | one path through both lives |
 | `VLT-013 unit` |  |
 | `VLT-013 functional` |  |
 | `VLT-013 process` | on at least one path |
@@ -159,11 +161,12 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-053 extra` | with a lock and with a full queue |
 | `VLT-054 unit` |  |
 | `VLT-054 functional` |  |
-| `VLT-054 process` | on at least one path |
+| `VLT-054 process withdrawal-held-by-the-limit.ask-a-withdrawal-the-limit-holds` |  |
 | `VLT-054 extra` | with a withdrawal just under and just over the threshold, a queued withdrawal that counts, and an account with protection off and on |
 | `VLT-055 unit` |  |
 | `VLT-055 functional` |  |
-| `VLT-055 process` | on at least one path |
+| `VLT-055 process withdrawal-held-by-the-limit.ask-a-withdrawal-the-limit-holds` |  |
+| `VLT-055 process withdrawal-held-by-the-limit.release-in-part-a-room-being-short` |  |
 | `VLT-055 extra` | with each room short in turn, and a release in parts |
 | `VLT-056 invariant` | held through random walks |
 | `VLT-056 abuse VLT-T45` |  |
@@ -209,8 +212,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-061 unit` |  |
 | `VLT-061 functional` |  |
 | `VLT-061 process allowance.grant` |  |
-| `VLT-062 functional allowance.none.grant` | refused, and nothing changed |
-| `VLT-062 functional allowance.closed.grant` | refused, and nothing changed |
+| `VLT-062 functional allowance.open.grant` | refused, and nothing changed |
 | `VLT-063 unit` |  |
 | `VLT-063 functional` |  |
 | `VLT-063 process allowance.close` |  |
@@ -283,14 +285,14 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-091 unit` |  |
 | `VLT-091 functional` |  |
 | `VLT-091 process` | on at least one path |
-| `VLT-091 extra` | a path that changes the period during a pause |
+| `VLT-091 extra` | a path that changes the period during a pause, and a vault banned by an adoption, with a recovery address in force and with none |
 | `VLT-092 invariant` | held through random walks |
 | `VLT-092 abuse VLT-T14` |  |
-| `VLT-092 extra` | with each protection setting on each side |
+| `VLT-092 extra` | with each protection setting on each side, and a repayment from a wallet while the payer's account is locked |
 | `VLT-093 unit` |  |
 | `VLT-093 functional` |  |
 | `VLT-093 process` | on at least one path |
-| `VLT-093 extra` | with an escape past the threshold and past each room |
+| `VLT-093 extra` | with an escape past the threshold and past each room, and one with no price vouched for followed by a withdrawal within the window |
 | `VLT-100 unit` |  |
 | `VLT-100 functional` |  |
 | `VLT-100 process` | on at least one path |
@@ -454,6 +456,17 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-155 functional lien.bound.pay-the-other-side` | refused, and nothing changed |
 | `VLT-155 functional lien.split.pay-the-other-side` | refused, and nothing changed |
 | `VLT-155 extra` | with each kind of part payment, the same in a pause, under an asset's pause and with a flagged lender's side, a standing instruction's run, a repayment to nil while split, and a part repayment accepted again after a cure |
+| `VLT-156 unit` |  |
+| `VLT-156 functional` |  |
+| `VLT-156 process` | on at least one path |
+| `VLT-156 extra` | with a full and a part repayment, a payer who is not the holder, a loan whose collateral is in another vault, a free balance short of the amount while a reserve or the collateral would cover it, and a token refused on delivery |
+| `VLT-157 functional borrower` | refused, and nothing changed |
+| `VLT-157 functional stranger` | refused, and nothing changed |
+| `VLT-157 extra` | with each step tried in the block the loan opens, a side received by sale and by hand-over, each step an instant before and after the time, the vault's own delay set longer and a looser one still waiting, a renewal paid wholly from its reserve, a listing of NFT collateral, a swap of the collateral, rent paid ahead and a rental's return, and a default, a liquidation and a periodic settlement inside the period |
+| `VLT-158 unit` |  |
+| `VLT-158 functional` |  |
+| `VLT-158 process` | on at least one path |
+| `VLT-158 extra` | with a top-up from the Ready balance, one asked while the collateral is in another vault, and one larger than the free balance |
 | `VLT-150 unit` |  |
 | `VLT-150 functional` |  |
 | `VLT-150 process` | on at least one path |
@@ -499,29 +512,42 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-170 unit` |  |
 | `VLT-170 functional` |  |
 | `VLT-170 process untracked-asset.adopt-source-clean` |  |
+| `VLT-170 process vaults-adoption-ban.adopt-an-asset-source-clean` |  |
 | `VLT-170 extra` | for each kind of asset |
+| `VLT-170 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-171 functional untracked-asset.untracked.adopt-source-clean.owner` | refused, and nothing changed |
-| `VLT-171 functional untracked-asset.untracked.adopt-source-flagged.owner` | refused, and nothing changed |
+| `VLT-171 functional vaults-adoption-ban.not-banned.adopt-an-asset-source-flagged.owner` | refused, and nothing changed |
+| `VLT-171 functional vaults-adoption-ban.lifted.adopt-an-asset-source-flagged.owner` | refused, and nothing changed |
 | `VLT-171 extra` | one path for each reason |
+| `VLT-171 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-172 functional untracked-asset.untracked.adopt-source-clean.owner` | refused, and nothing changed |
-| `VLT-172 functional untracked-asset.untracked.adopt-source-flagged.owner` | refused, and nothing changed |
+| `VLT-172 functional vaults-adoption-ban.not-banned.adopt-an-asset-source-flagged.owner` | refused, and nothing changed |
+| `VLT-172 functional vaults-adoption-ban.lifted.adopt-an-asset-source-flagged.owner` | refused, and nothing changed |
 | `VLT-172 extra` | with the screen unset, failing and reverting |
+| `VLT-172 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-173 unit` |  |
 | `VLT-173 functional` |  |
-| `VLT-173 process untracked-asset.adopt-source-flagged` |  |
-| `VLT-173 extra` | a path where the source is later cleared |
+| `VLT-173 process vaults-adoption-ban.adopt-an-asset-source-flagged` |  |
+| `VLT-173 process vaults-adoption-ban.source-stops-being-flagged` |  |
+| `VLT-173 extra` | a path where the source is later cleared, and a clawback, a sweep and an escape to the recovery address with the vault banned |
+| `VLT-173 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-174 unit` |  |
 | `VLT-174 functional` |  |
 | `VLT-174 process untracked-asset.adopt-source-clean` |  |
+| `VLT-174 process vaults-adoption-ban.adopt-an-asset-source-clean` |  |
 | `VLT-174 extra` | with a token whose balance grows |
+| `VLT-174 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-175 unit` |  |
 | `VLT-175 functional` |  |
 | `VLT-175 process untracked-asset.adopt-source-clean` |  |
 | `VLT-175 extra` | with a replaced owner wallet |
+| `VLT-175 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-176 unit` |  |
 | `VLT-176 functional` |  |
 | `VLT-176 process untracked-asset.disown` |  |
+| `VLT-176 process vaults-adoption-ban.disown-an-asset` |  |
 | `VLT-176 extra` | an adoption after a disowning |
+| `VLT-176 process joint.untracked-asset+vaults-adoption-ban` | one path through both lives |
 | `VLT-180 unit` |  |
 | `VLT-180 functional` |  |
 | `VLT-180 process` | on at least one path |
@@ -542,8 +568,8 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-184 functional` |  |
 | `VLT-184 process vault.lock` |  |
 | `VLT-184 process vault.unlock` |  |
-| `VLT-184 extra` | with the platform's side made to fail, and with too little gas |
-| `VLT-184 process joint.delayed-change+move-into-the-ready-balance+queued-payout+ready-balance+recovery-address+recovery-claim+scheduled-payment+vault` | one path through both lives |
+| `VLT-184 extra` | with the platform's side made to fail for each change, a lock among them, then brought in line, and with too little gas |
+| `VLT-184 process joint.delayed-change+move-into-the-ready-balance+queued-payout+ready-balance+recovery-address+recovery-claim+scheduled-payment+vault+withdrawal-held-by-the-limit` | one path through both lives |
 | `VLT-185 unit` |  |
 | `VLT-185 functional` |  |
 | `VLT-185 process` | on at least one path |
@@ -718,12 +744,12 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-320 process joint.move-into-the-ready-balance+ready-balance` | one path through both lives |
 | `VLT-321 invariant` | held through random walks |
 | `VLT-321 abuse VLT-T31` |  |
-| `VLT-321 extra` | with each of the three steps drawing on a Ready balance that covers it, covers part of it and is nil, and each step tried the instant before a move comes to count |
+| `VLT-321 extra` | with each of the five steps drawing on a Ready balance that covers it, covers part of it and is nil, and each step tried the instant before a move comes to count |
 | `VLT-333 unit` |  |
 | `VLT-333 functional` |  |
 | `VLT-333 process ready-balance.draw-part-of-it` |  |
 | `VLT-333 process ready-balance.draw-all-of-it` |  |
-| `VLT-333 extra` | with each of the three steps and where its draw is recorded afterwards, a borrow whose rest the wallet pays, and a renewal run by a third party |
+| `VLT-333 extra` | with each of the five steps and where its draw is recorded afterwards, a borrow whose rest the wallet pays, and a renewal run by a third party |
 | `VLT-322 functional ready-balance.counting.draw-part-of-it.owner` | refused, and nothing changed |
 | `VLT-322 functional ready-balance.counting.draw-part-of-it.filler` | refused, and nothing changed |
 | `VLT-322 functional ready-balance.counting.draw-all-of-it.owner` | refused, and nothing changed |
@@ -830,12 +856,13 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-403 unit` |  |
 | `VLT-403 functional` |  |
 | `VLT-403 process` | on at least one path |
-| `VLT-403 extra` | with a payout asked while the switch-off waits, a switch-off cancelled by a signer, and the account's state straight after it is applied |
+| `VLT-403 extra` | with a payout asked while the switch-off waits, a switch-off cancelled by a signer, the account's state straight after it is applied with a destination in force and a replacement waiting before it, protection switched on again with no destination back, and a switch-off asked on a replaced account after its cool-down |
 | `VLT-410 unit` |  |
 | `VLT-410 functional` |  |
 | `VLT-410 process delayed-change.ask` |  |
 | `VLT-410 extra` | with each loosening change asked, each tightening change applied at once, and each loosening change asked while locked and in a cool-down |
 | `VLT-410 process joint.delayed-change+ready-balance+scheduled-payment` | one path through both lives |
+| `VLT-410 cannot vault.locked.nominee+waiting-destination+waiting-recovery-address` | none of nominee, waiting-destination, waiting-recovery-address can be brought into being here (VLT-410, VLT-412, VLT-414, VLT-605) |
 | `VLT-411 unit` |  |
 | `VLT-411 functional` |  |
 | `VLT-411 process delayed-change.apply-after-the-wait` |  |
@@ -859,7 +886,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-420 unit` |  |
 | `VLT-420 functional` |  |
 | `VLT-420 process` | on at least one path |
-| `VLT-420 extra` | with a lock by each of the three, a relayed signature used twice, a lock in a pause, and that keeper's approval tried for anything else |
+| `VLT-420 extra` | with a lock by each of the three, a relayed signature used twice, a lock in a pause, that keeper's approval tried for anything else, and a lock by a keeper whose address is stopped |
 | `VLT-421 unit` |  |
 | `VLT-421 functional` |  |
 | `VLT-421 process` | on at least one path |
@@ -868,7 +895,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-422 functional queued-payout.not-asked.ask-a-payout.filler` | refused, and nothing changed |
 | `VLT-422 functional queued-payout.not-asked.ask-a-payout.matcher` | refused, and nothing changed |
 | `VLT-422 functional queued-payout.not-asked.ask-a-payout.stranger` | refused, and nothing changed |
-| `VLT-422 extra` | with each step refused, a fill of the account's open offer by another party, and each of the four steps that are not refused |
+| `VLT-422 extra` | with each step refused, each step of VLT-157 asked and run under a standing instruction, collateral added from the vault, a fill of the account's open offer by another party, and each of the four steps that are not refused |
 | `VLT-423 invariant` | held through random walks |
 | `VLT-423 abuse VLT-T34` |  |
 | `VLT-423 extra` | with each servicing step on a loan of a locked account on each side, and a settlement that owes the locked owner an amount |
@@ -910,6 +937,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-452 invariant` | held through random walks |
 | `VLT-452 abuse VLT-T36` |  |
 | `VLT-452 extra` | with each right tried by the replaced wallet and by a keeper it approved straight after completion, the vault's address and records compared, the destinations read straight after completion, and a payout queued to a destination before it |
+| `VLT-452 cannot vlt-458.destination+waiting-destination` | none of destination, waiting-destination can be brought into being here (VLT-452, VLT-456, VLT-457) |
 | `VLT-453 unit` |  |
 | `VLT-453 functional` |  |
 | `VLT-453 process` | on at least one path |
@@ -931,14 +959,12 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-457 extra` | with the move run by a third party an instant before and after it has waited and it lapses, by a flagged caller, and a second replacement while it waits |
 | `VLT-458 functional signer` | refused, and nothing changed |
 | `VLT-458 functional nominee` | refused, and nothing changed |
-| `VLT-458 functional destination` | refused, and nothing changed |
 | `VLT-458 functional recovery-address` | refused, and nothing changed |
 | `VLT-458 functional lock-keeper` | refused, and nothing changed |
 | `VLT-458 functional clawback-keeper` | refused, and nothing changed |
 | `VLT-458 functional waiting-owner` | refused, and nothing changed |
 | `VLT-458 functional former-owner` | refused, and nothing changed |
 | `VLT-458 functional former-signer` | refused, and nothing changed |
-| `VLT-458 functional waiting-destination` | refused, and nothing changed |
 | `VLT-458 functional former-destination` | refused, and nothing changed |
 | `VLT-458 functional waiting-recovery-address` | refused, and nothing changed |
 | `VLT-458 functional former-recovery-address` | refused, and nothing changed |
@@ -986,7 +1012,9 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-513 functional` |  |
 | `VLT-513 process queued-payout.release-after-a-lock-a-replacement-or-the-removal-of-its-destination` |  |
 | `VLT-513 process queued-payout.end-with-a-lock-a-replacement-of-the-owner-wallet-the-removal-of-its-destination-the-clawback-or-a-recovery-claim` |  |
+| `VLT-513 process withdrawal-held-by-the-limit.release-its-recipient-no-longer-allowed` |  |
 | `VLT-513 extra` | with payouts to the owner and to two destinations, each change with the platform's side brought in line afterwards, a payout to a destination queued before a replacement and cancelled, not paid, a destination removed and added again, and an unlock |
+| `VLT-513 process joint.queued-payout+withdrawal-held-by-the-limit` | one path through both lives |
 | `VLT-514 invariant` | held through random walks |
 | `VLT-514 abuse VLT-T40` |  |
 | `VLT-514 extra` | with a release tried twice, early, to another recipient, for more, and after each change of VLT-513 |
@@ -1044,7 +1072,10 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-600 process recovery-address.set` |  |
 | `VLT-600 process recovery-address.come-into-force` |  |
 | `VLT-600 process recovery-address.ask-a-change` |  |
-| `VLT-600 extra` | with a proof by a call and by a signature, a signature for another network, vault or purpose, expired or used again, a first setting with protection on and off read an instant before and after its wait, and a change read the same way |
+| `VLT-600 extra` | with a proof by a call and by a signature, a signature for another network, vault or purpose, expired or used again, a first setting with protection on and off read an instant before and after its wait, a change read the same way, and a second setting and a second change asked while one waits, read when the first one's wait would pass |
+| `VLT-600 cannot recovery-address.none.set.recovery-address+waiting-recovery-address` | none of recovery-address, waiting-recovery-address can be brought into being here (VLT-600) |
+| `VLT-600 cannot recovery-address.waiting.set.recovery-address` | no recovery-address can be brought into being here (VLT-600) |
+| `VLT-600 cannot recovery-address.in-force.ask-a-change.waiting-recovery-address` | no waiting-recovery-address can be brought into being here (VLT-600) |
 | `VLT-601 invariant` | held through random walks |
 | `VLT-601 abuse VLT-T42` |  |
 | `VLT-601 extra` | with each role tried as the recovery address, and the recovery address, in force and waiting, tried in each role |
@@ -1053,18 +1084,26 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-602 process recovery-address.cancel` |  |
 | `VLT-602 process recovery-address.end-with-a-lock-a-replacement-or-a-switch-off` |  |
 | `VLT-602 process recovery-address.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |  |
-| `VLT-602 extra` | with a cancel by the owner and by a signer, in a pause, each change that ends it, a signer's addition applied while the first setting waits, a clawback tried after the first setting was ended, and a change on a recovered account cancelled by the recovery address an instant before it comes into force |
+| `VLT-602 process recovery-address.clear` |  |
+| `VLT-602 extra` | with a cancel by the owner and by a signer, in a pause, each change that ends it, a clear among them, a signer's addition applied while the first setting waits, a clawback tried after the first setting was ended, and a change on a recovered account cancelled by the recovery address an instant before it comes into force |
 | `VLT-603 invariant` | held through random walks |
 | `VLT-603 abuse VLT-T42` |  |
-| `VLT-603 extra` | with an address that matures and a lock, a replacement or a cancel in the next block, a change still waiting at that moment, and an ended setting read after its wait would have passed |
+| `VLT-603 extra` | with an address that matures and a lock, a replacement, a cancel or a new ask in the next block, a change still waiting at that moment, and an ended or replaced setting read after its wait would have passed |
 | `VLT-604 unit` |  |
 | `VLT-604 functional` |  |
 | `VLT-604 process recovery-address.clear` |  |
-| `VLT-604 extra` | with a clear tried with protection on, with a signer whose addition waits, after a switch-off, and on a recovered account |
+| `VLT-604 extra` | with a clear tried with protection on, with a signer whose addition waits, after a switch-off, and on a recovered account, and a clear while a first setting waits and while a change waits, each read after that wait would have passed |
+| `VLT-604 cannot recovery-address.in-force.clear.signer+nominee+waiting-destination` | none of signer, nominee, waiting-destination can be brought into being here (VLT-604, VLT-403, VLT-412, VLT-430, VLT-440) |
+| `VLT-604 cannot recovery-address.in-force.clear.destination+waiting-owner` | none of destination, waiting-owner can be brought into being here (VLT-604, VLT-403, VLT-440, VLT-450) |
+| `VLT-604 cannot recovery-address.in-force.clear.waiting-recovery-address` | no waiting-recovery-address can be brought into being here (VLT-604, VLT-600) |
+| `VLT-604 cannot recovery-address.waiting.clear.signer+nominee+waiting-destination` | none of signer, nominee, waiting-destination can be brought into being here (VLT-604, VLT-403, VLT-412, VLT-430, VLT-440) |
+| `VLT-604 cannot recovery-address.waiting.clear.destination+waiting-owner` | none of destination, waiting-owner can be brought into being here (VLT-604, VLT-403, VLT-440, VLT-450) |
+| `VLT-604 cannot recovery-address.waiting.clear.recovery-address` | no recovery-address can be brought into being here (VLT-604, VLT-600) |
+| `VLT-604 cannot recovery-address.changing.clear.signer+nominee+waiting-destination` | none of signer, nominee, waiting-destination can be brought into being here (VLT-604, VLT-403, VLT-412, VLT-430, VLT-440) |
+| `VLT-604 cannot recovery-address.changing.clear.destination+waiting-owner` | none of destination, waiting-owner can be brought into being here (VLT-604, VLT-403, VLT-440, VLT-450) |
 | `VLT-605 functional recovery-address.none.set.signer` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.nominee` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.destination` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.none.set.recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.lock-keeper` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.clawback-keeper` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.waiting-owner` | refused, and nothing changed |
@@ -1072,10 +1111,23 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-605 functional recovery-address.none.set.former-signer` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.waiting-destination` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.former-destination` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.none.set.waiting-recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.former-recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.stranger` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.none.set.owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.nominee` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.lock-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.clawback-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.waiting-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.former-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.former-signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.waiting-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.former-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.former-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.stranger` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.set.owner` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.signer` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.nominee` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.destination` | refused, and nothing changed |
@@ -1087,25 +1139,52 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-605 functional recovery-address.in-force.ask-a-change.former-signer` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.waiting-destination` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.former-destination` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.ask-a-change.waiting-recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.former-recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.stranger` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.ask-a-change.owner` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.signer` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.nominee` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.nominee` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.lock-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.clawback-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.waiting-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.former-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.former-signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.waiting-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.former-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.former-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.stranger` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.ask-a-change.owner` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.lock-keeper` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.clawback-keeper` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.waiting-owner` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-owner` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-signer` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.waiting-destination` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-destination` | refused, and nothing changed |
-| `VLT-605 functional recovery-address.in-force.clear.waiting-recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.former-recovery-address` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.stranger` | refused, and nothing changed |
 | `VLT-605 functional recovery-address.in-force.clear.owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.clear.lock-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.clear.clawback-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.clear.former-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.clear.former-signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.clear.former-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.clear.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.clear.former-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.clear.stranger` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.waiting.clear.owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.clear.recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.clear.lock-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.clear.clawback-keeper` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.clear.former-owner` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.clear.former-signer` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.clear.former-destination` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.clear.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.clear.former-recovery-address` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.clear.stranger` | refused, and nothing changed |
+| `VLT-605 functional recovery-address.changing.clear.owner` | refused, and nothing changed |
 | `VLT-605 extra` | with each case, and a change asked on a recovered account and in a cool-down |
 | `VLT-620 unit` |  |
 | `VLT-620 functional` |  |
@@ -1114,7 +1193,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-621 unit` |  |
 | `VLT-621 functional` |  |
 | `VLT-621 process vault.claw-back` |  |
-| `VLT-621 extra` | with a lock placed by a signer, a cool-down, a pause an instant before and after the escape route opens, co-signing in force, each flagged party, and the screen unreadable |
+| `VLT-621 extra` | with a lock placed by a signer, a cool-down, a pause an instant before and after the escape route opens, co-signing in force, each flagged party, the vault banned by an adoption, and the screen unreadable |
 | `VLT-622 unit` |  |
 | `VLT-622 functional` |  |
 | `VLT-622 process vault.claw-back` |  |
@@ -1138,16 +1217,13 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-623 functional vault.open.claw-back.flagged-signer` | refused, and nothing changed |
 | `VLT-623 functional vault.open.claw-back.flagged-clawback-keeper` | refused, and nothing changed |
 | `VLT-623 functional vault.open.claw-back.flagged-recovery-address` | refused, and nothing changed |
-| `VLT-623 functional vault.locked.claw-back.nominee` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.destination` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.recovery-address` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.lock-keeper` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.waiting-owner` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.former-owner` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.former-signer` | refused, and nothing changed |
-| `VLT-623 functional vault.locked.claw-back.waiting-destination` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.former-destination` | refused, and nothing changed |
-| `VLT-623 functional vault.locked.claw-back.waiting-recovery-address` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.former-recovery-address` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.stranger` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.owner` | refused, and nothing changed |
@@ -1157,14 +1233,33 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-623 functional vault.locked.claw-back.flagged-signer` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.flagged-clawback-keeper` | refused, and nothing changed |
 | `VLT-623 functional vault.locked.claw-back.flagged-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.destination` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.lock-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.waiting-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.former-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.former-signer` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.former-destination` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.waiting-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.former-recovery-address` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.stranger` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.owner` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.signer` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.clawback-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.flagged-owner` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.flagged-signer` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.flagged-clawback-keeper` | refused, and nothing changed |
+| `VLT-623 functional vault.recovered.claw-back.flagged-recovery-address` | refused, and nothing changed |
 | `VLT-623 extra` | with each case, and a clawback asked in the block in which protection was switched on and a first setting asked |
 | `VLT-624 invariant` | held through random walks |
 | `VLT-624 abuse VLT-T42` |  |
 | `VLT-624 extra` | with a change of address waiting at the clawback, the sweep and the escape, a flagged recovery address, the screen unreadable at a sweep and at a claim's run, and each kind of amount that is not free |
 | `VLT-630 unit` |  |
 | `VLT-630 functional` |  |
-| `VLT-630 process` | on at least one path |
+| `VLT-630 process vault.claw-back` |  |
 | `VLT-630 extra` | with an unlock and a switch-off tried, a new position, a fill of its open offer, a repayment and a collection on each side, a setting of each kind run after the clawback, a change of address and its cancel by the recovery address |
+| `VLT-630 process joint.recovery-address+vault` | one path through both lives |
+| `VLT-630 cannot vault.recovered.nominee+waiting-destination` | none of nominee, waiting-destination can be brought into being here (VLT-630, VLT-622, VLT-410, VLT-412) |
 | `VLT-631 unit` |  |
 | `VLT-631 functional` |  |
 | `VLT-631 process` | on at least one path |
@@ -1172,7 +1267,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-632 unit` |  |
 | `VLT-632 functional` |  |
 | `VLT-632 process` | on at least one path |
-| `VLT-632 extra` | with a sweep by a stranger, with nothing free, from an account that is not recovered, in a pause, with the screen unreadable, with a flagged owner, a flagged recovery address and a flagged caller, and on to a recovered recovery address |
+| `VLT-632 extra` | with a sweep by a stranger, with nothing free, from an account that is not recovered, in a pause, with the screen unreadable, with a flagged owner, a flagged recovery address and a flagged caller, a vault banned by an adoption, and on to a recovered recovery address |
 | `VLT-633 invariant` | held through random walks |
 | `VLT-633 abuse VLT-T43` |  |
 | `VLT-633 extra` | with each step tried by each wallet and by a stranger, in both orders of a replacement and the clawback, a fill of its Auto-lend slot and of its buy offer, a takeover in the instant market and a sale of its loan |
@@ -1206,6 +1301,53 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `VLT-645 invariant` | held through random walks |
 | `VLT-645 abuse VLT-T44` |  |
 | `VLT-645 extra` | with each case, and every step of the account taken while a claim is open |
+| `VLT-700 unit` |  |
+| `VLT-700 functional` |  |
+| `VLT-700 process withdrawal-held-by-the-limit.ask-a-withdrawal-the-limit-holds` |  |
+| `VLT-700 extra` | with each reason it waits, and a protected account with each of the two waits the later |
+| `VLT-701 functional withdrawal-held-by-the-limit.not-asked.ask-a-withdrawal-the-limit-holds.owner` | refused, and nothing changed |
+| `VLT-701 extra` | on an account with protection off and on, the same withdrawal after a row is released and after one is cancelled, and a repayment arriving while the queue is full |
+| `VLT-702 unit` |  |
+| `VLT-702 functional` |  |
+| `VLT-702 process withdrawal-held-by-the-limit.release-in-part-a-room-being-short` |  |
+| `VLT-702 process withdrawal-held-by-the-limit.release-the-rest` |  |
+| `VLT-702 process withdrawal-held-by-the-limit.release-its-recipient-no-longer-allowed` |  |
+| `VLT-702 extra` | with a flagged recipient, a recipient the vault's record no longer allows, a price not vouched for, each room short in turn, a release by a stranger, and one in a pause before and after the escape route opens, with a room short and no price vouched for |
+| `VLT-703 unit` |  |
+| `VLT-703 functional` |  |
+| `VLT-703 process` | on at least one path |
+| `VLT-703 extra` | with a large held withdrawal released after the window and a small one asked straight after it, a price that rose and one that fell while it waited, a release in parts, a cancel, and a withdrawal read at each end of its window |
+| `VLT-704 invariant` | held through random walks |
+| `VLT-704 abuse VLT-T49` |  |
+| `VLT-704 extra` | with a release asked by each of those parties before the time, each delay shortened after a row is held, the account's delay raised after one is held, and a change of the vault's code while rows wait |
+| `VLT-705 unit` |  |
+| `VLT-705 functional` |  |
+| `VLT-705 process withdrawal-held-by-the-limit.cancel` |  |
+| `VLT-705 extra` | with a cancel by a signer, in a pause, and after a release in part |
+| `VLT-710 unit` |  |
+| `VLT-710 functional` |  |
+| `VLT-710 process withdrawal-held-by-the-limit.end-with-a-lock` |  |
+| `VLT-710 extra` | on an account with protection off: a lock by each of the three, a keeper's lock after its approval is withdrawn, a held withdrawal ended by it, an unlock applied an instant before and after the delay, the delay shortened after an unlock is asked, an unlock cancelled, a lock sent to the vault directly, a signed lock for another vault or another chain, a signed lock used again, and the escape withdrawal while locked |
+| `VLT-720 unit` |  |
+| `VLT-720 functional` |  |
+| `VLT-720 process` | on at least one path |
+| `VLT-720 extra` | with a treasury movement past the room, one with no price vouched for, and a liquidation's swap leg larger than the room |
+| `VLT-721 unit` |  |
+| `VLT-721 functional` |  |
+| `VLT-721 process` | on at least one path |
+| `VLT-721 extra` | with a hold read from its record alone |
+| `VLT-730 unit` |  |
+| `VLT-730 functional` |  |
+| `VLT-730 process` | on at least one path |
+| `VLT-730 extra` | with each line made to pass alone, a leg the platform labels as returning that does not come back within the transaction, and one that comes back in a later transaction |
+| `VLT-740 unit` |  |
+| `VLT-740 functional` |  |
+| `VLT-740 process` | on at least one path |
+| `VLT-740 extra` | with a room in an asset's own units on a token with a price and on one with none, and a step of the platform that tries to write a setting |
+| `VLT-750 unit` |  |
+| `VLT-750 functional` |  |
+| `VLT-750 process` | on at least one path |
+| `VLT-750 extra` | with a withdrawal asked an instant before and after the change, a row of the old unit released after it, a room in an asset's own units and the NFT count across the change, and an escape withdrawal across it |
 
 ## Model: an allowance
 
@@ -1226,7 +1368,7 @@ Owed to the path runner: 10 obligations.
 
 ## Model: a vault
 
-Owed to the path runner: 24 obligations.
+Owed to the path runner: 27 obligations.
 
 | Obligation |
 | --- |
@@ -1235,6 +1377,7 @@ Owed to the path runner: 24 obligations.
 | `model:vault step locked.unlock` |
 | `model:vault step open.claw-back` |
 | `model:vault step locked.claw-back` |
+| `model:vault step recovered.claw-back` |
 | `model:vault refused open.create` |
 | `model:vault refused locked.create` |
 | `model:vault refused recovered.create` |
@@ -1245,13 +1388,15 @@ Owed to the path runner: 24 obligations.
 | `model:vault refused open.unlock` |
 | `model:vault refused recovered.unlock` |
 | `model:vault refused not-created.claw-back` |
-| `model:vault refused recovered.claw-back` |
 | `model:vault pair not-created.create>open.lock` |
 | `model:vault pair not-created.create>open.claw-back` |
 | `model:vault pair open.lock>locked.unlock` |
 | `model:vault pair open.lock>locked.claw-back` |
 | `model:vault pair locked.unlock>open.lock` |
 | `model:vault pair locked.unlock>open.claw-back` |
+| `model:vault pair open.claw-back>recovered.claw-back` |
+| `model:vault pair locked.claw-back>recovered.claw-back` |
+| `model:vault pair recovered.claw-back>recovered.claw-back` |
 | `model:vault route not-created.create>open.lock>locked.claw-back` |
 | `model:vault route not-created.create>open.claw-back` |
 
@@ -2004,32 +2149,65 @@ Owed to the path runner: 740 obligations.
 
 ## Model: an untracked asset
 
-Owed to the path runner: 22 obligations.
+Owed to the path runner: 14 obligations.
 
 | Obligation |
 | --- |
 | `model:untracked-asset step not-in-the-vault.arrive-outside-a-step` |
 | `model:untracked-asset step untracked.adopt-source-clean` |
-| `model:untracked-asset step untracked.adopt-source-flagged` |
 | `model:untracked-asset step untracked.disown` |
 | `model:untracked-asset refused untracked.arrive-outside-a-step` |
 | `model:untracked-asset refused adopted.arrive-outside-a-step` |
 | `model:untracked-asset refused not-in-the-vault.adopt-source-clean` |
 | `model:untracked-asset refused adopted.adopt-source-clean` |
-| `model:untracked-asset refused not-in-the-vault.adopt-source-flagged` |
-| `model:untracked-asset refused adopted.adopt-source-flagged` |
 | `model:untracked-asset refused not-in-the-vault.disown` |
 | `model:untracked-asset refused adopted.disown` |
 | `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.adopt-source-clean` |
-| `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.adopt-source-flagged` |
 | `model:untracked-asset pair not-in-the-vault.arrive-outside-a-step>untracked.disown` |
-| `model:untracked-asset pair untracked.adopt-source-flagged>untracked.adopt-source-clean` |
-| `model:untracked-asset pair untracked.adopt-source-flagged>untracked.adopt-source-flagged` |
-| `model:untracked-asset pair untracked.adopt-source-flagged>untracked.disown` |
 | `model:untracked-asset pair untracked.disown>untracked.adopt-source-clean` |
-| `model:untracked-asset pair untracked.disown>untracked.adopt-source-flagged` |
 | `model:untracked-asset pair untracked.disown>untracked.disown` |
 | `model:untracked-asset route not-in-the-vault.arrive-outside-a-step>untracked.adopt-source-clean` |
+
+## Model: a vault's adoption ban
+
+Owed to the path runner: 34 obligations.
+
+| Obligation |
+| --- |
+| `model:vaults-adoption-ban step not-banned.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban step not-banned.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban step not-banned.disown-an-asset` |
+| `model:vaults-adoption-ban step banned.disown-an-asset` |
+| `model:vaults-adoption-ban step banned.source-stops-being-flagged` |
+| `model:vaults-adoption-ban step lifted.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban step lifted.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban step lifted.disown-an-asset` |
+| `model:vaults-adoption-ban refused banned.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban refused banned.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban refused not-banned.source-stops-being-flagged` |
+| `model:vaults-adoption-ban refused lifted.source-stops-being-flagged` |
+| `model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-clean>not-banned.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-clean>not-banned.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-clean>not-banned.disown-an-asset` |
+| `model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-flagged>banned.disown-an-asset` |
+| `model:vaults-adoption-ban pair not-banned.adopt-an-asset-source-flagged>banned.source-stops-being-flagged` |
+| `model:vaults-adoption-ban pair not-banned.disown-an-asset>not-banned.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban pair not-banned.disown-an-asset>not-banned.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban pair not-banned.disown-an-asset>not-banned.disown-an-asset` |
+| `model:vaults-adoption-ban pair banned.disown-an-asset>banned.disown-an-asset` |
+| `model:vaults-adoption-ban pair banned.disown-an-asset>banned.source-stops-being-flagged` |
+| `model:vaults-adoption-ban pair banned.source-stops-being-flagged>lifted.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban pair banned.source-stops-being-flagged>lifted.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban pair banned.source-stops-being-flagged>lifted.disown-an-asset` |
+| `model:vaults-adoption-ban pair lifted.adopt-an-asset-source-clean>lifted.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban pair lifted.adopt-an-asset-source-clean>lifted.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban pair lifted.adopt-an-asset-source-clean>lifted.disown-an-asset` |
+| `model:vaults-adoption-ban pair lifted.adopt-an-asset-source-flagged>banned.disown-an-asset` |
+| `model:vaults-adoption-ban pair lifted.adopt-an-asset-source-flagged>banned.source-stops-being-flagged` |
+| `model:vaults-adoption-ban pair lifted.disown-an-asset>lifted.adopt-an-asset-source-clean` |
+| `model:vaults-adoption-ban pair lifted.disown-an-asset>lifted.adopt-an-asset-source-flagged` |
+| `model:vaults-adoption-ban pair lifted.disown-an-asset>lifted.disown-an-asset` |
+| `model:vaults-adoption-ban route not-banned.adopt-an-asset-source-flagged>banned.source-stops-being-flagged` |
 
 ## Model: a version of the vault code
 
@@ -5627,20 +5805,23 @@ Owed to the path runner: 1082 obligations.
 
 ## Model: a recovery address
 
-Owed to the path runner: 1177 obligations.
+Owed to the path runner: 1693 obligations.
 
 | Obligation |
 | --- |
 | `model:recovery-address step none.set` |
+| `model:recovery-address step waiting.set` |
 | `model:recovery-address step waiting.come-into-force` |
 | `model:recovery-address step waiting.cancel` |
 | `model:recovery-address step waiting.end-with-a-lock-a-replacement-or-a-switch-off` |
 | `model:recovery-address step in-force.ask-a-change` |
+| `model:recovery-address step changing.ask-a-change` |
 | `model:recovery-address step changing.come-into-force` |
 | `model:recovery-address step changing.cancel` |
 | `model:recovery-address step changing.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
 | `model:recovery-address step in-force.clear` |
-| `model:recovery-address refused waiting.set` |
+| `model:recovery-address step waiting.clear` |
+| `model:recovery-address step changing.clear` |
 | `model:recovery-address refused in-force.set` |
 | `model:recovery-address refused changing.set` |
 | `model:recovery-address refused gone.set` |
@@ -5656,33 +5837,46 @@ Owed to the path runner: 1177 obligations.
 | `model:recovery-address refused gone.end-with-a-lock-a-replacement-or-a-switch-off` |
 | `model:recovery-address refused none.ask-a-change` |
 | `model:recovery-address refused waiting.ask-a-change` |
-| `model:recovery-address refused changing.ask-a-change` |
 | `model:recovery-address refused gone.ask-a-change` |
 | `model:recovery-address refused none.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
 | `model:recovery-address refused waiting.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
 | `model:recovery-address refused in-force.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
 | `model:recovery-address refused gone.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
 | `model:recovery-address refused none.clear` |
-| `model:recovery-address refused waiting.clear` |
-| `model:recovery-address refused changing.clear` |
 | `model:recovery-address refused gone.clear` |
+| `model:recovery-address pair none.set>waiting.set` |
 | `model:recovery-address pair none.set>waiting.come-into-force` |
 | `model:recovery-address pair none.set>waiting.cancel` |
 | `model:recovery-address pair none.set>waiting.end-with-a-lock-a-replacement-or-a-switch-off` |
+| `model:recovery-address pair none.set>waiting.clear` |
+| `model:recovery-address pair waiting.set>waiting.set` |
+| `model:recovery-address pair waiting.set>waiting.come-into-force` |
+| `model:recovery-address pair waiting.set>waiting.cancel` |
+| `model:recovery-address pair waiting.set>waiting.end-with-a-lock-a-replacement-or-a-switch-off` |
+| `model:recovery-address pair waiting.set>waiting.clear` |
 | `model:recovery-address pair waiting.come-into-force>in-force.ask-a-change` |
 | `model:recovery-address pair waiting.come-into-force>in-force.clear` |
+| `model:recovery-address pair in-force.ask-a-change>changing.ask-a-change` |
 | `model:recovery-address pair in-force.ask-a-change>changing.come-into-force` |
 | `model:recovery-address pair in-force.ask-a-change>changing.cancel` |
 | `model:recovery-address pair in-force.ask-a-change>changing.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
+| `model:recovery-address pair in-force.ask-a-change>changing.clear` |
+| `model:recovery-address pair changing.ask-a-change>changing.ask-a-change` |
+| `model:recovery-address pair changing.ask-a-change>changing.come-into-force` |
+| `model:recovery-address pair changing.ask-a-change>changing.cancel` |
+| `model:recovery-address pair changing.ask-a-change>changing.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback` |
+| `model:recovery-address pair changing.ask-a-change>changing.clear` |
 | `model:recovery-address pair changing.come-into-force>in-force.ask-a-change` |
 | `model:recovery-address pair changing.come-into-force>in-force.clear` |
 | `model:recovery-address pair changing.cancel>in-force.ask-a-change` |
 | `model:recovery-address pair changing.cancel>in-force.clear` |
 | `model:recovery-address pair changing.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback>in-force.ask-a-change` |
 | `model:recovery-address pair changing.end-with-a-lock-a-replacement-a-switch-off-or-a-clawback>in-force.clear` |
+| `model:recovery-address route none.set>waiting.come-into-force>in-force.ask-a-change>changing.clear` |
 | `model:recovery-address route none.set>waiting.come-into-force>in-force.clear` |
 | `model:recovery-address route none.set>waiting.cancel` |
 | `model:recovery-address route none.set>waiting.end-with-a-lock-a-replacement-or-a-switch-off` |
+| `model:recovery-address route none.set>waiting.clear` |
 | `model:recovery-address dimension-pair none.set.protection=off,account=open` |
 | `model:recovery-address dimension-pair none.set.protection=off,account=locked` |
 | `model:recovery-address dimension-pair none.set.protection=off,account=in-a-cool-down` |
@@ -5808,6 +6002,131 @@ Owed to the path runner: 1177 obligations.
 | `model:recovery-address dimension-pair none.set.address=protected-account,accounts-delay=as-when-asked` |
 | `model:recovery-address dimension-pair none.set.address=protected-account,accounts-delay=raised-since` |
 | `model:recovery-address dimension-pair none.set.address=protected-account,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,account=open` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,account=locked` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,account=in-a-cool-down` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,account=recovered` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,account=open` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,account=locked` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,account=in-a-cool-down` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,account=recovered` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,proof=call` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,proof=signature` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,proof=none` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,proof=expired` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,proof=used` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,proof=call` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,proof=signature` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,proof=none` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,proof=expired` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,proof=used` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.protection=off,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.protection=on,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.account=open,proof=call` |
+| `model:recovery-address dimension-pair waiting.set.account=open,proof=signature` |
+| `model:recovery-address dimension-pair waiting.set.account=open,proof=none` |
+| `model:recovery-address dimension-pair waiting.set.account=open,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.set.account=open,proof=expired` |
+| `model:recovery-address dimension-pair waiting.set.account=open,proof=used` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,proof=call` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,proof=signature` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,proof=none` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,proof=expired` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,proof=used` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,proof=call` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,proof=signature` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,proof=none` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,proof=expired` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,proof=used` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,proof=call` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,proof=signature` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,proof=none` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,proof=expired` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,proof=used` |
+| `model:recovery-address dimension-pair waiting.set.account=open,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.account=open,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.account=open,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.account=open,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.account=open,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.account=open,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.account=locked,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.account=in-a-cool-down,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.account=recovered,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=call,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=call,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=call,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.proof=signature,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=signature,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=signature,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.proof=none,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=none,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=none,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.proof=another-network-vault-or-purpose,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=another-network-vault-or-purpose,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=another-network-vault-or-purpose,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.proof=expired,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=expired,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=expired,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.proof=used,address=wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=used,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.set.proof=used,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.set.proof=call,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.proof=call,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=call,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=signature,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.proof=signature,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=signature,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=none,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.proof=none,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=none,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=another-network-vault-or-purpose,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.proof=another-network-vault-or-purpose,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=another-network-vault-or-purpose,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=expired,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.proof=expired,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=expired,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=used,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.proof=used,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.proof=used,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.address=wallet,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.address=wallet,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.address=wallet,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.address=contract-wallet,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.address=contract-wallet,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.address=contract-wallet,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.set.address=protected-account,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.set.address=protected-account,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.set.address=protected-account,accounts-delay=lowered-since` |
 | `model:recovery-address dimension-pair waiting.come-into-force.protection=off,account=open` |
 | `model:recovery-address dimension-pair waiting.come-into-force.protection=off,account=locked` |
 | `model:recovery-address dimension-pair waiting.come-into-force.protection=off,account=in-a-cool-down` |
@@ -6308,6 +6627,131 @@ Owed to the path runner: 1177 obligations.
 | `model:recovery-address dimension-pair in-force.ask-a-change.address=protected-account,accounts-delay=as-when-asked` |
 | `model:recovery-address dimension-pair in-force.ask-a-change.address=protected-account,accounts-delay=raised-since` |
 | `model:recovery-address dimension-pair in-force.ask-a-change.address=protected-account,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,account=open` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,account=locked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,account=in-a-cool-down` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,account=recovered` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,account=open` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,account=locked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,account=in-a-cool-down` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,account=recovered` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,proof=call` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,proof=signature` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,proof=none` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,proof=expired` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,proof=used` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,proof=call` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,proof=signature` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,proof=none` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,proof=expired` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,proof=used` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=off,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.protection=on,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,proof=call` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,proof=signature` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,proof=none` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,proof=expired` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,proof=used` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,proof=call` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,proof=signature` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,proof=none` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,proof=expired` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,proof=used` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,proof=call` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,proof=signature` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,proof=none` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,proof=expired` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,proof=used` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,proof=call` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,proof=signature` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,proof=none` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,proof=expired` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,proof=used` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=open,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=locked,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=in-a-cool-down,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.account=recovered,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=call,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=call,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=call,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=signature,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=signature,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=signature,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=none,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=none,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=none,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=another-network-vault-or-purpose,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=another-network-vault-or-purpose,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=another-network-vault-or-purpose,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=expired,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=expired,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=expired,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=used,address=wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=used,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=used,address=protected-account` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=call,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=call,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=call,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=signature,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=signature,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=signature,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=none,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=none,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=none,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=another-network-vault-or-purpose,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=another-network-vault-or-purpose,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=another-network-vault-or-purpose,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=expired,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=expired,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=expired,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=used,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=used,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.proof=used,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.address=wallet,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.address=wallet,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.address=wallet,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.address=contract-wallet,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.address=contract-wallet,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.address=contract-wallet,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.address=protected-account,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.ask-a-change.address=protected-account,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.ask-a-change.address=protected-account,accounts-delay=lowered-since` |
 | `model:recovery-address dimension-pair changing.come-into-force.protection=off,account=open` |
 | `model:recovery-address dimension-pair changing.come-into-force.protection=off,account=locked` |
 | `model:recovery-address dimension-pair changing.come-into-force.protection=off,account=in-a-cool-down` |
@@ -6808,6 +7252,256 @@ Owed to the path runner: 1177 obligations.
 | `model:recovery-address dimension-pair in-force.clear.address=protected-account,accounts-delay=as-when-asked` |
 | `model:recovery-address dimension-pair in-force.clear.address=protected-account,accounts-delay=raised-since` |
 | `model:recovery-address dimension-pair in-force.clear.address=protected-account,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,account=open` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,account=locked` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,account=in-a-cool-down` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,account=recovered` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,account=open` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,account=locked` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,account=in-a-cool-down` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,account=recovered` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,proof=call` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,proof=signature` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,proof=none` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,proof=expired` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,proof=used` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,proof=call` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,proof=signature` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,proof=none` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,proof=expired` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,proof=used` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.protection=off,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.protection=on,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,proof=call` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,proof=signature` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,proof=none` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,proof=expired` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,proof=used` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,proof=call` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,proof=signature` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,proof=none` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,proof=expired` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,proof=used` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,proof=call` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,proof=signature` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,proof=none` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,proof=expired` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,proof=used` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,proof=call` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,proof=signature` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,proof=none` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,proof=expired` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,proof=used` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.account=open,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.account=locked,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.account=in-a-cool-down,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.account=recovered,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=call,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=call,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=call,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.proof=signature,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=signature,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=signature,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.proof=none,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=none,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=none,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.proof=another-network-vault-or-purpose,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=another-network-vault-or-purpose,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=another-network-vault-or-purpose,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.proof=expired,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=expired,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=expired,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.proof=used,address=wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=used,address=contract-wallet` |
+| `model:recovery-address dimension-pair waiting.clear.proof=used,address=protected-account` |
+| `model:recovery-address dimension-pair waiting.clear.proof=call,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.proof=call,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=call,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=signature,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.proof=signature,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=signature,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=none,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.proof=none,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=none,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=another-network-vault-or-purpose,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.proof=another-network-vault-or-purpose,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=another-network-vault-or-purpose,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=expired,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.proof=expired,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=expired,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=used,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.proof=used,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.proof=used,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.address=wallet,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.address=wallet,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.address=wallet,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.address=contract-wallet,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.address=contract-wallet,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.address=contract-wallet,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair waiting.clear.address=protected-account,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair waiting.clear.address=protected-account,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair waiting.clear.address=protected-account,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,account=open` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,account=locked` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,account=in-a-cool-down` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,account=recovered` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,account=open` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,account=locked` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,account=in-a-cool-down` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,account=recovered` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,proof=call` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,proof=signature` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,proof=none` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,proof=expired` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,proof=used` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,proof=call` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,proof=signature` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,proof=none` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,proof=expired` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,proof=used` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.protection=off,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.protection=on,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.account=open,proof=call` |
+| `model:recovery-address dimension-pair changing.clear.account=open,proof=signature` |
+| `model:recovery-address dimension-pair changing.clear.account=open,proof=none` |
+| `model:recovery-address dimension-pair changing.clear.account=open,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.clear.account=open,proof=expired` |
+| `model:recovery-address dimension-pair changing.clear.account=open,proof=used` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,proof=call` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,proof=signature` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,proof=none` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,proof=expired` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,proof=used` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,proof=call` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,proof=signature` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,proof=none` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,proof=expired` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,proof=used` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,proof=call` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,proof=signature` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,proof=none` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,proof=another-network-vault-or-purpose` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,proof=expired` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,proof=used` |
+| `model:recovery-address dimension-pair changing.clear.account=open,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.account=open,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.account=open,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.account=open,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.account=open,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.account=open,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.account=locked,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.account=in-a-cool-down,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.account=recovered,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=call,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=call,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=call,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.proof=signature,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=signature,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=signature,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.proof=none,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=none,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=none,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.proof=another-network-vault-or-purpose,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=another-network-vault-or-purpose,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=another-network-vault-or-purpose,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.proof=expired,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=expired,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=expired,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.proof=used,address=wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=used,address=contract-wallet` |
+| `model:recovery-address dimension-pair changing.clear.proof=used,address=protected-account` |
+| `model:recovery-address dimension-pair changing.clear.proof=call,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.proof=call,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=call,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=signature,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.proof=signature,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=signature,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=none,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.proof=none,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=none,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=another-network-vault-or-purpose,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.proof=another-network-vault-or-purpose,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=another-network-vault-or-purpose,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=expired,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.proof=expired,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=expired,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=used,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.proof=used,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.proof=used,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.address=wallet,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.address=wallet,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.address=wallet,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.address=contract-wallet,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.address=contract-wallet,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.address=contract-wallet,accounts-delay=lowered-since` |
+| `model:recovery-address dimension-pair changing.clear.address=protected-account,accounts-delay=as-when-asked` |
+| `model:recovery-address dimension-pair changing.clear.address=protected-account,accounts-delay=raised-since` |
+| `model:recovery-address dimension-pair changing.clear.address=protected-account,accounts-delay=lowered-since` |
 
 ## Model: a recovery claim
 
@@ -7534,3 +8228,318 @@ Owed to the path runner: 719 obligations.
 | `model:recovery-claim dimension-pair due.lapse.platform=paused,network=does-not` |
 | `model:recovery-claim dimension-pair due.lapse.platform=inside-the-wait-after-an-outage,network=reports-its-sequencer` |
 | `model:recovery-claim dimension-pair due.lapse.platform=inside-the-wait-after-an-outage,network=does-not` |
+
+## Model: a withdrawal held by the limit
+
+Owed to the path runner: 308 obligations.
+
+| Obligation |
+| --- |
+| `model:withdrawal-held-by-the-limit step not-asked.ask-a-withdrawal-the-limit-holds` |
+| `model:withdrawal-held-by-the-limit step held.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit step held.release-the-rest` |
+| `model:withdrawal-held-by-the-limit step held.cancel` |
+| `model:withdrawal-held-by-the-limit step held.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit step held.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit refused held.ask-a-withdrawal-the-limit-holds` |
+| `model:withdrawal-held-by-the-limit refused released.ask-a-withdrawal-the-limit-holds` |
+| `model:withdrawal-held-by-the-limit refused cancelled.ask-a-withdrawal-the-limit-holds` |
+| `model:withdrawal-held-by-the-limit refused not-asked.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit refused released.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit refused cancelled.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit refused not-asked.release-the-rest` |
+| `model:withdrawal-held-by-the-limit refused released.release-the-rest` |
+| `model:withdrawal-held-by-the-limit refused cancelled.release-the-rest` |
+| `model:withdrawal-held-by-the-limit refused not-asked.cancel` |
+| `model:withdrawal-held-by-the-limit refused released.cancel` |
+| `model:withdrawal-held-by-the-limit refused cancelled.cancel` |
+| `model:withdrawal-held-by-the-limit refused not-asked.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit refused released.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit refused cancelled.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit refused not-asked.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit refused released.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit refused cancelled.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit pair not-asked.ask-a-withdrawal-the-limit-holds>held.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit pair not-asked.ask-a-withdrawal-the-limit-holds>held.release-the-rest` |
+| `model:withdrawal-held-by-the-limit pair not-asked.ask-a-withdrawal-the-limit-holds>held.cancel` |
+| `model:withdrawal-held-by-the-limit pair not-asked.ask-a-withdrawal-the-limit-holds>held.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit pair not-asked.ask-a-withdrawal-the-limit-holds>held.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit pair held.release-in-part-a-room-being-short>held.release-in-part-a-room-being-short` |
+| `model:withdrawal-held-by-the-limit pair held.release-in-part-a-room-being-short>held.release-the-rest` |
+| `model:withdrawal-held-by-the-limit pair held.release-in-part-a-room-being-short>held.cancel` |
+| `model:withdrawal-held-by-the-limit pair held.release-in-part-a-room-being-short>held.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit pair held.release-in-part-a-room-being-short>held.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit route not-asked.ask-a-withdrawal-the-limit-holds>held.release-the-rest` |
+| `model:withdrawal-held-by-the-limit route not-asked.ask-a-withdrawal-the-limit-holds>held.cancel` |
+| `model:withdrawal-held-by-the-limit route not-asked.ask-a-withdrawal-the-limit-holds>held.release-its-recipient-no-longer-allowed` |
+| `model:withdrawal-held-by-the-limit route not-asked.ask-a-withdrawal-the-limit-holds>held.end-with-a-lock` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair not-asked.ask-a-withdrawal-the-limit-holds.protection=on,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-in-part-a-room-being-short.protection=on,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-the-rest.protection=on,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.cancel.protection=on,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.release-its-recipient-no-longer-allowed.protection=on,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,asset=token-with-a-price` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,asset=token-with-none` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,asset=nft` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=withdrawal-delay,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=room-short,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.why-it-waits=both,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-a-price,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-a-price,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-none,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-none,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=nft,protection=off` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=nft,protection=on` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-a-price,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-a-price,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-a-price,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-none,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-none,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=token-with-none,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=nft,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=nft,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.asset=nft,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=off,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=off,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=off,platform=paused-past-the-escape-period` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=on,platform=running` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=on,platform=paused` |
+| `model:withdrawal-held-by-the-limit dimension-pair held.end-with-a-lock.protection=on,platform=paused-past-the-escape-period` |

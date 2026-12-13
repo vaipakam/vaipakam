@@ -8,6 +8,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {VPFIToken} from "../src/token/VPFIToken.sol";
@@ -94,7 +95,7 @@ contract FeeEntitlementFacetTest is SetupTest {
             VPFIToken.initialize,
             (address(this), address(this), address(this))
         );
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), initData);
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initData))));
         vpfiToken = VPFIToken(address(proxy));
 
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
@@ -1366,13 +1367,10 @@ contract FeeEntitlementFacetTest is SetupTest {
     /// LATER direct accept would resolve the lender side from a stale offer —
     /// charging a lender the tariff of a loan they had nothing to do with.
     ///
-    /// Two independent guards prevent it (the read is gated on
-    /// `matchOverride.active`, which has exactly one clearing site, AND the id
-    /// itself is cleared beside it), so no SINGLE mutation makes this fail —
-    /// removing either guard alone leaves the other holding. Verified
-    /// non-vacuous by removing BOTH: the lender is then charged here and the
-    /// test fails. It is the end-to-end property that matters, and it is
-    /// pinned rather than left resting on the two comments that assert it.
+    /// Since #3851 the id is carried in the match's own fill value and is
+    /// never stored, so a later direct accept (which carries an empty fill)
+    /// cannot read it at all. The end-to-end property is still pinned here
+    /// rather than left resting on that structure.
     function testMatch_CarriedLenderAuthDoesNotLeakIntoALaterAccept() public {
         _config().setFeeEntitlementEnabled(true);
         vm.startPrank(owner);

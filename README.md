@@ -1,6 +1,6 @@
 # Vaipakam
 
-**Decentralized peer-to-peer lending, borrowing, and NFT rental — where counterparties set their own terms.**
+**Non-custodial, vault-to-vault lending and borrowing at a fixed rate and term that the lender and borrower agree, with no pool and no middleman — plus NFT rental.**
 
 [![CI](https://github.com/vaipakam/vaipakam/actions/workflows/ci.yml/badge.svg)](https://github.com/vaipakam/vaipakam/actions/workflows/ci.yml)
 [![License: BUSL-1.1](https://img.shields.io/badge/License-BUSL--1.1-blue.svg)](LICENSE)
@@ -10,7 +10,7 @@ Vaipakam is a non-custodial DeFi protocol where lenders and borrowers negotiate 
 
 > **Status (July 2026):** pre-live. Deployments are testnet/local only. A third-party security audit is required before any mainnet launch.
 
-## Why peer-to-peer instead of a pool?
+## Why vault-to-vault instead of a pool?
 
 - **Your terms, not the pool's curve** — rate, duration, collateral requirements, and interest mode are negotiated per loan, so exotic and long-tail assets can be priced by the two parties who actually hold the risk.
 - **No shared-pool contagion** — there is no commingled liquidity to drain; a bad loan affects its two parties, not every depositor.

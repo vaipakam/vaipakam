@@ -48,6 +48,8 @@ interface IVaipakamIntentSurface {
 
     function getLendingBalance(address owner, address lendingAsset) external view returns (uint256);
 
+    function getTrackedHolding(address user, address asset, uint256 tokenId) external view returns (uint256);
+
     function getLenderIntentLivePrincipal(
         address owner,
         address lendingAsset,
@@ -56,6 +58,10 @@ interface IVaipakamIntentSurface {
     ) external view returns (uint256);
 
     function isSanctionedAddress(address who) external view returns (bool);
+
+    function getSanctionsOracle() external view returns (address);
+
+    function sanctionsStatus(address who) external view returns (LibVaipakam.SanctionsRead);
 
     function claimAsLender(uint256 loanId) external;
 
@@ -74,6 +80,8 @@ interface IVaipakamIntentSurface {
     ) external returns (uint256 loanId);
 
     function rollIntentLoan(uint256 loanId) external;
+
+    function recommitHeldToIntent(uint256 loanId) external;
 
     function getLenderIntent(
         address owner,
@@ -118,6 +126,8 @@ interface IVaipakamIntentSurface {
 
     /// @dev #633 — the Diamond's global delegated-keeper pause flag.
     function keepersPaused() external view returns (bool);
+    /// @dev #4325 — governance's per-address keeper stop.
+    function isKeeperStopped(address keeper) external view returns (bool);
 
     function paused() external view returns (bool);
 
@@ -231,6 +241,9 @@ contract AggregatorAdapterImplementation is
     /// @notice #633 — the Diamond's global delegated-keeper pause is active, so the
     ///         adapter's keeper cannot drive match/roll/claim through the adapter.
     error KeepersGloballyPaused();
+    /// @notice #4325 — governance stopped this adapter's keeper address for
+    ///         every account; the principal may name a new one ({setKeeper}).
+    error KeeperStopped(address keeper);
     /// @notice Raised when the adapter is below a mandated upgrade floor and a
     ///         new deposit is attempted (upgrade-or-halt; exit stays open).
     error AdapterUpgradeRequired();
@@ -264,6 +277,8 @@ contract AggregatorAdapterImplementation is
     event HaircutBpsSet(uint16 oldBps, uint16 newBps);
     /// @notice The principal wound the standing intent down (cancel + keeper off).
     event IntentWoundDown(address indexed principal);
+    /// @notice #4325 — the principal named a new keeper for this adapter.
+    event KeeperSet(address indexed previousKeeper, address indexed newKeeper);
     /// @notice A resolved-but-non-rollable loan's proceeds were claimed back into
     ///         the adapter and added back to the lending balance (re-entering idle/NAV).
     event LoanClaimedAndCompounded(uint256 indexed loanId, uint256 amount);
@@ -367,21 +382,45 @@ contract AggregatorAdapterImplementation is
     // ─── NAV (conservative-haircut mark) ────────────────────────────────────
 
     /// @inheritdoc ERC4626Upgradeable
-    /// @dev idle (the un-lent lending balance, incl. realized/auto-rolled interest)
-    ///      + live principal marked at FACE − `haircutBps`. Unrealized interest
-    ///      is excluded (live counts original principal only; a roll realizes
-    ///      interest into idle). See design §5.
-    /// @dev #626 round-6 P2 (accepted limitation): a Defaulted/FallbackPending
-    ///      loan stays in `live` (marked face−haircut) until the keeper's
-    ///      `claimAndCompound` realizes the write-down via `releaseIntentExposure`,
-    ///      so NAV is conservative-PENDING-CLAIM and can briefly overstate a
-    ///      default. Safe at the adapter (single-principal: no inter-holder
-    ///      extraction); precise per-loan exclusion needs loan enumeration the
-    ///      aggregate intent counters don't expose — see design §5.
+    /// @dev One rule: everything the adapter owns in its lending asset.
+    ///      - `held`: the adapter's tracked vault holding of the asset. That is
+    ///        its lending balance (idle), every payment held for its lender
+    ///        position on an open loan (partial repayments, periodic interest,
+    ///        rental days, sale proceeds) until it is re-committed, and the
+    ///        lender claim of a repaid or closed loan until it is rolled or
+    ///        claimed. All of it is realized money, counted at face. The
+    ///        adapter only ever holds the lender positions its own slot opens
+    ///        (the Diamond refuses a position token moved to an adapter), so
+    ///        nothing in that vault is owed to anyone else.
+    ///      - `raw`: the asset sitting on this contract itself (a claim whose
+    ///        re-fund was skipped, a wind-down, a kickback).
+    ///      - live principal of the slot's open loans, marked at face less
+    ///        `haircutBps`. A loan leaves live principal when it leaves the
+    ///        active set (repaid, defaulted, liquidated, closed), and whatever
+    ///        that close-out pays the adapter in the lending asset reaches its
+    ///        vault in the same step, so the value moves from the marked part
+    ///        to the realized part with no gap and is never counted twice.
+    ///      What it does NOT count: interest accrued but not yet paid (it
+    ///      enters at face when paid), and a close-out paid in the collateral
+    ///      asset (an in-kind default), which has no price in this asset here;
+    ///      the principal can sweep that collateral with {sweepToPrincipal}.
+    ///      So a repayment raises NAV by the interest it pays plus the haircut
+    ///      on the principal it returns, and the later roll or claim changes
+    ///      nothing.
+    ///      A liquid loan whose forced sale falls back (FallbackPending) is a
+    ///      stated exception: it stays in the active set, so its principal
+    ///      stays in live at face less the haircut, while the collateral waits
+    ///      in the borrower's vault. What a later retry sale recovers in the
+    ///      lending asset reaches the adapter's vault only at that claim. NAV
+    ///      therefore does not track the fallback's real worth meanwhile, and
+    ///      moves by the difference when the claim settles (down if the
+    ///      recovery is short of the marked principal, up if it is more).
+    ///      Every term is one read; no loop over loans.
     function totalAssets() public view override returns (uint256) {
         IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
         address lend = asset();
-        uint256 idle = d.getLendingBalance(address(this), lend);
+        uint256 held = d.getTrackedHolding(address(this), lend, 0);
+        uint256 raw = IERC20(lend).balanceOf(address(this));
         uint256 live = d.getLenderIntentLivePrincipal(
             address(this),
             lend,
@@ -390,7 +429,7 @@ contract AggregatorAdapterImplementation is
         );
         uint256 riskAdjustedLive =
             (live * (BASIS_POINTS - haircutBps)) / BASIS_POINTS;
-        return idle + riskAdjustedLive;
+        return held + raw + riskAdjustedLive;
     }
 
     /// @notice Idle (immediately withdrawable) capital: the adapter's lending
@@ -543,7 +582,7 @@ contract AggregatorAdapterImplementation is
         // `withdrawLendingBalance` gate only sees the clean adapter, so
         // screen the REAL principal here. Funds stay locked (not released to an
         // OFAC-listed wallet) until the screen clears.
-        _screenPrincipal();
+        _screenPrincipalForExit();
         // The adapter is its balance's own account, so it withdraws its own
         // capital (`account` = this adapter, which manages itself).
         IVaipakamIntentSurface(diamond).withdrawLendingBalance(address(this), asset(), assets);
@@ -579,17 +618,53 @@ contract AggregatorAdapterImplementation is
         if (IVaipakamIntentSurface(diamond).keepersPaused()) {
             revert KeepersGloballyPaused();
         }
+        // #4325 — the adapter's keeper is stored here, not in the Diamond's
+        // delegation records, so it asks the Diamond's stop list itself.
+        if (IVaipakamIntentSurface(diamond).isKeeperStopped(msg.sender)) {
+            revert KeeperStopped(msg.sender);
+        }
+    }
+
+    /// @notice #4325 — the principal names the keeper that drives this
+    ///         adapter's matching and auto-roll, for example after
+    ///         governance stopped the old one. Only the principal; the new
+    ///         keeper gains no power beyond this adapter's forwarders, and a
+    ///         stopped address is refused.
+    function setKeeper(address newKeeper) external {
+        if (msg.sender != authorizedPrincipal) revert NotAuthorizedPrincipal();
+        if (newKeeper == address(0)) revert ZeroAddress();
+        if (IVaipakamIntentSurface(diamond).isKeeperStopped(newKeeper)) revert KeeperStopped(newKeeper);
+        address previous = keeper;
+        keeper = newKeeper;
+        emit KeeperSet(previous, newKeeper);
     }
 
     /// @dev Tier-1 screen on the REAL aggregator. Routing match/roll through the
     ///      adapter (which knows the principal) is the only way to screen it —
     ///      the Diamond only ever sees `msg.sender == adapter` (always clean).
     function _screenPrincipal() private view {
-        if (
-            IVaipakamIntentSurface(diamond).isSanctionedAddress(
-                authorizedPrincipal
-            )
-        ) revert PrincipalSanctioned();
+        if (_openingBlocked(authorizedPrincipal)) revert PrincipalSanctioned();
+    }
+
+    /// @dev The fail-open screen for the principal's own withdrawal and sweeps:
+    ///      a flagged principal is refused, but an unreadable screen lets the
+    ///      capital out (PLT-065: a wallet's own withdrawal stays open).
+    function _screenPrincipalForExit() private view {
+        if (IVaipakamIntentSurface(diamond).isSanctionedAddress(authorizedPrincipal)) {
+            revert PrincipalSanctioned();
+        }
+    }
+
+    /// @dev PLT-065 — the Diamond's strict OPENING screen, read through its
+    ///      external views: refused when the screen is set and `who` is
+    ///      flagged OR the screen cannot be read. An unset screen passes. Used
+    ///      on every row that lends anew (fund, match, roll, re-fund); the
+    ///      withdrawal row keeps the fail-open read, so an outage never traps
+    ///      the principal's capital.
+    function _openingBlocked(address who) private view returns (bool) {
+        IVaipakamIntentSurface d = IVaipakamIntentSurface(diamond);
+        if (d.getSanctionsOracle() == address(0)) return false;
+        return d.sanctionsStatus(who) != LibVaipakam.SanctionsRead.Clean;
     }
 
     /// @notice Keeper/principal: fill this adapter's intent against an on-chain
@@ -665,6 +740,20 @@ contract AggregatorAdapterImplementation is
         IVaipakamIntentSurface(diamond).rollIntentLoan(loanId);
     }
 
+    /// @notice Keeper/principal: re-commit what is held for an OPEN adapter
+    ///         loan (an interest payment, rental days, sale proceeds) back into
+    ///         the intent, so it can be lent again before the loan ends. The
+    ///         loan runs on. Same gates as {rollLoan}: re-committing is new
+    ///         lending. Moves nothing out of the adapter's vault, so NAV is
+    ///         unchanged (the held part is counted at face before and after).
+    function recommitHeld(uint256 loanId) external {
+        _onlyKeeperOrPrincipal();
+        _screenCaller();
+        _screenPrincipal();
+        _requireUpToDate();
+        IVaipakamIntentSurface(diamond).recommitHeldToIntent(loanId);
+    }
+
     // ─── Principal wind-down + recovery (#626 Codex P1/P2) ──────────────────
 
     /// @notice Principal-only: wind the standing intent down by cancelling it.
@@ -731,9 +820,8 @@ contract AggregatorAdapterImplementation is
             // wound down / asset paused, skip the re-fund and leave the proceeds
             // sweepable by the principal. The CLAIM itself always ran above —
             // recovery is never blocked (Tier-2 close-out).
-            bool gatesOpen = !IVaipakamIntentSurface(diamond)
-                .isSanctionedAddress(authorizedPrincipal) &&
-                !IVaipakamIntentSurface(diamond).isSanctionedAddress(msg.sender) &&
+            bool gatesOpen = !_openingBlocked(authorizedPrincipal) &&
+                !_openingBlocked(msg.sender) &&
                 !_belowMandatoryFloor() &&
                 // #3734 / #3864 — the re-fund is new lending, so it needs the
                 // network open and the principal current on the Terms; the
@@ -757,16 +845,20 @@ contract AggregatorAdapterImplementation is
     ///         adapter (not in the intent) to the principal — including
     ///         COLLATERAL-token proceeds from an in-kind default claim (#626
     ///         round-2 P2), and lending-asset proceeds that couldn't be re-funded
-    ///         during a wind-down. Safe: the adapter is single-principal (it owns
-    ///         100% of the non-transferable shares) and these raw balances are
-    ///         not counted in `totalAssets`, so no shareholder is diluted.
+    ///         during a wind-down. A lending-asset balance here IS counted in
+    ///         `totalAssets`, so sweeping it lowers NAV by exactly what the
+    ///         principal receives, with no shares burned. The adapter is
+    ///         single-principal (it owns 100% of the non-transferable shares),
+    ///         so no other shareholder is affected; an aggregator that sweeps
+    ///         must account for the swept amount itself. A collateral-asset
+    ///         balance is not counted, so sweeping it leaves NAV unchanged.
     function sweepToPrincipal(address token) external {
         if (msg.sender != authorizedPrincipal) revert NotAuthorizedPrincipal();
         // #626 round-3 P1 — funds-OUT to the principal: screen it (Tier-1). The
         // recovered value reached the adapter as the clean claimant, so the
         // Diamond's funds-out gate never saw the real principal; block release
         // to an OFAC-listed wallet here.
-        _screenPrincipal();
+        _screenPrincipalForExit();
         uint256 bal = IERC20(token).balanceOf(address(this));
         if (bal > 0) IERC20(token).safeTransfer(authorizedPrincipal, bal);
     }
@@ -783,7 +875,7 @@ contract AggregatorAdapterImplementation is
     function sweepNFTToPrincipal(address nft, uint256 tokenId) external {
         if (msg.sender != authorizedPrincipal) revert NotAuthorizedPrincipal();
         if (_isPositionNFT(nft)) revert CannotSweepProtocolNFT();
-        _screenPrincipal();
+        _screenPrincipalForExit();
         // #626 round-10 P3 — plain `transferFrom`, not `safeTransferFrom`: the
         // principal may be an aggregator CONTRACT without `onERC721Received`, and
         // a safe transfer would revert and strand the very NFT we're recovering.
@@ -875,7 +967,7 @@ contract AggregatorAdapterImplementation is
         if (d.paused()) return false;
         // #626 round-4 P2 — a sanctioned principal can't deposit (`_deposit`
         // reverts), so advertise 0.
-        if (d.isSanctionedAddress(authorizedPrincipal)) return false;
+        if (_openingBlocked(authorizedPrincipal)) return false;
         // #3734 / #3864 — funding is new lending: the network must be open
         // and the principal current on the Terms.
         if (!d.mayOpen(address(this))) return false;
@@ -933,8 +1025,6 @@ contract AggregatorAdapterImplementation is
     ///      keeper here so a keeper that becomes sanctioned cannot originate new
     ///      adapter loans (a direct `matchIntent` call would reject it).
     function _screenCaller() private view {
-        if (IVaipakamIntentSurface(diamond).isSanctionedAddress(msg.sender)) {
-            revert PrincipalSanctioned();
-        }
+        if (_openingBlocked(msg.sender)) revert PrincipalSanctioned();
     }
 }

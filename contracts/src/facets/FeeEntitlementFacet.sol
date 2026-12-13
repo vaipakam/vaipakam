@@ -91,13 +91,17 @@ contract FeeEntitlementFacet is IVaipakamErrors {
      * @param  borrower           The loan's borrowing party.
      * @param  lender             The loan's lending party.
      * @param  effectivePrincipal The filled principal in lending-asset wei.
+     * @param  matchLenderOfferId The matched lender offer when the fill is a
+     *                            match (#1369, carried by the accept since
+     *                            #3851), else zero.
      */
     function chargeFullTariff(
         uint256 offerId,
         uint256 loanId,
         address borrower,
         address lender,
-        uint256 effectivePrincipal
+        uint256 effectivePrincipal,
+        uint256 matchLenderOfferId
     ) external {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
 
@@ -136,11 +140,11 @@ contract FeeEntitlementFacet is IVaipakamErrors {
         // leaves inactive — and a lender who signed Full is resolved as
         // non-Full: neither charged nor downgraded, silently.
         //
-        // `OfferMatchFacet` therefore carries the lender offer's id across the
-        // hop, and the lender side reads its authorization from that offer:
-        // still a durable, party-signed artifact, never a copy. Gating on
-        // `matchOverride.active` is what makes a stale id inert — that flag
-        // has exactly one clearing site, at the end of the match.
+        // The match therefore carries the lender offer's id across the hop
+        // (in its fill, passed in here as `matchLenderOfferId`, #3851), and
+        // the lender side reads its authorization from that offer: still a
+        // durable, party-signed artifact, never a copy. It is zero on every
+        // fill that is not a match, so nothing stale can be read.
         //
         // Guarded on `!isLenderOffer` as well, so the substitution can only
         // ever REPLACE the acceptor-transient read. A match accepts the
@@ -149,15 +153,12 @@ contract FeeEntitlementFacet is IVaipakamErrors {
         // the correct source for that shape.
         LibVaipakam.Offer storage lenderAuthOffer = offer;
         bool lenderAuthFromMatch;
-        if (s.matchOverride.active && !isLenderOffer) {
-            uint256 lenderAuthOfferId = s.matchLenderAuthOfferId;
-            if (lenderAuthOfferId != 0) {
-                lenderAuthOffer = s.offers[lenderAuthOfferId];
-                lenderAuthFromMatch = true;
-                // #3744 — the lender side of a match belongs to the holder of
-                // the lender offer's token, so its consent and vault are read.
-                lender = LibOfferRefund.holder(lenderAuthOffer);
-            }
+        if (matchLenderOfferId != 0 && !isLenderOffer) {
+            lenderAuthOffer = s.offers[matchLenderOfferId];
+            lenderAuthFromMatch = true;
+            // #3744 — the lender side of a match belongs to the holder of
+            // the lender offer's token, so its consent and vault are read.
+            lender = LibOfferRefund.holder(lenderAuthOffer);
         }
 
         (uint256 cStar, bool numeraireOk) = LibFeeEntitlement.computeCStar(

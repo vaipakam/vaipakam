@@ -143,7 +143,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // each fires inside the transaction whose own event represents it (the fill,
   // the failed liquidation, a claim, a cure, a match).
   SwapToRepayIntentLotPulled: { label: 'Swap-to-repay collateral taken', category: 'loan-repay', priority: 12 },
-  FallbackCustodyMoved: { label: 'Collateral custody updated', category: 'collateral', priority: 12 },
+  FallbackCustodyMoved: { label: 'Collateral holding updated', category: 'collateral', priority: 12 },
   // #3865 — emitted beside LiquidationFallback at entry: below it, so the
   // failed sale names the row.
   FallbackEndScheduled: { label: 'Settlement date set after a failed sale', category: 'loan-default', priority: 11 },
@@ -170,6 +170,18 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   SettlementLegReleased: { label: 'Held payment delivered', category: 'loan-repay', priority: 40 },
   TreasuryShareParked: { label: 'Protocol fee held in the vault', category: 'other', priority: 30 },
   TreasuryShareReleased: { label: 'Held protocol fee paid', category: 'other', priority: 40 },
+  // #3396 — an open-loan lender payment the token refused, held in the
+  // payer's vault under a lien for the lender side until it is delivered;
+  // and the one record of every lender leg paid (B3 part 3). The settlement
+  // the leg rides in carries the row's outcome, so these sit below it.
+  HeldLegParked: { label: 'Lender payment held in the payer’s vault', category: 'loan-repay', priority: 30 },
+  HeldLegReleased: { label: 'Held lender payment delivered', category: 'loan-repay', priority: 40 },
+  LenderLegPaid: { label: 'Lender payment made', category: 'loan-repay', priority: 20 },
+  // #4211 — a repayment or a collateral top-up paid from the payer's own
+  // vault; each is emitted beside the ordinary repayment or top-up event,
+  // which represents the row.
+  RepaymentPaidFromVault: { label: 'Repayment paid from vault', category: 'loan-repay', priority: 15 },
+  CollateralAddedFromVault: { label: 'Collateral added from vault', category: 'collateral', priority: 15 },
   // A forced sale that failed and was deferred: the fallback opens only after
   // the minimum span, so the sale can be submitted again first.
   ForcedSaleFallbackDeferred: { label: 'Collateral sale failed; it can be tried again', category: 'loan-default', priority: 40 },
@@ -187,7 +199,13 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   InstantBorrowed: { label: 'Instant borrow', category: 'loan-open', priority: 88 },
   InstantLoanOpened: { label: 'Loan started by an instant borrow', category: 'loan-open', priority: 60 },
   InstantSlotSet: { label: 'Instant market settings updated', category: 'offer', priority: 40 },
+  // #4150 — flash lending from Auto-lend slots. FlashLoan reaches the borrowing
+  // contract, FlashLoanSource each lender whose balance lent in it.
+  FlashConsentSet: { label: 'Flash lending setting updated', category: 'offer', priority: 40 },
+  FlashLoan: { label: 'Flash loan taken and repaid', category: 'other', priority: 60 },
+  FlashLoanSource: { label: 'Your balance lent in a flash loan', category: 'other', priority: 60 },
   InstantTakenOver: { label: 'Loan taken over by another lender', category: 'loan-modify', priority: 82 },
+  CollateralSwapped: { label: 'Collateral swapped for another asset', category: 'collateral', priority: 80 },
   LoanSoldToSlot: { label: 'Loan sold to an Auto-lend buyer', category: 'loan-modify', priority: 82 },
   // #3344 — the account's Ready balance (protected mode).
   ReadyMoved: { label: 'Ready balance updated', category: 'other', priority: 50 },
@@ -209,6 +227,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   SignedOfferMatched: { label: 'Signed offers matched', category: 'loan-open', priority: 80 },
   SignedOfferCancelled: { label: 'Signed offer cancelled', category: 'offer', priority: 55 },
   SignedOfferNonceBurned: { label: 'Signed offer voided', category: 'offer', priority: 30 },
+  AcceptNonceVoided: { label: 'Signed acceptance voided', category: 'offer', priority: 30 },
+  AdoptionNonceVoided: { label: 'Signed approval to add tokens voided', category: 'other', priority: 30 },
   SignedOfferCancelFloorRaised: { label: 'Older signed offers cancelled', category: 'offer', priority: 30 },
   // VPFI / rewards / vault — surfaced in the wallet's OWN feed (the
   // indexer's pluckActivityRefs attributes these to the acting wallet;
@@ -216,7 +236,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // rendered humanized English in every locale.
   InteractionRewardsClaimed: { label: 'Rewards claimed', category: 'other', priority: 60 },
   RewardDeliveredToVault: { label: 'Rewards delivered to your vault', category: 'other', priority: 55 },
-  VPFIDepositedToVault: { label: 'VPFI deposited to vault', category: 'other', priority: 60 },
+  VPFIDepositedToVault: { label: 'VPFI added to vault', category: 'other', priority: 60 },
   VPFIWithdrawnFromVault: { label: 'VPFI withdrawn from vault', category: 'other', priority: 60 },
   VaultVpfiDebited: { label: 'VPFI spent from vault', category: 'other', priority: 50 },
   // #3205 part 2 — every movement out of a vault, and a just-in-time
@@ -243,6 +263,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // Emitted even when the opt-out was already clear (a documented no-op
   // confirmation), so the label states the resulting setting, not a change.
   AutoListOptOutCleared: { label: 'Automatic grace-period listing on', category: 'loan-modify', priority: 40 },
+  AutoListOptedOut: { label: 'Automatic grace-period listing off', category: 'loan-modify', priority: 40 },
   AutoRefinanceCapsChanged: { label: 'Automatic refinance limits updated', category: 'loan-modify', priority: 40 },
   // #2814 — the borrower's earmarked top-up for an extension. The draw is
   // the companion of `LoanExtended` in the same transaction, so it rides
@@ -257,9 +278,11 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   AdvancePayoutDeferred: { label: 'Advance payout deferred', category: 'loan-modify', priority: 40 },
   AdvanceClosed: { label: 'Advance closed', category: 'loan-modify', priority: 30 },
   AdvanceShortfallRaised: { label: 'Advance shortfall grew', category: 'loan-modify', priority: 30 },
+  AdvanceEndWaitsForParked: { label: 'Advance waits for delayed payments', category: 'loan-modify', priority: 30 },
   AdvanceInKindSplit: { label: 'Collateral split with an advance', category: 'loan-default', priority: 30 },
   AdvanceSlotSet: { label: 'Advance consent updated', category: 'other', priority: 40 },
   BuyingSlotSet: { label: 'Loan-buying consent updated', category: 'other', priority: 40 },
+  SwapInSlotSet: { label: 'Collateral-swap consent updated', category: 'other', priority: 40 },
   SaleInstructionSet: { label: 'Sale instruction set', category: 'other', priority: 40 },
   SaleInstructionCleared: { label: 'Sale instruction cleared', category: 'other', priority: 40 },
   AdvancesEnabledSet: { label: 'Advances switched on or off', category: 'other', priority: 20 },
@@ -348,7 +371,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   OfferCreatorFullTariffSet: { label: 'Fee choice recorded for the offer', category: 'offer', priority: 12 },
   OfferKeeperEnabled: { label: 'Keeper permission updated', category: 'offer', priority: 40 },
   OfferSaleProceedsCredited: { label: 'Sale proceeds credited to the vault', category: 'offer', priority: 60 },
-  OfferEscrowReturned: { label: 'Offer escrow returned to the vault', category: 'offer', priority: 60 },
+  OfferEscrowReturned: { label: "Offer's set-aside amount is free in the vault again", category: 'offer', priority: 60 },
   OfferRefundCollected: { label: 'Held offer refund collected', category: 'offer', priority: 60 },
   OfferRefundHeld: { label: 'Offer refund held for the token holder', category: 'offer', priority: 60 },
   OfferFullTariffConsentBy: { label: 'Full-tariff consent given on an offer', category: 'offer', priority: 12 },
@@ -368,7 +391,7 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   // zero amount, when the position NFT returns to the stored party). One
   // static label serves both, so it names the update, not a direction.
   TierExclusionUpdated: { label: 'VPFI discount-tier exclusion updated', category: 'other', priority: 12 },
-  VPFIYieldFeeDiscountApplied: { label: 'Yield fee discount applied (paid in VPFI)', category: 'loan-close', priority: 12 },
+  VPFIYieldFeeDiscountApplied: { label: 'Interest fee discount applied (paid in VPFI)', category: 'loan-close', priority: 12 },
   VaultRentalUpdated: { label: 'Rental access updated', category: 'loan-modify', priority: 12 },
   // #2703 — kinds the participants rule (@vaipakam/lib/activityParticipants)
   // admits to a wallet's page because the wallet is a party: its own
@@ -393,12 +416,15 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   MidTierPairAckSet: { label: 'Mid-tier asset pairing confirmed', category: 'other', priority: 40 },
   RiskStrictModeSet: { label: 'Strict mode setting updated', category: 'other', priority: 40 },
   // The depository vault, its payout queue and protected account mode.
-  VaultDeposited: { label: 'Deposited to vault', category: 'other', priority: 60 },
+  VaultDeposited: { label: 'Added to vault', category: 'other', priority: 60 },
   VaultWithdrawRequested: { label: 'Vault withdrawal requested', category: 'other', priority: 60 },
   UntrackedAdopted: { label: 'Tokens added to vault', category: 'other', priority: 60 },
   UntrackedDisowned: { label: 'Unsolicited tokens disowned', category: 'other', priority: 40 },
   PayoutQueued: { label: 'Payout queued', category: 'other', priority: 55 },
   PayoutReleased: { label: 'Payout released', category: 'other', priority: 60 },
+  PayoutPartlyReleased: { label: 'Payout partly released', category: 'other', priority: 60 },
+  OutflowMetered: { label: 'Payout counted toward the 24-hour limit', category: 'other', priority: 40 },
+  OutflowQueuedByLimit: { label: 'Payout held by the 24-hour limit', category: 'other', priority: 55 },
   PayoutCancelled: { label: 'Payout cancelled', category: 'other', priority: 40 },
   PayoutHeldInVault: { label: 'Payout kept in vault', category: 'other', priority: 55 },
   PaymentCreditedToVault: { label: 'Payment credited to vault', category: 'other', priority: 55 },
@@ -430,8 +456,35 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   ReplacementApproved: { label: 'Wallet replacement approved', category: 'other', priority: 40 },
   ReplacementScheduled: { label: 'Wallet replacement scheduled', category: 'other', priority: 40 },
   ReplacementCancelled: { label: 'Wallet replacement cancelled', category: 'other', priority: 40 },
+  ReplacementDelaySet: { label: 'Wallet replacement wait changed', category: 'other', priority: 40 },
+  ReplacementDelayRequested: { label: 'Shorter wallet replacement wait requested', category: 'other', priority: 40 },
+  ReplacementDelayLoweringDropped: { label: 'Shorter wallet replacement wait withdrawn', category: 'other', priority: 40 },
   PrimaryReplaced: { label: 'Wallet replaced', category: 'other', priority: 70 },
-  AutoLendConsentChanged: { label: 'Auto-lend setting updated', category: 'other', priority: 40 },
+  // The events a protected account's own vault emits (read by the indexer by
+  // topic, emitter-checked). A recovery claim or completed recovery is high so
+  // it represents its transaction.
+  AccountRecovered: { label: 'Account recovered by its recovery address', category: 'other', priority: 70 },
+  DestinationVerified: { label: 'Payout address confirmed', category: 'other', priority: 40 },
+  PositionMoveRequested: { label: 'Move of positions to another account requested', category: 'other', priority: 60 },
+  PositionMoveCancelled: { label: 'Move of positions cancelled', category: 'other', priority: 40 },
+  PositionMoveDropped: { label: 'Move of positions dropped', category: 'other', priority: 40 },
+  ProtectionEnabled: { label: 'Account protection turned on', category: 'other', priority: 40 },
+  ProtectionDisabled: { label: 'Account protection turned off', category: 'other', priority: 40 },
+  ProtectionRoleChanged: { label: 'Account manager or recovery address changed', category: 'other', priority: 40 },
+  ProtectionSettingRequested: { label: 'Account protection setting change requested', category: 'other', priority: 40 },
+  ProtectionSettingCancelled: { label: 'Account protection setting change cancelled', category: 'other', priority: 40 },
+  ProtectionSettingApplied: { label: 'Account protection setting change applied', category: 'other', priority: 40 },
+  RecoveryAddressRequested: { label: 'Recovery address change requested', category: 'other', priority: 40 },
+  RecoveryAddressCancelled: { label: 'Recovery address change cancelled', category: 'other', priority: 40 },
+  RecoveryAddressDropped: { label: 'Recovery address change dropped', category: 'other', priority: 40 },
+  RecoveryAddressSet: { label: 'Recovery address set', category: 'other', priority: 40 },
+  RecoveryAddressCleared: { label: 'Recovery address removed', category: 'other', priority: 40 },
+  RecoveryClaimRequested: { label: 'Recovery claim started', category: 'other', priority: 70 },
+  RecoveryClaimEnded: { label: 'Recovery claim ended', category: 'other', priority: 40 },
+  RecoveryClaimSettingRequested: { label: 'Recovery claim setting change requested', category: 'other', priority: 40 },
+  RecoveryClaimSettingCancelled: { label: 'Recovery claim setting change cancelled', category: 'other', priority: 40 },
+  RecoveryClaimSettingChanged: { label: 'Recovery claim setting changed', category: 'other', priority: 40 },
+  SignerChangeCancelled: { label: 'Signer change cancelled', category: 'other', priority: 40 },
   AutoOptInOnNewLoanChanged: { label: 'Automatic refinance setting for new loans updated', category: 'other', priority: 40 },
   DefaultAutoRefinanceCapsChanged: { label: 'Default automatic refinance limits updated', category: 'other', priority: 40 },
   KeeperAccessUpdated: { label: 'Keeper access setting updated', category: 'other', priority: 40 },
@@ -446,6 +499,8 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   LendingBalanceSet: { label: 'Auto-lend balance updated', category: 'offer', priority: 50 },
   LendingBalanceWithdrawn: { label: 'Withdrawn from Auto-lend balance', category: 'offer', priority: 50 },
   SlotLedgerSet: { label: 'Amount an Auto-lend slot has lent updated', category: 'offer', priority: 50 },
+  LendingBalanceWaitingSince: { label: 'Auto-lend balance waiting time updated', category: 'offer', priority: 50 },
+  SlotFillWaitingSince: { label: 'Auto-lend slot lent, with how long its money waited', category: 'offer', priority: 50 },
   PerkPurchased: { label: 'Perk bought with VPFI', category: 'other', priority: 60 },
   PerkCreditConsumed: { label: 'Perk credit used', category: 'other', priority: 12 },
   RewardEntryHorizonStamped: { label: 'Reward claim window started', category: 'other', priority: 30 },

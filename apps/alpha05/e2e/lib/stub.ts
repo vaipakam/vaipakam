@@ -74,6 +74,7 @@ export async function controlAgent(control: {
   handshake?: string;
   next?: { path: string; status: number; body: Record<string, unknown> };
   slow?: { path: string };
+  passkeySignup?: 'open' | 'switched-off' | 'misconfigured' | 'down';
 }): Promise<void> {
   const res = await fetch(`${STUB_ORIGIN}/__stub/agent`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(control) });
   if (!res.ok) throw new Error(`stub refused agent control: ${res.status} ${await res.text()}`);

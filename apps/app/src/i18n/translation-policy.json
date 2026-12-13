@@ -347,6 +347,13 @@
         "fr": "{{m}} min ({{s}} s)"
       }
     },
+    "copy.protocolConsole.no": {
+      "reason": "\"no\" is the ordinary Spanish answer word, spelled as the English one. Its sibling copy.protocolConsole.yes renders \"sí\", so the bundle was localized here rather than skipped.",
+      "source": "no",
+      "locales": [
+        "es"
+      ]
+    },
     "copy.protocolConsole.pythOracle": {
       "reason": "French 'Oracle Pyth' is the correct rendering of 'Pyth oracle': 'oracle' is the French word, Pyth is a provider name that is not translated, and the noun-then-name order is French grammar. The guard cannot tell that from a rearranged English phrase; the accepted French is recorded below so rewording it retires this entry.",
       "source": "Pyth oracle",

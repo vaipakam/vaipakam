@@ -25,7 +25,7 @@
 import { NumeraireValueFacetABI } from '@vaipakam/contracts/abis';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { summarizeFailure } from '@vaipakam/lib/errorDescription';
-import { encodeFunctionData, type Abi, type Account, type Address, type PublicClient } from 'viem';
+import { encodeFunctionData, type Abi, type Account, type Address, type Hex, type PublicClient } from 'viem';
 import { estimateL1Fee } from 'viem/op-stack';
 
 /** Chains whose native gas coin is ETH: their wrapped native token is the
@@ -126,14 +126,77 @@ export async function estimateTxFeeWei(
   const execution = gas * price;
   if (model === 'gasOnly') return execution;
   const data = encodeFunctionData({ abi: request.abi, functionName: request.functionName, args: request.args } as never);
+  return execution + (await estimateNonGasFeeWei(client, chainId, { account: request.account.address, to: request.address, data, gas }));
+}
+
+/** The parts of a transaction's fee that its gas times its gas price leave
+ *  out, as the chain will charge them for a transaction of `gas` gas: 0 on a
+ *  `gasOnly` chain; the L1 data fee plus the operator fee on an OP-stack chain
+ *  (#4201, Codex #4260 r2). Every part is read, and a part that cannot be read
+ *  throws, as in {@link estimateTxFeeWei}; an unknown fee model throws too, so
+ *  a caller never prices a send by its gas alone. The one OP-stack rule here
+ *  is shared by the keeper's estimates and the safety relayer's quote. */
+export async function estimateNonGasFeeWei(
+  client: PublicClient,
+  chainId: number,
+  tx: { account: Address; to: Address; data: Hex; gas: bigint },
+): Promise<bigint> {
+  const model = txFeeModel(chainId);
+  if (model === null) throw new Error(`no transaction fee model is known for chain ${chainId}`);
+  if (model === 'gasOnly') return 0n;
   const [l1Fee, scalar, constant] = await Promise.all([
-    estimateL1Fee(client as never, { account: request.account, to: request.address, data, chain: client.chain } as never),
+    estimateL1Fee(client as never, { account: tx.account, to: tx.to, data: tx.data, chain: client.chain } as never),
     client.readContract({ address: OP_L1_BLOCK, abi: OP_L1_BLOCK_ABI, functionName: 'operatorFeeScalar' }),
     client.readContract({ address: OP_L1_BLOCK, abi: OP_L1_BLOCK_ABI, functionName: 'operatorFeeConstant' }),
   ]);
-  // The operator fee as the chain charges it: gasUsed x scalar / 1e6 + constant.
-  const operatorFee = (gas * BigInt(scalar)) / 1_000_000n + BigInt(constant);
-  return execution + l1Fee + operatorFee;
+  return (l1Fee as bigint) + operatorFeeWei(tx.gas, BigInt(scalar), BigInt(constant));
+}
+
+/** The OP-stack operator fee as the chain charges it: gas x scalar / 1e6 + constant. */
+export function operatorFeeWei(gas: bigint, scalar: bigint, constant: bigint): bigint {
+  return (gas * scalar) / 1_000_000n + constant;
+}
+
+/** A receipt amount field (a node's hex string, or a number or bigint a
+ *  formatter already decoded); null when the receipt does not carry it. */
+function receiptAmount(receipt: unknown, field: string): bigint | null {
+  const raw = (receipt as Record<string, unknown>)[field];
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'bigint' && raw >= 0n) return raw;
+  if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0) return BigInt(raw);
+  if (typeof raw === 'string' && /^0x[0-9a-fA-F]+$/.test(raw)) return BigInt(raw);
+  throw new Error(`the receipt's ${field} does not read as an amount (${String(raw)})`);
+}
+
+/** What a mined transaction paid outside its gas used times its effective
+ *  gas price (#4201, Codex #4260 r2): 0 on a `gasOnly` chain; on an OP-stack
+ *  chain the receipt's L1 data fee plus the operator fee, from the receipt's
+ *  own operator-fee fields or, where the node leaves them out, the `L1Block`
+ *  parameters at the transaction's block. Throws when a part cannot be read
+ *  or the chain's fee model is unknown, so a settled amount never leaves a
+ *  part out. */
+export async function receiptNonGasFeeWei(
+  client: Pick<PublicClient, 'readContract'>,
+  chainId: number,
+  receipt: { gasUsed: bigint; blockNumber: bigint },
+): Promise<bigint> {
+  const model = txFeeModel(chainId);
+  if (model === null) throw new Error(`no transaction fee model is known for chain ${chainId}`);
+  if (model === 'gasOnly') return 0n;
+  const l1Fee = receiptAmount(receipt, 'l1Fee');
+  if (l1Fee === null) throw new Error("the receipt carries no L1 data fee on a network that charges one");
+  let scalar = receiptAmount(receipt, 'operatorFeeScalar');
+  let constant = receiptAmount(receipt, 'operatorFeeConstant');
+  if (scalar === null || constant === null) {
+    const at = { blockNumber: receipt.blockNumber };
+    const [s, c] = await Promise.all([
+      client.readContract({ address: OP_L1_BLOCK, abi: OP_L1_BLOCK_ABI, functionName: 'operatorFeeScalar', ...at }),
+      client.readContract({ address: OP_L1_BLOCK, abi: OP_L1_BLOCK_ABI, functionName: 'operatorFeeConstant', ...at }),
+    ]);
+    scalar = BigInt(s);
+    constant = BigInt(c);
+  }
+  return l1Fee + operatorFeeWei(receipt.gasUsed, scalar, constant);
 }
 
 /** A fee's value, or why it has none. */

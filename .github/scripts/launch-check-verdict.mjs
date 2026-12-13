@@ -8,7 +8,10 @@
 //   LAUNCH_CHECK_PAUSES=read|unknown
 //   LAUNCH_CHECK_PAUSED=<asset address>   (one per asset paused now)
 //   LAUNCH_CHECK_PRICE_SOURCES=<counts>|ok|differs|unknown   (#3937)
+//   LAUNCH_CHECK_FLASH=<fee bounds; probe counts>|ok|differs|unknown   (#3937)
 //   LAUNCH_CHECK_NETWORK=<open|closing|closed>: <what was read>|ok|differs|unknown
+//   LAUNCH_CHECK_ADDRESS_PLAN=<counts>|ok|differs|unknown   (#4365)
+//   LAUNCH_CHECK_TOKEN_IDS=<what was read>|ok|differs|unknown   (#4365)
 //   LAUNCH_CHECK_VERDICT=pass|differences|unknown
 // This file reads them and nothing else, so the issue names only rows and
 // states (design ruling: no finding detail in the issue).
@@ -88,6 +91,11 @@ export function judge(log, pauseLogText = '', slug = '') {
   let pauses = null;
   let network = null;
   let sources = null;
+  let flash = null;
+  // #4365: the same-address plan and the position token id base. Read when
+  // printed; a run that predates them prints neither.
+  let plan = null;
+  let tokenIds = null;
   const paused = new Set();
   for (const raw of log.split(/\r?\n/)) {
     const line = raw.trim();
@@ -98,9 +106,12 @@ export function judge(log, pauseLogText = '', slug = '') {
     else if ((m = /^LAUNCH_CHECK_PAUSES=(read|unknown)$/.exec(line))) pauses = m[1];
     else if ((m = /^LAUNCH_CHECK_NETWORK=(.*)\|(ok|differs|unknown)$/.exec(line))) network = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_PRICE_SOURCES=(.*)\|(ok|differs|unknown)$/.exec(line))) sources = { text: m[1], status: m[2] };
+    else if ((m = /^LAUNCH_CHECK_FLASH=(.*)\|(ok|differs|unknown)$/.exec(line))) flash = { text: m[1], status: m[2] };
+    else if ((m = /^LAUNCH_CHECK_ADDRESS_PLAN=(.*)\|(ok|differs|unknown)$/.exec(line))) plan = { text: m[1], status: m[2] };
+    else if ((m = /^LAUNCH_CHECK_TOKEN_IDS=(.*)\|(ok|differs|unknown)$/.exec(line))) tokenIds = { text: m[1], status: m[2] };
     else if ((m = /^LAUNCH_CHECK_PAUSED=(0x[0-9a-fA-F]{40})$/.exec(line))) paused.add(m[1].toLowerCase());
   }
-  if (verdict === null || topology === null || pauses === null || network === null || sources === null) return { broken: true, problems: [] };
+  if (verdict === null || topology === null || pauses === null || network === null || sources === null || flash === null) return { broken: true, problems: [] };
   if (pauses === 'unknown' && paused.size !== 0) return { broken: true, problems: [] };
   const problems = [];
   for (const r of rows) {
@@ -123,6 +134,19 @@ export function judge(log, pauseLogText = '', slug = '') {
   // with no count, so tomorrow's same weakness is the same issue.
   if (sources.status !== 'ok') {
     problems.push({ text: `price sources — ${sources.text}`, key: `price-sources:${sources.status}` });
+  }
+  // Flash lending (#3937): the fee bounds and the five simulated probes,
+  // where the list expects it on. Counts only, and a key with no count.
+  if (flash.status !== 'ok') {
+    problems.push({ text: `flash lending — ${flash.text}`, key: `flash:${flash.status}` });
+  }
+  // The address plan and the token id base (#4365): counts only, and a key
+  // with no count.
+  if (plan && plan.status !== 'ok') {
+    problems.push({ text: `same addresses — ${plan.text}`, key: `address-plan:${plan.status}` });
+  }
+  if (tokenIds && tokenIds.status !== 'ok') {
+    problems.push({ text: `position token ids — ${tokenIds.text}`, key: `token-ids:${tokenIds.status}` });
   }
   // The script's own verdict and the lines must agree: a pass with a
   // difference listed (or the reverse) is a broken run, not a pass.
@@ -160,6 +184,7 @@ function selftest() {
     'LAUNCH_CHECK_PAUSES=read',
     'LAUNCH_CHECK_NETWORK=open: closing switch not routed|ok',
     'LAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok',
+    'LAUNCH_CHECK_FLASH=not expected on|ok',
     'LAUNCH_CHECK_VERDICT=pass',
   ].join('\n');
   ok(judge(pass).problems.length === 0 && !judge(pass).broken, 'an agreeing chain passes');
@@ -170,19 +195,20 @@ function selftest() {
     'LAUNCH_CHECK_PAUSES=read',
     'LAUNCH_CHECK_NETWORK=open: closing switch not routed|ok',
     'LAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok',
+    'LAUNCH_CHECK_FLASH=not expected on|ok',
     'LAUNCH_CHECK_VERDICT=unknown',
   ].join('\n');
   const d = judge(diff);
   ok(d.problems.length === 1 && d.problems[0].key === 'row:backstop:unknown', 'an unknown row is a problem');
   ok(!d.problems[0].text.includes('never read'), 'a detail line never reaches the issue');
   ok(judge('LAUNCH_CHECK_ROW=a: expected on, observed on|ok').broken, 'no verdict is a broken run');
-  ok(judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\nLAUNCH_CHECK_VERDICT=pass').broken, 'a pass beside a difference is broken');
+  ok(judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\nLAUNCH_CHECK_FLASH=not expected on|ok\nLAUNCH_CHECK_VERDICT=pass').broken, 'a pass beside a difference is broken');
   ok(judge('LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_VERDICT=pass').broken, 'no pause read is a broken run');
-  const t = judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\nLAUNCH_CHECK_VERDICT=differences');
+  const t = judge('LAUNCH_CHECK_TOPOLOGY=differences\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\nLAUNCH_CHECK_FLASH=not expected on|ok\nLAUNCH_CHECK_VERDICT=differences');
   ok(t.problems[0].key === 'topology:differences', 'a topology difference is a problem');
   const A = '0x' + 'ab'.repeat(20);
   const B = '0x' + 'cd'.repeat(20);
-  const clean = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\nLAUNCH_CHECK_VERDICT=pass';
+  const clean = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\nLAUNCH_CHECK_FLASH=not expected on|ok\nLAUNCH_CHECK_VERDICT=pass';
   const logged = `<!-- pause network=base-sepolia asset=${A} -->\n<!-- pause network=base-sepolia asset=${B} -->\n<!-- lift network=base-sepolia asset=${B} -->`;
   const p1 = judge(`${clean}\nLAUNCH_CHECK_PAUSED=${A}`, logged, 'base-sepolia');
   ok(p1.problems.length === 0 && p1.verdict === 'pass', 'a logged pause passes');
@@ -190,7 +216,7 @@ function selftest() {
   ok(p2.verdict === 'differences' && p2.problems.map((p) => p.key).join() === `pause:${B}:unlogged,pause:${A}:not-paused`, 'an unlogged pause and a stale entry both differ');
   const p3 = judge(`${clean}\nLAUNCH_CHECK_PAUSED=${A}`, logged, 'arb-sepolia');
   ok(p3.problems[0].key === `pause:${A}:unlogged`, 'an entry for another network does not cover this one');
-  const p4 = judge('LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=unknown\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\nLAUNCH_CHECK_VERDICT=pass', '', 'x');
+  const p4 = judge('LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=unknown\nLAUNCH_CHECK_NETWORK=open: closing switch not routed|ok\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\nLAUNCH_CHECK_FLASH=not expected on|ok\nLAUNCH_CHECK_VERDICT=pass', '', 'x');
   ok(p4.verdict === 'unknown' && p4.problems[0].key === 'pauses:unknown', 'an unread pause list is unknown');
   ok(openPauses('<!-- pause network=x asset=0x<address> -->', 'x').size === 0, 'a template marker opens nothing');
   const r2 = (fields) => `<!-- pause network=base-sepolia asset=${A} -->\n### x\n\n- Reason: 2 (the platform's own reading). Feed stale.\n${fields}`;
@@ -200,7 +226,7 @@ function selftest() {
   ok(bare.problems.length === 1 && bare.problems[0].key === `pause:${A}:no-discrepancy`, 'a second-reason entry with no discrepancy differs');
   const one = `<!-- pause network=base-sepolia asset=${A} -->\n- Reason: 1 (the asset's own code). Seizes balances.\n- Evidence: Evidence follows.\n`;
   ok(judge(`${clean}\nLAUNCH_CHECK_PAUSED=${A}`, one, 'base-sepolia').problems.length === 0, 'a first-reason entry may say evidence follows');
-  const head = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\n';
+  const head = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\nLAUNCH_CHECK_FLASH=not expected on|ok\n';
   ok(judge(`${head}LAUNCH_CHECK_VERDICT=pass`).broken, 'no network line is a broken run');
   const closing = judge(`${head}LAUNCH_CHECK_NETWORK=closing: open loans 2, open offers 5, earliest closed 2030-03-17|ok\nLAUNCH_CHECK_VERDICT=pass`);
   ok(!closing.broken && closing.problems.length === 0 && closing.network.startsWith('closing:'), 'closing is reported, never a problem');
@@ -210,7 +236,7 @@ function selftest() {
   const cu = judge(`${head}LAUNCH_CHECK_NETWORK=closed: closing switch unknown|unknown\nLAUNCH_CHECK_VERDICT=unknown`);
   ok(cu.problems.length === 1 && cu.verdict === 'unknown', 'an unknown network is a problem');
   ok(judge(`${head}LAUNCH_CHECK_NETWORK=closed: closing switch off|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a closed difference is broken');
-  const net = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open|ok\n';
+  const net = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open|ok\nLAUNCH_CHECK_FLASH=not expected on|ok\n';
   ok(judge(`${net}LAUNCH_CHECK_VERDICT=pass`).broken, 'no price-sources line is a broken run');
   const sa = judge(`${net}LAUNCH_CHECK_PRICE_SOURCES=5 assets read, 1 with a source that does not take part|differs\nLAUNCH_CHECK_VERDICT=differences`);
   const sb = judge(`${net}LAUNCH_CHECK_PRICE_SOURCES=6 assets read, 2 with a source that does not take part|differs\nLAUNCH_CHECK_VERDICT=differences`);
@@ -219,6 +245,24 @@ function selftest() {
   ok(su.verdict === 'unknown' && su.problems[0].key === 'price-sources:unknown', 'unread price sources are unknown');
   ok(judge(`${net}LAUNCH_CHECK_PRICE_SOURCES=5 assets read, 1 with a source that does not take part|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a source difference is broken');
   ok(!/0x[0-9a-f]{40}/i.test(sa.problems[0].text), 'the price-sources problem names no asset');
+  const fl = 'LAUNCH_CHECK_TOPOLOGY=pass\nLAUNCH_CHECK_PAUSES=read\nLAUNCH_CHECK_NETWORK=open|ok\nLAUNCH_CHECK_PRICE_SOURCES=2 assets read, 0 with a source that does not take part|ok\n';
+  ok(judge(`${fl}LAUNCH_CHECK_VERDICT=pass`).broken, 'no flash line is a broken run');
+  const fo = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 5 hold, 0 differ, 0 unknown|ok\nLAUNCH_CHECK_VERDICT=pass`);
+  ok(!fo.broken && fo.problems.length === 0, 'flash lending that holds passes');
+  const fa = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 1-100 bps, expected 5-5 (differs); probes 4 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=differences`);
+  const fb = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 3 hold, 2 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=differences`);
+  ok(fa.problems.length === 1 && fa.problems[0].key === 'flash:differs' && fa.problems[0].key === fb.problems[0].key, 'a flash difference is a problem, with a key that holds no count');
+  const fu = judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 4 hold, 0 differ, 1 unknown|unknown\nLAUNCH_CHECK_VERDICT=unknown`);
+  ok(fu.verdict === 'unknown' && fu.problems[0].key === 'flash:unknown', 'an unset-up probe is unknown');
+  ok(judge(`${fl}LAUNCH_CHECK_FLASH=fee bounds 5-5 bps (holds); platform part 0 bps (in force 0) (holds); probes 4 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a flash difference is broken');
+  const ap = `${fl}LAUNCH_CHECK_FLASH=not expected on|ok\n`;
+  const apOk = judge(`${ap}LAUNCH_CHECK_ADDRESS_PLAN=7 rows: 7 hold, 0 differ, 0 unknown|ok\nLAUNCH_CHECK_TOKEN_IDS=base 845320000000000 (holds)|ok\nLAUNCH_CHECK_VERDICT=pass`);
+  ok(!apOk.broken && apOk.problems.length === 0, 'a held address plan and token id base pass');
+  const apD = judge(`${ap}LAUNCH_CHECK_ADDRESS_PLAN=7 rows: 6 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_TOKEN_IDS=base 845320000000000 (holds)|ok\nLAUNCH_CHECK_VERDICT=differences`);
+  ok(apD.problems.length === 1 && apD.problems[0].key === 'address-plan:differs', 'a planned address that differs is a problem');
+  const tiU = judge(`${ap}LAUNCH_CHECK_ADDRESS_PLAN=7 rows: 7 hold, 0 differ, 0 unknown|ok\nLAUNCH_CHECK_TOKEN_IDS=base not read|unknown\nLAUNCH_CHECK_VERDICT=unknown`);
+  ok(tiU.verdict === 'unknown' && tiU.problems[0].key === 'token-ids:unknown', 'an unread token id base is unknown');
+  ok(judge(`${ap}LAUNCH_CHECK_ADDRESS_PLAN=7 rows: 6 hold, 1 differ, 0 unknown|differs\nLAUNCH_CHECK_VERDICT=pass`).broken, 'a pass beside a plan difference is broken');
   if (failed) process.exit(1);
   console.log('launch-check-verdict selftest: ok');
 }

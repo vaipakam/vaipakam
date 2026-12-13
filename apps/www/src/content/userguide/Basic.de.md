@@ -95,7 +95,7 @@ Du kannst den Schalter jederzeit ausschalten. Wenn du VPFI aus dem
 Vault abhebst, fällt dein Tier in Echtzeit.
 
 > **Hinweis zur Blockchain-Netzwerkgebühr (Gas).** Der obige Rabatt
-> gilt für die **Protokollgebühren** von Vaipakam (Renditegebühr,
+> gilt für die **Protokollgebühren** von Vaipakam (Zinsgebühr,
 > Kreditinitiierungsgebühr). Die kleine **Gas-Gebühr**, die jede
 > On-Chain-Aktion zusätzlich erfordert — gezahlt an die
 > Blockchain-Validatoren beim Erstellen eines Angebots, Annehmen,
@@ -720,24 +720,38 @@ Schwellen-Leiter oben — du stellst sie nicht separat ein.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT-Verifier
+## Position nachschlagen
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Verifiziere einen NFT
+### Eine Position prüfen
 
-Vaipakam-Position-NFTs tauchen manchmal auf Sekundärmärkten auf.
-Bevor du einen von einem anderen Halter kaufst, fügst du hier die
-Adresse des NFT-Vertrags und die Token-ID ein. Der Verifier
-bestätigt (a) dass er wirklich von Vaipakam geminted wurde, (b)
-auf welcher Chain der zugrundeliegende Loan lebt, (c) in welchem
-Zustand dieser Loan ist und (d) wer den NFT gerade on-chain hält.
+*Verfügbar mit der nächsten Version der App.*
 
-Der Position-NFT _ist_ das Recht, aus dem Loan zu claimen. Eine
-Fälschung — oder eine Position, die bereits gesettled ist — zu
-erkennen, erspart dir den schlechten Trade.
+Vaipakam-Positionen sind Token und können auf Marktplätzen auftauchen.
+Bevor du eine kaufst, oder um zu sehen, was eine Wallet hält, öffne in
+der App **Position nachschlagen** (`app.vaipakam.com/lookup`). Du
+brauchst keine Wallet, und nichts dort verlangt eine Signatur.
+
+Füge eines von zwei Dingen ein:
+
+- **Einen Marktplatz- oder Explorer-Link zum Token.** Die App liest
+  diesen Token auf der Blockchain und sagt dir, ob er eine
+  Vaipakam-Position ist, auf welchem Netzwerk er liegt, in welchem
+  Zustand sein Darlehen oder Angebot ist und wer ihn gerade hält. Ein
+  Link zu einem anderen Vertrag wird als nicht unserer benannt.
+- **Eine Wallet-Adresse.** Die App listet die Vaipakam-Positionen, die
+  diese Wallet auf allen unseren Netzwerken hält, und liest jede vor
+  der Anzeige erneut auf der Blockchain. Die Liste stammt aus unserem
+  Verzeichnis, das der Blockchain einige Minuten hinterherlaufen kann.
+  Um einen einzelnen Token sicher zu klären, füge seinen Link ein.
+
+Der Positions-Token ist das Recht auf die Ansprüche aus seinem
+Darlehen. Vaipakam verlangt nie, dass du eine Wallet verbindest oder
+etwas signierst, um eine Position nachzuschlagen. Eine
+Nachschlageseite, die das tut, ist gefälscht.
 
 ---
 

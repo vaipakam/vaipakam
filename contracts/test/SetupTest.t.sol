@@ -15,6 +15,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferParallelSaleFacet} from "../src/facets/OfferParallelSaleFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
+import {OfferAcceptTermsFacet} from "../src/facets/OfferAcceptTermsFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
@@ -72,6 +73,11 @@ import {ReferralFacet} from "../src/facets/ReferralFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
+import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
+import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
+import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
+import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
+import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
@@ -79,6 +85,8 @@ import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {ExitInstructionSettingsFacet} from "../src/facets/ExitInstructionSettingsFacet.sol";
+import {FlashLoanFacet} from "../src/facets/FlashLoanFacet.sol";
+import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {TestOfferFloor} from "./helpers/TestOfferFloor.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
@@ -615,7 +623,7 @@ contract SetupTest is Test {
         treasuryFacet = TreasuryFacet(ArtifactDeploy.deploy(type(TreasuryFacet).name));
         payrollFacet = PayrollFacet(ArtifactDeploy.deploy(type(PayrollFacet).name));
         vpfiTokenFacet = VPFITokenFacet(ArtifactDeploy.deploy(type(VPFITokenFacet).name));
-        testMutatorFacet = new TestMutatorFacet();
+        testMutatorFacet = TestMutatorFacet(ArtifactDeploy.deploy(type(TestMutatorFacet).name));
         configFacet = ConfigFacet(ArtifactDeploy.deploy(type(ConfigFacet).name));
         numeraireConfigFacet = NumeraireConfigFacet(ArtifactDeploy.deploy(type(NumeraireConfigFacet).name));
         // #168 Track A — Phase-2 facet quartet construction (cut below).
@@ -697,10 +705,14 @@ contract SetupTest is Test {
         rewardCommitmentFacet = RewardCommitmentFacet(ArtifactDeploy.deploy(type(RewardCommitmentFacet).name));
         repatriationFacet = RepatriationFacet(ArtifactDeploy.deploy(type(RepatriationFacet).name));
         rewardReporterFacet = RewardReporterFacet(ArtifactDeploy.deploy(type(RewardReporterFacet).name));
-        helperTest = new HelperTest();
+        helperTest = HelperTest(ArtifactDeploy.deploy(type(HelperTest).name));
 
         // Deploy vault impl
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none());
+        vaultImpl = VaipakamVaultImplementation(
+            ArtifactDeploy.deploy(
+                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none())
+            )
+        );
 
         // Cut facets into diamond. #229 closes the test-vs-prod drift
         // that #168 Track A narrowed: 28 → 37 cut[] entries, matching
@@ -725,7 +737,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](156);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](164);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1442,13 +1454,61 @@ contract SetupTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getFallbackMatchLegFacetSelectors()
         });
-        // #4132 — the rate auction.
+        // #3748 — flash lending on a lender's lending balance.
         cuts[154] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(FlashLoanFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getFlashLoanFacetSelectors()
+        });
+        // #3851 — the accept-terms check, split off OfferAcceptFacet (EIP-170).
+        cuts[155] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(OfferAcceptTermsFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getOfferAcceptTermsFacetSelectors()
+        });
+        // #3206 — the withdrawal limit's host.
+        cuts[156] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(OutflowLimitFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getOutflowLimitFacetSelectors()
+        });
+        // The partial swap-to-repay's settlement (EIP-170 split off
+        // SwapToRepayPartialFacet).
+        cuts[157] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(SwapToRepaySettleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getSwapToRepaySettleFacetSelectors()
+        });
+        // #4191 — the whole collateral swap on an open loan.
+        cuts[158] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(CollateralSwapFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getCollateralSwapFacetSelectors()
+        });
+        cuts[159] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(CollateralSwapCheckFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getCollateralSwapCheckFacetSelectors()
+        });
+        // #3268 — the treasury park (split off SettlementLegFacet).
+        cuts[160] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(TreasuryParkFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getTreasuryParkFacetSelectors()
+        });
+        // #4211 — repayment from the payer's own vault balance.
+        cuts[161] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(VaultRepayFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getVaultRepayFacetSelectors()
+        });
+        // #4132 — the rate auction.
+        cuts[162] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(RateAuctionFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRateAuctionFacetSelectors()
         });
-        cuts[155] = IDiamondCut.FacetCut({
+        cuts[163] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(RateAuctionSettleFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getRateAuctionSettleFacetSelectors()

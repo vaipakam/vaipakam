@@ -9,6 +9,7 @@ import { inboxReason, useInbox, useInboxNewer } from '../../shared/inbox/useInbo
 import { formatUtc } from '../../shared/ui/format';
 import { AlertChannels } from './AlertChannels';
 import { PaidPush } from './PaidPush';
+import { positionTokenText, type ReadNetwork } from '../../shared/positions/positionTokenText';
 
 /**
  * Alerts (#3180, ACC-54; RB-INBOX): the free inbox the protocol's index keeps
@@ -111,7 +112,7 @@ export function AlertsPage() {
           {rows.length > 0 && (
             <ul className="rows alerts-list" data-testid="alerts-rows">
               {rows.map((r) => (
-                <AlertRow key={r.id} row={r} fresh={seenAtOpen !== null && r.id > seenAtOpen} copy={copy} />
+                <AlertRow key={r.id} row={r} fresh={seenAtOpen !== null && r.id > seenAtOpen} copy={copy} on={chain} />
               ))}
             </ul>
           )}
@@ -140,7 +141,7 @@ export function AlertsPage() {
   );
 }
 
-function AlertRow({ row: r, fresh, copy }: { row: InboxRow; fresh: boolean; copy: CopyAccess }) {
+function AlertRow({ row: r, fresh, copy, on }: { row: InboxRow; fresh: boolean; copy: CopyAccess; on: ReadNetwork }) {
   const { text, format } = copy;
   const id = r.loanId?.toString() ?? '';
   const line = r.kind === null ? format('inbox.unknownKind', { kind: r.rawKind }) : format(`inbox.${r.kind}` as CopyKey, { id, entry: r.entryId ?? '' });
@@ -155,7 +156,7 @@ function AlertRow({ row: r, fresh, copy }: { row: InboxRow; fresh: boolean; copy
           <code>
             {r.approval.tokenId === null
               ? format('inbox.approvalAllRef', { address: r.approval.to })
-              : format('inbox.approvalRef', { token: r.approval.tokenId, address: r.approval.to })}
+              : format('inbox.approvalRef', { token: positionTokenText(r.approval.tokenId, on), address: r.approval.to })}
           </code>
         </p>
       )}

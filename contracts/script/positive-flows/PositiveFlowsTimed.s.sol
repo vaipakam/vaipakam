@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {ForcedSalePreviewFacet} from "../../src/facets/ForcedSalePreviewFacet.sol";
 import {console} from "forge-std/console.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
+import {Signers} from "../lib/Signers.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../../src/libraries/LibSwap.sol";
 import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
@@ -419,7 +420,7 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
         });
         LibVaipakam.Loan memory afterLoan = LoanFacet(diamond).getLoanDetails(loanId);
         _requireSaleSplit(before, afterLoan, m, shortfall);
-        _requireCheckpointAdvanced(loanId, before, afterLoan, m.lenderIn);
+        _requireCheckpointAdvanced(loanId, before, afterLoan, shortfall);
         console.log("Shortfall / collateral sold (WETH) / proceeds:", shortfall, m.sold, m.proceeds);
         console.log("Lender / settler bonus / treasury fee:", m.lenderIn, m.settlerIn, m.treasuryIn);
         console.log("Left over for the borrower:", m.borrowerIn);
@@ -435,19 +436,25 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
             "PF-116: the loan's collateral should fall by exactly what was sold");
         require(m.lenderIn + m.settlerIn + m.treasuryIn + m.borrowerIn == m.proceeds,
             "PF-116: the lender, settler, treasury and borrower shares should add up to the proceeds");
-        require(m.lenderIn >= shortfall, "PF-116: the lender's share should cover the period's interest");
-        require(m.treasuryIn > 0, "PF-116: the treasury should take its handling fee");
+        // The period's interest is booked once (LibInterestPayment): the
+        // treasury's share is cut from it and the lender side receives the
+        // rest, so the lender's part is the interest net of that share.
+        require(m.lenderIn > 0 && m.lenderIn < shortfall,
+            "PF-116: the lender's share should be the period's interest less the treasury's share");
+        require(m.treasuryIn > 0, "PF-116: the treasury should take its share of the interest");
     }
 
     function _requireCheckpointAdvanced(
         uint256 loanId,
         LibVaipakam.Loan memory before,
         LibVaipakam.Loan memory afterLoan,
-        uint256 lenderIn
+        uint256 shortfall
     ) internal view {
         require(afterLoan.status == LibVaipakam.LoanStatus.Active, "PF-116: the loan should stay Active");
-        require(afterLoan.interestSettled - before.interestSettled == lenderIn,
-            "PF-116: the lender's share should be credited against the loan's interest");
+        // What arrived, the lender side's part and the treasury's, counts as
+        // interest settled: the whole period's interest when the sale covers it.
+        require(afterLoan.interestSettled - before.interestSettled == shortfall,
+            "PF-116: the period's whole interest should be credited against the loan");
         uint256 moved = uint256(afterLoan.lastPeriodicInterestSettledAt) - uint256(before.lastPeriodicInterestSettledAt);
         require(moved == LibVaipakam.PERIODIC_INTERVAL_MONTHLY_DAYS * 1 days,
             "PF-116: the checkpoint should move on by exactly one period");
@@ -461,13 +468,13 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
     // ─── Helpers ──────────────────────────────────────────────────────────
 
     function _setPeriodicSwitch(bool on) internal {
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         NumeraireConfigFacet(diamond).setPeriodicInterestEnabled(on);
         vm.stopBroadcast();
     }
 
     function _setFinerCadenceThreshold(uint256 value) internal {
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         NumeraireConfigFacet(diamond).setMinPrincipalForFinerCadence(value);
         vm.stopBroadcast();
     }

@@ -421,7 +421,7 @@ class FakeDiamond {
   getBlockNumber = async () => 120n;
   getBlock = async () => ({ number: 120n, timestamp: this.now });
   getTransactionCount = async () => 7;
-  waitForTransactionReceipt = async () => ({ status: 'success', logs: [], blockNumber: 121n });
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: [], blockNumber: 121n });
 
   client(): PublicClient {
     return this as unknown as PublicClient;

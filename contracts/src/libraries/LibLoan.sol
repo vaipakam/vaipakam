@@ -7,6 +7,7 @@ import {LibAdvance} from "./LibAdvance.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibPositionTokenId} from "./LibPositionTokenId.sol";
 import {LibRevert} from "./LibRevert.sol";
 import {LibInterestLedger} from "./LibInterestLedger.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
@@ -17,7 +18,7 @@ import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
 /// @notice Shared helpers for mid-life loan mutations. Consolidates the
 ///         burn-old / mint-new NFT migration pattern used when a loan's
 ///         lender or borrower is replaced (loan-sale, obligation-transfer).
-///         Keeps `nextTokenId` bumps, status labels, and token-id
+///         Keeps token-id allocation (`LibPositionTokenId.next`), status labels, and token-id
 ///         assignments in lockstep with the NFT facet so no facet can
 ///         drift out of sync as metadata evolves in Phase 2.
 library LibLoan {
@@ -49,6 +50,10 @@ library LibLoan {
         // already refuses at its own entry; this holds it at the one place
         // the stored lender changes hands.
         LibAdvance.requireUnlocked(s, loanId);
+        // An aggregator adapter holds only the lender positions its own slot
+        // opens: no sale or takeover hands it one (its share price counts its
+        // whole vault holding, which is right only for its own positions).
+        if (s.isAggregatorAdapter[newLender]) revert IVaipakamErrors.PositionToAggregatorAdapter(newLender);
         LibVaipakam.Loan storage loan = s.loans[loanId];
         _requirePositionMayLeave(loan.lenderTokenId);
         // Both sale routes have moved the held balance into the buyer's vault
@@ -72,9 +77,7 @@ library LibLoan {
         );
         LibRevert.bubbleOnFailureTyped(success, data, IVaipakamErrors.NFTBurnFailed.selector);
 
-        unchecked {
-            newTokenId = ++s.nextTokenId;
-        }
+        newTokenId = LibPositionTokenId.next(s);
 
         (success, data) = diamond.call(
             abi.encodeWithSelector(
@@ -292,9 +295,7 @@ library LibLoan {
         );
         LibRevert.bubbleOnFailureTyped(success, data, IVaipakamErrors.NFTBurnFailed.selector);
 
-        unchecked {
-            newTokenId = ++s.nextTokenId;
-        }
+        newTokenId = LibPositionTokenId.next(s);
 
         (success, data) = diamond.call(
             abi.encodeWithSelector(

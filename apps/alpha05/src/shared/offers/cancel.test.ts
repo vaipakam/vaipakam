@@ -75,7 +75,7 @@ function offer(p: Partial<CancelOffer> = {}): CancelOffer {
 }
 
 function review(o: CancelOffer | null, p: Partial<CancelFacts> = {}, r: Partial<CancelReview> = {}): CancelReview {
-  const facts: CancelFacts = { offer: o, state: 'open', linkedLoanId: 0n, paused: false, payee: o?.creator ?? null, protection: OPEN, chainNow: NOW, ...p };
+  const facts: CancelFacts = { offer: o, state: 'open', linkedLoanId: 0n, paused: false, payee: o?.creator ?? null, protection: OPEN, chainNow: NOW, routeDead: null, ...p };
   const route = facts.protection === null ? 'unknown' : 'credit';
   return { identity: 'i', offerId: 9n, facts, refund: o === null ? null : cancelRefund(o, facts.linkedLoanId), route, dryRun: null, readAt: 0, ...r };
 }
@@ -136,6 +136,12 @@ describe('expiry and cool-down', () => {
 describe('cancelBlockers', () => {
   it('lets the creator cancel an open offer past the cool-down', () => {
     expect(cancelBlockers(review(offer()), ME, copy)).toEqual([]);
+  });
+  it('#4245 — holds a fresh offer for the cool-down, unless its route is dead', () => {
+    const fresh = offer({ createdAt: BigInt(NOW - 10) });
+    expect(cancelBlockers(review(fresh), ME, copy)[0]).toMatch(/^offerCancel\.cooldown/);
+    expect(cancelBlockers(review(fresh, { routeDead: false }), ME, copy)[0]).toMatch(/^offerCancel\.cooldown/);
+    expect(cancelBlockers(review(fresh, { routeDead: true }), ME, copy)).toEqual([]);
   });
   it('refuses a filled, cancelled or unread offer first', () => {
     expect(cancelBlockers(review(offer(), { state: 'accepted' }), ME, copy)).toEqual(['offerCancel.filled']);

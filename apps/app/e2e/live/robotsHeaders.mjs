@@ -8,7 +8,7 @@
  * rule is probed at `/x/1` (a concrete child) AND at `/x` (its parent),
  * because the two answer different questions — the child must carry the
  * header, while the parent carries only what its own rules give it. That
- * pairing is what the `/nft/1` versus `/nft` coverage row asks.
+ * pairing is what the `/borrow/1` versus `/borrow` coverage row asks.
  *
  * Expected values follow Cloudflare's `_headers` semantics: every rule
  * whose path matches contributes, a splat matches any remainder (including

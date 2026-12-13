@@ -10,7 +10,7 @@
  * project id and with its telemetry off; Coinbase's SDK telemetry is off; the
  * Safe connector keeps `shimDisconnect` so a disconnect survives a reload.
  */
-import { createConfig, fallback, http } from 'wagmi';
+import { createConfig } from 'wagmi';
 import type { Transport } from 'viem';
 import { coinbaseWallet, injected, safe, walletConnect } from 'wagmi/connectors';
 import {
@@ -25,9 +25,8 @@ import {
   type Chain,
 } from 'wagmi/chains';
 import { getDefaultConfig } from 'connectkit';
-import { RPC_PROXY_MAX_BATCH } from '@vaipakam/lib/rpcProxyPolicy';
 import { SUPPORTED_CHAINS } from './chains';
-import type { RpcEndpoint } from './endpoints';
+import { httpTransports } from './readTransport';
 import { safeOriginPatterns } from './safeOrigins';
 import { passkeyConnector } from './passkey/connector';
 
@@ -59,15 +58,7 @@ for (const c of SUPPORTED_CHAINS) {
   chains.push(viemChain);
 }
 
-/** The proxy's route is batched within the proxy's cap and not retried (a
- *  refusal will not change in a second; the public endpoint behind it is the
- *  retry). A public endpoint keeps viem's defaults. */
-export function httpTransports(endpoints: readonly RpcEndpoint[]): Transport {
-  const list = endpoints.map((e) =>
-    e.viaProxy ? http(e.url, { batch: { batchSize: RPC_PROXY_MAX_BATCH }, retryCount: 0 }) : http(e.url, { batch: true }),
-  );
-  return list.length === 1 ? list[0]! : fallback(list);
-}
+export { httpTransports };
 
 const transports: Record<number, Transport> = {};
 for (const c of SUPPORTED_CHAINS) transports[c.chainId] = httpTransports(c.rpcEndpoints);

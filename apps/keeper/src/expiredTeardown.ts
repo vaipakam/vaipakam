@@ -32,7 +32,9 @@
 //      refinance request, that a later request displaced). It can never
 //      complete, and until somebody cancels it, it sits in the book and holds
 //      its creator's locked assets. Anyone may cancel it at once; the refund
-//      goes to its creator. Refused while paused.
+//      goes to its creator. Refused while paused. #3188: a preclose offset
+//      past its expiry (the last moment it could still be accepted) is due
+//      the same way: an expired offer may be cancelled by anyone.
 //
 // #3336 — MOVED POSITIONS. A prepay listing or an intent whose borrower
 // position changed hands since it was posted can never fill either, so the
@@ -639,6 +641,12 @@ async function scanSales(
       continue;
     }
     const why = saleDue(offer.result as OfferRecord, Number((loan.result as { status: number | bigint }).status), now);
+    // #3188 — a preclose offset past its window: anyone may cancel it, which
+    // unlocks the borrower position and drops the link.
+    const offsetWhy = offsetDue(offer.result as OfferRecord, now);
+    if (offsetWhy !== null && !deadVehicles.includes(l.offerId)) {
+      due.vehicle.push({ arg: l.offerId, subject: `offer ${l.offerId}`, label: `offer ${l.offerId} on loan ${l.loanId} (${offsetWhy})` });
+    }
     if (why !== null && !loans.has(l.loanId)) {
       loans.add(l.loanId);
       saleOffers.add(l.offerId);
@@ -665,6 +673,19 @@ export function saleDue(offer: OfferRecord, loanStatus: number, now: bigint): st
   const expiresAt = BigInt(offer.expiresAt);
   if (expiresAt === 0n) return 'a listing from before expiries, with none';
   return now >= expiresAt ? 'expired' : null;
+}
+
+/** Why a linked offer is a preclose offset due for the permissionless
+ *  cancel at `now`, or null: a lender-side offer linked to a loan (the offset
+ *  vehicle), not accepted, whose expiry has passed. Every offset carries a
+ *  real expiry (the last moment it can still be accepted, plus one second);
+ *  an expired offer may be cancelled by anyone (`cancelOffer`). Pure. */
+export function offsetDue(offer: OfferRecord, now: bigint): string | null {
+  if (Number(offer.offerType) === OFFER_BORROWER) return null;
+  if (offer.accepted) return null;
+  const expiresAt = BigInt(offer.expiresAt);
+  if (expiresAt === 0n) return null;
+  return now >= expiresAt ? 'its offset window ended' : null;
 }
 
 const STEP_EVENTS: Readonly<Record<Step, { abi: Abi; eventName: string }>> = {

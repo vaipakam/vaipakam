@@ -10,6 +10,7 @@ import { RewardsWidget } from '../../shared/claims/RewardsWidget';
 import { useStatusStrip } from './StatusStrip';
 import { useHomeBook } from './useHomeBook';
 import { YourPositions } from './YourPositions';
+import { VaultCodeBanner } from '../../shared/vaultCode/VaultCodeSection';
 
 /**
  * Home (rulebook §4: positions with next action, deadlines, first-run
@@ -55,6 +56,7 @@ export function HomePage() {
       )}
       {served && (
         <>
+          <VaultCodeBanner />
           <FirstRunCards />
           <YourPositions book={book} />
           <Faucet />

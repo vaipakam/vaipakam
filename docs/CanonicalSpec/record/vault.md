@@ -24,7 +24,8 @@ SP `docs/DesignsAndPlans/ScheduledPaymentsDesign.md`;
 OL `docs/DesignsAndPlans/OutflowLimiterDesign.md`;
 RC `docs/DesignsAndPlans/RecoveryClaimDesign.md`.
 The sources of section 5 were read at commit `4ce59b35aa` of the main branch, those of
-section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
+section 6 at commit `4d50b6c542`, those of section 7 at commit `142401bf75`, and those of
+section 8 at commit `fd82367df8`.
 
 ## Statements
 
@@ -89,9 +90,9 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-081 | K | OP "3.7.1", "A wallet never approves the Diamond" and "An NFT is sent, never pulled". Owner decision 2026-11-20, "sign, then send". Restated as what no step of the platform does. A contract's own send is VLT-116. | 0761e1d24d917af4 |
 | VLT-082 | K | OP "3.7.8" | 257052c158c5244d |
 | VLT-090 | C | Kept: OP "4. Pause", and PLT-040. Changed: the refusal also states when the escape route opens. Changed with the owner's approval of 2026-11-22, 09:17 UTC. | 0faecefa499768ba |
-| VLT-091 | K | VO "Pause escape and implementation pinning", first and second items, with the recovery address. Mistake VLT-M20. | 2c87e3f9463cbbfd |
-| VLT-092 | K | Owner decision 2026-11-06, OP "2", "The owner's allowlist never gates protocol classes". VO "Optional account protection": "never delays payments it owes to counterparties", and "A settlement to a locked owner stays in the vault" | d33e7355fb318fae |
-| VLT-093 | N | New. The design thread's ruling of 2026-12-02 on the escape withdrawal under the limit: it pays at once and is counted. VLT-091 and VLT-050 for what else applies. Approved by the owner on 2026-12-02, 16:21 UTC. | 3c17101babb256bc |
+| VLT-091 | K | VO "Pause escape and implementation pinning", first and second items, with the recovery address. Mistake VLT-M20. Changed: a ban from an adoption (VLT-173) does not stop the escape while it pays a recovery address; the code follows in #4379. Raised by the vault's tag pass; the owner approved on 2026-12-09, 08:26 UTC. | 4d89dff9cc4d7711 |
+| VLT-092 | C | Owner decision 2026-11-06, OP "2", "The owner's allowlist never gates protocol classes". VO "Optional account protection": "never delays payments it owes to counterparties", and "A settlement to a locked owner stays in the vault". Changed: its watch excepts the repayment VLT-422 refuses from a locked account's own vault, and its tests add a repayment from a wallet while the payer's account is locked. Raised by the review of #4211; approved by the owner on 2026-12-08, 02:56 UTC. | 966507ab044f9ade |
+| VLT-093 | N | New. The design thread's ruling of 2026-12-02 on the escape withdrawal under the limit: it pays at once and is counted. VLT-091 and VLT-050 for what else applies. Approved by the owner on 2026-12-02, 16:21 UTC. Changed: an escape of an asset with a price and none vouched for counts as the whole threshold and empties the vault's and the platform's room for that asset (OL "5"), raised by the third review of section 8. Changed with the owner's approval of 2026-12-07, 00:04 UTC. | d8affcc9aa23358c |
 | VLT-094 | N | New. Owner decision 2026-12-02 (18:27 UTC): the owner may adjust the vault's own withdrawal limit; tightening applies at once and loosening waits. The vault's own threshold, delay and room. Approved by the owner on 2026-12-02, 18:28 UTC. | aec34d1c5fe2b2a3 |
 | VLT-095 | N | New. Owner decision 2026-12-02 (18:27 UTC): the owner may adjust the vault's own withdrawal limit; tightening applies at once and loosening waits. Trusted withdrawal addresses. Approved by the owner on 2026-12-02, 18:28 UTC. | 59241286898b4dcb |
 | VLT-096 | N | New. Owner decision 2026-12-02 (18:27 UTC): the owner may adjust the vault's own withdrawal limit; tightening applies at once and loosening waits. Raised by threat VLT-T47. Approved by the owner on 2026-12-02, 18:28 UTC. | d72dcd4d06a65204 |
@@ -133,12 +134,15 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-142 | K | OP "3.7.4", the rows "A lien released into free balance", "A payment to the other side" and "What is left of a lien". OP "3.7.6". OI "The backstop's buyout". Changed with section 7: a recovery ends no collateral lien, so it is no longer named among the ways one ends. Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. | 7ac02c727fc16d82 |
 | VLT-143 | K | OI "The held-amount families" (the custody after a failed sale stays under the collateral lien) and "The backstop's buyout" (the split, the slice, valued once when the split is recorded). Changed: the record keeps the price read and the amount owed that the slice was valued against. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:56 UTC. | 97a0d326e26f39af |
 | VLT-144 | K | OI "The backstop's buyout", all of it. | a9d74d00dc452037 |
-| VLT-145 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 09:56 UTC. Changed with section 4: it cites VLT-333 for the Ready balance. Confirmed by the owner with section 4 on 2026-11-23, 01:42 UTC. | eb59bee3ac1cbcb3 |
+| VLT-145 | N | New. Raised by the conflict read. Approved by the owner on 2026-11-22, 09:56 UTC. Changed with section 4: it cites VLT-333 for the Ready balance. Confirmed by the owner with section 4 on 2026-11-23, 01:42 UTC. Changed: beyond its reserve, nothing is drawn while the borrower's side is newly held (VLT-157) or the account is locked (VLT-422). Raised by the review of #4211 (repaying from one's own vault). The owner approved on 2026-12-08, 01:51 UTC. | 3ea84a9598fca526 |
 | VLT-146 | K | OI "The ceiling and the date", last sentence. `docs/DesignsAndPlans/LendingBalanceDesign.md` "6.2": who gives notice, the date as the earlier of the notice date and the term's end, what clears a notice, and that it is not withdrawn. | 5ed0056ef53f9e92 |
 | VLT-147 | K | PR "Liquidation fallback": the collateral leaves the vault "only to settle the fallback (the lender claim, a retry, an internal match or the keeper backstop)", "or returns to the ordinary collateral lock if the borrower cures first"; "if the borrower adds collateral .. and the loan again satisfies the required LTV and Health Factor thresholds, the loan may continue as an active loan". Changed: a scaled slice is bounded by a ceiling the vault works out itself, the repayment of a split lien moved to VLT-155, and the cure to VLT-149. Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:56 UTC. | d42a1ca3a096677b |
 | VLT-148 | K | OI "The NFT rental", for the close. | 788dcaea90d33ad6 |
 | VLT-149 | N | New id. The cure of a split lien, and collateral added short of a cure, moved here from VLT-147 with no change of rule. PR "Liquidation fallback": "if the borrower adds collateral .. and the loan again satisfies the required LTV and Health Factor thresholds, the loan may continue as an active loan". The owner approved these sentences in VLT-147 on 2026-11-22, 09:56 UTC. As a statement of its own it is entered for his confirmation with this folder. | f6c68ddd2eb91a74 |
 | VLT-155 | N | New. The refusal of a part repayment while a lien is split, raised by the review of this folder and by the conflict read of VLT-147; mistake VLT-M51. PR "Liquidation fallback": the borrower "may still either add collateral or fully repay the loan". Entered for the owner's confirmation with this folder, under his approval of the section on 2026-11-22, 09:56 UTC. | 0851b0ee46f4f4a8 |
+| VLT-156 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | a67ba36bc4048e47 |
+| VLT-157 | N | New. The wait and the lock apply to every step at the holder's own choice that pays the lender's side from the holder's vault, by its free balance or by a sale of the collateral. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. Changed before it was merged: every such step waits by whatever route it is taken, a listing of NFT collateral named among them, and the steps that never wait are every step the platform takes to settle the loan, a periodic settlement included. Approved by the owner on 2026-12-08, 02:56 UTC. Changed: rent from a rental's prepayment paid before its day is such a step, and a rental's return, which pays only the rent then owed (VLT-148), and a day's rent never wait. Raised by the build of #4211; approved by the owner on 2026-12-08, 05:12 UTC. Changed: a sale of the collateral for another asset (the swap of a loan's collateral, #4191) is such a step, so it waits while the side is newly held and a lock refuses it (VLT-422). Raised by the build of #4211; the owner approved on 2026-12-09, 12:32 UTC. | 174b1b4bdab30364 |
+| VLT-158 | N | New. #4211, the builder's design for repaying and adding collateral from the holder's own vault, and the design ruling on it with its amendment after the security review. Approved by the owner on 2026-12-08, 01:51 UTC. | 7c573c95e41cffc5 |
 | VLT-150 | K | OP "3.7.2", item 4, first paragraph. The backstop's vault as a payer: OI "The backstop's buyout" "The backstop's fixed address": as a lender the backstop acts through an ordinary vault it owns (VLT-210, the re-read's E1). | 60aa67d617db94ce |
 | VLT-151 | K | OP "3.7.2", item 4, "The purpose is set by the paying vault". | 20ddbb8a46e333f5 |
 | VLT-152 | K | OP "3.7.2", item 5, last sentence. | f647cca085b0b246 |
@@ -151,7 +155,7 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-170 | K | PR "Adopting and Disowning Untracked Assets". VO "Adopting or disowning an untracked asset", first two items. | f381a4c83a522c7b |
 | VLT-171 | K | PR same paragraph: "An adoption can never exceed the untracked part". VO same section, third item, for the wrong standard. Mistake VLT-M38. | 5437cbaa16f5cb61 |
 | VLT-172 | K | PR "Sanctions-Aware Adoption": "an unset, unavailable or failing list refuses the adoption". Mistake VLT-M40. | 01500078b2a9fa8f |
-| VLT-173 | K | PR "Sanctions-Aware Adoption", from "A flagged source credits nothing". Mistake VLT-M39. | 73f0249d2f913464 |
+| VLT-173 | K | PR "Sanctions-Aware Adoption", from "A flagged source credits nothing". Mistake VLT-M39. Changed: the ban stops none of the steps that pay the account's recovery address (VLT-624); the code follows in #4379. Raised by the vault's tag pass; the owner approved on 2026-12-09, 08:26 UTC. | 060d552789163728 |
 | VLT-174 | N | New. Raised by mistake VLT-M41. Approved by the owner on 2026-11-22, 09:56 UTC. | a17cadc364f885b9 |
 | VLT-175 | C | Old: VO "Adopting or disowning", second item: "A replaced account cannot currently adopt", which the same line calls a gap. Changed to: the owner wallet in force may adopt. Changed with the owner's approval of 2026-11-22, 09:56 UTC. | bde7bd180de491af |
 | VLT-176 | K | PR "Adopting and Disowning", last sentence. VO same section, last item. | a85f29596bb1196f |
@@ -159,7 +163,7 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-181 | K | OP "3.7.1", first paragraph and the table. VO same section, first item. | e7e444fd970236fd |
 | VLT-182 | K | OP "3.7.1", "An NFT is sent, never pulled" | c5356fe667e21eec |
 | VLT-183 | K | VO same section, first item: "can be voided". PR "Protected Account Mode", first paragraph. Mistake VLT-M32. | d86a826ec77e7df3 |
-| VLT-184 | K | VO same section, third item. | e94761af6404079c |
+| VLT-184 | K | VO same section, third item. Changed: a lock alone is never refused for the platform's side; the vault applies it and that side follows whole when brought in line (VLT-710), raised by the second review of section 8. Changed with the owner's approval of 2026-12-06, 23:58 UTC. | 5b13d6a8e0188834 |
 | VLT-185 | C | OP "3.7.5", first paragraph: a lien's "actions need the new holder's authorization". Its first item: a record "accepted only from the replaced token's holder or that holder's genuine vault". PD "4.7". The three forms are written here: the sources give the rule and not the form. Changed with the owner's approval of 2026-11-22, 09:56 UTC. Changed with section 5: once the holder's wallet was replaced, the key is the owner the holder's own vault records. Confirmed by the owner with section 5 on 2026-11-23, 01:42 UTC. | 36d953e6b20ac6cb |
 | VLT-200 | N | New. Raised by mistake VLT-M03; the conflict read. Approved by the owner on 2026-11-22, 09:56 UTC. Changed with section 5: a wallet's own vault is the one its address gives, and one owned by a replacement is a second one. Confirmed by the owner with section 5 on 2026-11-23, 01:42 UTC. Changed again after that approval: wherever a statement speaks of a wallet's, a holder's or a caller's vault, it means its own vault. Raised by the review of this folder. Entered for the owner's confirmation with this folder. | cebf04bb4ed190f3 |
 | VLT-201 | K | OI "Which vault makes the pull": "A vault's address is known before the vault exists". VO "Vault-owned authority and signed changes": the address follows from the first owner. OP "3.7.9": a replacement owner wallet controls the same vault. | 57be11f861062259 |
@@ -197,15 +201,15 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-305 | N | New. Raised by mistake VLT-M09. Approved by the owner on 2026-11-23, 01:42 UTC. | c8ccff09c4a0fe2a |
 | VLT-306 | C | PLT-040, PLT-050, PLT-060, PLT-065 and PLT-071, applied to a deposit. PR "Sanctions Oracle Availability". PR "Terms Acceptance Enforced by the Contracts": "A vault deposit, a vault opening and an account-safety setting are not checked either". VO "Optional account protection" says a deposit remains subject to the Terms, which is out of date against PR and PLT-071.  Changed: a deposit is refused while the screen cannot be read, following the first sentence of PLT-065 as the owner approved it on 2026-12-02 06:40 UTC. | e4145224b1192a98 |
 | VLT-320 | C | Kept: VO "Ready balance (protected accounts)", first, second and sixth items. RB "3", rule 9 (no automatic refill). Changed: RB "3", rule 1, makes the Ready balance a mark on the free balance, read each time. The approved statements VLT-014, VLT-112 and VLT-115 hold it apart from the free balance, and this section follows them. A free balance that fell below the mark and rises again does not bring the Ready balance back. Changed with the owner's approval of 2026-11-23, 01:42 UTC. | 5dd290a1a69ec04e |
-| VLT-321 | K | VO "Ready balance", first item. RB "2", the table of spends. | 4b6cf2b332ae0ad4 |
-| VLT-333 | K | RB "2", the table of spends, for the three steps and for why a renewal's charge beyond the reserve is held to the Ready balance. Where a draw goes: VLT-121 and VLT-151, approved. | 46a9deb5052e076c |
-| VLT-322 | K | RB "3", rule 6. | 68a45ecb1b34fd49 |
+| VLT-321 | C | VO "Ready balance", first item. RB "2", the table of spends. Changed: five such steps, with a repayment and collateral added from the vault (#4211). The owner approved on 2026-12-08, 01:51 UTC. | 277ffc7ab3609444 |
+| VLT-333 | C | RB "2", the table of spends, for the three steps and for why a renewal's charge beyond the reserve is held to the Ready balance. Where a draw goes: VLT-121 and VLT-151, approved. Changed: five steps, adding a repayment from the vault (VLT-156) and collateral added from the vault (VLT-158), with where each draw goes (#4211). The owner approved on 2026-12-08, 01:51 UTC. | 39926603813397a0 |
+| VLT-322 | C | RB "3", rule 6. Changed: a repayment or collateral added from the vault is refused the same way (#4211). The owner approved on 2026-12-08, 01:51 UTC. | eeb827afa610e539 |
 | VLT-323 | C | Kept: RB "2", "Not covered, with the reason", which names the fee paid from the vault in the platform's token. Changed: under RB "3", rule 1, what a fee took from the Ready balance comes back when the free balance rises. Held apart, it does not. Changed with the owner's approval of 2026-11-23, 01:42 UTC. | c75e1902d7c9834c |
 | VLT-324 | K | VO "Ready balance", second item. RB "3", rule 4. | b1b1c86736cd1391 |
 | VLT-325 | C | Kept: VO "Ready balance", second item. RB "3", rule 2. Mistake VLT-M22. Changed: under RB "3", rule 1, a move that came to count for more than was free keeps counting up as the free balance rises. Held apart, it is fixed at the moment it comes to count. Changed with the owner's approval of 2026-11-23, 01:42 UTC. | 3cd5e8cc53f20a55 |
 | VLT-326 | K | VO "Ready balance", second item. RB "3", rules 2 and 3. Open in a pause: follows from VLT-014 and VLT-091 (the escape withdrawal reaches only the protected balance), as VLT-183 keeps a void open. | d80ecc11b9f8d0fa |
 | VLT-327 | K | VO "Ready balance", third item. RB "3", rule 5. Changed with section 6: it cites VLT-500 where it cited the payout of a protected account in the owed form. Form only, entered with section 6, which the owner approved on 2026-11-23, 05:16 UTC. | 3451ae3827d0c49d |
-| VLT-328 | K | VO "Ready balance", fourth item. RB "3", rule 7. VLT-184 for the one transaction. | 27e190581d0bbfcc |
+| VLT-328 | K | VO "Ready balance", fourth item. RB "3", rule 7. VLT-184 for the one transaction. Changed: the return happens with the platform's side of the change (VLT-184), where it said in the same transaction, with the lock's exception. Changed with the owner's approval of 2026-12-06, 23:58 UTC. | 3ada11a24cad85cb |
 | VLT-329 | K | VO "Ready balance", fifth item. RB "3", rule 8. | e320472424be4bf4 |
 | VLT-330 | K | VO "Ready balance", fifth item. RB "3", rule 8. | a7d76f6775d77ea8 |
 | VLT-331 | K | RB "3", rule 8, for the bounds. Mistake VLT-M23. | cccf65fcd3063287 |
@@ -219,16 +223,16 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-400 | K | VO "Optional account protection", first item. VO "Recovery address and clawback", first item, and RA "3.5": switching on needs a recovery address set, in force or waiting. The pin delay: VLT-232. Mistake VLT-M33. Changed with section 6: it cites VLT-500 where it cited the payout of a protected account in the owed form. Form only, entered with section 6, which the owner approved on 2026-11-23, 05:16 UTC. Changed with section 7: it cites VLT-600 where it cited it in the owed form. Form only, entered with section 7, which the owner approved on 2026-11-23, 06:03 UTC. | a50478b8fd1739c0 |
 | VLT-401 | K | VO "Optional account protection", first item, for the bounds. RA "3.5". Mistake VLT-M25. | 07546a98967e2e47 |
 | VLT-402 | C | VO "Delayed changes and account replacement", first item. Mistake VLT-M26. Changed: a change that already waits takes the longer of its own wait and a delay raised since, which no document states. Raised by the security review. Approved by the owner on 2026-11-23, 01:42 UTC. | 96209409eee84539 |
-| VLT-403 | K | VO "Delayed changes and account replacement", first item. RA "3.4": switching off removes the signers and keeps the address. VO "Recovery address and clawback": never on a recovered account. Changed with section 6: it cites VLT-515 where it cited the payout queue in the owed form. Form only, entered with section 6, which the owner approved on 2026-11-23, 05:16 UTC. Changed with section 7: the recovery address in force stays set, a setting or a change of it that waits ends, and it cites VLT-630 where it cited a recovered account in the owed form. Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. | c9fc5ac6bbc1b5f2 |
+| VLT-403 | K | VO "Delayed changes and account replacement", first item. RA "3.4": switching off removes the signers and keeps the address. VO "Recovery address and clawback": never on a recovered account. Changed with section 6: it cites VLT-515 where it cited the payout queue in the owed form. Form only, entered with section 6, which the owner approved on 2026-11-23, 05:16 UTC. Changed with section 7: the recovery address in force stays set, a setting or a change of it that waits ends, and it cites VLT-630 where it cited a recovered account in the owed form. Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. Changed: it is refused for good on an account whose owner wallet was replaced, as built (the account's payouts keep their protection, VLT-454), and the Ready balance model's refusal row says so. Raised by the vault's refusal tests; the owner approved on 2026-12-09, 03:29 UTC. Changed: once it is applied the account has no destinations, and a replacement of the owner wallet that waits ends, as built. Raised by the vault's refusal tests; the owner approved on 2026-12-09, 04:19 UTC. | c1f0a8f07053d57c |
 | VLT-410 | K | VO "Delayed changes and account replacement", first item. The list is gathered from VO "Optional account protection", VO "Ready balance" and the position move's item. Changed with section 6: switching co-signing off, and setting a scheduled payment or a change that can make it pay more, are loosening changes. Confirmed by the owner with section 6 on 2026-11-23, 05:16 UTC. Changed with section 7: switching the recovery claim on, and shortening its wait, are loosening changes. Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. | f3a2fe4237a9ba4f |
 | VLT-411 | C | VO "Delayed changes and account replacement", first item: "may be cancelled meanwhile", "A matured addition expires if not applied within one further delay". VO states the lapse for an addition and for the position move. Here it holds for every loosening change, measured by the delay in force when the wait ended. Changed with the owner's approval of 2026-11-23, 01:42 UTC. | 9723687f60bcd6fc |
 | VLT-412 | K | VO "Delayed changes and account replacement", first item. VLT-184, approved. | de284afe31f5fb11 |
 | VLT-413 | N | New. Raised by mistake VLT-M28, the conflict read and the security review. An unlock stays open in a pause so that VLT-091 keeps its promise to a locked account. A void in a pause: VLT-183. The Ready balance in a pause: VLT-326. Approved by the owner on 2026-11-23, 01:42 UTC. | da004225c033e313 |
 | VLT-414 | N | New. Raised by threat VLT-T39 and the security review. VO "Vault-owned authority and signed changes": "Each lock cancels the work pending at that lock. A later unlock cannot revive it". VLT-184. Approved by the owner on 2026-11-23, 01:42 UTC. Changed with section 7: a lock ends a recovery address or a change of it that waits, and a recovered account's change of its recovery address comes into force while it is locked. Confirmed by the owner with section 7 on 2026-11-23, 06:03 UTC. | 4771f925f0b137d6 |
-| VLT-420 | K | VO "Optional account protection", second item. VO "Vault-owned authority and signed changes" for the relayed signature. RA "2", the decision of 2026-11-18, for an approval that can only lock. | 703c475a0b8d4ceb |
-| VLT-421 | K | VO "Optional account protection": "A lock cancels queued payouts, applies the position-NFT holder lock, and blocks new payouts and positions". VLT-184 and VLT-328, approved. Mistake VLT-M30. Changed with section 6: a lock ends every scheduled payment (VLT-543), and it cites VLT-513 where it cited the payout queue in the owed form. Confirmed by the owner with section 6 on 2026-11-23, 05:16 UTC. | ed0b9f92d2dfe6ee |
-| VLT-422 | K | VO "Optional account protection", the lock's item. The four steps not refused, and the refusal of a part release of collateral and of a deposit into the Ready balance, are stated nowhere: the conflict read and the security review. | 084c4df701b63ae1 |
-| VLT-423 | K | VO "Optional account protection": "It does not block loan servicing. A settlement to a locked owner stays in the vault instead of preventing settlement". LK for the setting that keeps running. | 2b6c3087fc5e9898 |
+| VLT-420 | C | VO "Optional account protection", second item. VO "Vault-owned authority and signed changes" for the relayed signature. RA "2", the decision of 2026-11-18, for an approval that can only lock. Changed: a keeper whose address governance has stopped for every account cannot lock (#4325). The owner approved on 2026-12-07, 15:02 UTC. | 0803792f6d43b6b4 |
+| VLT-421 | K | VO "Optional account protection": "A lock cancels queued payouts, applies the position-NFT holder lock, and blocks new payouts and positions". VLT-184 and VLT-328, approved. Mistake VLT-M30. Changed with section 6: a lock ends every scheduled payment (VLT-543), and it cites VLT-513 where it cited the payout queue in the owed form. Confirmed by the owner with section 6 on 2026-11-23, 05:16 UTC. Changed: what a lock ends is applied with the platform's side of the lock (VLT-184), where it said in the same transaction, with the lock's exception. Changed with the owner's approval of 2026-12-06, 23:58 UTC. | fcf44a02876a45a5 |
+| VLT-422 | C | VO "Optional account protection", the lock's item. The four steps not refused, and the refusal of a part release of collateral and of a deposit into the Ready balance, are stated nowhere: the conflict read and the security review. Changed: each step of VLT-157 and collateral added from the account's own vault are refused while it is locked (#4211). The owner approved on 2026-12-08, 01:51 UTC. | 706f563cd50db328 |
+| VLT-423 | C | VO "Optional account protection": "It does not block loan servicing. A settlement to a locked owner stays in the vault instead of preventing settlement". LK for the setting that keeps running. Changed: what a wallet pays and every default, liquidation and claim stay open; only the steps of VLT-422 that draw on the locked account's own vault (a payment, or collateral added from it) or sell its collateral at its own choice are refused, and a setting keeps running drawing on its reserve (#4211). The owner approved on 2026-12-08, 01:51 UTC, and the words on collateral added from the vault on 2026-12-08, 03:00 UTC. | 8460288f7689effb |
 | VLT-424 | K | VO "Optional account protection": "The owner may ask to unlock, which waits the delay". RA "2", the decision of 2026-11-18: a lock stays firm, no lock lapses by time, and the clawback is the exit. Mistake VLT-M30. Changed with section 7: it cites VLT-620 where it cited it in the owed form. Form only, entered with section 7, which the owner approved on 2026-11-23, 06:03 UTC. | 7e5d18a981a67103 |
 | VLT-425 | K | LK, whole. | 7e4f3078d484b79d |
 | VLT-430 | K | VO "Optional account protection", second item. RA "3.5". Mistake VLT-M29. Changed with section 7: it cites VLT-600 where it cited it in the owed form. Form only, entered with section 7, which the owner approved on 2026-11-23, 06:03 UTC. | 4c4f5c135a7a186d |
@@ -248,7 +252,7 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-459 | K | VO "Delayed changes and account replacement", the position move, its last sentence. | f0fb4465c3c8c670 |
 | VLT-460 | C | PT "1" stated a rule that refused an owner's step above a value until the account had decided on protection. The owner took that rule out of the platform on 2026-11-08: the asking and its record are the app's. The statement keeps what is left for the vault. | e8cb64271842b149 |
 | VLT-470 | K | VO "Optional account protection": "NFT protection is the position-NFT contract's holder lock", "there is no queue of NFT transfers", "The owner may ask to unlock, which waits the delay, without disabling the account's other protection". The owner's choice of 2026-11-19: the lock is a choice of its own, offered already chosen when protection is switched on. | 1e8e41c9e7ebfc94 |
-| VLT-500 | K | PR "Protected Account Mode", first item: every payout to the owner's own wallet waits the delay, and a payment to the owner's wallet from elsewhere is credited to the vault. VO "Optional account protection", first item. PD for the routes left. PR "Escape Route During a Long Pause" and VLT-091 for the escape. SP 2 for a scheduled payment's period, and SP 4.1 for its setting, which waits. PR "Escape Route During a Long Pause": the escape is "bounded exactly as a depository withdrawal", so a protected owner's escape is queued, and only the escape to a recovery address in force pays at once (VLT-091). The clawback pays at once by the owner's decision of 2026-11-18 (section 7). The outflow limits: OL, for section 8. Changed with section 7: it cites VLT-620 where it cited it in the owed form. Form only, entered with section 7, which the owner approved on 2026-11-23, 06:03 UTC. | 69eae31e3cecfe03 |
+| VLT-500 | K | PR "Protected Account Mode", first item: every payout to the owner's own wallet waits the delay, and a payment to the owner's wallet from elsewhere is credited to the vault. VO "Optional account protection", first item. PD for the routes left. PR "Escape Route During a Long Pause" and VLT-091 for the escape. SP 2 for a scheduled payment's period, and SP 4.1 for its setting, which waits. PR "Escape Route During a Long Pause": the escape is "bounded exactly as a depository withdrawal", so a protected owner's escape is queued, and only the escape to a recovery address in force pays at once (VLT-091). The clawback pays at once by the owner's decision of 2026-11-18 (section 7). The outflow limits: OL, for section 8. Changed with section 7: it cites VLT-620 where it cited it in the owed form. Form only, entered with section 7, which the owner approved on 2026-11-23, 06:03 UTC. With section 8 entered, it cites VLT-054 and VLT-703 in place of the owed form (form only). | 327599b9edd1e8a5 |
 | VLT-501 | K | PR "Protected Account Mode": a payment to the owner's wallet from elsewhere is credited to the vault. VLT-092 for what is owed another party. VLT-442 for a protected destination. PR "Protected Account Mode", "COLLATERAL AND PARALLEL-SALE LISTINGS", for a listing's fee recipients, owed to the exits domain. | 56766eabf7547ca0 |
 | VLT-502 | N | New. Raised by the conflict read: VLT-413 states the pause for section 5 only. VLT-090 and PLT-040 for what a pause refuses. Approved by the owner on 2026-11-23, 05:16 UTC. | 3352d4c672f0dd0a |
 | VLT-510 | C | VO "Optional account protection" and PR "Depository Vault" for the queue and the hold. OP 3.7.9: the vault holds the amount while the payout waits. That a payout waits the longer of its own wait and a delay raised since is new, by VLT-402, approved. Changed with the owner's approval of 2026-11-23, 05:16 UTC. | 507f3e76b8560123 |
@@ -267,20 +271,20 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-543 | N | New. SP 4.2: a lock, a replacement, a switch-off, a clawback, a recovery claim and a removed destination each end it, by the vault's own record. The report before such a change: mistake VLT-M58 and the conflict read. Approved by the owner on 2026-11-23, 05:16 UTC. Changed with section 7: it cites VLT-620 and VLT-644 where it cited them in the owed form. Form only, entered with section 7, which the owner approved on 2026-11-23, 06:03 UTC. | 355ac6ebcb12a318 |
 | VLT-544 | N | New. SP 2, 3 rule 3 and 4.3, as a never. Raised by threat VLT-T41. Approved by the owner on 2026-11-23, 05:16 UTC. | 780652a7255e325c |
 | VLT-545 | N | New. SP 4.1 and 4.2, the refusals of a setting gathered as one refusal that names which holds. Mistakes VLT-M59 and VLT-M60. Approved by the owner on 2026-11-23, 05:16 UTC. | 82977260befa0695 |
-| VLT-600 | K | RA "3.1", "3.2", "3.3". VO, first and second items. That twice the delay is the delay as it stands when asked is stated nowhere. The alerts: RA "3.3" and "6". With protection off, the lower bound of PRM-005: the conflict read. Mistake VLT-M62. | fe9e6a82e882f8b5 |
+| VLT-600 | K | RA "3.1", "3.2", "3.3". VO, first and second items. That twice the delay is the delay as it stands when asked is stated nowhere. The alerts: RA "3.3" and "6". With protection off, the lower bound of PRM-005: the conflict read. Mistake VLT-M62. Changed: a new setting or change asked while one waits replaces it, and waits in full from its own ask, as built. Raised by the vault's tag pass; the owner approved on 2026-12-09, 08:07 UTC. | 3645d8039e037d50 |
 | VLT-601 | K | RA "3.1", both sides, at the request and when finalized. RA "3.2", third Default: nothing can become one of the roles while an address waits. VO, first item. Changed: it says a waiting owner, where it said the nominee of a replacement that waits. Approved by the owner on 2026-11-29, 09:31 UTC, with the glossary. | cf68e292207a3e22 |
-| VLT-602 | C | RA "3.2" and "3.5": what a waiting setting counts for, its cancel, and an account left with no clawback. VO, second item, for the switch-off. VLT-184 for the change's own transaction. Changed: on a recovered account the recovery address in force may also cancel a change, and each step of it is announced to that address and the signers, raised by the conflict read and the security review; the cancel is open in a pause. Changed with the owner's approval of 2026-11-23, 06:03 UTC. | fc16adc467657d45 |
-| VLT-603 | K | RA "3.2", first and second Defaults: a dropped setting never comes into force by time, and a matured one is never dropped. RA test 10. VO, second item. | afa7f402861a6e5e |
-| VLT-604 | K | RA "3.4" and its Default. VO, third item. That clearing applies at once is stated nowhere. | 34e3a8274e27b2cf |
+| VLT-602 | C | RA "3.2" and "3.5": what a waiting setting counts for, its cancel, and an account left with no clawback. VO, second item, for the switch-off. VLT-184 for the change's own transaction. Changed: on a recovered account the recovery address in force may also cancel a change, and each step of it is announced to that address and the signers, raised by the conflict read and the security review; the cancel is open in a pause. Changed with the owner's approval of 2026-11-23, 06:03 UTC. Changed: a clear (VLT-604) also ends a first setting or a change that waits, as built. Raised by the vault's tag pass; the owner approved on 2026-12-09, 08:07 UTC. | ff623774a8fa13cc |
+| VLT-603 | K | RA "3.2", first and second Defaults: a dropped setting never comes into force by time, and a matured one is never dropped. RA test 10. VO, second item. Changed: an address that a new ask replaced never comes into force by time either, and the record of the new ask names the address it replaced, as built. Raised by the vault's tag pass; the owner approved on 2026-12-09, 08:07 UTC. | f99ebe1edee6c4bc |
+| VLT-604 | K | RA "3.4" and its Default. VO, third item. That clearing applies at once is stated nowhere. Changed: clearing also ends a first setting or a change that waits, as built. Raised by the vault's tag pass; the owner approved on 2026-12-09, 08:07 UTC. | e22c097cb60ea76e |
 | VLT-605 | K | The refusals of RA "3.1", "3.4" and "4.4", fourth Default: a change after recovery stays open. RA "4.5": a change after a replacement waits the same time. The pause: PLT-040, stated nowhere for this step. That neither a setting nor a change is a change of VLT-410: the conflict read. Mistakes VLT-M34, VLT-M61 and VLT-M65. | 64b21a912aa39fdf |
 | VLT-620 | K | RA "2" (2026-11-08, 2026-11-18, 2026-11-19) and "4.1". RC "3" and "4.5" for the claim. The linked chat's own grant: RA "2", 2026-11-18. That the owner's own trigger waits for nothing: the mistake list's question Q3, with its recommendation. That a lock does not end the linked chat's grant: the conflict read. Mistake VLT-M35. | f14983365093a811 |
-| VLT-621 | C | RA "4.2". VO, fourth item. The outflow limits: section 8. Changed: in a pause it is refused until the escape route opens, and a flagged trigger is refused, as a flagged signer's co-signature is (VLT-522). The payee screened, and PLT-065's default kept for the owner's and a signer's clawback: the security review. Changed with the owner's approval of 2026-11-23, 06:03 UTC. | bb6c43825a4b94dd |
+| VLT-621 | C | RA "4.2". VO, fourth item. The outflow limits: section 8. Changed: in a pause it is refused until the escape route opens, and a flagged trigger is refused, as a flagged signer's co-signature is (VLT-522). The payee screened, and PLT-065's default kept for the owner's and a signer's clawback: the security review. Changed with the owner's approval of 2026-11-23, 06:03 UTC. With section 8 entered, it cites VLT-056 in place of the owed form (form only). Changed: a ban from an adoption does not make the owner flagged here; the code follows in #4379. Raised by the vault's tag pass; the owner approved on 2026-12-09, 08:26 UTC. | 5a81e38c27c5db7e |
 | VLT-622 | K | RA "4.3" and its Defaults, "4.4", "5". VO, fourth and fifth items. A lock's effects: VLT-421. What keeps running on a locked account: VLT-423 and VLT-425 (LK), in place of RA's Default that standing instructions are dead. The Ready balance the lock returns (VLT-328): the conflict read. Mistake VLT-M63. | 30fed263678d3d31 |
 | VLT-623 | N | New. The refusals of RA "4.1" and "4.2", and of VLT-621, gathered as one refusal that names which holds. It answers the owed line of section 2's model of a vault. Mistake VLT-M66. Approved by the owner on 2026-11-23, 06:03 UTC. | a48833b40ee337cb |
 | VLT-624 | N | New. RA "4.1": the clawback pays only the recovery address in force, which no trigger can choose. RA "4.3" and "5" for the sweep. VLT-091 for the escape. Raised by threat VLT-T42 and the conflict read. A flagged recovery address, and the screen unreadable at a sweep or a claim's run: the security review. Approved by the owner on 2026-11-23, 06:03 UTC. | b34d99ef9963cd3e |
 | VLT-630 | C | RA "4.4" and its Default, "4.5". VO, fifth and sixth items. VLT-422, VLT-423, VLT-185 and VLT-455 for what a locked account still does. VLT-425's limit restated for the recovered state: the security review and the conflict read. Changed: the recovery address in force may cancel a change of itself, raised by the conflict read and the security review. Mistake VLT-M64. Changed with the owner's approval of 2026-11-23, 06:03 UTC. | 5c5e512577b79135 |
 | VLT-631 | K | RA "4.3", first Default, "4.4" and "4.5", and RA's Default of 2026-11-18. VO, fifth and sixth items. Which tokens are the account's: VLT-454's reading. The release open to a flagged caller: the conflict read. Mistake VLT-M71. | a37af16d0d33076f |
-| VLT-632 | K | RA "5", Default, and "4.3", third Default. VO, seventh item. The pause: refused until the escape route opens, with the owner's approval of 2026-11-23, 06:03 UTC. Refused while the screen cannot be read: the security review. A flagged owner, recovery address or caller refused, as for the release and the scheduled payment (VLT-511, VLT-542): the conflict read and the security review. Mistake VLT-M70. | 55d734416f92419f |
+| VLT-632 | K | RA "5", Default, and "4.3", third Default. VO, seventh item. The pause: refused until the escape route opens, with the owner's approval of 2026-11-23, 06:03 UTC. Refused while the screen cannot be read: the security review. A flagged owner, recovery address or caller refused, as for the release and the scheduled payment (VLT-511, VLT-542): the conflict read and the security review. Mistake VLT-M70. Changed: a ban from an adoption does not make the owner flagged here; the code follows in #4379. Raised by the vault's tag pass; the owner approved on 2026-12-09, 08:26 UTC. | 4163d121cc959960 |
 | VLT-633 | N | New. RA "4.4" and "4.5" gathered as a never. PLT-060 for the platform's own retirement of a token. Raised by threat VLT-T43. The Auto-lend slot, the buy offer, the takeover and the sale: the security review. Approved by the owner on 2026-11-23, 06:03 UTC. | 4532c7ab4c1d7e44 |
 | VLT-640 | K | RC "4.1". RC "4.6" for the statement of whether alerts are sent. Mistake VLT-M36. | c092e2d0dcfdc12c |
 | VLT-641 | K | RC "4.2" and "4.3". The pause: PLT-040, stated nowhere for this step. RC "8" for the claim's warning: the conflict read. Mistake VLT-M72. | d6f3f6279b1ef29b |
@@ -288,8 +292,20 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
 | VLT-643 | K | RC "4.4", for what ends no claim and the time before a new request. RC "4.5": a claim belongs to the address that asked, and a lapsed claim is void. Mistake VLT-M68. | bb1812808e923005 |
 | VLT-644 | K | RC "4.5", "11", items 3 to 5, and "12". The time after an outage counts from the end of its recovery window (PLT-090). Refused while the screen cannot be read: the security review. Mistake VLT-M69. | bd00c9913de19aac |
 | VLT-645 | N | New. RC "3", "4.3" and "4.5" gathered as a never. Raised by threat VLT-T44. Approved by the owner on 2026-11-23, 06:03 UTC. | a65d6d7cff05127f |
+| VLT-700 | N | New. OL "8" (one queue, in the vault; the row's time is the later of the two waits). Approved by the owner on 2026-12-06, 05:16 UTC. | 4256590ff70f866d |
+| VLT-701 | N | New. OL "8" (the 16-row bound stays; a full queue refuses only the owner's own new withdrawal). The owner's decision of 2026-12-02, 16:21 UTC. Approved by the owner on 2026-12-06, 05:16 UTC. | e74e1d32c530bcc8 |
+| VLT-702 | N | New. OL "8" (release by anyone after its time, both lines re-check, release in parts) and "7". The design thread's ruling of 2026-12-06 on the build's fit: a recipient no longer allowed ends the row as VLT-513 states; in a pause the release is the escape's (VLT-093). Approved by the owner on 2026-12-06, 05:16 UTC. | 4f6a1adcefc759c1 |
+| VLT-703 | N | New. OL "5" and "6"; the owner's decision of 2026-12-02, 16:21 UTC (counted at release, at the larger of the two values). Approved by the owner on 2026-12-06, 05:16 UTC. Changed: a cancel ends only what still waits; a part already released stays counted. Changed with the owner's approval of 2026-12-06, 23:58 UTC. Changed: a release with no price vouched for counts as VLT-093 states. Changed with the owner's approval of 2026-12-07, 00:04 UTC. | 2fcc52d2dacc6ada |
+| VLT-704 | N | New. OL "7" and "8"; the owner's decision of 2026-12-02, 16:21 UTC (no wallet may release a held withdrawal early). Raised by threat VLT-T49. Approved by the owner on 2026-12-06, 05:16 UTC. Changed: a row's time is set when it is held and a raise of a protected account's delay makes it later, as VLT-510 states, where it said the time was fixed. Changed with the owner's approval of 2026-12-06, 14:21 UTC. | ab15aa7243adf602 |
+| VLT-705 | N | New. OL "8" (cancel). Approved by the owner on 2026-12-06, 05:16 UTC. Changed: a cancel frees only what the row still held; a part already released stays counted (VLT-703). Changed with the owner's approval of 2026-12-06, 23:58 UTC. | 2b73127177c4ef28 |
+| VLT-710 | N | New. OL "8" (a lock for every account; an unprotected unlock waits the withdrawal delay). The owner's answer of 2026-12-06, 05:16 UTC, to the one point put to the owner. Approved by the owner on 2026-12-06, 05:16 UTC. | 71d0320a00fecba8 |
+| VLT-720 | N | New. OL "3", "5" and "7"; the owner's decision of 2026-12-02, 16:21 UTC (treasury and incentive movements counted, never held, never waiting for a price). Approved by the owner on 2026-12-06, 05:16 UTC. | 9430fef1e6a558ca |
+| VLT-721 | N | New. OL "7"; the owner's decision of 2026-12-02, 16:05 UTC (the line never pauses; holding is a signal the pause watcher reads). Approved by the owner on 2026-12-06, 05:16 UTC. | a26e44fb901234be |
+| VLT-730 | N | New. OL "7" (two lines, each on its own state). Approved by the owner on 2026-12-06, 05:16 UTC. | 5f6d276bba930b52 |
+| VLT-740 | N | New. OL "4" and "5" (the settings in their own record, owned by governance; a room in an asset's own units). Approved by the owner on 2026-12-06, 05:16 UTC. | 1041cdca3486470a |
+| VLT-750 | N | New. OL "6" (a change of the unit: rooms start again empty, valued withdrawals held). PRC-402 and PRC-404 for the settings, which convert. Approved by the owner on 2026-12-06, 05:16 UTC. | a447c54a8c831878 |
 
-246 statements. Kept: 179. Changed: 26. New: 41.
+261 statements. Kept: 172. Changed: 33. New: 56.
 
 ## Approvals
 
@@ -313,6 +329,10 @@ section 6 at commit `4d50b6c542`, and those of section 7 at commit `142401bf75`.
   "Refused for:" line, and VLT-050 and VLT-064 their "Holds through:" line. Those two lines are
   form only: each names what the statement's own words, and the statements it cites, already
   cover.
+- Section 8 was approved by the owner on 2026-12-06 at 05:16 UTC, with the answer to the one
+  point put to the owner: every account may be locked, and with protection off an unlock waits
+  the withdrawal delay. It was read by the security reviewers and by the vault's builders first.
+  PRM-090 now names the rows of a vault's queue, for any account, as section 8 states.
 
 ## Changed after an approval
 
@@ -384,6 +404,67 @@ owner's confirmation. Each was read for conflict before it was entered.
 - The model of a vault cites VLT-420, VLT-411 and VLT-424 for the lock and the unlock, and
   names a keeper the owner approved for locking only. The parameters table names the statements
   that use the account's delay.
+- With section 8 entered, VLT-500 and VLT-621 cite it in place of the owed form "the outflow
+  limits": VLT-500 cites VLT-054 and VLT-703, and VLT-621 cites VLT-056. The rules are unchanged.
+- VLT-704 says a held row's time is set when it is held, never brought earlier, and made later
+  by a raise of a protected account's delay (VLT-510), where it said the time was fixed. The
+  owner approved the change on 2026-12-06, 14:21 UTC.
+- VLT-703 and VLT-705 say a cancel ends only what still waits, and a part already released
+  stays counted. VLT-184 lets a lock apply at the vault when the platform's side fails, that
+  side following whole when brought in line, and VLT-328 and VLT-421 follow it. Raised by the
+  second review of section 8; the owner approved on 2026-12-06, 23:58 UTC.
+- VLT-093 says how an escape counts with no price vouched for: as the whole threshold, and it
+  empties the vault's and the platform's room for its asset; VLT-703 cites it for a release.
+  Raised by the third review of section 8; the owner approved on 2026-12-07, 00:04 UTC.
+- VLT-420 says a keeper the owner approved for locking only cannot lock once governance has
+  stopped that keeper's address for every account, and cites the stop list as owed to the
+  authority rules. Raised by the review of a lost keeper key (#4325); the owner approved on
+  2026-12-07, 15:02 UTC.
+- VLT-156 to VLT-158 are new: a repayment and collateral added from the holder's own vault, and
+  the wait (the withdrawal delay in force, from when the borrower's side was opened or received)
+  and the lock that hold every step at the holder's own choice paying the lender's side from that
+  vault. VLT-145, VLT-321, VLT-322, VLT-333, VLT-422 and VLT-423 follow them. Raised by the review
+  of #4211; the owner approved on 2026-12-08, 01:51 UTC.
+- VLT-157 says every step at the holder's own choice that pays the lender's side from the vault
+  waits, by whatever route it is taken, a listing of NFT collateral among them, and that only the
+  steps the platform takes to settle the loan never wait. VLT-092's watch excepts the repayment
+  VLT-422 refuses from a locked account's own vault. Raised by the review of #4211; the owner
+  approved on 2026-12-08, 02:56 UTC.
+- VLT-423 names collateral added from a locked account's own vault among the steps of VLT-422 a
+  lock refuses, as VLT-422 already says. Raised by the review of #4211; the owner approved on
+  2026-12-08, 03:00 UTC.
+- VLT-157 names rent paid from a rental's prepayment before its day among the steps that wait,
+  and a rental's return, which pays only the rent then owed, and a day's rent among those that
+  never wait. Raised by the build of #4211; the owner approved on 2026-12-08, 05:12 UTC.
+- VLT-403 refuses switching protection off for good on an account whose owner wallet was
+  replaced, as it does on a recovered account, and the refusal row of the Ready balance model
+  names it. The code already refused it. Raised by the vault's refusal tests; the owner approved
+  on 2026-12-09, 03:29 UTC.
+- VLT-403 says that once a switch-off is applied the account has no destinations, and that a
+  replacement of the owner wallet that waits ends with it, so a destination cannot come back when
+  protection is switched on again. The code already did both. Raised by the vault's refusal tests;
+  the owner approved on 2026-12-09, 04:19 UTC.
+- The model "a vault" has a clawback from Recovered to Recovered, as VLT-622 already allows a
+  second clawback for further assets. Raised by the vault's tag pass; the owner approved on
+  2026-12-09, 04:19 UTC.
+- A clear of the recovery address (VLT-604) also ends a first setting or a change that waits
+  (VLT-602), and the model "a recovery address" has a clear from Waiting and from Changing. The
+  code already did this. Raised by the vault's tag pass; the owner approved on 2026-12-09,
+  08:07 UTC.
+- A new setting or change of the recovery address asked while one waits replaces it, and waits in
+  full from its own ask (VLT-600). The replaced address never comes into force by time, and the
+  record of the new ask names it (VLT-603). The model has a setting from Waiting and a change from
+  Changing. The code already did this. Raised by the vault's tag pass; the owner approved on
+  2026-12-09, 08:07 UTC.
+- A ban from an adoption (VLT-173) stops none of the steps that pay the account's recovery address
+  (VLT-624): the clawback (VLT-621), the sweep (VLT-632) and the escape while it pays a recovery
+  address (VLT-091) do not treat the owner as flagged for it. Each pays only an address fixed in
+  advance and screened itself, and the asset the adoption named stays untracked. The code follows
+  in #4379. Raised by the vault's tag pass; the owner approved on 2026-12-09, 08:26 UTC.
+- VLT-157 names a sale of the loan's collateral for another asset, the swap of a loan's
+  collateral (#4191), among the steps that wait, and a lock refuses it as VLT-422 says. The swap
+  itself is owed to the loan rules. Raised by the build of #4211; the owner approved on
+  2026-12-09, 12:32 UTC.
 
 ## Mistakes answered
 
@@ -476,6 +557,7 @@ when that domain is entered.
 | APP owed: the move's warning | VLT-459 |
 | APP owed: the protection prompt | VLT-460 |
 | AUT owed: a change to the platform is tested against every registered version first. | VLT-227 |
+| AUT owed: the stop list | VLT-420 |
 | AUT owed: who governs the version registry | VLT-222 |
 | DPL owed: a launch is refused until the endpoints fixed in the vault code and those the platform is configured with agree. | VLT-244 |
 | DPL owed: the first version and its launch check | VLT-225 |
@@ -496,8 +578,11 @@ when that domain is entered.
 | KPR owed: the grant for a clawback from the linked chat | VLT-620 |
 | KPR owed: the lock-only approval | VLT-420 |
 | KPR owed: the pass that releases and sweeps a recovered account | VLT-632 |
-| KPR owed: the pass that releases payouts and makes scheduled payments | VLT-511, VLT-542 |
-| LON owed: a standing instruction's skip | VLT-155 |
+| KPR owed: the pass that releases payouts and makes scheduled payments | VLT-511, VLT-542, VLT-702 |
+| KPR owed: the pause watcher | VLT-721 |
+| LON owed: a standing instruction's skip | VLT-155, VLT-157 |
+| LON owed: the borrower's sale of collateral to repay | VLT-157 |
+| LON owed: the swap of a loan's collateral | VLT-157 |
 | LON owed: what a lock ends of a plan | VLT-425 |
 | LON owed: what such a fall does to a lien | VLT-113 |
 | MKT owed: a recovered account's lending slot | VLT-631 |
@@ -507,4 +592,3 @@ when that domain is entered.
 | POS owed: a recovered account's tokens | VLT-631 |
 | POS owed: the holder lock | VLT-421, VLT-470 |
 | RNT owed: its size and payee | VLT-148 |
-| VLT owed: the outflow limits | VLT-500, VLT-621 |

@@ -32,7 +32,7 @@ function client(n: number) {
         reads.pages += 1;
         return Array.from({ length: n }, () => ({ user: USER, perDayNumeraire18: 1n, startDay: 1, endDay: 10, side: 0 }));
       },
-      waitForTransactionReceipt: async () => ({ status: 'success' }),
+      waitForTransactionReceipt: async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success' }),
     },
   };
 }

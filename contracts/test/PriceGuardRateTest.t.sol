@@ -150,6 +150,7 @@ contract PriceGuardRateTest is Test {
 
     // ─── the rate never jumps up ─────────────────────────────────────────
 
+    /// @custom:spec PRC-151 extra
     function test_AnInflatedRateMovesThePriceByAtMostOneDaysBound() public {
         bytes32 h = _bind(_readerBinding(500, address(0)));
         vm.warp(vm.getBlockTimestamp() + 10 days);
@@ -165,6 +166,7 @@ contract PriceGuardRateTest is Test {
 
     // ─── a fall ──────────────────────────────────────────────────────────
 
+    /// @custom:spec PRC-151 extra
     function test_ASmallFallIsTakenAtOnce() public {
         bytes32 h = _bind(_readerBinding(500, address(0)));
         reader.set(1.08e18); // under 5%
@@ -174,6 +176,7 @@ contract PriceGuardRateTest is Test {
         assertEq(guard.rateStateOf(wrapped, h).accepted, 1.08e18);
     }
 
+    /// @custom:spec PRC-152 extra
     function test_AFallPastTheBoundIsDistrustedUntilConfirmed() public {
         bytes32 h = _bind(_readerBinding(500, address(0)));
         reader.set(0.9e18);
@@ -200,6 +203,7 @@ contract PriceGuardRateTest is Test {
         assertEq(p, 8.8e8, "and it rises from there only under the daily bound");
     }
 
+    /// @custom:spec PRC-152 extra
     function test_AFurtherFallRestartsTheObservation() public {
         bytes32 h = _bind(_readerBinding(500, address(0)));
         reader.set(0.9e18);
@@ -220,6 +224,48 @@ contract PriceGuardRateTest is Test {
         guard.muteRateSource(wrapped);
         vm.expectRevert(abi.encodeWithSelector(IPriceGuard.RatePriceDistrusted.selector, wrapped));
         guard.getAssetPrice(wrapped);
+    }
+
+    /// @notice PRC-154: a mute reaches every price version at once, an open
+    ///         loan's older one included, and reads as a distrusted price,
+    ///         never as no price.
+    /// @custom:spec PRC-154 extra
+    function test_AMuteDistrustsAnOlderVersionToo() public {
+        _bind(_readerBinding(500, address(0)));
+        (uint64 g, uint64 r) = guard.priceVersion();
+        bytes32 subject = _w(address(linkUsd));
+        guard.proposeChange(PriceGuardState.Kind.FeedMaxStaleness, subject, bytes32(uint256(600)));
+        guard.executeChange(PriceGuardState.Kind.FeedMaxStaleness, subject);
+        (uint64 g2,) = guard.priceVersion();
+        assertEq(g2, g + 1, "a newer version exists");
+        (uint256 p,) = guard.getAssetPriceAt(wrapped, g, r);
+        assertEq(p, 11e8, "the older version is priced before the mute");
+
+        guard.muteRateSource(wrapped);
+        vm.expectRevert(abi.encodeWithSelector(IPriceGuard.RatePriceDistrusted.selector, wrapped));
+        guard.getAssetPriceAt(wrapped, g, r);
+        (IPriceGuard.PriceStatus s,,) = guard.getAssetPriceStatusAt(wrapped, g, r);
+        assertEq(uint8(s), uint8(IPriceGuard.PriceStatus.Divergent), "distrusted at the older version");
+        (s,,) = guard.getAssetPriceStatus(wrapped);
+        assertEq(uint8(s), uint8(IPriceGuard.PriceStatus.Divergent), "and at the newest");
+    }
+
+    /// @notice PRC-150: the underlying keeps every check. An underlying that
+    ///         is itself distrusted leaves the rate-priced token distrusted,
+    ///         never priced and never "no price".
+    /// @custom:spec PRC-150 extra
+    function test_ADistrustedUnderlyingDistrustsTheToken() public {
+        _bind(_readerBinding(500, address(0)));
+        (uint256 p,) = guard.getAssetPrice(wrapped);
+        assertEq(p, 11e8);
+
+        linkUsd.set(0);
+        (IPriceGuard.PriceStatus s,,) = guard.getAssetPriceStatus(link);
+        assertEq(uint8(s), uint8(IPriceGuard.PriceStatus.Divergent), "the underlying is distrusted");
+        vm.expectRevert();
+        guard.getAssetPrice(wrapped);
+        (s,,) = guard.getAssetPriceStatus(wrapped);
+        assertEq(uint8(s), uint8(IPriceGuard.PriceStatus.Divergent), "so is the token");
     }
 
     // ─── how a binding starts ────────────────────────────────────────────

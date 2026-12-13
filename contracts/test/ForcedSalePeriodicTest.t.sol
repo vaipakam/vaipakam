@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
@@ -261,6 +262,26 @@ contract ForcedSalePeriodicTest is SetupTest {
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
         assertEq(l.collateralAmount, collateral0 - p.sell, "only the slice left the loan");
         assertEq(l.interestSettled, d, "interestSettled rises by the gross interest recovered");
+    }
+
+    /// @notice #3396 treasury-legs ruling — the periodic forced sale's fee and
+    ///         the treasury's interest share, refused by the treasury, wait in
+    ///         the borrower's vault; the period still settles.
+    function test_treasuryRefuses_feeAndShareParkInBorrowerVault() public {
+        _toPeriodEnd(1);
+        ForcedSaleFacet.ForcedSalePlan memory p = _plan();
+        uint256 d = p.debt;
+        uint256 fee = (d * 200) / 10_000;
+        uint256 cut = (d * TREASURY_BPS) / 10_000;
+        LibVaipakam.Loan memory l0 = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        RefuseTreasury.refuse(address(diamond));
+        _settle();
+        vm.clearMockedCalls();
+        assertEq(
+            RefuseTreasury.parked(address(diamond), l0.borrower, l0.principalAsset), fee + cut, "fee and share parked"
+        );
+        assertEq(_lenderHeld(), d - cut, "the lender side still held its part");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN).interestSettled, d, "the period settled");
     }
 
     /// @notice #3629 — both held parts are claimable while the loan runs, into

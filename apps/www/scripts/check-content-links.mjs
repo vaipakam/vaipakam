@@ -10,10 +10,9 @@
  *     [FlashLoanLiquidatorRollout.md](FlashLoanLiquidatorRollout.md)
  *
  * requests `/protocol-console/FlashLoanLiquidatorRollout.md`. There is
- * no such route and no copied asset, so the Worker's
- * `not_found_handling: "single-page-application"` serves index.html
- * with a 200 and the reader gets the app shell where they expected a
- * document.
+ * no such route and no copied asset, so the reader gets the site's
+ * not-found page where they expected a document. (Until #4397 the
+ * Worker served the app shell with a 200 instead.)
  *
  * The failure is invisible from both sides, which is why it needs a
  * guard rather than a sweep (#1639). In the repository the link looks

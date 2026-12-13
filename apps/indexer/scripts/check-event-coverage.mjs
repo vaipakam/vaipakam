@@ -48,6 +48,8 @@ const DELIBERATELY_NOT_HANDLED = {
     '#3755 — the per-loan interest a settlement paid; no loans-row field changes yet. The indexer change that records it per loan (and moves the #3751 rate band onto it) removes this entry',
   LoanInterestUndelivered:
     '#3755 — the take-back counterpart of LoanInterestPaid; handled together with it, so this entry goes with that one',
+  SwapInSlotSet:
+    "#4191 — a lender intent slot's consent to collateral swaps onto its asset; the indexer models no per-slot settings, and the app reads the consent from the contract",
   IntentCalmCheckSet:
     "a lender intent slot's calm-price setting; the indexer models no per-slot settings, and the app reads the slot from the contract",
   BorrowingOpened:
@@ -110,6 +112,12 @@ const DELIBERATELY_NOT_HANDLED = {
     '#3669 — custody provenance for a settlement leg the token refused: it waits in the payer\'s vault under a lien for the lender side. The loan still reaches its terminal state through LoanRepaid / LoanDefaulted, which the indexer handles, so no loans-row field changes; the app reads getParkedLenderLeg, and indexer surfacing of the parked row is deferred',
   SettlementLegReleased:
     '#3669 — pairs with SettlementLegParked: the lender claim moved the parked leg to the lender side\'s vault, inside the claim the indexer already records',
+  HeldLegParked:
+    '#3396 — custody provenance for an open-loan lender payment the token refused: it waits in the payer\'s vault under a lien for the lender side. The payment step (partial repayment, periodic interest, partial liquidation, handover) is recorded by its own event, so no loans-row field changes; the app reads getParkedHeldLeg, and indexer surfacing of the held record is deferred with the parked-leg surfacing',
+  HeldLegReleased:
+    '#3396 — pairs with HeldLegParked: a permissionless release moved the record into the lender side\'s vault and held store; no loans-row field changes (the held store is read live)',
+  LenderLegPaid:
+    '#3268 — one event per lender leg that leaves through the settlement seam, naming the loan, the lender position token, the payer, the purpose, the amount and its principal part, and whether it was parked. The payment step itself is recorded by its own event (LoanRepaid, PartialRepaid, the liquidation and default events, the match), which the indexer already handles, so no loans-row field changes; surfacing the per-leg record (with the vault-event ledger) is deferred',
   LoanKeeperEnabled: 'per-loan keeper authorization — not modelled in the indexer schema',
   OfferKeeperEnabled: 'per-offer keeper authorization — not modelled',
   OfferPriceGuardSet:
@@ -129,6 +137,8 @@ const DELIBERATELY_NOT_HANDLED = {
     'partial-liquidation companion event — the loans row KEEPS its Active status with reduced principal/collateral (read via live RPC getLoanDetails), unlike the terminal HFLiquidationTriggered which IS handled (#1293). Schema-side size indexing is a follow-up.',
   AutoListOptOutCleared:
     'T-086 Round-7 (#355) — borrower-side opt-out clear is a UI-facing action signal, not a loans/offers row mutation. The opt-out flag is exposed as a live read via the production getter `NFTPrepayListingFacet.getPrepayListingAutoListOptedOut(uint256)` (Codex round-13 P2 #3 follow-up — added so the indexer / UI can render the live state without optimistic-retry against the auto-list reverts). Round-12 follow-up dropped the AutoListPosted / AutoListRotated events in favor of re-emitting the existing PrepayListingPosted / PrepayListingUpdated (those ARE handled), so this is the only auto-list signal that does not fold into an existing handler.',
+  AutoListOptedOut:
+    '#3182 — the holder opts the loan out of the grace auto-listing: the same UI-facing setting signal as AutoListOptOutCleared, read live through getPrepayListingAutoListOptedOut; no loans/offers row mutation.',
   PostParallelSaleListing:
     'T-086 Round-8 (#358) §19.5 — UI-facing breadcrumb so the dapp can publish the order JSON to OpenSea + render the "this offer has a live OpenSea listing" banner. Not a loans/offers row mutation — the offer row stays Open (the §19.7e ConsumedBySale terminal flip only fires on actual sale fill). Indexer follow-up: surface the parallel-sale order hash in /offers/{id} via a fresh `getOffer` read-back, sourcing the row mutation from the eventual OfferConsumedBySale / OfferCanceled event instead.',
   ParallelSaleLockReleased:
@@ -206,8 +216,56 @@ for (const name of Object.keys(DELIBERATELY_NOT_HANDLED)) {
   }
 }
 
+// ── 3b. The vault-emitted events ───────────────────────────────────────
+// A protected account's vault emits its protection and recovery events
+// (`VaultProtection` / `VaultRecovery`); the Diamond never does, so the
+// address-filtered scan cannot see them and one went dark on main for exactly
+// that reason (keeper #3797 / #4028). The indexer reads them in
+// `vaultEventScan.ts`, by topic, against the vault protection ABI, and keeps a
+// log only when its emitter is the vault the factory recorded for the
+// account its FIRST indexed topic names. So, for every vault event:
+//   - it is in the ABI the scan decodes (the recovery ABI's events are a
+//     subset of the protection ABI's);
+//   - its first input is an indexed `address account`, which the emitter
+//     check reads;
+// and the scan is still wired: the module decodes against
+// `VaultProtectionABI` and `chainIndexer.ts` calls it.
+const ABIS_DIR = join(REPO_ROOT, 'packages', 'contracts', 'src', 'abis');
+const abiEvents = (file) => {
+  const raw = JSON.parse(readFileSync(join(ABIS_DIR, file), 'utf8'));
+  return (Array.isArray(raw) ? raw : raw.abi).filter((i) => i.type === 'event');
+};
+const vaultProblems = [];
+const protectionEvents = abiEvents('VaultProtection.json');
+const protectionSigs = new Set(
+  protectionEvents.map((e) => `${e.name}(${e.inputs.map((i) => `${i.indexed ? 'indexed ' : ''}${i.type}`).join(',')})`),
+);
+for (const e of abiEvents('VaultRecovery.json')) {
+  const sig = `${e.name}(${e.inputs.map((i) => `${i.indexed ? 'indexed ' : ''}${i.type}`).join(',')})`;
+  if (!protectionSigs.has(sig)) vaultProblems.push(`${sig} is in the recovery ABI but not the protection ABI the scan decodes`);
+}
+for (const e of protectionEvents) {
+  const first = e.inputs[0];
+  if (!first || first.name !== 'account' || first.type !== 'address' || first.indexed !== true) {
+    vaultProblems.push(`${e.name}: first input is not an indexed \`address account\`, which the emitter check reads`);
+  }
+}
+const vaultScanSrc = readFileSync(join(REPO_ROOT, 'apps', 'indexer', 'src', 'vaultEventScan.ts'), 'utf8');
+if (!/\(VaultProtectionABI as Abi\)\.filter\(/.test(vaultScanSrc)) {
+  vaultProblems.push('vaultEventScan.ts no longer derives its events from VaultProtectionABI');
+}
+if (!/await scanVaultEventLogs\(/.test(indexerSrc)) {
+  vaultProblems.push('chainIndexer.ts no longer calls scanVaultEventLogs');
+}
+
 // ── 4. Report ──────────────────────────────────────────────────────────
 let failed = false;
+if (vaultProblems.length) {
+  failed = true;
+  console.error('✗ vault-emitted events the indexer would not read or could not check:\n');
+  for (const p of vaultProblems) console.error(`    ${p}`);
+  console.error('');
+}
 if (missing.length) {
   failed = true;
   console.error('✗ state-change/{loan,offer}-mutation events with no chainIndexer.ts handler:\n');
@@ -228,7 +286,8 @@ if (!failed) {
   console.log(
     `✓ event-coverage OK — ${stateChangeEvents.size} enforced state-change events ` +
       `(${[...stateChangeEvents].filter(([n]) => handled.has(n)).length} handled, ` +
-      `${[...stateChangeEvents].filter(([n]) => n in DELIBERATELY_NOT_HANDLED).length} allowlisted).`,
+      `${[...stateChangeEvents].filter(([n]) => n in DELIBERATELY_NOT_HANDLED).length} allowlisted); ` +
+      `${protectionEvents.length} vault-emitted events read and emitter-checked.`,
   );
 }
 process.exit(failed ? 1 : 0);

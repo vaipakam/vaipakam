@@ -33,7 +33,7 @@ contract ClosedLoanVehicleCancelTest is SetupTest {
     uint256 internal constant LOAN_PRINCIPAL = 100 ether;
     uint256 internal constant LOAN_COLLATERAL = 1800 ether;
 
-    event OfferCanceled(uint256 indexed offerId, address indexed creator);
+    event OfferCanceled(uint256 indexed offerId, address indexed creator, address by);
 
     function setUp() public {
         setupHelper();
@@ -176,9 +176,12 @@ contract ClosedLoanVehicleCancelTest is SetupTest {
     function _strangerCancels(uint256 offerId, address asset, uint256 escrow) internal {
         assertTrue(OfferCancelFacet(address(diamond)).isOfferRouteDead(offerId), "closed loan: route dead");
         uint256 encBefore = MetricsFacet(address(diamond)).getEncumbered(borrower, asset, 0);
-        vm.expectEmit(true, true, false, false, address(diamond));
-        emit OfferCanceled(offerId, borrower);
-        vm.prank(makeAddr("stranger"));
+        address stranger = makeAddr("stranger");
+        // `by` (#3744) is the caller: the stranger clearing a dead offer,
+        // while `creator` stays the offer's identity.
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit OfferCanceled(offerId, borrower, stranger);
+        vm.prank(stranger);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
         assertEq(OfferCancelFacet(address(diamond)).getOffer(offerId).creator, address(0), "offer cleared");
         assertEq(OfferCancelFacet(address(diamond)).getOfferLinkedLoanId(offerId), 0, "link cleared");

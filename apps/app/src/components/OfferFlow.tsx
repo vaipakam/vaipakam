@@ -32,6 +32,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { getSupportedChain } from '../chain/chains';
 import { useMode } from '../app/ModeContext';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
 import {
   disablePermit2ForSession,
   usePermit2Signing,
@@ -2313,16 +2314,22 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
               fullTariff,
             });
             try {
-              const { hash } = await write('acceptOfferWithPermit', [
-                BigInt(selected.offerId),
-                terms,
-                signature,
-                permitSigned.permit,
-                permitSigned.signature,
-              ]);
+              const { hash } = await write(
+                'acceptOfferWithPermit',
+                [
+                  BigInt(selected.offerId),
+                  terms,
+                  signature,
+                  permitSigned.permit,
+                  permitSigned.signature,
+                ],
+                { loanStep: acceptLoanStep(terms) },
+              );
               return hash;
             } catch (permitErr) {
-              disablePermit2ForSession();
+              // #4321 — a cancel on the network fee card sent nothing, so
+              // it says nothing about Permit2.
+              if (!(permitErr instanceof NetworkFeeCancelledError)) disablePermit2ForSession();
               throw permitErr;
             }
           }
@@ -2359,11 +2366,9 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
       durationDays: BigInt(selected.durationDays),
       fullTariff,
     });
-    const { hash } = await write('acceptOffer', [
-      BigInt(selected.offerId),
-      terms,
-      signature,
-    ]);
+    const { hash } = await write('acceptOffer', [BigInt(selected.offerId), terms, signature], {
+      loanStep: acceptLoanStep(terms),
+    });
     return hash;
   }
 

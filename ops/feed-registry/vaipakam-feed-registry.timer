@@ -1,0 +1,16 @@
+# Runs the feed registry service, for every configured chain, once a day.
+# A proposal waits the registry's delay (7 days or more on a production
+# chain), so a daily run is ahead of anything it could execute. Persistent=
+# runs a missed day's run at the next boot.
+#   systemctl enable --now vaipakam-feed-registry.timer
+
+[Unit]
+Description=Vaipakam feed registry service: daily run
+
+[Timer]
+OnCalendar=*-*-* 06:00:00 UTC
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

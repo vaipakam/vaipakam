@@ -19,7 +19,6 @@ import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibFillLock} from "../src/libraries/LibFillLock.sol";
-import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibSwapToRepayIntentSettlement} from "../src/libraries/LibSwapToRepayIntentSettlement.sol";
 import {IntentConfigFacet} from "../src/facets/IntentConfigFacet.sol";
@@ -208,6 +207,8 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     uint256 internal _nextNonce = 1 << 30;
 
     function setUp() public {
+        // #4211: start two days in, so `_openKind` can open a loan a day back.
+        vm.warp(vm.getBlockTimestamp() + 2 days);
         _deployCustodyHarness();
         handler = _deployCustodyHandler();
         // A marker balance minted BEFORE the etch, read back after it: the etched code kept storage.
@@ -759,10 +760,12 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     }
 
     /// @notice I13. A Vaipakam fill nested inside another is refused (the recorded trade-off):
-    ///         #3431 — the inner order's vault signs for the order it hashed (it asks the
-    ///         Diamond nothing), so the LOP proceeds to the inner order's pre-hook, which the
-    ///         Diamond refuses mid-fill (`FillInProgress`); the inner fill reverts and its order
-    ///         stays live.
+    ///         the inner order's vault asks the Diamond whether the platform is paused before it
+    ///         signs (VLT-066, #4268); mid-fill the Diamond refuses that read (`FillInProgress`),
+    ///         an unreadable pause counts as a pause, so the vault reads the inner order as
+    ///         unsigned and the LOP refuses it (`BadSignature`). Its pre-hook, which the Diamond
+    ///         also refuses mid-fill, is never reached. The inner fill reverts and its order stays
+    ///         live.
     function test_I13_aNestedVaipakamFill_isRefused() public {
         uint256 inner = _commitWeth();
         SwapToRepayIntentFacet.FusionOrderRead memory ri = _read(inner);
@@ -783,7 +786,7 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
 
         _fill(ro, abi.encodePacked(address(takerHook)));
 
-        assertEq(takerHook.lastRevertSelector(), LibFillLock.FillInProgress.selector, "the inner fill is refused at its pre-hook");
+        assertEq(takerHook.lastRevertSelector(), MockLopFill.BadSignature.selector, "the inner order reads as unsigned mid-fill");
         assertEq(uint8(_status(outer)), uint8(LibVaipakam.LoanStatus.Repaid), "the outer fill settled");
         assertEq(_read(inner).makerAmount, ri.makerAmount, "the inner order is still live");
     }
@@ -899,15 +902,16 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
         SwapToRepayIntentFacet(address(diamond)).cancelSwapToRepayIntent(loanId);
     }
 
-    /// @notice I15 (owner decision O6). A pause stops fills: the pre-hook refuses while paused, and
-    ///         the same fill clears after the unpause.
+    /// @notice I15 (owner decision O6). A pause stops fills: while paused the vault reads the order
+    ///         as unsigned (VLT-066, #4268), so the LOP refuses it before the pre-hook (which
+    ///         refuses a pause too), and the same fill clears after the unpause.
     function test_I15_aPause_stopsFills() public {
         uint256 loanId = _commitWeth();
         SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
         AdminFacet(address(diamond)).pause();
         _fund(r.takerAmount);
         vm.prank(taker);
-        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        vm.expectRevert(MockLopFill.BadSignature.selector);
         lopFill.fillContractOrderParsed(_order(r), "", r.makerAmount, taker, r.extension, "");
 
         AdminFacet(address(diamond)).unpause();
@@ -1070,11 +1074,19 @@ contract SwapToRepayIntentFillTest is CustodyInvariantBase {
     ///      principal, USDC collateral) through the real offer and accept, and returns its id.
     function _openKind(uint256 seed, uint8 kind) internal returns (uint256 id) {
         uint256 before = handler.loanIds().length;
+        // #4211: open the loan a day back, so its borrower side has been held
+        // for the withdrawal delay before a fill draws the lot from the vault;
+        // the clock then returns to now, so no order's expiry moves.
+        uint256 nowTs = vm.getBlockTimestamp();
+        vm.warp(nowTs - 1 days);
         handler.openLoan(seed, 1_000e18 + (seed % 7) * 100e18, kind);
         uint256[] memory ids = handler.loanIds();
         assertEq(ids.length, before + 1, string.concat("fixture-live: a loan opened; ", _why()));
         id = ids[ids.length - 1];
         assertEq(uint8(_status(id)), uint8(LibVaipakam.LoanStatus.Active), "fixture-live: the loan is Active");
+        // The open may move the clock a few seconds; step a day on from
+        // where it left off, which is `nowTs` plus that drift.
+        vm.warp(vm.getBlockTimestamp() + 1 days);
     }
 
     /// @dev The whole fill as the taker: fund exactly the taking amount, then fill through the LOP.

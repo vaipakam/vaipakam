@@ -11,7 +11,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
 import { refScopedKinds } from '@vaipakam/lib/activityRefs';
 import { participantKinds } from '@vaipakam/lib/activityParticipants';
 import { actorAttributedKinds } from '@vaipakam/lib/activityActor';
@@ -47,7 +47,11 @@ const abiEvents = (DIAMOND_ABI_VIEM as readonly { type: string; name?: string; i
 );
 // The position token's own ERC-721 events, which the indexer decodes beside
 // the Diamond's and files under wallets.
-const ABI_NAMES = new Set([...abiEvents.map((e) => e.name!), ...POSITION_NFT_EVENTS.map((e) => e.name)]);
+// And the events a protected account's vault emits (vaultEventScan.ts).
+const vaultEventNames = (VaultProtectionABI as readonly { type: string; name?: string }[])
+  .filter((e) => e.type === 'event')
+  .map((e) => e.name!);
+const ABI_NAMES = new Set([...abiEvents.map((e) => e.name!), ...POSITION_NFT_EVENTS.map((e) => e.name), ...vaultEventNames]);
 const LOAN_REF = /loanid/i;
 
 /** Every event the statement must decide on. */

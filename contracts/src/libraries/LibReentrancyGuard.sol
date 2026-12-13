@@ -47,8 +47,17 @@ library LibReentrancyGuard {
         if (rs.status == ENTERED) revert ReentrancyGuardReentrantCall();
         rs.status = ENTERED;
         bytes32 slot = ACTOR_SLOT;
+        // #4009: the entry's first calldata word, keyed by its caller, so
+        // {entrySelector} can tell a close-out entry's reads apart. Keyed by
+        // the caller's address rather than a second hashed slot, so every
+        // guarded entry of every facet pays a few bytes, not a 32-byte slot
+        // constant (several facets sit within bytes of EIP-170). No hashed
+        // slot in the Diamond can equal a 20-byte address. It is not cleared
+        // on exit: it is read only through {actor}, which exit clears, and
+        // the next guarded entry by the same caller rewrites it.
         assembly ("memory-safe") {
             tstore(slot, caller())
+            tstore(caller(), calldataload(0))
         }
     }
 
@@ -71,6 +80,17 @@ library LibReentrancyGuard {
         bytes32 slot = ACTOR_SLOT;
         assembly ("memory-safe") {
             a := tload(slot)
+        }
+    }
+
+    /// @notice The selector of the outermost guarded entry running now, or
+    ///         zero outside one (#4009): read under the actor, so it ends
+    ///         when the actor is cleared on exit.
+    function entrySelector() internal view returns (bytes4 sel) {
+        bytes32 slot = ACTOR_SLOT;
+        assembly ("memory-safe") {
+            let a := tload(slot)
+            if a { sel := shl(224, shr(224, tload(a))) }
         }
     }
 

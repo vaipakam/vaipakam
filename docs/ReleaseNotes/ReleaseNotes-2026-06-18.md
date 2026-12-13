@@ -10,7 +10,7 @@ on the aggregator adapter (#627).
 Yield aggregators (Yearn-style) can now supply capital to Vaipakam through a
 standard **ERC-4626** vault interface and have it lent out continuously, with no
 bespoke integration. This is the layer that lets external aggregated capital —
-the kind that won't wire up a custom peer-to-peer order book but will route into
+the kind that won't wire up a custom offer book but will route into
 a standard deposit/withdraw vault — flow into the platform's lending.
 
 **How it works.** Each aggregator is provisioned its own adapter: it deposits the

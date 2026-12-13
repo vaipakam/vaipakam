@@ -286,7 +286,7 @@ function GiveLoanFlow({ loanId, chain, own, meta, receiver, onClose }: GiveLoanP
         tx={tx}
         identity={identity}
         reviewedFor={review?.identity ?? tx.frozen?.identity ?? identity}
-        receipt={review ? giveReceipt(review, meta, copy) : null}
+        receipt={review ? giveReceipt(review, meta, copy, chain) : null}
         recheck={recheck}
         describeAsset={describeAsset}
         explorer={chain.blockExplorer}

@@ -13,9 +13,11 @@
  *    fires nothing.
  *  - One honest privacy sentence + a working Unlink (the agent's
  *    /unlink/telegram, added with this feature).
- *  - Linked-state is an optimistic local record: the agent has no
- *    read-back endpoint, so "linked" mirrors what the user completed
- *    on this device; Unlink always works regardless.
+ *  - The link's status is the agent's answer to a signed read (#3573):
+ *    linked, not linked, or a removal or chat change waiting until a
+ *    stated time. This browser's own record is shown only as unconfirmed
+ *    before a read, a read that fails says the status is not known, and
+ *    Unlink always works regardless.
  *  - Push is offered only when the agent says its rail can send
  *    (#2251), and the subscribe link opens the channel the agent posts
  *    as. An unavailable rail, or one the card could not ask about, is
@@ -44,6 +46,7 @@ import {
   addsAlertOptIn,
   alertsConfigured,
   bandsValid,
+  fetchTelegramLinkStatus,
   issueTelegramLink,
   loadAlertPrefs,
   fetchPushStatus,
@@ -53,6 +56,7 @@ import {
   unlinkTelegram,
   type AlertPrefs,
   type TelegramLink,
+  type TelegramLinkStatus,
 } from '../data/alerts';
 import {
   ALERT_REQUEST_MAX_AGE_SECONDS,
@@ -64,6 +68,7 @@ import {
 import { AlertPhraseSection } from './AlertPhraseSection';
 import { ServiceReference } from './ServiceReference';
 import { referenceOf } from '../lib/serviceRequest';
+import { isUserRejection } from '../lib/errors';
 
 export function AlertsCard() {
   const { address } = useAccount();
@@ -79,6 +84,10 @@ export function AlertsCard() {
   );
   const [prefs, setPrefs] = useState<AlertPrefs | null>(initial);
   const [link, setLink] = useState<TelegramLink | null>(null);
+  // #3573 — the link's status as the alert service last answered here, or
+  // why it could not be read. In memory only: a reload reads it again.
+  const [linkRead, setLinkRead] = useState<LinkRead>({ kind: 'unread' });
+  const [statusChecking, setStatusChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   // The phrase section's own request (a signature, then the service's
   // answer). Every signed request here shares one pending-request slot,
@@ -130,6 +139,7 @@ export function AlertsCard() {
     setPending(address ? loadPendingAlertRequest(chainId, address) : null);
     setPhraseResume(null);
     setLink(null);
+    setLinkRead({ kind: 'unread' });
     setNotice(null);
     setError(null);
   }
@@ -314,6 +324,14 @@ export function AlertsCard() {
         shown.ifShowing(mine, () => {
           setPrefs(next);
           setLink(null);
+          // The service found the chat and sent to it: that much it has
+          // said. Whether a change waits there is the status read's.
+          setLinkRead({
+            kind: 'read',
+            status: { kind: 'linked', linkedAt: null, pending: null },
+            at: Math.floor(Date.now() / 1000),
+            source: 'test',
+          });
           setNotice(copy.alerts.testAlertSent);
         });
       } else {
@@ -323,6 +341,39 @@ export function AlertsCard() {
       shown.ifShowing(mine, () => setError(e instanceof Error ? e.message : String(e), referenceOf(e)));
     } finally {
       setBusy(false);
+      refreshPending(mine, chainId, address);
+    }
+  }
+
+  /** #3573 — ask the alert service for the link's status on this network:
+   *  a signed read (free). Its answer is what the card states, and this
+   *  browser's record follows it. A read that fails is stated as such,
+   *  never replaced by that record. */
+  async function checkStatus(resume?: PendingAlertRequest) {
+    if (!address || !prefs) return;
+    const mine = currentScope;
+    const forChain = chainId;
+    setBusy(true);
+    setStatusChecking(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const status = await fetchTelegramLinkStatus(address, forChain, signForRequest, resume);
+      const next = { ...loadAlertPrefs(forChain, address), telegramLinked: status.kind === 'linked' };
+      storeAlertPrefs(forChain, address, next);
+      shown.ifShowing(mine, () => {
+        setPrefs(next);
+        setLinkRead({ kind: 'read', status, at: Math.floor(Date.now() / 1000), source: 'service' });
+      });
+    } catch (e) {
+      shown.ifShowing(mine, () => {
+        // A refusal in the wallet asked nothing: the card's state stands.
+        if (isUserRejection(e)) setError(e instanceof Error ? e.message : String(e));
+        else setLinkRead({ kind: 'unreachable', message: e instanceof Error ? e.message : String(e), reference: referenceOf(e) });
+      });
+    } finally {
+      setBusy(false);
+      setStatusChecking(false);
       refreshPending(mine, chainId, address);
     }
   }
@@ -368,19 +419,26 @@ export function AlertsCard() {
       // says unlinked here and names the networks still waiting.
       const here = outcome.pending.find((p) => p.chainId === forChain);
       if (here) {
-        shown.ifShowing(mine, () =>
+        shown.ifShowing(mine, () => {
+          setLinkRead({
+            kind: 'read',
+            status: { kind: 'linked', linkedAt: null, pending: { kind: 'unlink', effectiveAt: here.effectiveAt, delaySeconds: null } },
+            at: Math.floor(Date.now() / 1000),
+            source: 'unlink',
+          });
           setNotice(
             here.effectiveAt === null
               ? copy.alerts.unlinkPendingUntold
               : copy.alerts.unlinkPending(new Date(here.effectiveAt * 1000).toLocaleString()),
-          ),
-        );
+          );
+        });
         return;
       }
       const next = { ...prefs, telegramLinked: false };
       storeAlertPrefs(forChain, address, next);
       shown.ifShowing(mine, () => {
         setPrefs(next);
+        setLinkRead({ kind: 'read', status: { kind: 'not-linked' }, at: Math.floor(Date.now() / 1000), source: 'unlink' });
         setNotice(
           outcome.pending.length > 0
             ? copy.alerts.unlinkedOthersPending(
@@ -405,6 +463,7 @@ export function AlertsCard() {
     if (req.kind === 'link') void startLink(req);
     else if (req.kind === 'unlink') void doUnlink(req);
     else if (req.kind === 'test-alert') void sendTest(req);
+    else if (req.kind === 'link-status') void checkStatus(req);
     else if (req.kind === 'set-phrase' || req.kind === 'clear-phrase') setPhraseResume(req);
     else {
       const ctx = req.context as
@@ -425,6 +484,11 @@ export function AlertsCard() {
     setPhraseResume(null);
     refreshPending();
   }
+
+  const confirmedLinked = linkRead.kind === 'read' && linkRead.status.kind === 'linked';
+  const statusUnknown = linkRead.kind === 'unread' || linkRead.kind === 'unreachable';
+  // Linking is offered unless the service has said a chat is linked here.
+  const showLinkButton = !confirmedLinked;
 
   return (
     <section className="card">
@@ -484,19 +548,7 @@ export function AlertsCard() {
             </div>
           ) : null}
 
-          {prefs.telegramLinked ? (
-            <div className="cluster" style={{ alignItems: 'center' }}>
-              <span>{copy.alerts.linked}</span>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void doUnlink()}
-                disabled={anyBusy}
-              >
-                {copy.alerts.unlink}
-              </button>
-            </div>
-          ) : link ? (
+          {link ? (
             <div className="stack" style={{ gap: 8 }}>
               <p style={{ margin: 0 }}>{copy.alerts.linkIssued}</p>
               <pre className="mono" style={{ fontSize: 18, margin: 0 }}>{link.code}</pre>
@@ -538,43 +590,72 @@ export function AlertsCard() {
               <span className="muted">{copy.alerts.testAlertNote}</span>
             </div>
           ) : (
-            <div className="stack" style={{ gap: 12 }}>
-              {/* UX3-013 — say what this browser knows: no link was made
-                  from here. It cannot see a link made on another device,
-                  and says so instead of implying "not linked anywhere". */}
-              <p style={{ margin: 0 }}>{copy.alerts.notLinkedHere}</p>
+            <div className="stack" style={{ gap: 12 }} data-testid="telegram-link-status">
+              {/* #3573 — the link's status is the alert service's answer to a
+                  signed read. Before one is made, this browser's own record
+                  is only the optimistic state after a handshake; a read that
+                  could not be made says so, and nothing stands in for it. */}
+              <TelegramStatusLines read={linkRead} locallyLinked={prefs.telegramLinked} />
               <div className="cluster" style={{ alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void startLink()}
-                  disabled={anyBusy}
-                  title={copy.alerts.linkSignNote}
-                >
-                  {copy.alerts.linkButton}
-                </button>
-                <span className="muted" style={{ flexBasis: '100%' }}>
-                  {copy.alerts.linkSignNote}
-                </span>
-              </div>
-              {/* UX-043 — the linked flag is a LOCAL mirror, so a wallet
-                  linked from another device (or after clearing storage)
-                  still needs its privacy control. A clearly-labelled
-                  block with its own explanation, not an ambiguous
-                  centered link (server-side unlink is idempotent). */}
-              <div className="stack" style={{ gap: 4 }}>
-                <strong>{copy.alerts.unlinkElsewhereTitle}</strong>
-                <span className="muted">{copy.alerts.unlinkElsewhereBody}</span>
+                {showLinkButton ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void startLink()}
+                    disabled={anyBusy}
+                    title={copy.alerts.linkSignNote}
+                  >
+                    {copy.alerts.linkButton}
+                  </button>
+                ) : null}
+                {confirmedLinked ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void doUnlink()}
+                    disabled={anyBusy}
+                  >
+                    {copy.alerts.unlink}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => void doUnlink()}
+                  onClick={() => void checkStatus()}
                   disabled={anyBusy}
-                  style={{ alignSelf: 'flex-start' }}
+                  data-testid="telegram-link-status-check"
                 >
-                  {copy.alerts.unlinkElsewhere}
+                  {statusChecking
+                    ? copy.alerts.linkStatusChecking
+                    : linkRead.kind === 'unread'
+                      ? copy.alerts.linkStatusCheck
+                      : copy.alerts.linkStatusCheckAgain}
                 </button>
+                <span className="muted" style={{ flexBasis: '100%' }}>
+                  {showLinkButton ? `${copy.alerts.linkSignNote} ` : ''}
+                  {copy.alerts.linkStatusSignNote}
+                </span>
               </div>
+              {/* UX-043 — while the status is not known (not read yet, or the
+                  read failed), a wallet linked from another device still
+                  needs its privacy control. A clearly-labelled block with its
+                  own explanation, not an ambiguous centered link (server-side
+                  unlink is idempotent). */}
+              {statusUnknown ? (
+                <div className="stack" style={{ gap: 4 }}>
+                  <strong>{copy.alerts.unlinkElsewhereTitle}</strong>
+                  <span className="muted">{copy.alerts.unlinkElsewhereBody}</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void doUnlink()}
+                    disabled={anyBusy}
+                    style={{ alignSelf: 'flex-start' }}
+                  >
+                    {copy.alerts.unlinkElsewhere}
+                  </button>
+                </div>
+              ) : null}
             </div>
           )}
 
@@ -740,6 +821,8 @@ function pendingKindLabel(req: PendingAlertRequest): string {
       return copy.alerts.pendingKindSetPhrase;
     case 'clear-phrase':
       return copy.alerts.pendingKindClearPhrase;
+    case 'link-status':
+      return copy.alerts.pendingKindStatus;
     default:
       return copy.alerts.pendingKindSave;
   }
@@ -806,4 +889,64 @@ function AdvancedBands({
       ) : null}
     </div>
   );
+}
+
+/** #3573 — what the card knows of the Telegram link on this network. `read`
+ *  is an answer from the alert service: its status read (`service`), a test
+ *  alert it delivered (`test`) or an unlink it applied (`unlink`).
+ *  `unreachable` is a status read that could not be made. */
+type LinkRead =
+  | { kind: 'unread' }
+  | { kind: 'read'; status: TelegramLinkStatus; at: number; source: 'service' | 'test' | 'unlink' }
+  | { kind: 'unreachable'; message: string; reference: string | null };
+
+/** The status lines: the service's answer when there is one, the read's
+ *  failure when it failed, and before any read what this browser did. */
+function TelegramStatusLines({ read, locallyLinked }: { read: LinkRead; locallyLinked: boolean }) {
+  if (read.kind === 'unreachable') {
+    return (
+      <div className="banner banner-warn" role="status" data-testid="telegram-link-status-unknown">
+        <div className="banner-body stack" style={{ gap: 4 }}>
+          <span>{read.message}</span>
+          <span>{copy.alerts.linkStatusUnknown}</span>
+          <ServiceReference reference={read.reference} />
+        </div>
+      </div>
+    );
+  }
+  if (read.kind === 'unread') {
+    return (
+      <p style={{ margin: 0 }} data-testid="telegram-link-status-unread">
+        {locallyLinked ? copy.alerts.linkStatusUnconfirmed : copy.alerts.linkStatusNotLinkedHere}
+      </p>
+    );
+  }
+  const checked = new Date(read.at * 1000).toLocaleString();
+  if (read.status.kind === 'not-linked') {
+    return (
+      <p style={{ margin: 0 }} data-testid="telegram-link-status-not-linked">
+        {copy.alerts.linkStatusNotLinked(checked)}
+      </p>
+    );
+  }
+  const { pending } = read.status;
+  return (
+    <div className="stack" style={{ gap: 4 }} data-testid="telegram-link-status-linked">
+      <span>{read.source === 'test' ? copy.alerts.linkStatusLinkedByTest : copy.alerts.linkStatusLinked(checked)}</span>
+      {pending ? (
+        <span className="muted" data-testid="telegram-link-status-pending" data-kind={pending.kind}>
+          {pendingLine(pending)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function pendingLine(p: NonNullable<Extract<TelegramLinkStatus, { kind: 'linked' }>['pending']>): string {
+  if (p.effectiveAt === null) {
+    return p.kind === 'unlink' ? copy.alerts.linkStatusRemovalPendingUntold : copy.alerts.linkStatusMovePendingUntold;
+  }
+  const when = new Date(p.effectiveAt * 1000).toLocaleString();
+  const line = p.kind === 'unlink' ? copy.alerts.linkStatusRemovalPending(when) : copy.alerts.linkStatusMovePending(when);
+  return p.effectiveAt <= Math.floor(Date.now() / 1000) ? `${line} ${copy.alerts.linkStatusDue}` : line;
 }

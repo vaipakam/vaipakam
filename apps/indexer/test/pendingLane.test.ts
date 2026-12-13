@@ -11,7 +11,7 @@ import { getDeployment } from '@vaipakam/contracts/deployments';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { createSqliteD1 } from './helpers/sqliteD1';
 import { REQUIRED_D1_MIGRATIONS } from '../src/requiredMigrations';
-import { RECONCILE_BUDGET_SHARED_TICK, runChainIndexerForChain } from '../src/chainIndexer';
+import { PENDING_LANE_COST, RECONCILE_BUDGET_SHARED_TICK, runChainIndexerForChain } from '../src/chainIndexer';
 import { invalidationKeysFromResult } from '../src/chainIngestDO';
 import { MAX_D1_QUERIES_PER_INVOCATION, createBudget } from '../src/subrequestBudget';
 import { RENTAL_SEED_CURSOR_KIND } from '../src/rentalRights';
@@ -183,15 +183,10 @@ const chain = { id: BASE, rpc: 'https://rpc.invalid', diamond: bundle.diamond } 
  */
 const FIRST_PASS_ONE_TIME_D1 = 7;
 
-async function pass(h: ReturnType<typeof chainDb>) {
+async function pass(h: ReturnType<typeof chainDb>, d1Queries = MAX_D1_QUERIES_PER_INVOCATION + FIRST_PASS_ONE_TIME_D1) {
   vi.stubGlobal('fetch', fixtureFetch());
   const env = { DB: h.d1 } as unknown as Env;
-  return runChainIndexerForChain(
-    env,
-    chain,
-    RECONCILE_BUDGET_SHARED_TICK,
-    createBudget('test pass', { d1Queries: MAX_D1_QUERIES_PER_INVOCATION + FIRST_PASS_ONE_TIME_D1 }),
-  );
+  return runChainIndexerForChain(env, chain, RECONCILE_BUDGET_SHARED_TICK, createBudget('test pass', { d1Queries }));
 }
 
 const finalBlocks = (h: ReturnType<typeof chainDb>) =>
@@ -241,6 +236,25 @@ afterEach(() => {
 });
 
 describe('a caught-up pass fills the pending lane above the safe block', () => {
+  // #3945 — THE HEADROOM PIN. A steady-state pass (one-time seeds done, an
+  // event to scan, an event to list as pending) must still refresh the lane
+  // when one whole PENDING_LANE_COST is taken off the query ceiling. That is
+  // the lane's cost spare beyond the lane itself, so a new read added ahead of
+  // the lane fails here instead of silently starving the lane on every pass.
+  it('refreshes the lane with one full lane cost of D1 headroom to spare', { timeout: 60_000 }, async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const h = chainDb();
+    await pass(h);
+    chainState.safe = CURSOR + 110;
+    chainState.latest = CURSOR + 125;
+    chainState.eventBlocks = [CURSOR + 10, CURSOR + 105, CURSOR + 115, CURSOR + 122];
+    const r = await pass(h, MAX_D1_QUERIES_PER_INVOCATION - PENDING_LANE_COST.d1Queries);
+    expect(finalBlocks(h)).toEqual([CURSOR + 10, CURSOR + 105]);
+    expect(windowOf(h)).toEqual({ final_through: CURSOR + 110, through_block: CURSOR + 125, latest_block: CURSOR + 125, truncated: 0 });
+    expect(pendingRows(h).map((p) => p.b)).toEqual([CURSOR + 115, CURSOR + 122]);
+    expect(r.pendingChanged).toBe(true);
+  });
+
   it('keeps final and pending apart, with each pending event\'s block hash', { timeout: 60_000 }, async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const h = chainDb();

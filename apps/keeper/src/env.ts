@@ -293,6 +293,11 @@ interface BaseEnv {
    *  balance would not pay for the reserve of liquidations below, and a
    *  recovery message once it does again. Read-only; sends no transaction. */
   KEEPER_FEE_BALANCE_ALERT_ENABLED?: string;
+  /** 'true' arms the sanctions freshness alert (#4319, in addition to
+   *  KEEPER_ENABLED): an ops alert when a chain's own sanctions list was last
+   *  built from an OFAC publication more than 9 days old, or has had one part
+   *  applied for more than a day. Read-only; sends no transaction. */
+  SANCTIONS_FRESHNESS_ALERT_ENABLED?: string;
   /** Liquidations the fee reserve covers (positive whole number, default 20). */
   KEEPER_FEE_RESERVE_LIQUIDATIONS?: string;
   /** Gas limit assumed per liquidation (positive whole number, default
@@ -328,6 +333,15 @@ interface BaseEnv {
    *  one, so the loan clock knows how long the feed could not be read.
    *  Permissionless; moves no value and pays only gas. */
   SEQUENCER_RECORD_ENABLED?: string;
+  /** #4009 — arms the cross-check reading pass: every five minutes, per
+   *  chain, for each asset of an active loan or an open offer, reads the
+   *  price guard's `crossCheckState` and sends `noteCrossCheckWait` when the
+   *  cross-check source's silence may be announced (so a close-out may use
+   *  the primary alone after the announced wait), and
+   *  `noteCrossCheckDivergence` when a divergence starts or ends (the
+   *  guard's on-chain record of it). Alerts the ops chat on both.
+   *  Permissionless; moves no value and pays only gas. */
+  CROSS_CHECK_READING_ENABLED?: string;
   /** #3752 — arms the exit-runner pass: every minute, per chain, for each
    *  active loan whose borrower set an exit instruction, reads
    *  `previewExit` and, when the run is due with no skip, sends
@@ -378,6 +392,10 @@ interface BaseEnv {
    *  addition to KEEPER_ENABLED). The pass measures and keeps its evidence
    *  either way. */
   LIQUIDITY_TIER_ENABLED?: string;
+  /** 'true' arms the confidence-tier pass's ops alert (#4075): a keeperTier
+   *  change on chain, or a tier out of step with its evidence for longer than
+   *  the rule needs. Read-only; ships off. */
+  LIQUIDITY_TIER_ALERT_ENABLED?: string;
 
   // Protocol upkeep pass (#2984). `secret_text` like the flags above.
   /** 'true' arms the protocol upkeep pass (in addition to KEEPER_ENABLED):
@@ -612,6 +630,10 @@ export interface WorkerEnv extends BaseEnv {
   // access key. Not bound on the Worker, which declines every invocation;
   // the machine sets it in its env file.
   PRIVATE_TX_RPCS?: SecretBinding;
+  // #4320 — extra RPCs a new lease holder reads the keeper's nonce counts
+  // from before its first send (`nonceTakeover.ts`), `<chainId>=<https URL>`
+  // entries. A secret for the same reason. The machine sets it.
+  NONCE_CHECK_RPCS?: SecretBinding;
 }
 
 /**
@@ -645,6 +667,7 @@ export const SECRET_BINDING_KEYS = [
   'DEFILLAMA_API_KEY',
   'KEEPER_PRIVATE_KEY',
   'PRIVATE_TX_RPCS',
+  'NONCE_CHECK_RPCS',
 ] as const satisfies readonly (keyof WorkerEnv)[];
 
 /**
@@ -700,6 +723,7 @@ export const PLAIN_VAR_KEYS = [
   'EXPIRED_TEARDOWN_ENABLED',
   'VAULT_BEACON_UPKEEP_ENABLED',
   'KEEPER_FEE_BALANCE_ALERT_ENABLED',
+  'SANCTIONS_FRESHNESS_ALERT_ENABLED',
   'KEEPER_FEE_RESERVE_LIQUIDATIONS',
   'KEEPER_FEE_RESERVE_LIQUIDATION_GAS',
   'TERMS_ALERT_ENABLED',
@@ -707,6 +731,7 @@ export const PLAIN_VAR_KEYS = [
   'PRICE_CHECKPOINT_ENABLED',
   'RATE_REFERENCE_UPDATE_ENABLED',
   'SEQUENCER_RECORD_ENABLED',
+  'CROSS_CHECK_READING_ENABLED',
   'EXIT_RUNNER_ENABLED',
   'STANDING_TOPUP_ENABLED',
   'STANDING_PAYMENTS_ENABLED',
@@ -717,6 +742,7 @@ export const PLAIN_VAR_KEYS = [
   'MARKET_DATA_COINPAPRIKA_ENABLED',
   'MARKET_DATA_DEFILLAMA_ENABLED',
   'LIQUIDITY_TIER_ENABLED',
+  'LIQUIDITY_TIER_ALERT_ENABLED',
   'TIER_LTV_REFRESH_AFTER_SEC',
   'REWARD_ZEROED_DAY_ENABLED',
   'REWARD_ZEROED_DAY_WINDOW_DAYS',
@@ -809,6 +835,9 @@ export interface Env extends BaseEnv {
    *  ({@link readSecretOrFailure}): unset means "every chain sends publicly",
    *  so a set-but-unreadable value must not read as that. */
   PRIVATE_TX_RPCS?: string | SecretReadFailed;
+  /** #4320 — extra nonce-count RPCs for a lease takeover. Unset or unread
+   *  leaves only the network's own RPC, and a takeover refuses on one. */
+  NONCE_CHECK_RPCS?: string;
 }
 
 /** A Secrets Store binding that is present but whose read failed. */
@@ -871,6 +900,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
       COINPAPRIKA_API_KEY: raw.COINPAPRIKA_API_KEY,
       DEFILLAMA_API_KEY: raw.DEFILLAMA_API_KEY,
       KEEPER_PRIVATE_KEY: raw.KEEPER_PRIVATE_KEY,
+      NONCE_CHECK_RPCS: raw.NONCE_CHECK_RPCS,
     }),
     readSecretOrFailure('PRIVATE_TX_RPCS', raw.PRIVATE_TX_RPCS),
   ]);
@@ -929,6 +959,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     EXPIRED_TEARDOWN_ENABLED: raw.EXPIRED_TEARDOWN_ENABLED,
     VAULT_BEACON_UPKEEP_ENABLED: raw.VAULT_BEACON_UPKEEP_ENABLED,
     KEEPER_FEE_BALANCE_ALERT_ENABLED: raw.KEEPER_FEE_BALANCE_ALERT_ENABLED,
+    SANCTIONS_FRESHNESS_ALERT_ENABLED: raw.SANCTIONS_FRESHNESS_ALERT_ENABLED,
     KEEPER_FEE_RESERVE_LIQUIDATIONS: raw.KEEPER_FEE_RESERVE_LIQUIDATIONS,
     KEEPER_FEE_RESERVE_LIQUIDATION_GAS: raw.KEEPER_FEE_RESERVE_LIQUIDATION_GAS,
     TERMS_ALERT_ENABLED: raw.TERMS_ALERT_ENABLED,
@@ -936,6 +967,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     PRICE_CHECKPOINT_ENABLED: raw.PRICE_CHECKPOINT_ENABLED,
     RATE_REFERENCE_UPDATE_ENABLED: raw.RATE_REFERENCE_UPDATE_ENABLED,
     SEQUENCER_RECORD_ENABLED: raw.SEQUENCER_RECORD_ENABLED,
+    CROSS_CHECK_READING_ENABLED: raw.CROSS_CHECK_READING_ENABLED,
     EXIT_RUNNER_ENABLED: raw.EXIT_RUNNER_ENABLED,
     STANDING_TOPUP_ENABLED: raw.STANDING_TOPUP_ENABLED,
     STANDING_PAYMENTS_ENABLED: raw.STANDING_PAYMENTS_ENABLED,
@@ -946,6 +978,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     MARKET_DATA_COINPAPRIKA_ENABLED: raw.MARKET_DATA_COINPAPRIKA_ENABLED,
     MARKET_DATA_DEFILLAMA_ENABLED: raw.MARKET_DATA_DEFILLAMA_ENABLED,
     LIQUIDITY_TIER_ENABLED: raw.LIQUIDITY_TIER_ENABLED,
+    LIQUIDITY_TIER_ALERT_ENABLED: raw.LIQUIDITY_TIER_ALERT_ENABLED,
     TIER_LTV_REFRESH_AFTER_SEC: raw.TIER_LTV_REFRESH_AFTER_SEC,
     REWARD_ZEROED_DAY_ENABLED: raw.REWARD_ZEROED_DAY_ENABLED,
     REWARD_ZEROED_DAY_WINDOW_DAYS: raw.REWARD_ZEROED_DAY_WINDOW_DAYS,
@@ -991,6 +1024,7 @@ export async function resolveEnv(raw: WorkerEnv): Promise<Env> {
     DEFILLAMA_API_KEY: secrets.DEFILLAMA_API_KEY,
     KEEPER_PRIVATE_KEY: secrets.KEEPER_PRIVATE_KEY,
     PRIVATE_TX_RPCS: privateTxRpcs,
+    NONCE_CHECK_RPCS: secrets.NONCE_CHECK_RPCS,
     // RPC_ZKEVM intentionally unset — Polygon zkEVM is out of scope.
   };
 }

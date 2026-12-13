@@ -1,6 +1,6 @@
 # Vaipakam Contracts
 
-Decentralized P2P lending protocol using the EIP-2535 Diamond Standard, with
+Non-custodial, vault-to-vault lending protocol using the EIP-2535 Diamond Standard, with
 per-user UUPS vault proxies, NFT-collateralized loans, Chainlink-priced
 risk, and a **Chainlink CCIP** cross-chain layer carrying the VPFI
 governance token across the supported chains.

@@ -5,6 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -12,6 +13,7 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ConsolidationFacet} from "../src/facets/ConsolidationFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 
 /**
  * @title  SanctionsActiveLenderFreezeTest
@@ -267,6 +269,7 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
     /// #3629 — a payment held while the holder was flagged is claimable mid-loan
     ///         only once the holder reads clean; it then reaches the holder's
     ///         vault and the reservation and marker are gone.
+    /// @custom:spec PLT-062 functional
     function test_claimHeldForLender_frozenHolder_paidOnceClear() public {
         MockSanctionsList m = _installOracle();
         _scaffoldActiveLoan();
@@ -361,6 +364,12 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
         );
 
         // Simulate the reservation half of a consolidation/sale migration.
+        // The real callers (the listed sale's settlement, the direct sale,
+        // the takeover) always move the reservation to a holder that has a
+        // vault, and the vault ledger refuses one that has none
+        // (LedgerVaultMissing), so the fixture's transferee gets its vault
+        // first.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(cleanTransferee);
         TestMutatorFacet(address(diamond)).callMigrateActiveHeld(LOAN_ID, cleanTransferee);
 
         assertEq(

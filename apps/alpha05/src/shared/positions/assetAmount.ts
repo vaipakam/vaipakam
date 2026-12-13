@@ -6,7 +6,7 @@
  * it through this one rule, never as a token amount alone.
  */
 import type { CopyAccess } from '../copy/useCopy';
-import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
+import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokenMeta';
 import { ASSET_ERC20 } from './model';
 
 type Hex = `0x${string}`;

@@ -20,6 +20,7 @@
 // on-chain (`setRewardRemittanceKeeper`, or ADMIN).
 
 import { createPublicClient, http, type Abi, type Address, type PublicClient } from 'viem';
+import { ownReceipt } from './ownReceipt';
 import {
   RewardRemittanceFacetABI,
   RewardRemittanceLensFacetABI,
@@ -831,7 +832,7 @@ export async function remitToMirror(
   // next tick's re-quote safe (a duplicate reverts NothingToRemit).
   let receipt;
   try {
-    receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 30_000 });
+    receipt = await ownReceipt(publicClient, { hash, timeout: 30_000 });
   } catch {
     console.warn(
       `[keeper] rewardBudgetRemit Base->${mirrorId} tx=${hash} receipt wait timed out — continuing; next tick re-evaluates`,

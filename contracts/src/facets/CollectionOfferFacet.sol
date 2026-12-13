@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibCollateralSet} from "../libraries/LibCollateralSet.sol";
@@ -24,6 +25,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OfferCreateFacet} from "./OfferCreateFacet.sol";
 import {OfferMaterializeFacet} from "./OfferMaterializeFacet.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
+import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
 import {OfferMatchFacet} from "./OfferMatchFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 
@@ -270,7 +272,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         bytes calldata signature
     ) external nonReentrant whenNotPaused returns (uint256 loanId) {
         uint256 slice = _drawSlice(offerId, tokenId, proof, msg.sender);
-        OfferAcceptFacet(address(this)).verifyAndBindAccept(slice, fillKey(offerId, tokenId), terms, signature, msg.sender);
+        OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(slice, fillKey(offerId, tokenId), terms, signature, msg.sender);
         loanId = _acceptSlice(slice, terms.riskAndTermsConsent);
         _afterFill(LibVaipakam.storageSlot(), offerId, tokenId, slice, loanId);
     }
@@ -304,7 +306,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         // Consume one loan BEFORE any external interaction (CEI).
         uint256 filledBefore = _consumeSignedLoan(o, orderHash, take.tokenId);
         uint256 slice = _materializeSignedSlice(o, take.tokenId, filledBefore);
-        OfferAcceptFacet(address(this)).verifyAndBindAccept(
+        OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             slice, signedFillKey(orderHash, take.tokenId), terms, acceptSig, msg.sender
         );
         loanId = _acceptSlice(slice, terms.riskAndTermsConsent);
@@ -325,7 +327,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         // The same gates `matchOffers` applies to its caller: the matcher is
         // paid a match share, so it is screened; matching is off until the
         // switch is on; the solver capacity charge comes last.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.protocolCfg.partialFillEnabled) revert LibOfferMatchExecute.FunctionDisabled(3);
         LibVaipakam.Offer storage b = s.offers[borrowerOfferId];
@@ -590,13 +592,13 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
 
     /// @dev Route the slice through the ordinary accept, as the caller.
     function _acceptSlice(uint256 slice, bool consent) private returns (uint256 loanId) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.signedOfferAcceptor = msg.sender;
+        // The caller is the taker: carried to the accept in its fill (#3851).
         bytes memory res = LibFacet.crossFacetCallReturn(
-            abi.encodeWithSelector(OfferAcceptFacet.acceptOfferInternal.selector, slice, consent),
+            abi.encodeWithSelector(
+                OfferAcceptFacet.acceptOfferInternal.selector, slice, consent, LibCarried.taken(msg.sender)
+            ),
             bytes4(0)
         );
-        s.signedOfferAcceptor = address(0);
         loanId = abi.decode(res, (uint256));
     }
 

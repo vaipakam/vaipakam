@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibTestPayout} from "./helpers/LibTestPayout.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 
@@ -87,10 +88,7 @@ contract TierRecordSeamTest is SetupTest {
         VPFIToken impl = new VPFIToken();
         vpfiToken = VPFIToken(
             address(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(VPFIToken.initialize, (address(this), address(this), address(this)))
-                )
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(VPFIToken.initialize, (address(this), address(this), address(this)))))))
             )
         );
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
@@ -103,19 +101,16 @@ contract TierRecordSeamTest is SetupTest {
         router.setSupported(SEL_B, true);
         CcipMessenger msgrImpl = new CcipMessenger(address(router));
         messenger = CcipMessenger(
-            address(new ERC1967Proxy(address(msgrImpl), abi.encodeCall(CcipMessenger.initialize, (address(this)))))
+            address(ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(msgrImpl), abi.encodeCall(CcipMessenger.initialize, (address(this))))))))
         );
         VaipakamRewardMessenger rmImpl = new VaipakamRewardMessenger();
         rewardMsgr = VaipakamRewardMessenger(
             payable(
                 address(
-                    new ERC1967Proxy(
-                        address(rmImpl),
-                        abi.encodeCall(
+                    ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(rmImpl), abi.encodeCall(
                             VaipakamRewardMessenger.initialize,
                             (address(this), address(messenger), address(diamond), true, 0, 400_000)
-                        )
-                    )
+                        )))))
                 )
             )
         );
@@ -212,8 +207,16 @@ contract TierRecordSeamTest is SetupTest {
         assertEq(uint256(dayMin), STAKE - 400 ether, "the trough inside the action is recorded");
     }
 
-    function test_UnguardedRefresh_PushesInline() public {
+    /// @dev #4184: an unchanged refresh queues a push only for a party with
+    ///      a stake or a tier pushed before, so the holder stakes first.
+    function _wirePushAndStake() internal {
         _wirePush();
+        vm.prank(user);
+        VPFIDiscountFacet(address(diamond)).depositVPFIToVault(STAKE);
+    }
+
+    function test_UnguardedRefresh_PushesInline() public {
+        _wirePushAndStake();
         vm.expectCall(address(diamond), abi.encodeCall(ProtocolBroadcastFacet.protocolBroadcastTierUpdate, (user)), 1);
         vm.expectCall(address(diamond), abi.encodeCall(ProtocolBroadcastFacet.flushTierPushes, ()), 0);
         TestMutatorFacet(address(diamond)).refreshTierRecordRaw(user);
@@ -228,7 +231,7 @@ contract TierRecordSeamTest is SetupTest {
     // ─── Missing routes ────────────────────────────────────────────────
 
     function test_MissingPushHost_RevertsByName() public {
-        _wirePush();
+        _wirePushAndStake();
         _removeRoute(ProtocolBroadcastFacet.protocolBroadcastTierUpdate.selector);
         vm.expectRevert(VPFIDiscountAccumulatorFacet.TierPushHostMissing.selector);
         TestMutatorFacet(address(diamond)).refreshTierRecordRaw(user);
@@ -299,8 +302,12 @@ contract TierRecordSeamTest is SetupTest {
 
         vm.expectCall(address(diamond), abi.encodeCall(VPFIDiscountAccumulatorFacet.syncTierRecord, (payee)), 2);
         vm.prank(address(diamond));
-        bool parked = SettlementLegFacet(address(diamond)).deliverLenderDueOrPark(
-            77, user, address(vpfiToken), 50 ether
+        bool parked = SettlementLegFacet(address(diamond)).payLenderPayoffOrPark(
+            LibVaipakam.LegTerms(77, 0, LibVaipakam.LegPurpose.Repayment, address(vpfiToken), 50 ether, 0),
+            user,
+            false,
+            0,
+            0
         );
         assertFalse(parked, "the leg is delivered");
         (,, uint120 dayClose,) = TestMutatorFacet(address(diamond)).getStakeRollupStateRaw(payee);
@@ -312,6 +319,7 @@ contract TierRecordSeamTest is SetupTest {
     /// @dev Lending VPFI moves it into the lender's vault as offer escrow and
     ///      back on cancel; neither path stamped the record before #1820.
     function test_VpfiLendingOffer_CreateCancelWithdraw_RefreshTheRecord() public {
+        VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true); // #4184: the record lives on Base only
         VPFITokenFacet(address(diamond)).setVPFIToken(mockERC20);
         uint256 amount = 1_000 ether;
 

@@ -6,6 +6,7 @@ import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibRevert} from "./LibRevert.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibRefinanceNetting} from "./LibRefinanceNetting.sol";
 import {LibLendingBalance} from "./LibLendingBalance.sol";
 
@@ -741,6 +742,17 @@ library LibEncumbrance {
     ///         this filled.
     function encumberParkedLeg(address payer, address asset, uint256 amount) internal {
         if (amount == 0) return;
+        // #3396 PK-1 — the backstop at the one writer of a parked leg's lien:
+        // a park never takes the vault's liened figure above what it holds
+        // (the lesser of its record and its token balance), whatever the
+        // site. Every park site checks the free balance first, so this only
+        // fails closed on a sizing slip.
+        (uint256 holding, uint256 liened,) = LibVaultLedger.figures(payer, asset, 0);
+        uint256 raw = IERC20(asset).balanceOf(LibVaipakam.storageSlot().userVaipakamVaults[payer]);
+        if (raw < holding) holding = raw;
+        if (liened + amount > holding) {
+            revert IVaipakamErrors.ParkedLegOverLiened(payer, asset, amount, liened, holding);
+        }
         _lien(payer, asset, 0, amount);
     }
 
@@ -831,14 +843,18 @@ library LibEncumbrance {
     ///         the shared `encumbered` aggregate (tokenId 0), so it is not free
     ///         balance and only a fill or {unlienLendingBalance} releases it.
     ///         Also moves the asset's Set aside total and keeps the keeper
-    ///         feed of funded balances. One of the two writers of the
+    ///         feed of funded balances, and moves the balance's
+    ///         waiting-since time (#4163). One of the two writers of the
     ///         balance; nothing else writes it. The caller MUST already
     ///         hold `amount` free in `owner`'s vault, and then reconciles the
     ///         ledger (`MarketLedgerFacet.syncBalance`).
     function lienLendingBalance(address owner, address lendingAsset, uint256 amount) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.lendingBalance[owner][lendingAsset] += amount;
+        uint256 before = s.lendingBalance[owner][lendingAsset];
+        s.lendingBalance[owner][lendingAsset] = before + amount;
+        // #4163 — the balance's waiting-since time moves with the arrival.
+        LibLendingBalance.noteArrival(owner, lendingAsset, before, amount);
         s.setAsideByAsset[lendingAsset] += amount;
         _lien(owner, lendingAsset, 0, amount);
         LibLendingBalance.syncFeed(owner, lendingAsset);

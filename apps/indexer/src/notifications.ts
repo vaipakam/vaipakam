@@ -277,6 +277,12 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     'companion to the settlement it rides in — that event notifies; the parked leg is shown on both parties\' Activity page',
   SettlementLegReleased:
     'companion to the claim or release that moved the parked leg — shown on both parties\' Activity page',
+  HeldLegParked:
+    'companion to the open-loan payment it rides in (#3396) — that event notifies; the held record is shown on both parties\' Activity page',
+  HeldLegReleased:
+    'companion to the permissionless release that moved the held record (#3396) — shown on both parties\' Activity page',
+  LenderLegPaid:
+    'companion to the settlement step it rides in (#3268) — that step\'s own event notifies; the per-leg record (purpose, principal part, parked) is read from the event, not a separate inbox row',
   LoanInitiatedDetails: 'companion to LoanInitiated (mapped) — no separate row; its terms ride on the loan_matched row (#3719)',
   // #3649 — the added initiation fee an extension charges the borrower-position
   // holder; it fires inside the extension itself.
@@ -309,11 +315,15 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   TakeoverOfferPosted: 'own action — the creator posted an offer for a named loan\'s handover (#3845)',
   LoanSaleOfferLinked: 'internal linkage breadcrumb — no user meaning',
   CollateralAdded: 'own action — the borrower topped up their own collateral',
+  CollateralSwapped:
+    '#4191 — the borrower swapped the whole collateral for an asset the lender agreed to through their slot; a lender inbox row is a follow-up (the lender\'s consent was given beforehand), and the swap is surfaced through activity_events',
+  SwapInSlotSet: 'own action — a slot owner\'s consent to collateral swaps onto the slot\'s asset (#4191)',
   LoanFallbackPending: 'transient — status stays active through the fallback episode',
   LoanCuredFromFallback: 'transient — pairs with LoanFallbackPending',
   LoanPartiallyLiquidated: 'partial-liquidation companion — loan stays ACTIVE with reduced size (NOT terminal), unlike the mapped terminal HFLiquidationTriggered',
   AutoDailyDeducted: 'NFT-rental daily-fee deduction — high-frequency, not per-event notified',
   AutoListOptOutCleared: 'UI-facing auto-list signal — no loan-state notification',
+  AutoListOptedOut: 'UI-facing auto-list signal — no loan-state notification',
   PartialCollateralWithdrawn: 'own action — the borrower withdrew their own excess collateral',
   RepayPartialPeriodAdvanced: 'companion to PartialRepaid (mapped) — no separate row',
   PrepayListingPosted: 'own action — the borrower listed their own collateral for prepay sale',
@@ -906,6 +916,9 @@ const REPLAYED_KINDS: ReadonlySet<string> = new Set([
   // #3719 — the terms and protection rows, and the loan-opened details the
   // `loan_matched` row's terms bag is read from.
   ...TERMS_ALERT_EVENTS,
+  // The vault's manager or recovery change: the archive holds it since the
+  // vault-event scan writes the emitter-checked rows (vaultEventScan.ts).
+  'ProtectionRoleChanged',
   'LoanInitiatedDetails',
   // #3808 — the events that close a waiting gather's row.
   'BorrowingLoanAdded',

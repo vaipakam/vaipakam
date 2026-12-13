@@ -7,6 +7,7 @@ import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
+import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {ListingEscrow} from "../src/vault/ListingEscrow.sol";
@@ -198,6 +199,31 @@ contract VaultOutcomeChecksTest is SetupTest {
         vm.prank(address(lop));
         assertEq(VaipakamVaultImplementation(vault).isValidSignature(h, ""), bytes4(0xffffffff), "not the other protocol");
         assertEq(ptoken.allowance(vault, stranger), 0, "no allowance arose");
+    }
+
+    /// @notice VLT-066 — while the platform is paused every order the vault
+    ///         made reads as unsigned, to the protocol it names too; the
+    ///         unpause brings it back.
+    /// @custom:spec VLT-066 functional
+    /// @custom:spec VLT-066 extra
+    function test_vlt066_ordersReadAsUnsignedInAPause() public {
+        bytes32 seaportHash = RegistrarProbeFacet(address(diamond)).probeRegisterSeaport(vault, _listing(vault), bytes32(0));
+        bytes32 limitHash = RegistrarProbeFacet(address(diamond)).probeRegisterLimit(vault, _limit(vault));
+        VaipakamVaultImplementation v = VaipakamVaultImplementation(vault);
+        vm.prank(address(seaport));
+        assertEq(v.isValidSignature(seaportHash, ""), bytes4(0x1626ba7e), "before the pause");
+
+        AdminFacet(address(diamond)).pause();
+        vm.prank(address(seaport));
+        assertEq(v.isValidSignature(seaportHash, ""), bytes4(0xffffffff), "a listing is unsigned in a pause");
+        vm.prank(address(lop));
+        assertEq(v.isValidSignature(limitHash, ""), bytes4(0xffffffff), "an order is unsigned in a pause");
+
+        AdminFacet(address(diamond)).unpause();
+        vm.prank(address(seaport));
+        assertEq(v.isValidSignature(seaportHash, ""), bytes4(0x1626ba7e), "back after the pause");
+        vm.prank(address(lop));
+        assertEq(v.isValidSignature(limitHash, ""), bytes4(0x1626ba7e));
     }
 
     /// @notice A listing whose offerer is not this vault (or its own escrow

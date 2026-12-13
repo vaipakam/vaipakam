@@ -279,6 +279,10 @@ contract DeployArtifactCompletenessTest is Test {
     function test_EveryLoupeFacetAddress_IsRecordedInTheArtifact() public {
         uint256[] memory ids = _chainIds();
         for (uint256 c; c < ids.length; ++c) {
+            // #4365 — each network's deploy from the same state: the plan
+            // rows of one namespace land at one address, so a second deploy
+            // in the namespace would find them taken.
+            uint256 snap = vm.snapshotState();
             (address diamond, string memory artifactJson) =
                 _deployWritingArtifact("every-loupe-facet-address", ids[c]);
 
@@ -301,6 +305,7 @@ contract DeployArtifactCompletenessTest is Test {
                     )
                 );
             }
+            vm.revertToState(snap);
         }
     }
 
@@ -330,6 +335,10 @@ contract DeployArtifactCompletenessTest is Test {
     function test_DiamondCutFacet_IsRecordedAlthoughUnenumerated() public {
         uint256[] memory ids = _chainIds();
         for (uint256 c; c < ids.length; ++c) {
+            // #4365 — each network's deploy from the same state: the plan
+            // rows of one namespace land at one address, so a second deploy
+            // in the namespace would find them taken.
+            uint256 snap = vm.snapshotState();
         (address diamond, string memory artifactJson) =
             _deployWritingArtifact("diamond-cut-facet", ids[c]);
 
@@ -357,6 +366,7 @@ contract DeployArtifactCompletenessTest is Test {
                 ": diamondCutFacet is installed by the constructor but appears under no `.facets.*` key in addresses.json - facetAddresses() cannot see it, so nothing else would have caught this"
             )
         );
+            vm.revertToState(snap);
         }
     }
 

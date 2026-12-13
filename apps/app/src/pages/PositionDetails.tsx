@@ -8,6 +8,7 @@
  *   lender  + repaid   → Claim principal + interest
  *   lender  + defaulted→ Claim the collateral
  */
+import { PositionTokenShort } from '../components/PositionTokenShort';
 import {
   useCallback,
   useEffect,
@@ -152,6 +153,7 @@ import {
   usableLiveData,
 } from '../lib/types';
 import { tipAware } from '../chain/railHealth';
+import { PositionApprovalNotice } from '../components/PositionApprovalNotice';
 
 type Action = 'repay' | 'claim-borrower' | 'claim-lender' | null;
 /** The page's inline confirm surfaces — ONE open at a time, so two
@@ -1379,6 +1381,13 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   };
   const view = loanStateView(row);
   const isRental = row.assetType !== AssetType.ERC20;
+  // #4321 — the loan amount the network fee card states beside the fee
+  // (a rental has no token amount, so no share).
+  const feeLoanStep = {
+    loan: isRental
+      ? null
+      : { asset: row.lendingAsset as `0x${string}`, amount: BigInt(row.principal) },
+  };
   // Judged on the RECONCILED status (live override folded in): a loan
   // the chain already knows is terminal must not show the hold card
   // even while the indexed row lags (Codex #1511 r1 P2).
@@ -2213,7 +2222,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
             return;
           }
         }
-        await write('repayLoan', [BigInt(row.loanId)]);
+        await write('repayLoan', [BigInt(row.loanId)], { loanStep: feeLoanStep });
         setClosedThisSession(true);
         setDoneMessage(
           isRental
@@ -2353,7 +2362,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         amount: wei,
       });
       setPhase('submitting');
-      await write('addCollateral', [BigInt(row.loanId), wei]);
+      await write('addCollateral', [BigInt(row.loanId), wei], { loanStep: feeLoanStep });
       setDoneMessage(copy.positions.details.done.collateralAdded);
       setCollateralInput('');
       setConfirmingSurface(null);
@@ -2514,7 +2523,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         return;
       }
       setPhase('submitting');
-      const { receipt: releaseReceipt } = await write('partialWithdrawCollateral', [BigInt(row.loanId), wei]);
+      const { receipt: releaseReceipt } = await write('partialWithdrawCollateral', [BigInt(row.loanId), wei], {
+        loanStep: feeLoanStep,
+      });
       setDoneMessage(withPayoutOutcome(copy.positions.details.done.collateralWithdrawn, releaseReceipt.logs, undefined));
       setWithdrawInput('');
       setConfirmingSurface(null);
@@ -2707,7 +2718,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           return;
         }
       }
-      await write('repayPartial', [BigInt(row.loanId), wei]);
+      await write('repayPartial', [BigInt(row.loanId), wei], { loanStep: feeLoanStep });
       setDoneMessage(copy.positions.details.done.partialRepaid);
       setPartialInput('');
       setConfirmingSurface(null);
@@ -2809,7 +2820,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           return;
         }
       }
-      await write('precloseDirect', [BigInt(row.loanId)]);
+      await write('precloseDirect', [BigInt(row.loanId)], { loanStep: feeLoanStep });
       setClosedThisSession(true);
       setDoneMessage(copy.preclose.done);
       setConfirmingSurface(null);
@@ -3053,6 +3064,17 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           freshBorrowerOwner !== 'burned' &&
           address.toLowerCase() === freshBorrowerOwner.toLowerCase()));
 
+  /** #3721 — whether the connected wallet holds a position token now. The
+   *  owner comes from `freshData(nftOwners)`: a failed refetch disqualifies
+   *  the cached owner (TanStack keeps it through the error), so a former
+   *  holder is never shown an approval as theirs. A retired token or an
+   *  unread owner is not held. */
+  const walletHoldsToken = (owner: string | undefined) =>
+    owner !== undefined &&
+    owner !== 'burned' &&
+    address !== undefined &&
+    owner.toLowerCase() === address.toLowerCase();
+
   return (
     <div className="stack">
       <div className="spread">
@@ -3082,6 +3104,19 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         </div>
         <span className={`badge badge-${view.badge}`}>{loanStateLabel(view, copy.loanState)}</span>
       </div>
+
+      {/* #3721 — a position token this wallet holds that carries a
+          transfer approval: who, what it can do, and its removal. */}
+      <PositionApprovalNotice
+        tokenId={row.lenderTokenId}
+        side="lender"
+        held={walletHoldsToken(freshData(nftOwners)?.lenderOwner)}
+      />
+      <PositionApprovalNotice
+        tokenId={row.borrowerTokenId}
+        side="borrower"
+        held={walletHoldsToken(freshData(nftOwners)?.borrowerOwner)}
+      />
 
       {statusIsReconciled &&
       row.status !== 'active' &&
@@ -3231,15 +3266,22 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
             // to the verifier so its holder can prove (or a buyer can
             // check) exactly what it controls.
             <div className="receipt-row">
-              <dt>{copy.nftVerifier.positionRowLabel}</dt>
+              <dt>{copy.positionLookup.positionRowLabel}</dt>
               <dd>
                 <Link
-                  to={`/nft/${role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}`}
+                  // #4358 — the network is named in the link: token ids
+                  // repeat across networks.
+                  to={`/positions/token/${readChain.chainId}/${role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}`}
                 >
                   #{role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}
                 </Link>{' '}
+                <PositionTokenShort
+                  tokenId={role === 'lender' ? row.lenderTokenId : row.borrowerTokenId}
+                  chainId={readChain.chainId}
+                  networkName={readChain.name}
+                />{' '}
                 <span className="muted">
-                  {copy.nftVerifier.positionRowNote(role)}
+                  {copy.positionLookup.positionRowNote(role)}
                 </span>
               </dd>
             </div>
@@ -3373,6 +3415,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           principal={principal}
           enabled={pageCadence !== 0}
           scheduled={pageCadence !== undefined && pageCadence !== 0}
+          feeLoanStep={feeLoanStep}
           busy={busy}
           setBusy={setBusy}
         />
@@ -4326,6 +4369,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           // because an `unknown` the page imposed was not resolved from
           // those facts and must not be dated as if it were.
           resolvedBlock={saleHoldResolving ? undefined : forcedCloseReads.block}
+          feeLoanStep={feeLoanStep}
           matchFallback={forcedCloseMatchFallback}
           internalMatchEnabled={forcedCloseReads.internalMatchEnabled}
           swapToRepayPossible={forcedCloseSwapToRepayPossible}

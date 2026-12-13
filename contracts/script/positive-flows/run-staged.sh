@@ -24,8 +24,9 @@
 #   ONLY_SCENARIO=PF-090 bash script/positive-flows/run-staged.sh PositiveFlowsBasicLifecycle
 #
 # RPC_URL picks the chain (default http://localhost:8545). Any chain the module
-# itself accepts works ({RehearsalChain}): on a local Anvil the wait is a
-# clock step, elsewhere the script waits until the chain's own clock has
+# itself accepts works ({RehearsalChain}): on a local Anvil, or a deploy
+# rehearsal's fork (a node carrying the local-node marker), the wait is a
+# clock step (STAGED_CLOCK_CMD <target-time>, when set, moves it instead), elsewhere the script waits until the chain's own clock has
 # passed it. A record left by a run that stopped is resumed: a stage refuses
 # to run on top of a stage whose broadcast did not land whole, and names the
 # record to remove for a fresh run. A run that changed a protocol setting
@@ -77,6 +78,14 @@ done
 chain_id="$(cast chain-id --rpc-url "$RPC")"
 anvil=false
 [ "$chain_id" = "31337" ] && anvil=true
+# A deploy rehearsal's fork (#3896) presents the real chain id and carries the
+# local-node marker: its waits are clock steps too. The rehearsal keeps ONE
+# clock across its forks, so it hands its own clock command in
+# STAGED_CLOCK_CMD (called with the target time); without one, only this node
+# is stepped.
+# shellcheck source=../lib/rehearsal.sh
+source "$SCRIPT_DIR/../lib/rehearsal.sh"
+if ! $anvil && rehearsal_node_has_marker "$RPC"; then anvil=true; fi
 
 record_path() {
   # The record lives beside the chain's deployment artifact; the module
@@ -97,9 +106,13 @@ wait_until() {   # $1 = the chain time to wait for
   now="$(cast block latest --field timestamp --rpc-url "$RPC")"
   [ "$now" -ge "$target" ] && return
   if $anvil; then
-    echo "== stepping the Anvil clock by $((target - now))s =="
-    cast rpc evm_increaseTime "$((target - now))" --rpc-url "$RPC" >/dev/null
-    cast rpc evm_mine --rpc-url "$RPC" >/dev/null
+    echo "== stepping the clock by $((target - now))s =="
+    if [ -n "${STAGED_CLOCK_CMD:-}" ]; then
+      $STAGED_CLOCK_CMD "$target"
+    else
+      cast rpc evm_increaseTime "$((target - now))" --rpc-url "$RPC" >/dev/null
+      cast rpc evm_mine --rpc-url "$RPC" >/dev/null
+    fi
     return
   fi
   if [ "$((target - now))" -gt "$MAX_WAIT_SECONDS" ]; then

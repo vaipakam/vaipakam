@@ -23,6 +23,17 @@ interface ChainMeta {
   name: string;
   blockExplorer: string;
   nativeGasSymbol: string;
+  /** #4321 — before the wallet prompt of a step that opens or changes a
+   *  loan, pause on a card stating the step's estimated network fee (in
+   *  the network's coin, in the unit of account and as a share of the
+   *  loan amount). A per-network setting, listed on the Help page: on
+   *  where the fee is large enough to weigh against the loan (Ethereum),
+   *  off where it is not, since the card is an extra tap. */
+  networkFeeConfirm: boolean;
+  /** #4321 — the network also charges a data fee for posting the
+   *  transaction to Ethereum, which the gas estimate times the gas price
+   *  leaves out (the OP-stack networks). The card says so where it shows. */
+  l1DataFee: boolean;
 }
 
 /** Chains app knows how to describe. Order = display order
@@ -34,48 +45,64 @@ const CHAIN_META: readonly ChainMeta[] = [
     name: 'Ethereum',
     blockExplorer: 'https://etherscan.io',
     nativeGasSymbol: 'ETH',
+    networkFeeConfirm: true,
+    l1DataFee: false,
   },
   {
     chainId: 8453,
     name: 'Base',
     blockExplorer: 'https://basescan.org',
     nativeGasSymbol: 'ETH',
+    networkFeeConfirm: false,
+    l1DataFee: true,
   },
   {
     chainId: 42161,
     name: 'Arbitrum',
     blockExplorer: 'https://arbiscan.io',
     nativeGasSymbol: 'ETH',
+    networkFeeConfirm: false,
+    l1DataFee: false,
   },
   {
     chainId: 10,
     name: 'Optimism',
     blockExplorer: 'https://optimistic.etherscan.io',
     nativeGasSymbol: 'ETH',
+    networkFeeConfirm: false,
+    l1DataFee: true,
   },
   {
     chainId: 56,
     name: 'BNB Chain',
     blockExplorer: 'https://bscscan.com',
     nativeGasSymbol: 'BNB',
+    networkFeeConfirm: false,
+    l1DataFee: false,
   },
   {
     chainId: 84532,
     name: 'Base Sepolia',
     blockExplorer: 'https://sepolia.basescan.org',
     nativeGasSymbol: 'ETH',
+    networkFeeConfirm: false,
+    l1DataFee: true,
   },
   {
     chainId: 421614,
     name: 'Arbitrum Sepolia',
     blockExplorer: 'https://sepolia.arbiscan.io',
     nativeGasSymbol: 'ETH',
+    networkFeeConfirm: false,
+    l1DataFee: false,
   },
   {
     chainId: 97,
     name: 'BNB Testnet',
     blockExplorer: 'https://testnet.bscscan.com',
     nativeGasSymbol: 'BNB',
+    networkFeeConfirm: false,
+    l1DataFee: false,
   },
 ];
 
@@ -91,6 +118,10 @@ export interface SupportedChain {
   blockExplorer: string;
   testnet: boolean;
   nativeGasSymbol: string;
+  /** See `ChainMeta.networkFeeConfirm` (#4321). */
+  networkFeeConfirm: boolean;
+  /** See `ChainMeta.l1DataFee` (#4321). */
+  l1DataFee: boolean;
   diamondAddress: `0x${string}`;
   /** #3205 — this chain's PositionNFT and Diamond. Read through
    *  `contracts/positionNft`. Building it refuses a deployment record
@@ -119,6 +150,8 @@ export const SUPPORTED_CHAINS: readonly SupportedChain[] = CHAIN_META.flatMap(
         // there (#1724).
         testnet: !isMainnetChain(meta.chainId),
         nativeGasSymbol: meta.nativeGasSymbol,
+        networkFeeConfirm: meta.networkFeeConfirm,
+        l1DataFee: meta.l1DataFee,
         diamondAddress: deployment.diamond as `0x${string}`,
         positionNft: positionNftSurface(deployment),
         deployBlock: deployment.deployBlock ?? 0,

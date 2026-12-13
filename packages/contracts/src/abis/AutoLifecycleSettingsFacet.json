@@ -122,25 +122,6 @@
   },
   {
     "type": "function",
-    "name": "getAutoLendConsent",
-    "inputs": [
-      {
-        "name": "user",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "getAutoOptInOnNewLoan",
     "inputs": [
       {
@@ -361,19 +342,6 @@
         "name": "maxNewExpiry",
         "type": "uint64",
         "internalType": "uint64"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "setAutoLendConsent",
-    "inputs": [
-      {
-        "name": "enabled",
-        "type": "bool",
-        "internalType": "bool"
       }
     ],
     "outputs": [],
@@ -687,25 +655,6 @@
   },
   {
     "type": "event",
-    "name": "AutoLendConsentChanged",
-    "inputs": [
-      {
-        "name": "user",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "enabled",
-        "type": "bool",
-        "indexed": false,
-        "internalType": "bool"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
     "name": "AutoOptInOnNewLoanChanged",
     "inputs": [
       {
@@ -876,11 +825,6 @@
         "internalType": "uint256"
       }
     ]
-  },
-  {
-    "type": "error",
-    "name": "AutoLendDisabled",
-    "inputs": []
   },
   {
     "type": "error",
@@ -1062,6 +1006,11 @@
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "SanctionsOracleUnavailable",
+    "inputs": []
   },
   {
     "type": "error",

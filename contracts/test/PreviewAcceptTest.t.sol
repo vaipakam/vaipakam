@@ -429,6 +429,13 @@ contract PreviewAcceptTest is SetupTest {
         // we plant a mock at a known address and tell it to flag the
         // borrower only.
         address sanctionsOracle = makeAddr("sanctions-oracle");
+        // #3929: the setter probes the screen, so it needs code and an answer.
+        vm.etch(sanctionsOracle, hex"00");
+        vm.mockCall(
+            sanctionsOracle,
+            abi.encodeWithSelector(ISanctionsList.isSanctioned.selector),
+            abi.encode(false)
+        );
         vm.mockCall(
             sanctionsOracle,
             abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, borrower),
@@ -462,6 +469,13 @@ contract PreviewAcceptTest is SetupTest {
         });
 
         address sanctionsOracle = makeAddr("sanctions-oracle");
+        // #3929: the setter probes the screen, so it needs code and an answer.
+        vm.etch(sanctionsOracle, hex"00");
+        vm.mockCall(
+            sanctionsOracle,
+            abi.encodeWithSelector(ISanctionsList.isSanctioned.selector),
+            abi.encode(false)
+        );
         vm.mockCall(
             sanctionsOracle,
             abi.encodeWithSelector(ISanctionsList.isSanctioned.selector, lender),

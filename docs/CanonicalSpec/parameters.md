@@ -80,7 +80,7 @@ The ids are permanent.
 | PRM-087 | The most signers a protected account may have | 5 | signers | Fixed | Nobody | None | VLT-430 |
 | PRM-088 | The most destinations a protected account may name | 5 | destinations | Fixed | Nobody | None | VLT-440 |
 | PRM-089 | The least signers an account needs before their majority may replace its owner wallet | 3 | signers | Fixed | Nobody | None | VLT-450 |
-| PRM-090 | The most payouts that may wait at once for a protected account | 16 | payouts | Fixed | Nobody | None | VLT-530 |
+| PRM-090 | The most rows that may wait at once in a vault's queue, for any account | 16 | rows | Fixed | Nobody | None | VLT-530, VLT-701 |
 | PRM-091 | The longest period of a scheduled payment, a whole number of days | 366 | days | Fixed | Nobody | None | VLT-540 |
 | PRM-092 | The most periods a scheduled payment may have | 60 | periods | Fixed | Nobody | None | VLT-540 |
 | PRM-093 | The most scheduled payments a protected account may hold that have not ended | 5 | scheduled payments | Fixed | Nobody | None | VLT-540, VLT-545 |
@@ -98,12 +98,13 @@ The ids are permanent.
 | PRM-105 | The silent time of an outside source | 7 | days | To be stated | Governance | The delay of the setting | PRC-548 |
 | PRM-106 | The longest one episode of unreadable sequencer state counts as an outage | 7 | days | To be stated | Governance | The delay of the setting | PLT-090 |
 | PRM-107 | The withdrawal threshold: what a vault may withdraw to a wallet within the limit's window before a withdrawal waits | 1,000 | units of account | 100 to 50,000 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059 |
-| PRM-108 | The withdrawal delay | 24 | hours | 12 to 72 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059 |
+| PRM-108 | The withdrawal delay | 24 | hours | 12 to 72 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059, VLT-157 |
 | PRM-109 | The limit's window | 24 | hours | Fixed | Nobody | None | VLT-054, VLT-059 |
 | PRM-110 | A vault's room for one asset, refilling evenly over the limit's window | 250,000 | units of account | Above the withdrawal threshold. A full refill takes no less than 1 hour | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-055, VLT-059 |
 | PRM-111 | The NFT count: the NFTs a vault may withdraw within the limit's window | 20 | NFTs | 5 to 500 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-057, VLT-059 |
 | PRM-112 | The platform's room for one asset, refilling evenly over the limit's window | 2,000,000. At a mainnet's launch 500,000, raised as balances grow | units of account | Never below 2 times a vault's room (PRM-110) | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-055, VLT-059 |
 | PRM-113 | The trusted withdrawal addresses a vault may hold | 5 | addresses | 1 to 10 | Governance | A lowering applies when made and removes no address already trusted. A raising waits 3 days more | VLT-095, VLT-098 |
+| PRM-114 | The cross-check silence wait | 1 | hours | 30 minutes to 6 hours | The guard's owner | The guard's delay | PRC-113, PRC-115 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
 that lies inside PRM-004, are other parameters. They are owed by the close-out rules.

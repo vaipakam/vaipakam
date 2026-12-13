@@ -32,6 +32,12 @@ interface IVaipakamErrors {
     error RewardMigrationFailed();
     error NFTMintFailed();
     error NFTStatusUpdateFailed();
+    /// @notice #4325 — the self-call that latches an offer's keepers onto
+    ///         its new loan failed without a reason of its own.
+    error KeeperLatchFailed();
+    /// @notice The self-call that records an opened loan and emits its
+    ///         details event failed without a reason (W6b seam move).
+    error OpenedLoanRecordFailed();
     error NFTRenterUpdateFailed();
     error NFTTransferFailed();
     error VaultResolutionFailed();
@@ -81,6 +87,10 @@ interface IVaipakamErrors {
     ///      unset OR returned an error. Fail-safe: refuse to execute
     ///      until the oracle is reachable.
     error SanctionsOracleUnavailable();
+    /// @notice #3929 — `setSanctionsOracle` was given a non-zero address
+    ///         that does not answer a sanctions read (no code, a failed probe,
+    ///         or a return that is not one well-formed bool).
+    error SanctionsOracleInvalid(address oracle);
     /// @dev Stuck-token recovery: caller's vault is already locked
     ///      under a previously-recorded sanctioned-source ban; the
     ///      ban hasn't lifted (oracle still flags the source).
@@ -111,6 +121,30 @@ interface IVaipakamErrors {
     error NotBorrower();
     error NotLender();
     error NotNFTOwner();
+    /// @notice #4211 — a repayment or a collateral top-up from the vault was
+    ///         asked while the loan's collateral sits in
+    ///         `collateralVaultOwner`'s vault, not the caller's (the position
+    ///         was not consolidated). The wallet steps stay open.
+    error CollateralNotInCallersVault(uint256 loanId, address collateralVaultOwner);
+    /// @notice #4211 — a movement out of the vault of loan `loanId`'s
+    ///         borrower side (a repayment or renewal paid from the vault, a
+    ///         sale or listing of the collateral, any step the platform does
+    ///         not force) was asked before the holder had held the side for
+    ///         the withdrawal delay in force, counted from the later of the
+    ///         loan's opening and the holder's receipt of the side. It opens
+    ///         at `opensAt`. A repayment from a wallet, a reserve draw and
+    ///         every step the platform forces stay open.
+    error BorrowerSideNewlyHeld(uint256 loanId, uint256 opensAt);
+    /// @notice #4211 — a movement into the Diamond named no loan (`ref` 0)
+    ///         though its reason is not one that concerns no loan. Every loan
+    ///         route names its loan; should be impossible.
+    error OutflowLoanUnnamed(uint8 class_, uint8 reason);
+    /// @notice #4211 — a vault grant named no loan or offer (`ref` 0).
+    ///         Should be impossible.
+    error GrantLoanUnnamed(uint8 class_);
+    /// @notice #4211 — the every-account withdrawal delay asked is outside
+    ///         12 to 72 hours.
+    error WithdrawalDelayOutOfRange(uint256 delay);
     /// @notice #594 — a standalone consolidation was attempted on a position in
     ///         an excluded live state (e.g. FallbackPending, a live prepay
     ///         listing, or a live swap-to-repay intent). Eager hooks skip these
@@ -214,6 +248,10 @@ interface IVaipakamErrors {
     ///         {LibAuth.requireActiveKeeper}, the one gate every such entry
     ///         point uses.
     error KeepersPaused();
+    /// @notice #4325 — governance stopped this keeper address for every
+    ///         account (`AdminFacet.stopKeeper`), so it may not act as a
+    ///         keeper, and no one may newly approve it.
+    error KeeperStopped(address keeper);
     error KeeperAlreadyApproved();
     error KeeperNotApproved();
     error KeeperWhitelistFull();
@@ -1905,4 +1943,61 @@ interface IVaipakamErrors {
     ///         nothing; the holder keeps the token and may still cancel the
     ///         offer and collect what it holds.
     error HandoverOfferTokenMoved(uint256 offerId, address holder, address creator);
+
+    /// @notice A position may not come to an aggregator adapter except by its
+    ///         own slot's fill: no transfer of a position token into one, and
+    ///         no sale or takeover with one as the incoming lender. The
+    ///         adapter's share price counts everything its vault holds in the
+    ///         lending asset, which is right only while every position it
+    ///         holds is one its slot opened.
+    error PositionToAggregatorAdapter(address adapter);
+
+    // ─── The accept-terms check (#662) ─────────────────────────────────
+    // Raised by `OfferAcceptTermsFacet` (split off `OfferAcceptFacet` for
+    // EIP-170 room). Declared here, not on the facet, so every facet's ABI,
+    // and so the accept facet's, still decodes them.
+
+    /// @notice A field of the signed `AcceptTerms` did not equal the stored
+    ///         offer's value (or its role-correct endpoint). `field` is a 1-based
+    ///         index identifying the first diverging field, so the frontend can
+    ///         point the acceptor at exactly what drifted between what they
+    ///         signed and what the chain holds. A `uint8` (not a `bytes32` tag)
+    ///         to keep the accept facet under the EIP-170 size limit when it was
+    ///         declared there. Legend:
+    ///         1 offerKey · 2 offerCreator · 3 offerType · 4 lendingAsset ·
+    ///         5 collateralAsset · 6 amount · 7 collateralAmount ·
+    ///         8 interestRateBps · 9 durationDays · 10 tokenId ·
+    ///         11 collateralTokenId · 12 quantity · 13 collateralQuantity ·
+    ///         14 assetType · 15 collateralAssetType · 16 prepayAsset ·
+    ///         17 useFullTermInterest · 18 allowsPartialRepay ·
+    ///         19 allowsPrepayListing · 20 allowsParallelSale ·
+    ///         21 refinanceTargetLoanId · 22 parallelSaleOrderHash ·
+    ///         23 periodicInterestCadence · 24 linkedLoanId.
+    error OfferTermsMismatch(uint8 field);
+    /// @notice The EIP-712 `AcceptTerms` signature did not verify for
+    ///         `terms.acceptor` (ECDSA or ERC-1271).
+    error AcceptSignatureInvalid();
+    /// @notice `terms.acceptor` was not the account whose funds move on this
+    ///         accept (the direct caller, or the resolved signed-offer
+    ///         acceptor) — the digest is bound to one account by design.
+    ///         Parameterless to keep the facet under EIP-170 (the caller holds
+    ///         both addresses); same rationale for the two below.
+    error AcceptorMismatch();
+    /// @notice `terms.nonce` was already consumed by `terms.acceptor` — a
+    ///         captured acceptance signature cannot be replayed.
+    error AcceptNonceUsed();
+
+    /// @notice #3396 — the lender side's terminal claim waits while `count`
+    ///         open-loan records parked on `loanId` are not yet released:
+    ///         the claim's amount is the sum of every arrival, so it pays
+    ///         only once each record has reached the held store. Release each
+    ///         with {SettlementLegFacet.releaseParkedHeldLeg}. Raised by the
+    ///         one final-claim step ({LibLenderSide.markFinalClaimed}), so
+    ///         every terminal of the lender side waits alike.
+    error HeldLenderLegsParked(uint256 loanId, uint256 count);
+    /// @notice #3396 — a parked leg's lien would take `owner`'s liened figure
+    ///         in `asset` (`liened` now, plus `amount`) above what the vault
+    ///         holds (`holding`). Every park checks the free balance first, so
+    ///         this marks a sizing fault; the step is refused and moves nothing.
+    error ParkedLegOverLiened(address owner, address asset, uint256 amount, uint256 liened, uint256 holding);
 }

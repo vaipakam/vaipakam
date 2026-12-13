@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibSignedOffer} from "../libraries/LibSignedOffer.sol";
 import {LibAcceptTerms} from "../libraries/LibAcceptTerms.sol";
 import {LibPermit2, ISignatureTransfer} from "../libraries/LibPermit2.sol";
@@ -9,6 +10,7 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {OfferMaterializeFacet} from "./OfferMaterializeFacet.sol";
 import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
+import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
 /**
@@ -32,12 +34,11 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *             From`, the offer hash bound as the witness, so ONE Permit2
  *             signature authorizes the pull AND the terms (AON-only).
  *
- *         **Acceptor injection.** Filling routes through the cross-facet
+ *         **The taker.** Filling routes through the cross-facet
  *         `acceptOfferInternal`, where `msg.sender` is the diamond. The real
- *         counterparty is injected into `s.signedOfferAcceptor` immediately
- *         before that call and cleared immediately after, so `_acceptOffer`
- *         resolves the acceptor to the real caller (same mechanism the
- *         matcher's `matchOverride.counterparty` uses).
+ *         counterparty travels in the carried fill's `taker` (#3851,
+ *         `LibCarried`), so `_acceptOffer` resolves the acceptor to the real
+ *         caller (a match carries its counterparty the same way).
  *
  *         v0.5 is DIRECT counterparty accept = full consume (AON semantics);
  *         partial fills arrive with the matcher phase. `signedOfferFilled` is
@@ -97,7 +98,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         // #662 — bind the acceptor's signed terms against the materialized
         // offer. `offerKey` is the signed-offer order hash (no offerId existed
         // at sign time); the acceptor is `msg.sender`, the filling counterparty.
-        OfferAcceptFacet(address(this)).verifyAndBindAccept(
+        OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             offerId, orderHash, terms, acceptSig, msg.sender
         );
         loanId = _routeAccept(offerId, terms.riskAndTermsConsent);
@@ -134,7 +135,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.storageSlot().signedOfferFilled[orderHash] = LibSignedOffer.ceilingOf(o);
         uint256 offerId = _materializeWallet(o, permit, orderHash, permitSig);
         // #662 — bind the acceptor's signed terms against the materialized offer.
-        OfferAcceptFacet(address(this)).verifyAndBindAccept(
+        OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             offerId, orderHash, terms, acceptSig, msg.sender
         );
         loanId = _routeAccept(offerId, terms.riskAndTermsConsent);
@@ -145,6 +146,10 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice A signer cancelled one of their signed offers on-chain.
     event SignedOfferCancelled(bytes32 indexed orderHash, address indexed signer);
+    /// @notice #3973 — `account` voided its accept-terms nonce `nonce`.
+    event AcceptNonceVoided(address indexed account, uint256 nonce);
+    /// @notice #3973 — `account` voided its adoption nonce `nonce`.
+    event AdoptionNonceVoided(address indexed account, uint256 nonce);
     /// @notice A signer batch-invalidated a signed-offer nonce.
     event SignedOfferNonceBurned(address indexed signer, uint256 nonce);
     /// @notice #3327 — a signer raised their cancel floor: every signed offer
@@ -157,10 +162,11 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice Cancel a signed offer on-chain (the secure cancellation — a
     ///         free off-chain delete only hides it). Marks the order hash
-    ///         consumed so no fill can bind it. Signer-only.
+    ///         consumed so no fill can bind it. Signer-only. Voiding a
+    ///         signature stays open while the platform is paused (#3969,
+    ///         VLT-183).
     function cancelSignedOffer(LibSignedOffer.SignedOffer calldata o)
         external
-        whenNotPaused
     {
         if (msg.sender != o.signer) revert NotSignedOfferSigner();
         bytes32 orderHash = LibSignedOffer.hashStruct(o);
@@ -170,7 +176,8 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @notice Batch-invalidate a signed-offer nonce — cancels EVERY live
     ///         signed offer the caller signed carrying this nonce at once.
-    function invalidateSignedOfferNonce(uint256 nonce) external whenNotPaused {
+    ///         Stays open while the platform is paused (#3969, VLT-183).
+    function invalidateSignedOfferNonce(uint256 nonce) external {
         LibVaipakam.storageSlot().signedOfferNonceUsed[msg.sender][nonce] = true;
         emit SignedOfferNonceBurned(msg.sender, nonce);
     }
@@ -178,12 +185,33 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     /// @notice #3327 — cancel EVERY signed offer the caller signed with a
     ///         nonce below `floor`, in one transaction (the response to a key
     ///         scare or a sharp market move). The floor only rises, so a
-    ///         cancelled offer never comes back.
-    function cancelSignedOffersBelow(uint256 floor) external whenNotPaused {
+    ///         cancelled offer never comes back. Stays open while the
+    ///         platform is paused (#3969, VLT-183).
+    function cancelSignedOffersBelow(uint256 floor) external {
         uint256 current = LibVaipakam.storageSlot().signedOfferNonceFloor[msg.sender];
         if (floor <= current) revert SignedOfferCancelFloorNotRaised(floor, current);
         LibVaipakam.storageSlot().signedOfferNonceFloor[msg.sender] = floor;
         emit SignedOfferCancelFloorRaised(msg.sender, floor);
+    }
+
+    /// @notice #3973 (VLT-183) — void one of the caller's own accept-terms
+    ///         nonces, so an AcceptTerms signature carrying it is never
+    ///         accepted. Only ever refuses an accept: open while the platform
+    ///         is paused, with no screen.
+    function voidAcceptNonce(uint256 nonce) external {
+        LibVaipakam.storageSlot().acceptNonceUsed[msg.sender][nonce] = true;
+        emit AcceptNonceVoided(msg.sender, nonce);
+    }
+
+    /// @notice #3973 (VLT-183) — void the caller's next adoption
+    ///         acknowledgement nonce by moving it on by one, so an unused
+    ///         acknowledgement signed with it is never accepted. Open while
+    ///         the platform is paused, with no screen.
+    function voidAdoptionNonce() external {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        uint256 voided = s.recoveryNonce[msg.sender];
+        s.recoveryNonce[msg.sender] = voided + 1;
+        emit AdoptionNonceVoided(msg.sender, voided);
     }
 
     // ─── Views ───────────────────────────────────────────────────────────
@@ -453,25 +481,24 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         offerId = abi.decode(res, (uint256));
     }
 
-    /// @dev Inject the real acceptor, route the fill through the shared
-    ///      `acceptOfferInternal` plumbing, then ALWAYS clear the injection.
+    /// @dev Route the fill through the shared `acceptOfferInternal` plumbing
+    ///      with the real acceptor carried as the fill's `taker` (#3851).
     ///      `acceptOfferInternal` is gated `msg.sender == address(this)`; the
-    ///      self-call satisfies it. `_acceptOffer` reads `signedOfferAcceptor`
-    ///      and resolves the acceptor to `msg.sender` (the original caller).
+    ///      self-call satisfies it. `_acceptOffer` resolves the acceptor to
+    ///      the taker (the original caller).
     function _routeAccept(uint256 offerId, bool acceptorConsent)
         private
         returns (uint256 loanId)
     {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.signedOfferAcceptor = msg.sender;
+        // The caller is the taker: carried to the accept in its fill (#3851).
         bytes memory res = _selfCall(
             abi.encodeWithSelector(
                 OfferAcceptFacet.acceptOfferInternal.selector,
                 offerId,
-                acceptorConsent
+                acceptorConsent,
+                LibCarried.taken(msg.sender)
             )
         );
-        s.signedOfferAcceptor = address(0);
         loanId = abi.decode(res, (uint256));
     }
 

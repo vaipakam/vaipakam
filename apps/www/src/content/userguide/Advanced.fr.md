@@ -141,11 +141,11 @@ qu'une moyenne sur toute la vie du prêt les aurait conservés. Le
 changement a renforcé la défense contre le rechargement bref et
 raccourci la mémoire.
 
-**Cela vaut pour le yield-fee du prêteur.** Le taux de l'emprunteur sur les
+**Cela vaut pour le interest-fee du prêteur.** Le taux de l'emprunteur sur les
 frais d'initiation est lu une seule fois, à l'acceptation du prêt ; ensuite, ni
 un retrait ni un rechargement ne le modifient.
 
-La remise s'applique au yield-fee du prêteur au moment du
+La remise s'applique au interest-fee du prêteur au moment du
 règlement et au Loan Initiation Fee de l'emprunteur, où elle est
 une **réduction directe des frais que tu paies dans l'actif
 prêté**, appliquée à l'acceptation du prêt. Aucun VPFI n'est
@@ -162,7 +162,7 @@ rabais à réclamer ensuite.
 > qui ne peut pas arriver.
 
 > **Le gas du réseau est séparé.** La remise ci-dessus s'applique
-> aux **frais de protocole** de Vaipakam (yield-fee
+> aux **frais de protocole** de Vaipakam (interest-fee
 > `{liveValue:treasuryFeeBps}` %, Loan Initiation Fee). Les **frais de gas du
 > réseau blockchain** que requiert chaque action on-chain — payés
 > aux validateurs sur Base / Sepolia / Arbitrum / etc. lors de la
@@ -709,7 +709,7 @@ pouvez pas accidentellement le cocher sur une offre non éligible.
   remboursement au moment du remplissage : le prêt devient
   remboursé ; le dû du prêteur (le coupon complet quand le prêt a
   été créé avec `useFullTermInterest = true`, sinon les intérêts
-  accumulés jusque-là, plus toute remise sur les frais de rendement
+  accumulés jusque-là, plus toute remise sur les frais sur intérêts
   du prêteur) est placé dans le vault du prêteur et payé au
   détenteur actuel de la position prêteur via le claim prêteur
   ordinaire ; la trésorerie reçoit son prélèvement net de cette
@@ -1122,7 +1122,7 @@ Actions permissionless disponibles à tous quel que soit le rôle :
 - **Réclamer en tant que prêteur** — uniquement en état terminal. Rend
   principal plus intérêts moins la coupe de trésorerie figée à la
   création de ton prêt (`{liveValue:treasuryFeeBps}`% pour les prêts
-  créés au taux actuel ; encore réduite par ta remise yield-fee VPFI
+  créés au taux actuel ; encore réduite par ta remise interest-fee VPFI
   pondérée dans le temps quand le consentement est activé). Brûle le NFT de
   position de prêteur.
 - **Initier un retrait anticipé** — liste le NFT de position de
@@ -1486,32 +1486,39 @@ actuellement stubée en attendant la création du canal.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## Vérificateur de NFT
+## Rechercher une position
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Vérifier un NFT
+### Vérifier une position
 
-Étant donné une adresse de contrat NFT et un identifiant de
-token, le vérificateur récupère :
+*Disponible avec la prochaine version de l'application.*
 
-- Le propriétaire actuel (o un signal de burn si le token est
-  déjà brûlé).
-- Les métadonnées JSON on-chain.
-- Une vérification croisée avec le protocole : dérive
-  l'identifiant de prêt sous-jacent depuis les métadonnées et
-  lit les détails du prêt depuis le protocole pour confirmer
-  l'état.
+Les positions Vaipakam sont des tokens, et elles peuvent apparaître
+sur des places de marché. Avant d'en acheter une, ou pour voir ce que
+détient un wallet, ouvrez **Rechercher une position** dans l'app
+(`app.vaipakam.com/lookup`). Aucun wallet n'est nécessaire, et rien ne
+vous y demande de signer.
 
-Affiche : minté par Vaipakam ? quelle chaîne ? statut du
-prêt ? détenteur courant ? Te permet de repérer une
-contrefaçon, une position déjà réclamée (brûlée), ou une
-position dont le prêt est réglé et en cours de réclamation.
+Collez l'un de ces deux éléments :
 
-Le NFT de position est l'instrument au porteur — vérifie avant
-d'acheter sur un marché secondaire.
+- **Un lien de place de marché ou d'explorateur vers le token.** L'app
+  lit ce token sur la blockchain et vous indique s'il s'agit d'une
+  position Vaipakam, sur quel réseau il se trouve, l'état de son prêt
+  ou de son offre, et qui le détient aujourd'hui. Un lien vers tout
+  autre contrat est signalé comme n'étant pas le nôtre.
+- **Une adresse de wallet.** L'app liste les positions Vaipakam que ce
+  wallet détient sur tous nos réseaux, et relit chacune sur la
+  blockchain avant de l'afficher. La liste provient de notre registre,
+  qui peut avoir quelques minutes de retard sur la blockchain ; pour
+  trancher sur un token précis, collez son lien.
+
+Le token de position est le droit de réclamer ce que doit son prêt.
+Vaipakam ne vous demande jamais de connecter un wallet ni de signer
+quoi que ce soit pour rechercher une position. Une page de recherche
+qui le fait est fausse.
 
 ---
 
@@ -1882,7 +1889,7 @@ Tu as envoyé les jetons toi-même par erreur, tu contrôles le wallet source et
 
 ### Flux de récupération
 
-1. Visite la [page de récupération](https://defi.vaipakam.com/recover).
+1. Visite la [page de récupération](https://app.vaipakam.com/recover).
 2. Entre l'adresse du contrat du jeton, la source d'où tu as envoyé et le montant.
 3. Lis attentivement l'avis de réception à l'écran.
 4. Tape « CONFIRM » pour activer la signature.
@@ -2421,7 +2428,7 @@ Le `periodicInterestCadence` d'une offre de prêt suit la règle de la demande (
 
 ### Lend : Le tarif de frais Full sur une offre
 
-L'adhésion du prêteur est le même `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, envoyé après `createOffer`. Elle est refusée avec `OfferAlreadyAccepted` dès que l'offre est prise en entier ou fermée ; une offre appariée en partie l'accepte encore, pour ses prêts suivants. La cotation est `quoteCStar` à `amount` et `amountMax`, et le plafond prend par défaut la cotation à `amountMax`. Chaque prêt est vérifié seul contre `maxCStar`, au prix de son principal, aux mêmes conditions qu'une demande (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, ou un déclassement s'il est permis) ; la vérification du prêteur utilise le VPFI libre actuel du coffre. Un tarif perçu marque le `lenderMode` du prêt comme Full, et chaque règlement des frais de rendement du prêteur ajoute alors `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) à la remise du détenteur de la position sur la part du protocole, plafonnée à `MAX_FEE_DISCOUNT_BPS` (5000), avec ou sans le consentement à la remise de détention. Une prolongation sur place (`repriceFeeEntitlementOnExtension`) met la marque à None pour la nouvelle durée.
+L'adhésion du prêteur est le même `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, envoyé après `createOffer`. Elle est refusée avec `OfferAlreadyAccepted` dès que l'offre est prise en entier ou fermée ; une offre appariée en partie l'accepte encore, pour ses prêts suivants. La cotation est `quoteCStar` à `amount` et `amountMax`, et le plafond prend par défaut la cotation à `amountMax`. Chaque prêt est vérifié seul contre `maxCStar`, au prix de son principal, aux mêmes conditions qu'une demande (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth`, ou un déclassement s'il est permis) ; la vérification du prêteur utilise le VPFI libre actuel du coffre. Un tarif perçu marque le `lenderMode` du prêt comme Full, et chaque règlement des frais sur intérêts du prêteur ajoute alors `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) à la remise du détenteur de la position sur la part du protocole, plafonnée à `MAX_FEE_DISCOUNT_BPS` (5000), avec ou sans le consentement à la remise de détention. Une prolongation sur place (`repriceFeeEntitlementOnExtension`) met la marque à None pour la nouvelle durée.
 
 <a id="lend-offer-review"></a>
 
@@ -2831,7 +2838,7 @@ La Console lit `GET /config/:chainId` de l’indexeur. Elle n’utilise l’inst
 
 ### Console du protocole : quels interrupteurs sont lus
 
-Lus dans les réglages : `partialFillEnabled`, `lenderIntentEnabled`, `autoLendEnabled` et `periodicInterestEnabled` (classe 1a), `autoExtendEnabled` et `autoRefinanceEnabled` (classe 1b), et `keepersPaused` (classe 4). Nommés mais non lus dans cette version : le tarif complet, la limite de capacité du solveur, la liquidation par appariement interne et avec décote, la mise en vente de la garantie, l’adhésion au filet de sécurité, la récompense des keepers, la barrière d’accès au risque, la source de prix de la remise, la bascule de garde des récompenses et l’horizon de réclamation. Les valeurs viennent de getters effectifs, donc une valeur par défaut s’applique là où la gouvernance n’en a fixé aucune ; un modèle de taux, une adresse, un symbole ou un id à zéro s’écrit non défini, un seuil de poussière à zéro désactivé, un calendrier de grâce vide comme celui par défaut, et un `autoPauseAvailableAt` à zéro comme jamais. Un réglage dont l’index n’entend pas le changement est signalé quand il vient de l’instantané.
+Lus dans les réglages : `partialFillEnabled`, `lenderIntentEnabled` et `periodicInterestEnabled` (classe 1a), `autoExtendEnabled` et `autoRefinanceEnabled` (classe 1b), et `keepersPaused` (classe 4). Nommés mais non lus dans cette version : le tarif complet, la limite de capacité du solveur, la liquidation par appariement interne et avec décote, la mise en vente de la garantie, l’adhésion au filet de sécurité, la récompense des keepers, la barrière d’accès au risque, la source de prix de la remise, la bascule de garde des récompenses et l’horizon de réclamation. Les valeurs viennent de getters effectifs, donc une valeur par défaut s’applique là où la gouvernance n’en a fixé aucune ; un modèle de taux, une adresse, un symbole ou un id à zéro s’écrit non défini, un seuil de poussière à zéro désactivé, un calendrier de grâce vide comme celui par défaut, et un `autoPauseAvailableAt` à zéro comme jamais. Un réglage dont l’index n’entend pas le changement est signalé quand il vient de l’instantané.
 
 <a id="recover-adopt"></a>
 

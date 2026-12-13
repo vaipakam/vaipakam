@@ -83,7 +83,7 @@ contract SignedOfferMatchFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 fillAmount,
         LibSignedOffer.FillAuth calldata auth
     ) external nonReentrant whenNotPaused returns (uint256 loanId) {
-        LibVaipakam._assertNotSanctioned(msg.sender); // matcher = LIF recipient
+        LibVaipakam.assertMayOpenScreen(msg.sender); // matcher = LIF recipient
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.protocolCfg.partialFillEnabled) {
             revert LibOfferMatchExecute.FunctionDisabled(3);

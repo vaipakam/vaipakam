@@ -29,9 +29,39 @@
  *  "observed averages, not advice, a forecast or an offer". */
 export const RATE_CURVE_NOTICE = 'observed-averages-not-advice-forecast-or-offer';
 
-/** The reference half's state while the term-average view does not exist
- *  on the deployment: the half carries no figure. */
+/** The reference half's state when the deployment names no rate reference:
+ *  the half carries no figure. */
 export const RATE_REFERENCE_NOT_PUBLISHED = 'not-published';
+
+/**
+ * Every state the reference half is written with. Only `available` carries
+ * figures; every other state says why there is none.
+ *
+ *   available      the reference answered a term average for the point
+ *   unavailable    the reference follows the asset but has no term average
+ *                  for the point now (too few readings, a stale or held
+ *                  series); `weightBps` is still its setting
+ *   no-series      the reference follows no series for the asset
+ *   not-published  the deployment names no rate reference
+ *   unread         the index could not read the reference for the day
+ *   not-recorded   no reading was taken for the day (a day before the
+ *                  reading existed, a backfilled day, or a point the index
+ *                  has no row for)
+ */
+export const RATE_REFERENCE_STATES = {
+  available: 'available',
+  unavailable: 'unavailable',
+  noSeries: 'no-series',
+  notPublished: RATE_REFERENCE_NOT_PUBLISHED,
+  unread: 'unread',
+  notRecorded: 'not-recorded',
+} as const;
+
+/** The market state the reference answers with at the reading
+ *  (`unusual(asset)`): `unusual` when its 24-hour average sits further from
+ *  its 30-day average than its setting allows, `not-known` when either
+ *  average is missing. */
+export type RateReferenceUnusual = 'calm' | 'unusual' | 'not-known';
 
 /** The two halves' source labels. */
 export const RATE_CURVE_REFERENCE_SOURCE = 'outside-rate-reference';
@@ -92,14 +122,29 @@ export interface RateCurveRule {
 }
 
 export interface RateCurveReferenceFigure {
-  /** As the index names it: `not-published`, or another state stated as
-   *  written. */
+  /** One of {@link RATE_REFERENCE_STATES}, as the index wrote it. */
   state: string;
+  /** The term average, basis points of annual rate, rounded down. */
   valueBps: number | null;
+  /** Its 24-hour half. */
   a24Bps: number | null;
+  /** Its long half, only when that half is the 90-day average. */
   a90Bps: number | null;
   /** The weight on the 24-hour average, in basis points of one. */
   weightBps: number | null;
+  /** Its long half whatever the window (90 days, else the longest available
+   *  of 60 and 30); null when the term average used none. These five are
+   *  optional in the type so a hand-built figure (a fixture) need not name
+   *  them; the parser always fills them, null when an older index omits
+   *  them. */
+  longBps?: number | null;
+  /** That long half's window in days. */
+  longWindowDays?: number | null;
+  /** The market state at the reading; null when no reading is held. */
+  unusual?: RateReferenceUnusual | null;
+  /** The read block's time (unix seconds) and number; null with no reading. */
+  readAt?: number | null;
+  block?: number | null;
 }
 
 export interface RateCurveReferenceTerm extends RateCurveReferenceFigure {
@@ -308,7 +353,19 @@ function referenceFigure(o: Obj, what: string): RateCurveReferenceFigure {
     a24Bps: numOrNull(o.a24Bps, `${what} 24-hour average`),
     a90Bps: numOrNull(o.a90Bps, `${what} 90-day average`),
     weightBps: numOrNull(o.weightBps, `${what} weight`),
+    // Added with the reading (#3751); an older index omits them.
+    longBps: numOrNull(o.longBps ?? null, `${what} long average`),
+    longWindowDays: numOrNull(o.longWindowDays ?? null, `${what} long window`),
+    unusual: unusualOrNull(o.unusual ?? null, `${what} unusual`),
+    readAt: numOrNull(o.readAt ?? null, `${what} read time`),
+    block: numOrNull(o.block ?? null, `${what} read block`),
   };
+}
+
+function unusualOrNull(v: unknown, what: string): RateReferenceUnusual | null {
+  if (v === null) return null;
+  if (v === 'calm' || v === 'unusual' || v === 'not-known') return v;
+  return bad(what);
 }
 
 function ownFigure(o: Obj, what: string, rule: RateCurveRule): RateCurveOwnFigure {

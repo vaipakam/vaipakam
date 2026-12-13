@@ -47,7 +47,7 @@ const FAQS: FaqEntry[] = [
     id: "basics-what-is-vaipakam",
     category: "basics",
     searchText:
-      "intro overview plain english simple beginner lending borrowing p2p vault-to-vault marketplace what is defi",
+      "intro overview plain english simple beginner lending borrowing vault-to-vault marketplace what is defi",
     renderA: () => (
       <>
         <p>
@@ -580,7 +580,7 @@ const FAQS: FaqEntry[] = [
     id: "vpfi-discount",
     category: "economics",
     searchText:
-      "vpfi discount tier vault borrower lender initiation yield fee basis points",
+      "vpfi discount tier vault borrower lender initiation interest fee yield fee basis points",
     renderA: (t) => {
       return (
         <>

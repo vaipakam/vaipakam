@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 
 // CCIP token-pool types — imported from the same vendored-OZ paths the
 // pools themselves use, exactly as `DeployCrosschain.s.sol` does.
@@ -188,10 +189,7 @@ contract CcipDeploymentRehearsalTest is Test {
         VPFIMirrorToken mirrorImpl = new VPFIMirrorToken();
         mirrorToken = VPFIMirrorToken(
             address(
-                new ERC1967Proxy(
-                    address(mirrorImpl),
-                    abi.encodeCall(VPFIMirrorToken.initialize, (admin))
-                )
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(mirrorImpl), abi.encodeCall(VPFIMirrorToken.initialize, (admin))))))
             )
         );
         burnPool = new BurnMintTokenPool(
@@ -289,10 +287,7 @@ contract CcipDeploymentRehearsalTest is Test {
         CcipMessenger impl = new CcipMessenger(address(router));
         return CcipMessenger(
             address(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(CcipMessenger.initialize, (admin))
-                )
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(CcipMessenger.initialize, (admin))))))
             )
         );
     }
@@ -304,10 +299,7 @@ contract CcipDeploymentRehearsalTest is Test {
         VpfiPoolRateGovernor impl = new VpfiPoolRateGovernor();
         return VpfiPoolRateGovernor(
             address(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(VpfiPoolRateGovernor.initialize, (admin, pool))
-                )
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(VpfiPoolRateGovernor.initialize, (admin, pool))))))
             )
         );
     }
@@ -321,13 +313,10 @@ contract CcipDeploymentRehearsalTest is Test {
         VaipakamRewardMessenger impl = new VaipakamRewardMessenger();
         return VaipakamRewardMessenger(
             payable(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                         VaipakamRewardMessenger.initialize,
                         (admin, address(m), address(d), canonical, baseChainId, GAS)
-                    )
-                )
+                    )))))
             )
         );
     }

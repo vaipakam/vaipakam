@@ -21,17 +21,20 @@ import {
   REQUIRED_PARTS,
   THREAT_ID_RE,
   approvalText,
+  citedIds,
   glossaryRows,
   glossaryOf,
   modelDomain,
   readHoldsThrough,
   readPartyEntry,
   readRefusedFor,
+  refusedFrom,
   rowParties,
   parameterRows,
   recordEntries,
   statementText,
 } from './parse.mjs';
+import { impossibleFindings } from './catalogue.mjs';
 
 export const MAX_LINE = 100;
 export const MAX_BODY_LINES = 8;
@@ -249,6 +252,21 @@ export function checkSpec(parsed, opts = {}) {
       for (const e of readHoldsThrough(s.parts['Holds through'], parties).errors) add(s.file, s.partLines['Holds through'], 'party', `${s.id}: **Holds through:** ${e}`);
   }
 
+  // The places where a role cannot exist (the glossary, owner decision
+  // 2026-12-09): each row names a place the models or a refusal have, parties
+  // of the glossary, and the statements that rule them out; each party it
+  // names rules out at least one test the catalogue would otherwise owe.
+  if (parties.impossible.length) {
+    for (const r of parties.impossible) {
+      for (const id of citedIds(`${r.where} ${r.by}`)) {
+        if (isHeldId(id)) add(r.file, r.line, 'impossible', 'a place where a role cannot exist cites a reserved id; the glossary is public');
+        else if (retired.has(id)) add(r.file, r.line, 'impossible', `"${r.where}" cites ${id}, which is retired`);
+        else if (missing(id)) add(r.file, r.line, 'impossible', `"${r.where}" cites ${id}, which does not exist`);
+      }
+    }
+    for (const f of impossibleFindings(parsed)) add(f.file, f.line, 'impossible', f.message);
+  }
+
   // Item 9: references by id, or in the owed form. Every text that can cite a
   // statement is read the same way: a statement's own text and a model's prose
   // (states, steps, dimension values); a model's citation columns are checked
@@ -369,6 +387,11 @@ export function checkSpec(parsed, opts = {}) {
     for (const r of m.refusals) {
       const cites = statementIds(r['Refused by']);
       if (!cites.length) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" out of state cites no statement`);
+      // A row that names the state it is refused from names one of the
+      // model's states, and one the step does not run from.
+      const named = refusedFrom(r['Refused by']);
+      if (named != null && !states.has(named)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" is refused from "${named}", which is not in its States list`);
+      else if (named != null && m.steps.some((x) => x.Step === r.Step && x.From === named)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" is refused from "${named}", a state the step runs from`);
       for (const c of cites) {
         if (retired.has(c)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" cites ${c}, which is retired`);
         else if (missing(c)) add(m.file, r.line, 'model', `model "${m.name}": the refusal of "${r.Step}" cites ${c}, which does not exist`);

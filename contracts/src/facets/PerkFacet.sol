@@ -219,7 +219,7 @@ contract PerkFacet is
         uint256 maxTotalVpfi,
         uint32 expectedDurationSeconds
     ) external nonReentrant whenNotPaused {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         // Protected account mode: a wallet a replacement retired lost every
         // right over its account, spending its vault included.
         LibProtectedAccount.requireManager(msg.sender);

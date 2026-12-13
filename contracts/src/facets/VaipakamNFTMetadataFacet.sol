@@ -177,6 +177,8 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
                 tokenId.toString(),
                 '","description":"',
                 _buildDescription(s),
+                " ",
+                _genuineSentence(),
                 '","image":"',
                 image,
                 '","background_color":"',
@@ -230,6 +232,23 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
                 s.chainId.toString(),
                 "."
             )
+        );
+    }
+
+    /// @dev The sentence every position token's description ends with
+    ///      (#4362): which contract is the genuine one on this network. A
+    ///      copied collection can reuse the name and the pictures, but not the
+    ///      position token contract's address, so the sentence names it,
+    ///      checksummed as wallets, explorers and marketplaces show it. That is
+    ///      the standalone ERC-721 a marketplace shows as the collection
+    ///      ({LibPositionNFT.core}), never `address(this)`: this facet runs in
+    ///      the Diamond, which is not the token contract.
+    /// @return The sentence, without a leading space.
+    function _genuineSentence() internal view returns (string memory) {
+        return string.concat(
+            "Only the Vaipakam contract ",
+            Strings.toChecksumHexString(address(LibPositionNFT.core())),
+            " on this network is genuine; names and pictures can be copied."
         );
     }
 
@@ -618,7 +637,7 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
 
         string memory json = string(
             abi.encodePacked(
-                '{"name":"Vaipakam NFT","description":"Vaipakam P2P lending and rental position NFTs. Each token represents a live offer or loan on the Vaipakam protocol. A position cannot be transferred for a short time after value leaves it; check its State Number before paying.",',
+                '{"name":"Vaipakam NFT","description":"Vaipakam lending and rental position NFTs. Each token represents a live offer or loan on the Vaipakam protocol. A position cannot be transferred for a short time after value leaves it; check its State Number before paying.",',
                 '"image":"',
                 image,
                 '","external_link":"https://vaipakam.com"}'
@@ -656,18 +675,52 @@ contract VaipakamNFTMetadataFacet is DiamondAccessControl {
      *         metadata entirely (the default — leaves the JSON
      *         lean on chains where the dApp isn't deployed).
      *
-     *         Per chain: e.g. `https://vaipakam.com` on mainnet,
-     *         `https://testnet.vaipakam.com` on testnets, or the
-     *         operator's own fork's URL.
+     *         The base is the app origin that serves the deep links, with
+     *         no path and no trailing `/`.
+     *
+     *         The base is written into the metadata JSON as is, so it is
+     *         refused unless it starts with `https://`, every byte is
+     *         printable ASCII (0x21-0x7E), it carries no `"` or `\`, and
+     *         it does not end in `/`
+     *         ({ExternalUrlBaseInvalid} names the first bad byte).
      */
     /// @custom:event-category informational/governance
     event ExternalUrlBaseUpdated(string newBase);
+
+    /// @notice The external URL base was refused (#4362).
+    /// @param base The base as given.
+    /// @param at The byte position of the first fault: inside the
+    ///        `https://` prefix when the prefix is missing, the last byte
+    ///        for a trailing `/`, else the first byte outside printable
+    ///        ASCII or a `"` or `\`.
+    error ExternalUrlBaseInvalid(string base, uint256 at);
     function setExternalUrlBase(string calldata newBase)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
+        _requireValidExternalUrlBase(newBase);
         LibPositionNFT._storage().externalUrlBase = newBase;
         emit ExternalUrlBaseUpdated(newBase);
+    }
+
+    /// @dev The one rule for an external URL base (#4362). Empty clears the
+    ///      base and is always admitted. Otherwise the base must start with
+    ///      `https://`, hold only printable ASCII (0x21-0x7E) without a `"`
+    ///      or a `\`, and not end in `/`, because it is written into the
+    ///      metadata JSON unescaped and joined to the deep-link query.
+    function _requireValidExternalUrlBase(string calldata base) internal pure {
+        bytes calldata b = bytes(base);
+        uint256 n = b.length;
+        if (n == 0) return;
+        bytes memory prefix = "https://";
+        for (uint256 i = 0; i < prefix.length; ++i) {
+            if (i >= n || b[i] != prefix[i]) revert ExternalUrlBaseInvalid(base, i);
+        }
+        for (uint256 i = 0; i < n; ++i) {
+            bytes1 c = b[i];
+            if (c < 0x21 || c > 0x7e || c == 0x22 || c == 0x5c) revert ExternalUrlBaseInvalid(base, i);
+        }
+        if (b[n - 1] == 0x2f) revert ExternalUrlBaseInvalid(base, n - 1);
     }
 
     /// @dev Render the enum for tokenURI attributes.

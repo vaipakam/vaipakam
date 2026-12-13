@@ -55,6 +55,7 @@ import { provideChromiumSystemLibs } from './chromiumSystemLibs.mjs';
 import { policyScriptSources, uncoveredScripts } from '@vaipakam/lib/cspScriptHashes';
 import {
   LOCALES,
+  NOINDEX_ROUTES,
   ROUTES,
   hasBodyFile,
   indexedLocales,
@@ -80,10 +81,13 @@ const CANONICAL_ORIGIN = 'https://vaipakam.com';
 function expectedIndexing(route, locale) {
   const indexed = indexedLocales(route);
   const self = indexed.includes(locale);
+  const noindex = NOINDEX_ROUTES.includes(route);
   return {
     canonical: `${CANONICAL_ORIGIN}${self ? localizedPath(route, locale) : route}`,
+    // A noindex page names no alternates (usePageMeta), and says so.
+    robots: noindex ? 'noindex,follow' : null,
     alternates:
-      self && indexed.length > 1
+      !noindex && self && indexed.length > 1
         ? [
             ...indexed.map((l) => `${l} ${CANONICAL_ORIGIN}${localizedPath(route, l)}`),
             `x-default ${CANONICAL_ORIGIN}${route}`,
@@ -249,7 +253,7 @@ async function launchChromium() {
 const browser = await launchChromium();
 
 /** Snapshot one route × locale. */
-async function snapshot(context, route, locale) {
+async function snapshot(context, route, locale, kind = 'page') {
   const urlPath = localizedPath(route, locale);
   const page = await context.newPage();
   try {
@@ -280,6 +284,8 @@ async function snapshot(context, route, locale) {
     await page.waitForTimeout(100);
 
     const head = await page.evaluate(() => ({
+      title: document.title,
+      robots: document.querySelector('meta[name="robots"]')?.getAttribute('content') ?? null,
       canonical: document.querySelector('link[rel="canonical"]')?.href ?? null,
       alternates: [...document.querySelectorAll('link[rel="alternate"][hreflang]')]
         .map((l) => `${l.hreflang} ${l.href}`)
@@ -299,10 +305,22 @@ async function snapshot(context, route, locale) {
           })
           .find((n) => n && n['@type'] === 'TechArticle')?.inLanguage ?? null,
     }));
-    const want = expectedIndexing(route, locale);
+    // A page outside the registry (the not-found page, a pinned Terms
+    // archive) is never indexed: it must say noindex, and nothing else
+    // about its indexing is asked (#4397).
+    if (kind !== 'page') {
+      if (!head.robots?.startsWith('noindex')) {
+        throw new Error(`a ${kind} snapshot must declare noindex (got ${head.robots})`);
+      }
+    }
+    const want = kind === 'page' ? expectedIndexing(route, locale) : null;
+    if (want && head.robots !== want.robots) {
+      throw new Error(`robots ${head.robots} disagrees with seo-routes.mjs (want ${want.robots})`);
+    }
     if (
+      want && (
       head.canonical !== want.canonical ||
-      JSON.stringify(head.alternates) !== JSON.stringify(want.alternates)
+      JSON.stringify(head.alternates) !== JSON.stringify(want.alternates))
     ) {
       throw new Error(
         `indexing disagrees with seo-routes.mjs: canonical ${head.canonical} ` +
@@ -344,8 +362,7 @@ async function snapshot(context, route, locale) {
 
     // Output path mirrors the URL scheme: '/' → index.html at the
     // locale root; '/help/basic' → help/basic/index.html.
-    const relDir =
-      locale === 'en'
+    const relDir = kind === 'notFound' ? '.' : locale === 'en'
         ? route === '/'
           ? '.'
           : `.${route}`
@@ -354,9 +371,9 @@ async function snapshot(context, route, locale) {
           : `./${locale}${route}`;
     const outDir = resolve(DIST, relDir);
     mkdirSync(outDir, { recursive: true });
-    const file = join(outDir, 'index.html');
+    const file = join(outDir, kind === 'notFound' ? '404.html' : 'index.html');
     writeFileSync(file, html);
-    return { urlPath, ok: true, file };
+    return { urlPath, route, locale, kind, ok: true, file, head };
   } catch (err) {
     return { urlPath, ok: false, error: err.message };
   } finally {
@@ -371,6 +388,31 @@ for (const route of ROUTES) {
   }
 }
 
+// #4397: the Worker answers a path with no file of its own with 404.html
+// and a 404 status (wrangler.jsonc `not_found_handling: "404-page"`), so
+// every page that must answer 200 needs its own snapshot. The pinned Terms
+// archives are pages (the acceptance gate links to them) but not in the
+// registry, because they are never indexed; each published version gets a
+// snapshot in every locale. The version list is the one the page reads.
+const TERMS_VERSIONS = [
+  ...readFileSync(resolve(__dirname, '..', 'src', 'pages', 'terms', 'versions.ts'), 'utf8').matchAll(
+    /^\s*version:\s*(\d+),/gm,
+  ),
+].map((m) => Number(m[1]));
+if (TERMS_VERSIONS.length === 0) {
+  console.error('[prerender] no published Terms version found in src/pages/terms/versions.ts');
+  process.exit(1);
+}
+for (const v of TERMS_VERSIONS) {
+  for (const locale of LOCALES) {
+    jobs.push({ route: `/terms/v${v}`, locale, kind: 'archive' });
+  }
+}
+// The not-found page itself, written to dist/404.html. Rendered at an
+// address no route matches, so what ships is exactly what a visitor to a
+// missing path sees.
+jobs.push({ route: '/__not-found__', locale: 'en', kind: 'notFound' });
+
 const results = [];
 let cursor = 0;
 async function worker() {
@@ -380,7 +422,7 @@ async function worker() {
   while (cursor < jobs.length) {
     const job = jobs[cursor++];
     const context = await browser.newContext();
-    results.push(await snapshot(context, job.route, job.locale));
+    results.push(await snapshot(context, job.route, job.locale, job.kind));
     await context.close();
   }
 }
@@ -423,6 +465,48 @@ if (blocked.length > 0) {
 console.log(`[prerender] every snapshot's inline scripts are allowed by the script policy`);
 
 // ---------------------------------------------------------------------
+// The sitemap against the snapshots (#4397). Every URL the sitemap lists
+// must be a page that canonicalises to itself and is not noindex: a
+// listed URL that names another canonical is what Search Console reports
+// as "Duplicate, Google chose different canonical", and a listed noindex
+// page is a contradiction. And every indexed copy in another language
+// must carry its own title, not the English one, or the copies read as
+// duplicates of each other.
+const sitemapUrls = [
+  ...readFileSync(join(DIST, 'sitemap.xml'), 'utf8').matchAll(/<loc>([^<]+)<\/loc>/g),
+].map((m) => m[1]);
+const pageByUrl = new Map(
+  results
+    .filter((r) => r.kind === 'page')
+    .map((r) => [`${CANONICAL_ORIGIN}${r.urlPath}`, r]),
+);
+const englishTitle = new Map(
+  results.filter((r) => r.kind === 'page' && r.locale === 'en').map((r) => [r.route, r.head.title]),
+);
+const sitemapProblems = [];
+for (const url of sitemapUrls) {
+  const r = pageByUrl.get(url);
+  if (!r) {
+    sitemapProblems.push(`${url}: listed in the sitemap but not snapshotted`);
+    continue;
+  }
+  if (r.head.canonical !== url) {
+    sitemapProblems.push(`${url}: listed in the sitemap but canonicalises to ${r.head.canonical}`);
+  }
+  if (r.head.robots?.includes('noindex')) {
+    sitemapProblems.push(`${url}: listed in the sitemap but declares ${r.head.robots}`);
+  }
+  if (r.locale !== 'en' && r.head.title === englishTitle.get(r.route)) {
+    sitemapProblems.push(`${url}: an indexed ${r.locale} copy carries the English title "${r.head.title}"`);
+  }
+}
+if (sitemapProblems.length > 0) {
+  for (const p of sitemapProblems) console.error(`  SITEMAP ${p}`);
+  process.exit(1);
+}
+console.log(`[prerender] all ${sitemapUrls.length} sitemap URLs are self-canonical, indexable and titled in their own language`);
+
+// ---------------------------------------------------------------------
 // Cache-Control for the snapshots (Codex #1309 r9). The hand-written
 // rules in public/_headers cover only `/` and `/index.html`; without a
 // matching rule, every OTHER prerendered HTML entry point ships with no
@@ -443,6 +527,9 @@ const CACHE_LINE = '  Cache-Control: public, max-age=0, must-revalidate';
 const rulePaths = [
   ...LOCALES.filter((l) => l !== 'en').flatMap((l) => [`/${l}`, `/${l}/*`]),
   ...ROUTES.filter((r) => r !== '/'),
+  // The pinned Terms archives (#4397) and the not-found page.
+  '/terms/*',
+  '/404.html',
 ];
 let headersBody = '';
 try {

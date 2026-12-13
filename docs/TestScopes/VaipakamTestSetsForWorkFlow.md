@@ -1,6 +1,6 @@
 # Vaipakam Lending Platform Test Workflows
 
-This document provides detailed test workflows for the Vaipakam decentralized P2P lending, borrowing, and NFT rental platform. These scenarios cover ERC20 lending, NFT lending/renting, illiquid collateral, lender early withdrawal, and borrower preclose. They follow `apps/www/src/content/whitepaper/Whitepaper.en.md` and `docs/FunctionalSpecs/` as the technical sources of truth: loans are single-network flows in the current connected-app product surface; ERC721 and ERC1155 rental NFTs are vault-custodied; borrowers receive only temporary user rights; preclose flows must preserve principal/lending asset type, payment/prepay asset type, and collateral asset type; and lender early-withdrawal plus refinance flows apply only to active ERC20 loans.
+This document provides detailed test workflows for Vaipakam, the non-custodial, vault-to-vault lending, borrowing and NFT rental platform. These scenarios cover ERC20 lending, NFT lending/renting, illiquid collateral, lender early withdrawal, and borrower preclose. They follow `apps/www/src/content/whitepaper/Whitepaper.en.md` and `docs/FunctionalSpecs/` as the technical sources of truth: loans are single-network flows in the current connected-app product surface; ERC721 and ERC1155 rental NFTs are vault-custodied; borrowers receive only temporary user rights; preclose flows must preserve principal/lending asset type, payment/prepay asset type, and collateral asset type; and lender early-withdrawal plus refinance flows apply only to active ERC20 loans.
 
 ---
 

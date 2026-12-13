@@ -8,9 +8,7 @@ import {LibLenderSide} from "./LibLenderSide.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibSanctionedLock} from "./LibSanctionedLock.sol";
-import {LibDelivery} from "./LibDelivery.sol";
 import {LibEncumbrance} from "./LibEncumbrance.sol";
-import {LibInterestLedger} from "./LibInterestLedger.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
 
 /**
@@ -39,66 +37,6 @@ import {LibTierRecord} from "./LibTierRecord.sol";
  *         See docs/DesignsAndPlans/SanctionsCloseoutSweepAndSaleVehicleFixes.md.
  */
 library LibCloseoutFreeze {
-    /**
-     * @notice Deposit a full swap-to-repay's lender proceeds into the STORED
-     *         `loan.lender`'s vault behind the receive-side sanctions exemption,
-     *         write the lender claim row, reserve the proceeds against the
-     *         stored lender's spend paths, and (VPFI only) exclude a
-     *         transferred-and-sanctioned holder's proceeds from the stored
-     *         lender's fee tier.
-     *
-     * @dev    §1.1 — a lender flagged AFTER init must not brick this
-     *         must-complete close-out; `depositLocked` resolves their EXISTING
-     *         vault behind the pinned exemption (never mints for a flagged
-     *         wallet). The proceeds stay claimable via `claimAsLender` once the
-     *         lender/holder delists.
-     *
-     *         §1.1 encumber-all — reserve for EVERY ERC20, not just VPFI:
-     *         `freeBalance` (which the signed-offer materialisation path
-     *         consults) subtracts `s.encumbered` for any asset, so a
-     *         transferred-away stored lender could otherwise spend non-VPFI
-     *         proceeds as offer/intent capital before the current holder claims.
-     *
-     *         §2.2 tier-exclude — #2342: no longer done here. The reservation
-     *         below is what `LibTierExclusion` reads, so VPFI proceeds owed to
-     *         a transferred holder leave loan.lender's tier through the same
-     *         ledger-derived rule as every other close-out, once the loan's
-     *         terminal transition runs. A SELF-holder keeps the VPFI in-tier
-     *         (their own money).
-     */
-    function freezeLenderProceeds(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        uint256 lenderDue
-    ) internal {
-        // #2440 — every caller is a VOLUNTARY close (the full swap-to-repay
-        // route, a filled intent, and the collateral sale, #2876), so the
-        // deposit is refused unless the lender's vault received all of
-        // `lenderDue`: the loan closes on that figure, and the
-        // claim and the reservation name it.
-        LibSanctionedLock.depositLockedInFull(
-            s, loan.lender, loanId, loan.principalAsset, lenderDue
-        );
-        // #998 S10 (#1006) — freeze the lender payout fail-closed if the CURRENT
-        // position holder (the intended claimant) is flagged, so the confirmed
-        // freeze can't lift during an oracle outage.
-        LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
-        // #3760 — the holder's part is what the row keeps once an open
-        // advance has taken its own, and only that is reserved here.
-        uint256 kept = LibLenderSide.setFinal(s, loanId, LibVaipakam.ClaimInfo({
-            asset: loan.principalAsset,
-            amount: lenderDue,
-            assetType: LibVaipakam.AssetType.ERC20,
-            tokenId: 0,
-            quantity: 0,
-            claimed: false
-        }));
-        LibEncumbrance.encumberLenderProceeds(
-            loanId, loan.lender, loan.principalAsset, kept
-        );
-    }
-
     /**
      * @notice Hold a full swap-to-repay's borrower principal SURPLUS for the
      *         borrower position: into the stored `loan.borrower`'s vault, on
@@ -441,6 +379,9 @@ library LibCloseoutFreeze {
     // renter from servicing the loan, and it leaves the same balance and
     // tracked-holding record either way.
 
+    /// @dev #3396 — the deposits moved to `SettlementLegFacet`, which parks a
+    ///      share the token refuses; this is the bookkeeping it runs once the
+    ///      share is in the stored lender's vault, on delivery or on release.
     /// @dev Shared post-deposit bookkeeping for a held open-loan lender share:
     ///      the funds already sit in `loan.lender`'s vault. Credits the held
     ///      ledger, records the fail-closed frozen-claimant marker for the
@@ -456,13 +397,13 @@ library LibCloseoutFreeze {
     ///      No VPFI fee-tier exclusion while the loan is open (the position
     ///      can move before the claim); once the loan is terminal,
     ///      `LibTierExclusion` excludes this reservation like any other (#2342).
-    function _holdActiveLenderShare(
+    function holdActiveLenderShare(
         LibVaipakam.Storage storage s,
         uint256 loanId,
         LibVaipakam.Loan storage loan,
         address asset,
         uint256 amount
-    ) private returns (uint256 kept) {
+    ) internal returns (uint256 kept) {
         if (amount == 0) return 0;
         // #3760 — the one order of payment: an open advance on the position
         // takes its part first (set aside under its own lien); the held store
@@ -472,106 +413,6 @@ library LibCloseoutFreeze {
         LibSanctionedLock.recordFrozenClaimant(s, loanId, true, LibPositionNFT.ownerOf(loan.lenderTokenId));
         LibEncumbrance.encumberActiveHeld(loanId, loan.lender, asset, kept);
         emit LenderPaymentHeld(loanId, loan.lender, asset, kept);
-    }
-
-    /// @notice #3629 — hold an open-loan lender share whose funds sit in the
-    ///         DIAMOND (the periodic forced sale's proceeds, a partial
-    ///         liquidation's proceeds) for the lender position: open seller
-    ///         claims first, then the rest into the stored `loan.lender`'s vault
-    ///         under the active-held reservation, for the position holder's claim.
-    /// @dev    #1209 / #1808 — `amount` is the lender side's whole payout
-    ///         (principal and net interest); `interestGross` / `interestNet`
-    ///         name the interest in it. The sellers are paid out of the
-    ///         interest ({LibInterestLedger.paySellersFirst}); the holder's
-    ///         part of the interest is recorded as held
-    ///         ({LibInterestLedger.holderParked}), and reported paid only when
-    ///         the holder claims it.
-    ///
-    ///         #2440 — the stored lender's vault is custody, so this acts on
-    ///         what arrived and returns it; the CALLER decides what a short
-    ///         return means. The periodic forced sale credits the loan by the
-    ///         returned figure, so the difference stays owed; a partial HF
-    ///         liquidation refuses it, since it books the payout as received in
-    ///         full on a loan that stays open.
-    /// @return delivered The sellers' part plus what the stored lender's vault
-    ///         received, never more than `amount`.
-    function holdActiveLenderResident(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        address asset,
-        uint256 amount,
-        uint256 interestGross,
-        uint256 interestNet
-    ) internal returns (uint256 delivered) {
-        if (amount == 0) return 0;
-        (uint256 sellersGross, uint256 sellersNet) =
-            LibInterestLedger.paySellersFirst(s, loan, address(0), asset, interestGross, interestNet);
-        uint256 holderAmount = amount - sellersNet;
-        if (holderAmount == 0) return sellersNet;
-        uint256 held = LibSanctionedLock.depositLocked(s, loan.lender, loanId, asset, holderAmount);
-        uint256 kept = _holdActiveLenderShare(s, loanId, loan, asset, held);
-        LibInterestLedger.holderParked(
-            s, loan, interestGross - sellersGross, interestNet - sellersNet, held, kept, true
-        );
-        delivered = sellersNet + held;
-    }
-
-    /// @notice #3629 — hold an open-loan lender share a `payer` funds through
-    ///         an approval (the ERC-20 partial repayment): open seller claims
-    ///         first, straight from `payer` into each seller's vault, then the
-    ///         rest from `payer` into the stored lender's vault, held for the
-    ///         position holder's claim.
-    /// @dev    A voluntary payment: the deposit is refused unless it arrived in
-    ///         full (#1281-011), so the loan is credited with `amount`.
-    function holdActiveLenderFromPayer(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        address payer,
-        address asset,
-        uint256 amount,
-        uint256 interestGross,
-        uint256 interestNet
-    ) internal {
-        if (amount == 0) return;
-        (uint256 sellersGross, uint256 sellersNet) =
-            LibInterestLedger.paySellersFirst(s, loan, payer, asset, interestGross, interestNet);
-        uint256 holderAmount = amount - sellersNet;
-        if (holderAmount == 0) return;
-        LibSanctionedLock.depositLockedFrom(s, payer, loan.lender, loanId, asset, holderAmount);
-        uint256 kept = _holdActiveLenderShare(s, loanId, loan, asset, holderAmount);
-        LibInterestLedger.holderParked(
-            s, loan, interestGross - sellersGross, interestNet - sellersNet, holderAmount, kept, true
-        );
-    }
-
-    /// @notice #3629 — hold an open-loan lender share funded from a loan
-    ///         party's VAULT (the NFT rental's prepay pool): moved from
-    ///         `fromUser`'s vault into the stored lender's vault, held for the
-    ///         position holder's claim.
-    /// @dev    The move arms the from-side move-out exemption, so a payer
-    ///         flagged after the loan opened is still serviced. Every caller
-    ///         books this share as paid in full (a rental day, the lender's
-    ///         share of a rental repayment or preclose), so a short delivery is
-    ///         refused ({LibDelivery.requireFull}); a rental whose prepay token
-    ///         starts charging on transfer settles through the time-based
-    ///         default instead.
-    function holdActiveLenderFromVault(
-        LibVaipakam.Storage storage s,
-        uint256 loanId,
-        LibVaipakam.Loan storage loan,
-        address fromUser,
-        address asset,
-        uint256 amount
-    ) internal {
-        if (amount == 0) return;
-        LibDelivery.requireFull(
-            asset,
-            amount,
-            LibSanctionedLock.depositLockedFromVault(s, fromUser, loan.lender, loanId, asset, amount)
-        );
-        _holdActiveLenderShare(s, loanId, loan, asset, amount);
     }
 
     /**

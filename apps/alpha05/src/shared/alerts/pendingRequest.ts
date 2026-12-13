@@ -62,7 +62,7 @@ export function pendingExpiresAt(p: Pick<PendingAlert, 'issuedAt'>): number {
 }
 
 function actionOk(a: unknown): a is AlertAction {
-  if (a === 'link' || a === 'unlink' || a === 'test-alert') return true;
+  if (a === 'link' || a === 'unlink' || a === 'test-alert' || a === 'link-status') return true;
   if (!a || typeof a !== 'object') return false;
   const save = (a as { save?: unknown }).save;
   return !!save && typeof save === 'object' && !Array.isArray(save) && Object.keys(a).length === 1;

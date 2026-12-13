@@ -2,7 +2,7 @@
 
 **Card:** #393 L1 (the LenderIntentVault layer of the [Hybrid Intent Layer](HybridIntentLayer.md)).
 **Builds on:** v0.5 signed-offer book (PR #615) + v0.6 keeper-matcher (PR #616).
-**Scope:** ERC-20-on-ERC-20 lending only (NFT-collateral stays pure P2P, per the synthesis).
+**Scope:** ERC-20-on-ERC-20 lending only (NFT-collateral stays offer-to-offer, per the synthesis).
 **Status:** design — **the §1 architectural decision needs maintainer ratification before coding**
 (fund-adjacent phase; architecture-iteration norm + HybridIntentLayer §8 checkpoint rule).
 

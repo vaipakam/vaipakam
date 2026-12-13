@@ -3,7 +3,7 @@
 ## Purpose
 
 This document defines the website and product experience for Vaipakam.
-It consolidates the release notes from 2026-08-13 through 2026-11-22,
+It consolidates the release notes from 2026-08-13 through 2026-12-03,
 inclusive, while retaining later recorded intent decisions.
 It is separate from the repository root `README.md`, which is a product-facing overview. Protocol and workflow detail lives in `apps/www/src/content/whitepaper/Whitepaper.en.md` and the other `docs/FunctionalSpecs/` documents.
 
@@ -17,9 +17,11 @@ The goal of this file is to guide the design and development of:
 - basic and advanced product interaction modes
 - visual design system decisions
 
-## Functional consolidation through November 22, 2026
+<a id="functional-consolidation-through-november-22-2026"></a>
 
-This website spec includes the November 4–22 release decisions. The
+## Functional consolidation through December 3, 2026
+
+This website spec includes the November 4–December 3 release decisions. The
 [alpha05 spec](Alpha05ConnectedApp.md) defines the new connected app, including
 its own Home, Rewards, Rate Desk, rental, and Protection pages. Existing-app
 route descriptions below retain that scope until parity and explicit cutover;
@@ -73,6 +75,34 @@ a new app feature is not evidence that the current app was replaced.
   preserves earlier consolidation and records this continuation. Published
   Terms remain frozen; publication alone does not activate network acceptance.
   Alpha05's connection and consent journey remains defined in its own spec.
+
+- Offer money is described as set aside or locked in its funding vault,
+  with rights and returns following the current offer token holder. An NFT
+  sale's net reaches the entitled vault. A vault is not called a custodian;
+  a statement that funds really occupy another contract for a step stays exact.
+- The product does not guide borrowing against borrowed funds or offer a button
+  for it. User copy avoids the prohibited borrowing-promotion vocabulary,
+  including unrelated uses of the same words. The named support error quote
+  and the reward cycle metric retain their explicit wording exceptions.
+- Initial mainnet lending has no platform token, reward transport, or rate
+  reference installed. Public copy uses the launch declaration and live
+  evidence, keeps unknown separate from not installed, and never promises a
+  holding discount or reward phase is active merely because it is designed.
+  Floating-rate loans are not adopted for now; fixed agreed loan rates and
+  market-linked admission limits are distinct.
+- Governance pages show the seven-day standard wait and forty-eight-hour
+  restart or separately approved urgent path, with independent component waits
+  retained. Closed and Closing networks and their remaining self-service
+  exits are stated as described in the [platform specification](ProjectDetailsREADME.md).
+- Both apps' optional first-deposit protection offer and later one-time value
+  reminder explain Ready, Protected balance, delay, and recovery proof.
+  Deposits and account safety settings never require Terms acceptance, in
+  either direction. New exposure and standing commitments retain their gate.
+- Statement exports, lender waiting facts, market shares, and depth read from
+  their [functional domains](ActivityStatements.md), with incomplete evidence
+  explicit and no forecast or safety verdict. Passkey sign-in and private
+  links remain scoped to [alpha05](Alpha05ConnectedApp.md), with no claim of
+  platform custody, recovery, or endorsement of a private counterparty.
 
 ## Website Goals
 
@@ -430,7 +460,8 @@ Legal and data-rights requirements:
 - the Terms page must render the canonical Terms document itself — the exact
   bytes the published fingerprint covers — never a hand-maintained
   transcription of it, which can drift from the text it claims to mirror
-- every published Terms version must stay readable, unchanged forever, at its
+- after the prelive reset to version one, every published Terms version must
+  stay readable, unchanged forever, at its
   own permanent version-pinned address, with the latest published version
   also served at the unversioned Terms address; an older version identifies
   itself as having a newer published successor and points at it — phrased by
@@ -1204,13 +1235,13 @@ Keeper UX requirements:
 - wherever the create-offer or accept-offer flow lets a user enable keeper / third-party execution for that position, the UI must also clearly state that this position-level flag is not sufficient by itself: the relevant user must separately enable keeper access in the advanced keeper settings at the user/profile level, otherwise approved keepers still cannot execute that user's role-entitled actions
 - the UI should make it clear that keeper enablement is two-layered: a position may allow keeper execution, but a keeper can act for a given lender-side or borrower-side role only if that side's user-level keeper opt-in and whitelist are also active in advanced settings
 - after loan initiation, the website/app should still allow each user to enable or disable keeper access later at the individual loan level from advanced settings for that user's own side of existing loans, even if keeper access was not enabled during offer creation or offer acceptance
-- per-offer keeper toggles should live on `/app/offers/:offerId` for the offer creator while the offer is still active, using the position-level setter and explaining that user-level keeper opt-in and whitelist gates must also be active
+- per-offer keeper toggles should live on the active offer detail for its current token holder or authorized manager, explaining that user-level keeper opt-in and whitelist gates must also be active
 - per-loan keeper toggles should live on Loan Details for each current Vaipakam NFT holder's own side of the loan, using the loan-level setter and showing an empty-state link to Keeper Settings when no keeper addresses are whitelisted
 - offer-list rows should not carry a separate `Manage keepers` shortcut once the detail page exposes the per-offer controls; list rows should direct users into the relevant offer detail when position-specific management is needed
 - keeper surfaces should warn when the global master switch is off, because per-offer or per-loan toggles alone do not authorize execution
 - future keeper settings should allow users to choose which operation classes each keeper may perform, with scopes at the global user level, per keeper address, per offer, and per loan
 - auto-extend should appear as its own keeper action class once supported. Granting an `all actions` style permission should clearly include extension only after the protocol's action mask includes that bit.
-- early withdrawal, borrower preclose, and auto-extension paths may be opened to keepers only when the relevant operation is explicitly allowed for that keeper and scope
+- auto-extension retains its narrow keeper permission and bounds. Lender sale instructions fix price and time and can be executed by anyone; listing belongs to the holder alone. Borrower direct early close, obligation handover, and offset initiation belong to the current holder or authorized replacement manager; keeper flags do not authorize them, and offset completion has no separate recovery action
 
 Strategic-flow transfer-lock UX requirements:
 
@@ -1423,3 +1454,44 @@ X - https://x.com/vaipakam
 Github - https://github.com/vaipakam
 Reddit - https://www.reddit.com/user/Vaipakam/
 Discord - https://vaipakam.com/Discord (https://discord.gg/5dTYbQKm69)
+
+The [November 22–December 3 source map](README.md#release-note-consolidation-november-22-through-december-3-2026)
+continues the earlier consolidation. The release notes remain unchanged.
+
+## Current public wording, launch coverage and visitor choices
+
+- Use vault-to-vault, fixed rate and fixed term, with the user's own vault.
+  Explain risk without safety promises; say assets are added to the vault,
+  returned backing is free there, and the lender interest fee is the
+  platform's share of interest. Do not present identity/country checks as a
+  marketing claim. Alerts describe only supported channels, Telegram and
+  opt-in Push, and actual activation, never SMS or email delivery.
+- The For projects page explains price, network market depth, keeper tier
+  confirmation and consensual illiquid-asset use. Anyone can use any token
+  under applicable rules; the platform does not list, review or endorse
+  projects or tokens. No demand, return or price recommendation follows.
+  Public claims have reviewed evidence, with waiting features withheld until
+  deployed. The further asset and collection pages remain owed.
+- The public lookup needs no wallet; links and guide say “Look up a position”.
+  Menu and footer links remain withheld until the app release serves the page;
+  the guide marks upcoming availability. The current intended app host is
+  app.vaipakam.com; older links redirect path for path only when the owner
+  activates the host redirect. Old recovery signatures may remain valid for
+  their existing deadline; the guide discloses the transition risk. The
+  redirect itself is not established by the code change.
+- Marketing analytics is optional and off before consent. Essential choices
+  retain theme, language and consent; advertising and personalization stay
+  denied. The connected app has no analytics. Marketing analytics records
+  sanitized page paths, referring domain, outbound links, scroll and downloads,
+  help-search use and normalized, screened search terms capped at 60 characters
+  with result presence. Raw search text, query/fragment identifiers, wallet
+  address and user ID are excluded; automatic site-search and ad features are
+  off. The policy states two-month retention; withdrawal or data erasure stops
+  sending and deletes analytics cookies. Earlier consent is asked again once.
+- The December 2026 whitepaper describes the design and will be updated before
+  launch; the opening fee schedule is being replaced. The planned mainnet set
+  includes BNB Chain. Claims and principal reach vaults, and freed collateral
+  stays there until withdrawal. The retired backstop is not a marketed service.
+  Each translation has its own title and share description; help-search results
+  are not indexed, unknown paths return real not-found status, and approved
+  brand assets retain readable headings and theme-appropriate logos.

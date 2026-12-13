@@ -15,11 +15,19 @@
  * requesting browser holds (#3836): the signed text carries its hash and
  * the request carries the key, so only that browser can finish it.
  *
- * The service does not tell the app what it has stored. So the app states
- * what THIS browser has done ({@link KnownAlerts}, kept in `known.ts`) and
- * says a link or setting made elsewhere may exist.
+ * The service tells the app what it has stored only for the Telegram link,
+ * and only to the owner's signed read (`link-status`, #3573). Everything
+ * else the app states as what THIS browser has done ({@link KnownAlerts},
+ * kept in `known.ts`) and says a setting made elsewhere may exist.
  */
-import { buildAlertSettingsMessage, buildTelegramLinkMessage, buildTelegramTestMessage, buildTelegramUnlinkMessage, type AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
+import {
+  buildAlertSettingsMessage,
+  buildTelegramLinkMessage,
+  buildTelegramStatusMessage,
+  buildTelegramTestMessage,
+  buildTelegramUnlinkMessage,
+  type AlertSettingsChange,
+} from '@vaipakam/lib/alertsMessage';
 
 type Hex = `0x${string}`;
 
@@ -92,8 +100,10 @@ export function pushChannelUrl(channel: Hex): string {
 
 // ─── Signed requests ────────────────────────────────────────────────
 
-/** One signed action: one of the three fixed ones, or a settings save. */
-export type AlertAction = 'link' | 'unlink' | 'test-alert' | { save: AlertSettingsChange };
+/** One signed action: one of the fixed ones, or a settings save.
+ *  `link-status` (#3573) changes nothing: it is the owner's signed read of
+ *  the Telegram link on the network. */
+export type AlertAction = 'link' | 'unlink' | 'test-alert' | 'link-status' | { save: AlertSettingsChange };
 
 /** The exact message the wallet signs for `action`; `keyHash` is the hash
  *  of the request's key (#3836). */
@@ -101,6 +111,7 @@ export function alertMessage(action: AlertAction, wallet: Hex, chainId: number, 
   if (action === 'link') return buildTelegramLinkMessage(wallet, chainId, issuedAt, keyHash);
   if (action === 'unlink') return buildTelegramUnlinkMessage(wallet, chainId, issuedAt, keyHash);
   if (action === 'test-alert') return buildTelegramTestMessage(wallet, chainId, issuedAt, keyHash);
+  if (action === 'link-status') return buildTelegramStatusMessage(wallet, chainId, issuedAt, keyHash);
   return buildAlertSettingsMessage(wallet, chainId, action.save, issuedAt, keyHash);
 }
 
@@ -109,6 +120,7 @@ export function alertRoute(action: AlertAction): { method: 'POST' | 'PUT'; path:
   if (action === 'link') return { method: 'POST', path: '/link/telegram' };
   if (action === 'unlink') return { method: 'POST', path: '/unlink/telegram' };
   if (action === 'test-alert') return { method: 'POST', path: '/telegram/test' };
+  if (action === 'link-status') return { method: 'POST', path: '/telegram/status' };
   return { method: 'PUT', path: '/thresholds' };
 }
 
@@ -161,6 +173,8 @@ export type AlertProblem =
   | 'chain-not-watched'
   /** An unlink: the service could not check protected mode, so nothing changed. */
   | 'protection-unknown'
+  /** A link status read: the service could not read its Telegram record. */
+  | 'status-unavailable'
   /** Anything else: the status is stated. */
   | 'other';
 
@@ -184,8 +198,18 @@ export function parsePendingRemoval(v: unknown): PendingRemoval | null {
   return { chainId: chain_id as number, effectiveAt: effective_at as number };
 }
 
+/** #3573 — a removal (`unlink`) or chat move (`replace`) waiting under
+ *  protected mode. `effectiveAt` is null while the chat being removed has not
+ *  yet received the notice, so the wait has not started. */
+export interface PendingChange {
+  kind: 'unlink' | 'replace';
+  effectiveAt: number | null;
+}
+
 export type AlertAnswer =
   | { ok: true; action: 'link'; code: string; botUrl: string | null }
+  | { ok: true; action: 'link-status'; chainId: number; linked: true; linkedAt: number | null; pending: PendingChange | null }
+  | { ok: true; action: 'link-status'; chainId: number; linked: false }
   | { ok: true; action: 'unlink'; scope: 'wallet' | 'chain'; pending: PendingRemoval[] }
   | { ok: true; action: 'test-alert' }
   | { ok: true; action: 'save'; push: 'stored' | 'kept' | 'not-requested' }
@@ -214,6 +238,7 @@ export function readAlertAnswer(action: AlertAction, status: number, data: Recor
       return { ok: true, action: 'unlink', scope, pending };
     }
     if (kind === 'test-alert') return { ok: true, action: 'test-alert' };
+    if (kind === 'link-status') return readLinkStatus(data, status);
     // An answer from before the service reported Push says nothing: read
     // it as stored, which is what that service did.
     const push =
@@ -230,6 +255,7 @@ export function readAlertAnswer(action: AlertAction, status: number, data: Recor
   if (status === 503 && error === 'verification-unavailable') return { ok: false, problem: 'verify-down', status };
   if (status === 503 && (error === 'optout-unavailable' || error === 'order-unavailable')) return { ok: false, problem: 'storage-pending', status };
   if (status === 503 && error === 'protection-unknown') return { ok: false, problem: 'protection-unknown', status };
+  if (status === 503 && error === 'status-unavailable') return { ok: false, problem: 'status-unavailable', status };
   if (status === 503 && error === 'bot-not-configured') return { ok: false, problem: 'bot-off', status };
   if (status === 404 && error === 'not-linked') return { ok: false, problem: 'not-linked', status };
   if (status === 429 && error === 'test-alert-cooldown') return { ok: false, problem: 'cooldown', status };
@@ -238,4 +264,22 @@ export function readAlertAnswer(action: AlertAction, status: number, data: Recor
   if (status === 400 && error === 'chain-not-configured') return { ok: false, problem: 'chain-not-watched', status };
   if (status === 401 || (status === 400 && (error === 'invalid-payload' || error === 'verification_failed'))) return { ok: false, problem: 'refused', status };
   return { ok: false, problem: 'other', status };
+}
+
+/** #3573 — the status read's answer, strictly: a link with any change
+ *  waiting, or none, and the network it speaks for (the caller checks it is
+ *  the one signed for). Anything else is `other`, and the page says it
+ *  could not tell. */
+function readLinkStatus(data: Record<string, unknown>, status: number): AlertAnswer {
+  const other: AlertAnswer = { ok: false, problem: 'other', status };
+  if (!Number.isSafeInteger(data.chain_id) || typeof data.linked !== 'boolean') return other;
+  const chainId = data.chain_id as number;
+  if (!data.linked) return data.pending === null || data.pending === undefined ? { ok: true, action: 'link-status', chainId, linked: false } : other;
+  const linkedAt = Number.isSafeInteger(data.linked_at) && (data.linked_at as number) > 0 ? (data.linked_at as number) : null;
+  if (data.pending === null || data.pending === undefined) return { ok: true, action: 'link-status', chainId, linked: true, linkedAt, pending: null };
+  const p = data.pending as Record<string, unknown>;
+  if (p.kind !== 'unlink' && p.kind !== 'replace') return other;
+  if (p.effective_at === null) return { ok: true, action: 'link-status', chainId, linked: true, linkedAt, pending: { kind: p.kind, effectiveAt: null } };
+  if (!Number.isSafeInteger(p.effective_at) || (p.effective_at as number) <= 0) return other;
+  return { ok: true, action: 'link-status', chainId, linked: true, linkedAt, pending: { kind: p.kind, effectiveAt: p.effective_at as number } };
 }

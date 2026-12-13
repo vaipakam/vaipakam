@@ -28,6 +28,7 @@ import {VpfiReturnReceiver} from "../src/crosschain/VpfiReturnReceiver.sol";
 import {VaipakamRewardMessenger} from "../src/crosschain/VaipakamRewardMessenger.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
+import {AddressPlan} from "./lib/AddressPlan.sol";
 import {StorageLayoutRecord} from "./lib/StorageLayoutRecord.sol";
 
 /// @dev The slice of OZ/Chainlink `Ownable2Step` this script drives — the
@@ -118,12 +119,17 @@ contract DeployCrosschain is Script {
         Signers.start(deployerSigner);
 
         // ── CcipMessenger — every chain. Router is immutable on the impl. ──
+        // #4365 — the messenger proxy and the mirror token proxy are plan
+        // rows: one address on every network of the namespace. Their
+        // implementations (the router is an immutable) may differ.
+        Signer memory planCaller = AddressPlan.caller(deployerSigner);
         CcipMessenger messengerImpl = new CcipMessenger(router);
-        address messenger = address(
-            new ERC1967Proxy(
-                address(messengerImpl),
-                abi.encodeCall(CcipMessenger.initialize, (admin))
-            )
+        address messenger = AddressPlan.deployPlanned(
+            "CcipMessenger",
+            type(ERC1967Proxy).name,
+            abi.encode(address(messengerImpl), abi.encodeCall(CcipMessenger.initialize, (admin))),
+            planCaller,
+            deployerSigner
         );
         console.log("CcipMessenger:          ", messenger);
 
@@ -143,11 +149,12 @@ contract DeployCrosschain is Script {
             console.log("LockReleaseTokenPool:   ", pool);
         } else {
             VPFIMirrorToken mirrorImpl = new VPFIMirrorToken();
-            vpfiToken = address(
-                new ERC1967Proxy(
-                    address(mirrorImpl),
-                    abi.encodeCall(VPFIMirrorToken.initialize, (admin))
-                )
+            vpfiToken = AddressPlan.deployPlanned(
+                "VPFIToken",
+                type(ERC1967Proxy).name,
+                abi.encode(address(mirrorImpl), abi.encodeCall(VPFIMirrorToken.initialize, (admin))),
+                planCaller,
+                deployerSigner
             );
             console.log("VPFIMirrorToken:        ", vpfiToken);
             pool = address(

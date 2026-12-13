@@ -56,7 +56,7 @@ import { buildSourceTime } from '@vaipakam/lib/buildTime';
 // Route × locale registry — shared with prerender.mjs so the sitemap
 // and the prerendered page set can't drift apart. See seo-routes.mjs
 // for the sync contracts (TRANSLATED_LOCALES / App.tsx).
-import { ROUTES, indexedLocales, localizedPath } from './seo-routes.mjs';
+import { NOINDEX_ROUTES, ROUTES, indexedLocales, localizedPath } from './seo-routes.mjs';
 
 // #3236 — the commit's time, so a rebuild of the commit writes the same files.
 const BUILT_FROM = buildSourceTime().iso;
@@ -88,6 +88,8 @@ function buildSitemap() {
 
   let urls = 0;
   for (const route of ROUTES) {
+    // A noindex page is never advertised (#4397).
+    if (NOINDEX_ROUTES.includes(route)) continue;
     // Only the INDEXED copies (#1314): a copy whose body fell back to
     // English canonicalises to the English page and is not advertised.
     const indexed = indexedLocales(route);

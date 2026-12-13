@@ -396,30 +396,54 @@ export function modelDomain(m, statements) {
 }
 
 /**
- * The statement ids a text cites, a range "VLT-302 to VLT-306" expanded to
- * every id in it (same domain, ascending; anything else is the two ids alone).
- * Parameter ids are not statements and are left out.
+ * The statement ids a text cites, in the order the text cites them, a range
+ * "VLT-302 to VLT-306" expanded in place to every id in it (same domain,
+ * ascending; anything else is the two ids alone). Each id appears once, where
+ * it is first cited. Parameter ids are not statements and are left out.
  */
 export function citedIds(text) {
   const t = String(text ?? '');
   const out = [];
   const put = (id) => !out.includes(id) && out.push(id);
-  const ranges = [...t.matchAll(/\b([A-Z]{3})-(\d{3}) to ([A-Z]{3})-(\d{3})\b/g)];
-  for (const r of ranges) {
-    const [a, b] = [Number(r[2]), Number(r[4])];
-    if (r[1] !== r[3] || b < a) continue;
-    for (let n = a; n <= b; n++) put(`${r[1]}-${String(n).padStart(3, '0')}`);
+  for (const m of t.matchAll(ID_RE)) {
+    if (m[1] === 'PRM') continue;
+    const r = /^([A-Z]{3})-(\d{3}) to ([A-Z]{3})-(\d{3})\b/.exec(t.slice(m.index));
+    const [a, b] = r ? [Number(r[2]), Number(r[4])] : [];
+    if (r && r[1] === r[3] && b >= a) for (let n = a; n <= b; n++) put(`${r[1]}-${String(n).padStart(3, '0')}`);
+    else put(m[0]);
   }
-  for (const m of t.matchAll(ID_RE)) if (m[1] !== 'PRM') put(m[0]);
   return out;
 }
 
-/** The glossary's parties, qualifiers and conditions across the folder's files. */
+/**
+ * The glossary's places where a role cannot exist (owner decision
+ * 2026-12-09): a "Where | Cannot be | Ruled out by" table. "Where" is a
+ * model's state ("a vault: Locked"), a state and one step from it ("a
+ * recovery address: In force, Clear"), or a refusal no model cites, by its id
+ * ("VLT-458"). "Cannot be" lists parties as **Refused for:** does. "Ruled out
+ * by" says why, citing the statements that make it so. Returns [{where,
+ * cannot, by, file, line}].
+ */
+export function impossibleRows(parsed) {
+  const out = [];
+  for (const tbl of parsed.tables) {
+    const hdr = tbl.header.map((h) => h.toLowerCase());
+    if (hdr[0] === 'where' && hdr[1] === 'cannot be' && hdr[2] === 'ruled out by')
+      for (const r of tbl.rows) out.push({ where: cell(r, 0), cannot: cell(r, 1), by: cell(r, 2), file: parsed.file, line: r.line });
+  }
+  return out;
+}
+
+/**
+ * The glossary's parties, qualifiers and conditions across the folder's
+ * files, and the places where a role cannot exist.
+ */
 export function glossaryOf(parsed) {
-  const g = { parties: [], qualifiers: [], conditions: [] };
+  const g = { parties: [], qualifiers: [], conditions: [], impossible: [] };
   for (const p of parsed) {
     const r = partyRows(p);
-    for (const k of Object.keys(g)) g[k].push(...r[k]);
+    for (const k of ['parties', 'qualifiers', 'conditions']) g[k].push(...r[k]);
+    g.impossible.push(...impossibleRows(p));
   }
   return g;
 }
@@ -453,6 +477,18 @@ export function readPartyEntry(entry, { parties, qualifiers }) {
   if (misused) return { error: `"${misused}" is not used with ${short} (used with ${quals.get(misused).usedWith.join(', ')})` };
   if (QUALIFIER_ONLY.has(short) && !words.length) return { error: `"${short}" is named only with a qualifier, such as "flagged ${short}"` };
   return { short, qualifiers: words, key: [...words, short].join('-') };
+}
+
+/**
+ * The state a refusal out of state names as the one it is refused from:
+ * "From Open: while one is open, VLT-062". A refusal that is the state itself
+ * ("while one is open") is refused from that state, where a refusal of a
+ * condition (an amount, a party) is refused from the states its step runs
+ * from. Null where the row names no state.
+ */
+export function refusedFrom(cell) {
+  const m = /^From ([^:,;]+?):\s/.exec(String(cell ?? '').trim());
+  return m ? m[1] : null;
 }
 
 /**

@@ -16,6 +16,10 @@ describe('addCollateralVerdict', () => {
   });
   it('holds in the order the protocol checks', () => {
     expect(code({ borrowerLock: 4, borrowerHolder: OTHER })).toBe('IntentPending');
+    // #4245 — the same hold, saying the order can no longer fill.
+    expect(verdict({ borrowerLock: 4, swapOrderDead: true }).refusals[0]?.reason).toBe('addColl.swapOrderDead');
+    expect(verdict({ borrowerLock: 4, swapOrderDead: null }).refusals[0]?.reason).toBe('addColl.swapOrderUnread');
+    expect(verdict({ borrowerLock: 4 }).refusals[0]?.reason).toBe('addColl.swapOrder');
     expect(code({ borrowerHolder: OTHER })).toBe('NotNFTOwner');
     expect(code({ status: 1 })).toBe('LoanNotActive');
     expect(code({ assetType: 1 })).toBe('RentalCollateralNotAllowed');

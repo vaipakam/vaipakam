@@ -155,9 +155,15 @@ mistake must carry the line; a draft list may leave it out.
 - the lender's vault
 ```
 
+A refusal out of state that is the state itself, not a condition of the step, names the
+state it is refused from: `| Grant | From Open: while one is open, VLT-062 |`. The catalogue
+then owes its test from that state alone, where a row naming no state owes one from each state
+the step runs from.
+
 The check refuses any of these:
 
 - a state named in a row that is not in the States list;
+- a refusal out of state that names a state not in the States list, or one its step runs from;
 - a row, a refusal out of state or a dimension that cites no statement, or
   cites one that does not exist;
 - a step with no refusal out of state;
@@ -234,7 +240,7 @@ A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What
 | Kind | Obligations |
 | --- | --- |
 | rule | `unit` · `functional` · `process <model>.<step>` for each model step it guards (or one `process`, on some path) |
-| refusal | `functional <model>.<state>.<step>.<party>` for each refusal out of state it gives: one for each state the model runs that step from, and for each party in its optional **Refused for:** (or one `functional`, or one per party). Without **Refused for:** the key stops at the step, and the gap report and trace pages mark the obligation "parties not split" and never count it as carried |
+| refusal | `functional <model>.<state>.<step>.<party>` for each refusal out of state it gives: one for each state the model runs that step from (or the one state the row names it is refused from), and for each party in its optional **Refused for:** (or one `functional`, or one per party). Without **Refused for:** the key stops at the step, and the gap report and trace pages mark the obligation "parties not split" and never count it as carried |
 | fund movement | `unit limits` · `unit rounding` · `functional` · `example` · `balance <model>.<step>` for each step it guards (or one `balance`) |
 | authority | `functional holder` · `functional other-caller` |
 | setting | `unit at-low` · `unit past-low` · `unit at-high` · `unit past-high` · `functional delay` · `deploy value` |
@@ -244,6 +250,14 @@ A statement that owes one test of a kind has an empty key (`VLT-001 unit`). What
 - **Tests owed** text after "the defaults for a <kind>" is one more obligation, `extra`. A
   **Tests owed** that does not name the defaults owes that text alone.
 - A statement cited by the rows of two models owes `process joint.<a>+<b>`.
+- A party that cannot exist at a place owes no refusal test there: one would show the place,
+  not the party (owner decision 2026-12-09). The glossary's table "Where | Cannot be | Ruled
+  out by" names each place (`<model>: <state>`, `<model>: <state>, <step>`, or a refusal's id
+  where no model cites it), the parties, and the statements that rule them out. The catalogue
+  drops those `functional` obligations and owes one `cannot <place>.<party>+<party>` for each
+  row, under the first statement the row cites: a test that none of the row's parties can be
+  brought into being there. The check refuses a row whose place, party or statement does not
+  resolve, a reserved id, and a party that rules out no obligation.
 - Each model owes the path runner (§10.3 items 1 to 6), under the id `model:<name>`:
   `step <from>.<step>` for each row, `refused <state>.<step>` for each step from each state
   with no row for it, `pair <row>><row>` for each two steps that may follow one another,

@@ -521,6 +521,151 @@ contract VaipakamNFTFacetTest is Test {
         LibTestPositionNFT.core(address(diamond)).transferFrom(cleanBuyer, user, TOKEN_ID_1);
         assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(TOKEN_ID_1), user, "fail-open when oracle unset");
     }
+
+    // ─── #4362: the genuine-contract sentence and the URL base rule ─────────
+
+    /// @dev The sentence every description must end with, built here from the
+    ///      cheatcode's checksummed address so the facet's own formatting is
+    ///      checked, not echoed. The address is the position token contract's,
+    ///      which a marketplace shows as the collection, not the Diamond's.
+    function _expectedSentence() internal view returns (string memory) {
+        address token = address(LibTestPositionNFT.core(address(diamond)));
+        assertTrue(token != address(diamond), "token contract is not the Diamond");
+        return string.concat(
+            "Only the Vaipakam contract ",
+            vm.toString(token),
+            " on this network is genuine; names and pictures can be copied."
+        );
+    }
+
+    /// @dev Decode a `data:application/json;base64,` URI to its JSON text.
+    function _decodeDataUri(string memory uri) internal pure returns (string memory) {
+        bytes memory prefix = bytes("data:application/json;base64,");
+        bytes memory u = bytes(uri);
+        bytes memory body = new bytes(u.length - prefix.length);
+        for (uint256 i = 0; i < body.length; ++i) body[i] = u[i + prefix.length];
+        return string(_base64Decode(body));
+    }
+
+    function _b64Value(bytes1 c) private pure returns (uint8) {
+        if (c >= "A" && c <= "Z") return uint8(c) - 65;
+        if (c >= "a" && c <= "z") return uint8(c) - 71;
+        if (c >= "0" && c <= "9") return uint8(c) + 4;
+        if (c == "+") return 62;
+        if (c == "/") return 63;
+        revert("bad base64");
+    }
+
+    function _base64Decode(bytes memory data) private pure returns (bytes memory out) {
+        uint256 pad = 0;
+        if (data.length > 0 && data[data.length - 1] == "=") pad++;
+        if (data.length > 1 && data[data.length - 2] == "=") pad++;
+        out = new bytes((data.length / 4) * 3 - pad);
+        uint256 o = 0;
+        for (uint256 i = 0; i < data.length; i += 4) {
+            uint256 n = (uint256(_b64Value(data[i])) << 18) | (uint256(_b64Value(data[i + 1])) << 12)
+                | (data[i + 2] == "=" ? 0 : uint256(_b64Value(data[i + 2])) << 6)
+                | (data[i + 3] == "=" ? 0 : uint256(_b64Value(data[i + 3])));
+            if (o < out.length) out[o++] = bytes1(uint8(n >> 16));
+            if (o < out.length) out[o++] = bytes1(uint8(n >> 8));
+            if (o < out.length) out[o++] = bytes1(uint8(n));
+        }
+    }
+
+    function _endsWith(string memory s, string memory suffix) private pure returns (bool) {
+        bytes memory a = bytes(s);
+        bytes memory b = bytes(suffix);
+        if (b.length > a.length) return false;
+        for (uint256 i = 0; i < b.length; ++i) {
+            if (a[a.length - b.length + i] != b[i]) return false;
+        }
+        return true;
+    }
+
+    function _contains(string memory s, string memory needle) private pure returns (bool) {
+        bytes memory a = bytes(s);
+        bytes memory b = bytes(needle);
+        if (b.length > a.length) return false;
+        for (uint256 i = 0; i + b.length <= a.length; ++i) {
+            bool hit = true;
+            for (uint256 j = 0; j < b.length; ++j) {
+                if (a[i + j] != b[j]) { hit = false; break; }
+            }
+            if (hit) return true;
+        }
+        return false;
+    }
+
+    /// @dev Without a base the description still names the genuine contract,
+    ///      the metadata parses as JSON, and no `external_url` is emitted.
+    function test_tokenURI_namesGenuineContract_baseUnset() public {
+        _mintViaProxy(user, TOKEN_ID_1, true, LibVaipakam.LoanPositionStatus.LoanInitiated);
+        string memory json = _decodeDataUri(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1));
+        string memory description = vm.parseJsonString(json, ".description");
+        assertTrue(_endsWith(description, string.concat(". ", _expectedSentence())), "sentence at the end");
+        assertFalse(_contains(description, vm.toString(address(diamond))), "never the Diamond's address");
+        assertFalse(vm.keyExistsJson(json, ".external_url"), "no external_url without a base");
+    }
+
+    /// @dev With a base the description is the same sentence (no link in
+    ///      it), the JSON still parses, and `external_url` uses the base.
+    function test_tokenURI_namesGenuineContract_baseSet() public {
+        string memory base = "https://app.vaipakam.com";
+        VaipakamNFTMetadataFacet(address(diamond)).setExternalUrlBase(base);
+        _mintViaProxy(user, TOKEN_ID_1, false, LibVaipakam.LoanPositionStatus.LoanInitiated);
+        string memory json = _decodeDataUri(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1));
+        string memory description = vm.parseJsonString(json, ".description");
+        assertTrue(_endsWith(description, string.concat(". ", _expectedSentence())), "sentence at the end");
+        assertFalse(_contains(description, vm.toString(address(diamond))), "never the Diamond's address");
+        assertFalse(_contains(description, base), "no link in the description");
+        assertEq(
+            vm.parseJsonString(json, ".external_url"),
+            string.concat(base, "?loan=", vm.toString(LOAN_ID), "&side=borrower")
+        );
+    }
+
+    function _expectBaseRefused(string memory base, uint256 at) private {
+        vm.expectRevert(abi.encodeWithSelector(VaipakamNFTMetadataFacet.ExternalUrlBaseInvalid.selector, base, at));
+        VaipakamNFTMetadataFacet(address(diamond)).setExternalUrlBase(base);
+    }
+
+    /// @dev Every byte the JSON or the joined link could be broken by is
+    ///      refused, at the position of the first fault.
+    function test_setExternalUrlBase_refusesUnsafeBases() public {
+        _expectBaseRefused('https://app.vaipakam.com"x', 24);
+        _expectBaseRefused("https://app.vaipakam.com\\x", 24);
+        _expectBaseRefused("https://app vaipakam.com", 11);
+        _expectBaseRefused("https://app.vaipakam.com\n", 24);
+        _expectBaseRefused(string(abi.encodePacked("https://app.vaipakam.c", hex"c3a9")), 22);
+        _expectBaseRefused("https://app.vaipakam.com/", 24);
+        _expectBaseRefused("http://app.vaipakam.com", 4);
+        _expectBaseRefused("app.vaipakam.com", 0);
+        _expectBaseRefused("https:/", 7);
+    }
+
+    /// @dev A plain origin is accepted, and an empty string clears the base.
+    function test_setExternalUrlBase_acceptsOriginAndEmpty() public {
+        VaipakamNFTMetadataFacet(address(diamond)).setExternalUrlBase("https://app.vaipakam.com");
+        VaipakamNFTMetadataFacet(address(diamond)).setExternalUrlBase("");
+        _mintViaProxy(user, TOKEN_ID_1, true, LibVaipakam.LoanPositionStatus.LoanInitiated);
+        string memory json = _decodeDataUri(VaipakamNFTMetadataFacet(address(diamond)).tokenURI(TOKEN_ID_1));
+        assertFalse(vm.keyExistsJson(json, ".external_url"), "cleared");
+    }
+
+    /// @dev Only the admin may set the base.
+    function test_setExternalUrlBase_adminOnly() public {
+        vm.prank(user);
+        vm.expectRevert();
+        VaipakamNFTMetadataFacet(address(diamond)).setExternalUrlBase("https://app.vaipakam.com");
+    }
+
+    /// @dev #4306: the collection description carries no "P2P".
+    function test_contractURI_noP2P() public view {
+        string memory json = _decodeDataUri(VaipakamNFTMetadataFacet(address(diamond)).contractURI());
+        string memory description = vm.parseJsonString(json, ".description");
+        assertFalse(_contains(description, "P2P"), "no P2P");
+        assertTrue(_contains(description, "Vaipakam lending and rental position NFTs"), "description kept");
+    }
 }
 
 import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";

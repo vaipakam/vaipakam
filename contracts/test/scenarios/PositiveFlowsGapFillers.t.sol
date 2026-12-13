@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibTestCollateralCut} from "../helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
+import {LibTestAcceptTermsCut} from "../helpers/LibTestAcceptTermsCut.sol";
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "../helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
@@ -195,7 +196,7 @@ contract PositiveFlowsGapFillers is Test {
         // #1352 HoldOnly LIF — the charge now runs inside the internal
         // `chargeBorrowerLifAndDeliver` cross-facet call, but the matcher
         // recipient is resolved correctly: this is the signed-offer fill path,
-        // so `s.signedOfferAcceptor` (the borrower) is the matcher and receives
+        // so the fill's carried taker (the borrower) is the matcher and receives
         // the 1% kickback (the diamond `msg.sender` inside the cross-facet call
         // is NOT used here). No borrower hold-tier consent in this fixture ⇒
         // full (undiscounted) LIF. Net: principal − 99% of LIF (treasury
@@ -580,7 +581,9 @@ contract PositiveFlowsGapFillers is Test {
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
-        cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
+        cuts = LibTestAcceptTermsCut.withAcceptTermsHost(
+            LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
+        ); // #3734, #3635 A
         cuts = LibTestClaimViewCut.withClaimView(cuts); // the claim reads
         IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
         LibTestSettlementLeg.install(address(diamond)); // #3669

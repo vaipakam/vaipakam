@@ -30,6 +30,7 @@ import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 
 /**
  * @title RiskDiscountedLiquidationFacet
@@ -381,13 +382,38 @@ contract RiskDiscountedLiquidationFacet is
         );
         uint256 lenderProceeds = totalDebt - treasuryInterestFee;
 
-        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(loan.principalAsset, treasuryInterestFee, LibFeeFloor.interest(interestPortion, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        // #2440 — measured, accrued as it arrived (TreasuryFeeFacet). #3396 —
+        // the share came from the liquidator's payment, so a refused share
+        // waits in the liquidator's vault (source 2).
+        LibFacet.treasuryShareOrPark(2, msg.sender, loan.principalAsset, treasuryInterestFee, LibFeeFloor.interest(interestPortion, LibVaipakam.effectiveTreasuryFeeBps(loan)));
 
         // Lender's proceeds to their vault. #821 — vault-lock for a flagged lender.
         // #2440 — the claim names what the vault received.
-        lenderProceeds = LibSanctionedLock.depositLocked(
-            s, loan.lender, loanId, loan.principalAsset, lenderProceeds
+        // #3268 — through the one seam every lender leg crosses, as a
+        // repayment of the principal outstanding: when the token refuses the
+        // lender's vault, the proceeds wait in the liquidator's vault (the
+        // money came from the liquidator) under a lien for the lender side,
+        // and the lender claim releases them.
+        bool parked;
+        (lenderProceeds, parked) = abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeCall(
+                    SettlementLegFacet.depositLenderShareOrPark,
+                    (
+                        LibVaipakam.LegTerms(
+                            loanId,
+                            loan.lenderTokenId,
+                            LibVaipakam.LegPurpose.Repayment,
+                            loan.principalAsset,
+                            lenderProceeds,
+                            loan.principal < lenderProceeds ? loan.principal : lenderProceeds
+                        ),
+                        msg.sender
+                    )
+                ),
+                IVaipakamErrors.VaultDepositFailed.selector
+            ),
+            (uint256, bool)
         );
         // #998 S10 (#1006 / #1132) — both holders' fail-closed markers are
         // recorded centrally at the `Defaulted` transition (terminalize).
@@ -403,7 +429,7 @@ contract RiskDiscountedLiquidationFacet is
         }));
         // #592 — reserve VPFI lender proceeds against the unstake path until
         // the current holder claims; ClaimFacet releases. No-op for non-VPFI.
-        if (loan.principalAsset == s.vpfiToken) {
+        if (!parked && loan.principalAsset == s.vpfiToken) {
             LibEncumbrance.encumberLenderProceeds(
                 loanId, loan.lender, loan.principalAsset, lenderKept
             );

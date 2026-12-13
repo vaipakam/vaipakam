@@ -4,6 +4,8 @@ pragma solidity ^0.8.29;
 
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
@@ -848,22 +850,22 @@ contract OfferPreviewFacet {
 
     /**
      * @notice #3025 — reverts with the rule's refusal when a loan opened now
-     *         from `offerId` with `principal` funded may not carry the offer's
-     *         cadence; returns when it may. Loan creation calls it for every
-     *         origination from an offer, and the accept and match previews
-     *         call it to report the same refusal before anyone signs.
-     * @dev The terms are {LibCadenceAdmission.originationTerms}: the offer's
-     *      own terms, the funded principal and both legs' liquidity read now,
-     *      against the live switch and threshold. A lender-sale vehicle is
-     *      exempt from the rule; its callers do not ask.
-     * @param offerId   The offer the loan opens from (the borrower offer on a
-     *                  match).
-     * @param principal The principal the loan funds.
+     *         on these terms may not carry the offer's cadence; returns when
+     *         it may. Loan creation calls it for every origination from an
+     *         offer, and the origination preview
+     *         (`OfferPriceGuardFacet.previewOriginationRefusal`) calls it to
+     *         report the same refusal before anyone signs.
+     * @dev Diamond-only (#3851): it takes figures carried from the offer
+     *      value, which may not be stored. The terms are the offer's own,
+     *      the funded principal and both legs' liquidity read now, against
+     *      the live switch and threshold. A lender-sale vehicle is exempt
+     *      from the rule; its callers do not ask.
+     * @param f The offer's cadence figures and the principal the loan funds
+     *          (the borrower offer's on a match).
      */
-    function requireOriginationCadenceAdmitted(uint256 offerId, uint256 principal) external view {
-        LibCadenceAdmission.enforce(
-            LibCadenceAdmission.originationTerms(LibVaipakam.storageSlot().offers[offerId], principal)
-        );
+    function requireOriginationCadenceAdmitted(LibCarried.CadenceTerms calldata f) external view {
+        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
+        LibCadenceAdmission.enforce(LibCadenceAdmission.originationTermsFromFigures(f));
     }
 
     /// @dev #3734 / #3864 — the opening rule's refusal for a loan between

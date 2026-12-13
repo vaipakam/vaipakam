@@ -34,8 +34,10 @@ import {VaultRecovery} from "./VaultRecovery.sol";
  *         further delay after it matures; any signer may cancel a pending
  *         change; a lock (by the owner or a signer, also signed and relayed)
  *         drops every pending change, and unlocking waits the delay; a
- *         replacement waits the delay from the owner's own proposal or from
- *         the moment a majority of at least three signers is reached.
+ *         replacement waits the delay from the owner's own proposal, or the
+ *         replacement delay (#3350, {VaultRecovery.setReplacementDelay}; the
+ *         delay when unset) from the moment a majority of at least three
+ *         signers is reached.
  *
  *         **One event per record write**, named for what it changed.
  *
@@ -82,6 +84,8 @@ contract VaultProtection is VaultProtectionBase {
                 && sel != VaultRecovery.requestRecoveryClaim.selector
                 && sel != VaultRecovery.cancelRecoveryClaim.selector
                 && sel != VaultRecovery.runRecoveryClaim.selector
+                && sel != VaultRecovery.setReplacementDelay.selector
+                && sel != VaultRecovery.replacementDelayState.selector
         ) revert UnknownProtectionSelector(sel);
         (bool ok, bytes memory ret) = RECOVERY.delegatecall(msg.data);
         // `ret` is a memory bytes this function already holds; both blocks

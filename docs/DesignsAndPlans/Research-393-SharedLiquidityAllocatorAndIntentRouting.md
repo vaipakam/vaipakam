@@ -12,7 +12,7 @@ pooled-custody vault. Spin-off implementation issues proposed in §7.
 
 ## 1. The problem (why this card exists)
 
-Matching today is offer-driven P2P: a borrower or lender posts an **on-chain** offer and
+Matching today is offer-driven: a borrower or lender posts an **on-chain** offer and
 **waits** for a counterparty / range match. Unlike a pooled money-market there is no
 always-available counterparty, so offers sit unmatched and lender capital earns 0 until a
 match lands. This is the platform's single biggest structural disadvantage vs. pooled
@@ -81,9 +81,9 @@ the user-favorable end.
   (the vault acts as the "relayer" boundary the matcher never crosses).
 - **AVOID:** **uniform-clearing-price batching** — pooling many offers and clearing at one
   price re-commingles risk and erases the bilateral, per-counterparty fixed terms a
-  no-commingling P2P lender exists to preserve. Keep settlement **bilateral, per-offer**.
+  no-commingling, one-lender-per-loan model exists to preserve. Keep settlement **bilateral, per-offer**.
 
-### 3.4 Signed off-chain offer books for P2P (NFT/asset) lending
+### 3.4 Signed off-chain offer books for offer-based (NFT/asset) lending
 The closest precedent to us: lender/borrower **signs loan terms off-chain (EIP-712)**, the
 counterparty accepts **on-chain**, origination atomically pulls the lender's ERC20 and
 sets collateral aside in one tx. Cancellation = **on-chain nonce / order-hash invalidation**
@@ -104,7 +104,7 @@ lender is under-funded** — so a borrower can never accept an insolvent offer. 
 
 ## 4. Recommended architecture (adapted — honors E1/E2/E3)
 
-A **three-layer, opt-in, additive** stack that sits *on top of* the existing P2P offer book
+A **three-layer, opt-in, additive** stack that sits *on top of* the existing offer book
 and never replaces it. Each layer is independently shippable and degrades gracefully.
 
 ```
@@ -151,7 +151,7 @@ existing `GovernanceConfigDesign` + timelock without touching custody.
 ## 5. What to take / decide (the card's explicit ask)
 
 - **Introduce an allocator/intent layer?** **Yes — but as the three additive layers above,
-  on TOP of the P2P book, never replacing it.**
+  on TOP of the offer book, never replacing it.**
 - **Does it sit on top of the offer book?** Yes; the signed-offer book (#396) IS the book the
   router fills, and the existing on-chain `Offer` path remains the fallback substrate.
 - **Risk-curation/parameterization:** map onto existing per-asset risk params (HF gate /
@@ -200,5 +200,5 @@ dependency order above (substrate → auto-roll → matcher → aggregator → b
 
 Official docs/repos of: the isolated-lending public-allocator + meta-vault system; the
 yield-aggregator tokenized-strategy standard; the intent/solver swap-settlement systems; the
-signed-offer P2P lending venues. (URLs retained in the research working notes; omitted here
+signed-offer lending venues. (URLs retained in the research working notes; omitted here
 per the no-third-party-names deliverable rule.)

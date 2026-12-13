@@ -190,12 +190,9 @@ contract MeshLedgerInvariant is Test {
         AdminFacet(address(diamond)).unpause();
 
         VPFIToken impl = new VPFIToken();
-        ERC1967Proxy proxy = new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                 VPFIToken.initialize, (address(this), address(this), address(this))
-            )
-        );
+            )))));
         vpfi = VPFIToken(address(proxy));
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
         VPFITokenFacet(address(diamond)).setVPFIToken(address(vpfi));

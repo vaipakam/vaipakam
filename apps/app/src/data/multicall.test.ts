@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeFunctionData } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
-import { bestEffortGasLimit, chunkForMulticall, encodeBestEffort, MAX_MULTICALL_CALLS } from './multicall';
+import { bestEffortGasEstimate, bestEffortGasLimit, chunkForMulticall, encodeBestEffort, MAX_MULTICALL_CALLS } from './multicall';
 
 describe('encodeBestEffort', () => {
   it('encodes each call with allowFailure set', () => {
@@ -101,5 +101,26 @@ describe('bestEffortGasLimit', () => {
       simulate: async () => [ok, skip, ok],
     });
     expect(limit).toBeUndefined();
+  });
+});
+
+describe('bestEffortGasEstimate (#4321)', () => {
+  const calls = encodeBestEffort([
+    { functionName: 'repayLoan', args: [1n] },
+    { functionName: 'repayLoan', args: [2n] },
+  ]);
+  it('is the strict-form estimate before the margin, never the best-effort form', async () => {
+    const seen: boolean[][] = [];
+    const estimate = await bestEffortGasEstimate(calls, {
+      estimate: async (c) => {
+        seen.push(c.map((i) => i.allowFailure));
+        return 900_000n;
+      },
+      simulate: async () => {
+        throw new Error('not reached');
+      },
+    });
+    expect(seen).toEqual([[false, false]]);
+    expect(estimate).toBe(900_000n);
   });
 });

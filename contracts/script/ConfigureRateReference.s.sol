@@ -14,10 +14,8 @@ import {MockRateSource} from "../src/oracle/reference/MockRateSource.sol";
  * @title  ConfigureRateReference
  * @author Vaipakam Developer Team
  * @notice Gives a TESTNET's rate reference (#3337, `RateReferenceDesign.md`)
- *         a series and the standard cap and floor levels
- *         (`FloatingRateCapFloorLevelsDesign.md`) for each liquid mock
- *         lending asset of the faucet rig, so market-linked rates, floating
- *         loans and their levels can be used there. `DeployDiamond` deploys
+ *         a series for each liquid mock lending asset of the faucet rig, so
+ *         market-linked rate limits and the term average can be used there. `DeployDiamond` deploys
  *         the reference and seeds the registry pointer, but the reference is
  *         born with no series, and without one every link on an asset is
  *         refused as "reference unavailable".
@@ -38,13 +36,6 @@ import {MockRateSource} from "../src/oracle/reference/MockRateSource.sol";
  *            where the reference's delay is zero (testnets may set 0), open it
  *            at once. With a non-zero delay the script stops after proposing
  *            and prints what to execute later.
- *         4. Per asset with no tracked level, add the starting list by the
- *            owner's rule (2026-11-15): caps at base + 2, + 5 and + 10
- *            percentage points; floors at base - 2 (never below 0.5%) and
- *            0.5%. The design takes the base from the 30-day average of the
- *            reference; a fresh testnet has no history, so the base is the
- *            figure the mock sources are set to, which is what that average
- *            becomes.
  *
  *         What this does NOT do: run the reference's hourly `update`. Until
  *         the keeper's update pass exists and is armed, a series goes stale
@@ -78,19 +69,10 @@ contract ConfigureRateReference is Script {
     ///         of the median.
     int256[SOURCE_COUNT] internal SPREAD_BPS = [int256(-20), int256(0), int256(10), int256(30)];
 
-    /// @notice Floors are never below this (0.5% a year), and one low floor
-    ///         sits at it.
-    uint16 internal constant LOW_FLOOR_BPS = 50;
-
     struct AssetPlan {
         string label;
         string key;
         uint16 baseBps;
-        /// @notice The level list exists only to exercise levels on a
-        ///         volatile asset in testing. The rule gives level lists to
-        ///         top-tier assets only, so no mainnet asset of this kind
-        ///         carries one (design ruling 2026-11-22, #3337).
-        bool levelsTestOnly;
     }
 
     error NotATestnet(uint256 chainId);
@@ -149,7 +131,7 @@ contract ConfigureRateReference is Script {
                 continue;
             }
             _setRates(sources, assets[i], plans[i].baseBps);
-            if (_series(rr, sources, assets[i], plans[i].label)) _levels(rr, assets[i], plans[i]);
+            _series(rr, sources, assets[i], plans[i].label);
         }
     }
 
@@ -159,12 +141,12 @@ contract ConfigureRateReference is Script {
 
     /// @dev Proposed testnet base rates, annual, per liquid mock asset. No
     ///      decision fixes them; they are ordinary figures for each kind of
-    ///      asset (a stablecoin, ETH, a volatile token) so the levels and
-    ///      links read plausibly. Change one with the sources' `setRate`.
+    ///      asset (a stablecoin, ETH, a volatile token) so the links and the
+    ///      term average read plausibly. Change one with the sources' `setRate`.
     function _plans() internal pure returns (AssetPlan[3] memory p) {
-        p[0] = AssetPlan({label: "mUSDC", key: "liquidToken2", baseBps: 500, levelsTestOnly: false});
-        p[1] = AssetPlan({label: "mWETH", key: "mWeth", baseBps: 250, levelsTestOnly: false});
-        p[2] = AssetPlan({label: "tLIQ", key: "liquidToken", baseBps: 800, levelsTestOnly: true});
+        p[0] = AssetPlan({label: "mUSDC", key: "liquidToken2", baseBps: 500});
+        p[1] = AssetPlan({label: "mWETH", key: "mWeth", baseBps: 250});
+        p[2] = AssetPlan({label: "tLIQ", key: "liquidToken", baseBps: 800});
     }
 
     function _setRates(address[SOURCE_COUNT] memory sources, address asset, uint16 baseBps) internal {
@@ -206,7 +188,7 @@ contract ConfigureRateReference is Script {
             console.log(
                 string.concat(
                     label,
-                    ": the reference has a delay; run executeChange(OpenSeries, asset) once it passes, then re-run for levels"
+                    ": the reference has a delay; run executeChange(OpenSeries, asset) once it passes"
                 )
             );
             return false;
@@ -214,40 +196,5 @@ contract ConfigureRateReference is Script {
         rr.executeChange(IRateReference.Kind.OpenSeries, subject);
         console.log(string.concat("opened series for ", label));
         return true;
-    }
-
-    function _levels(RateReference rr, address asset, AssetPlan memory plan) internal {
-        string memory label = plan.label;
-        uint16 baseBps = plan.baseBps;
-        if (rr.trackedLevels(asset).length != 0) {
-            console.log(string.concat(label, ": levels already set, left as they are"));
-            return;
-        }
-        if (rr.delay() != 0) {
-            console.log(string.concat(label, ": the reference has a delay; levels are proposed by hand"));
-            return;
-        }
-        uint16 floorHigh = baseBps > LOW_FLOOR_BPS + 200 ? baseBps - 200 : LOW_FLOOR_BPS;
-        _addLevel(rr, asset, floorHigh, false);
-        if (floorHigh != LOW_FLOOR_BPS) _addLevel(rr, asset, LOW_FLOOR_BPS, false);
-        _addLevel(rr, asset, baseBps + 200, true);
-        _addLevel(rr, asset, baseBps + 500, true);
-        _addLevel(rr, asset, baseBps + 1000, true);
-        console.log(string.concat("levels set for ", label));
-        if (plan.levelsTestOnly) {
-            console.log(
-                string.concat(
-                    label,
-                    ": TEST-ONLY level list (the rule gives level lists to top-tier assets only; no mainnet asset like this carries one)"
-                )
-            );
-        }
-    }
-
-    function _addLevel(RateReference rr, address asset, uint16 rateBps, bool isCap) internal {
-        rr.proposeLevel(asset, rateBps, isCap);
-        bytes32 subject =
-            bytes32(uint256(uint160(asset)) | (uint256(rateBps) << 160) | (isCap ? uint256(1) << 176 : 0));
-        rr.executeChange(IRateReference.Kind.AddLevel, subject);
     }
 }

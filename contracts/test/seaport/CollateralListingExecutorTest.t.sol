@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -246,7 +247,7 @@ contract CollateralListingExecutorTest is Test {
             CollateralListingExecutor.initialize,
             (seaport, address(diamond), owner, conduit)
         );
-        ERC1967Proxy proxy = new ERC1967Proxy(address(implementation), initData);
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(implementation), initData))));
         executor = CollateralListingExecutor(address(proxy));
 
         // The initializer allowed exactly the one conduit it was given.
@@ -387,10 +388,7 @@ contract CollateralListingExecutorTest is Test {
     function test_initialize_rejectsZeroConduit() public {
         CollateralListingExecutor impl = new CollateralListingExecutor();
         vm.expectRevert(CollateralListingExecutor.ZeroAddress.selector);
-        new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(CollateralListingExecutor.initialize, (seaport, address(diamond), owner, address(0)))
-        );
+        ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(CollateralListingExecutor.initialize, (seaport, address(diamond), owner, address(0)))))));
         vm.expectRevert();
         impl.initialize(seaport, address(diamond), owner, conduit);
     }

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {console} from "forge-std/console.sol";
 import {ProfileFacet} from "../../src/facets/ProfileFacet.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
+import {Signers} from "../lib/Signers.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../../src/facets/RepayFacet.sol";
@@ -117,7 +118,7 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
         if (_eq(name, STRAY_SOURCE_FLAG)) {
             // The oracle the Diamond reads is the fixture's mock, which anyone
             // may set; read from the Diamond so unwind needs only the chain.
-            vm.startBroadcast(deployerKey);
+            Signers.start(deployerSigner);
             MockSanctionsList(ProfileFacet(diamond).getSanctionsOracle()).setFlagged(a, false);
             vm.stopBroadcast();
             return;
@@ -131,7 +132,7 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
             return;
         }
         if (_eq(name, VPFI_DISCOUNT_RATE) || _eq(name, VPFI_ETH_REF_ASSET)) {
-            vm.startBroadcast(adminKey);
+            Signers.start(adminSigner);
             if (_eq(name, VPFI_DISCOUNT_RATE)) VPFIDiscountFacet(diamond).setVPFIDiscountRate(value);
             else VPFIDiscountFacet(diamond).setVPFIDiscountETHPriceAsset(a);
             vm.stopBroadcast();
@@ -208,7 +209,7 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
         vm.stopBroadcast();
 
         _toRestore(STRAY_SOURCE_FLAG, uint256(uint160(strayer)));
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         usdc.mint(userVault, 25e6);
         sanctions.setFlagged(strayer, true);
         vm.stopBroadcast();
@@ -234,7 +235,7 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
 
         // Later scenarios reuse `newLender` as a Tier-1 caller, so de-list the
         // source: this also drives the ban's auto-unlock end to end.
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         sanctions.setFlagged(strayer, false);
         vm.stopBroadcast();
         require(
@@ -311,14 +312,14 @@ contract PositiveFlowsVaultAndVpfi is PositiveFlowsStaged {
 
         // Step 1: the mock VPFI (registered on a Diamond with none) and the
         // borrower's balance in it.
-        vm.startBroadcast(deployerKey);
+        Signers.start(deployerSigner);
         vpfi = registered == address(0) ? new ERC20Mock("Vaipakam VPFI", "VPFI", 18) : ERC20Mock(registered);
         vpfi.mint(borrower, 5_000e18);
         vm.stopBroadcast();
         _keep(VPFI_MOCK, uint256(uint160(address(vpfi))));
         console.log("VPFI mock:", address(vpfi));
 
-        vm.startBroadcast(adminKey);
+        Signers.start(adminSigner);
         if (registered == address(0)) VPFITokenFacet(diamond).setVPFIToken(address(vpfi));
         // The discount quote anchor: 0.001 ETH per VPFI, so with the mock
         // WETH at $2000 the discount math values 1 VPFI at $2. It is the

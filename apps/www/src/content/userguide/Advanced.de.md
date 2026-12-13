@@ -1486,30 +1486,38 @@ bis der Channel erstellt ist.
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT-Verifier
+## Position nachschlagen
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### Verifiziere einen NFT
+### Eine Position prüfen
 
-Für eine NFT-Vertragsadresse und eine Token-ID ruft der Verifier ab:
+*Verfügbar mit der nächsten Version der App.*
 
-- Den aktuellen Eigentümer (oder ein Burn-Signal, falls der
-  Token bereits verbrannt ist).
-- Die On-Chain-JSON-Metadaten.
-- Einen Protokoll-Cross-Check: leitet die zugrundeliegende
-  Loan-ID aus den Metadaten ab und liest die Loan-Details aus
-  dem Protokoll, um den Status zu bestätigen.
+Vaipakam-Positionen sind Token und können auf Marktplätzen auftauchen.
+Bevor du eine kaufst, oder um zu sehen, was eine Wallet hält, öffne in
+der App **Position nachschlagen** (`app.vaipakam.com/lookup`). Du
+brauchst keine Wallet, und nichts dort verlangt eine Signatur.
 
-Zeigt: von Vaipakam gemintet? Welche Chain? Loan-Status? Aktueller
-Halter? So erkennst du Fälschungen, bereits geclaimte (verbrannte)
-Positionen oder Positionen, deren Loan gesettled ist und gerade im
-Claim-Prozess steht.
+Füge eines von zwei Dingen ein:
 
-Der Position-NFT ist das Inhaber-Instrument — verifiziere ihn,
-bevor du auf einem Sekundärmarkt kaufst.
+- **Einen Marktplatz- oder Explorer-Link zum Token.** Die App liest
+  diesen Token auf der Blockchain und sagt dir, ob er eine
+  Vaipakam-Position ist, auf welchem Netzwerk er liegt, in welchem
+  Zustand sein Darlehen oder Angebot ist und wer ihn gerade hält. Ein
+  Link zu einem anderen Vertrag wird als nicht unserer benannt.
+- **Eine Wallet-Adresse.** Die App listet die Vaipakam-Positionen, die
+  diese Wallet auf allen unseren Netzwerken hält, und liest jede vor
+  der Anzeige erneut auf der Blockchain. Die Liste stammt aus unserem
+  Verzeichnis, das der Blockchain einige Minuten hinterherlaufen kann.
+  Um einen einzelnen Token sicher zu klären, füge seinen Link ein.
+
+Der Positions-Token ist das Recht auf die Ansprüche aus seinem
+Darlehen. Vaipakam verlangt nie, dass du eine Wallet verbindest oder
+etwas signierst, um eine Position nachzuschlagen. Eine
+Nachschlageseite, die das tut, ist gefälscht.
 
 ---
 
@@ -1879,7 +1887,7 @@ Du hast die Token versehentlich selbst gesendet, du kontrollierst das Quell-Wall
 
 ### Wiederherstellungs-Flow
 
-1. Besuche die [Wiederherstellungs-Seite](https://defi.vaipakam.com/recover).
+1. Besuche die [Wiederherstellungs-Seite](https://app.vaipakam.com/recover).
 2. Gib die Token-Vertragsadresse, die Quelle, von der du gesendet hast, und den Betrag ein.
 3. Lies den Hinweis auf dem Bildschirm sorgfältig durch.
 4. Tippe "CONFIRM" ein, um das Signieren freizuschalten.
@@ -2229,7 +2237,7 @@ Auf einem Testnetz, dessen Deployment-Eintrag Test-Assets veröffentlicht, liste
 
 ### Home: Gebührenrabatt
 
-`setVPFIDiscountConsent` setzt ein Flag pro Wallet auf dem Diamond dieser Chain. Aus ist der Hold-Tier-Rabatt 0. An wird die Loan Initiation Fee des Leihenden bei der Annahme im Kreditasset reduziert (der VPFI-Preisweg gehört nie zum Leihenden-Pfad), und die Yield Fee des Verleihers wird bei jeder Abrechnung mit der dann geltenden effektiven Stufe rabattiert. Die Auszahlung folgt `getVPFIDiscountConfig`: Sind VPFI-Kurs und Referenz-Asset beide gesetzt, wird die rabattierte Gebühr in VPFI aus dem Vault des Verleihers abgebucht und er behält die gesamten Zinsen; sonst wird die Treasury-Gebühr selbst reduziert und kein VPFI bewegt. Kann diese Abbuchung bei einer Abrechnung nicht laufen (kein aktueller Kurs, zu wenig freies erfasstes VPFI im Vault oder dieses VPFI als Sicherheit gesperrt), erhält die Gebühr dieser Abrechnung keinen Hold-Tier-Rabatt. Der Aufruf ist `whenNotPaused`, die globale Pause schließt ihn also in beide Richtungen. Das Einschalten ist durch die Bedingungen gesperrt, das Ausschalten nicht, und keines von beiden sendet eine Stufe an die Mirrors. Der Leihenden-Rabatt gilt nur, wenn das Kreditasset bei der Annahme liquide ist (ein illiquider Kredit zahlt die volle LIF), und jeder Rabatt ist auf 50 % der Gebühr begrenzt. Seit #3562 ist der Hold-Tier-Rabatt eines Verleihers auf einen Kredit nie höher als der Wert, der für den Halter bei Übernahme der Verleiher-Position erfasst wurde (`lenderEntryDiscount`, geschrieben, sobald das Verleiher-Token einen Halter erhält; eine einfache Übertragung behält den niedrigeren Wert aus dem erfassten und dem des Empfängers).
+`setVPFIDiscountConsent` setzt ein Flag pro Wallet auf dem Diamond dieser Chain. Aus ist der Hold-Tier-Rabatt 0. An wird die Loan Initiation Fee des Leihenden bei der Annahme im Kreditasset reduziert (der VPFI-Preisweg gehört nie zum Leihenden-Pfad), und die Interest Fee des Verleihers wird bei jeder Abrechnung mit der dann geltenden effektiven Stufe rabattiert. Die Auszahlung folgt `getVPFIDiscountConfig`: Sind VPFI-Kurs und Referenz-Asset beide gesetzt, wird die rabattierte Gebühr in VPFI aus dem Vault des Verleihers abgebucht und er behält die gesamten Zinsen; sonst wird die Treasury-Gebühr selbst reduziert und kein VPFI bewegt. Kann diese Abbuchung bei einer Abrechnung nicht laufen (kein aktueller Kurs, zu wenig freies erfasstes VPFI im Vault oder dieses VPFI als Sicherheit gesperrt), erhält die Gebühr dieser Abrechnung keinen Hold-Tier-Rabatt. Der Aufruf ist `whenNotPaused`, die globale Pause schließt ihn also in beide Richtungen. Das Einschalten ist durch die Bedingungen gesperrt, das Ausschalten nicht, und keines von beiden sendet eine Stufe an die Mirrors. Der Leihenden-Rabatt gilt nur, wenn das Kreditasset bei der Annahme liquide ist (ein illiquider Kredit zahlt die volle LIF), und jeder Rabatt ist auf 50 % der Gebühr begrenzt. Seit #3562 ist der Hold-Tier-Rabatt eines Verleihers auf einen Kredit nie höher als der Wert, der für den Halter bei Übernahme der Verleiher-Position erfasst wurde (`lenderEntryDiscount`, geschrieben, sobald das Verleiher-Token einen Halter erhält; eine einfache Übertragung behält den niedrigeren Wert aus dem erfassten und dem des Empfängers).
 
 <a id="home-rewards"></a>
 
@@ -2411,7 +2419,7 @@ Teile senden `amount` (den kleinsten Teil, den ein Match verleihen darf) unter `
 
 ### Lend: Der Full-Gebührentarif für ein Angebot
 
-Das Opt-in des Kreditgebers ist dasselbe `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, gesendet nach `createOffer`. Es wird mit `OfferAlreadyAccepted` abgelehnt, sobald das Angebot vollständig übernommen oder geschlossen ist; ein teilweise gematchtes Angebot nimmt es noch an, für seine späteren Kredite. Das Angebot wird mit `quoteCStar` bei `amount` und `amountMax` bepreist, und die Obergrenze ist standardmäßig das Angebot bei `amountMax`. Jeder Kredit wird einzeln gegen `maxCStar` geprüft, bepreist nach seinem Kreditbetrag, unter denselben Bedingungen wie eine Anfrage (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth` oder eine Herabstufung, wo erlaubt); die Prüfung des Kreditgebers nutzt das aktuelle freie VPFI des Tresors. Ein erhobener Tarif markiert den `lenderMode` des Kredits als Full, und jede Abrechnung der Ertragsgebühr des Kreditgebers addiert dann `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) zum Rabatt des Positionsinhabers auf den Anteil des Protokolls, begrenzt auf `MAX_FEE_DISCOUNT_BPS` (5000), mit oder ohne die Zustimmung zum Halte-Rabatt. Eine Verlängerung an Ort und Stelle (`repriceFeeEntitlementOnExtension`) setzt die Markierung für die neue Laufzeit auf None.
+Das Opt-in des Kreditgebers ist dasselbe `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)`, gesendet nach `createOffer`. Es wird mit `OfferAlreadyAccepted` abgelehnt, sobald das Angebot vollständig übernommen oder geschlossen ist; ein teilweise gematchtes Angebot nimmt es noch an, für seine späteren Kredite. Das Angebot wird mit `quoteCStar` bei `amount` und `amountMax` bepreist, und die Obergrenze ist standardmäßig das Angebot bei `amountMax`. Jeder Kredit wird einzeln gegen `maxCStar` geprüft, bepreist nach seinem Kreditbetrag, unter denselben Bedingungen wie eine Anfrage (`FeeEntitlementDisabled`, `FeeEntitlementFullOptInFailed`, `FeeEntitlementTariffAboveAuth` oder eine Herabstufung, wo erlaubt); die Prüfung des Kreditgebers nutzt das aktuelle freie VPFI des Tresors. Ein erhobener Tarif markiert den `lenderMode` des Kredits als Full, und jede Abrechnung der Zinsgebühr des Kreditgebers addiert dann `FULL_MODE_FEE_DISCOUNT_BONUS_BPS` (1000) zum Rabatt des Positionsinhabers auf den Anteil des Protokolls, begrenzt auf `MAX_FEE_DISCOUNT_BPS` (5000), mit oder ohne die Zustimmung zum Halte-Rabatt. Eine Verlängerung an Ort und Stelle (`repriceFeeEntitlementOnExtension`) setzt die Markierung für die neue Laufzeit auf None.
 
 <a id="lend-offer-review"></a>
 
@@ -2821,7 +2829,7 @@ Die Konsole liest `GET /config/:chainId` des Indexers. Den Snapshot nutzt sie nu
 
 ### Protokollkonsole: welche Schalter gelesen werden
 
-Aus den Einstellungen gelesen: `partialFillEnabled`, `lenderIntentEnabled`, `autoLendEnabled` und `periodicInterestEnabled` (Klasse 1a), `autoExtendEnabled` und `autoRefinanceEnabled` (Klasse 1b) sowie `keepersPaused` (Klasse 4). In dieser Version genannt, aber nicht gelesen: der volle Gebührentarif, das Kapazitätslimit des Solvers, die Liquidation per internem Abgleich und mit Abschlag, die Verkaufslistung von Sicherheiten, das Backstop-Opt-in, die Keeper-Vergütung, das Risikozugangs-Tor, die Preisquelle des Gebührenrabatts, der Wechsel der Belohnungsverwahrung und der Anspruchshorizont. Die Werte stammen aus effektiven Gettern, also gilt ein Standard, wo die Governance keinen gesetzt hat; ein Zinsmodell, eine Adresse, ein Symbol oder eine Id mit null steht als nicht gesetzt, eine Staubgrenze von null als aus, ein leerer Kulanzplan als eingebauter Standard und ein `autoPauseAvailableAt` von null als nie. Eine Einstellung, deren Änderung der Index nicht hört, ist markiert, wenn sie aus dem Snapshot kommt.
+Aus den Einstellungen gelesen: `partialFillEnabled`, `lenderIntentEnabled` und `periodicInterestEnabled` (Klasse 1a), `autoExtendEnabled` und `autoRefinanceEnabled` (Klasse 1b) sowie `keepersPaused` (Klasse 4). In dieser Version genannt, aber nicht gelesen: der volle Gebührentarif, das Kapazitätslimit des Solvers, die Liquidation per internem Abgleich und mit Abschlag, die Verkaufslistung von Sicherheiten, das Backstop-Opt-in, die Keeper-Vergütung, das Risikozugangs-Tor, die Preisquelle des Gebührenrabatts, der Wechsel der Belohnungsverwahrung und der Anspruchshorizont. Die Werte stammen aus effektiven Gettern, also gilt ein Standard, wo die Governance keinen gesetzt hat; ein Zinsmodell, eine Adresse, ein Symbol oder eine Id mit null steht als nicht gesetzt, eine Staubgrenze von null als aus, ein leerer Kulanzplan als eingebauter Standard und ein `autoPauseAvailableAt` von null als nie. Eine Einstellung, deren Änderung der Index nicht hört, ist markiert, wenn sie aus dem Snapshot kommt.
 
 <a id="recover-adopt"></a>
 

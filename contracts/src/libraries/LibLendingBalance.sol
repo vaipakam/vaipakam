@@ -43,6 +43,33 @@ library LibLendingBalance {
     ///         lending asset more distinct closing days than allowed.
     error LendingClosingDayLimitReached(address owner, address lendingAsset, uint256 limit);
 
+    /// @notice #4163 — money arrived in `owner`'s lending balance in
+    ///         `lendingAsset` and moved the balance's waiting-since time:
+    ///         `added` joined `balance - added` that was already waiting, and
+    ///         `waitingSince` is now their weighted average (rounded up).
+    /// @custom:event-category state-change/lending-balance
+    event LendingBalanceWaitingSince(
+        address indexed owner,
+        address indexed lendingAsset,
+        uint256 added,
+        uint256 balance,
+        uint64 waitingSince
+    );
+
+    /// @notice #4163 — a fill lent from an Auto-lend slot, and how long the
+    ///         lent money had waited: `waitingSince` is the later of the
+    ///         lending balance's waiting-since time and the time the slot's
+    ///         terms were last set (a slot re-set counts from then).
+    /// @custom:event-category state-change/lending-balance
+    event SlotFillWaitingSince(
+        uint256 indexed loanId,
+        address indexed lender,
+        address lendingAsset,
+        address collateralAsset,
+        uint8 slot,
+        uint64 waitingSince
+    );
+
     /// @dev The key of one (owner, lending asset) balance in the feed.
     function balanceKeyHash(address owner, address lendingAsset) internal pure returns (bytes32) {
         return keccak256(abi.encode(owner, lendingAsset));
@@ -145,6 +172,39 @@ library LibLendingBalance {
         }
         s.lenderLedger[owner][lendingAsset].floor = floor > type(uint128).max ? type(uint128).max : uint128(floor);
         syncFeed(owner, lendingAsset);
+    }
+
+    /// @notice #4163 — move `owner`'s waiting-since time in `lendingAsset`
+    ///         for `added` arriving on top of `before` already waiting: the
+    ///         weighted average of the two times, rounded up so a wait is
+    ///         never overstated; `now` when nothing was waiting. Called only
+    ///         by the balance's one increase writer
+    ///         (`LibEncumbrance.lienLendingBalance`); a draw or a withdrawal
+    ///         never moves it, so a part fill keeps the rest's place.
+    function noteArrival(address owner, address lendingAsset, uint256 before, uint256 added) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        uint256 was = s.lendingWaitingSince[owner][lendingAsset];
+        uint256 total = before + added;
+        uint256 w = block.timestamp;
+        if (before != 0 && was != 0) {
+            // ceil((before * was + added * now) / total); was <= now always.
+            w = (before * was + added * block.timestamp + total - 1) / total;
+        }
+        s.lendingWaitingSince[owner][lendingAsset] = uint64(w);
+        emit LendingBalanceWaitingSince(owner, lendingAsset, added, total, uint64(w));
+    }
+
+    /// @notice #4163 — the waiting-since time a fill from slot `slot` states:
+    ///         the later of the lending balance's and the slot's terms time.
+    function fillWaitingSince(address owner, address lendingAsset, address collateralAsset, uint8 slot)
+        internal
+        view
+        returns (uint64 w)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        w = s.lendingWaitingSince[owner][lendingAsset];
+        uint64 t = s.lenderIntent[owner][lendingAsset][collateralAsset][slot].termsSetAt;
+        if (t > w) w = t;
     }
 
     /// @notice List or de-list the balance in the keeper feed and in the

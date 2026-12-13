@@ -156,6 +156,12 @@ export const EXIT_WRITES: ReadonlySet<string> = new Set([
   // exit by the same test. Permitted only with a zero cap (see `ZERO_ONLY`):
   // agreeing to pay, or raising a cap, stays gated.
   'setNotificationFeeConsent',
+  // #3721 — removing a transfer approval on one's own position token
+  // (`approve(0x0, tokenId)` on the position token contract). Refusing it
+  // would leave the approved address able to move the position while the
+  // holder could not withdraw its authority. Permitted only with the zero
+  // address (see `ZERO_ADDRESS_ONLY`): giving an approval stays gated.
+  'approve',
   // Protected account mode and the depository vault. Each either takes the
   // user's own free assets out, releases a payout the user already asked
   // for, or protects the account (a lock, a cancellation, a co-signature,
@@ -268,6 +274,14 @@ const ZERO_ONLY: Readonly<Record<string, number>> = {
   setNotificationFeeConsent: 0,
 };
 
+/**
+ * Writes permitted only when an address argument is the ZERO address — the
+ * revoking value. A missing or non-string argument is refused.
+ */
+const ZERO_ADDRESS_ONLY: Readonly<Record<string, number>> = {
+  approve: 0,
+};
+
 /** Selectors of the exit writes, for inspecting batched calls. */
 const EXIT_SELECTORS: ReadonlySet<string> = new Set(
   (DIAMOND_ABI_VIEM as readonly unknown[])
@@ -307,6 +321,11 @@ export function isExitWrite(functionName: string, args: readonly unknown[]): boo
   if (flagAt !== undefined) return args[flagAt] === false;
   const zeroAt = ZERO_ONLY[functionName];
   if (zeroAt !== undefined) return args[zeroAt] === 0n;
+  const zeroAddrAt = ZERO_ADDRESS_ONLY[functionName];
+  if (zeroAddrAt !== undefined) {
+    const who = args[zeroAddrAt];
+    return typeof who === 'string' && /^0x0{40}$/i.test(who);
+  }
 
   if (functionName === 'protect') return isProtectExit(args[0]);
   if (functionName !== 'multicall') return true;

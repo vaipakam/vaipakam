@@ -14,6 +14,7 @@ import { isMainnetChain, rpcProxyOrigin } from '../../chain/endpoints';
 import { useCopy, type CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import { ownerChangeDraft, ownerProofTypedData, ownerRefusal, PROOF_LIFETIME_SECONDS, proofRefusal, readAddedOwner, runOwnerChange, type ChainOwner, type OwnerRefusal } from './ownerChange';
+import { requireKnownDelegation } from '../tx/delegation';
 
 type Address = `0x${string}`;
 
@@ -28,6 +29,9 @@ type RowState =
   | { kind: 'on-chain'; owner: Address; threshold: 1n | 2n }
   | { kind: 'differs'; why: string }
   | { kind: 'unreadable' }
+  /** #3434: the new owner's delegation could not be read; said before its
+   *  wallet is asked for the proof, and the person chooses to go on. */
+  | { kind: 'delegation-unread'; owner: Address }
   | { kind: 'failed'; message: string };
 
 const REFUSAL_KEY: Record<OwnerRefusal, CopyKey> = {
@@ -119,7 +123,10 @@ export function AddOwner() {
     }
   };
 
-  const run = async (ch: SupportedChain) => {
+  /** `goOnFor`: the wallet whose unread delegation the person has seen on
+   *  this network and chose to go on with, for this run only. A different
+   *  wallet picked since is checked and stated again. */
+  const run = async (ch: SupportedChain, goOnFor: Address | null = null) => {
     if (owner === null || threshold === null) return;
     const id = ch.chainId;
     setRow(id, { kind: 'running' });
@@ -148,6 +155,14 @@ export function AddOwner() {
       if (!eth) throw new Error(text('passkey.secondNone'));
       const now = Number((await c.getBlock()).timestamp);
       const expiry = BigInt(now + PROOF_LIFETIME_SECONDS);
+      // #3434: no proof from a wallet delegated to a contract not confirmed
+      // here. One whose code could not be read is stated before its wallet
+      // is asked for the proof, and again in the confirmation.
+      const unreadDelegation = (await requireKnownDelegation((a) => c.getCode(a), id, owner)) ? [owner] : [];
+      if (unreadDelegation.length > 0 && (goOnFor === null || goOnFor.toLowerCase() !== owner.toLowerCase())) {
+        setRow(id, { kind: 'delegation-unread', owner });
+        return;
+      }
       const wallet = createWalletClient({ account: owner, transport: custom(eth) });
       const signature = await wallet.signTypedData({ account: owner, ...ownerProofTypedData({ account, chainId: id, owner, threshold, expiry }) });
       const proof = { owner, threshold, chainId: id, expiry, signature };
@@ -165,7 +180,7 @@ export function AddOwner() {
       const clientOf = (cid: number) => getPublicClient(config, { chainId: cid }) as PublicClient;
       const outcome = await withOperationSlot(account, clientOf, async (markSent) => {
         const draft = await ownerChangeDraft(c, { chainId: id, plan, change, routes });
-        if (!(await confirmer().operation({ draft, relayAvailable: routes.length > 0, second: null }))) return null;
+        if (!(await confirmer().operation({ draft, relayAvailable: routes.length > 0, second: null, unreadDelegation }))) return null;
         if ((await proofRefusal(proof, want, await chainNow())) !== null) throw new Error(text('passkey.ownerProofRefused'));
         return runOwnerChange({
           client: c,
@@ -214,6 +229,8 @@ export function AddOwner() {
         return format('passkey.refused', { why: (r as { why: string }).why });
       case 'unreadable':
         return text('passkey.ownerRowUnreadable');
+      case 'delegation-unread':
+        return format('passkey.ownerRowDelegationUnread', { owner: (r as { owner: Address }).owner, network: ch.name });
       case 'failed':
         return (r as { message: string }).message;
     }
@@ -258,7 +275,12 @@ export function AddOwner() {
                   {text('passkey.ownerRecord')}
                 </button>
               )}
-              {(r?.kind === 'ready' || r?.kind === 'failed') && (
+              {r?.kind === 'delegation-unread' && (
+                <button type="button" className="btn" disabled={owner === null || threshold === null} onClick={() => void run(ch, r.owner)} data-testid={`passkey-owner-run-anyway-${ch.chainId}`}>
+                  {format('passkey.ownerRunAnyway', { network: ch.name })}
+                </button>
+              )}
+              {(r?.kind === 'ready' || r?.kind === 'failed' || r?.kind === 'delegation-unread') && (
                 <button type="button" className="btn" disabled={owner === null || threshold === null} onClick={() => void run(ch)} data-testid={`passkey-owner-run-${ch.chainId}`}>
                   {format('passkey.ownerRun', { network: ch.name })}
                 </button>

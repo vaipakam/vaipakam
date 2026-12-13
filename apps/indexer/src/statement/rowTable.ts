@@ -1408,6 +1408,26 @@ export const ROW_RULES: readonly RowRule[] = [
     counter: { asset: { loan: 'principal' }, amount: { arg: 'principalOut' } },
     legs: [{ party: { arg: 'borrower' }, direction: 'out', kind: 'Collateral sold', side: 'borrower' }],
   },
+  // #4191 — the loan's whole collateral sold for another asset inside the
+  // vault of the wallet the loan record names as borrower; the loan holds
+  // what reached the vault from then on. Nothing goes to the lender side or
+  // the platform.
+  {
+    id: 'CollateralSwapped.oldAsset',
+    event: 'CollateralSwapped',
+    amount: { arg: 'oldAmount' },
+    asset: { arg: 'oldAsset' },
+    counter: { asset: { arg: 'newAsset' }, amount: { arg: 'newAmount' } },
+    legs: [{ party: { arg: 'vaultOwner' }, direction: 'out', kind: 'Collateral sold for new collateral', side: 'borrower' }],
+  },
+  {
+    id: 'CollateralSwapped.newAsset',
+    event: 'CollateralSwapped',
+    amount: { arg: 'newAmount' },
+    asset: { arg: 'newAsset' },
+    counter: { asset: { arg: 'oldAsset' }, amount: { arg: 'oldAmount' } },
+    legs: [{ party: { arg: 'vaultOwner' }, direction: 'in', kind: 'New collateral bought', side: 'borrower' }],
+  },
   {
     id: 'SwapToRepayPartialExecuted.collateralIn',
     event: 'SwapToRepayPartialExecuted',
@@ -2094,6 +2114,17 @@ export const ROW_RULES: readonly RowRule[] = [
     asset: 'vpfi',
     legs: [{ party: { arg: 'keeper' }, direction: 'in', kind: 'Keeper reward received', side: null }],
   },
+  {
+    // The lent amount leaves the lender's vault and comes back to it in the
+    // same transaction, so only the fee the owner keeps is a row. The
+    // platform's part (0 by default) arrives and leaves inside the same call
+    // and is never the lender's.
+    id: 'FlashLoanSource.lenderPart',
+    event: 'FlashLoanSource',
+    amount: { arg: 'lenderPart' },
+    asset: { arg: 'asset' },
+    legs: [{ party: { arg: 'lender' }, direction: 'in', kind: 'Flash loan fee received', side: null }],
+  },
 ];
 
 /**
@@ -2102,6 +2133,9 @@ export const ROW_RULES: readonly RowRule[] = [
  * reward-claim mutation, to be here or in ROW_RULES.
  */
 export const LEFT_OUT: Readonly<Record<string, string>> = {
+  // Flash loans.
+  FlashLoan: 'The amount leaves and returns within one transaction; each lender’s fee is stated by its FlashLoanSource row.',
+  FlashConsentSet: 'A lender’s consent setting; moves nothing.',
   // Opening and terms.
   LoanInitiatedDetails: 'The loan’s terms; the statement reads them for the per-loan view and the assets, and the amount is LoanInitiated’s.',
   OfferAccepted: 'Opens the loan whose LoanInitiated states the amounts.',
@@ -2156,6 +2190,11 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   LenderBackstopOptInSet: 'A consent; moves nothing.',
   SettlementLegParked: 'A leg waiting in the payer’s own vault; the payment is stated by its settlement.',
   SettlementLegReleased: 'The parked leg of a settlement already stated.',
+  // #3268 / #3396 — the lender-leg seam: one record per leg of a payment its
+  // own settlement, repayment or interest event already states.
+  LenderLegPaid: 'One record per lender leg of a payment its own event already states; counting it would state the payment twice.',
+  HeldLegParked: 'An open-loan lender payment waiting in the payer’s own vault; the payment is stated by the event that made it.',
+  HeldLegReleased: 'The parked lender payment of a payment already stated.',
   SanctionedProceedsLocked: 'Where a payout already stated waits; its loan id can also be an offer id.',
   BackstopLoanClaimed: 'The treasury’s backstop recovering, not a user’s holdings.',
   // Standing instructions and reserves inside the holder's own vault.
@@ -2189,6 +2228,9 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   StandingInstructionsSet: 'A setting; moves nothing.',
   StandingInstructionsCleared: 'A setting; moves nothing.',
   CollateralAdded: 'Collateral pledged from the borrower’s own holdings into its own vault.',
+  // #4211 — beside-events naming the payer's own vault as the source.
+  CollateralAddedFromVault: 'Collateral moved inside the borrower’s own vault, beside its CollateralAdded event.',
+  RepaymentPaidFromVault: 'Names the payer’s own vault as the source of a repayment its own repayment event states.',
   PartialCollateralWithdrawn: 'Collateral released inside the borrower’s own vault.',
   // Rolls and re-commits: the money stays behind the owner's own instruction.
   IntentLoanRolled: 'A roll moves nothing in or out of the owner’s holdings; the repayment was shown when made.',
@@ -2204,6 +2246,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   InternalMatchRefusedShortDelivery: 'A match that did not happen.',
   // Listings.
   AutoListOptOutCleared: 'A setting; moves nothing.',
+  AutoListOptedOut: 'A setting; moves nothing.',
   PrepayListingPosted: 'A listing; moves nothing.',
   PrepayListingUpdated: 'A listing; moves nothing.',
   PrepayListingCanceled: 'A listing removed; moves nothing.',
@@ -2244,6 +2287,9 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   RecoveredBalanceSwept: 'Its per-asset moves are stated by the VaultOutflow events of the same transaction.',
   PayoutQueued: 'A queued withdrawal; what left the vault is stated by VaultOutflow when it is released.',
   PayoutReleased: 'A released withdrawal; what left the vault is stated by VaultOutflow.',
+  PayoutPartlyReleased: 'Part of a queued withdrawal released; what left the vault is stated by VaultOutflow.',
+  OutflowMetered: 'A payment counted by the withdrawal limit; what left the vault is stated by VaultOutflow.',
+  OutflowQueuedByLimit: 'A withdrawal the limit made wait; nothing has left the vault yet.',
   PayoutCancelled: 'A queued withdrawal cancelled; nothing left the vault.',
   PayoutCosigned: 'A co-signature; moves nothing.',
   PayoutHeldInVault: 'A payout kept in the account’s own vault; the payment is stated by its settlement.',
@@ -2262,6 +2308,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   LendingBalanceWithdrawn: 'Money released from the lender’s own lending balance; a move to another wallet is stated by its VaultOutflow.',
   LendingBalanceSet: 'A ledger figure after a step; moves nothing.',
   SlotLedgerSet: 'A ledger figure after a step; moves nothing.',
+  LendingBalanceWaitingSince: 'A waiting time after money arrived; moves nothing.',
+  SlotFillWaitingSince: 'The waiting time a fill counted; the fill moves value in its own events.',
   InstantBorrowed: 'Opens the loans whose LoanInitiated states the amounts; its collateral comes from the borrower’s own holdings.',
   PerkCreditConsumed: 'A perk unit used; the VPFI was stated when the perk was bought.',
   // Position tokens: holders are read from the acquisition history.
@@ -2288,6 +2336,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   SignedOfferCancelled: 'A signed offer cancelled; moves nothing.',
   SignedOfferCancelFloorRaised: 'Signed offers cancelled; moves nothing.',
   SignedOfferNonceBurned: 'A signed offer cancelled; moves nothing.',
+  AcceptNonceVoided: 'An accept-terms signature voided; moves nothing.',
+  AdoptionNonceVoided: 'An adoption signature voided; moves nothing.',
   PostParallelSaleListing: 'A listing; moves nothing.',
   ParallelSaleLockReleased: 'A listing removed; moves nothing.',
   PrepaySaleOfferSynced: 'A check; moves nothing.',
@@ -2299,16 +2349,17 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   InstantSlotSet: 'A setting; moves nothing.',
   AdvanceSlotSet: 'A setting; moves nothing.',
   BuyingSlotSet: 'A setting; moves nothing.',
+  SwapInSlotSet: 'A setting; moves nothing.',
   SaleInstructionSet: 'A consent setting; moves nothing.',
   SaleInstructionCleared: 'A setting; moves nothing.',
   TakeoverOfferPosted: 'An offer; moves nothing until accepted.',
   AdvanceClosed: 'Records what the advance was left unpaid, not a payment; each payment to it is stated by its own event.',
   AdvanceShortfallRaised: 'Records that a closed advance was left more unpaid after its final claim fell, not a payment; nothing moves to anyone.',
+  AdvanceEndWaitsForParked: 'Records that the advance stays open until parked loan payments arrive, not a payment; nothing moves.',
   AdvancePayoutDeferred: 'A payout that did not run; the set-aside stays where it is, and its payout is stated by AdvancePaidOut when it runs.',
   SellNowSourceSkipped: 'A buyer that did not fill; nothing moved.',
   SellNowFilled: 'Names which buyer filled a sale; the sale’s own event in the same transaction (LoanSold, LoanSoldToSlot or InstantTakenOver) states the amounts.',
   // Consents and settings.
-  AutoLendConsentChanged: 'A consent; moves nothing.',
   AutoOptInOnNewLoanChanged: 'A setting; moves nothing.',
   CosignRequirementSet: 'A setting; moves nothing.',
   DefaultAutoRefinanceCapsChanged: 'A setting; moves nothing.',
@@ -2331,6 +2382,48 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   TermsAccepted: 'An acceptance of the Terms; moves nothing.',
   VPFIDiscountConsentChanged: 'A consent; moves nothing.',
   VaultRiskTierSet: 'A setting; moves nothing.',
+  // The events a protected account's own vault emits (read by topic,
+  // emitter-checked): settings, signers, recovery and ownership. None moves an amount.
+  AccountRecovered: 'The account’s ownership moves to its recovery address; no amount moves.',
+  AllowlistAddCancelled: 'A protected-account setting; moves nothing.',
+  AllowlistAddRequested: 'A protected-account setting; moves nothing.',
+  AllowlistAdded: 'A protected-account setting; moves nothing.',
+  AllowlistRemoved: 'A protected-account setting; moves nothing.',
+  DestinationVerified: 'A protected-account setting; moves nothing.',
+  PositionMoveCancelled: 'A protected-account setting; moves nothing.',
+  PositionMoveDropped: 'A protected-account setting; moves nothing.',
+  PositionMoveRequested: 'A request to move positions to another account; no amount moves.',
+  PrimaryReplaced: 'The account’s owning wallet is replaced; no amount moves.',
+  ProtectionDisabled: 'A protected-account setting; moves nothing.',
+  ProtectionEnabled: 'A protected-account setting; moves nothing.',
+  ProtectionRoleChanged: 'A protected-account setting; moves nothing.',
+  ProtectionSettingApplied: 'A protected-account setting; moves nothing.',
+  ProtectionSettingCancelled: 'A protected-account setting; moves nothing.',
+  ProtectionSettingRequested: 'A protected-account setting; moves nothing.',
+  RecoveryAddressCancelled: 'A protected-account setting; moves nothing.',
+  RecoveryAddressCleared: 'A protected-account setting; moves nothing.',
+  RecoveryAddressDropped: 'A protected-account setting; moves nothing.',
+  RecoveryAddressRequested: 'A protected-account setting; moves nothing.',
+  RecoveryAddressSet: 'A protected-account setting; moves nothing.',
+  RecoveryClaimEnded: 'A protected-account setting; moves nothing.',
+  RecoveryClaimRequested: 'A recovery claim started; no amount moves.',
+  RecoveryClaimSettingCancelled: 'A protected-account setting; moves nothing.',
+  RecoveryClaimSettingChanged: 'A protected-account setting; moves nothing.',
+  RecoveryClaimSettingRequested: 'A protected-account setting; moves nothing.',
+  ReplacementApproved: 'A protected-account setting; moves nothing.',
+  ReplacementCancelled: 'A protected-account setting; moves nothing.',
+  ReplacementProposed: 'A protected-account setting; moves nothing.',
+  ReplacementDelaySet: 'A protected-account setting; moves nothing.',
+  ReplacementDelayRequested: 'A protected-account setting; moves nothing.',
+  ReplacementDelayLoweringDropped: 'A protected-account setting; moves nothing.',
+  ReplacementScheduled: 'A protected-account setting; moves nothing.',
+  SignerAccepted: 'A protected-account setting; moves nothing.',
+  SignerAddRequested: 'A protected-account setting; moves nothing.',
+  SignerAdded: 'A protected-account setting; moves nothing.',
+  SignerChangeCancelled: 'A protected-account setting; moves nothing.',
+  SignerRemoveRequested: 'A protected-account setting; moves nothing.',
+  SignerRemoved: 'A protected-account setting; moves nothing.',
+  VaultLocked: 'The account’s vault is locked; no amount moves.',
 };
 
 /** The rules of one event. */

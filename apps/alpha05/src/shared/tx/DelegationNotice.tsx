@@ -1,0 +1,79 @@
+/**
+ * #3434 — the wallet notice for an EIP-7702 delegation. While the connected
+ * key wallet is delegated to a contract its owner has not confirmed in this
+ * browser, a tier-A danger notice names the delegate, says what it can do
+ * and that the app signs nothing until it is confirmed, and offers "I set
+ * this delegation". A confirmed delegate is still named, quietly; an
+ * unreadable code is said to be unread. The read refreshes on the
+ * own-state interval, so a delegation set while the page is open shows.
+ */
+import { useEffect, useRef, useState } from 'react';
+import type { SupportedChain } from '../../chain/chains';
+import { useCopy } from '../copy/useCopy';
+import { useChainRead } from '../reads/chainRead';
+import { WhyLink } from '../help/WhyLink';
+import { Notice } from '../ui/Notice';
+import { confirmDelegate, onDelegationConfirmed, onDelegationRead, readDelegation, type DelegationState } from './delegation';
+
+type Hex = `0x${string}`;
+
+export function DelegationNotice({ account, chain }: { account: Hex; chain: SupportedChain }) {
+  const { text, format } = useCopy();
+  const [failed, setFailed] = useState<string | null>(null);
+  const read = useChainRead(['delegation', account.toLowerCase()], (c) => readDelegation((a) => c.getCode(a), chain.chainId, account), { chain });
+  const refetch = useRef(read.refetch);
+  useEffect(() => {
+    refetch.current = read.refetch;
+  });
+  useEffect(() => onDelegationConfirmed(() => refetch.current()), []);
+  // The latest read of this wallet on this network, wherever it was made: a
+  // check before a signature that could not read the code is stated now,
+  // not at the next refresh. Mounted per wallet and network (`key`).
+  const [latest, setLatest] = useState<DelegationState | null>(null);
+  useEffect(
+    () =>
+      onDelegationRead((id, a, state) => {
+        if (id === chain.chainId && a.toLowerCase() === account.toLowerCase()) setLatest(state);
+      }),
+    [chain.chainId, account],
+  );
+  // A failed read is said as unread, never as no delegation; nothing shows
+  // while the first read is out.
+  const s: DelegationState | undefined = latest ?? (read.state === 'failed' ? { kind: 'unread' } : (read.data ?? undefined));
+  if (s === undefined || s.kind === 'none') return null;
+  if (s.kind === 'unread') {
+    return (
+      <p className="tier-a" data-testid="delegation-unread">
+        {format('delegation.unread', { chain: chain.name })}
+      </p>
+    );
+  }
+  if (s.kind === 'confirmed') {
+    return (
+      <p className="tier-b" data-testid="delegation-confirmed" data-delegate={s.delegate}>
+        {format('delegation.confirmed', { delegate: s.delegate })}
+      </p>
+    );
+  }
+  const confirm = () => {
+    setFailed(null);
+    try {
+      confirmDelegate(chain.chainId, account, s.delegate);
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <div data-testid="delegation-unknown" data-delegate={s.delegate}>
+      <Notice tone="danger" tier="A">
+        <WhyLink summaryKey="delegation.unknown" detailKey="delegation.why" vars={{ delegate: s.delegate, chain: chain.name }} />
+        {s.confirmed !== null && <p className="tier-a">{format('delegation.changed', { before: s.confirmed, delegate: s.delegate })}</p>}
+        <p className="tier-a">{text('delegation.gate')}</p>
+        <button type="button" className="btn" data-testid="delegation-confirm" onClick={confirm}>
+          {text('delegation.confirm')}
+        </button>
+        {failed !== null && <p className="tier-a">{format('delegation.confirmFailed', { reason: failed })}</p>}
+      </Notice>
+    </div>
+  );
+}

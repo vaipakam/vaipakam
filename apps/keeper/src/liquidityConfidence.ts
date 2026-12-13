@@ -33,6 +33,11 @@
  * (`KEEPER_ENABLED` and `KEEPER_PRIVATE_KEY`), and `depthTieredLtvEnabled` is
  * on for the chain. Each change it would make is stated with its evidence
  * either way.
+ *
+ * Alert (#4075, `tierAlert.ts`): behind its own `LIQUIDITY_TIER_ALERT_ENABLED`
+ * (shipped off), the pass tells the ops chat when an asset's keeperTier on
+ * chain changes, and when the tier stays out of step with its evidence for
+ * longer than the rule needs to close the gap. Read-only.
  */
 
 import {
@@ -53,7 +58,7 @@ import {
 import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
 import { reportSendError } from './submissionQueue';
-import { readCutoffMs, runIndex } from './runWindow';
+import { readCutoffMs, runIndex, RUN_DEADLINE_MARGIN_MS } from './runWindow';
 import { pagedWalk, rotate } from './rotate';
 import { getChainConfigs } from './env';
 import { buildKeeperContext, describeFlagValue, isKeeperEnabled } from './keeper';
@@ -74,6 +79,8 @@ import {
   type TierEvidenceRow,
   type TierRules,
 } from './tierEvidence';
+import { d1TierAlertDeps, runTierAlert, tierAlertArmed, type AlertContext, type TierObservation } from './tierAlert';
+import { OPS_POST_TIMEOUT_MS } from './opsAlert';
 import {
   holdingSources,
   newSourceTally,
@@ -546,6 +553,24 @@ async function aggregatorConfirmedTier(
   return measuredStep(best, slippageBps);
 }
 
+/** The time one asset's alert step may take: a change post and an
+ *  out-of-step post, each bounded by the ops post timeout, plus its store
+ *  reads and writes (#4075 r1). */
+const ALERT_STEP_MS = 2 * OPS_POST_TIMEOUT_MS + 5_000;
+
+/** The last moment an alert step may start: it then ends by the deadline
+ *  plus half the run's margin, so the pass still starts its next run. Pure. */
+export function alertStartCutoffMs(deadlineMs: number): number {
+  return alertStopMs(deadlineMs) - ALERT_STEP_MS;
+}
+
+/** When every alert step's store call or post must have settled: one in
+ *  flight then ends its step, whatever the store's own timeouts (#4075 r4).
+ *  Pure. */
+export function alertStopMs(deadlineMs: number): number {
+  return deadlineMs + RUN_DEADLINE_MARGIN_MS / 2;
+}
+
 /** What a run shares across its chains: the outside sources' asks, for the
  *  silence record. */
 interface RunShared {
@@ -580,6 +605,45 @@ async function runRelayForChain(
         ? 'the keeper cannot sign'
         : null;
   const txOrigin = ctx?.wallet.account?.address as Address | undefined;
+  // #4075: the ops alert for a tier change, or a tier out of step with its
+  // evidence. Read-only, behind its own flag; the step never throws.
+  const alertDeps = tierAlertArmed(env) ? d1TierAlertDeps(env) : null;
+  const alertCtx = (asset: string, outsideHold: string | null): AlertContext => ({
+    chainName: chain.name,
+    chainId: chain.id,
+    asset: asset.toLowerCase(),
+    sendBlocker,
+    outsideHold,
+    tieredTermsOn: cfg.submitGloballyEnabled,
+  });
+  // Alerts run beside the asset loop, one at a time in a queue of their own
+  // (#4075 r1-r2): a slow ops chat never delays a tier send or the next
+  // asset, and the alerts are not starved by a loop that uses the whole
+  // window. A step starts only while it can finish (two bounded posts plus
+  // its store calls) inside half the run's margin past the deadline, so a
+  // slow chat cannot cost the pass its next run. A step not started keeps its
+  // state and is assessed again next run. A step never throws, so a loop that
+  // throws leaves no rejection behind.
+  let alertQueue: Promise<void> = Promise.resolve();
+  let alertsLeft = 0;
+  const alert = (asset: string, o: TierObservation, outsideHold: string | null): void => {
+    if (alertDeps === null) return;
+    alertQueue = alertQueue.then(async () => {
+      if (Date.now() > alertStartCutoffMs(deadlineMs)) {
+        alertsLeft += 1;
+        return;
+      }
+      const note = await runTierAlert(
+        alertDeps,
+        o,
+        alertCtx(asset, outsideHold),
+        Math.floor(Date.now() / 1000),
+        cfg.rules,
+        alertStopMs(deadlineMs),
+      );
+      console.log(`[keeper] liq-confidence chain=${chain.name} asset=${asset.toLowerCase()} ${note}`);
+    });
+  };
   // Lazily, once per chain tick — see `aggregatorConfirmedTier`. The
   // testnet mock adapter is left out of the MEASUREMENT: it pays a fixed,
   // prefunded amount, which is not market depth and must never earn a tier
@@ -646,17 +710,25 @@ async function runRelayForChain(
       await standingOnce(),
     );
     // Rule 1: no route answered — no evidence, nothing moves, nothing written.
-    if (routeTier === null) continue;
+    // The alert still reports a tier change the chain shows.
+    if (routeTier === null) {
+      alert(asset, { keeperTier, measured: null, routeTier: null, chainTier: null, upDepthSec: null }, null);
+      continue;
+    }
 
     // Rule 6: outside sources are read only when the routes reach the top
     // tier, the one step they can hold back.
     let measured = routeTier;
     let outside = '';
+    let outsideHold: string | null = null;
     if (routeTier === MAX_TIER) {
       const readings = await readOutsideSources(env, chain.id, asset);
       tallyReadings(shared.tally, readings);
       const holding = holdingSources(readings);
-      if (holding.length > 0) measured = MAX_TIER - 1;
+      if (holding.length > 0) {
+        measured = MAX_TIER - 1;
+        outsideHold = `held by outside market data: ${holding.map((src) => MARKET_DATA_SETTINGS[src].name).join(', ')}`;
+      }
       outside =
         ' outside=' +
         readings
@@ -700,6 +772,10 @@ async function runRelayForChain(
       cfg.rules,
     );
     // Rule 8: each step and its evidence is stated.
+    // The upward gap is timed by the rule's own count (`held` is the
+    // evidence the store keeps until a send lands), never a second count.
+    const upDepthSec = held.toward_tier === keeperTier + 1 ? held.depth_seconds : null;
+    alert(asset, { keeperTier, measured, routeTier, chainTier, upDepthSec }, outsideHold);
     const said =
       `[keeper] liq-confidence chain=${chain.name} asset=${key} agg=${routeTier} measured=${measured} ` +
       `chain=${chainTier ?? 'unread'} keeperTier=${keeperTier}${outside}: ${note}`;
@@ -757,6 +833,11 @@ async function runRelayForChain(
         `[keeper] liq-confidence chain=${chain.name} asset=${key} tx=${hash} sent but its evidence was not recorded: ${redactedError(err, { stack: false }).slice(0, 200)}`,
       );
     }
+  }
+  // The alerts already queued finish here, each bounded (see `alert`).
+  await alertQueue;
+  if (alertsLeft > 0) {
+    console.log(`[keeper] liq-confidence chain=${chain.name} alert: ${alertsLeft} asset(s) left for the next run (deadline)`);
   }
 }
 

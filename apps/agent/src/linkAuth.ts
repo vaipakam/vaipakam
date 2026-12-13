@@ -69,6 +69,7 @@ import {
   buildTelegramUnlinkMessage,
   buildAlertPhraseMessage,
   buildAlertPhraseClearMessage,
+  buildTelegramStatusMessage,
   isRequestKey,
   requestKeyHash,
 } from '@vaipakam/lib/alertsMessage';
@@ -103,7 +104,7 @@ const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 
 /** The alert actions whose message names nothing but the wallet, the
  *  chain and the time. */
-export type AlertAuthAction = 'link' | 'unlink' | 'test-alert' | 'clear-phrase';
+export type AlertAuthAction = 'link' | 'unlink' | 'test-alert' | 'clear-phrase' | 'link-status';
 
 /** What a signed alert request authorises: one of the fixed actions,
  *  or a settings save, whose message also names the values it saves. */
@@ -123,6 +124,9 @@ const MESSAGE_BUILDERS: Record<
   unlink: buildTelegramUnlinkMessage,
   'test-alert': buildTelegramTestMessage,
   'clear-phrase': buildAlertPhraseClearMessage,
+  // #3573 — the link status read: signed like the actions, because whether
+  // a wallet has Telegram alerts is the owner's to know.
+  'link-status': buildTelegramStatusMessage,
 };
 
 /** How old a request may be once its signature has verified (#3836):

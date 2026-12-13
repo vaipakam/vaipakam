@@ -403,6 +403,53 @@ manual follow-up required when the prerequisites are in place:
    `cf-keeper` leaves indexing, migrations and the public agent
    endpoints on the previous deployment.
 
+### Warm-up before announcing lending (every fresh deploy)
+
+Owner decision 2026-12-09: a fresh Diamond is not announced (the app and the
+site are not pointed at it) until each launch asset has earned room under the
+exposure limit (#4164). Every asset starts with no proven confidence step, so
+its exposure limit sits at the floor size (5,000 in the unit of account) times
+20, which is 100,000 pledged in total. The limit is first come, so in that
+window one large borrower can fill an asset cheaply. The warm-up closes that
+window before anyone is invited.
+
+1. **Arm the keeper's confidence-tier pass at deploy time, not at launch.**
+   The pass (`liquidityConfidence`) measures every run, but a step is held,
+   and so proven, only from `setKeeperTier` sends. Those need `KEEPER_ENABLED`,
+   `LIQUIDITY_TIER_ENABLED` and `depthTieredLtvEnabled` on for the chain. Arm
+   them as soon as the `contracts` phase has written the Diamond, so readings
+   count from hour 0. `LIQUIDITY_TIER_ALERT_ENABLED` may be armed with it. See
+   [`KeeperMachine.md`](KeeperMachine.md) §5, where the flag is listed.
+2. **Wait for the first two steps.** For a deep asset (one that passes all
+   three test sizes), the room grows as follows:
+
+   | From the first readings | Proven step | Exposure limit (20 times the size) |
+   | --- | --- | --- |
+   | 0 to about 24 clearing hours | none | 100,000 |
+   | about 24 to 48 clearing hours | first | 1,000,000 |
+   | from about 48 clearing hours | second | 10,000,000 |
+   | after about 30 days | top | 100,000,000 |
+
+   A step counts only clearing hours (no gap longer than the pass interval
+   between runs with evidence), so the wait can be longer than 48 hours. An
+   asset that never passes the first size stays at the floor. That is
+   intended, and such an asset is not a launch asset.
+3. **Check before announcing.** For each launch asset, read the exposure
+   limit and confirm that its size is the second tier's (500,000, giving a
+   limit of 10,000,000):
+
+   ```bash
+   cast call "$DIAMOND" 'getExposure(address)' "$ASSET" --rpc-url "$RPC"
+   ```
+
+   Do not announce while any launch asset reads a smaller size. The read comes
+   with #4164. Until that build is on the chain there is nothing to check, and
+   the announcement waits for it.
+4. **Then announce:** point the app and the site at the new Diamond.
+
+The wait is a runbook step, not code. No governance step can raise a proven
+step, so it cannot be shortened by seeding tiers.
+
 ### Post-deploy verification (do this before announcing)
 
 Within ~5 minutes of `deploy-chain.sh <slug>` returning success,
@@ -1034,6 +1081,41 @@ The deploy follows the list in three places:
 - **`DeployDiamond`** deploys the rate reference only where the
   `rate-reference` row is not `not-installed`; elsewhere the protocol
   registry names none and every market-linked read reports "no reference".
+- **`flash-lending` and `internal-match`** are switches, not installs, and
+  both default off in the Diamond. `internal-match` stays `off` on every
+  network until its fixes deploy. `flash-lending` is `on` on every network
+  (owner decision 2026-12-02): `DeployDiamond` step 5h reads the row and,
+  while the deployer still holds `ADMIN_ROLE`, sets the lender fee bounds
+  from `contracts/script/launch/launch-settings.json` (5/5 bps at launch)
+  and turns the switch on. The
+  handover gate and the daily launch check read each from the Diamond's own
+  settings getter and report a chain whose switch disagrees with its row.
+  Changing a switch's launch state is a decision recorded by changing its
+  row first.
+- **Where `flash-lending` is on**, the daily launch check also compares the
+  flash fee bounds with the governed values in
+  `contracts/script/launch/launch-settings.json` (5/5 bps at launch, within a
+  100 bps cap) and the platform part of the fee (0 at launch, `getFlashPlatformShare`;
+  unknown on a Diamond that does not route it), and runs five probes on its local copy of the chain,
+  sending nothing: a loan from a lender with no consent draws nothing, a
+  lender can turn consent off while the platform is paused, a sanctioned
+  caller is refused, a closing network refuses every caller, and a one-unit
+  flash loan from a lender whose consent the chain records (found from
+  `FlashConsentSet` since the deploy block), repaid with its fee, leaves the
+  treasury's and the Diamond's balance of the asset unchanged. That last
+  probe is unknown until some lender has consented and holds the asset.
+  On a Diamond still paused before launch, the borrowing probes first lift
+  the pause on the local copy through an `UNPAUSER_ROLE` holder they know
+  of (otherwise unknown). Its public
+  line carries the fee bounds and the probe counts; set
+  `LAUNCH_CHECK_DETAIL=true` on an operator's own run for each probe's
+  result.
+- **A feature switched on beside flash lending needs a flash-reach review
+  first.** A flash loan reaches every other feature in the same transaction,
+  so on a main network every other row that is `on` must name its review in
+  a non-empty `flashReach`, or the launch list is refused (the deploy, the
+  handover gate and the daily check all stop). A feature that has no row yet
+  gets one, with that review, before its switch goes on.
 - **After the last deploy step**, `RecordLaunchList.s.sol` (read-only)
   writes the chain's `notInstalled` declaration into its `addresses.json`:
   every row the list expects `not-installed`, each proved on the chain
@@ -1088,6 +1170,11 @@ read is unknown.
 
 Once the testnet rehearsal is green, declare readiness only after
 each item is checked:
+
+- [ ] The confidence-tier pass was armed at deploy, and every launch
+      asset reads the second tier's size in `getExposure` (see "Warm-up
+      before announcing lending" above). Only then do the app and the
+      site point at the Diamond.
 
 - [ ] Every chain's `addresses.json` carries the `notInstalled`
       declaration `RecordLaunchList` wrote, every production chain's
@@ -1582,6 +1669,37 @@ push picks them up.
 
 If any check fails → **do not broadcast**.
 
+### 0a. Position NFT pictures (before `configure`, every fresh deploy)
+
+The `configure` phase runs `ConfigureNFTImageURIs.s.sol`, which sets the position NFT pictures from env vars. Without them every token shows no picture. The approved set (Raaj, 2026-12-08) is the 17 PNGs in the project files under `brand/final-2026-12-08/nft/`; its README maps each file to its variable.
+
+1. Pin the 17 PNGs to IPFS (owner step: it needs the pinning account) and note the folder CID.
+2. Set these to `ipfs://<cid>/<file>` before `--phase configure`:
+
+| Env var | File |
+| --- | --- |
+| `NFT_CONTRACT_IMAGE` | `vaipakam-nft-collection-1000.png` |
+| `NFT_DEFAULT_IMAGE_LENDER` | `vaipakam-nft-lender-1000.png` |
+| `NFT_DEFAULT_IMAGE_BORROWER` | `vaipakam-nft-borrower-1000.png` |
+| `NFT_IMAGE_LENDER_OFFER_CREATED` | `vaipakam-nft-lender-offer-1000.png` |
+| `NFT_IMAGE_BORROWER_OFFER_CREATED` | `vaipakam-nft-borrower-offer-1000.png` |
+| `NFT_IMAGE_LENDER_ACTIVE` | `vaipakam-nft-lender-active-1000.png` |
+| `NFT_IMAGE_BORROWER_ACTIVE` | `vaipakam-nft-borrower-active-1000.png` |
+| `NFT_IMAGE_LENDER_REPAID` | `vaipakam-nft-lender-repaid-1000.png` |
+| `NFT_IMAGE_BORROWER_REPAID` | `vaipakam-nft-borrower-repaid-1000.png` |
+| `NFT_IMAGE_LENDER_DEFAULTED` | `vaipakam-nft-lender-defaulted-1000.png` |
+| `NFT_IMAGE_BORROWER_DEFAULTED` | `vaipakam-nft-borrower-defaulted-1000.png` |
+| `NFT_IMAGE_LENDER_LIQUIDATED` | `vaipakam-nft-lender-liquidated-1000.png` |
+| `NFT_IMAGE_BORROWER_LIQUIDATED` | `vaipakam-nft-borrower-liquidated-1000.png` |
+| `NFT_IMAGE_LENDER_CLOSED` | `vaipakam-nft-lender-closed-1000.png` |
+| `NFT_IMAGE_BORROWER_CLOSED` | `vaipakam-nft-borrower-closed-1000.png` |
+| `NFT_IMAGE_LENDER_FALLBACK_PENDING` | `vaipakam-nft-lender-fallback-pending-1000.png` |
+| `NFT_IMAGE_BORROWER_FALLBACK_PENDING` | `vaipakam-nft-borrower-fallback-pending-1000.png` |
+
+Set all seventeen; none is left unset.
+
+The pictures show side and status only: no web address, amount or id (Raaj, 2026-12-08). The set is the same on every network and needs no change if the app domain changes. A holder checks a position on the app's public read-only position page, which reads the token on-chain.
+
 ---
 
 ## 1. Diamond deployment
@@ -1676,6 +1794,14 @@ not the intended end-state.
 ## 2. Oracle / asset wiring
 
 Automated: `script/ConfigureOracle.s.sol` writes the per-chain oracle config from env vars. The `--phase configure` step in `deploy-{testnet,mainnet}.sh` actually invokes [`DiamondConfigSpell.s.sol`](../../contracts/script/DiamondConfigSpell.s.sol) which composes the configures into one operator-action: `ConfigureVPFIToken` → `ConfigureOracle` → `ConfigureRewardReporter` → `ConfigureNFTImageURIs`. Single broadcast window, deterministic order, halt-on-first-failure.
+
+**`NFT_EXTERNAL_URL_BASE` (read by `ConfigureNFTImageURIs`).** Set it to the
+network's app origin, the one that serves the position deep links: scheme and
+host only, no path and no trailing `/` (for example `https://app.vaipakam.com`).
+Unset, the metadata carries no `external_url`. `setExternalUrlBase` refuses a
+base that is not `https://` followed by printable ASCII without a quote or a
+backslash, or that ends in `/`. Every token's description names the position token contract
+whatever the base (#4362). Read it back with the token's `tokenURI`.
 
 `ConfigureVPFIBuy` is **not** part of that sequence at launch (#884): the Phase-1 posture is peg-UNSET, so the spell runs it only when `CONFIGURE_VPFI_PEG=1`. The opt-in is that exact value and nothing else — `true`, `yes`, `2` and a stray space all read as OFF, and none of them abort the ceremony. This is a product switch, not a tuning knob, so it fails closed rather than guessing what you meant. Two corrections to what this section used to say — the VPFI-dependent children are gated by `SKIP_VPFI`, not by a chain-branch, and the discount price config applies on **every** VPFI chain rather than the canonical one only (the canonical-only sale was removed by #687-A).
 
@@ -2378,8 +2504,10 @@ months was that `apps/app` defined neither `/analytics` nor
 `/protocol-console`, so that host was the only thing serving those two
 public tools. #1959 ported both, and `APP_TARGET` was flipped with
 them, so the marketing site's links resolve to `app.vaipakam.com` and
-every destination they name exists there. (The NFT Verifier was
-already fine: it was ported as `/nft`.)
+every destination they name exists there. (The old NFT verifier was
+already fine: it was ported as `/nft`, and is now the public position
+lookup at `/lookup`, which `/nft` and `/nft-verifier` redirect
+to, #4358.)
 
 What remains is the `/recover` guide links, and they are held for a
 different reason than a missing route — porting them is not what

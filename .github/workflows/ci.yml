@@ -377,7 +377,7 @@ jobs:
           # already matched), the error-raisers derivation (#3916), and for the
           # restore converter, which the indexer's table-classification guard
           # imports (#1481).
-          WORKSPACES_RE='^(apps/|packages/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|rehearsal-gate|predeploy-verdict|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
+          WORKSPACES_RE='^(apps/|packages/|docs/CanonicalSpec/|contracts/script/storage-layout-guard\.mjs$|contracts/script/check-measured-delivery\.mjs$|contracts/script/check-loan-terms-writer\.mjs$|contracts/script/check-loan-collateral-writer\.mjs$|contracts/script/check-loan-start-term-writer\.mjs$|contracts/script/check-carried-entries\.mjs$|contracts/script/check-loan-accrual-writer\.mjs$|contracts/script/check-holder-step-reasons\.mjs$|contracts/script/check-lender-side-writer\.mjs$|contracts/script/check-raw-payouts\.mjs$|contracts/script/check-wallet-payouts\.mjs$|contracts/script/check-permissionless-steps\.mjs$|contracts/script/check-gas-budgets\.mjs$|contracts/gas-suite/|contracts/script/error-raisers\.mjs$|contracts/script/check-function-comments\.mjs$|contracts/script/check-signer-seam\.mjs$|contracts/script/check-test-proxy-deploy\.mjs$|contracts/script/check-oracle-outside-reads\.mjs$|contracts/src/oracle/|contracts/script/baseline-(record|check)\.mjs$|contracts/script/lib/baseline(-git)?\.mjs$|contracts/script/(rehearsal-tree|rehearsal-inputs|rehearsal-gate|predeploy-verdict|deploy-plan|readback|refactor-reports|review-coverage|check-entry-gates)\.mjs$|contracts/src/libraries/LibAccessControl\.sol$|contracts/script/lint-event-categories\.js$|.*\.(jsonc|json)$|.*wrangler[^/]*\.toml$|ops/offchain-data-warm/src/|ops/offchain-data-warm/scripts/restore-from-archive\.mjs$|docs/Terms/|docs/ops/OffChainRestore\.md$|docs/ops/AdminConfigurableKnobsAndSwitches\.md$|contracts/script/sync-admin-knobs-doc\.sh$|contracts/src/libraries/LibVaipakam\.sol$|contracts/script/check-sanctions-screens\.mjs$|pnpm-lock\.yaml|pnpm-workspace\.yaml|package\.json|\.github/workflows/ci\.yml$)'
           if echo "$CHANGED" | grep -Eq "$WORKSPACES_RE"; then
             echo "workspaces=true" >> "$GITHUB_OUTPUT"
           else
@@ -601,7 +601,12 @@ jobs:
     # (13, 28 and 5 min), and was cancelled at 90 min with only step 4's
     # ABI parity left to run. A cancelled run saves no forge cache, so the
     # rerun is cold again and times out the same way.
-    timeout-minutes: 120
+    #
+    # 120 -> 180 (batch PR #4345, 2026-12-09): a cold run took 37 min for
+    # step 1 (456 files) and 66 min for step 2's four chunks (20, 27, 17
+    # and 0 min). Every test passed; it was cancelled at 120 min inside
+    # step 4's ABI parity, the same way, twice.
+    timeout-minutes: 180
     # #290 — every forge invocation in this job runs under the
     # narrow-scope `cifast` profile defined in `contracts/foundry.toml`.
     # It cut peak RSS from ~17.7 GB to ~3.2 GB when it was written. Growth
@@ -1122,6 +1127,44 @@ jobs:
           # fail — a published version's bytes are load-bearing for
           # acceptances already recorded against its hashes.
           CHANGED=$(git diff --name-only --diff-filter=a "$BASE_SHA" HEAD -- 'apps/www/src/pages/terms/v*.md')
+          # The one stated exception (#4305, owner decision 2026-12-07,
+          # reviewed by governance): the prelive Terms restart at version
+          # 1. The approved transitions are written HERE, in the workflow,
+          # not in a data file the next PR could update beside an archive:
+          # each names the file's exact blob on the base and its outcome
+          # (removed, or replaced by exactly one new blob). Once the
+          # restart is on the base those base blobs are gone, so these
+          # lines match nothing and the rule applies as written. Reusing
+          # the exception would mean editing this step, which is the same
+          # bar as removing the check. Every excepted path is printed.
+          # Delete this block after the fresh deploys.
+          declare -A RESTART_BASE=(
+            [apps/www/src/pages/terms/v1.md]=91f44b73e807464550688d5dfcd0d09cc942c0ad
+            [apps/www/src/pages/terms/v2.md]=8a62e05639b2604a349dafabdb886aa9f3586f62
+            [apps/www/src/pages/terms/v3.md]=510e1ff655ccf891cc3d1673407b207cb08d0b07
+            [apps/www/src/pages/terms/v4.md]=62bfd90642f6ddb2619984beed9a677123149ca1
+          )
+          # The outcome: a blob for a replacement, "removed" for a removal.
+          declare -A RESTART_HEAD=(
+            [apps/www/src/pages/terms/v1.md]=7c23ecd352b757e253d8f0a2444432628a930685
+            [apps/www/src/pages/terms/v2.md]=removed
+            [apps/www/src/pages/terms/v3.md]=removed
+            [apps/www/src/pages/terms/v4.md]=removed
+          )
+          if [[ -n "$CHANGED" ]]; then
+            KEPT=""
+            while IFS= read -r f; do
+              [[ -z "$f" ]] && continue
+              HAVE=$(git rev-parse --verify --quiet "$BASE_SHA:$f" || true)
+              NOW=$(git rev-parse --verify --quiet "HEAD:$f" || echo removed)
+              if [[ -n "${RESTART_BASE[$f]:-}" && "${RESTART_BASE[$f]}" == "$HAVE" && "${RESTART_HEAD[$f]}" == "$NOW" ]]; then
+                echo "::warning::$f changed under the stated Terms restart exception (#4305): base blob $HAVE, now $NOW"
+              else
+                KEPT+="$f"$'\n'
+              fi
+            done <<< "$CHANGED"
+            CHANGED=$(printf '%s' "$KEPT" | sed '/^$/d')
+          fi
           if [[ -n "$CHANGED" ]]; then
             echo "::error::published Terms version files were modified or deleted — they are frozen forever (acceptances are recorded against their hashes). A Terms change is a NEW v<N>.md + registry entry, never an edit:"
             echo "$CHANGED"
@@ -1481,6 +1524,41 @@ jobs:
         run: node apps/keeper/scripts/check-keep-vars.mjs
 
   # -------------------------------------------------------------------
+  # public-docs-wording — the one wording check (packages/lib/scripts/
+  # check-wording.mjs) over the repository's own public prose: docs/ and
+  # every Markdown file outside the apps' content folders, which each app's
+  # typecheck already reads. Un-path-gated: a docs-only change is exactly
+  # what it checks (owner, 2026-12-09: the retired product label was still in
+  # public docs and reached a search engine's summary). The rules and their
+  # exceptions are the data files beside the script.
+  public-docs-wording:
+    name: public docs wording (unconditional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install the check's dependencies
+        run: pnpm install --frozen-lockfile --filter @vaipakam/lib
+
+      - name: No refused wording in the public docs
+        run: node packages/lib/scripts/check-public-docs-wording.mjs
+
+  # -------------------------------------------------------------------
   # workflow-lint — the workflows themselves (#3548). Un-path-gated: a
   # workflow change is exactly what it checks, and it is fast.
   #
@@ -1654,6 +1732,16 @@ jobs:
       - name: The rehearsal gate on a real deploy
         run: bash contracts/script/lib/rehearsal-gate.test.sh
 
+      # The per-wave top-level suite selection (priority plan 2026-12-06,
+      # item 5): which suites a change reaches. Needs node and git only.
+      - name: The wave suite selection
+        run: node --test contracts/script/wave-suites.test.mjs
+
+      # The wave suite runner's chunking: a chunk solc cannot lay out ("Tag
+      # too large for reserved space") is split and run again. Stub forge.
+      - name: The wave suite runner
+        run: bash contracts/script/run-wave-suites.test.sh
+
   # The specification's tags and gap report (#3948, CanonicalSpecDesign
   # §10.4). Un-path-gated like the jobs above: a tag lives in a contract
   # test, a contract, an app or a package test, and the job is seconds (only
@@ -1692,6 +1780,17 @@ jobs:
 
       - name: The trace pages and the pull-request check
         run: node --test packages/canonical-spec/test/trace.test.mjs
+
+      # The path runner (#3949, CanonicalSpecDesign §10.3): the paths are
+      # generated from the models, and each runner's tests from those paths by
+      # its reference model, so a stale file here is a path not run.
+      - name: The path runner's generated tests are current
+        run: |
+          node --test packages/canonical-spec/test/paths.test.mjs
+          for ref in contracts/test/paths/reference/*.py; do
+            case "$(basename "$ref")" in pathgen.py) continue ;; esac
+            python3 -I "$ref" --check
+          done
 
       - name: Every tag names an obligation of the catalogue
         run: |

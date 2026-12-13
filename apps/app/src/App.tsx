@@ -103,8 +103,8 @@ const Vpfi = lazy(() => import('./pages/Vpfi').then((m) => ({ default: m.Vpfi })
 const Settings = lazy(() =>
   import('./pages/Settings').then((m) => ({ default: m.Settings })),
 );
-const NftVerifier = lazy(() =>
-  import('./pages/NftVerifier').then((m) => ({ default: m.NftVerifier })),
+const PositionLookup = lazy(() =>
+  import('./pages/PositionLookup').then((m) => ({ default: m.PositionLookup })),
 );
 const Faucet = lazy(() =>
   import('./pages/Faucet').then((m) => ({ default: m.Faucet })),
@@ -119,6 +119,12 @@ const Recover = lazy(() =>
   import('./pages/Recover').then((m) => ({ default: m.Recover })),
 );
 const Help = lazy(() => import('./pages/Help').then((m) => ({ default: m.Help })));
+const LegacyNftPathRedirect = lazy(() =>
+  import('./pages/PositionLookup').then((m) => ({ default: m.LegacyNftPathRedirect })),
+);
+const LegacyNftRedirect = lazy(() =>
+  import('./pages/PositionLookup').then((m) => ({ default: m.LegacyNftRedirect })),
+);
 // #1959 — the two surfaces the #1854 cutover did not port. Until these
 // existed, `defi.vaipakam.com` could not be retired: the marketing site
 // links to both, and pointing those links here would have landed
@@ -167,7 +173,7 @@ function LegacyVpfiVaultRedirect() {
  *
  *  It strips the locale and RE-ENTERS the router at the unprefixed
  *  path, deliberately rather than mapping the renames itself. The
- *  alias routes above already know that `/nft-verifier` is `/nft` and
+ *  alias routes above already know that `/nft-verifier` is `/lookup` and
  *  that `#step-2` is `#deposit`; duplicating that table here would
  *  give the two copies somewhere to drift apart, and the localized
  *  half would be the copy nobody notices is wrong. Two client-side
@@ -245,8 +251,20 @@ export function App() {
         <Route path="/activity" element={<Activity />} />
         <Route path="/statement" element={<Statement />} />
         <Route path="/vpfi" element={<Vpfi />} />
-        <Route path="/nft" element={<NftVerifier />} />
-        <Route path="/nft/:tokenId" element={<NftVerifier />} />
+        {/* #4358 — the public, read-only position lookup: no wallet needed.
+            `/lookup` is the paste box (indexable, so it sits outside the
+            noindexed `/positions` section); a wallet's positions on every
+            network and one token's full check sit under `/positions`,
+            where their static segments rank above `/positions/:loanId`. */}
+        <Route path="/lookup" element={<PositionLookup />} />
+        <Route path="/positions/wallet/:address" element={<PositionLookup />} />
+        <Route path="/positions/token/:chainId/:tokenId" element={<PositionLookup />} />
+        {/* The lookup's old `/nft` paths. `/nft/<id>` from before networks
+            were named goes to the network reads target. */}
+        <Route path="/nft" element={<Navigate to="/lookup" replace />} />
+        <Route path="/nft/wallet/:address" element={<LegacyNftPathRedirect />} />
+        <Route path="/nft/:chainId/:tokenId" element={<LegacyNftPathRedirect />} />
+        <Route path="/nft/:tokenId" element={<LegacyNftRedirect />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/risk-access" element={<RiskAccess />} />
         {/* T-054 — deliberately UNLISTED (Help explainer deep link
@@ -283,6 +301,13 @@ export function App() {
             pre-flattening /app/loans/N shape — accept that too so a
             stale alert link still lands on the loan, not NotFound. */}
         <Route path="/app/loans/:loanId" element={<AliasLoanRedirect />} />
+        {/* The retired app at defi.vaipakam.com mounted its pages under
+            `/app`, and the agent's Telegram frames linked `/app` itself.
+            Once that host redirects here path for path, those links land
+            on `/app/...`: strip the prefix and re-enter the router, so
+            the alias table above stays the one place renames live. */}
+        <Route path="/app" element={<LegacyAppPrefixRedirect />} />
+        <Route path="/app/*" element={<LegacyAppPrefixRedirect />} />
         <Route path="/dashboard" element={<Navigate to="/positions" replace />} />
         <Route path="/manage" element={<Navigate to="/positions" replace />} />
         <Route path="/claim" element={<Navigate to="/claims" replace />} />
@@ -297,7 +322,7 @@ export function App() {
             old host started redirecting here — which is the one thing
             the deployment runbook promises retiring the host will not
             do. */}
-        <Route path="/nft-verifier" element={<Navigate to="/nft" replace />} />
+        <Route path="/nft-verifier" element={<Navigate to="/lookup" replace />} />
         {/* The pre-rename console paths. The retired router kept both
             for stale bookmarks; dropping them here would have 404'd
             every one the moment the old host started redirecting. The
@@ -337,6 +362,17 @@ export function App() {
       </Route>
     </Routes>
   );
+}
+
+/** `/app` and `/app/<rest>` from the retired host → `/<rest>`, keeping the
+ *  query and the hash. Re-entering the router (rather than mapping each
+ *  old page here) reuses the aliases above, so `/app/nft-verifier` reaches
+ *  `/lookup` through the same line `/nft-verifier` does. */
+function LegacyAppPrefixRedirect() {
+  const params = useParams();
+  const { search, hash } = useLocation();
+  const rest = params['*'] ?? '';
+  return <Navigate to={`/${rest}${search}${hash}`} replace />;
 }
 
 function AliasLoanRedirect() {

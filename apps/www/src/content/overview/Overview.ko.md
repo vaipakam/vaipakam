@@ -75,7 +75,7 @@ Accept되는 순간:
   권리"를 나타냅니다
 - Loan clock이 시작됩니다
 
-Loaned amount에서 작은 **Loan Initiation Fee**(loan 기간에 따라 정해짐, 아래 fees 참고)가 차감되어 protocol
+Loaned amount에서 작은 **Loan Initiation Fee**(아래 fees 참고)가 차감되어 protocol
 treasury로 routed됩니다. 그래서 borrower는 1,000 USDC가 아니라 `{liveValue:exampleBorrowerReceives}` USDC를
 받습니다. (**VPFI**를 보유하면 이 fee가 줄어들어 borrower가 1,000 USDC 중
 더 많은 금액을 받습니다 — 할인 설정을 켜 두었고 빌려주는 asset이 유동적인
@@ -94,17 +94,17 @@ borrower가 **Repay**를 click하고 transaction에 sign하면, 1,006.58
 USDC가 loan settlement로 이동합니다. 여기서:
 
 - 당신은 **`{liveValue:exampleLenderNet}` USDC**를 받습니다 (principal + interest에서
-  interest 부분에만 적용되는 `{liveValue:treasuryFeeBps}`% Yield Fee를 뺀 금액)
-- Treasury는 **`{liveValue:exampleTreasuryYieldFee}` USDC**를 Yield Fee로 받습니다
+  interest 부분에만 적용되는 `{liveValue:treasuryFeeBps}`% 이자 수수료를 뺀 금액)
+- Treasury는 **`{liveValue:exampleTreasuryYieldFee}` USDC**를 이자 수수료로 받습니다
 - Borrower의 WETH는 unlock됩니다
 
 이 숫자들은 cent 단위로 반올림한 값입니다. 정확한 interest는 6.575342 USDC,
-정확한 Yield Fee는 `{liveValue:exampleTreasuryYieldFeeExact}` USDC이므로, 반올림한 숫자끼리 빼면 1 cent가
+정확한 이자 수수료는 `{liveValue:exampleTreasuryYieldFeeExact}` USDC이므로, 반올림한 숫자끼리 빼면 1 cent가
 어긋납니다. protocol은 반올림하지 않은 금액으로 settle합니다.
 
 dashboard에 **Claim** button이 보입니다. click하면 `{liveValue:exampleLenderNet}` USDC가
-settlement에서 당신의 wallet으로 이동합니다. borrower도 claim하면 WETH가
-borrower의 wallet으로 돌아갑니다. loan은 close됩니다.
+당신 자신의 vault로 이동합니다. borrower도 claim하면 WETH가
+borrower 자신의 vault로 돌아갑니다. loan은 close됩니다.
 
 ### Step 4 — Borrower가 repay하지 않으면?
 
@@ -158,14 +158,11 @@ owner는 다시 list하거나 wallet으로 claim back할 수 있습니다.
 
 ---
 
-## 무엇이 나를 안전하게 지켜주나요?
+## protocol이 하는 일, 그리고 남는 risk
 
-Vaipakam에서 lending과 borrowing은 risk-free가 아닙니다. 하지만
-protocol에는 여러 보호 layer가 내장되어 있습니다.
+Vaipakam에서 lending과 borrowing에는 risk가 있습니다. smart contract bug, price 변동, liquidity가 얕은 market 모두 손실로 이어질 수 있습니다. protocol에는 여러 layer가 내장되어 있으며, 각각 한계가 있습니다.
 
-- **Per-user vault.** 당신의 assets는 당신 자신의 vault에 보관됩니다.
-  protocol은 이를 다른 users의 funds와 pool하지 않습니다. 따라서 다른
-  user에게 영향을 주는 bug가 당신의 자산을 drain할 수 없습니다.
+- **Per-user vault.** 당신의 assets는 당신 wallet에 속한 smart contract인 당신 자신의 vault에 보관되며, 다른 users의 funds와 절대 섞이지 않습니다. 그곳에서 withdraw할 수 있는 사람은 당신뿐입니다. platform은 당신이 동의한 loan과 offer에 따라서만 그 안의 자산을 옮기며, vault code의 변경은 적용되기 최소 7일 전에 공지됩니다. pause, account protection 또는 withdrawal limit으로 인해 withdraw가 늦어질 수 있습니다.
 - **Health Factor enforcement.** loan은 origination 시점에 collateral이
   loan value의 최소 1.5×일 때만 start할 수 있습니다. loan 중간에 price가
   borrower에게 불리하게 움직이면, collateral이 debt보다 낮아지기 전에
@@ -198,19 +195,17 @@ collateral의 in-kind settlement path를 설명합니다. consent box를 tick하
 
 fees는 두 가지이며, 둘 다 작습니다.
 
-- **Yield Fee — `{liveValue:treasuryFeeBps}`%** lender로서 얻는
+- **이자 수수료 — `{liveValue:treasuryFeeBps}`%** lender로서 얻는
   **interest**의 비율입니다 (principal의 비율이 아닙니다). 1,000 USDC를
   30-day 8% APR로 lending하는 loan에서는 lender가 약 6.58 USDC interest를
-  얻고, 그중 default rate에서 약 0.132 USDC가 Yield Fee입니다.
-- **Loan Initiation Fee** — loan 기간에 따라 정해지는 lending amount의
-  비율이며, origination 시 borrower가 pay합니다. 기간 `{liveValue:lifBaseTermDays}`일까지는
-  `{liveValue:loanInitiationFeeBps}`%, `{liveValue:lifYearDays}`일에 `{liveValue:lifYearlyBps}`%까지 고르게 오르고, 그 이후에는
-  기간 `{liveValue:lifYearDays}`일마다 `{liveValue:lifYearlyBps}`%가 비례하여 적용됩니다. 위의 30일
-  1,000 USDC loan에서는 `{liveValue:exampleInitiationFee}` USDC입니다.
+  얻고, 그중 default rate에서 약 0.132 USDC가 이자 수수료입니다.
+- **Loan Initiation Fee** — lending amount에 대한 일회성 fee로,
+  origination 시 borrower가 pay합니다. 요율은 launch 전에 업데이트 중입니다.
+  위의 30일 1,000 USDC loan에서는 현재 설정으로 `{liveValue:exampleInitiationFee}` USDC입니다.
 
 두 fee 모두 vault에 VPFI를 hold하면 **최대 `{liveValue:tier4DiscountBps}`%
 discount**를 받을 수 있습니다(아래 참고). default나 liquidation에서는
-recovered interest에 Yield Fee가 collect되지 않습니다 — protocol은
+recovered interest에 이자 수수료가 collect되지 않습니다 — protocol은
 failed loan에서 profit하지 않습니다.
 
 withdrawal fees, idle fees, streaming fees, principal에 대한 "performance"
@@ -223,7 +218,7 @@ fees는 없습니다. protocol이 가져가는 것은 위의 두 fee뿐입니다
 > network로 갑니다 — **Vaipakam으로 가지 않습니다**. 같은 chain에서
 > 다른 token을 보낼 때 pay하는 fee와 동일합니다. 금액은 chain과
 > 그 시점의 network 혼잡도에 따라 달라지며, loan의 size에는 의존하지
-> 않습니다. 위의 protocol fees(Yield Fee `{liveValue:treasuryFeeBps}`%,
+> 않습니다. 위의 protocol fees(이자 수수료 `{liveValue:treasuryFeeBps}`%,
 > Loan Initiation Fee)는
 > network gas와 완전히 별개이며, protocol 자체가 collect하는 것은
 > 이 두 가지뿐입니다.
@@ -285,7 +280,7 @@ early users가 가장 큰 emissions를 받습니다.
 ## 지원되는 chains는 무엇인가요?
 
 Vaipakam은 각 supported chain에서 independent deployment로 실행됩니다:
-**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**.
+**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**, **BNB Chain**.
 
 Base에서 open된 loan은 Base에서 settle됩니다. Arbitrum에서 open된 loan은
 Arbitrum에서 settle됩니다. cross-chain debt는 없습니다. chains를 넘나드는 것은
@@ -312,9 +307,9 @@ VPFI token과 daily reward denominator뿐입니다(활발한 chains와 조용한
 2. **Offer Book**에서 자신의 collateral과 지불 가능한 APR에 맞는 offer를
    browse합니다.
 3. **Accept**를 click하고 두 transactions에 sign하면, loan amount가
-   wallet으로 들어옵니다(Loan Initiation Fee 차감 후).
-4. due date plus grace period 전에 repay합니다. collateral이 unlock되어
-   wallet으로 돌아옵니다.
+   당신 자신의 vault로 들어옵니다(Loan Initiation Fee 차감 후).
+4. due date plus grace period 전에 repay합니다. collateral이 당신 자신의
+   vault에서 unlock됩니다.
 
 **NFT를 rent하거나 list**하고 싶다면:
 

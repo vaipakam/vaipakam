@@ -6,6 +6,7 @@ import {console} from "forge-std/console.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../../src/oracle/PriceGuardState.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
+import {SequencerOutageClock} from "../../src/oracle/SequencerOutageClock.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {TestnetChains} from "../../src/compliance/TestnetChains.sol";
 import {Deployments} from "./Deployments.sol";
@@ -96,8 +97,11 @@ library PriceGuardDeployment {
     }
 
     /// @notice A guard and the reader that runs its pricing path (#3437): the
-    ///         reader first, built for the same identity, then the guard
-    ///         naming it. The one way any script or test builds a guard.
+    ///         reader's sequencer outage clock first (PRC-115 split), then
+    ///         the reader, built for the same identity and pinning the clock,
+    ///         then the guard naming it. Each one's code is checked against
+    ///         this tree's build before the next names it. The one way any
+    ///         script or test builds a guard.
     function build(
         address owner,
         address guardian,
@@ -105,7 +109,9 @@ library PriceGuardDeployment {
         uint64 delay,
         PriceGuardState.Change[] memory initial
     ) internal returns (address guard) {
-        address reader = ArtifactDeploy.deploy(type(PriceGuardReader).name, abi.encode(id));
+        address clock = ArtifactDeploy.deploy(type(SequencerOutageClock).name);
+        requireExactArtifactCode(clock, type(SequencerOutageClock).name);
+        address reader = ArtifactDeploy.deploy(type(PriceGuardReader).name, abi.encode(id, clock));
         requireArtifactCode(reader, type(PriceGuardReader).name);
         guard = ArtifactDeploy.deploy(type(PriceGuard).name, abi.encode(owner, guardian, id, delay, initial, reader));
     }
@@ -135,6 +141,19 @@ library PriceGuardDeployment {
             _blankImmutables(actual, expected, json, ids[i]);
         }
         require(keccak256(actual) == keccak256(expected), "PriceGuardDeployment: reader code is not this tree's build");
+    }
+
+    /// @notice {requireArtifactCode} for a contract with no immutables (the
+    ///         reader's sequencer outage clock), whose artifact lists none
+    ///         to blank: the runtime code must equal this tree's build.
+    function requireExactArtifactCode(address at, string memory contractName) internal view {
+        string memory json = VM.readFile(
+            string.concat(VM.projectRoot(), "/out/", contractName, ".sol/", contractName, ".json")
+        );
+        require(
+            keccak256(at.code) == keccak256(VM.parseJsonBytes(json, ".deployedBytecode.object")),
+            "PriceGuardDeployment: clock code is not this tree's build"
+        );
     }
 
     /// @dev Zeroes, in both copies, every byte one immutable occupies. Its own

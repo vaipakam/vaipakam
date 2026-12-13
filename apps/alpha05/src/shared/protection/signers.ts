@@ -175,7 +175,7 @@ export async function readSignerFacts(c: PublicClient, diamond: Hex, account: He
 
 /** The account's vault record, 'absent' on a Diamond without the feature,
  *  null when unread. */
-async function readRecordOrAbsent(c: PublicClient, diamond: Hex, account: Hex, blockNumber: bigint) {
+export async function readRecordOrAbsent(c: PublicClient, diamond: Hex, account: Hex, blockNumber: bigint) {
   try {
     return await readProtectedRecord(c, diamond, account, blockNumber);
   } catch (e) {

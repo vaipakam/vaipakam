@@ -7,11 +7,29 @@
  * written is held by the catalogue's unit test; the source rule by
  * `source.test.ts`.
  */
+import { BUNDLE_SETTING_KEYS, SETTINGS } from '../../src/shared/console/catalogue';
 import { scenario } from '../lib/chain';
 import { setConfigSnapshot, setIndexPosture } from '../lib/stub';
 import { CHAIN_ID, expect, test } from '../lib/wallet';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
+
+/**
+ * A complete snapshot: every bundle setting answered (a snapshot missing one
+ * is read from the chain instead, `source.test.ts`), the knobs named here
+ * answered, and every other knob listed as unreported.
+ */
+const BUNDLE_VALUES: Record<string, unknown> = Object.fromEntries(
+  BUNDLE_SETTING_KEYS.map((key) => {
+    const format = SETTINGS[key].format;
+    if (format === 'vpfiList' || format === 'bpsList') return [key, ['0']];
+    if (format === 'switch' || format === 'flag' || format === 'yesNo') return [key, false];
+    return [key, '1'];
+  }),
+);
+const KNOB_VALUES = { keepersPaused: true, autoPauseAvailableAt: '0' };
+const BUNDLE_SET: ReadonlySet<string> = new Set(BUNDLE_SETTING_KEYS);
+const UNREPORTED = Object.keys(SETTINGS).filter((key) => !BUNDLE_SET.has(key) && !(key in KNOB_VALUES));
 
 test('with no snapshot the Console reads the chain, names every switch and states the pause', async ({ launchWallet }) => {
   const { page } = await launchWallet('visitor', { preAuthorized: false });
@@ -33,7 +51,12 @@ test('with no snapshot the Console reads the chain, names every switch and state
   const switches = page.getByTestId('console-switches');
   await expect(switches.locator('[data-switch="partialFill"]')).toHaveAttribute('data-state', /^(on|off)$/);
   await expect(switches.locator('[data-switch="keepersPaused"]')).toHaveAttribute('data-state', /^(paused|running)$/);
-  for (const dark of ['fullTariff', 'serviceCapacity', 'keeperReward', 'discountPriceSource', 'cutoverArming', 'horizon']) {
+  // #3606 — read from the chain now, so each is on or off.
+  for (const sw of ['fullTariff', 'serviceCapacity', 'keeperReward', 'internalMatch', 'prepayListing', 'riskAccessGate', 'horizon']) {
+    await expect(switches.locator(`[data-switch="${sw}"]`)).toHaveAttribute('data-state', /^(on|off)$/);
+  }
+  await expect(switches.locator('[data-switch="discountPriceSource"]')).toHaveAttribute('data-state', 'inSettings');
+  for (const dark of ['discountedLiquidation', 'backstop', 'cutoverArming']) {
     await expect(switches.locator(`[data-switch="${dark}"]`)).toHaveAttribute('data-state', 'notRead');
   }
   await expect(page.getByTestId('console-pause')).toHaveAttribute('data-pause', 'none');
@@ -49,8 +72,8 @@ test('a fresh labelled snapshot is shown as the snapshot, with its block', async
   await setConfigSnapshot({
     chainId: CHAIN_ID,
     available: true,
-    values: { treasuryFeeBps: '123', partialFillEnabled: false, keepersPaused: true, autoPauseAvailableAt: '0', autoPauseDurationSeconds: '1800' },
-    unreported: ['minOfferValueNumeraire'],
+    values: { ...BUNDLE_VALUES, ...KNOB_VALUES, treasuryFeeBps: '123', partialFillEnabled: false, autoPauseDurationSeconds: '1800' },
+    unreported: UNREPORTED,
     sourceBlock: head,
     updatedAt: nowSec() - 60,
   });

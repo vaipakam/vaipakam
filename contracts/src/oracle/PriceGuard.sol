@@ -239,7 +239,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///      failure is only ever recorded for a feed that refused its full
     ///      bound. A down answer is reported and recorded nowhere: the feed's
     ///      own round times carry that outage.
-    function recordSequencerState() external returns (uint8 finding) {
+    function recordSequencerState() external writesGuard returns (uint8 finding) {
         address feed = sequencerFeed();
         if (feed == address(0)) return uint8(SequencerFinding.NoFeed);
         (bool ok, LibSafeRead.Round memory r) = _round(feed);
@@ -283,6 +283,60 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         _forward();
     }
 
+    /// @notice See {IPriceGuard.getAssetPriceCloseOut}.
+    function getAssetPriceCloseOut(address) external view returns (uint256 price, uint8 decimals) {
+        _forward();
+    }
+
+    /// @notice See {IPriceGuard.crossCheckNeeded}.
+    function crossCheckNeeded(address)
+        external
+        view
+        returns (bool needed, bytes32 feedId, uint64 maxAgeSec, uint64 newestPublishTime)
+    {
+        _forward();
+    }
+
+    /// @notice See {IPriceGuard.crossCheckState}.
+    function crossCheckState(address) external view returns (CrossCheckState memory) {
+        _forward();
+    }
+
+    /// @notice Announce that the cross-check source holds no counting reading
+    ///         for `asset` while a step on its answer needs one (#4009, rule
+    ///         set B). Anyone may call, and only then: {CrossCheckWaitNotAllowed}
+    ///         otherwise, and while a silence already noted still stands. A
+    ///         close-out may use the primary alone from one wait after this to
+    ///         two waits after it, unless a valid reading published at or
+    ///         after it arrives first; new borrowing and withdrawals never may.
+    function noteCrossCheckWait(address asset) external writesGuard {
+        _noteCrossCheck(asset, true);
+    }
+
+    /// @notice Record the state of `asset`'s cross-check divergence (#4009):
+    ///         while a counting reading differs beyond the tolerance, emit
+    ///         {CrossCheckDivergenceHeld} (its start is kept), and once it no
+    ///         longer does, {CrossCheckDivergenceEnded}. Anyone may call; the
+    ///         keeper does, for the ops alert. Changes no answer.
+    function noteCrossCheckDivergence(address asset) external {
+        _noteCrossCheck(asset, false);
+    }
+
+    /// @notice Mute `asset`'s cross-check at once (#4009, PRC-210). A mute
+    ///         only refuses more (PRC-122), and the cross-check casts no vote:
+    ///         a differing reading still refuses (PRC-114), an agreeing one
+    ///         still confirms and an answer that needs a reading still needs
+    ///         one (PRC-112). So today it changes no answer; it records the
+    ///         guardian's standing on the source on-chain. Only a removal under
+    ///         its announced wait loosens the rule (PRC-213). Cancels a pending
+    ///         unmute; unmuting waits the delay.
+    function muteCrossCheck(address asset) external onlyOwnerOrGuardian writesGuard {
+        _cancelPending(Kind.CrossCheckEnabled, _w(asset));
+        if (crossCheckMuted[asset]) return;
+        crossCheckMuted[asset] = true;
+        emit CrossCheckMuted(asset, msg.sender);
+    }
+
     /// @notice The guard's own entry for its reads: runs the reader's code on
     ///         `data` over this guard's storage. Only the guard may call it,
     ///         and it does so only inside a static call ({_forward}), so the
@@ -293,6 +347,36 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         assembly ("memory-safe") {
             if iszero(ok) { revert(add(ret, 32), mload(ret)) }
             return(add(ret, 32), mload(ret))
+        }
+    }
+
+    /// @dev One cross-check note: the reader decides what to record and how
+    ///      to announce it ({PriceGuardReader.crossCheckNote}); this writes it
+    ///      and emits the event the reader encoded, one of the guard's own
+    ///      declared events, with `asset` as its first topic.
+    function _noteCrossCheck(address asset, bool wait) private {
+        (uint64 at, bytes32 topic0, bytes32 topic2, bytes memory data) = abi.decode(
+            _read(abi.encodeCall(PriceGuardReader.crossCheckNote, (asset, wait))), (uint64, bytes32, bytes32, bytes)
+        );
+        if (wait) crossCheckWaitAt[asset] = at;
+        else crossCheckDivergentSince[asset] = at;
+        if (topic0 == bytes32(0)) return;
+        assembly ("memory-safe") {
+            switch topic2
+            case 0 { log2(add(data, 32), mload(data), topic0, asset) }
+            default { log3(add(data, 32), mload(data), topic0, asset, topic2) }
+        }
+    }
+
+    /// @dev The reader's answer to `data`, read the way {_forward} reads,
+    ///      for the guard's own use; a refusal is passed on as it is.
+    function _read(bytes memory data) private view returns (bytes memory ret) {
+        bool ok;
+        (ok, ret) = address(this).staticcall(abi.encodeCall(this.readThroughReader, (data)));
+        if (!ok) {
+            assembly ("memory-safe") {
+                revert(add(ret, 32), mload(ret))
+            }
         }
     }
 
@@ -315,9 +399,8 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     }
 
     /// @notice The value a price setting had at guard epoch `at` (#3437).
-    function configAt(Kind kind, bytes32 subject, uint64 at) external view returns (bytes32) {
-        if (at == 0 || at > epoch) revert UnknownPriceVersion(at, 0);
-        return _valueAt(_id(kind, subject), at);
+    function configAt(Kind, bytes32, uint64) external view returns (bytes32) {
+        _forward();
     }
 
     // Named reads of the live settings, for consoles and scripts that read
@@ -387,40 +470,31 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @notice Every stable-peg reference symbol with a live feed, in no
     ///         particular order.
-    function stableRefSymbols() external view returns (bytes32[] memory out) {
-        bytes32[] memory all = _stableRefSymbols.values();
-        uint256 n;
-        out = new bytes32[](all.length);
-        for (uint256 i; i < all.length; ++i) {
-            if (_cfg[_id(Kind.StableRef, all[i])] != bytes32(0)) out[n++] = all[i];
-        }
-        assembly ("memory-safe") {
-            mstore(out, n)
-        }
+    function stableRefSymbols() external view returns (bytes32[] memory) {
+        _forward();
     }
 
     /// @notice A rate binding registered by {proposeRateBinding}.
-    function rateBindingOf(bytes32 hash) external view returns (RateBinding memory) {
-        return _rateBinding[hash];
+    function rateBindingOf(bytes32) external view returns (RateBinding memory) {
+        _forward();
     }
 
     /// @notice What the guard has measured of `token`'s rate under binding
     ///         `hash` (#3683).
-    function rateStateOf(address token, bytes32 hash) external view returns (RateState memory) {
-        return _rate[token][hash];
+    function rateStateOf(address, bytes32) external view returns (RateState memory) {
+        _forward();
     }
 
     /// @notice The pending change to (`kind`, `subject`); `executableAt` 0 = none.
-    function pendingChange(Kind kind, bytes32 subject) external view returns (bytes32 value, uint256 executableAt) {
-        Pending storage p = _pending[_id(kind, subject)];
-        return (p.value, p.executableAt);
+    function pendingChange(Kind, bytes32) external view returns (bytes32 value, uint256 executableAt) {
+        _forward();
     }
 
     /// @notice Propose a change, executable by anyone once `delay` has passed.
     ///         It is checked now and again when it is executed.
     ///         A rate binding is set through {proposeRateBinding}; here it
     ///         may only be removed (value zero).
-    function proposeChange(Kind kind, bytes32 subject, bytes32 value) external onlyOwner {
+    function proposeChange(Kind kind, bytes32 subject, bytes32 value) external onlyOwner writesGuard {
         if (kind == Kind.RateBinding && value != bytes32(0)) revert InvalidChange(kind, subject, value);
         _propose(kind, subject, value);
     }
@@ -433,7 +507,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         daily bound like any other, so a rate pushed up when the change
     ///         executes gains nothing.
     /// @return hash The binding's hash.
-    function proposeRateBinding(address token, RateBinding calldata binding) external onlyOwner returns (bytes32 hash) {
+    function proposeRateBinding(address token, RateBinding calldata binding) external onlyOwner writesGuard returns (bytes32 hash) {
         hash = keccak256(abi.encode(binding));
         _rateBinding[hash] = binding;
         emit RateBindingRegistered(hash, token, binding);
@@ -453,7 +527,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         A change to a price setting raises the {epoch}. A floor change
     ///         that comes due after the current version moved on lapses: it
     ///         is dropped unapplied, and says so.
-    function executeChange(Kind kind, bytes32 subject) external {
+    function executeChange(Kind kind, bytes32 subject) external writesGuard {
         Pending storage p = _pending[_id(kind, subject)];
         uint64 at = p.executableAt;
         if (at == 0) revert NothingPending(kind, subject);
@@ -478,7 +552,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @notice Cancel a pending change. The owner or the guardian; a cancel
     ///         only ever refuses a change.
-    function cancelChange(Kind kind, bytes32 subject) external onlyOwnerOrGuardian {
+    function cancelChange(Kind kind, bytes32 subject) external onlyOwnerOrGuardian writesGuard {
         bytes32 key = _id(kind, subject);
         if (_pending[key].executableAt == 0) revert NothingPending(kind, subject);
         delete _pending[key];
@@ -492,7 +566,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         source, even one already due, so a re-enable approved before
     ///         this stop cannot undo it; the way back is a new proposal that
     ///         waits the full delay. Muting a removed source changes nothing.
-    function muteSecondary(Source source) external onlyOwnerOrGuardian {
+    function muteSecondary(Source source) external onlyOwnerOrGuardian writesGuard {
         _cancelPending(Kind.SecondaryEnabled, bytes32(uint256(uint8(source))));
         if (secondaryState[source] != SecondaryState.Counted) return;
         secondaryState[source] = SecondaryState.Muted;
@@ -505,7 +579,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         This is the lever for a source that is broken rather than
     ///         wrong in the price's favour: while it waits, an asset that
     ///         source contradicts stays refused.
-    function proposeSecondaryRemoval(Source source) external onlyOwnerOrGuardian {
+    function proposeSecondaryRemoval(Source source) external onlyOwnerOrGuardian writesGuard {
         if (secondaryState[source] == SecondaryState.Removed) revert SecondaryAlreadyRemoved(source);
         uint64 pendingAt = secondaryRemovalAt[source];
         if (pendingAt != 0) revert SecondaryRemovalPending(source, pendingAt);
@@ -521,14 +595,14 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @notice Cancel a proposed removal. The owner or the guardian; a cancel
     ///         keeps the source's refusals and leaves it muted.
-    function cancelSecondaryRemoval(Source source) external onlyOwnerOrGuardian {
+    function cancelSecondaryRemoval(Source source) external onlyOwnerOrGuardian writesGuard {
         if (secondaryRemovalAt[source] == 0) revert NoSecondaryRemovalPending(source);
         delete secondaryRemovalAt[source];
         emit SecondaryRemovalCancelled(source, msg.sender);
     }
 
     /// @notice Execute a proposed removal once it has waited. Anyone may call.
-    function executeSecondaryRemoval(Source source) external {
+    function executeSecondaryRemoval(Source source) external writesGuard {
         uint64 at = secondaryRemovalAt[source];
         if (at == 0) revert NoSecondaryRemovalPending(source);
         if (block.timestamp < at) revert SecondaryRemovalNotReady(source, at);
@@ -542,7 +616,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         than moving them to the missing-price route. Stop-only. It
     ///         cancels a pending unmute, even one already due; unmuting is a
     ///         new proposal that waits the delay.
-    function muteRateSource(address token) external onlyOwnerOrGuardian {
+    function muteRateSource(address token) external onlyOwnerOrGuardian writesGuard {
         _cancelPending(Kind.RateSourceEnabled, _w(token));
         if (rateMuted[token]) return;
         rateMuted[token] = true;
@@ -558,7 +632,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         marks the price distrusted and starts its observation; while
     ///         distrusted, each record keeps the lowest rate reported and
     ///         restarts the observation when a reading breaks the rule.
-    function recordRate(address token, bytes32 hash) external {
+    function recordRate(address token, bytes32 hash) external writesGuard {
         RateState storage st = _rate[token][hash];
         if (st.at == 0) revert UnknownRateBinding(token, hash);
         RateBinding memory b = _rateBinding[hash];
@@ -599,7 +673,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         rate it accepts is the lower of the lowest reported since the
     ///         fall and the rate reported now. From there the rate rises only
     ///         under the daily bound.
-    function confirmRate(address token, bytes32 hash) external onlyOwnerOrGuardian {
+    function confirmRate(address token, bytes32 hash) external onlyOwnerOrGuardian writesGuard {
         RateState storage st = _rate[token][hash];
         uint64 since = st.observedSince;
         if (since == 0) revert RateNotDistrusted(token, hash);
@@ -622,7 +696,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @notice Raise the delay at once: a longer wait only tightens. Changes
     ///         already pending keep their waiting time.
-    function raiseDelay(uint64 newDelay) external onlyOwner {
+    function raiseDelay(uint64 newDelay) external onlyOwner writesGuard {
         if (newDelay <= delay) revert DelayOutOfRange(newDelay, uint256(delay) + 1, MAX_DELAY);
         _checkDelay(newDelay);
         emit DelaySet(delay, newDelay);
@@ -631,7 +705,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @notice Set the guardian. Owner only: the owner is the Timelock, whose
     ///         own delay and canceller stand in front of this call.
-    function setGuardian(address next) external onlyOwner {
+    function setGuardian(address next) external onlyOwner writesGuard {
         if (next == address(0)) revert ZeroAddress();
         emit GuardianSet(guardian, next);
         guardian = next;
@@ -640,6 +714,15 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     /// @notice Disabled: a guard with no owner could never replace a feed.
     function renounceOwnership() public pure override {
         revert RenounceDisabled();
+    }
+
+    /// @dev #3987 — every external writer but the ownership steps raises
+    ///      {answerWrites}, so a reader's kept answer ends with any write.
+    modifier writesGuard() {
+        unchecked {
+            ++answerWrites;
+        }
+        _;
     }
 
     modifier onlyOwnerOrGuardian() {
@@ -658,7 +741,11 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         } else {
             _validate(kind, subject, value);
         }
-        uint64 at = uint64(block.timestamp) + delay;
+        // A cross-check's removal waits its own fixed time, as a secondary
+        // source's does (PRC-213, PRM-040); setting or restoring one waits
+        // the delay (PRM-039).
+        uint64 at = uint64(block.timestamp)
+            + (kind == Kind.CrossCheckFeed && value == bytes32(0) ? SECONDARY_REMOVAL_DELAY : delay);
         p.value = value;
         p.executableAt = at;
         emit ChangeProposed(kind, subject, value, at);
@@ -676,7 +763,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     /// @dev Whether executing a change of `kind` changes what a price read
     ///      answers, and so raises the epoch.
     function _isPriceSetting(Kind kind) private pure returns (bool) {
-        return kind <= Kind.AssetDirectFeed || kind == Kind.RateBinding;
+        return kind <= Kind.AssetDirectFeed || kind == Kind.RateBinding || kind == Kind.CrossCheckFeed;
     }
 
     function _checkDelay(uint64 d) private view {
@@ -692,7 +779,8 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         if (kind == Kind.Delay) revert InvalidChange(kind, subject, value);
         bool keyed = kind == Kind.SecondarySource || kind == Kind.FeedMaxStaleness || kind == Kind.FeedMinAnswer
             || kind == Kind.StableRef || kind == Kind.AssetDirectFeed || kind == Kind.SecondaryEnabled
-            || kind == Kind.RateBinding || kind == Kind.RateSourceEnabled;
+            || kind == Kind.RateBinding || kind == Kind.RateSourceEnabled || kind == Kind.CrossCheckFeed
+            || kind == Kind.CrossCheckEnabled;
         if (!keyed && subject != bytes32(0)) revert InvalidChange(kind, subject, value);
 
         if (kind == Kind.PythFeedId) return;
@@ -718,6 +806,22 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         }
         if (kind == Kind.SequencerUnknownCap) {
             return _range(kind, subject, value, SEQUENCER_UNKNOWN_CAP_MIN, SEQUENCER_UNKNOWN_CAP_MAX);
+        }
+        if (kind == Kind.CrossCheckReadingMaxAge) {
+            return _range(kind, subject, value, CROSS_CHECK_READING_MAX_AGE_MIN, CROSS_CHECK_READING_MAX_AGE_MAX);
+        }
+        if (kind == Kind.CrossCheckNeedAfter) {
+            return _range(kind, subject, value, CROSS_CHECK_NEED_AFTER_MIN, CROSS_CHECK_NEED_AFTER_MAX);
+        }
+        if (kind == Kind.CrossCheckWaitCap) {
+            return _range(kind, subject, value, CROSS_CHECK_WAIT_CAP_MIN, CROSS_CHECK_WAIT_CAP_MAX);
+        }
+        if (kind == Kind.CrossCheckFeed || kind == Kind.CrossCheckEnabled) {
+            // subject = an asset; the feed id may be any value (0 removes it),
+            // an unmute only 1.
+            _requireAddress(kind, subject, value, subject, false);
+            if (kind == Kind.CrossCheckEnabled && v != 1) revert InvalidChange(kind, subject, value);
+            return;
         }
         if (kind == Kind.FeedMaxStaleness) {
             _requireAddress(kind, subject, value, subject, false);
@@ -800,10 +904,10 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
             } else if (size == len) {
                 (well,,,) = _secondaryReading(source, ret);
             } else {
-                // Tellor with no reading: `(bytes value, uint256 timestamp)`
-                // holding an empty value, 96 bytes.
-                well = source == Source.Tellor && size == 96 && uint256(LibSafeRead.word(ret, 0)) == 0x40
-                    && uint256(LibSafeRead.word(ret, 2)) == 0;
+                // TellorFlex with nothing found: `(false, "", 0)`, the three
+                // head words and a zero length.
+                well = source == Source.Tellor && size == TELLOR_EMPTY_LEN && uint256(LibSafeRead.word(ret, 0)) == 0
+                    && uint256(LibSafeRead.word(ret, 1)) == 0x60 && uint256(LibSafeRead.word(ret, 3)) == 0;
             }
         } else {
             // A price feed: EthNumeraireFeed, EthPadFeed, PadNumeraireRateFeed,
@@ -878,6 +982,8 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
             _reEnable(Source(uint8(uint256(subject))));
         } else if (kind == Kind.RateSourceEnabled) {
             rateMuted[_addr(subject)] = false;
+        } else if (kind == Kind.CrossCheckEnabled) {
+            crossCheckMuted[_addr(subject)] = false;
         } else if (kind == Kind.RateObservation) {
             rateObservation = uint64(uint256(value));
         } else if (kind == Kind.SequencerUnknownCap) {

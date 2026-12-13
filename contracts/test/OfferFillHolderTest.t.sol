@@ -444,6 +444,22 @@ contract OfferFillHolderTest is SetupTest {
         assertTrue(ProfileFacet(address(diamond)).isLoanKeeperEnabled(loanId, keeper), "latched from the holder's list");
     }
 
+    /// @dev #4325 — a keeper governance stopped after it was enabled on the
+    ///      offer is not latched onto the loan the offer opens.
+    function test_4325_stoppedKeeperIsNotLatchedOntoTheLoan() public {
+        address keeper = makeAddr("holdersKeeper");
+        uint256 id = _borrowerOffer();
+        _soldTo(id, buyer);
+        vm.prank(buyer);
+        ProfileFacet(address(diamond)).approveKeeper(keeper, LibVaipakam.KEEPER_ACTION_EXTEND);
+        vm.prank(buyer);
+        ProfileFacet(address(diamond)).setOfferKeeperEnabled(id, keeper, true);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).stopKeeper(keeper);
+        uint256 loanId = _signAndAcceptOffer(lender, lenderPk, id);
+        assertFalse(ProfileFacet(address(diamond)).isLoanKeeperEnabled(loanId, keeper), "stopped keeper not latched");
+    }
+
     /// @dev The accept preview quotes the fee the holder pays, not the
     ///      creator's.
     function test_preview_quotesTheHoldersFee() public {

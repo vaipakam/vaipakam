@@ -36,6 +36,13 @@ library LibFillLock {
     error FillInProgress(bytes32 heldBy);
     /// @notice A post-hook for `orderHash` tried to close a lock it did not open.
     error FillLockMismatch(bytes32 orderHash, bytes32 heldBy);
+    /// @notice A call entered the Diamond while a flash loan was open (#3748).
+    error FlashLoanInProgress();
+
+    /// @dev The value the slot holds while a flash loan is open (#3748). A flash loan opens and closes
+    ///      the lock through {acquire} / {release} like a fill, so the two exclude each other; the
+    ///      Diamond's fallback admits only self-calls and `flashContinue` while it is held.
+    bytes32 internal constant FLASH = keccak256("vaipakam.flashLoan.lock");
 
     /// @dev Opens the lock for `orderHash`; refuses if any fill already holds it.
     function acquire(bytes32 orderHash) internal {

@@ -47,6 +47,7 @@
  *   POST /frames/active-loans               — Frame button click
  *   GET  /frames/active-loans/image         — Frame SVG image
  *   POST /quote/1inch                       — 1inch v6 aggregator proxy
+ *   GET  /passkey/signup                    — whether the app offers new passkey accounts
  *   GET  /quote/readiness                   — which aggregator keys this Worker holds
  *   GET  /push/status                       — whether this Worker can send Push,
  *                                             and as which channel (#2251), and
@@ -82,9 +83,19 @@
  *   GET  /telegram/phrase?wallet=&chainId=  — whether one is set on that
  *                                             network, since when, and its
  *                                             scope (never the phrase)
+ *   POST /telegram/status                   — frontend → whether a chat is
+ *                                             linked on the signed network,
+ *                                             and any removal or chat move
+ *                                             waiting (#3573; signed, never
+ *                                             a chat id)
  *   POST /keeper/lock/poll|pending|handled  — keeper → LOCK requests (#1722;
  *                                             KEEPER_AGENT_TOKEN, keeperRoutes.ts)
  *   POST /keeper/alerts                     — keeper → owner alerts as data
+ *   POST /view-links                        — owner → create a read-only
+ *                                             link (signed, #4207)
+ *   POST /view-links/list|withdraw          — owner → list or withdraw links
+ *                                             (signed)
+ *   POST /view-links/open                   — link holder → what a link shows
  *   POST /support/ticket                    — frontend → capture a support
  *                                             ticket into D1 + ops-Telegram
  *                                             notify (#1040 phase 1)
@@ -115,7 +126,8 @@
  * chain.
  */
 
-import { getChainConfigs, getRpcChains, resolveEnv, WORKER_NAME, type Env, type WorkerEnv } from './env';
+import { handleSafetyRelayerStatus, handleSafetyStepPost, handleSafetyStepRead } from './safetyStepIntake';
+import { getChainConfigs, getRpcChains, isArmed, resolveEnv, WORKER_NAME, type Env, type WorkerEnv } from './env';
 import {
   hasD1Binding,
   maintenanceRefusal,
@@ -124,6 +136,7 @@ import {
 import { createSchemaGate, schemaDeclineNotice } from '@vaipakam/lib/d1SchemaGate';
 import { runPeriodicPreNotify } from './periodicPreNotify';
 import { decidePushOptIn, handlePushStatus, servicePushStatus } from './pushRail';
+import { handlePasskeySignupStatus } from './passkeySignup';
 import { handle1inchQuote, handleQuoteReadiness } from './quoteProxy';
 import { slotRefusal, takeCallerSlot } from './rateLimit';
 import { parseOriginList } from '@vaipakam/lib/originAllowList';
@@ -148,7 +161,9 @@ import {
 } from './frames';
 import {
   ensureThresholdsRow,
+  keepsVaultOutflowChoice,
   OptOutStorageUnavailableError,
+  OutflowStorageUnavailableError,
   SettingsOrderUnavailableError,
   reserveTestAlert,
   hasStoredPushOptIn,
@@ -162,8 +177,17 @@ import {
   warnUnansweredLocks,
 } from './telegramLinks';
 import { stateStub } from './telegramState/object';
-import { handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
+import type { LinkStatus } from './telegramState/store';
+import { verifyOnChain, type ChainSigChecker } from './walletSigVerify';
+import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from './keeperRoutes';
+import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
+import { runDelegationPass } from './delegationWatch';
+import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
+import { renderTelegramAlert, type AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
+import { createPublicClient, http as viemHttp, type Abi, type Address, type PublicClient } from 'viem';
+import { verifyRpcChainIdentity } from '@vaipakam/lib/rpcIdentity';
 import { DEPLOYMENTS, getDeployment } from '@vaipakam/contracts/deployments';
+import { VaultBeaconABI } from '@vaipakam/contracts/abis';
 
 /** #1722 — the agent's own deployments, chain id to Diamond (lower-case).
  *  Telegram LOCK requests are recorded against these Diamonds only, the same
@@ -185,8 +209,10 @@ import {
 } from './linkAuth';
 import type { AlertSettingsChange } from '@vaipakam/lib/alertsMessage';
 import { isTickDue } from '@vaipakam/lib/cronCadence';
-import { AGENT_TICK_CADENCE_MINUTES } from './tickCadence';
+import { AGENT_TICK_CADENCE_MINUTES, ownerAlertPassAt, type OwnerAlertPass } from './tickCadence';
+import { newAlertBudget, take as takeBudget, type AlertBudget } from './ownerAlertBudget';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
+import { handleCreateViewLink, handleListViewLinks, handleOpenViewLink, handleWithdrawViewLinks } from './viewLinks';
 import { chainProtectionReader, d1LocaleReader } from './alertChannelChange';
 import {
   applyDueChannelChanges,
@@ -255,7 +281,15 @@ const worker = {
     // the condition under which a lap's length would matter), and an expired
     // Telegram link code is deleted up to five minutes later — consuming one
     // already checks its expiry, so a late delete is never a late accept.
-    if (!isTickDue(controller.scheduledTime, AGENT_TICK_CADENCE_MINUTES)) {
+    // #3434 — the owner alert passes have minutes of their own
+    // (`tickCadence.ts`), so each has a whole invocation's allowance.
+    const ownerPass = ownerAlertPassAt(controller.scheduledTime);
+    if (!ownerPass && !isTickDue(controller.scheduledTime, AGENT_TICK_CADENCE_MINUTES)) {
+      return;
+    }
+    // A pass that is not armed costs its minute nothing: not even the
+    // database checks below.
+    if (ownerPass && !isArmed(OWNER_PASS_SWITCH[ownerPass](env))) {
       return;
     }
     // #2239 — decline the whole tick when this build has no D1 binding.
@@ -275,6 +309,17 @@ const worker = {
     if (schema.state !== 'current') {
       // eslint-disable-next-line no-console
       console.warn(schemaDeclineNotice(WORKER_NAME, 'this tick', schema));
+      return;
+    }
+    if (ownerPass) {
+      // Only the pass this minute is for (armed, checked above).
+      const run = OWNER_PASS_RUN[ownerPass];
+      ctx.waitUntil(
+        run(resolved, newAlertBudget()).catch((err) => {
+          // eslint-disable-next-line no-console
+          console.error(`[agent] ${ownerPass} owner alert pass failed:`, redactedError(err));
+        }),
+      );
       return;
     }
     // #3921 — the build history: note this version once per isolate. One
@@ -388,6 +433,9 @@ const worker = {
         console.error('[agent] warnUnansweredLocks pass failed:', redactedError(err));
       }),
     );
+    // #3434 — the owner alert passes (vault outflows, the EIP-7702
+    // delegation watch) do not run here: they have minutes of their own,
+    // above. Both ship dark (`env.ts`).
     ctx.waitUntil(
       (async () => stateStub(resolved).sweepExpiredCodes(Math.floor(Date.now() / 1000)))()
         .catch((err) => {
@@ -482,6 +530,12 @@ const worker = {
     if (url.pathname === '/push/status' && req.method === 'GET') {
       return await handlePushStatus(resolved, resolveAllowedOrigin(req, resolved));
     }
+    // Whether alpha05 offers NEW passkey accounts: a dashboard var the app
+    // reads at run time, so a flip needs no rebuild. Existing passkey
+    // accounts never read it. Same CORS handling as the reads above.
+    if (url.pathname === '/passkey/signup' && req.method === 'GET') {
+      return handlePasskeySignupStatus(resolved, resolveAllowedOrigin(req, resolved));
+    }
 
     // Diagnostics record. CORS-locked + per-IP rate-limited inside
     // `handleDiagRecord` itself, which reads `FRONTEND_ORIGIN` and
@@ -512,6 +566,16 @@ const worker = {
     // Aggregator proxies (#2755): behind the Origin gate like every other
     // route the app calls, since only the app calls them. The worker
     // injects the operator-held key server-side.
+    // #4201 — signed safety steps: the relayer's intake and its status.
+    if (url.pathname === '/safety-step' && req.method === 'POST') {
+      return handleSafetyStepPost(req, resolved, resolveAllowedOrigin(req, resolved));
+    }
+    if (url.pathname === '/safety-step/status' && req.method === 'GET') {
+      return handleSafetyRelayerStatus(resolved, resolveAllowedOrigin(req, resolved));
+    }
+    if (url.pathname.startsWith('/safety-step/') && req.method === 'GET') {
+      return handleSafetyStepRead(resolved, url.pathname.slice('/safety-step/'.length), resolveAllowedOrigin(req, resolved));
+    }
     if (url.pathname === '/quote/1inch' && req.method === 'POST') {
       return handle1inchQuote(req, resolved, resolveAllowedOrigin(req, resolved));
     }
@@ -525,6 +589,12 @@ const worker = {
     }
     if (url.pathname === '/thresholds' && req.method === 'PUT') {
       return handlePutThresholds(req, resolved);
+    }
+    // #3434 — which optional settings this service keeps, read by the app
+    // before it offers a control for one (the wallet signs the setting, so a
+    // service that does not keep it would refuse the save).
+    if (url.pathname === '/thresholds/fields' && req.method === 'GET') {
+      return handleSettingsFields(req, resolved);
     }
     if (url.pathname === '/link/telegram' && req.method === 'POST') {
       return handleIssueTelegramLink(req, resolved);
@@ -548,6 +618,24 @@ const worker = {
     }
     if (url.pathname === '/telegram/phrase' && req.method === 'GET') {
       return handleAlertPhraseStatus(url, resolved, resolveAllowedOrigin(req, resolved));
+    }
+    // #3573 — the owner's signed read of the Telegram link on one network.
+    if (url.pathname === '/telegram/status' && req.method === 'POST') {
+      return handleTelegramLinkStatus(req, resolved);
+    }
+    // #4207 — read-only access links: the owner's signed create, list and
+    // withdraw, and the open a link holder makes (see `viewLinks.ts`).
+    if (url.pathname === '/view-links' && req.method === 'POST') {
+      return handleCreateViewLink(req, resolved, resolveAllowedOrigin(req, resolved));
+    }
+    if (url.pathname === '/view-links/list' && req.method === 'POST') {
+      return handleListViewLinks(req, resolved, resolveAllowedOrigin(req, resolved));
+    }
+    if (url.pathname === '/view-links/withdraw' && req.method === 'POST') {
+      return handleWithdrawViewLinks(req, resolved, resolveAllowedOrigin(req, resolved));
+    }
+    if (url.pathname === '/view-links/open' && req.method === 'POST') {
+      return handleOpenViewLink(req, resolved, resolveAllowedOrigin(req, resolved));
     }
     // #1040 phase 1 — support-ticket capture from the connected app support
     // widget (rate limit + validation inside the handler).
@@ -693,12 +781,15 @@ export default {
 type CallerBudget =
   | 'ALERT_WRITE_RATELIMIT'
   | 'SUPPORT_TICKET_RATELIMIT'
+  | 'VIEW_LINK_WRITE_RATELIMIT'
+  | 'VIEW_LINK_OPEN_RATELIMIT'
   | 'QUOTE_1INCH_RATELIMIT'
   | 'INTENT_FUSION_POST_RATELIMIT'
   | 'OPENSEA_LISTING_RATELIMIT'
   | 'OPENSEA_COLLECTION_RATELIMIT'
   | 'OPENSEA_OFFERS_RATELIMIT'
-  | 'OPENSEA_SIGNED_OFFER_RATELIMIT';
+  | 'OPENSEA_SIGNED_OFFER_RATELIMIT'
+  | 'SAFETY_STEP_RATELIMIT';
 
 /**
  * The caller budget that meters a route behind the Origin gate, or `null`
@@ -724,17 +815,27 @@ export function callerBudgetFor(method: string, path: string): CallerBudget | nu
       path === '/unlink/telegram' ||
       path === '/telegram/test' ||
       path === '/telegram/phrase' ||
-      path === '/telegram/phrase/clear')
+      path === '/telegram/phrase/clear' ||
+      // #3573 — a read, but signed and checked like the writes, so it
+      // takes the same caller budget.
+      path === '/telegram/status')
   ) {
     return 'ALERT_WRITE_RATELIMIT';
   }
   if (method === 'POST' && path === '/support/ticket') return 'SUPPORT_TICKET_RATELIMIT';
+  // #4207 — the owner's signed link requests share one budget; opening a
+  // link has its own, which bounds guessing at link secrets.
+  if (method === 'POST' && (path === '/view-links' || path === '/view-links/list' || path === '/view-links/withdraw')) {
+    return 'VIEW_LINK_WRITE_RATELIMIT';
+  }
+  if (method === 'POST' && path === '/view-links/open') return 'VIEW_LINK_OPEN_RATELIMIT';
   if (method === 'POST' && path === '/quote/1inch') return 'QUOTE_1INCH_RATELIMIT';
   if (method === 'POST' && path === '/intent/fusion/post') return 'INTENT_FUSION_POST_RATELIMIT';
   if (method === 'POST' && path === '/opensea/listing') return 'OPENSEA_LISTING_RATELIMIT';
   if (method === 'GET' && path.startsWith('/opensea/collection/')) return 'OPENSEA_COLLECTION_RATELIMIT';
   if (method === 'GET' && path.startsWith('/opensea/offers/')) return 'OPENSEA_OFFERS_RATELIMIT';
   if (method === 'GET' && path.startsWith('/opensea/signed-offer/')) return 'OPENSEA_SIGNED_OFFER_RATELIMIT';
+  if (method === 'POST' && path === '/safety-step') return 'SAFETY_STEP_RATELIMIT';
   return null;
 }
 
@@ -794,7 +895,42 @@ export function settingsChangeOf(parsed: PutThresholdsBody): AlertSettingsChange
       ? { dueDateReminders: parsed.notify_maturity_approaching }
       : {}),
     ...(parsed.push_channel ? { pushAlerts: true as const } : {}),
+    // #3434 — null is the default ("on while protected mode is on").
+    ...(parsed.notify_vault_outflow !== undefined
+      ? {
+          vaultOutflowAlerts:
+            parsed.notify_vault_outflow === null ? ('default' as const) : parsed.notify_vault_outflow ? ('on' as const) : ('off' as const),
+        }
+      : {}),
   };
+}
+
+/**
+ * #3434 — `GET /thresholds/fields`: `{ fields }`, the optional settings this
+ * service keeps, and `sending`, whether the alerts each one chooses are sent
+ * by this deployment now (an operator switch; a kept choice applies as soon
+ * as it is on). `vault-outflow` is named only while the database has its
+ * column, so no app offers a choice a save would be refused for. A failed
+ * read of the schema answers 503, never an empty list.
+ */
+async function handleSettingsFields(req: Request, env: Env): Promise<Response> {
+  const corsOrigin = resolveAllowedOrigin(req, env);
+  const kept = await keepsVaultOutflowChoice(env.DB);
+  if (kept === null) return json({ error: 'fields-unavailable' }, 503, corsOrigin);
+  return json(settingsFieldsBody(kept, isArmed(env.VAULT_OUTFLOW_ALERTS_ENABLED)), 200, corsOrigin);
+}
+
+/**
+ * #3434 — the `GET /thresholds/fields` answer. The vault outflow choice is
+ * offered while the store keeps it, and `sending` says whether the pass
+ * that acts on it runs (`VAULT_OUTFLOW_ALERTS_ENABLED`). The app's only
+ * reader of this route (alpha05, #4341) shows a kept choice that is not
+ * being sent as "saved, not sending yet", so the field no longer has to be
+ * hidden while the pass is off; a choice the store does not keep is never
+ * offered, and is never reported as sending.
+ */
+export function settingsFieldsBody(kept: boolean, armed: boolean): { fields: string[]; sending: Record<string, boolean> } {
+  return { fields: kept ? ['vault-outflow'] : [], sending: { 'vault-outflow': kept && armed } };
 }
 
 async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
@@ -876,6 +1012,16 @@ async function handlePutThresholds(req: Request, env: Env): Promise<Response> {
     // 0027 lands. A distinct 503 lets the client say "try again
     // shortly" instead of a generic failure; every other error
     // propagates as before.
+    if (err instanceof OutflowStorageUnavailableError) {
+      return json(
+        {
+          error: 'outflow-unavailable',
+          reason: 'vault outflow alert storage migration pending; nothing was saved — try again shortly',
+        },
+        503,
+        corsOrigin,
+      );
+    }
     if (err instanceof OptOutStorageUnavailableError) {
       return json(
         {
@@ -1023,6 +1169,183 @@ async function markedText(
     console.error('[agent] phrase marks unreadable:', redactedError(err));
     return text;
   }
+}
+
+/** #3434 — the owner vault-outflow alert pass, chain by chain. One chain's
+ *  failure is logged and the next chain still runs. */
+async function runVaultOutflowAlerts(env: Env, budget: AlertBudget): Promise<void> {
+  const routes = keeperRouteDeps(env);
+  const state = stateStub(env);
+  const protection = chainProtectionReader(env);
+  const push = ownerAlertPush(env);
+  for (const chain of rotated(getChainConfigs(env))) {
+    try {
+      const r = await runVaultOutflowPass({
+        db: env.DB,
+        chainId: chain.id,
+        now: Math.floor(Date.now() / 1000),
+        chatsOf: (pairs) => state.chatsOf(pairs),
+        deliver: (m, chatId) => deliver(m, chatId, routes),
+        protection,
+        label: assetLabeler(chain.rpc, budget),
+        push,
+        budget,
+      });
+      if (r.sent > 0 || r.heldForRetry) console.log(`[agent] vault outflow chain ${chain.id}: sent ${r.sent}, held ${r.heldForRetry}`);
+    } catch (err) {
+      console.error(`[agent] vault outflow chain ${chain.id} failed:`, redactedError(err));
+    }
+  }
+}
+
+/** #3434 — the EIP-7702 delegation watch, chain by chain. The wallets' code
+ *  is read in one batched request per chain, after the endpoint has shown it
+ *  serves that chain (`verifyRpcChainIdentity`): a mis-pointed endpoint must
+ *  not record, or announce, a delegation from another network. */
+async function runDelegationWatch(env: Env, budget: AlertBudget): Promise<void> {
+  const routes = keeperRouteDeps(env);
+  const state = stateStub(env);
+  const push = ownerAlertPush(env);
+  for (const chain of rotated(getChainConfigs(env))) {
+    try {
+      // The identity probe: at most one request, charged before it is made.
+      if (!takeBudget(budget, 1)) break;
+      const client = createPublicClient({ transport: viemHttp(chain.rpc, { batch: true, retryCount: 0, timeout: 5_000 }) });
+      const identity = await verifyRpcChainIdentity(client, chain.id, chain.rpc, 'delegationWatch');
+      if (!identity.ok) continue;
+      const r = await runDelegationPass({
+        db: env.DB,
+        chainId: chain.id,
+        now: Math.floor(Date.now() / 1000),
+        codesOf: async (wallets) => {
+          const read = await Promise.allSettled(wallets.map((w) => client.getCode({ address: w as Address })));
+          return read.map((x) => (x.status === 'fulfilled' ? (x.value ?? '0x') : null));
+        },
+        chatsOf: (pairs) => state.chatsOf(pairs),
+        deliver: (m, chatId) => deliver(m, chatId, routes),
+        push,
+        budget,
+      });
+      if (r.changed > 0) console.log(`[agent] delegation watch chain ${chain.id}: ${r.changed} changed, ${r.told} told`);
+    } catch (err) {
+      console.error(`[agent] delegation watch chain ${chain.id} failed:`, redactedError(err));
+    }
+  }
+}
+
+/** #3422 — the vault code change alerts, chain by chain. The registry is the
+ *  deployment's `vaultBeacon`; each owner's vault is read through it in one
+ *  batched request, after the endpoint has shown it serves that chain
+ *  (`verifyRpcChainIdentity`). */
+async function runVaultCodeAlerts(env: Env, budget: AlertBudget): Promise<void> {
+  const routes = keeperRouteDeps(env);
+  const state = stateStub(env);
+  const protection = chainProtectionReader(env);
+  const push = ownerAlertPush(env);
+  for (const chain of rotated(getChainConfigs(env))) {
+    try {
+      const beacon = getDeployment(chain.id)?.vaultBeacon?.toLowerCase() ?? null;
+      if (!beacon) continue;
+      // The identity probe: at most one request, charged before it is made.
+      if (!takeBudget(budget, 1)) break;
+      const client = createPublicClient({ transport: viemHttp(chain.rpc, { batch: true, retryCount: 0, timeout: 5_000 }) });
+      const identity = await verifyRpcChainIdentity(client, chain.id, chain.rpc, 'vaultCodeAlerts');
+      if (!identity.ok) continue;
+      const r = await runVaultCodePass({
+        db: env.DB,
+        chainId: chain.id,
+        beacon,
+        now: Math.floor(Date.now() / 1000),
+        stateOf: (vault) => readVaultCodeState(client, beacon as Address, vault as Address),
+        protection,
+        chatsOf: (pairs) => state.chatsOf(pairs),
+        deliver: (m, chatId) => deliver(m, chatId, routes),
+        push,
+        budget,
+      });
+      if (r.read > 0 || r.told > 0 || r.retry > 0) {
+        console.log(`[agent] vault code chain ${chain.id}: read ${r.read}, told ${r.told}, skipped ${r.skipped}, retry ${r.retry}`);
+      }
+    } catch (err) {
+      console.error(`[agent] vault code chain ${chain.id} failed:`, redactedError(err));
+    }
+  }
+}
+
+/** #3422 — a vault's standing in the registry, in one batched request; a
+ *  field whose read failed is null. */
+async function readVaultCodeState(client: PublicClient, beacon: Address, vault: Address): Promise<VaultCodeState> {
+  const abi = VaultBeaconABI as Abi;
+  const [runs, pinned, pending, current, delay] = await Promise.allSettled([
+    client.readContract({ address: beacon, abi, functionName: 'resolvedVersionOf', args: [vault] }),
+    client.readContract({ address: beacon, abi, functionName: 'pinnedVersion', args: [vault] }),
+    client.readContract({ address: beacon, abi, functionName: 'pendingPinOf', args: [vault] }),
+    client.readContract({ address: beacon, abi, functionName: 'currentVersionId', args: [] }),
+    client.readContract({ address: beacon, abi, functionName: 'pinDelay', args: [vault] }),
+  ]);
+  const num = (r: PromiseSettledResult<unknown>): number | null =>
+    r.status === 'fulfilled' && typeof r.value === 'bigint' && r.value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(r.value) : null;
+  const pinPending =
+    pending.status === 'fulfilled' && Array.isArray(pending.value) && typeof pending.value[1] === 'bigint' ? pending.value[1] > 0n : null;
+  return { runs: num(runs), pinned: num(pinned), pinPending, pinDelay: num(delay), current: num(current) };
+}
+
+/** #3434 / #3422 — each owner alert pass's arming switch and runner. */
+const OWNER_PASS_SWITCH: Record<
+  OwnerAlertPass,
+  (env: Pick<Env, 'VAULT_OUTFLOW_ALERTS_ENABLED' | 'DELEGATION_WATCH_ENABLED' | 'VAULT_CODE_ALERTS_ENABLED'>) => string | undefined
+> = {
+  outflow: (env) => env.VAULT_OUTFLOW_ALERTS_ENABLED,
+  delegation: (env) => env.DELEGATION_WATCH_ENABLED,
+  vaultCode: (env) => env.VAULT_CODE_ALERTS_ENABLED,
+};
+const OWNER_PASS_RUN: Record<OwnerAlertPass, (env: Env, budget: AlertBudget) => Promise<void>> = {
+  outflow: runVaultOutflowAlerts,
+  delegation: runDelegationWatch,
+  vaultCode: runVaultCodeAlerts,
+};
+
+/** #3434 — the networks in an order that turns each invocation (one five-
+ *  minute tick to the next), so one busy network does not take the shared
+ *  budget every time and leave the others waiting. */
+function rotated<T>(chains: readonly T[]): T[] {
+  if (chains.length <= 1) return [...chains];
+  const start = Math.floor(Date.now() / (AGENT_TICK_CADENCE_MINUTES * 60_000)) % chains.length;
+  return [...chains.slice(start), ...chains.slice(0, start)];
+}
+
+/** #3434 — the Push notice for an owner alert, to a wallet that opted in to
+ *  Push on that chain; undefined when this agent has no Push signer. The
+ *  notice carries the alert's title, the network and one link, the app's
+ *  vault page; the full detail is in the app and in Telegram. Resolves true
+ *  only when a notice was sent. */
+function ownerAlertPush(env: Env): ((wallet: string, m: AddressedAlert) => Promise<boolean>) | undefined {
+  const signer = env.PUSH_CHANNEL_PK;
+  if (!signer) return undefined;
+  const origin = env.FRONTEND_ORIGIN.split(',')[0]!.trim();
+  const names = new Map(getRpcChains(env).map((c) => [c.id, c.name]));
+  return async (wallet, m) => {
+    const row = await env.DB.prepare(`SELECT push_channel FROM user_thresholds WHERE wallet = ? AND chain_id = ?`)
+      .bind(wallet.toLowerCase(), m.chainId)
+      .first<{ push_channel: string | null }>();
+    // Not opted in: nothing is sent, and the caller must not count it.
+    if (!row?.push_channel) return false;
+    const network = names.get(m.chainId) ?? String(m.chainId);
+    const { title } = renderTelegramAlert(m, { locale: null, chainName: network, appOrigin: origin });
+    const body =
+      m.alert.kind === 'outflow'
+        ? `Movements out of your vault on ${network}, in one transaction. Open your vault to see them.`
+        : m.alert.kind === 'vaultCode'
+          ? `A change to the vault code on ${network} that concerns your vault. Open your vault to see its version and what changes.`
+          : `Your wallet's EIP-7702 delegation changed on ${network}. Open Vault protection to see what that means.`;
+    const where = m.alert.kind === 'delegation' ? '/protection' : m.alert.kind === 'vaultCode' ? '#vault-code' : '';
+    // Only an accepted send counts: the helper reports a failure, it does not throw.
+    const sent = await sendPush(
+      { ...pushRailConfigOf(env), channelPk: signer },
+      { subscriber: wallet, title, body, deepLinkUrl: `${origin}/vault${where}` },
+    );
+    return sent === 'accepted';
+  };
 }
 
 /** #1722 — what the keeper routes need: the token, the state object, the
@@ -1207,6 +1530,61 @@ async function handleAlertPhraseStatus(url: URL, env: Env, corsOrigin: string): 
   if (!/^[1-9][0-9]{0,15}$/.test(chainRaw)) return json({ error: 'invalid-chain' }, 400, corsOrigin);
   const status = await stateStub(env).phraseStatus(wallet.toLowerCase(), Number(chainRaw));
   return json({ set: status.set, setAt: status.setAt, scope: status.scope }, 200, corsOrigin);
+}
+
+/**
+ * #3573 — the owner's read of the Telegram link on one network: whether a
+ * chat is linked, since when, and the removal or chat move waiting there
+ * under protected mode, with when it takes effect (null while the chat
+ * being removed has not been told, so the wait has not started). It reads
+ * the Telegram state object, the one record the alerts are sent from, so
+ * the app can stop stating a link from what one browser remembers.
+ *
+ * Signed and accepted once, like every alert request: whether a wallet has
+ * Telegram alerts, and when a protected owner's chat is about to change, is
+ * the owner's to know. A contract wallet's approval speaks for the signed
+ * network, and this read covers only that network anyway. The answer never
+ * names a chat. A state object that cannot be reached is 503
+ * `status-unavailable`, never an answer of "not linked".
+ */
+export async function handleTelegramLinkStatus(
+  req: Request,
+  env: Env,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+  checker: ChainSigChecker = verifyOnChain,
+): Promise<Response> {
+  const corsOrigin = resolveAllowedOrigin(req, env);
+  const read = await readJsonBody(req, MAX_SIGNED_REQUEST_BODY_BYTES);
+  if (!read.ok) return json({ error: read.error }, read.status, corsOrigin);
+  const parsed = parseSignedLinkRequest(read.value);
+  if (!parsed.ok) return json({ error: 'invalid-payload', reason: parsed.reason }, 400, corsOrigin);
+  const verified = await authoriseAlertRequest(req, env, parsed.req, 'link-status', nowSeconds, checker);
+  if (!verified.ok) return refusal(verified, corsOrigin);
+  let status: LinkStatus;
+  try {
+    status = await stateStub(env).linkStatus(parsed.req.wallet.toLowerCase(), parsed.req.chain_id);
+  } catch (err) {
+    console.error('[agent] link status unreadable:', redactedError(err));
+    return json({ error: 'status-unavailable' }, 503, corsOrigin);
+  }
+  return json(
+    {
+      ok: true,
+      chain_id: parsed.req.chain_id,
+      linked: status.linkedAt !== null,
+      linked_at: status.linkedAt,
+      pending: status.pending
+        ? {
+            kind: status.pending.kind,
+            delay_seconds: status.pending.delaySeconds,
+            requested_at: status.pending.requestedAt,
+            effective_at: status.pending.effectiveAt,
+          }
+        : null,
+    },
+    200,
+    corsOrigin,
+  );
 }
 
 /** UX-012 — push a single test alert to the wallet's linked Telegram
@@ -1526,6 +1904,10 @@ interface PutThresholdsBody {
    *  boolean in the body; absent means opted in (the historical
    *  behaviour, and what rows created before the column carry). */
   notify_maturity_approaching?: boolean;
+  /** #3434 — the vault outflow alert choice: true always, false never, null
+   *  back to the default (on while the account's protected mode is on).
+   *  Absent: unchanged. */
+  notify_vault_outflow?: boolean | null;
 }
 
 export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
@@ -1572,6 +1954,11 @@ export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
     if (b[k] !== undefined && !Number.isFinite(b[k])) return null;
   }
   if (!Number.isSafeInteger(b.chain_id) || (b.chain_id as number) <= 0) return null;
+  // #3434 — present means a choice: a boolean, or null for the default.
+  // Anything else is a bad request, never read as "unchanged".
+  if ('notify_vault_outflow' in b && b.notify_vault_outflow !== null && typeof b.notify_vault_outflow !== 'boolean') {
+    return null;
+  }
   const push = b.push_channel === 'subscribed' ? 'subscribed' : null;
   return {
     wallet: b.wallet,
@@ -1591,6 +1978,7 @@ export function parsePutThresholds(x: unknown): PutThresholdsBody | null {
       typeof b.notify_maturity_approaching === 'boolean'
         ? b.notify_maturity_approaching
         : undefined,
+    ...('notify_vault_outflow' in b ? { notify_vault_outflow: b.notify_vault_outflow as boolean | null } : {}),
   };
 }
 

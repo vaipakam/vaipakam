@@ -213,6 +213,31 @@ contract LendingBalanceTest is SetupTest {
         vm.stopPrank();
     }
 
+    // ─── What the indexer reads (test gap report, #3811) ────────────────────
+
+    /// @dev A withdrawal is announced with the account, the asset, who asked,
+    ///      the amount and the balance left.
+    function test_withdraw_isAnnounced() public {
+        _add(lender, 1000 ether);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LendingBalanceFacet.LendingBalanceWithdrawn(lender, mockERC20, lender, 400 ether, 600 ether);
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 400 ether);
+    }
+
+    /// @dev A limits change is announced with the limits as resolved, so a
+    ///      0 reads as the default it restores.
+    function test_slotLimits_setIsAnnouncedResolved() public {
+        vm.startPrank(owner);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LenderIntentFacet.LendingSlotLimitsSet(8, 2);
+        LenderIntentFacet(address(diamond)).setLendingSlotLimits(8, 2);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LenderIntentFacet.LendingSlotLimitsSet(16, 4);
+        LenderIntentFacet(address(diamond)).setLendingSlotLimits(0, 0);
+        vm.stopPrank();
+    }
+
     // ─── §12.7 the ledger against its sources ───────────────────────────────
 
     struct Op {

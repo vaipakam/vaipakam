@@ -169,6 +169,10 @@ contract Handover is Script {
         ///      Safe becomes its direct remover and the admin keeps no adder
         ///      or remover role.
         address sanctionsList;
+        /// @dev True: the Timelock must hold NO urgent approver, so the Pauser
+        ///      Safe may only pause and cancel (HandoverPlan.noUrgentApprover).
+        ///      False: the Pauser Safe must be the urgent approver.
+        bool noUrgentApprover;
     }
 
     function run() external {
@@ -209,6 +213,7 @@ contract Handover is Script {
         c.vpfiToken = HandoverPlan.vpfiToken(addrJson);
         c.cctRegistry = vm.envOr("CCIP_TOKEN_ADMIN_REGISTRY", address(0));
         c.sanctionsList = HandoverPlan.readOptional(addrJson, "sanctionsList");
+        c.noUrgentApprover = HandoverPlan.noUrgentApprover(Deployments.requiresProductionGovernance());
     }
 
     /// @dev The admin signer for `c`: its key when the config carries one (a
@@ -412,12 +417,23 @@ contract Handover is Script {
         // named here could revoke but never queue a repair, while an
         // unverified multisig controlled every delayed action (Codex #2642
         // r3). Refuse before the admin gives anything up.
-        // The Pauser Safe is also the one urgent approver: an urgent fix waits
-        // only the restart delay when it approved that exact operation.
-        require(
-            ITimelockRoles(c.timelock).hasRole(HandoverPlan.URGENT_APPROVER_ROLE, c.pauserSafe),
-            "timelock does not grant URGENT_APPROVER_ROLE to PAUSER_ADDRESS - redeploy it with DeployTimelock"
-        );
+        // The urgent approver: none at launch on a production chain, so the
+        // Pauser Safe may only pause and cancel and every fix waits the
+        // standard delay; otherwise the Pauser Safe alone, so an urgent fix
+        // it approved waits only the restart delay. The gate checks the whole
+        // holder set; this checks the Pauser Safe before anything moves.
+        bool pauserApproves = ITimelockRoles(c.timelock).hasRole(HandoverPlan.URGENT_APPROVER_ROLE, c.pauserSafe);
+        if (c.noUrgentApprover) {
+            require(
+                !pauserApproves,
+                "timelock grants URGENT_APPROVER_ROLE to PAUSER_ADDRESS but TIMELOCK_URGENT_APPROVER is off - redeploy it with DeployTimelock"
+            );
+        } else {
+            require(
+                pauserApproves,
+                "timelock does not grant URGENT_APPROVER_ROLE to PAUSER_ADDRESS - redeploy it with DeployTimelock"
+            );
+        }
         require(
             ITimelockRoles(c.timelock).hasRole(HandoverPlan.PROPOSER_ROLE, c.governanceSafe),
             "timelock does not grant PROPOSER_ROLE to EMERGENCY_REVOKER_ADDRESS - the Governance Safe must be TIMELOCK_PROPOSER"

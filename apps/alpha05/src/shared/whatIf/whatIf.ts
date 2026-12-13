@@ -9,8 +9,9 @@
  *
  * The late line states the protocol's late-fee schedule (`getLateFeeSchedule`,
  * the constants the fee is charged by), or names the fee without a figure
- * when the schedule could not be read. Not yet covered: floating-rate loans
- * and instant-market groups (#3637, #3656), which arrive with their reviews.
+ * when the schedule could not be read. Not yet covered: instant-market groups
+ * (#3656), which arrive with their review. Floating-rate loans were not
+ * adopted (#4173), so there is nothing for them here.
  */
 import type { PublicClient } from 'viem';
 import type { CopyAccess } from '../copy/useCopy';

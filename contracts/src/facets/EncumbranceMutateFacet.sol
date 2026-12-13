@@ -3,11 +3,10 @@
 pragma solidity ^0.8.29;
 
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
-import {LibDelivery} from "../libraries/LibDelivery.sol";
-import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibTierExclusion} from "../libraries/LibTierExclusion.sol";
 import {LibOwedAtDefault} from "../libraries/LibOwedAtDefault.sol";
@@ -58,33 +57,13 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
         _;
     }
 
-    /// @notice #954 (§1.1) — freeze a full swap-to-repay's LENDER proceeds into
-    ///         the stored lender's vault behind the receive-side sanctions
-    ///         exemption, write the lender claim row, encumber the proceeds for
-    ///         every ERC20, and tier-exclude a transferred-and-sanctioned
-    ///         holder's VPFI. See {LibCloseoutFreeze.freezeLenderProceeds}.
-    /// @dev    Hosted here (not inlined in `SwapToRepayFacet`) so that facet
-    ///         stays under the EIP-170 ceiling after the #959 merge — a
-    ///         crossFacetCall stub is ~50 bytes vs the inlined helper. Runs in
-    ///         the diamond's storage context, so `LibCloseoutFreeze` reads the
-    ///         live loan and the diamond-held proceeds exactly as an inline call
-    ///         would. The Fusion intent path inlines the SAME helper directly
-    ///         (it has bytecode room), so both close-out terminals share one
-    ///         logic source and cannot drift.
-    function freezeLenderProceeds(uint256 loanId, uint256 lenderDue)
-        external
-        onlyDiamondInternal
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibCloseoutFreeze.freezeLenderProceeds(s, loanId, s.loans[loanId], lenderDue);
-    }
-
     /// @notice #954 (§2.1) — pay or FREEZE a full swap-to-repay's borrower
     ///         principal SURPLUS: direct EOA payout for a clean current holder,
     ///         freeze-at-source into the stored borrower's vault (+ surplus claim
     ///         row + encumber-all + VPFI tier-exclude) for a sanctioned one. See
     ///         {LibCloseoutFreeze.holdBorrowerSurplus}. Hosted here for
-    ///         the same EIP-170 reason as {freezeLenderProceeds}.
+    ///         the swap-to-repay facet's EIP-170 room; its lender twin is
+    ///         `SettlementLegFacet.freezeLenderProceedsOrPark` (#3396).
     function holdBorrowerSurplus(
         uint256 loanId,
         address currentHolder,
@@ -104,8 +83,7 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
     ///         close-out facets (`RiskFacet`, `DefaultedFacet`, `PrecloseFacet`),
     ///         which cross-call it exactly as they cross-call
     ///         {incrementCollateralLien}. Facets with bytecode room inline the
-    ///         helper directly (same inline-where-possible policy as
-    ///         {freezeLenderProceeds}). Runs in the diamond's storage context, so
+    ///         helper directly. Runs in the diamond's storage context, so
     ///         the marker lands in shared storage regardless of caller.
     function recordSanctionsFrozenClaimant(uint256 loanId, bool lenderSide)
         external
@@ -296,58 +274,6 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
         return LibVaipakam.storageSlot().frozenVpfiOwedByVault[vaultOwner];
     }
 
-    /// @notice #998 S10 (#1006) — one-call lender-payoff PARK + fail-closed freeze
-    ///         for an EIP-170-tight close-out facet. Folds the `begin` →
-    ///         cross-payer `vaultDepositERC20From` → `end` → `recordFrozenClaimant`
-    ///         cluster (which roomier facets like `RefinanceFacet` inline) into a
-    ///         single cross-facet CALL: `payer` funds `lenderTotal` of `asset` into
-    ///         the loan's CURRENT lender's vault behind the receive-side exemption
-    ///         (so a flagged lender doesn't brick the close-out), then the
-    ///         lender-side frozen-claimant marker is recorded iff that holder is
-    ///         affirmatively flagged. Used by `PrecloseOffsetFacet.completeOffsetInternal`
-    ///         to stay under the size limit.
-    function parkLenderPayoffAndFreeze(
-        address payer,
-        uint256 loanId,
-        address asset,
-        uint256 lenderTotal
-    ) external onlyDiamondInternal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        LibSanctionedLock.depositLockedFrom(
-            s, payer, loan.lender, loanId, asset, lenderTotal
-        );
-        LibSanctionedLock.recordFrozenClaimantForLoan(s, loan, true);
-    }
-
-    /// @notice #3178 — the rental early close's two prepay legs, hosted for the
-    ///         EIP-170-tight `PrecloseFacet`. Out of the stored renter's vault,
-    ///         under its move-out exemption (a close-out settlement: neither that
-    ///         vault's version nor a flag on the renter stops it): the treasury's
-    ///         `treasuryFee` (accrued as it arrived, #2440), then the lender's
-    ///         `lenderShare` into the stored lender's vault through the shared
-    ///         vault-to-vault close-out delivery (resolved as a receiver: neither
-    ///         the lender's vault version nor a flag on the lender blocks it; the
-    ///         lock event fires for a flagged lender), refused unless it all
-    ///         arrived and credited under `loan.lender`.
-    function settleRentalPrecloseShares(uint256 loanId, uint256 treasuryFee, uint256 lenderShare)
-        external
-        onlyDiamondInternal
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[loanId];
-        LibSanctionedLock.beginMoveOut(s, loan.borrower);
-        LibFacet.vaultFeeToTreasury(loan.borrower, loan.prepayAsset, treasuryFee);
-        LibSanctionedLock.endMoveOut(s);
-        LibDelivery.requireFull(
-            loan.prepayAsset,
-            lenderShare,
-            LibSanctionedLock.depositLockedFromVault(
-                s, loan.borrower, loan.lender, loanId, loan.prepayAsset, lenderShare
-            )
-        );
-    }
-
     /// @notice #998 S10 (#1006, Codex #1122-rework r4) — registry-aware fail-closed
     ///         gate hosted for EIP-170-tight facets: revert `SanctionedAddress(who)`
     ///         when `who` must be frozen (fresh flag, or a prior confirmation during
@@ -370,64 +296,6 @@ contract EncumbranceMutateFacet is DiamondReentrancyGuard {
         if (LibSanctionedLock.mustFreezeParty(s, who)) {
             revert LibVaipakam.SanctionedAddress(who);
         }
-    }
-
-    /// @notice #3629 — hold an open-loan lender share whose funds sit in the
-    ///         Diamond for the lender position. See
-    ///         {LibCloseoutFreeze.holdActiveLenderResident}.
-    /// @dev    Hosted here (not inlined into the servicing facets) so those
-    ///         EIP-170-tight facets stay under the size ceiling.
-    /// @param amount        The lender side's whole payout (principal and net
-    ///                      interest).
-    /// @param interestGross The gross interest in `amount`, before the fee;
-    ///                      open seller claims are paid first out of it.
-    /// @param interestNet   The net interest in `amount`, after the fee.
-    /// @return delivered The sellers' part plus what the stored lender's vault
-    ///         received, never more than `amount`. The caller credits the loan
-    ///         by this figure.
-    function holdActiveLenderResident(
-        uint256 loanId,
-        address asset,
-        uint256 amount,
-        uint256 interestGross,
-        uint256 interestNet
-    ) external onlyDiamondInternal returns (uint256 delivered) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        delivered = LibCloseoutFreeze.holdActiveLenderResident(
-            s, loanId, s.loans[loanId], asset, amount, interestGross, interestNet
-        );
-    }
-
-    /// @notice #3629 — hold an open-loan lender share a `payer` funds through
-    ///         an approval (the ERC-20 partial repayment). See
-    ///         {LibCloseoutFreeze.holdActiveLenderFromPayer}.
-    function holdActiveLenderFromPayer(
-        uint256 loanId,
-        address payer,
-        address asset,
-        uint256 amount,
-        uint256 interestGross,
-        uint256 interestNet
-    ) external onlyDiamondInternal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibCloseoutFreeze.holdActiveLenderFromPayer(
-            s, loanId, s.loans[loanId], payer, asset, amount, interestGross, interestNet
-        );
-    }
-
-    /// @notice #3629 — hold an open-loan lender share funded from a loan
-    ///         party's vault (the NFT rental's prepay pool). See
-    ///         {LibCloseoutFreeze.holdActiveLenderFromVault}.
-    function holdActiveLenderFromVault(
-        uint256 loanId,
-        address fromUser,
-        address asset,
-        uint256 amount
-    ) external onlyDiamondInternal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibCloseoutFreeze.holdActiveLenderFromVault(
-            s, loanId, s.loans[loanId], fromUser, asset, amount
-        );
     }
 
     /// @notice #2795 — pay the borrower extra held on an OPEN loan to the

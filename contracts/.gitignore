@@ -9,6 +9,9 @@ cache-measured-delivery/
 out-measured-delivery/
 # The gas suite's measured rows (test/gas/, #3915).
 out-gas-suite/
+# The proofs build (FOUNDRY_PROFILE=proofs, script/run-proofs.sh, #4188).
+cache-proofs/
+out-proofs/
 
 # Ignores development broadcast logs
 /broadcast

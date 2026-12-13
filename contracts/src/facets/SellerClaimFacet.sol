@@ -163,6 +163,50 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
         }
     }
 
+    /**
+     * @notice #3396 — pays the open seller claims out of the interest in an
+     *         open-loan payment that has reached `fromUser`'s vault (the
+     *         stored lender's): the sellers first, as at a payment delivered
+     *         from its payer. Each seller's share moves from `fromUser`'s vault
+     *         into their own, under the seller-claim class.
+     * @dev    Reached only through `LenderSideFacet.bookHeldArrival`, the one
+     *         held-store booking, which asks only while interest is left and a
+     *         claim is open: in practice a payment parked in its payer's vault
+     *         and released after a sale (Codex #4405 r1). The claims open when
+     *         it parked were paid then, out of the same payment; a claim open
+     *         at the release was recorded by a later sale, so it carries the
+     *         interest this payment holds, and paying it here keeps that
+     *         interest from going to the seller and to the buyer both. The
+     *         payment's interest was counted when it was made, so the lifetime
+     *         counter is not touched here.
+     * @return sellersGross The gross interest the claims took.
+     * @return sellersNet   What left `fromUser`'s vault for the sellers; the
+     *                      caller books the holder that much less.
+     */
+    function paySellersFromVault(
+        uint256 loanId,
+        address fromUser,
+        address asset,
+        uint256 interestGross,
+        uint256 interestNet
+    ) external onlyDiamondInternal returns (uint256 sellersGross, uint256 sellersNet) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (interestGross == 0 || s.sellerInterestClaims[loanId].length == 0) return (0, 0);
+        LibInterestLedger.SellerShare[] memory shares;
+        (shares, sellersGross, sellersNet) =
+            LibInterestLedger.takeForSellers(s, loanId, interestGross, interestNet);
+        for (uint256 i; i < shares.length; ++i) {
+            LibInterestLedger.SellerShare memory sh = shares[i];
+            if (sh.gross == 0) continue;
+            uint256 credited;
+            if (sh.net > 0) {
+                credited = _payAuthorized(s, fromUser, sh.seller, loanId, asset, sh.net);
+                _setAsideForSeller(s, loanId, sh.seller, asset, credited);
+            }
+            emit SellerInterestPaid(loanId, sh.seller, asset, sh.gross, sh.net, credited);
+        }
+    }
+
     // ─── Terminal ──────────────────────────────────────────────────────────
 
     /// @notice Splits a terminal lender claim between the holder and the open
@@ -358,7 +402,10 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
         // recovery and pays the sellers out of it, never out of the stored
         // lender's unrelated balance. While the token still refuses, the
         // claims stay open (nothing is split) and resolve on a later claim.
-        if (s.parkedLenderLeg[loanId].payer != address(0)) {
+        // #3396 — an open-loan record still parked (a held payment the token
+        // refused) is part of the recovery too; the release refuses while one
+        // is open, so the claims wait for it the same way.
+        if (s.parkedLenderLeg[loanId].payer != address(0) || s.parkedHeldCount[loanId] != 0) {
             (bool released,) = address(this).call(
                 abi.encodeWithSelector(SettlementLegFacet.releaseParkedLeg.selector, loanId)
             );
@@ -436,7 +483,7 @@ contract SellerClaimFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 amount
     ) private returns (uint256 credited) {
         LibSellerPayAuth.authorize(loanId, seller, amount);
-        credited = LibSanctionedLock.depositLockedFromVault(s, fromUser, seller, loanId, asset, amount);
+        credited = LibSanctionedLock.depositLockedFromVault(fromUser, seller, loanId, asset, amount, OutflowReason.SELLER_CLAIM);
         LibSellerPayAuth.clear(loanId, seller);
     }
 

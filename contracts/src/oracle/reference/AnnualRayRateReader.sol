@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {IRateSourceReader} from "../../interfaces/IRateSourceReader.sol";
+import {LibSafeRead} from "../LibSafeRead.sol";
 
 /**
  * @title  AnnualRayRateReader
@@ -20,6 +21,10 @@ contract AnnualRayRateReader is IRateSourceReader {
     /// @notice The word of the reserve record holding the borrowing rate.
     uint256 public constant RATE_WORD = 4;
 
+    /// @notice The gas the market's record read is handed: well inside the
+    ///         rate reference's bound for one source.
+    uint256 public constant MARKET_READ_GAS = 100_000;
+
     /// @inheritdoc IRateSourceReader
     function readRate(address asset, address market, bytes32 marketAssetId)
         external
@@ -27,14 +32,13 @@ contract AnnualRayRateReader is IRateSourceReader {
         returns (bool ok, uint256 rate1e18)
     {
         if (marketAssetId != bytes32(0) || market.code.length == 0) return (false, 0);
-        (bool success, bytes memory data) =
-            market.staticcall(abi.encodeWithSignature("getReserveData(address)", asset));
-        if (!success || data.length < (RATE_WORD + 1) * 32) return (false, 0);
-        uint256 ray;
-        // Read word RATE_WORD of the returned record.
-        assembly ("memory-safe") {
-            ray := mload(add(data, mul(add(RATE_WORD, 1), 32)))
-        }
+        // Only the words up to the rate are copied, however long the record.
+        uint256 need = (RATE_WORD + 1) * 32;
+        (bool success, uint256 size, bytes memory data) = LibSafeRead.readUpTo(
+            market, abi.encodeWithSignature("getReserveData(address)", asset), MARKET_READ_GAS, need
+        );
+        if (!success || size < need) return (false, 0);
+        uint256 ray = uint256(LibSafeRead.word(data, RATE_WORD));
         if (ray == 0) return (false, 0);
         return (true, ray / 1e9);
     }

@@ -92,7 +92,7 @@ IOC is a vocabulary wrapper over the existing `expiresAt` field.
 ### `Fok` — Fill-or-Kill *(deferred)*
 
 Strictly stricter than AON: must fill in full **in the same block**
-or revert. For P2P lending matches that take seconds-to-minutes
+or revert. For offer-to-offer lending matches that take seconds-to-minutes
 (matcher bots, multi-party confirmation flows), the same-block
 constraint is too tight to be useful; AON ("eventually, in full")
 serves the same user intent without the tx-ordering brittleness.
@@ -124,7 +124,7 @@ real demand signal.
 Reduce-only and stop modes don't map to Vaipakam's lending semantics
 (there's no "position-closing" sense, and APR isn't a price the way a
 DEX trade price is). TWAP's smoothing isn't useful at the slow
-match cadence of P2P lending.
+match cadence of offer-to-offer lending.
 
 ## Implementation summary
 

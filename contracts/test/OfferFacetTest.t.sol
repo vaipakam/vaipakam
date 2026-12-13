@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
+import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
@@ -276,7 +277,9 @@ contract OfferFacetTest is Test {
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
-        cuts = LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts)); // #3734, #3635 A
+        cuts = LibTestAcceptTermsCut.withAcceptTermsHost(
+            LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
+        ); // #3734, #3635 A
         IDiamondCut(address(diamond)).diamondCut(LibTestProtectedCut.withProtected(cuts), address(0), "");
         LibTestSettlementLeg.install(address(diamond)); // #3669
         // #3242 — wei-sized offers below the $10 floor; see {TestOfferFloor}.
@@ -416,12 +419,14 @@ contract OfferFacetTest is Test {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](1);
+        selectors = new bytes4[](2);
         // #1352 HoldOnly LIF — `_acceptOffer` cross-facet-calls this internal
         // charge+deliver entry (an `address(this).call` boundary), so it must
         // be routed on the diamond or the ERC-20 accept path reverts
         // FunctionDoesNotExist.
         selectors[0] = OfferAcceptFeeFacet.chargeBorrowerLifAndDeliver.selector;
+        // W6b — LoanFacet self-calls the opened loan's record and details event.
+        selectors[1] = OfferAcceptFeeFacet.recordOpenedLoan.selector;
         return selectors;
     }
 
@@ -430,7 +435,7 @@ contract OfferFacetTest is Test {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](8);
+        selectors = new bytes4[](9);
         selectors[0] = ProfileFacet.updateKYCStatus.selector;
         selectors[1] = ProfileFacet.getUserCountry.selector;
         selectors[2] = ProfileFacet.isKYCVerified.selector;
@@ -439,6 +444,8 @@ contract OfferFacetTest is Test {
         selectors[5] = ProfileFacet.updateKYCTier.selector;
         selectors[6] = ProfileFacet.getKYCTier.selector;
         selectors[7] = ProfileFacet.meetsKYCRequirement.selector;
+        // #4325 — LoanFacet self-calls the keeper latch on every loan it opens.
+        selectors[8] = ProfileFacet.latchOfferKeepersToLoan.selector;
         return selectors;
     }
 
@@ -447,7 +454,7 @@ contract OfferFacetTest is Test {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](6);
         selectors[0] = OracleFacet.checkLiquidity.selector;
         selectors[1] = OracleFacet.getAssetPrice.selector;
         selectors[2] = OracleFacet.calculateLTV.selector;
@@ -458,6 +465,8 @@ contract OfferFacetTest is Test {
         // #910 — a liquid loan's origination stamps its discounted-liquidation
         // tier from the close-out read, and that read is not swallowed.
         selectors[4] = OracleFacet.getCloseOutLiquidityTier.selector;
+        // #3987 — every accept keeps the guard's answers for its pair first.
+        selectors[5] = OracleFacet.warmPricePair.selector;
         return selectors;
     }
 

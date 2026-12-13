@@ -38,7 +38,7 @@ test('public routes carry per-route meta; per-user routes are noindex', async ({
   const { page } = await launchWallet('lender');
 
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect(page).toHaveTitle('Vaipakam — P2P lending, borrowing & NFT rental');
+  await expect(page).toHaveTitle('Vaipakam — vault-to-vault lending, borrowing & NFT rental');
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     'href',
     'https://app.vaipakam.com/',

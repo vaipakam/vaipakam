@@ -197,7 +197,7 @@ class FakeDiamond {
   getBlock = async ({ blockTag }: { blockTag?: string } = {}) =>
     blockTag === 'finalized' ? { number: 100n, timestamp: this.now } : { number: 120n, timestamp: this.now };
   getTransactionCount = async () => 7;
-  waitForTransactionReceipt = async () => ({ status: 'success', logs: this.lastLogs, blockNumber: 121n });
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: this.lastLogs, blockNumber: 121n });
 
   client(): PublicClient {
     return this as unknown as PublicClient;
@@ -575,9 +575,9 @@ describe('a run', () => {
     // refused. The charge it made must still be reported (Codex #3131 P1).
     const receiptLateBy = (ms: number) => {
       const wait = d.waitForTransactionReceipt;
-      d.waitForTransactionReceipt = async () => {
+      d.waitForTransactionReceipt = async (args: { hash: string }) => {
         vi.setSystemTime(Date.now() + ms);
-        return wait();
+        return wait(args);
       };
     };
 
@@ -616,7 +616,7 @@ describe('a run', () => {
         expect(cursors.rows.has(BACKSTOP_FLOOR_ITEM), 'no read past the cutoff moves the floor').toBe(false);
         // The next run, in time, lifts it.
         vi.setSystemTime(Date.now() + 60_000);
-        d.waitForTransactionReceipt = async () => ({ status: 'success', logs: d.lastLogs, blockNumber: 121n });
+        d.waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: d.lastLogs, blockNumber: 121n });
         await run({ backstopFill: true });
         expect(cursors.rows.get(BACKSTOP_FLOOR_ITEM)).toBe(encodePos(ledger.rows[0]));
       } finally {

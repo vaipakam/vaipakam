@@ -157,6 +157,7 @@ contract TermsGateTest is SetupTest {
     // ─── Loan creation ────────────────────────────────────────────────────
 
     /// Test 1: a stale acceptor is refused, and the preview says so first.
+    /// @custom:spec PLT-070 functional not-current-borrower
     function test_Accept_RefusesAStaleAcceptor() public {
         _v1();
         _accept(lender, 1, H1);
@@ -181,6 +182,7 @@ contract TermsGateTest is SetupTest {
 
     /// Test 2: a maker who went stale after posting is refused at the fill;
     /// the offer stays on the book and fills once the maker accepts.
+    /// @custom:spec PLT-072 functional
     function test_Accept_RefusesAStaleMaker_OfferStaysOnTheBook() public {
         _v1();
         _accept(lender, 1, H1);
@@ -211,6 +213,7 @@ contract TermsGateTest is SetupTest {
     // ─── Posting ──────────────────────────────────────────────────────────
 
     /// Test 8: posting an offer needs the poster current.
+    /// @custom:spec PLT-070 functional not-current-lender
     function test_Post_RefusesAStaleWallet() public {
         _v1();
         _prepareVaults();
@@ -254,6 +257,8 @@ contract TermsGateTest is SetupTest {
 
     /// Test 13 (direct sale): a stale lender sells to a current buyer; a
     /// buyer that went stale after posting its offer is refused.
+    /// @custom:spec PLT-070 functional not-current-incoming-lender
+    /// @custom:spec PLT-071 functional
     function test_DirectSale_StaleSellerAllowed_StaleBuyerRefused() public {
         uint256 loanId = _openLoan();
         address buyer = _provisionFundedActor("terms-buyer", mockERC20, PRINCIPAL * 2);
@@ -295,6 +300,7 @@ contract TermsGateTest is SetupTest {
     }
 
     /// Test 13 (listing): a stale lender may list its position.
+    /// @custom:spec PLT-071 functional
     function test_Listing_StaleSellerMayList() public {
         _listStale(_openLoan());
     }
@@ -365,6 +371,7 @@ contract TermsGateTest is SetupTest {
 
     // ─── Standing commitments ─────────────────────────────────────────────
 
+    /// @custom:spec PLT-070 functional not-current-lender
     function test_LenderIntent_SetAndFundRefuseAStaleWallet() public {
         _v1();
         _expectTerms(lender, 1);
@@ -379,6 +386,7 @@ contract TermsGateTest is SetupTest {
         LendingBalanceFacet(address(diamond)).addLendingBalance(mockERC20, 1 ether);
     }
 
+    /// @custom:spec PLT-070 functional not-current-borrower
     function test_StandingInstructions_RefuseAStaleBorrower() public {
         uint256 loanId = _openLoan();
         _v2InForce();
@@ -430,6 +438,7 @@ contract TermsGateTest is SetupTest {
 
     /// The extension also asks for the lender's holder: a stale lender
     /// blocks it while the borrower is current.
+    /// @custom:spec PLT-070 functional not-current-lender
     function test_Extension_RefusesAStaleLender() public {
         AdminFacet(address(diamond)).setAutoExtendEnabled(true);
         uint256 loanId = _openLoan();
@@ -461,6 +470,7 @@ contract TermsGateTest is SetupTest {
 
     /// Test 10: with both parties stale, the loan repays and the lender
     /// claims; nothing on the way out asks for the Terms.
+    /// @custom:spec PLT-071 functional
     function test_RepayAndClaim_NeverAsked() public {
         uint256 loanId = _openLoan();
         vm.warp(block.timestamp + 5 days);

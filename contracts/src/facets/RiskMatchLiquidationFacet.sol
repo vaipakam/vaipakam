@@ -27,6 +27,7 @@ import {FallbackMatchLegFacet} from "./FallbackMatchLegFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
@@ -810,33 +811,42 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
         uint256 toVault = leg.debt - booked;
 
         _consumeLeg(payingLoanId, leg.debt + leg.fee, leg.fee, loan.lender, matcher);
-        // #821 (Codex #832 P1) — resolve the receiving (stored) lender's vault
-        // under the receive-side sanctions exemption so a lender flagged after
-        // loan-init doesn't brick the settlement; the share stays frozen by the
-        // claim-side stored-owner gate.
-        if (toVault > 0) LibSanctionedLock.getOrCreateVaultLocked(s, loan.lender, loanId, asset, toVault);
         // #821 (Codex #832 r2 P1) — the from-side move-out exemption for the
-        // whole withdraw span, so a borrower flagged after init (or after
-        // entering fallback) doesn't brick the settlement.
+        // withdraw span, so a borrower flagged after init (or after entering
+        // fallback) doesn't brick the settlement.
         LibSanctionedLock.beginMoveOut(s, payingBorrower);
         if (booked > 0) {
             LibVaultOutflow.toDiamondExact(payingBorrower, asset, booked, payingLoanId, OutflowReason.LIQUIDATION);
         }
-        if (toVault > 0) {
-            // #3205 part 2 — the matched counterparty: the paying loan's
-            // borrower vault into the receiving loan's stored lender's vault.
-            LibDelivery.requireFull(
-                asset,
-                toVault,
-                LibVaultOutflow.toMatchedCounterparty(
-                    payingBorrower, asset, toVault, payingLoanId, loanId, OutflowReason.LIQUIDATION
-                )
-            );
-        }
         if (leg.fee > 0) {
-            LibVaultOutflow.toIncentive(payingBorrower, asset, leg.fee, matcher, payingLoanId, OutflowReason.INCENTIVE);
+            LibVaultOutflow.toIncentive(payingBorrower, asset, leg.fee, matcher, payingLoanId, OutflowReason.LIQUIDATION);
         }
         LibSanctionedLock.endMoveOut(s);
+        // #3268 — the principal leg goes through the settlement seam, vault to
+        // vault, as a repayment carrying its principal part (the whole leg).
+        // #3205 part 2 / #821 — the seam resolves the receiving lender's vault
+        // under the receive-side exemption and moves out of the paying vault
+        // under the move-out exemption.
+        if (toVault > 0) {
+            LibFacet.crossFacetCall(
+                abi.encodeCall(
+                    SettlementLegFacet.payMatchedLeg,
+                    (
+                        LibVaipakam.LegTerms(
+                            loanId,
+                            loan.lenderTokenId,
+                            LibVaipakam.LegPurpose.Repayment,
+                            asset,
+                            toVault,
+                            toVault
+                        ),
+                        payingBorrower,
+                        payingLoanId
+                    )
+                ),
+                bytes4(0)
+            );
+        }
 
         uint256 lenderPaid = toVault;
         if (booked > 0) {
@@ -844,7 +854,7 @@ contract RiskMatchLiquidationFacet is DiamondReentrancyGuard, DiamondPausable {
                 LibFacet.crossFacetCallReturn(
                     abi.encodeCall(
                         IInterestPaymentHost.bookInterestPayment,
-                        (loanId, booked, booked, LibInterestPayment.SOURCE_INTERNAL_MATCH)
+                        (loanId, booked, booked, LibInterestPayment.SOURCE_INTERNAL_MATCH, payingBorrower)
                     ),
                     bytes4(0)
                 ),

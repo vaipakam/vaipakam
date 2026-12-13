@@ -40,8 +40,8 @@ The naive-lender risks mirror the borrower side, with one inversion:
 That inversion is this document's central rule: **the borrower chooser
 promotes ways to act; the lender chooser promotes the fact that doing
 nothing costs nothing in sale forfeitures**, and prices the exits
-honestly against it. Waiting is free of SALE costs — it is not
-risk-free: the payout depends on the borrower actually repaying, and
+honestly against it. Waiting is free of SALE costs — it still carries
+risk: the payout depends on the borrower actually repaying, and
 a default resolves through the normal recovery process instead. Every
 wait-path sentence in this design carries that conditionality; a
 "guaranteed payout at maturity" framing is prohibited by the same

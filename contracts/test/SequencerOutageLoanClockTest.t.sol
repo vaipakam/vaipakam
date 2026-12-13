@@ -149,6 +149,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
         assertEq(windowEnd, t - 20 minutes + RECOVERY, "the recovery window ends an hour after recovery");
     }
 
+    /// @custom:spec PLT-090 unit
     function test_window_downNowRunsToNowPlusTheRecovery() public {
         _wireFeed();
         vm.warp(vm.getBlockTimestamp() + 1 days);
@@ -177,6 +178,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
 
     // ─── 2. The grace end ────────────────────────────────────────────────────
 
+    /// @custom:spec PLT-091 functional
     function test_graceEnd_unchangedWithoutAFeed() public {
         uint256 loanId = _openLoan();
         (uint256 maturity, uint256 graceEnd) = _deadlines(loanId);
@@ -186,6 +188,8 @@ contract SequencerOutageLoanClockTest is SetupTest {
     /// @dev The grace end falls inside the outage: it moves to the end of the
     ///      recovery window, the loan cannot be defaulted before then, and the
     ///      borrower can repay in the window.
+    /// @custom:spec PLT-090 functional
+    /// @custom:spec PLT-041 functional outage-window
     function test_graceEnd_insideAnOutageMovesToTheWindowEnd_repayOpen() public {
         uint256 loanId = _openLoan();
         _wireFeed();
@@ -213,6 +217,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
     ///         read through the price guard as deployed. Its health-factor gate
     ///         is defensive only (a partial can only raise the health factor)
     ///         and needs a price the window refuses, so it is skipped there.
+    /// @custom:spec PLT-090 functional
     function test_graceEnd_partialRepayOpenInTheRecoveryWindow_realGuard() public {
         uint256 loanId = _openLoan();
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
@@ -247,6 +252,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
         assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Active), "and the loan stays active");
     }
 
+    /// @custom:spec PLT-090 functional
     function test_graceEnd_defaultableOnceTheWindowCloses() public {
         uint256 loanId = _openLoan();
         _wireFeed();
@@ -281,6 +287,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
 
     /// @dev A grace end before the outage began is not moved: the borrower
     ///      had the whole grace window.
+    /// @custom:spec PLT-090 functional
     function test_graceEnd_beforeTheOutageIsNotMoved() public {
         uint256 loanId = _openLoan();
         _wireFeed();
@@ -296,6 +303,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
 
     /// @dev The maturity falls inside the outage: no fee through the end of
     ///      the recovery window, then the schedule runs from there.
+    /// @custom:spec PLT-090 functional
     function test_lateFee_noFeeForTheOutageAroundTheMaturity() public {
         uint256 loanId = _openLoan();
         _wireFeed();
@@ -320,6 +328,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
 
     /// @dev An outage after the maturity: only the time inside the window is
     ///      taken out of the late time.
+    /// @custom:spec PLT-090 functional
     function test_lateFee_outageAfterTheMaturityIsTakenOut() public {
         uint256 loanId = _openLoan();
         _wireFeed();
@@ -344,6 +353,7 @@ contract SequencerOutageLoanClockTest is SetupTest {
 
     // ─── 4. Periodic settlement ──────────────────────────────────────────────
 
+    /// @custom:spec PLT-091 functional
     function test_periodic_settleDeadlineNotMovedButSaleWaitsForRecovery() public {
         vm.prank(owner);
         NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(true);

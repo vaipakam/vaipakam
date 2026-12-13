@@ -160,6 +160,37 @@ library LibVaultProtectionStorage {
         /// @dev #3756 — no new request before this time (30 days after a
         ///      claim was cancelled or dropped; a lapse starts none).
         uint64 claimPauseUntil;
+        // ─── #3350 — the replacement delay ──────────────────────────────
+        /// @dev The owner's own wait for a replacement a signer majority
+        ///      carried (0 = unset: the payout delay applies). Written only
+        ///      when a raise applies or a matured lowering settles. Appended.
+        uint32 replaceDelay;
+        /// @dev A pending lowering: the wait it sets (0 = back to unset),
+        ///      when it comes into force (0 = none) and the epoch it was
+        ///      asked in (a lock, a replacement, a switch-off or a clawback
+        ///      drops a still-waiting one). Appended.
+        uint32 pendingReplaceDelay;
+        uint64 pendingReplaceDelayAt;
+        uint64 pendingReplaceDelayEpoch;
+    }
+
+    /// @notice #3350 — THE rule for the replacement delay in force: a pending
+    ///         lowering counts once its wait has passed, while the epoch it
+    ///         was asked in is current; else the written value. 0 = unset.
+    function replaceDelayInForce(Layout storage l) internal view returns (uint32) {
+        uint64 at = l.pendingReplaceDelayAt;
+        if (at != 0 && l.pendingReplaceDelayEpoch == l.epoch && block.timestamp >= at) {
+            return l.pendingReplaceDelay;
+        }
+        return l.replaceDelay;
+    }
+
+    /// @notice #3350 — how long a replacement a signer majority carried
+    ///         waits: the replacement delay in force, never less than the
+    ///         payout delay (the payout delay when unset).
+    function replacementWait(Layout storage l) internal view returns (uint64) {
+        uint32 r = replaceDelayInForce(l);
+        return r > l.delay ? r : l.delay;
     }
 
     /// @notice #3246 part 2 — THE rule for the recovery address in force:

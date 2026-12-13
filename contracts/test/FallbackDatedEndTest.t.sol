@@ -21,6 +21,7 @@ import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
 import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
+import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LegalFacet} from "../src/facets/LegalFacet.sol";
@@ -327,6 +328,9 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         assertEq(IERC20(weth).balanceOf(lVault), lVault0, "nothing reached the lender's vault");
         LibVaipakam.ParkedLeg memory p = _parked(id);
         assertEq(p.payer, deBorrower, "the slice is parked in the borrower's vault");
+        assertTrue(p.inKind, "the slice is marked in kind");
+        assertEq(uint8(p.purpose), uint8(LibVaipakam.LegPurpose.None), "no payment purpose");
+        assertEq(p.principalPart, 0, "repays no principal");
         assertEq(p.asset, weth, "in the collateral");
         assertEq(p.amount, l, "for exactly the lender slice");
         assertEq(bVault0 - IERC20(weth).balanceOf(bVault), t, "only the treasury slice left the borrower's vault");
@@ -437,7 +441,8 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
     }
 
     /// @notice D13. The setting reads the default while unset, is bounded
-    ///         [14, 90], and is ADMIN_ROLE only.
+    ///         [14, 90], is stated by event when set, and is ADMIN_ROLE
+    ///         only.
     function test_D13_settingBoundsAndRole() public {
         FallbackCustodyFacet f = FallbackCustodyFacet(address(diamond));
         assertEq(f.getFallbackEndWaitDays(), LibFallbackEnd.DEFAULT_WAIT_DAYS, "the default while unset");
@@ -447,8 +452,12 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         f.setFallbackEndWaitDays(91);
         vm.expectRevert(abi.encodeWithSelector(FallbackCustodyFacet.FallbackEndWaitOutOfRange.selector, uint16(0)));
         f.setFallbackEndWaitDays(0);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit FallbackCustodyFacet.FallbackEndWaitDaysSet(14);
         f.setFallbackEndWaitDays(14);
         assertEq(f.getFallbackEndWaitDays(), 14, "the lower bound is allowed");
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit FallbackCustodyFacet.FallbackEndWaitDaysSet(90);
         f.setFallbackEndWaitDays(90);
         assertEq(f.getFallbackEndWaitDays(), 90, "the upper bound is allowed");
         vm.prank(stranger);
@@ -485,7 +494,7 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
         assertEq(uint8(_status(id)), uint8(LibVaipakam.LoanStatus.Defaulted), "the step completed");
         assertEq(IERC20(weth).balanceOf(treasuryEOA), treasury0, "nothing reached the treasury");
-        (uint256 parkedT,) = SettlementLegFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
+        (uint256 parkedT,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
         assertEq(parkedT, t, "the treasury slice is parked in the borrower's vault");
         assertEq(bVault0 - IERC20(weth).balanceOf(bVault), l, "only the lender slice left the borrower's vault");
         assertEq(_row(id), 0, "the custody row is spent");
@@ -497,13 +506,13 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         ClaimFacet(address(diamond)).claimAsBorrower(id);
         assertEq(_owned(deBorrower, weth) - b0, b, "the borrower's claim pays its slice, not the parked share");
         assertEq(IERC20(weth).balanceOf(bVault), bVaultPre, "the borrower's claim credits inside the vault; nothing leaves it");
-        (parkedT,) = SettlementLegFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
+        (parkedT,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
         assertEq(parkedT, t, "the parked share is still parked after the borrower's claim");
 
         vm.clearMockedCalls();
-        SettlementLegFacet(address(diamond)).releaseParkedTreasury(deBorrower, weth);
+        TreasuryParkFacet(address(diamond)).releaseParkedTreasury(deBorrower, weth);
         assertEq(IERC20(weth).balanceOf(treasuryEOA) - treasury0, t, "the release pays the treasury the slice");
-        (parkedT,) = SettlementLegFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
+        (parkedT,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
         assertEq(parkedT, 0, "and clears the park");
     }
 
@@ -523,7 +532,7 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         ClaimFacet(address(diamond)).claimAsLender(id);
         assertEq(_owned(deLender, weth) - lender0, l, "the lender's claim pays the lender slice");
         assertEq(IERC20(weth).balanceOf(treasuryEOA), treasury0, "nothing reached the treasury");
-        (uint256 parkedT,) = SettlementLegFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
+        (uint256 parkedT,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
         assertEq(parkedT, t, "the treasury slice is parked in the borrower's vault");
         assertEq(_lien(id), b, "the loan's lien is the borrower slice; the park is its own encumbrance");
 
@@ -533,11 +542,11 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         ClaimFacet(address(diamond)).claimAsBorrower(id);
         assertEq(_owned(deBorrower, weth) - b0, b, "the borrower's claim pays its slice, not the parked share");
         assertEq(IERC20(weth).balanceOf(bVault), bVault1, "the borrower's claim credits inside the vault; nothing leaves it");
-        (parkedT,) = SettlementLegFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
+        (parkedT,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(deBorrower, weth);
         assertEq(parkedT, t, "the parked share is still parked after the borrower's claim");
 
         vm.clearMockedCalls();
-        SettlementLegFacet(address(diamond)).releaseParkedTreasury(deBorrower, weth);
+        TreasuryParkFacet(address(diamond)).releaseParkedTreasury(deBorrower, weth);
         assertEq(IERC20(weth).balanceOf(treasuryEOA) - treasury0, t, "the release pays the treasury the slice");
     }
 

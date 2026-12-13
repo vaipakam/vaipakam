@@ -14,6 +14,7 @@ const review: AddReview = {
   loan: { status: 0, assetType: 0, collateralAsset: A, collateralAmount: 100n, principal: 10n, principalAsset: A, borrowerTokenId: 2n, borrower: A } as unknown as LoanDetails,
   borrowerHolder: A,
   borrowerLock: 0,
+  swapOrderDead: null,
   assetPaused: false,
   collateralLiquid: true,
   healthFactor: 2n * 10n ** 18n,
@@ -52,6 +53,7 @@ describe('addChanged and addBlockers', () => {
   it('reopens on a stated loan field, a holder, the allowance or the verdict, not on the health factor', () => {
     expect(addChanged(review, { ...review, loan: { ...review.loan, collateralAmount: 90n } }, copy)).toBe('repay.changedLoan');
     expect(addChanged(review, { ...review, borrowerLock: 4 }, copy)).toBe('repay.changedHolders');
+    expect(addChanged(review, { ...review, swapOrderDead: true }, copy)).toBe('repay.changedHolders');
     expect(addChanged(review, { ...review, allowance: 1n }, copy)).toBe('repay.changedFunds');
     expect(addChanged(review, { ...review, verdict: { ...OPEN, state: 'unknown' } }, copy)).toBe('repay.changedVerdict');
     expect(addChanged(review, { ...review, healthFactor: 3n * 10n ** 18n, ltvBps: 3000n }, copy)).toBeNull();

@@ -91,7 +91,7 @@ contract VPFISupplyCapInvariant is Test {
             VPFIToken.initialize,
             (TOKEN_OWNER, INITIAL_RECIPIENT, TOKEN_OWNER)
         );
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), initData);
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initData))));
         token = VPFIToken(address(proxy));
 
         // Register the token + mark this diamond as canonical + rotate the

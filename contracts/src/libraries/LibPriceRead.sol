@@ -27,6 +27,16 @@ import {OracleFacet} from "../facets/OracleFacet.sol";
  *         that reaches a price on its way to an answer (a health factor, an
  *         LTV, a liquidity class or tier, a sale admission).
  *
+ *         Since #3987 the check before the self-call is the smaller
+ *         {LibPriceGuard.KEPT_SELF_READ_GAS}: enough for a read answered from
+ *         a kept answer ({LibPriceCache}), which costs only the guard lookup
+ *         and its stamp. A read inside the call that needs the guard still
+ *         requires the whole budget and reverts by name, and a call that
+ *         failed with no revert data is never read as a refusal: both are
+ *         passed on by name ({LibPriceGuard.passOnShort}). So the answer never
+ *         depends on the caller's gas; only the gas a transaction must carry
+ *         changes.
+ *
  *         The price is read through a Diamond self-call, not from the guard
  *         directly, so the guard lookup and its numeraire check stay in
  *         `OracleFacet` and out of every facet this library is inlined into.
@@ -37,16 +47,11 @@ library LibPriceRead {
     ///         other than gas. Reverts {LibPriceGuard.PriceReadOutOfGas}
     ///         when too little gas is left to read it in full.
     function tryAssetPrice(address asset) internal view returns (bool ok, uint256 price, uint8 decimals) {
-        LibPriceGuard.requireSelfReadGas();
-        try OracleFacet(address(this)).getAssetPrice(asset) returns (uint256 p, uint8 d) {
-            return (true, p, d);
-        } catch (bytes memory reason) {
-            // The facet's own check should never fire after the one above,
-            // but if it does it is the same fact and is passed on by name,
-            // never read as a missing price.
-            passOnOutOfGas(reason);
-            return (false, 0, 0);
-        }
+        // One copy of the gas rule: the read goes through {trySelfRead}.
+        bytes memory ret;
+        (ok, ret) = trySelfRead(abi.encodeCall(OracleFacet.getAssetPrice, (asset)));
+        if (!ok || ret.length != 64) return (false, 0, 0);
+        (price, decimals) = abi.decode(ret, (uint256, uint8));
     }
 
     /// @notice A Diamond self-call (static) to a facet function that reads a
@@ -72,9 +77,13 @@ library LibPriceRead {
     /// @return ok   Whether the call returned.
     /// @return ret  What it returned, or its revert data.
     function trySelfRead(bytes memory data) internal view returns (bool ok, bytes memory ret) {
-        LibPriceGuard.requireSelfReadGas();
+        LibPriceGuard.requireKeptSelfReadGas();
+        uint256 before = gasleft();
         (ok, ret) = address(this).staticcall(data);
-        if (!ok) passOnOutOfGas(ret);
+        // A read short of gas is passed on by name, never read as a
+        // refusal: a read inside that needed the guard and could not give it
+        // its whole budget, or a call that failed with no revert data.
+        if (!ok) LibPriceGuard.passOnShort(ret, before);
     }
 
     /// @notice Revert {LibPriceGuard.PriceReadOutOfGas} when `reason` is that

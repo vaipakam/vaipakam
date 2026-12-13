@@ -130,11 +130,12 @@ function addressOrNull(v: unknown): Hex | null | undefined {
 export const STATED_ARGS: Readonly<Record<string, string>> = {
   AdvanceSlotSet: 'consent',
   BuyingSlotSet: 'consent',
+  SwapInSlotSet: 'consent',
   AdvancesEnabledSet: 'enabled',
-  AutoLendConsentChanged: 'enabled',
   AutoOptInOnNewLoanChanged: 'enabled',
   ClaimRetryExecuted: 'succeeded',
   CosignRequirementSet: 'on',
+  FlashConsentSet: 'on',
   IlliquidPairConsentSet: 'consent',
   IntentCalmCheckSet: 'on',
   KeeperAccessUpdated: 'enabled',

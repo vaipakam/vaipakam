@@ -27,6 +27,7 @@ import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { isRevert } from './simulate';
 import { assertLiveWallet } from './walletGuard';
 import { recordSentKind, requireAccountCode, sendsAccountTxIds } from './accountWallet';
+import { requireKnownDelegationFor } from './delegation';
 
 /** One way of asking for the estimate, tried in order. */
 export type GasEstimator = () => Promise<bigint>;
@@ -78,6 +79,8 @@ export async function sendWrite<
   if (p.account !== undefined && p.chainId !== undefined) {
     assertLiveWallet(config, p.chainId, p.account);
     await requireAccountCode(config, p.chainId, p.account);
+    // #3434: no prompt for a wallet delegated to a contract not confirmed here.
+    await requireKnownDelegationFor(config, p.chainId, p.account);
   }
   // The kind of id the wallet returns, read before its prompt opens, so the
   // step is followed by the wallet that sent it whatever happens to the

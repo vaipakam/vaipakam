@@ -205,14 +205,19 @@ code {
    it reads: the page's own padding, the sheet above it, sticky actions, and
    where the browser scrolls a focused or targeted element (#3489). */
 :root {
+  /* The sticky header covers what scrolls under it at every width, so an
+     element scrolled into view stops below it (its height measured by the
+     shell). */
+  scroll-padding-top: var(--topbar-h, 0px);
   --bottom-bar-row: 56px;
   --bottom-bar-h: calc(var(--bottom-bar-row) + env(safe-area-inset-bottom));
 }
 @media (max-width: 719px) {
   /* Scrolling an element into view (focus, an anchor, a test's click) keeps
-     it above the fixed bar instead of parking it underneath. */
+     it above the fixed bar, and above a step's sticky actions (their height
+     measured by the shell), instead of parking it underneath. */
   html {
-    scroll-padding-bottom: var(--bottom-bar-h);
+    scroll-padding-bottom: calc(var(--bottom-bar-h) + var(--sticky-actions-h, 0px));
   }
   .shell {
     padding-bottom: var(--bottom-bar-h);
@@ -1206,6 +1211,14 @@ a.btn {
 }
 .terms-prompt::backdrop {
   background: rgba(0, 0, 0, 0.45);
+}
+/* The stacked logo at the head of the sign-in card (#4203 dialog). */
+.terms-prompt .signin-logo {
+  display: block;
+  width: 120px;
+  height: auto;
+  aspect-ratio: 1601 / 1377;
+  margin: 4px auto 12px;
 }
 .terms-prompt h2 {
   margin: 0 0 8px;
@@ -2295,6 +2308,9 @@ a.btn {
   position: relative;
   width: 100%;
   min-width: 0;
+}
+.rates-curve {
+  margin: 8px 0 12px;
 }
 .rate-chart svg {
   display: block;

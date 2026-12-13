@@ -8,6 +8,7 @@ import type { CopyAccess } from '../copy/useCopy';
 import { figured, textValue, type Receipt } from '../receipt/types';
 import { tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { assetAmount } from '../positions/assetAmount';
+import { positionTokenText, type ReadNetwork } from '../positions/positionTokenText';
 import { formatUtc } from '../ui/format';
 import { allowanceFigure, approvalRowText, lateConfirmationLines } from './approvalCap';
 import { STATUS_FALLBACK_PENDING } from '../eligibility/repay';
@@ -15,9 +16,10 @@ import { paysAsBorrower, promptCount, putBackPromptCount, type RepayReview } fro
 
 type Hex = `0x${string}`;
 
-export function repayReceipt(r: RepayReview, account: Hex, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>): Receipt {
+export function repayReceipt(r: RepayReview, account: Hex, meta: TokenMetaMap | null, copy: Pick<CopyAccess, 'text' | 'format'>, on: ReadNetwork): Receipt {
   const { text, format } = copy;
   const loan = r.loan;
+  const borrowerToken = positionTokenText(loan.borrowerTokenId, on);
   const asset = loan.principalAsset;
   const by = formatUtc(Number(r.payoff.by));
   const borrower = paysAsBorrower(r, account);
@@ -40,7 +42,7 @@ export function repayReceipt(r: RepayReview, account: Hex, meta: TokenMetaMap | 
     },
     {
       label: text('repay.rowCollateral'),
-      value: textValue(figured((x) => format('repay.collateralTo', { amount: collateral(x), id: loan.borrowerTokenId.toString() }))),
+      value: textValue(figured((x) => format('repay.collateralTo', { amount: collateral(x), id: borrowerToken }))),
       binding: true,
     },
     { label: text('repay.rowLender'), value: { kind: 'text', text: text('repay.lenderGets') }, binding: false },
@@ -66,8 +68,8 @@ export function repayReceipt(r: RepayReview, account: Hex, meta: TokenMetaMap | 
     ...(borrower
       ? []
       : r.borrowerHolder !== null
-        ? [format('repay.loseThirdPartyHolder', { holder: r.borrowerHolder, id: loan.borrowerTokenId.toString() })]
-        : [format('repay.loseThirdParty', { id: loan.borrowerTokenId.toString() })]),
+        ? [format('repay.loseThirdPartyHolder', { holder: r.borrowerHolder, id: borrowerToken })]
+        : [format('repay.loseThirdParty', { id: borrowerToken })]),
     ...(loan.status === STATUS_FALLBACK_PENDING ? [text('repay.cure')] : []),
     ...(r.refinance === null ? [text('repay.refinanceUnread')] : r.refinance.live ? [format('repay.refinanceStays', { id: r.refinance.offerId.toString() })] : []),
     ...(r.balance >= r.payoff.now && r.balance < r.payoff.atBy ? [figured((x) => format('repay.loseBalance', { amount: tokenAmount(r.balance, asset, meta, format, x) }))] : []),

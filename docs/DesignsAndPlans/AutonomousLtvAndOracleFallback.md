@@ -21,7 +21,7 @@ own.
 
 ## 1. Goal
 
-Vaipakam runs as an autonomous P2P lending protocol — no continuous
+Vaipakam runs as an autonomous, vault-to-vault lending protocol — no continuous
 governance tuning is required for normal operation. The only governance
 levers retained are the *emergency multisig kill-switches* for crises
 (`pauseAsset` remove-only, `depthTieredLtvEnabled = false`, the 30-min

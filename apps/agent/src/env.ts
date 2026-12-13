@@ -167,6 +167,25 @@ interface BaseEnv {
   /** #1456 — the Push channel posted as; unset = the signer's own address.
    *  Read by the shared rail in `packages/push`. */
   PUSH_CHANNEL_ADDRESS?: string;
+  /** The passkey sign-up switch, read by the app at run time through
+   *  `GET /passkey/signup` (`passkeySignup.ts`). A dashboard var, never in
+   *  `wrangler.jsonc`'s `vars` (`keep_vars` keeps it across deploys, and a
+   *  value there would overwrite the dashboard's on every deploy). Unset or
+   *  `"true"`: new passkey accounts may be created. `"false"`: the app stops
+   *  offering new ones. Anything else: closed, reported as misconfigured.
+   *  Existing passkey accounts are never affected by it. */
+  PASSKEY_SIGNUP_ENABLED?: string;
+  /** #3434 — the owner vault-outflow alert pass (`vaultOutflowAlerts.ts`).
+   *  A dashboard var like the one above, never in `vars`; ships unset, so
+   *  the pass is dark until an owner arms it with `"true"`. Anything else
+   *  leaves it off. `GET /thresholds/fields` reports whether it is sending. */
+  VAULT_OUTFLOW_ALERTS_ENABLED?: string;
+  /** #3434 — the EIP-7702 delegation watch (`delegationWatch.ts`). Ships
+   *  unset; armed only by `"true"`. */
+  DELEGATION_WATCH_ENABLED?: string;
+  /** #3422 — the vault code change alerts (`vaultCodeAlerts.ts`). Ships
+   *  unset; armed only by `"true"`. */
+  VAULT_CODE_ALERTS_ENABLED?: string;
 
   // Cloudflare built-in rate-limit bindings, configured in
   // wrangler.jsonc. Optional in the type because a deployment can lack
@@ -183,6 +202,11 @@ interface BaseEnv {
   DIAG_RECORD_RATELIMIT?: RateLimitBinding;
   // #2754 — per-IP gate on the signed alert writes (`PUT /thresholds`,
   // link, unlink, test alert), taken before any signature work.
+  /** #4207 — the owner's signed read-only link requests (create, list,
+   *  withdraw), per caller. */
+  VIEW_LINK_WRITE_RATELIMIT?: RateLimitBinding;
+  /** #4207 — opening a read-only link, per caller; bounds guessing. */
+  VIEW_LINK_OPEN_RATELIMIT?: RateLimitBinding;
   ALERT_WRITE_RATELIMIT?: RateLimitBinding;
   // T-086 step 14 — per-IP gate on `POST /opensea/listing`. The
   // expected call rate is one POST per borrower-driven
@@ -236,6 +260,13 @@ interface BaseEnv {
    *  the ECDSA fast path stays free). Per client IP, consumed via
    *  `chainVerifyGate` in walletSigVerify.ts. */
   SIG_VERIFY_RATELIMIT?: RateLimitBinding;
+  /** #4201 — per address of origin on `POST /safety-step`, taken at the
+   *  router before the body is read. */
+  SAFETY_STEP_RATELIMIT?: RateLimitBinding;
+  /** #4201 — per signer on `POST /safety-step`, keyed
+   *  `signer:<network>:<address>`, so one holder's messages cannot crowd out
+   *  another's whoever sends them. */
+  SAFETY_STEP_SIGNER_RATELIMIT?: RateLimitBinding;
 
   // #1040 phase 1 — ops-INTERNAL Telegram bot for the new-ticket
   // notify (two-bot policy: the operator reads this alert, so it
@@ -525,4 +556,10 @@ export function getChainConfigs(env: Env): ChainConfig[] {
     out.push({ ...c, diamond: dep.diamond });
   }
   return out;
+}
+
+/** #3434 — whether a dashboard arming var is set to exactly `"true"`. Unset,
+ *  empty or any other value is off: a pass that sends messages ships dark. */
+export function isArmed(value: string | undefined): boolean {
+  return value === 'true';
 }

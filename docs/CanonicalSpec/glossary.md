@@ -43,6 +43,17 @@ through.
 - A condition here is one of the platform or of another model, and never a state of the
   statement's own model.
 
+**"Where | Cannot be | Ruled out by"** names the places where a party cannot exist.
+
+- A place is a model's state ("a vault: Locked"), a state and one step from it, or the id of a
+  refusal that no model cites.
+- At that place, each party the row names owes no test of a refusal: one would show the place,
+  and not the party.
+- Each row owes one test instead: that none of its parties can be brought into being there.
+  The statement the row cites first owes it.
+- A row cites the statements that rule its parties out. Each party must rule out at least one
+  test, or the check refuses the row.
+
 The check also refuses three uses of a word:
 
 - "guardian", unless the same statement has already named the guard's guardian or the
@@ -94,7 +105,7 @@ The check also refuses three uses of a word:
 
 | Qualifier | Used with | Means |
 | --- | --- | --- |
-| flagged | any party | The sanctions screen flags it (PLT-060) |
+| flagged | any party | The sanctions screen flags it (PLT-060); a flag from a second screen alone counts only as PLT-067 states |
 | not-current | any party | It is not current on the Terms |
 | waiting | owner, destination, recovery-address | Its role waits and is not yet in force. A waiting signer is a nominee |
 | first | owner | It is the account's first owner wallet, whose own vault the account is (VLT-200) |
@@ -128,6 +139,28 @@ confirmed flagged, PLT-065) are conditions, not qualifiers.
 "Holds through:" reads only this table, and "Refused for:" reads only the parties. So the
 condition "flagged-caller" and the party "flagged caller" are two entries of two lists.
 
+## Where a party cannot exist
+
+| Where | Cannot be | Ruled out by |
+| --- | --- | --- |
+| a vault: Locked | nominee; waiting destination; waiting recovery-address | A lock refuses adding a signer or a destination, and setting or changing the recovery address, and ends any such change that waits (VLT-410, VLT-412, VLT-414, VLT-605) |
+| a vault: Recovered | nominee; waiting destination | A recovered account stays locked for good (VLT-630), with every effect of a lock (VLT-622). A lock refuses adding a signer or a destination, and ends any such change that waits (VLT-410, VLT-412) |
+| a recovery address: In force, Clear | signer; nominee; waiting destination | A clear runs only while protection is off (VLT-604). Switching it off leaves no signer and ends every change of a signer or a destination that waits, and only a protected account adds either (VLT-403, VLT-412, VLT-430, VLT-440) |
+| a recovery address: In force, Clear | destination; waiting owner | A clear runs only while protection is off (VLT-604). Switching it off leaves no destination and ends a replacement of the owner wallet that waits, and only a protected account adds a destination or has its owner wallet replaced (VLT-403, VLT-440, VLT-450) |
+| a recovery address: In force, Clear | waiting recovery-address | While the address is in force, no change of it waits: one that waits is the state Changing (VLT-604, VLT-600) |
+| a recovery address: None, Set | recovery-address; waiting recovery-address | No address is set yet, in force or waiting (VLT-600) |
+| a recovery address: Waiting, Set | recovery-address | While a first setting waits, no address is in force (VLT-600) |
+| a recovery address: In force, Ask a change | waiting recovery-address | While the address is in force, no change of it waits: one that waits is the state Changing (VLT-600) |
+| a recovery address: Waiting, Clear | signer; nominee; waiting destination | A clear runs only while protection is off (VLT-604). Switching it off leaves no signer and ends every change of a signer or a destination that waits, and only a protected account adds either (VLT-403, VLT-412, VLT-430, VLT-440) |
+| a recovery address: Waiting, Clear | destination; waiting owner | A clear runs only while protection is off (VLT-604). Switching it off leaves no destination and ends a replacement of the owner wallet that waits, and only a protected account adds a destination or has its owner wallet replaced (VLT-403, VLT-440, VLT-450) |
+| a recovery address: Waiting, Clear | recovery-address | While a first setting waits, no address is in force (VLT-604, VLT-600) |
+| a recovery address: Changing, Clear | signer; nominee; waiting destination | A clear runs only while protection is off (VLT-604). Switching it off leaves no signer and ends every change of a signer or a destination that waits, and only a protected account adds either (VLT-403, VLT-412, VLT-430, VLT-440) |
+| a recovery address: Changing, Clear | destination; waiting owner | A clear runs only while protection is off (VLT-604). Switching it off leaves no destination and ends a replacement of the owner wallet that waits, and only a protected account adds a destination or has its owner wallet replaced (VLT-403, VLT-440, VLT-450) |
+| VLT-458 | destination; waiting destination | A replacement removes every destination and ends every change that waits, and the account adds none after it (VLT-452, VLT-456). The move is asked only on a replaced account (VLT-457) |
+
+A recovered account is in the state Recovered, not Locked: a change of its recovery address may
+wait there (VLT-630).
+
 ## What waits
 
 A party that appears only in a line owed to the exit rules enters with those rules, a buyer of
@@ -140,3 +173,15 @@ names it.
 The owner approved the parties, the qualifiers and the conditions on 2026-11-29 at 09:31 UTC,
 with the changes of words they brought to statements of this folder. Those changes are listed
 in the record of each domain.
+
+The owner approved, on 2026-12-09 at 03:28 UTC, that a place where a party cannot exist is named
+in this glossary with the statements that rule it out, and that the catalogue then owes one test
+for each row in place of a refusal's test for each such party. The rows were raised by the tests
+of the vault's refusals.
+The rows for a recovered account, and for a destination and a waiting owner at a clear of the
+recovery address, follow from two changes the owner approved on 2026-12-09 at 04:19 UTC: the
+clawback from Recovered in the model "a vault", and VLT-403's switch-off that leaves no
+destination and ends a waiting replacement.
+The rows for a first setting or a change that waits, and for a clear from either, follow from the
+two changes to the model "a recovery address" the owner approved on 2026-12-09 at 08:07 UTC: a
+clear ends what waits, and a new ask while one waits replaces it.

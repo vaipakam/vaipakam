@@ -135,7 +135,7 @@ class FakeDiamond {
   getBlockNumber = async () => 120n;
   getBlock = async ({ blockTag }: { blockTag?: string } = {}) => (blockTag === 'finalized' ? { number: 100n, timestamp: 1n } : { number: 120n, timestamp: 1n });
   getTransactionCount = async () => 7;
-  waitForTransactionReceipt = async () => ({ status: 'success', logs: this.lastLogs, blockNumber: 1n });
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success', logs: this.lastLogs, blockNumber: 1n });
 
   client(): PublicClient {
     return this as unknown as PublicClient;

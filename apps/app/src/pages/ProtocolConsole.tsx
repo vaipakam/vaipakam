@@ -186,6 +186,12 @@ function makeFormatters(locale: string | undefined) {
         return plain(str);
       case 'flag':
         return flag(typeof v === 'boolean' ? v : undefined);
+      case 'yesNo':
+        return typeof v !== 'boolean' ? '—' : v ? copy.protocolConsole.yes : copy.protocolConsole.no;
+      case 'padSize':
+        return copy.protocolConsole.padSize(exactDecimal(exactAmountString(BigInt(str), 6)));
+      case 'ethPerVpfi':
+        return copy.protocolConsole.ethPerVpfi(exactDecimal(exactAmountString(BigInt(str), 18)));
       case 'pause':
         return typeof v !== 'boolean' ? '—' : v ? copy.protocolConsole.paused : copy.protocolConsole.running;
       case 'address':

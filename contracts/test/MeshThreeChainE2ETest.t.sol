@@ -319,13 +319,10 @@ contract MeshThreeChainE2ETest is Test {
         VPFIToken impl = new VPFIToken();
         VPFIToken token = VPFIToken(
             address(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                         VPFIToken.initialize,
                         (address(this), address(this), address(this))
-                    )
-                )
+                    )))))
             )
         );
         vpfiOf[chainId] = token;

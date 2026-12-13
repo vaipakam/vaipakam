@@ -88,8 +88,11 @@ export function ForcedCloseCard({
   onClosedOut,
   preSubmitBlock,
   resolvedBlock,
+  feeLoanStep,
 }: {
   loanId: string | number;
+  /** #4321 — the loan amount the network fee card states beside the fee. */
+  feeLoanStep: { loan: { asset: `0x${string}`; amount: bigint } | null };
   /** Resolved by `decideForcedClose` from live reads — never derived
    *  in this component. The card renders the decision; it does not
    *  make it. */
@@ -538,6 +541,7 @@ export function ForcedCloseCard({
 
       await write('triggerDefault', [BigInt(loanId), quotedAmount ?? 0n, adapterCalls], {
         onSubmitted,
+        loanStep: feeLoanStep,
       });
       onClosedOut();
       onCloseConfirm();

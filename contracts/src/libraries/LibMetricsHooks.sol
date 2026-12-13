@@ -502,9 +502,10 @@ library LibMetricsHooks {
         LibVaipakam.Storage storage s,
         LibVaipakam.Loan storage loan
     ) private {
-        uint256 id = loan.id;
-        address pa = loan.principalAsset;
-        address ca = loan.collateralAsset;
+        _removeFromPairLoanList(s, loan.id, loan.principalAsset, loan.collateralAsset);
+    }
+
+    function _removeFromPairLoanList(LibVaipakam.Storage storage s, uint256 id, address pa, address ca) private {
         uint256 pos = s.assetPairActiveLoanIdsPos[pa][ca][id];
         if (pos == 0) return;
         uint256[] storage list = s.assetPairActiveLoanIds[pa][ca];
@@ -517,5 +518,23 @@ library LibMetricsHooks {
         }
         list.pop();
         delete s.assetPairActiveLoanIdsPos[pa][ca][id];
+    }
+
+    /// @notice #4191 — the loan's collateral asset changed from
+    ///         `oldCollateral` to `loan.collateralAsset` (a collateral swap):
+    ///         the pair-keyed records move with it, the active-loans-by-pair
+    ///         index and the market ledger's Lent figures by pair. Called by
+    ///         {LibLoanCollateral.replaceAsset} only.
+    function onCollateralAssetChanged(LibVaipakam.Loan storage loan, address oldCollateral) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        uint256 id = loan.id;
+        address pa = loan.principalAsset;
+        if (s.assetPairActiveLoanIdsPos[pa][oldCollateral][id] != 0) {
+            _removeFromPairLoanList(s, id, pa, oldCollateral);
+            address ca = loan.collateralAsset;
+            s.assetPairActiveLoanIds[pa][ca].push(id);
+            s.assetPairActiveLoanIdsPos[pa][ca][id] = s.assetPairActiveLoanIds[pa][ca].length;
+        }
+        LibMarketLedger.movePair(s, loan, oldCollateral);
     }
 }

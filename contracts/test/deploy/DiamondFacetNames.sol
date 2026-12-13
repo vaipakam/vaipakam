@@ -176,9 +176,23 @@ abstract contract DiamondFacetNames {
     ///      152 → 153 with `FallbackMatchLegFacet` (the fallback record's
     ///      side of an internal match leg, split off
     ///      RiskMatchLiquidationFacet for EIP-170).
-    ///      153 → 155 with `RateAuctionFacet` and `RateAuctionSettleFacet`
+    ///      153 → 154 with `FlashLoanFacet` (#3748, flash lending on a
+    ///      lender's lending balance).
+    ///      154 → 155 with `OfferAcceptTermsFacet` (the accept-terms check,
+    ///      split off OfferAcceptFacet for EIP-170, #3851).
+    ///      155 → 156 with `OutflowLimitFacet` (#3206, the withdrawal limit).
+    ///      156 → 157 with `SwapToRepaySettleFacet` (the partial
+    ///      swap-to-repay's settlement, split off SwapToRepayPartialFacet
+    ///      for EIP-170).
+    ///      153 → 155 with `CollateralSwapFacet` and
+    ///      `CollateralSwapCheckFacet` (#4191).
+    ///      159 → 160 with `TreasuryParkFacet` (the treasury park, split
+    ///      off SettlementLegFacet, #3268).
+    ///      160 → 161 with `VaultRepayFacet` (#4211, repayment from the
+    ///      payer's own vault balance).
+    ///      161 → 163 with `RateAuctionFacet` and `RateAuctionSettleFacet`
     ///      (#4132, the rate auction).
-    function cutFacetNames() internal pure returns (string[155] memory) {
+    function cutFacetNames() internal pure returns (string[163] memory) {
         return [
             "AccessControlFacet",
             "AddCollateralFacet",
@@ -206,6 +220,8 @@ abstract contract DiamondFacetNames {
             // #1835 — the borrower-LIF charge + net delivery, split off
             // OfferAcceptFacet for EIP-170 headroom.
             "OfferAcceptFeeFacet",
+            // #3851 — the accept-terms check, split off OfferAcceptFacet.
+            "OfferAcceptTermsFacet",
             "OfferPreviewFacet",
             "OfferCancelFacet",
             "OfferCreateFacet",
@@ -399,11 +415,23 @@ abstract contract DiamondFacetNames {
             // The fallback record's side of an internal match leg (EIP-170
             // split off RiskMatchLiquidationFacet).
             "FallbackMatchLegFacet",
+            // Flash lending on a lender's lending balance (#3748).
+            "FlashLoanFacet",
+            // The whole collateral swap on an open loan (#4191).
+            "CollateralSwapFacet",
+            "CollateralSwapCheckFacet",
+            // Repayment from the payer's own vault balance (#4211).
+            "VaultRepayFacet",
             // #4132 — the rate auction.
             "RateAuctionFacet",
             "RateAuctionSettleFacet",
             "SwapToRepayFacet",
             "SwapToRepayPartialFacet",
+            // The partial swap-to-repay's settlement (EIP-170 split off
+            // SwapToRepayPartialFacet).
+            "SwapToRepaySettleFacet",
+            // #3268 — the treasury park, split off SettlementLegFacet.
+            "TreasuryParkFacet",
             "SwapToRepayIntentFacet",
             "TreasuryFacet",
             "VaipakamNFTFacet",
@@ -516,7 +544,9 @@ abstract contract DiamondFacetNames {
             // #3843 — backstop Role B governance, split off BackstopFacet.
             "BackstopAbsorbFacet",
             // #3843 — the standing-intent fill preview, split off RiskPreviewFacet.
-            "IntentPreviewFacet"
+            "IntentPreviewFacet",
+            // #3206 — the withdrawal limit's host.
+            "OutflowLimitFacet"
         ];
     }
 }

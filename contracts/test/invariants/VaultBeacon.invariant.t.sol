@@ -38,6 +38,9 @@ contract BeaconInvVault {
  *         read the ghosts (#3436).
  */
 contract VaultBeaconHandler is Test {
+    /// @dev #3973 — every pin signature carries an expiry; these tests sign far ahead.
+    uint64 internal constant EXP = type(uint64).max;
+
     VaultBeacon public immutable beacon;
     BeaconInvDiamond public immutable diamond;
     address public immutable owner;
@@ -52,6 +55,9 @@ contract VaultBeaconHandler is Test {
     /// Set when currentVersionId changed to a version registered less than
     /// a code delay earlier (invariant 1).
     bool public ghostTooNewBecameCurrent;
+    /// @dev The guardian revoked onto something other than a security patch
+    ///      of the revoked version (#3536).
+    bool public ghostGuardianNonPatch;
     /// Set when a call by the Diamond or a stranger changed the current version (invariant 5).
     bool public ghostCurrentMovedByUnauthorised;
     /// Set when a pin or pin delay changed without a fresh owner signature (invariant 3).
@@ -156,6 +162,19 @@ contract VaultBeaconHandler is Test {
         _after(b, false);
     }
 
+    /// @dev A security version patching a live version (#3428).
+    function registerSecurity(uint256 seed) external {
+        if (beacon.versionCount() >= 6) return;
+        Snap memory b = _snap();
+        address impl = address(new BeaconInvImpl());
+        uint256 patches = _id(seed); // before the prank: a view call would spend it
+        vm.prank(owner);
+        try beacon.registerSecurityVersion(impl, patches, keccak256("note")) returns (uint256 id) {
+            registeredAt[id] = block.timestamp;
+        } catch {}
+        _after(b, false);
+    }
+
     function proposeCurrent(uint256 seed) external {
         uint256 id = _id(seed);
         vm.prank(owner);
@@ -192,7 +211,10 @@ contract VaultBeaconHandler is Test {
         Snap memory b = _snap();
         (uint256 id, uint256 succ) = (_id(seed), _id(succSeed));
         vm.prank(guardian);
-        try beacon.guardianRevokeVersion(id, succ) {} catch {}
+        try beacon.guardianRevokeVersion(id, succ) {
+            (VaultBeacon.VersionClass c, uint256 patches,,,) = beacon.versionLineage(succ);
+            if (c != VaultBeacon.VersionClass.Security || patches != id) ghostGuardianNonPatch = true;
+        } catch {}
         _after(b, true);
     }
 
@@ -203,9 +225,9 @@ contract VaultBeaconHandler is Test {
         uint256 id = _id(idSeed);
         Snap memory b = _snap();
         vm.prank(address(diamond));
-        try beacon.requestPin(v, id, junk) {} catch {}
+        try beacon.requestPin(v, id, EXP, junk) {} catch {}
         vm.prank(address(diamond));
-        try beacon.requestUnpin(v, junk) {} catch {}
+        try beacon.requestUnpin(v, EXP, junk) {} catch {}
         _checkNoPinMove(b);
         _after(b, false);
     }
@@ -213,10 +235,10 @@ contract VaultBeaconHandler is Test {
     function diamondStrangerSignedPin(uint256 vSeed, uint256 idSeed) external {
         address v = _vault(vSeed);
         uint256 id = _id(idSeed);
-        bytes memory sig = _sign(STRANGER_KEY, beacon.pinChangeDigest(v, id));
+        bytes memory sig = _sign(STRANGER_KEY, beacon.pinChangeDigest(v, id, EXP));
         Snap memory b = _snap();
         vm.prank(address(diamond));
-        try beacon.requestPin(v, id, sig) {} catch {}
+        try beacon.requestPin(v, id, EXP, sig) {} catch {}
         _checkNoPinMove(b);
         _after(b, false);
     }
@@ -239,7 +261,7 @@ contract VaultBeaconHandler is Test {
         if (voidAll) {
             try beacon.voidPending(v) {} catch {}
         } else {
-            try beacon.cancelPin(v, "") {} catch {}
+            try beacon.cancelPin(v, EXP, "") {} catch {}
         }
         _checkNoPinMove(b);
         _after(b, false);
@@ -250,7 +272,7 @@ contract VaultBeaconHandler is Test {
     function ownerPin(uint256 vSeed, uint256 idSeed, bool unpin) external {
         address v = _vault(vSeed);
         uint256 id = unpin ? 0 : _id(idSeed);
-        bytes memory sig = _sign(_keyOf(v), beacon.pinChangeDigest(v, id));
+        bytes memory sig = _sign(_keyOf(v), beacon.pinChangeDigest(v, id, EXP));
         _submitPin(v, id, sig, unpin);
     }
 
@@ -271,9 +293,9 @@ contract VaultBeaconHandler is Test {
         vm.prank(address(diamond));
         bool ok;
         if (unpin) {
-            try beacon.requestUnpin(v, sig) { ok = true; } catch {}
+            try beacon.requestUnpin(v, EXP, sig) { ok = true; } catch {}
         } else {
-            try beacon.requestPin(v, id, sig) { ok = true; } catch {}
+            try beacon.requestPin(v, id, EXP, sig) { ok = true; } catch {}
         }
         if (ok) {
             bytes32 k = keccak256(sig);
@@ -291,9 +313,9 @@ contract VaultBeaconHandler is Test {
     function ownerSetDelay(uint256 vSeed, uint256 delay) external {
         address v = _vault(vSeed);
         delay = bound(delay, 0, 31 days);
-        bytes memory sig = _sign(_keyOf(v), beacon.pinDelayDigest(v, delay));
+        bytes memory sig = _sign(_keyOf(v), beacon.pinDelayDigest(v, delay, EXP));
         Snap memory b = _snap();
-        try beacon.setPinDelay(v, delay, sig) {
+        try beacon.setPinDelay(v, delay, EXP, sig) {
             bytes32 k = keccak256(sig);
             if (_usedSig[k]) ghostSignatureReused = true;
             _usedSig[k] = true;
@@ -304,9 +326,9 @@ contract VaultBeaconHandler is Test {
     function strangerSetDelay(uint256 vSeed, uint256 delay) external {
         address v = _vault(vSeed);
         delay = bound(delay, 0, 31 days);
-        bytes memory sig = _sign(STRANGER_KEY, beacon.pinDelayDigest(v, delay));
+        bytes memory sig = _sign(STRANGER_KEY, beacon.pinDelayDigest(v, delay, EXP));
         Snap memory b = _snap();
-        try beacon.setPinDelay(v, delay, sig) {} catch {}
+        try beacon.setPinDelay(v, delay, EXP, sig) {} catch {}
         _checkNoPinMove(b);
         _after(b, false);
     }
@@ -388,18 +410,35 @@ contract VaultBeaconInvariantTest is Test {
     }
 
     /// 2. The current version is always live, and every vault resolves to
-    ///    its pin while the pin is live, else to the current version.
+    ///    its pin while the pin is live, else through the security patches
+    ///    named for it to a live one (bounded), else to the current version.
     function invariant_2_ResolutionRule() public view {
         uint256 cur = beacon.currentVersionId();
         (, VaultBeacon.VersionStatus st) = beacon.versionOf(cur);
         assertEq(uint8(st), uint8(VaultBeacon.VersionStatus.Registered), "current is not live");
         for (uint256 i; i < 2; ++i) {
             address v = handler.vaults(i);
-            uint256 p = beacon.pinnedVersion(v);
-            (, VaultBeacon.VersionStatus ps) = beacon.versionOf(p);
-            uint256 want = (p != 0 && ps == VaultBeacon.VersionStatus.Registered) ? p : cur;
-            assertEq(beacon.resolvedVersionOf(v), want, "resolution rule");
+            assertEq(beacon.resolvedVersionOf(v), _expected(beacon.pinnedVersion(v), cur), "resolution rule");
         }
+    }
+
+    function _expected(uint256 p, uint256 cur) internal view returns (uint256) {
+        for (uint256 hops; p != 0 && hops <= beacon.MAX_SUCCESSOR_HOPS(); ++hops) {
+            (, VaultBeacon.VersionStatus ps) = beacon.versionOf(p);
+            if (ps == VaultBeacon.VersionStatus.Registered) return p;
+            (,,, uint256 next,) = beacon.versionLineage(p);
+            if (next == 0) return cur;
+            (VaultBeacon.VersionClass c, uint256 patches,,,) = beacon.versionLineage(next);
+            if (c != VaultBeacon.VersionClass.Security || patches != p) return cur;
+            p = next;
+        }
+        return cur;
+    }
+
+    /// 7. The guardian revokes only onto a security patch of the revoked
+    ///    version (#3536).
+    function invariant_7_GuardianOnlyOntoAPatch() public view {
+        assertFalse(handler.ghostGuardianNonPatch(), "the guardian revoked onto a non-patch");
     }
 
     /// 3. Pins and pin delays move only on a valid owner signature, each used once.
@@ -455,12 +494,15 @@ contract VaultBeaconHandlerReachTest is VaultBeaconInvariantTest {
         handler.executeCurrent();
         assertEq(beacon.currentVersionId(), 2, "proposal executed");
 
-        handler.register(); // version 3, fresh
-        handler.guardianRevoke(9, 17, true); // revoke 2 onto 3: too new, refused
+        handler.register(); // version 3, a feature version
+        handler.guardianRevoke(9, 17, true); // revoke 2 onto 3: not a patch, refused
+        assertEq(beacon.currentVersionId(), 2, "feature successor refused");
+        handler.registerSecurity(9); // version 4, patches (9 / 8) % 3 + 1 = 2, fresh
+        handler.guardianRevoke(9, 25, true); // revoke 2 onto 4: too new, refused
         assertEq(beacon.currentVersionId(), 2, "fresh successor refused");
         handler.warp(7 days);
-        handler.guardianRevoke(9, 17, true);
-        assertEq(beacon.currentVersionId(), 3, "seasoned successor accepted");
+        handler.guardianRevoke(9, 25, true);
+        assertEq(beacon.currentVersionId(), 4, "seasoned patch accepted");
         assertEq(handler.currentMoves(), 2);
 
         assertFalse(handler.ghostTooNewBecameCurrent());

@@ -94,7 +94,7 @@ interface UsePageMetaInput {
    *  indexing a self-canonicalizing duplicate. Torn down on unmount
    *  (like the canonical, unlike title/description) — a leaked
    *  noindex on the NEXT page would silently de-index it. */
-  robots?: 'noindex';
+  robots?: 'noindex' | 'noindex,follow';
 }
 
 /** Open Graph + Twitter Card tags maintained alongside the basics.

@@ -86,16 +86,24 @@ export interface LinkCode {
   expiresAt: number;
 }
 
+/** #3573 — the Telegram link as the service last answered the owner's
+ *  signed read in this tab, or why the read failed. Held in memory only: a
+ *  reload reads it again, and nothing in storage stands in for it. */
+export type LinkStatusRead =
+  | { kind: 'read'; answer: Extract<AlertAnswer, { action: 'link-status' }>; at: number }
+  | { kind: 'failed'; at: number };
+
 interface RunEntry {
   run: AlertRun;
   code: LinkCode | null;
+  status: LinkStatusRead | null;
   /** The request this browser started and the service has not answered
    *  (#3836), as kept in storage; read from storage the first time the
    *  wallet and network are shown. */
   pending: PendingAlert | null;
 }
 
-const IDLE: RunEntry = { run: { phase: 'idle' }, code: null, pending: null };
+const IDLE: RunEntry = { run: { phase: 'idle' }, code: null, status: null, pending: null };
 /** Each wallet and network's action, outside any page: a card mounted while
  *  an action is out shows it (and offers no second one), and the outcome of
  *  an action that finishes while no card is mounted is what the next card
@@ -118,11 +126,23 @@ function entryFor(identity: string, chainId: number, wallet: Hex): RunEntry {
   return entry;
 }
 
+/** What the card knows of the link after `answer` (#3573). A status read
+ *  replaces it: its answer, or that it failed. A test alert that reached the
+ *  chat, or an unlink, makes a known status stale, so it is dropped and the
+ *  card asks for a new read; any other answer leaves it. */
+function nextStatus(action: AlertAction, answer: AlertAnswer, at: number, before: LinkStatusRead | null): LinkStatusRead | null {
+  if (action === 'link-status') return answer.ok && answer.action === 'link-status' ? { kind: 'read', answer, at } : { kind: 'failed', at };
+  if (answer.ok && (answer.action === 'unlink' || answer.action === 'test-alert')) return null;
+  return before;
+}
+
 /** A wallet-wide unlink revokes every code the wallet holds, on every
  *  network: none of them may still be offered. */
 function dropWalletCodes(wallet: Hex): void {
   const suffix = `:${wallet.toLowerCase()}`;
-  for (const [identity, entry] of runs) if (identity.endsWith(suffix) && entry.code) runs.set(identity, { ...entry, code: null });
+  // A status read on another network is stale too (#3573): the next card
+  // there asks again.
+  for (const [identity, entry] of runs) if (identity.endsWith(suffix) && (entry.code || entry.status)) runs.set(identity, { ...entry, code: null, status: null });
 }
 
 function subscribeRuns(listener: () => void): () => void {
@@ -180,7 +200,10 @@ export function useAlertAction(chainId: number, wallet: Hex, client: AgentClient
       const route = alertRoute(action);
       try {
         const res = await client.request(route.method, route.path, alertBody(action, wallet, chainId, p.issuedAt, signature, p.requestKey));
-        const answer = readAlertAnswer(action, res.status, res.data);
+        const read = readAlertAnswer(action, res.status, res.data);
+        // A status answer about another network is no answer about this one.
+        const answer: AlertAnswer =
+          read.ok && read.action === 'link-status' && read.chainId !== chainId ? { ok: false, problem: 'other', status: res.status } : read;
         if (!alertRequestUnused(res.status, (res.data as { error?: unknown } | null)?.error)) drop();
         const at = Math.floor(Date.now() / 1000);
         recordAnswer(chainId, wallet, action, answer, at);
@@ -191,10 +214,13 @@ export function useAlertAction(chainId: number, wallet: Hex, client: AgentClient
             : answer.ok && (answer.action === 'test-alert' || answer.action === 'unlink')
               ? null
               : (runs.get(identity)?.code ?? null);
-        setRun(identity, { run: { phase: 'answered', action, answer, reference: res.reference }, code });
+        setRun(identity, { run: { phase: 'answered', action, answer, reference: res.reference }, code, status: nextStatus(action, answer, at, runs.get(identity)?.status ?? null) });
         return answer;
       } catch (e) {
-        setRun(identity, { run: { phase: 'unreachable', action, message: e instanceof AgentUnavailable ? e.message : (e as Error).message, reference: e instanceof AgentUnavailable ? e.reference : null } });
+        setRun(identity, {
+          run: { phase: 'unreachable', action, message: e instanceof AgentUnavailable ? e.message : (e as Error).message, reference: e instanceof AgentUnavailable ? e.reference : null },
+          ...(action === 'link-status' ? { status: { kind: 'failed' as const, at: Math.floor(Date.now() / 1000) } } : {}),
+        });
         return null;
       }
     },
@@ -235,5 +261,5 @@ export function useAlertAction(chainId: number, wallet: Hex, client: AgentClient
   }, [identity, chainId, wallet]);
 
   const reset = useCallback(() => setRun(identity, { run: { phase: 'idle' } }), [identity]);
-  return { run: entry.run, code: entry.code, pending: entry.pending, busy, start, finish, discard, reset };
+  return { run: entry.run, code: entry.code, status: entry.status, pending: entry.pending, busy, start, finish, discard, reset };
 }

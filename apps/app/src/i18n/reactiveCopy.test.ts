@@ -10,7 +10,7 @@
  *     read through the old reference.
  *   - Capturing a STRING LEAF (`const s = copy.a.b`) at module scope
  *     is the unsafe pattern (freezes the import-time language) — the
- *     Home/OfferFlow/keepers/NftVerifier call sites were converted to
+ *     Home/OfferFlow/keepers/PositionLookup call sites were converted to
  *     per-render functions for exactly this reason.
  */
 

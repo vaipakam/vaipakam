@@ -63,7 +63,14 @@ import type { StepSender } from './stepSender';
  *  it was sent: the one limit the agent also applies before recording it. */
 import { LOCK_REQUEST_TTL_SEC } from '@vaipakam/lib/protectedLock';
 import { formatRequestCode } from '@vaipakam/lib/requestCode';
-import { plainField, renderTelegramAlert, type AddressedAlert, type TelegramAlert } from '@vaipakam/lib/telegramAlerts/message';
+import {
+  parseAddressedAlert,
+  plainField,
+  renderTelegramAlert,
+  type AddressedAlert,
+  type ChangeKind,
+  type TelegramAlert,
+} from '@vaipakam/lib/telegramAlerts/message';
 export { LOCK_REQUEST_TTL_SEC };
 /** A request dropped without a message when older than this. */
 export const LOCK_REQUEST_SILENT_SEC = 24 * 60 * 60;
@@ -74,10 +81,54 @@ export const ALERT_PAGE = 50;
 export const ALERT_NEXT_ITEM = 'alert-next';
 /** An event older than this when first read is not alerted. */
 export const ALERT_MAX_AGE_SEC = 60 * 60;
+/**
+ * #3797 / #4028 — the delayed changes to a protected account, by the event
+ * that asks for each ({@link changeAlert}). Each waits the account's delay (or
+ * its own wait) and a lock ends it, so each alert says so. The vault emits
+ * most of them; the Diamond emits the co-sign switch-off
+ * (`SettingChangeRequested`), the Ready top-up and idle change and the exit
+ * loosening. A vault event reaches this step once the indexer's ledger
+ * carries the vault's events (emitter-checked, under the event's own name);
+ * until then those rows simply do not appear.
+ *
+ * Covered by an existing alert, so not here: `VaultWithdrawRequested` with
+ * `queued` (its row is the `PayoutQueued` alert). Not a delayed change, so
+ * not here: the claim setting's switch-off and a raised delay (each applies
+ * at once and only tightens), and the Ready window extension
+ * (`extendReadyUntil`, applied at once: alerting changes that apply at once
+ * is #3434's).
+ */
+export const CHANGE_EVENTS = [
+  'SignerAddRequested',
+  'SignerRemoveRequested',
+  'AllowlistAddRequested',
+  'ProtectionSettingRequested',
+  'SettingChangeRequested',
+  'RecoveryAddressRequested',
+  'RecoveryClaimSettingRequested',
+  'RecoveryClaimRequested',
+  'PositionMoveRequested',
+  'ReadyTopUpRequested',
+  'ReadyIdlePeriodChangeRequested',
+  'ExitInstructionChangeQueued',
+] as const;
+/** `ProtectionSettingRequested.action` (VaultProtectionBase `SETTINGS_*`). */
+const SETTINGS_DELAY = 2;
+const SETTINGS_DISABLE = 3;
+const SETTINGS_UNLOCK = 4;
+/** `SettingChangeRequested.kind` for the co-sign switch-off (ProtectedAccountFacet). */
+const CHANGE_COSIGN_OFF = 4;
+
 /** Every delayed change the alerts carry. A queued gather (#3871 family:
  *  `BorrowingFacet.gather` on a protected account) names no account; its
  *  vault is the borrowing's owner, read at the head. */
-export const ALERT_EVENTS = ['VaultLocked', 'PayoutQueued', 'ReplacementProposed', 'BorrowingGatherQueued'] as const;
+export const ALERT_EVENTS = [
+  'VaultLocked',
+  'PayoutQueued',
+  'ReplacementProposed',
+  'BorrowingGatherQueued',
+  ...CHANGE_EVENTS,
+] as const;
 const GATHER_EVENT = 'BorrowingGatherQueued';
 /** The refusal of a keeper the owner has not granted the lock bit. */
 export const NOT_GRANTED = 'KeeperAccessRequired';
@@ -386,7 +437,9 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
       let wentOut = false;
       // The vault the row is about. A queued gather names none: its vault is
       // the borrowing's owner, read at the head once the row is known fresh.
-      let account: Address | null = row.kind === GATHER_EVENT ? null : lower(row.args.account);
+      // An exit loosening names its borrowing's owner as `owner`.
+      let account: Address | null =
+        row.kind === GATHER_EVENT ? null : lower(row.kind === 'ExitInstructionChangeQueued' ? row.args.owner : row.args.account);
       const fresh = d.nowSec() - row.blockAt <= ALERT_MAX_AGE_SEC;
       if (row.kind === GATHER_EVENT && fresh) {
         // eslint-disable-next-line no-await-in-loop
@@ -432,7 +485,7 @@ export async function alertOwners(d: TelegramStepDeps, writeCutoff: number = d.r
           // chat, and it answers `off` when not. Push only to a subscriber,
           // and without the LOCK hint, which only a linked chat can act on.
           const message: AddressedAlert = { chainId: d.chainId, wallet: account, ...(manager !== account ? { to: manager } : {}), alert };
-          const push = alert.kind === 'payout' ? { ...message, alert: { ...alert, lockHint: false } } : message;
+          const push = alert.kind === 'payout' || alert.kind === 'change' ? { ...message, alert: { ...alert, lockHint: false } } : message;
           const rendered = renderTelegramAlert(push, { locale: sub?.locale ?? null, chainName: String(d.chainId), appOrigin: d.appOrigin });
           let outcome: DeliveryOutcome;
           try {
@@ -577,8 +630,97 @@ async function composeAlert(
       return { kind: 'payout', what, recipient, releaseAt, code: shown, lockHint: await lockWouldWork(d, account, manager) };
     }
     default:
-      return 'skip';
+      return (CHANGE_EVENTS as readonly string[]).includes(kind) ? changeAlert(d, kind, args, account, manager) : 'skip';
   }
+}
+
+/** A delayed change as its alert, or `skip` for an event this step cannot
+ *  put into words (a field out of shape, or a setting that is not a
+ *  delayed loosening). */
+async function changeAlert(
+  d: TelegramStepDeps,
+  kind: string,
+  args: Record<string, unknown>,
+  account: Address,
+  manager: Address,
+): Promise<TelegramAlert | 'skip'> {
+  const at = (v: unknown): number | null => {
+    const n = uint(v);
+    return n === null || n < 1n || n > 2n ** 40n ? null : Number(n);
+  };
+  type Fields = { change: ChangeKind; subject?: unknown; value?: bigint | null; what?: string; by: unknown; effectiveAt: number | null };
+  let f: Fields | null;
+  switch (kind) {
+    case 'SignerAddRequested':
+    case 'SignerRemoveRequested':
+      f = { change: kind === 'SignerAddRequested' ? 'signerAdd' : 'signerRemove', subject: args.signer, by: args.by, effectiveAt: at(args.readyAt) };
+      break;
+    case 'AllowlistAddRequested':
+      f = { change: 'allowlistAdd', subject: args.destination, by: args.by, effectiveAt: at(args.readyAt) };
+      break;
+    case 'ProtectionSettingRequested': {
+      const action = Number(uint(args.action) ?? 0n);
+      const change: ChangeKind | null =
+        action === SETTINGS_DELAY ? 'delayLower' : action === SETTINGS_DISABLE ? 'protectionOff' : action === SETTINGS_UNLOCK ? 'unlock' : null;
+      f = change === null ? null : { change, value: change === 'delayLower' ? uint(args.value) : undefined, by: args.by, effectiveAt: at(args.at) };
+      break;
+    }
+    case 'SettingChangeRequested':
+      f = Number(uint(args.kind) ?? 0n) === CHANGE_COSIGN_OFF ? { change: 'cosignOff', by: null, effectiveAt: at(args.effectiveAt) } : null;
+      break;
+    case 'RecoveryAddressRequested':
+      f = { change: 'recoveryAddress', subject: args.recovery, by: args.by, effectiveAt: at(args.at) };
+      break;
+    case 'RecoveryClaimSettingRequested':
+      f = { change: 'claimSetting', value: uint(args.wait), by: args.by, effectiveAt: at(args.at) };
+      break;
+    case 'RecoveryClaimRequested':
+      // The claim is the recovery address's own request, and runs from `runnableAt`.
+      f = { change: 'recoveryClaim', subject: args.recovery, by: args.recovery, effectiveAt: at(args.runnableAt) };
+      break;
+    case 'PositionMoveRequested':
+      f = { change: 'positionMove', subject: args.to, by: args.by, effectiveAt: at(args.readyAt) };
+      break;
+    case 'ReadyTopUpRequested': {
+      const what = await describeAsset(d, 0, lower(args.asset), 0n, uint(args.amount) ?? 0n);
+      f = { change: 'readyTopUp', what, by: account, effectiveAt: at(args.liveAt) };
+      break;
+    }
+    case 'ReadyIdlePeriodChangeRequested':
+      f = { change: 'readyIdle', value: uint(args.idle), by: account, effectiveAt: at(args.liveAt) };
+      break;
+    case 'ExitInstructionChangeQueued':
+      f = { change: 'exitLoosen', value: uint(args.borrowingId), by: args.setBy, effectiveAt: at(args.effectiveAt) };
+      break;
+    default:
+      f = null;
+  }
+  if (f === null || f.effectiveAt === null) return 'skip';
+  const by = f.by === null ? null : lower(f.by);
+  if (f.by !== null && by === null) return 'skip';
+  let subject: Address | null = null;
+  if (f.subject !== undefined) {
+    subject = lower(f.subject);
+    if (subject === null) return 'skip';
+  }
+  let value: number | null = null;
+  if (f.value !== undefined) {
+    if (f.value === null || f.value > BigInt(Number.MAX_SAFE_INTEGER)) return 'skip';
+    value = Number(f.value);
+  }
+  const alert: TelegramAlert = {
+    kind: 'change',
+    change: f.change,
+    subject,
+    value,
+    what: f.what ?? null,
+    by,
+    effectiveAt: f.effectiveAt,
+    lockHint: await lockWouldWork(d, account, manager),
+  };
+  // The shape the agent accepts, checked here so a value it would refuse
+  // (a zero delay, a wait past its bound) is not sent to be refused there.
+  return parseAddressedAlert({ chainId: d.chainId, wallet: account, alert }) === null ? 'skip' : alert;
 }
 
 /**

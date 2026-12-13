@@ -86,12 +86,15 @@ neither take governance nor disarm it without the delay.
 
 | Phase | Threshold | Signers |
 |---|---|---|
-| **Phase 1 launch** | **2-of-3** | founder + co-founder + ops lead |
+| **Phase 1 launch** | **2-of-3** | three signers who are related to each other; an outside signer will be added |
 | Post-audit / Phase 2 | 3-of-5 | + 2 advisors / external trustees |
 | Mature (post-token-launch) | 4-of-7 | + community-elected seats |
 
 Phase 1 sweet spot is **2-of-3**: survives one lost key, requires
-collusion of two to act maliciously, low signing friction. **Do not
+collusion of two to act maliciously, low signing friction. Because the
+launch signers are related, the two Safes' signers are not independent,
+so the Timelock goes live with no urgent approver and every fix waits the
+standard wait ([AdminKeysAndPause](AdminKeysAndPause.md#launch-signers-and-the-urgent-route)). **Do not
 launch with 1-of-1** — it defeats the multisig layer entirely; the
 timelock alone protects against insta-execution but not against a
 single-key proposer that can schedule any op.
@@ -116,7 +119,9 @@ to the Timelock, and KYC enforcement is off on the retail deploy anyway.
 |---|---|
 | **1-of-3** | three on-call operators (founder + 2 ops engineers) |
 
-1-of-3 is acceptable here because the only powers are defensive:
+1-of-3 is acceptable here because the only powers are defensive (at
+launch the Pauser Safe holds no urgent approval; that may be granted only
+by a Timelock operation once the signers are independent):
 `pause()` / `pauseAsset()` and cancelling a queued operation. The blast
 radius of a leaked 1-of-3 Pauser signer key is bounded to
 denial-of-service: a spurious pause (the Timelock unpauses) or cancelled
@@ -266,7 +271,8 @@ cast call $TIMELOCK "hasRole(bytes32,address)(bool)" \
 # The floors are the deploy-time delays (48h restart, 7 days standard)
 cast call $TIMELOCK "MIN_DELAY_FLOOR()(uint256)" --rpc-url $ETHEREUM_RPC_URL
 cast call $TIMELOCK "STANDARD_DELAY_FLOOR()(uint256)" --rpc-url $ETHEREUM_RPC_URL
-# The Pauser Safe approves urgent fixes, and is not a proposer
+# The urgent approver: false at launch (TIMELOCK_URGENT_APPROVER off);
+# true only after a Timelock grant once the two Safes' signers are disjoint
 cast call $TIMELOCK "hasRole(bytes32,address)(bool)" \
     $(cast keccak "URGENT_APPROVER_ROLE") $PAUSER_ADDRESS --rpc-url $ETHEREUM_RPC_URL
 # Nobody but the Timelock administers it: the deployer must print false

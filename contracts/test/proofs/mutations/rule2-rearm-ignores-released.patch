@@ -1,0 +1,13 @@
+# proof: static
+# breaks: the backstop absorb re-arms the borrower claim from a released lien row
+--- a/contracts/src/facets/ClaimFacet.sol
++++ b/contracts/src/facets/ClaimFacet.sol
+@@ -786,7 +786,7 @@ contract ClaimFacet is
+         {
+             LibVaipakam.ClaimInfo storage bClaim = s.borrowerClaims[loanId];
+             LibVaipakam.Encumbrance storage lienRow = s.loanCollateralLien[loanId];
+-            uint256 owedCollateral = lienRow.released ? 0 : lienRow.amount;
++            uint256 owedCollateral = lienRow.amount;
+             if (
+                 owedCollateral > 0 &&
+                 (bClaim.amount == 0 || bClaim.asset == c)

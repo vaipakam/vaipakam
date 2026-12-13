@@ -8,6 +8,7 @@ import {LaunchGate} from "../../src/governance/LaunchGate.sol";
 import {LaunchCrossChainChecks} from "../../src/governance/LaunchCrossChainChecks.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
+import {SequencerOutageClock} from "../../src/oracle/SequencerOutageClock.sol";
 import {RateReference} from "../../src/oracle/reference/RateReference.sol";
 import {RateReferenceReads} from "../../src/oracle/reference/RateReferenceReads.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
@@ -15,6 +16,7 @@ import {Erc4626RateReader} from "../../src/oracle/rate/Erc4626RateReader.sol";
 import {VaultProtection} from "../../src/vault/VaultProtection.sol";
 import {VaultRecovery} from "../../src/vault/VaultRecovery.sol";
 import {VaultLedger} from "../../src/vault/VaultLedger.sol";
+import {VaultOutsideCalls} from "../../src/vault/VaultOutsideCalls.sol";
 import {VaipakamVaultImplementation} from "../../src/VaipakamVaultImplementation.sol";
 
 /**
@@ -86,7 +88,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
 
     /// @notice Every facet's runtime bytecode must be within EIP-170.
     function test_EveryFacetUnderEip170SizeLimit() public view {
-        string[155] memory facets = cutFacetNames();
+        string[163] memory facets = cutFacetNames();
         for (uint256 i; i < facets.length; ++i) {
             _assertUnderLimit(facets[i]);
         }
@@ -118,7 +120,9 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     function test_VaultCodeAndLedgerUnderSizeLimit() public view {
         _assertUnderLimit(type(VaipakamVaultImplementation).name);
         _assertUnderLimit(type(VaultLedger).name);
-        // The vault's creation code carries the ledger's, which it creates.
+        _assertUnderLimit(type(VaultOutsideCalls).name);
+        // The vault's creation code carries the ledger's and the outside
+        // calls' (swap and flash bodies), which it creates.
         assertLe(
             type(VaipakamVaultImplementation).creationCode.length,
             EIP3860_INITCODE_LIMIT,
@@ -163,10 +167,12 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     /// @notice #3437 — the price guard, the reader that runs its pricing
     ///         path, the feed registry and the rate readers are standalone
     ///         contracts no facet list names. The guard was split from its
-    ///         reader because together they did not fit.
+    ///         reader because together they did not fit, and the reader's
+    ///         sequencer outage clock from the reader for the same reason.
     function test_PriceContractsUnderSizeLimit() public view {
         _assertUnderLimit(type(PriceGuard).name);
         _assertUnderLimit(type(PriceGuardReader).name);
+        _assertUnderLimit(type(SequencerOutageClock).name);
         _assertUnderLimit(type(VaipakamFeedRegistry).name);
         _assertUnderLimit(type(Erc4626RateReader).name);
     }
@@ -179,7 +185,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///         actually OVER the limit is failed by the test above, which is
     ///         where enforcement belongs.
     function test_ReportFacetsNearSizeLimit() public view {
-        string[155] memory facets = cutFacetNames();
+        string[163] memory facets = cutFacetNames();
 
         // TWO passes, critical band first (#1842). The report is read top
         // down by someone who did not come looking for it, so the facets
@@ -208,7 +214,7 @@ contract FacetSizeLimitTest is Test, DiamondFacetNames {
     ///      reason the limit test checks it: the Diamond's constructor
     ///      installs it, so it never appears in `cutFacetNames()`.
     function _reportBand(
-        string[155] memory facets,
+        string[163] memory facets,
         uint256 lo,
         uint256 hi,
         string memory label

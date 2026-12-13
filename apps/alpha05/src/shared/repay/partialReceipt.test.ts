@@ -16,6 +16,7 @@ const review: PartialReview = {
   graceEnd: 9_000n,
   maturity: 8_000n,
   borrowerLock: 0,
+  swapOrderDead: null,
   refinanceLive: false,
   amount: 400n,
   floor: 10n,

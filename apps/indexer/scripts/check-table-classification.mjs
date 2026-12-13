@@ -167,6 +167,10 @@ export const CLASSIFICATION = {
   terms_acceptance: { class: 'replay-derived', reason: 'each wallet\'s own on-chain Terms acceptances, read off the Diamond (#3734)' },
   auto_lend_slot: { class: 'replay-derived', reason: 'each Auto-lend slot\'s terms, link, live principal and instant consent, folded from the market ledger\'s events alone (#4147)' },
   lending_balance: { class: 'replay-derived', reason: 'each lender\'s lending balance and open room per asset, folded from LendingBalanceSet alone (#4147)' },
+  user_vaults: {
+    class: 'replay-derived',
+    reason: 'the vault the factory created for each account, read off UserVaultCreated alone; the emitter record vault-emitted events are checked against',
+  },
   rental_rights: {
     class: 'replay-derived',
     reason: 'one row per rental, read off VaultRentalUpdated alone (#3882); a clearing keeps the row',
@@ -292,9 +296,27 @@ export const CLASSIFICATION = {
   // eleven minutes). Nothing in it is worth restoring: an archived row has
   // long expired.
   protected_lock_readiness: { class: 'replay-derived', reason: 'the keeper\'s Telegram LOCK heartbeat (#3088), rewritten every run; a restored row could promise a lock no keeper will make, and clearing it costs at most a minute of the agent sending owners to the app' },
+  vault_outflow_alert_cursor: { class: 'replay-derived', reason: 'the owner vault-outflow alert pass\'s position per network (#3434); cleared, the pass starts again at the newest stored movement and announces nothing older' },
+  wallet_delegation_watch: { class: 'replay-derived', reason: 'the last EIP-7702 delegate read for each wallet with alert settings (#3434), re-read from the chain; cleared, a wallet still delegated is told once more, never missed' },
+  vault_code_alert_cursor: { class: 'replay-derived', reason: 'the vault code alert pass\'s position over the registry\'s stored events per network (#3422); cleared, the pass reads the registry\'s rows again and announces only what is still ahead' },
+  vault_code_proposal: { class: 'replay-derived', reason: 'the vault code changes the alert pass read from the registry\'s stored events (#3422); rebuilt from those rows' },
+  vault_code_alert_sent: { class: 'replay-derived', reason: 'which owner was told of which vault code change (#3422); cleared, an owner may be told once more of a change still ahead, never missed' },
   alert_channel_changes: { class: 'replay-derived', reason: 'pending removals of a Telegram alert chat under protected mode (#3246); clearing one only cancels a pending change and so keeps the chat linked now, the safe direction, and the owner asks again' },
   protected_lock_requests: { class: 'replay-derived', reason: 'Telegram LOCK requests (#3088), each acted on within an hour and dropped after a day; an archived copy is always expired, and the keeper keeps its progress on the row, so a cleared table loses nothing it would act on' },
+  view_links: {
+    class: 'replay-derived',
+    reason: 'read-only access links (#4207), deliberately not archived: a restored copy could bring back a link its owner withdrew; cleared on restore, owners make new links',
+  },
   signed_request_use: { class: 'replay-derived', reason: 'one-time-use marks for signed alert requests, each kept ~11 minutes; an archived copy is always expired' },
+  safety_step_queue: {
+    class: 'replay-derived',
+    reason:
+      'signed safety steps queued for the fee relayer (#4201); each message carries a deadline at most an hour ahead, so an archived copy is always expired, and the holder can sign again or send it directly',
+  },
+  safety_relayer_status: {
+    class: 'replay-derived',
+    reason: "the fee relayer's display copy (#4201), rewritten by the relayer on every run; its real limits and spend ledger are in the keeper's private database",
+  },
   push_rail_status: { class: 'replay-derived', reason: "the keeper's Push rail readiness, republished every watcher run; a restored copy would vouch for a stale configuration" },
   recycle_backing_snapshot: { class: 'replay-derived', reason: 'periodic snapshot of live contract state; re-captured by the scheduled pass, and a restored copy would republish a stale backing verdict' },
   recycle_series_state: { class: 'replay-derived', reason: 'one-time activity_events backfill marker; meaningless without the projection it guards' },
@@ -350,6 +372,11 @@ export const CLASSIFICATION = {
     reason:
       'accepted private sends awaiting a possible public copy (#3408); an empty table only forgets the public fallback for sends still pending, which lasts minutes, far less than a restore takes',
   },
+  safety_relayer_send: {
+    class: 'replay-derived',
+    reason:
+      "the fee relayer's private spend ledger (#4201), keeper-private; a restore clears it with the shared queue it settles, so no send is left without its row, and the one cost is that the day's spend and per-signer counts start again from zero (the per-send cap and kept balance still hold). The operator's limits table is not written by any Worker and is not cleared",
+  },
   keeper_ops_alert: {
     class: 'replay-derived',
     reason:
@@ -392,6 +419,20 @@ export const CLASSIFICATION = {
       'shared migration 0096 drops the old copy from 0059, #3550); it self-expires ' +
       'within 10 minutes, a lease past its maximum term is taken, and §6 clears it while the ' +
       'keeper is stopped, so a forged lease cannot hold the restored keeper off',
+  },
+  keeper_nonce_takeover: {
+    class: 'replay-derived',
+    reason:
+      'per-acquisition nonce reconcile record (#4320), keeper-PRIVATE (keeper migration 0018); ' +
+      'keyed by the lease acquisition, and §6 clears the lease while the keeper is stopped, so a ' +
+      'restored keeper starts a new acquisition and reconciles every network again before its first send',
+  },
+  keeper_sanctions_freshness: {
+    class: 'replay-derived',
+    reason:
+      'when the keeper first saw a sanctions-list publication part applied (#4319), keeper-PRIVATE ' +
+      '(keeper migration 0019); an empty table restarts the one-day wait from the next run, and the ' +
+      'alert already says its time counts only from that run',
   },
   keeper_fallback_alert: {
     class: 'replay-derived',
@@ -466,6 +507,13 @@ export const CLASSIFICATION = {
     reason:
       'keeper decision record, the arming switches on or off by name (#3920); the next process start writes ' +
       'every switch again, and nothing acts on the history',
+  },
+  keeper_tier_alert: {
+    class: 'replay-derived',
+    reason:
+      'confidence-tier alert state (#4075), keeper-PRIVATE (keeper migration 0021); an empty table ' +
+      'takes each asset\'s current keeperTier as a new baseline (no change alert for it) and restarts ' +
+      'each out-of-step wait, and the chain\'s keeperTier is the record of every tier held',
   },
   keeper_tier_evidence: {
     class: 'replay-derived',

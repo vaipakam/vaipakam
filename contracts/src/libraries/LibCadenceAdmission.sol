@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibCarried} from "./LibCarried.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibNumeraireValueRead} from "./LibNumeraireValueRead.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -81,29 +82,15 @@ library LibCadenceAdmission {
             : LibVaipakam.LiquidityStatus.Illiquid;
     }
 
-    /// @notice #3025 — the terms a loan opened from `offer` with `principal`
+    /// @notice #3025 — the terms a loan opened from an offer with `principal`
     ///         funded is admitted on: the offer's asset, duration and cadence,
     ///         the principal actually funded, and both legs' liquidity read
-    ///         now, as loan creation reads it. Loan creation and every preview
-    ///         of an origination (accept, match) build their terms here, so
-    ///         the check and its previews cannot disagree on what they test.
-    function originationTerms(LibVaipakam.Offer storage offer, uint256 principal)
-        internal
-        view
-        returns (Terms memory t)
-    {
-        return _originationTerms(
-            offer.lendingAsset,
-            offer.assetType,
-            offer.collateralAsset,
-            offer.collateralAssetType,
-            offer.durationDays,
-            offer.periodicInterestCadence,
-            principal
-        );
-    }
-
-    /// @notice {originationTerms} for an offer held in memory: a stored offer
+    ///         now, as loan creation reads it. Loan creation
+    ///         ({originationTermsFromFigures}) and every preview of an
+    ///         origination ({originationTermsFromMemory}) build their terms
+    ///         through one rule, so the check and its previews cannot disagree
+    ///         on what they test.
+    /// @notice The terms for an offer held in memory: a stored offer
     ///         copied for a preview, or one a signed-offer fill would create
     ///         (#3552). Same fields, same liquidity read. Named apart because a
     ///         memory overload is ambiguous for every storage caller.
@@ -120,6 +107,18 @@ library LibCadenceAdmission {
             offer.durationDays,
             offer.periodicInterestCadence,
             principal
+        );
+    }
+
+    /// @notice {originationTerms} from the figures carried to loan creation
+    ///         (#3851): the offer may not be stored.
+    function originationTermsFromFigures(LibCarried.CadenceTerms calldata f)
+        internal
+        view
+        returns (Terms memory)
+    {
+        return _originationTerms(
+            f.lendingAsset, f.assetType, f.collateralAsset, f.collateralAssetType, f.durationDays, f.cadence, f.principal
         );
     }
 

@@ -82,16 +82,29 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['AdvancePayoutDeferred', ['slotOwner']],
   ['AdvanceClosed', ['slotOwner']],
   ['AdvanceShortfallRaised', ['slotOwner']],
+  ['AdvanceEndWaitsForParked', ['slotOwner']],
   ['AdvanceSlotSet', ['owner']],
   ['BuyingSlotSet', ['owner']],
+  ['SwapInSlotSet', ['owner']],
   ['SaleInstructionSet', ['holder']],
   ['SaleInstructionCleared', ['holder']],
   ['SettlementLegReleased', ['payer']],
+  // #3396 — an open-loan lender payment the token refused waits in the
+  // payer's vault; the payer sees it held and released, and each lender leg.
+  ['HeldLegParked', ['payer']],
+  ['HeldLegReleased', ['payer']],
+  ['LenderLegPaid', ['payer']],
+  // #4211 — the payer whose own vault balance paid or topped up.
+  ['RepaymentPaidFromVault', ['payer']],
+  ['CollateralAddedFromVault', ['payer']],
   ['TreasuryShareParked', ['owner']],
   ['TreasuryShareReleased', ['owner']],
   ['AutoListOptOutCleared', ['clearedBy']],
+  ['AutoListOptedOut', ['optedOutBy']],
   ['LenderBackstopOptInSet', ['lenderNftOwner']],
   ['CollateralAdded', ['borrower']],
+  // #4191 — the vault owner, the wallet that called and the consenting lender.
+  ['CollateralSwapped', ['vaultOwner', 'actor', 'consentingLender']],
   ['PartialCollateralWithdrawn', ['borrower']],
   // `from` is the side's previous holder, `to` its current one.
   ['CollateralConsolidated', ['from', 'to']],
@@ -206,6 +219,10 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['SignedOfferMatched', ['signer', 'matcher']],
   ['SignedOfferCancelled', ['signer']],
   ['SignedOfferNonceBurned', ['signer']],
+  // #3973 — the account voided one of its own accept-terms or adoption
+  // nonces, so a signature it gave can no longer be used.
+  ['AcceptNonceVoided', ['account']],
+  ['AdoptionNonceVoided', ['account']],
   ['SignedOfferCancelFloorRaised', ['signer']],
   // ── Lender intents.
   ['LenderIntentSet', ['owner']],
@@ -215,9 +232,19 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['LendingBalanceAdded', ['owner']],
   ['LendingBalanceWithdrawn', ['owner', 'by']],
   ['LendingBalanceSet', ['owner']],
+  // #3748 — flash lending on the lending balance: the lender's consent, the
+  // borrowing contract's loan, and each lender's part of it.
+  ['FlashConsentSet', ['lender']],
+  ['FlashLoan', ['receiver']],
+  ['FlashLoanSource', ['lender']],
   // A slot's own live principal on the common ledger, stated at each fill,
   // repayment and release of one of its loans.
   ['SlotLedgerSet', ['owner']],
+  // #4163 — how long the owner's lending balance has waited, moved by money
+  // that arrived; and the time a fill from one of the lender's slots counts
+  // as having waited.
+  ['LendingBalanceWaitingSince', ['owner']],
+  ['SlotFillWaitingSince', ['lender']],
   ['LenderIntentPrioritySet', ['owner']],
   ['LenderIntentCancelled', ['owner']],
   ['IntentCalmCheckSet', ['owner']],
@@ -245,7 +272,6 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // the step pays the caller nothing, it is the actor.
   ['FallbackFinishedInKind', ['caller']],
   // ── A wallet's own settings and consents.
-  ['AutoLendConsentChanged', ['user']],
   ['AutoOptInOnNewLoanChanged', ['user']],
   ['DefaultAutoRefinanceCapsChanged', ['user']],
   ['KeeperAccessUpdated', ['user']],
@@ -285,6 +311,12 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   ['UntrackedDisowned', ['account']],
   ['PayoutQueued', ['account']],
   ['PayoutReleased', ['account']],
+  // #3206 — the withdrawal limit let part of a queued payout go.
+  ['PayoutPartlyReleased', ['account']],
+  // #3206 — a payment to a wallet counted by the account's withdrawal limit,
+  // and one the limit made wait (with the time it may be released).
+  ['OutflowMetered', ['account']],
+  ['OutflowQueuedByLimit', ['account']],
   ['PayoutCancelled', ['account']],
   ['PayoutHeldInVault', ['account']],
   ['PaymentCreditedToVault', ['account']],
@@ -338,6 +370,18 @@ const PARTIES: ReadonlyMap<string, readonly string[]> = new Map<string, readonly
   // name the outcome only, never why.
   ['RewardEntryRepointRefused', ['earner', 'holder']],
   ['RewardEntrySplitAtTransfer', ['earner', 'holder']],
+  // ── A protected account's own vault (vault-emitted; the account is the
+  //    actor). A further party is a wallet that takes or loses the account or
+  //    its positions; a wallet acting on the account (`by`, a signer) or an
+  //    address being configured is not (LOCAL_NOT_A_PARTY).
+  ['AccountRecovered', ['recovery']],
+  ['RecoveryClaimRequested', ['recovery']],
+  ['PrimaryReplaced', ['previousOwner', 'newOwner']],
+  ['ReplacementProposed', ['nominee']],
+  ['ReplacementApproved', ['nominee']],
+  ['ReplacementScheduled', ['nominee']],
+  ['ReplacementCancelled', ['nominee']],
+  ['PositionMoveRequested', ['to']],
 ]);
 
 /**
@@ -366,6 +410,45 @@ const NOT_A_PARTY: ReadonlyMap<string, string> = new Map<string, string>([
   ['treasury', 'the treasury'],
 ]);
 
+const BY_ON_ACCOUNT = 'the wallet that acted on the account (its owner, a signer or its recovery address)';
+const SIGNER = 'a signer being added to or removed from the account';
+const DESTINATION = "an address on, or going on, the account's payout allowlist";
+const RECOVERY_SETTING = "the account's recovery address being set, changed or cleared";
+
+/** The vault-emitted kinds' non-party inputs (see LOCAL_NOT_A_PARTY). */
+const VAULT_LOCAL_NOT_A_PARTY: ReadonlyArray<readonly [string, Readonly<Record<string, string>>]> = [
+  ['AccountRecovered', { by: BY_ON_ACCOUNT }],
+  ['AllowlistAddCancelled', { destination: DESTINATION, by: BY_ON_ACCOUNT }],
+  ['AllowlistAddRequested', { destination: DESTINATION, by: BY_ON_ACCOUNT }],
+  ['AllowlistAdded', { destination: DESTINATION }],
+  ['AllowlistRemoved', { destination: DESTINATION, by: BY_ON_ACCOUNT }],
+  ['DestinationVerified', { destination: DESTINATION }],
+  ['PositionMoveCancelled', { by: BY_ON_ACCOUNT }],
+  ['PositionMoveRequested', { by: BY_ON_ACCOUNT }],
+  ['ProtectionEnabled', { by: BY_ON_ACCOUNT }],
+  ['ProtectionRoleChanged', { oldAddr: "the account's previous manager or recovery address", newAddr: "the account's new manager or recovery address" }],
+  ['ProtectionSettingCancelled', { by: BY_ON_ACCOUNT }],
+  ['ProtectionSettingRequested', { by: BY_ON_ACCOUNT }],
+  ['RecoveryAddressCancelled', { recovery: RECOVERY_SETTING, by: BY_ON_ACCOUNT }],
+  ['RecoveryAddressCleared', { recovery: RECOVERY_SETTING, by: BY_ON_ACCOUNT }],
+  ['RecoveryAddressDropped', { recovery: RECOVERY_SETTING }],
+  ['RecoveryAddressRequested', { recovery: RECOVERY_SETTING, by: BY_ON_ACCOUNT }],
+  ['RecoveryAddressSet', { previous: RECOVERY_SETTING, recovery: RECOVERY_SETTING }],
+  ['RecoveryClaimEnded', { by: BY_ON_ACCOUNT }],
+  ['RecoveryClaimSettingCancelled', { by: BY_ON_ACCOUNT }],
+  ['RecoveryClaimSettingRequested', { by: BY_ON_ACCOUNT }],
+  ['ReplacementApproved', { signer: BY_ON_ACCOUNT }],
+  ['ReplacementCancelled', { by: BY_ON_ACCOUNT }],
+  ['ReplacementProposed', { by: BY_ON_ACCOUNT }],
+  ['SignerAccepted', { signer: SIGNER }],
+  ['SignerAddRequested', { signer: SIGNER, by: BY_ON_ACCOUNT }],
+  ['SignerAdded', { signer: SIGNER }],
+  ['SignerChangeCancelled', { signer: SIGNER, by: BY_ON_ACCOUNT }],
+  ['SignerRemoveRequested', { signer: SIGNER, by: BY_ON_ACCOUNT }],
+  ['SignerRemoved', { signer: SIGNER }],
+  ['VaultLocked', { by: BY_ON_ACCOUNT }],
+];
+
 /** Input names that are not a party in THIS kind, with the reason. */
 const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map<
   string,
@@ -388,6 +471,7 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['VaultWithdrawRequested', { recipient: "the owner's wallet or an allowlisted address" }],
   ['PayoutQueued', { recipient: "the owner's wallet or an allowlisted address" }],
   ['PayoutReleased', { recipient: "the owner's wallet or an allowlisted address" }],
+  ['PayoutPartlyReleased', { recipient: "the owner's wallet or an allowlisted address" }],
   ['PayoutCancelled', { by: 'the wallet that cancelled (the owner or one of its signers, acting on the account)' }],
   ['SettingChangeCancelled', { by: 'the wallet that cancelled (the owner or one of its signers, acting on the account)' }],
   ['ReadyTopUpCancelled', { by: 'the wallet that cancelled (the owner or one of its signers, acting on the account)' }],
@@ -397,6 +481,8 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
   ['LoanKeeperEnabled', { keeper: 'the keeper being permitted on the loan' }],
   ['OfferKeeperEnabled', { keeper: 'the keeper being permitted on the offer' }],
   ['SwapToRepayIntentForceCancelled', { source: 'the Diamond itself' }],
+  // #4191 — the collateral sold and bought.
+  ['CollateralSwapped', { oldAsset: 'an asset', newAsset: 'an asset' }],
   ['HourlyPriceCheckpointed', { guard: 'the price guard the price was read from' }],
   ['VaultOutflow', { vault: "the owner's own vault contract; the owner is a party" }],
   ['VaultGrantSettled', {
@@ -408,6 +494,9 @@ const LOCAL_NOT_A_PARTY: ReadonlyMap<string, Readonly<Record<string, string>>> =
     'VaultVpfiDebited',
     { recipient: "where the VPFI went (a wallet, the treasury or a fill's taker); the row is the vault owner's" },
   ],
+  // The vault-emitted events: who acted on the account, and the addresses a
+  // setting names. The account (actor) is the wallet whose settings change.
+  ...VAULT_LOCAL_NOT_A_PARTY,
 ]);
 
 /** Why a group of events never reaches a wallet's Activity page. */
@@ -416,6 +505,8 @@ export const EXEMPT_GROUPS = {
     'Protocol administration and configuration, set by governance or a protocol role. No position or wallet setting changes.',
   treasury:
     "Treasury and protocol-owned funds (buybacks, payroll, the backstop vault, the reward pool, VPFI supply). The wallets named are protocol accounts or recipients of the protocol's own funds.",
+  vaultBookkeeping:
+    "A vault's own bookkeeping (a signing nonce retired). Nothing about the account's settings, ownership or holdings changes.",
   crossChain:
     'Accounting between deployments (reward budgets, compensation, repatriation, ingress packets). The addresses named are deployments, remitters and messengers.',
   serviceOperator:
@@ -429,6 +520,8 @@ export const EXEMPT_GROUPS = {
 export type ExemptGroup = keyof typeof EXEMPT_GROUPS;
 
 const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
+  // vaultBookkeeping (vault-emitted)
+  ['NonceBurned', 'vaultBookkeeping'],
   // admin
   ...(
     [
@@ -462,6 +555,9 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
       'IntegratorRestored',
       'IntegratorSet',
       'IntegratorSuspended',
+      // #4325 — a keeper stopped or released for every account by the admin
+      // or the pauser. The keeper is configured, not acting; `by` is a role.
+      'KeeperStopSet',
       'RateModelSet',
       'RepatriationEndpointsSet',
       'RepatriationTokenAdminRegistrySet',

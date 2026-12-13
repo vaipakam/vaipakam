@@ -12,6 +12,7 @@ import { connectSources, rpcConfigProblems } from './src/chain/endpoints.ts';
 import { applyFrameAncestors } from './src/chain/safeOrigins.ts';
 import { serviceWorkerSource, shellFiles } from './src/shared/install/serviceWorkerSource.ts';
 import { buildCommitLabel, buildSourceTime } from '@vaipakam/lib/buildTime';
+import { walletModulesReachedFrom, type ChunkInfo } from './src/view/walletFree.ts';
 // #3921 — build.json, the commit this build names, read into the build history.
 import { buildFilePlugin } from '@vaipakam/lib/buildFile';
 
@@ -108,6 +109,23 @@ function serviceWorkerPlugin(): Plugin {
   };
 }
 
+// #4207 — the read-only link page (view.html) must load no wallet code, so it
+// has nothing to sign with. The build walks every chunk the view entry can
+// load and fails on any wallet module (src/view/walletFree.ts).
+function walletFreeViewPlugin(): Plugin {
+  return {
+    name: 'alpha05-wallet-free-view',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const chunks: ChunkInfo[] = Object.values(bundle).flatMap((b) =>
+        b.type === 'chunk' ? [{ fileName: b.fileName, name: b.name, isEntry: b.isEntry, imports: b.imports, dynamicImports: b.dynamicImports, moduleIds: b.moduleIds }] : [],
+      );
+      const reached = walletModulesReachedFrom('view', chunks);
+      if (reached.length > 0) this.error(`[wallet-free] the read-only link page reaches wallet code:\n  - ${reached.join('\n  - ')}`);
+    },
+  };
+}
+
 // RB-INTEGRITY — the Content-Security-Policy is completed from the build
 // itself and the build throws rather than ship a policy it could not
 // complete: inline scripts are allowed by hash only, and the hosts the page
@@ -124,6 +142,7 @@ export default defineConfig(({ mode, command }) => {
       : [
           react(),
           serviceWorkerPlugin(),
+          walletFreeViewPlugin(),
           buildFilePlugin() as Plugin,
           cspScriptHashesPlugin() as Plugin,
           frameAncestorsPlugin(),
@@ -134,6 +153,8 @@ export default defineConfig(({ mode, command }) => {
         ],
     build: {
       rollupOptions: {
+        // Two pages: the app, and the read-only link page (#4207).
+        input: { main: path.join(HERE, 'index.html'), view: path.join(HERE, 'view.html') },
         output: {
           // The rarely-changing dependency groups out of the entry chunk, so
           // the boot payload stays small and vendor code stays cacheable
@@ -143,7 +164,12 @@ export default defineConfig(({ mode, command }) => {
               return 'contract-abis';
             }
             if (id.includes('node_modules')) {
-              if (/[\\/]node_modules[\\/](wagmi|viem|connectkit|@tanstack[\\/]react-query|@wagmi)[\\/]/.test(id)) {
+              // viem on its own: the read-only link page reads through it
+              // and must not load the wallet libraries (#4207).
+              if (/[\\/]node_modules[\\/](viem|ox|abitype|@noble|@scure)[\\/]/.test(id)) {
+                return 'viem-vendor';
+              }
+              if (/[\\/]node_modules[\\/](wagmi|connectkit|@tanstack[\\/]react-query|@wagmi)[\\/]/.test(id)) {
                 return 'wallet-vendor';
               }
               if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/.test(id)) {

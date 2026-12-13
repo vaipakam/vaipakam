@@ -15,6 +15,7 @@ import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibSaleSizing} from "../libraries/LibSaleSizing.sol";
 import {LibSettlement} from "../libraries/LibSettlement.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
+import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
@@ -564,6 +565,14 @@ contract ExitInstructionFacet is DiamondAccessControl, DiamondReentrancyGuard {
             p.skip == 0
                 && LibProtectedAccount.positionExit(holder) == LibProtectedAccount.PositionExit.Held
         ) p.skip = LibStandingInstructions.SKIP_ACCOUNT_LOCKED;
+        // #4211 — the sale is a holder step: the outflow policy refuses it
+        // while the borrower side is newly held or the account is locked, so
+        // the plan skips with that reason instead (the one guard's read).
+        if (p.skip == 0) {
+            (uint8 code,) = LibHolderStepGuard.blockerViaHost(loanId, loan.borrower);
+            if (code == LibHolderStepGuard.LOCKED) p.skip = LibStandingInstructions.SKIP_ACCOUNT_LOCKED;
+            else if (code == LibHolderStepGuard.NEWLY_HELD) p.skip = LibStandingInstructions.SKIP_NEWLY_HELD;
+        }
         bool ok;
         (ok, p.hf) = _healthFactor(loanId);
         (bool okC, uint256 pC) = LibPairCalm.price1e18(loan.collateralAsset);

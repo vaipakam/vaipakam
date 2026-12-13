@@ -29,6 +29,7 @@ import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibDiscountedLiquidation} from "../libraries/LibDiscountedLiquidation.sol";
 import {LibForcedSalePlan} from "../libraries/LibForcedSalePlan.sol";
+import {LibForcedSaleSplit} from "../libraries/LibForcedSaleSplit.sol";
 import {LibFallbackGate} from "../libraries/LibFallbackGate.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {RiskFacet} from "./RiskFacet.sol";
@@ -258,14 +259,6 @@ contract ForcedSaleFacet is IVaipakamErrors {
         address indexed keeper
     );
 
-    /// @dev The division of one sale's proceeds (see the contract notes).
-    struct Split {
-        uint256 bonus;
-        uint256 lender;
-        uint256 fee;
-        uint256 extra;
-    }
-
     /// @dev One sale's working figures, kept in memory so no frame carries
     ///      them all on the stack.
     struct Job {
@@ -473,7 +466,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
     function _settle(Job memory j, ForcedSaleOutcome memory out) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[j.loanId];
-        Split memory sp = _split(loan, j.debt, out.proceeds, out.collateralSold, j.keeper);
+        LibForcedSaleSplit.Split memory sp = _split(loan, j.debt, out.proceeds, out.collateralSold, j.keeper);
         out.keeperBonus = sp.bonus;
         out.handlingFee = sp.fee;
         // A bonus books nobody by what arrives (LibDelivery outcome 3).
@@ -504,7 +497,8 @@ contract ForcedSaleFacet is IVaipakamErrors {
         );
     }
 
-    /// @dev The one waterfall (see the contract notes). `sold` prices the
+    /// @dev Resolves the caller's incentive rate, then divides the proceeds
+    ///      by the one waterfall, {LibForcedSaleSplit.split}. `sold` prices the
     ///      execution-quality bonus against what was actually sold. A
     ///      sanctions-flagged caller earns no bonus; it stays in the
     ///      waterfall (the HF and periodic entries refuse such a caller
@@ -515,22 +509,15 @@ contract ForcedSaleFacet is IVaipakamErrors {
         uint256 proceeds,
         uint256 sold,
         address keeper
-    ) private view returns (Split memory sp) {
+    ) private view returns (LibForcedSaleSplit.Split memory sp) {
         uint256 b;
         if (!LibVaipakam.isSanctionedAddress(keeper)) {
             uint256 expected = LibFallback.expectedSwapOutput(
                 address(this), loan.collateralAsset, loan.principalAsset, sold
             );
-            b = LibEntitlement.liquidatorIncentiveBps(loan.collateralAsset, proceeds, expected);
+            b = LibEntitlement.liquidatorIncentiveBps(loan, proceeds, expected);
         }
-        uint256 base = proceeds < debt ? proceeds : debt;
-        sp.bonus = (base * b) / LibVaipakam.BASIS_POINTS;
-        uint256 rest = proceeds - sp.bonus;
-        sp.lender = rest < debt ? rest : debt;
-        rest -= sp.lender;
-        uint256 feeDue = (debt * LibVaipakam.cfgLiquidationHandlingFeeBps()) / LibVaipakam.BASIS_POINTS;
-        sp.fee = rest < feeDue ? rest : feeDue;
-        sp.extra = rest - sp.fee;
+        sp = LibForcedSaleSplit.split(debt, proceeds, b, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan));
     }
 
     /// @dev Periodic booking (the loan stays open): the handling fee to the
@@ -547,17 +534,18 @@ contract ForcedSaleFacet is IVaipakamErrors {
         LibVaipakam.Storage storage s,
         uint256 loanId,
         LibVaipakam.Loan storage loan,
-        Split memory sp,
+        LibForcedSaleSplit.Split memory sp,
         ForcedSaleOutcome memory out,
         uint256 debt
     ) private {
-        // The treasury accrues what reached it (TreasuryFeeFacet).
-        LibFacet.transferToTreasury(loan.principalAsset, sp.fee);
+        // The treasury accrues what reached it (TreasuryFeeFacet). #3396 — a
+        // refused share waits in the borrower's vault (Diamond source 2).
+        LibFacet.treasuryShareOrPark(2, loan.borrower, loan.principalAsset, sp.fee);
         (out.lenderPaid, ) = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeCall(
                     IInterestPaymentHost.bookInterestPayment,
-                    (loanId, debt, sp.lender, LibInterestPayment.SOURCE_PERIODIC_SALE)
+                    (loanId, debt, sp.lender, LibInterestPayment.SOURCE_PERIODIC_SALE, loan.borrower)
                 ),
                 bytes4(0)
             ),
@@ -584,7 +572,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
         LibVaipakam.Storage storage s,
         uint256 loanId,
         LibVaipakam.Loan storage loan,
-        Split memory sp,
+        LibForcedSaleSplit.Split memory sp,
         ForcedSaleOutcome memory out
     ) private {
         // `sp.lender` is already capped at the debt ({_split}), so the
@@ -626,7 +614,17 @@ contract ForcedSaleFacet is IVaipakamErrors {
         (lenderNet, parked) = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeWithSelector(
-                    SettlementLegFacet.depositLenderShareOrPark.selector, loanId, loan.principalAsset, lenderNet
+                    SettlementLegFacet.depositLenderShareOrPark.selector,
+                    // #3268 — principal first, as booked above.
+                    LibVaipakam.LegTerms(
+                        loanId,
+                        loan.lenderTokenId,
+                        LibVaipakam.LegPurpose.Repayment,
+                        loan.principalAsset,
+                        lenderNet,
+                        sp.lender < loan.principal ? sp.lender : loan.principal
+                    ),
+                    loan.borrower
                 ),
                 VaultDepositFailed.selector
             ),

@@ -1886,3 +1886,30 @@ describe('statement rows: an offer’s set-aside amount follows its position tok
     expect(rowsOf(OFFER_HOLDER, mismatch)).toEqual([]);
   });
 });
+
+describe('statement rows: collateral swap (#4191)', () => {
+  const NEW = '0x' + 'c4'.repeat(20);
+  const swap = (block: number) =>
+    ev(
+      'CollateralSwapped',
+      { actor: BORROWER, consentingLender: LENDER, vaultOwner: BORROWER, oldAsset: WETH, oldAmount: '5000', newAsset: NEW, newAmount: '4900', slot: '0', adapterUsed: '1' },
+      { block },
+    );
+
+  it('shows the collateral sold and the new collateral bought, each against the other', () => {
+    const rows = buildStatement(input(BORROWER, [swap(100)])).rows;
+    expect(rows.map((r) => [r.kind, r.direction, r.amount, r.asset])).toEqual([
+      ['Collateral sold for new collateral', 'out', '5000', WETH],
+      ['New collateral bought', 'in', '4900', NEW],
+    ]);
+    expect(buildStatement(input(LENDER, [swap(100)])).rows).toEqual([]);
+  });
+
+  it('names the new asset on a later sale of the loan’s collateral, and the old one before the swap', () => {
+    const sale = (block: number) => ev('SwapToRepayExecuted', { borrower: BORROWER, collateralIn: '3', principalOut: '1500' }, { block });
+    const assetOf = (events: StatementEvent[]) =>
+      buildStatement(input(BORROWER, events)).rows.find((r) => r.kind === 'Collateral sold')?.asset;
+    expect(assetOf([swap(100), sale(101)])).toBe(NEW);
+    expect(assetOf([sale(99), swap(100)])).toBe(WETH);
+  });
+});

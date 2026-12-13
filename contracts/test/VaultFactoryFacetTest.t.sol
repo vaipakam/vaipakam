@@ -21,6 +21,7 @@ import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Recei
 import {IERC1155Receiver} from "@openzeppelin/contracts/token/ERC1155/IERC1155Receiver.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferAcceptFeeFacet} from "../src/facets/OfferAcceptFeeFacet.sol";
@@ -260,6 +261,55 @@ contract VaultFactoryFacetTest is Test {
     // ─── upgradeVaultImplementation ─────────────────────────────────────────
 
     // ─── vaultDepositERC20 / vaultWithdrawERC20 ─────────────────────────────
+
+    /// @notice VLT-202 — the public creation step refuses an address that
+    ///         cannot have a vault, naming it.
+    /// @custom:spec VLT-202 functional vault.not-created.create.stranger
+    /// @custom:spec VLT-202 extra
+    function test_vlt202_noVaultForTheZeroAddressAVaultOrThePlatform() public {
+        VaultFactoryFacet f = VaultFactoryFacet(address(diamond));
+        address v1 = f.getOrCreateUserVault(user1);
+        address treasury = AdminFacet(address(diamond)).getTreasury();
+        address[4] memory refused = [address(0), v1, address(diamond), address(vaultBeacon)];
+        for (uint256 i; i < refused.length; ++i) {
+            vm.prank(user2);
+            vm.expectRevert(abi.encodeWithSelector(VaultFactoryFacet.CannotHaveVault.selector, refused[i]));
+            f.getOrCreateUserVault(refused[i]);
+        }
+        if (treasury != address(0)) {
+            vm.expectRevert(abi.encodeWithSelector(VaultFactoryFacet.CannotHaveVault.selector, treasury));
+            f.getOrCreateUserVault(treasury);
+        }
+    }
+
+    /// @notice #4267 condition — a creation a platform step makes for a
+    ///         payee keeps its earlier behaviour.
+    /// @custom:spec VLT-202 extra
+    function test_vlt202_aPayeeCreationKeepsItsEarlierBehaviour() public {
+        VaultFactoryFacet f = VaultFactoryFacet(address(diamond));
+        // A platform step creating for someone other than its caller (here no
+        // step is in progress) is a payee's creation: until payee payouts are
+        // held instead (VLT-034), it is not refused, in or out of a pause, so
+        // no payment newly reverts (#4267).
+        vm.prank(address(diamond));
+        assertTrue(f.getOrCreateUserVault(user2) != address(0), "created for a payee");
+        AdminFacet(address(diamond)).pause();
+        vm.prank(address(diamond));
+        assertTrue(f.getOrCreateUserVault(makeAddr("payeeInAPause")) != address(0), "created for a payee in a pause");
+    }
+
+    /// @notice VLT-202 — in a pause the public step creates nothing (an
+    ///         existing vault is still read). The payer's own vault inside a
+    ///         repayment is VaultCreationInAPauseTest's.
+    /// @custom:spec VLT-202 extra
+    function test_vlt202_noPublicCreationInAPause() public {
+        VaultFactoryFacet f = VaultFactoryFacet(address(diamond));
+        address v1 = f.getOrCreateUserVault(user1);
+        AdminFacet(address(diamond)).pause();
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        f.getOrCreateUserVault(user2);
+        assertEq(f.getOrCreateUserVault(user1), v1, "an existing vault is still read");
+    }
 
     function testVaultWithdrawERC20() public {
         // T-051 — pre-fund the vault via the chokepoint so the
@@ -938,24 +988,6 @@ contract VaultFactoryFacetTest is Test {
         VaipakamVaultImplementation(vault).setUser(mockNft721, 1, user2, uint64(block.timestamp + 1 days));
     }
 
-    /// @dev getOfferAmountFromDiamond reverts when the Diamond staticcall fails.
-    ///      Covers the `if (!success) revert DiamondCallFailed()` branch —
-    ///      the custom-error rewrite of the old `require(success, ...)`.
-    function testVaultImplGetOfferAmountRevertsOnDiamondCallFailure() public {
-        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-
-        // Mock the Diamond's getOfferAmount to revert
-        vm.mockCallRevert(
-            address(diamond),
-            abi.encodeWithSelector(VaultFactoryFacet.getOfferAmount.selector),
-            "mock revert"
-        );
-
-        vm.expectRevert(VaipakamVaultImplementation.DiamondCallFailed.selector);
-        VaipakamVaultImplementation(vault).getOfferAmountFromDiamond(999);
-        vm.clearMockedCalls();
-    }
-
     /// @dev onERC1155BatchReceived returns correct selector (covers the batch receive hook).
     ///      Receiver hooks now reject operators that aren't the Diamond / self;
     ///      pass `operator = diamond` to exercise the success branch.
@@ -1063,14 +1095,6 @@ contract VaultFactoryFacetTest is Test {
         vm.prank(user2);
         vm.expectRevert();
         VaipakamVaultImplementation(vault).depositERC20(mockERC20, 50 ether);
-    }
-
-    /// @dev getOfferAmountFromDiamond succeeds when diamond has the function.
-    function testVaultImplGetOfferAmountSuccess() public {
-        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user1);
-        // The diamond has getOfferAmount wired. Offer 999 doesn't exist, returns 0.
-        uint256 amount = VaipakamVaultImplementation(vault).getOfferAmountFromDiamond(999);
-        assertEq(amount, 0);
     }
 
     /// @dev setUser on a non-ERC4907 contract MUST still record vault-side

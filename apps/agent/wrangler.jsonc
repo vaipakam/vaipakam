@@ -332,6 +332,40 @@
         "namespace_id": "1010",
         "simple": { "limit": 5, "period": 60 },
       },
+      {
+        // #4207 — the owner's signed read-only link requests: create,
+        // list and withdraw. A person makes a few at a time; this bounds
+        // the signature work a caller spraying bodies can cause.
+        "name": "VIEW_LINK_WRITE_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "1014",
+        "simple": { "limit": 20, "period": 60 },
+      },
+      {
+        // #4207 — opening a read-only link. A viewer opens one link and
+        // the page refreshes now and then; 30/min/IP is ample for that
+        // and, with a 32-byte secret, leaves guessing hopeless.
+        "name": "VIEW_LINK_OPEN_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "1015",
+        "simple": { "limit": 30, "period": 60 },
+      },
+      {
+        // #4201 — POST /safety-step, per address of origin. A holder sends
+        // one message per safety step; the budget bounds the signature and
+        // chain reads a caller spraying bodies can cause.
+        "name": "SAFETY_STEP_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "1016",
+        "simple": { "limit": 10, "period": 60 },
+      },
+      {
+        // #4201 — POST /safety-step, per signer (key signer:<network>:<address>).
+        "name": "SAFETY_STEP_SIGNER_RATELIMIT",
+        "type": "ratelimit",
+        "namespace_id": "1017",
+        "simple": { "limit": 6, "period": 60 },
+      },
     ],
   },
 
@@ -525,6 +559,12 @@
   //                                the surface behind it is actually gone.
   //   - DIAG_SAMPLE_RATE         — 0.0–1.0; default 1.0.
   //   - DIAG_RETENTION_DAYS      — int days; default 90.
+  // Dashboard-only var, deliberately NOT in `vars` (keep_vars keeps it;
+  // a value here would overwrite the dashboard's on every deploy):
+  //   - PASSKEY_SIGNUP_ENABLED   — whether alpha05 offers NEW passkey
+  //                                accounts (`GET /passkey/signup`).
+  //                                Unset/"true" open, "false" closed,
+  //                                anything else closed (misconfigured).
   "vars": {
     "TG_BOT_USERNAME": "",
     // ORDER IS LOAD-BEARING: frames.ts derives its link host from
@@ -532,17 +572,16 @@
     // notification deep links the same way, so the FIRST entry must be a
     // host that actually SERVES those paths.
     //
-    // It is `defi.` today, not `app.`. NOT because `app.vaipakam.com` is
-    // unbound — it is bound and serving (see apps/app/wrangler.jsonc).
-    // The reason is the coupling: entry zero and the paths in frames.ts
-    // are ONE decision, since the legacy app serves `/app` and
-    // `/nft-verifier` while the new one serves `/` and `/nft`. Moving
-    // entry zero alone points notification deep links at paths the new
-    // host does not serve. They move together — same coupling `appUrl`'s
-    // APP_TARGET models on the marketing side — or the links break in
-    // whichever direction you half-changed. That paired move is deferred
-    // to its own change because it alters LIVE notification deep links
-    // and wants its own review.
+    // It is `app.` (the defi retirement, #4358 follow-up). Entry zero and
+    // the paths in frames.ts are ONE decision, so they moved together in
+    // that change: frames.ts links `/` and `/positions/wallet/<address>`,
+    // both served by apps/app, and every deep link periodicPreNotify.ts
+    // and index.ts build (`/loans/<id>`, `/vault`) is an alias route
+    // apps/app serves too. While entry zero was `defi.`, the paths were
+    // the legacy app's `/app` and `/nft-verifier`; apps/app also answers
+    // those now (`/app/*` strips the prefix, `/nft-verifier` goes to
+    // `/lookup`), so a link already sent keeps working after the old host
+    // redirects here path for path.
     //
     // `defi.` and `alpha02.` are RETAINED past the #1854 rename on
     // purpose: their Workers still serve real users until the operator
@@ -564,7 +603,7 @@
     // would break the very smoke test the staging plan prescribes — so
     // it is withdrawn rather than acted on. Retire this entry only if
     // the review target itself stops being the workers.dev URL.
-    "FRONTEND_ORIGIN": "https://defi.vaipakam.com,https://app.vaipakam.com,https://labs.vaipakam.com,https://www.vaipakam.com,https://vaipakam.com,https://alpha02.vaipakam.com,https://vaipakam-app.dawn-fire-139e.workers.dev,https://alpha05.vaipakam.com,https://vaipakam-alpha05.dawn-fire-139e.workers.dev",
+    "FRONTEND_ORIGIN": "https://app.vaipakam.com,https://defi.vaipakam.com,https://labs.vaipakam.com,https://www.vaipakam.com,https://vaipakam.com,https://alpha02.vaipakam.com,https://vaipakam-app.dawn-fire-139e.workers.dev,https://alpha05.vaipakam.com,https://vaipakam-alpha05.dawn-fire-139e.workers.dev",
     "DIAG_SAMPLE_RATE": "1.0",
     "DIAG_RETENTION_DAYS": "90",
   },

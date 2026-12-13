@@ -9,6 +9,8 @@ const DIAMOND: Hex = '0x3333333333333333333333333333333333333333';
 
 const sent: bigint[] = [];
 vi.mock('wagmi/actions', () => ({
+  // #3434: the delegation read before a send; no client here, so no delegation is read.
+  getPublicClient: () => undefined,
   getAccount: () => ({ status: 'connected', address: WALLET, chainId: 1 }),
   writeContract: vi.fn(async (_c: unknown, req: { args: [Hex, bigint] }) => {
     sent.push(req.args[1]);

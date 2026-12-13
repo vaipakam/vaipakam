@@ -251,10 +251,10 @@ class FakeChain {
     return { result: 0n };
   };
 
-  waitForTransactionReceipt = async () => {
+  waitForTransactionReceipt = async ({ hash }: { hash: string }) => {
     const reverted = this.receiptReverts || this.nextReverts;
     this.nextReverts = false;
-    return { status: reverted ? 'reverted' : 'success', logs: [] };
+    return { transactionHash: hash, status: reverted ? 'reverted' : 'success', logs: [] };
   };
 
   client(): PublicClient {

@@ -14,16 +14,16 @@ import {
   bpsPercent,
   readRateCurve,
   readRateHistory,
-  referenceNotPublished,
   type CurveRule,
   type HistoryRange,
   type OwnFigure,
   type OwnTerm,
   type RateCurve,
   type RateHistory,
-  type ReferenceTerm,
   type TermRange,
 } from '../../shared/rates/curve';
+import { readTermCurve, type TermAverageView, type TermCurve } from '../../shared/offers/termAverage';
+import { curvePlot, PLOT } from '../../shared/rates/termCurvePlot';
 import { useChainRead, useScreenChain } from '../../shared/reads/chainRead';
 import { worldKey } from '../../shared/reads/identityKey';
 import { assetName, readTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
@@ -51,6 +51,10 @@ export interface ReadState<T> {
   reason: string | null;
   /** Whether the index refused for its request limit (429). */
   busy?: boolean;
+  /** A chain read only: when the data shown was read, in ms on this
+   *  device's clock. With `status: 'ready'` and a `reason`, a later re-read
+   *  failed and the data is the last one read, not now (#3751). */
+  readAt?: number | null;
 }
 
 export interface HistoryPick {
@@ -99,6 +103,20 @@ export function RatesPage() {
     immutable: true,
     enabled: asset !== null,
   }).data;
+  // #3751: the outside source's term average is the rate reference's own
+  // view, read from the chain now (not through the index), so it is shown
+  // whether or not this build has an index.
+  const referenceRead = useChainRead(
+    ['termCurve', chain.diamondAddress, asset?.toLowerCase() ?? ''],
+    (c) => readTermCurve(c, chain.diamondAddress as Hex, asset!, CURVE_TERMS),
+    { chain, enabled: asset !== null },
+  );
+  const reference: ReadState<TermCurve> =
+    referenceRead.state === 'ready'
+      ? { status: 'ready', data: referenceRead.data, reason: referenceRead.error, readAt: referenceRead.readAt }
+      : referenceRead.state === 'failed'
+        ? { status: 'failed', data: null, reason: referenceRead.error }
+        : { status: 'reading', data: null, reason: null };
   const nowSec = Math.floor(useNow() / 1000);
   const set = (next: { chain?: number; asset?: string | null }) => {
     const p: Record<string, string> = { chain: String(next.chain ?? chain.chainId) };
@@ -114,6 +132,7 @@ export function RatesPage() {
       suggested={suggested}
       meta={meta}
       curve={toState(configured, curve)}
+      reference={reference}
       history={term === null ? null : { days: term, range, read: toState(configured, history) }}
       nowSec={nowSec}
       onPickChain={(id) => set({ chain: id, asset: null })}
@@ -144,6 +163,7 @@ export function RatesView({
   suggested,
   meta,
   curve,
+  reference,
   history,
   nowSec,
   onPickChain,
@@ -157,6 +177,8 @@ export function RatesView({
   suggested: Hex[];
   meta: TokenMetaMap | null;
   curve: ReadState<RateCurve>;
+  /** #3751: the term average read from the chain, apart from the index. */
+  reference: ReadState<TermCurve>;
   history: HistoryPick | null;
   nowSec: number;
   onPickChain: (chainId: number) => void;
@@ -167,19 +189,20 @@ export function RatesView({
 }) {
   const { text, format } = useCopy();
   const name = asset ? assetName(asset, meta) : '';
-  let body: ReactNode;
-  if (asset === null) {
-    body = <p className="tier-b">{format('rates.noAsset', { chain: chain.name })}</p>;
-  } else if (curve.status === 'off') {
-    body = (
+  // The platform's own loans come from the index; the outside source's
+  // term average from the chain. Each half says on its own what it could
+  // not read, so a missing index never hides the chain's figure.
+  let own: ReactNode;
+  if (curve.status === 'off') {
+    own = (
       <Notice tone="warn" tier="A">
         {text('rates.noIndex')}
       </Notice>
     );
   } else if (curve.status === 'reading') {
-    body = <p className="tier-b">{format('rates.reading', { asset: name, chain: chain.name })}</p>;
+    own = <p className="tier-b">{format('rates.reading', { asset: name, chain: chain.name })}</p>;
   } else if (curve.status === 'failed' || curve.data === null) {
-    body = (
+    own = (
       <div data-testid="rates-failed">
         <Notice tone="warn" tier="A">
           {format(curve.busy ? 'rates.busy' : 'rates.failed', { asset: name, chain: chain.name, reason: curve.reason ?? '' })}{' '}
@@ -190,8 +213,45 @@ export function RatesView({
       </div>
     );
   } else {
-    body = <Curve curve={curve.data} name={name} nowSec={nowSec} history={history} onPickTerm={onPickTerm} onPickRange={onPickRange} />;
+    own = <OwnHalf curve={curve.data} name={name} nowSec={nowSec} />;
   }
+  const ready = curve.status === 'ready' && curve.data !== null ? curve.data : null;
+  const body: ReactNode =
+    asset === null ? (
+      <p className="tier-b">{format('rates.noAsset', { chain: chain.name })}</p>
+    ) : (
+      <>
+        <div data-testid="rates-notice">
+          <Notice tone="info" tier="A">
+            {ready === null || ready.notice === 'observed-averages-not-advice-forecast-or-offer' ? text('rates.notice') : format('rates.noticeOther', { notice: ready.notice })}
+          </Notice>
+        </div>
+        <div className="rates-halves">
+          <ReferenceHalf reference={reference} nowSec={nowSec} />
+          <div className="rates-half">{own}</div>
+        </div>
+        <details className="rates-how" data-testid="rates-how">
+          <summary>{text('rates.howTitle')}</summary>
+          <h3>{text('rates.referenceTitle')}</h3>
+          <p className="tier-b">{text('rates.howReference')}</p>
+          {ready !== null && (
+            <>
+              <h3>{text('rates.ownTitle')}</h3>
+              <RuleStatement rule={ready.ownLoans.rule} />
+            </>
+          )}
+        </details>
+        {ready !== null && (
+          <History
+            terms={ready.ownLoans.rule.points.length > 0 ? ready.ownLoans.rule.points.map((p) => p.days) : [...CURVE_TERMS]}
+            points={ready.ownLoans.rule.points}
+            history={history}
+            onPickTerm={onPickTerm}
+            onPickRange={onPickRange}
+          />
+        )}
+      </>
+    );
   return (
     <main className="page rates" aria-labelledby="rates-title">
       <h1 id="rates-title">{text('rates.title')}</h1>
@@ -277,53 +337,6 @@ function AssetPick({ asset, suggested, meta, onPick }: { asset: Hex | null; sugg
   );
 }
 
-function Curve({
-  curve,
-  name,
-  nowSec,
-  history,
-  onPickTerm,
-  onPickRange,
-}: {
-  curve: RateCurve;
-  name: string;
-  nowSec: number;
-  history: HistoryPick | null;
-  onPickTerm: (days: number | null) => void;
-  onPickRange: (range: HistoryRange) => void;
-}) {
-  const { text, format } = useCopy();
-  const rule = curve.ownLoans.rule;
-  return (
-    <>
-      <AsOf curve={curve} name={name} nowSec={nowSec} />
-      <div data-testid="rates-notice">
-        <Notice tone="info" tier="A">
-          {curve.notice === 'observed-averages-not-advice-forecast-or-offer' ? text('rates.notice') : format('rates.noticeOther', { notice: curve.notice })}
-        </Notice>
-      </div>
-      <div className="rates-halves">
-        <ReferenceHalf curve={curve} />
-        <OwnHalf curve={curve} />
-      </div>
-      <details className="rates-how" data-testid="rates-how">
-        <summary>{text('rates.howTitle')}</summary>
-        <h3>{text('rates.referenceTitle')}</h3>
-        <p className="tier-b">{text('rates.howReference')}</p>
-        <h3>{text('rates.ownTitle')}</h3>
-        <RuleStatement rule={rule} />
-      </details>
-      <History
-        terms={rule.points.length > 0 ? rule.points.map((p) => p.days) : [...CURVE_TERMS]}
-        points={rule.points}
-        history={history}
-        onPickTerm={onPickTerm}
-        onPickRange={onPickRange}
-      />
-    </>
-  );
-}
-
 function AsOf({ curve, name, nowSec }: { curve: RateCurve; name: string; nowSec: number }) {
   const { format } = useCopy();
   if (!curve.computed || curve.asOf === null) {
@@ -354,74 +367,145 @@ export function rangeLabel(range: TermRange | null, days: number, format: Format
   return format('rates.rangeBetween', { min: String(min), max: String(max) });
 }
 
-const REF_STATE: Record<string, CopyKey> = {
-  [REFERENCE_NOT_PUBLISHED]: 'rates.refNotPublished',
-  available: 'rates.refAvailable',
-  unavailable: 'rates.refUnavailable',
+/** The words for a term-average state the reference reports (#3751). */
+const VIEW_STATE: Record<TermAverageView['kind'], CopyKey> = {
+  'no-reference': 'rates.refNoReference',
+  'no-series': 'rates.refNoSeries',
+  held: 'rates.refHeld',
+  stale: 'rates.refStale',
   unusual: 'rates.refUnusual',
+  unavailable: 'rates.refUnavailable',
+  average: 'rates.refAvailable',
 };
-
-function refState(state: string | null, text: Text, format: Format): string {
-  if (state === null) return text('rates.notAvailable');
-  return REF_STATE[state] ? text(REF_STATE[state]) : format('rates.refOther', { state });
-}
 
 function pct(bps: number | null, none: string): string {
   return bps === null ? none : `${bpsPercent(bps)}%`;
 }
 
-/** The outside source's term average for each term, or its stated absence. */
-function ReferenceHalf({ curve }: { curve: RateCurve }) {
-  const { text } = useCopy();
-  const none = text('rates.notAvailable');
-  const unpublished = referenceNotPublished(curve);
+function viewBps(v: TermAverageView): number | null {
+  return v.kind === 'average' ? Number(v.termBps) : null;
+}
+
+/**
+ * The outside source's term average for each term, read from the chain now
+ * (#3751): a small curve of the terms that have a figure, and one row per
+ * term with its state, the two averages it is built from and the weight.
+ * A term without a figure is a gap in the curve and says why in its row.
+ */
+export function ReferenceHalf({ reference, nowSec }: { reference: ReadState<TermCurve>; nowSec: number }) {
+  const { text, format } = useCopy();
+  const data = reference.status === 'ready' ? reference.data : null;
+  const state = data === null ? reference.status : data.kind;
+  const readAtSec = data !== null && reference.readAt != null ? Math.floor(reference.readAt / 1000) : null;
+  // A re-read that failed after a good one leaves the last figures on
+  // screen; they are stated as of their read time, never as now.
+  const rereadFailed = data !== null && reference.reason !== null;
   return (
-    <section className="rates-half" aria-labelledby="rates-reference" data-testid="rates-reference" data-state={unpublished ? REFERENCE_NOT_PUBLISHED : 'published'}>
+    <section className="rates-half" aria-labelledby="rates-reference" data-testid="rates-reference" data-state={state}>
       <h2 id="rates-reference">{text('rates.referenceTitle')}</h2>
       <p className="tier-b">{text('rates.referenceWhat')}</p>
-      {unpublished ? (
+      <p className="tier-b" data-testid="rates-reference-read-at">
+        {readAtSec === null
+          ? text('rates.referenceLive')
+          : format('rates.referenceReadAt', { time: formatUtc(readAtSec), age: formatAge(Math.max(0, nowSec - readAtSec)) })}
+      </p>
+      {rereadFailed && (
+        <Notice tone="warn" tier="A">
+          {format('rates.referenceRereadFailed', { reason: reference.reason ?? '' })}
+        </Notice>
+      )}
+      {reference.status === 'failed' ? (
+        <Notice tone="warn" tier="A">
+          {format('rates.referenceFailed', { reason: reference.reason ?? '' })}
+        </Notice>
+      ) : data === null ? (
+        <p className="tier-b">{text('rates.referenceReading')}</p>
+      ) : data.kind === 'no-reference' ? (
         <Notice tone="info" tier="A">
-          {text('rates.referenceUnavailable')}
+          {text('rates.refNoReference')}
         </Notice>
       ) : (
-        <ul className="rows rates-terms">
-          {curve.reference.terms.map((t) => (
-            <ReferenceRow key={t.days} t={t} none={none} />
-          ))}
-        </ul>
+        <>
+          <TermChart points={data.points.map((p) => ({ days: p.days, bps: viewBps(p.view) }))} />
+          <ul className="rows rates-terms">
+            {data.points.map((p) => (
+              <ReferenceRow key={p.days} days={p.days} view={p.view} />
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );
 }
 
-function ReferenceRow({ t, none }: { t: ReferenceTerm; none: string }) {
+/** The term averages as one line, a missing term left as a gap. The rows
+ *  below are the same figures as text, so nothing is read from the drawing
+ *  alone. */
+function TermChart({ points }: { points: { days: number; bps: number | null }[] }) {
   const { text, format } = useCopy();
+  const plot = curvePlot(points);
+  if (!plot.any) return <p className="tier-b">{text('rates.curveNone')}</p>;
+  const label = format('rates.curveLabel', {
+    points: plot.points.map((p) => `${termLabel(p.days, format)} ${p.bps === null ? text('rates.notAvailable') : `${bpsPercent(p.bps)}%`}`).join(', '),
+  });
   return (
-    <li className="card rates-term" data-testid="rates-reference-term" data-days={t.days} data-state={t.state}>
+    <div className="rate-chart rates-curve" data-testid="rates-reference-curve">
+      <svg viewBox={`0 0 ${PLOT.width} ${PLOT.height + 18}`} width="100%" role="img" aria-label={label}>
+        <g className="chart-grid">
+          <line x1={PLOT.left} x2={PLOT.width - PLOT.right} y1={PLOT.height - PLOT.bottom} y2={PLOT.height - PLOT.bottom} />
+        </g>
+        {plot.segments.map((d, i) => (
+          <path key={i} className="chart-line" d={d} data-testid="rates-curve-run" />
+        ))}
+        {plot.points.map((p) =>
+          p.y === null ? null : (
+            <circle key={p.days} className="chart-dot" cx={p.x} cy={p.y} r={4} data-testid="rates-curve-point" data-days={p.days}>
+              <title>{`${termLabel(p.days, format)}: ${bpsPercent(p.bps!)}%`}</title>
+            </circle>
+          ),
+        )}
+        {plot.points.map((p) => (
+          <text key={`t${p.days}`} className="chart-axis" x={p.x} y={PLOT.height + 12} textAnchor="middle">
+            {format('rates.curveTerm', { days: String(p.days) })}
+          </text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+function ReferenceRow({ days, view }: { days: number; view: TermAverageView }) {
+  const { text, format } = useCopy();
+  const none = text('rates.notAvailable');
+  return (
+    <li className="card rates-term" data-testid="rates-reference-term" data-days={days} data-state={view.kind}>
       <div className="rates-term-head">
-        <strong>{termLabel(t.days, format)}</strong>
-        <span className="rates-figure">{pct(t.valueBps, none)}</span>
+        <strong>{termLabel(days, format)}</strong>
+        <span className="rates-figure">{pct(viewBps(view), none)}</span>
       </div>
-      <p className="tier-b">{refState(t.state, text, format)}</p>
-      <dl className="rates-parts">
-        <dt>{text('rates.a24')}</dt>
-        <dd>{pct(t.a24Bps, none)}</dd>
-        <dt>{text('rates.a90')}</dt>
-        <dd>{pct(t.a90Bps, none)}</dd>
-        <dt>{text('rates.weight')}</dt>
-        <dd>{pct(t.weightBps, none)}</dd>
-      </dl>
+      <p className="tier-b">{text(VIEW_STATE[view.kind])}</p>
+      {view.kind === 'average' && (
+        <dl className="rates-parts">
+          <dt>{text('rates.a24')}</dt>
+          <dd>{pct(Number(view.dayBps), none)}</dd>
+          <dt>{view.longWindowDays === null ? text('rates.aLongNone') : format('rates.aLong', { days: String(view.longWindowDays) })}</dt>
+          <dd>{view.longBps === null ? none : pct(Number(view.longBps), none)}</dd>
+          <dt>{text('rates.weight')}</dt>
+          <dd>{pct(view.weightBps, none)}</dd>
+        </dl>
+      )}
     </li>
   );
 }
 
 /** The platform's own loans, by point: a band, or why none is shown. */
-function OwnHalf({ curve }: { curve: RateCurve }) {
+function OwnHalf({ curve, name, nowSec }: { curve: RateCurve; name: string; nowSec: number }) {
   const { text } = useCopy();
   return (
-    <section className="rates-half" aria-labelledby="rates-own" data-testid="rates-own">
+    <section aria-labelledby="rates-own" data-testid="rates-own">
       <h2 id="rates-own">{text('rates.ownTitle')}</h2>
       <p className="tier-b">{text('rates.ownWhat')}</p>
+      <AsOf curve={curve} name={name} nowSec={nowSec} />
       {curve.ownLoans.rule.provisional && <p className="tier-b">{text('rates.provisional')}</p>}
       <ul className="rows rates-terms">
         {curve.ownLoans.terms.map((t) => (

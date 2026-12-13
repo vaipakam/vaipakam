@@ -155,7 +155,7 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
         nonReentrant
         whenNotPaused
     {
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         // A retired wallet funds nothing: what it deposited would be its
         // controller's to withdraw, never its own.
         LibProtectedAccount.requireManager(msg.sender);
@@ -281,7 +281,7 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
         bytes calldata signature
     ) external nonReentrant whenNotPaused {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         // A replaced wallet lost every right over its account, adoption
         // included (an adoption from a flagged source would ban the vault).
         LibProtectedAccount.requireManager(msg.sender);
@@ -318,12 +318,16 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
             s.recoveryNonce[msg.sender] = nonce + 1;
         }
         if (sourceFlagged) {
-            // Returns rather than reverts so the ban persists. Registered in
-            // the confirmed-flagged registry too, from this authoritative
-            // read, so a later oracle outage cannot let the holder move a
-            // position (#1123).
+            // Returns rather than reverts so the ban persists. The ban is the
+            // vault's (keyed by the account, so it binds the owner wallet in
+            // force, VLT-173) and lasts while the SOURCE stays flagged: every
+            // read of the account folds the source in (`sanctionsStatus`).
+            // The SOURCE is registered in the confirmed-flagged registry from
+            // this authoritative read, so through a later oracle outage the
+            // account stays barred (`LibVaipakam.confirmedFlagged`), and a
+            // de-list clears it by the ordinary refresh of that source.
             s.vaultBannedSource[msg.sender] = declaredSource;
-            s.sanctionsConfirmedFlagged[msg.sender] = true;
+            s.sanctionsConfirmedFlagged[declaredSource] = true;
             emit VaultBannedFromAdoption(msg.sender, asset, declaredSource, tokenId, amount);
             return;
         }
@@ -353,31 +357,37 @@ contract VaultDepositoryFacet is DiamondReentrancyGuard, DiamondPausable {
      *         your vault then runs that version until you change the pin, or
      *         until governance revokes it. Caller: the vault's manager.
      * @dev    The VaultBeacon holds the pin, verifies `signature` (the vault
-     *         owner's, over vault, id and the beacon's nonce) against the
+     *         owner's, over vault, id, the beacon's nonce and `expiry`, and
+     *         refused after `expiry`, #3973) against the
      *         owner wallet the vault recorded, and applies the change at once,
      *         or after the vault's pin delay (raised by protected mode).
      *         Refused here while the account is locked or in a new
      *         controller's cool-down; the beacon's own delay holds regardless.
+     *         A pin change is a safety setting, so it stays open while the
+     *         platform is paused (#3969, VLT-232). It needs the vault to
+     *         exist already: asking for a pin never creates one.
      */
-    function pinVaultVersion(uint256 id, bytes calldata signature) external nonReentrant whenNotPaused {
+    function pinVaultVersion(uint256 id, uint64 expiry, bytes calldata signature) external nonReentrant {
         LibProtectedAccount.requireManager(msg.sender);
-        address vault = IVaultRoutes(address(this)).getOrCreateUserVault(msg.sender);
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[msg.sender];
+        if (vault == address(0)) revert NoVaultToPin(msg.sender);
         _requirePinnable(msg.sender);
-        VaultBeacon(LibVaipakam.storageSlot().vaultBeacon).requestPin(vault, id, signature);
+        VaultBeacon(LibVaipakam.storageSlot().vaultBeacon).requestPin(vault, id, expiry, signature);
     }
 
     /**
      * @notice Request removing `account`'s vault pin, so the vault runs the
      *         current version again. Caller: the account's manager. Same
-     *         beacon rules as {pinVaultVersion}.
+     *         beacon rules as {pinVaultVersion}, and likewise open while
+     *         the platform is paused (#3969, VLT-232).
      */
-    function unpinVaultVersion(address account, bytes calldata signature) external nonReentrant whenNotPaused {
+    function unpinVaultVersion(address account, uint64 expiry, bytes calldata signature) external nonReentrant {
         LibProtectedAccount.requireManager(account);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address vault = s.userVaipakamVaults[account];
         if (vault == address(0)) revert NoVaultToPin(account);
         _requirePinnable(account);
-        VaultBeacon(s.vaultBeacon).requestUnpin(vault, signature);
+        VaultBeacon(s.vaultBeacon).requestUnpin(vault, expiry, signature);
     }
 
     /// @dev A protected account asks for no pin change while locked or during

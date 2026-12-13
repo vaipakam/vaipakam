@@ -82,9 +82,37 @@ library LaunchList {
             "LaunchList: the launch list has more rows than it may carry"
         );
         require(n != 0, "LaunchList: the launch list has no rows");
+        if (production) _requireFlashReach(json, buf, n);
         out = new Row[](n);
         for (uint256 i; i < n; ++i) {
             out[i] = buf[i];
+        }
+    }
+
+    /// @notice The flash lending row's id.
+    string internal constant FLASH_LENDING = "flash-lending";
+
+    /// @dev Security condition F5 (2026-12-02): where flash lending is on, a
+    ///      flash loan reaches every other feature in the same transaction,
+    ///      so on a production chain every other row resolving `on` must
+    ///      name its flash-reach review in a non-empty `flashReach`. A list
+    ///      that does not is refused, so neither the handover gate nor the
+    ///      launch check can read it as a pass.
+    function _requireFlashReach(string memory json, Row[] memory buf, uint256 n) private view {
+        bool flashOn;
+        for (uint256 i; i < n; ++i) {
+            if (_eq(buf[i].id, FLASH_LENDING) && buf[i].expected == State.On) flashOn = true;
+        }
+        if (!flashOn) return;
+        for (uint256 i; i < n; ++i) {
+            if (buf[i].expected != State.On || _eq(buf[i].id, FLASH_LENDING)) continue;
+            string memory key = string.concat(".rows[", CHEATS.toString(i), "].flashReach");
+            require(
+                CHEATS.keyExistsJson(json, key) && bytes(CHEATS.parseJsonString(json, key)).length != 0,
+                string.concat(
+                    "LaunchList: the row ", buf[i].id, " is on beside flash lending with no flash-reach review (flashReach)"
+                )
+            );
         }
     }
 

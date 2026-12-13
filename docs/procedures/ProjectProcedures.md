@@ -1156,18 +1156,23 @@ A repository-level secret can be read by any workflow that runs, including
 one somebody adds or edits on a pushed branch. CODEOWNERS review (above)
 guards what MERGES, not what a branch RUNS, so it does not cover this. Every
 secret other than `GITHUB_TOKEN` therefore lives in a GitHub Environment
-whose deployment-branch rule admits only `main`, and only the job that needs
-it names that environment. A run of a branch's copy of a workflow, whatever
+whose deployment-branch rule admits only `main` (the release gate's
+environment admits only the release refs), and only the job that needs it
+names that environment. A run of a branch's copy of a workflow, whatever
 the file says, receives none of them.
 
 | Environment | Branch rule | Secrets | Jobs |
 | --- | --- | --- | --- |
-| `main-only` | `main` | `ADD_TO_PROJECT_PAT`, `TG_OPS_BOT_TOKEN`, `TG_OPS_CHAT_ID`, `B2_ARCHIVE_READ_KEY_ID`, `B2_ARCHIVE_READ_KEY`, `B2_LEDGER_KEY_ID`, `B2_LEDGER_KEY`, `CLOUDFLARE_DEPLOY_READ_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` | add-to-project, project-board-reconcile, iteration-kickoff-sync, backup-ledger `watch`, deploy-lag and served-build `probe`, the shared `alert-issue` job, promote-one `candidate`, claude |
+| `main-only` | `main` | `ADD_TO_PROJECT_PAT`, `TG_OPS_BOT_TOKEN`, `TG_OPS_CHAT_ID`, `B2_ARCHIVE_READ_KEY_ID`, `B2_ARCHIVE_READ_KEY`, `B2_LEDGER_KEY_ID`, `B2_LEDGER_KEY`, `CLOUDFLARE_DEPLOY_READ_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `LAUNCH_CHECK_RPC_URLS`, `REVIEW_REPO_TOKEN` | add-to-project, project-board-reconcile, iteration-kickoff-sync, backup-ledger `watch`, deploy-lag and served-build `probe`, the shared `alert-issue` job, promote-one `candidate`, claude, launch-check `chains` and launch-check-chain `probe`, review-findings `report` |
 | `site-production` | `main`, plus a required human reviewer | `CLOUDFLARE_PROMOTE_TOKEN`, `CLOUDFLARE_DEPLOY_READ_TOKEN` | promote-one `promote` |
+| `release-gate` | the `release/*` branches and the `v*` tags | `REVIEW_REPO_TOKEN` | mainnet-gate `review findings closed` |
 
-Each such job also checks `github.ref == 'refs/heads/main'`. That check is
-for a reader; the environment's branch rule is what holds, because a branch
-can edit the check away but cannot change the rule.
+Each `main-only` and `site-production` job also checks
+`github.ref == 'refs/heads/main'`. That check is for a reader; the
+environment's branch rule is what holds, because a branch can edit the check
+away but cannot change the rule. The `release-gate` rule is only as strong as
+the control over who may create a `release/*` branch or a `v*` tag, so both
+are protected by rulesets that admit the owner alone.
 
 Consequences worth knowing:
 
@@ -1181,6 +1186,12 @@ Consequences worth knowing:
   and give the job that reads it `environment:` plus the ref check. A
   reusable workflow reads an environment secret only in its own job that
   names the environment; the caller cannot pass one.
+- **The release gate's findings check runs on the push and the tag, not on
+  the pull request.** A pull request into `release/*` runs on its merge ref,
+  which `release-gate` does not admit, so the job is skipped there and
+  `mainnet-gate-full` accepts that skip on a pull request only. A manual run
+  of the gate must be started on a release branch or tag; on any other ref
+  the findings check is refused by the environment and the gate fails.
 - **Each environment run records a deployment** on the repository's
   Deployments page. That is expected noise, not a release.
 

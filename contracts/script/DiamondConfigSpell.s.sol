@@ -7,6 +7,7 @@ import {console} from "forge-std/console.sol";
 import {ConfigureNFTImageURIs} from "./ConfigureNFTImageURIs.s.sol";
 import {ConfigureOracle} from "./ConfigureOracle.s.sol";
 import {ConfigureRewardReporter} from "./ConfigureRewardReporter.s.sol";
+import {ActivateRewardCustody} from "./ActivateRewardCustody.s.sol";
 import {ConfigureVPFIBuy} from "./ConfigureVPFIBuy.s.sol";
 import {ConfigureVPFIToken} from "./ConfigureVPFIToken.s.sol";
 import {EnvFlag} from "./lib/EnvFlag.sol";
@@ -80,6 +81,9 @@ import {EnvFlag} from "./lib/EnvFlag.sol";
  *           before the reward-messenger lanes are live (no on-chain
  *           dependency on the order, but logically pairs after
  *           Oracle).
+ *        2b. ActivateRewardCustody.fresh (#3971) — straight after the role
+ *           is set: the custody activation reads the role, and the Diamond
+ *           is still in its born-in pause.
  *        3. ConfigureVPFIBuy — sets the VPFI fee-discount price config.
  *           #884: SKIPPED unless CONFIGURE_VPFI_PEG=1. The Phase-1 posture
  *           is peg-UNSET, and pricing VPFI moves the lender hold discount
@@ -173,6 +177,22 @@ contract DiamondConfigSpell is Script {
             console.log("[DiamondConfigSpell] ============================================");
             ConfigureRewardReporter reporter = new ConfigureRewardReporter();
             reporter.run();
+
+            // #3971 — the fresh deploy activates the platform's custody of
+            // reward tokens HERE, once the role above is set and while the
+            // Diamond is still in the pause it was born in. From then on the
+            // reward reads and debits run on the bound holder's attributed
+            // rows, never on whatever VPFI reached the Diamond outside a
+            // step, and `fundRewardPool` (which refuses before activation)
+            // can fund forward. The launch check refuses a reward chain
+            // without it. A chain whose reward ledger has moved is refused
+            // here and goes through the ActivateRewardCustody ceremony.
+            console.log("");
+            console.log("[DiamondConfigSpell] ============================================");
+            console.log("[DiamondConfigSpell] ActivateRewardCustody (fresh deploy)");
+            console.log("[DiamondConfigSpell] ============================================");
+            ActivateRewardCustody custody = new ActivateRewardCustody();
+            custody.fresh();
 
             // #884 — the VPFI discount PEG is OPT-IN, and off by default.
             //

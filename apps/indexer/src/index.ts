@@ -136,6 +136,7 @@ import {
 import { readBodyText } from '@vaipakam/lib/requestBody';
 import { isListedOrigin } from '@vaipakam/lib/originAllowList';
 import { slotRefusalStatus, takeCallerSlot } from '@vaipakam/lib/rateLimit';
+import { serveHolderLookup } from './holderLookup';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { pruneServiceErrors, serviceErrorRetentionDays, withRequestReference } from '@vaipakam/lib/serviceErrors';
 import routeWordList from './routeWords.json';
@@ -418,7 +419,9 @@ const worker = {
             console.warn('[indexer] rate curve skipped this hour: ingest left too little of the allowance.');
             return;
           }
-          return refreshRateCurve(resolved.DB, curveChains, Math.floor(Date.now() / 1000)).catch((err) => {
+          // The reference reading's external reads are asked of the live
+          // budget per network, before they are sent.
+          return refreshRateCurve(resolved, curveChains, Math.floor(Date.now() / 1000), (c) => affords(budget, c)).catch((err) => {
             // eslint-disable-next-line no-console
             console.error('[indexer] rate curve pass failed:', redactedError(err));
           });
@@ -800,7 +803,10 @@ const worker = {
           /^\/offers\/by-current-holder\/(0x[0-9a-fA-F]{40})$/,
         );
         if (byHolder) {
-          return handleOffersByCurrentHolder(req, resolved, byHolder[1]);
+          // #4358 — per-IP budget and a short edge cache (holderLookup.ts).
+          return serveHolderLookup(req, resolved, ctx, () =>
+            handleOffersByCurrentHolder(req, resolved, byHolder[1]),
+          );
         }
         const nearest = url.pathname.match(/^\/offers\/(\d+)\/nearest$/);
         if (nearest) return handleOfferNearest(req, resolved, nearest[1]);
@@ -872,7 +878,10 @@ const worker = {
           /^\/loans\/by-current-holder\/(0x[0-9a-fA-F]{40})$/,
         );
         if (byHolder) {
-          return handleLoansByCurrentHolder(req, resolved, byHolder[1]);
+          // #4358 — per-IP budget and a short edge cache (holderLookup.ts).
+          return serveHolderLookup(req, resolved, ctx, () =>
+            handleLoansByCurrentHolder(req, resolved, byHolder[1]),
+          );
         }
         const byId = url.pathname.match(/^\/loans\/(\d+)$/);
         if (byId) return handleLoanById(req, resolved, byId[1]);

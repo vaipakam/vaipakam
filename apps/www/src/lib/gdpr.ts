@@ -20,6 +20,8 @@
  * has no power to erase blockchain state.
  */
 
+import { stopAnalytics } from './analytics';
+
 interface GdprExport {
   /** ISO timestamp of when the export was generated. */
   exportedAt: string;
@@ -119,5 +121,8 @@ export function deleteMyData(): { localKeysCleared: number; sessionKeysCleared: 
   }
   clearStorage(window.localStorage);
   clearStorage(window.sessionStorage);
+  // Erasing the stored consent withdraws it (#4389): stop analytics in this
+  // tab and delete its `_ga` cookies, so nothing outlives the choice.
+  stopAnalytics();
   return { localKeysCleared: localCount, sessionKeysCleared: sessionCount };
 }

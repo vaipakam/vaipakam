@@ -84,7 +84,7 @@ In dem Moment, in dem die Annahme erfolgt:
   Rückzahlung geschuldet"
 - Die Kreditlaufzeit-Uhr beginnt zu ticken
 
-Eine kleine **Kreditinitiierungsgebühr** (nach Laufzeit des Kredits; siehe die Gebühren unten) wird vom verliehenen
+Eine kleine **Kreditinitiierungsgebühr** (siehe die Gebühren unten) wird vom verliehenen
 Betrag abgezogen und an die Protokoll-Treasury weitergeleitet. Der
 Kreditnehmer erhält also `{liveValue:exampleBorrowerReceives}` USDC, nicht 1.000. (Wer **VPFI** hält, zahlt eine
 geringere Gebühr — sofern die Rabatt-Einstellung aktiviert ist und das
@@ -105,19 +105,19 @@ Er klickt auf **Zurückzahlen**, unterschreibt eine Transaktion, und
 1.006,58 USDC fließen in die Kreditabwicklung. Daraus:
 
 - Sie erhalten **`{liveValue:exampleLenderNet}` USDC** (Hauptbetrag + Zinsen abzüglich
-  einer Renditegebühr von `{liveValue:treasuryFeeBps}` % nur auf den Zinsanteil)
-- Die Treasury erhält **`{liveValue:exampleTreasuryYieldFee}` USDC** als Renditegebühr
+  einer Zinsgebühr von `{liveValue:treasuryFeeBps}` % nur auf den Zinsanteil)
+- Die Treasury erhält **`{liveValue:exampleTreasuryYieldFee}` USDC** als Zinsgebühr
 - Das WETH des Kreditnehmers wird entsperrt
 
 Diese Beträge sind auf den Cent gerundet. Die exakten Zinsen betragen
-6,575342 USDC und die exakte Renditegebühr `{liveValue:exampleTreasuryYieldFeeExact}` USDC. Wer eine
+6,575342 USDC und die exakte Zinsgebühr `{liveValue:exampleTreasuryYieldFeeExact}` USDC. Wer eine
 gerundete Zahl von einer anderen abzieht, landet deshalb einen Cent
 daneben — abgerechnet wird mit den ungerundeten Beträgen.
 
 In Ihrem Dashboard sehen Sie einen **Beanspruchen**-Button. Sie
-klicken, und die `{liveValue:exampleLenderNet}` USDC wandern aus der Abwicklung in Ihr
-Wallet. Der Kreditnehmer klickt auf Beanspruchen und sein WETH
-wandert in sein Wallet. Der Kredit ist abgeschlossen.
+klicken, und die `{liveValue:exampleLenderNet}` USDC wandern in Ihren eigenen
+Vault. Der Kreditnehmer klickt auf Beanspruchen und sein WETH
+wandert in seinen eigenen Vault. Der Kredit ist abgeschlossen.
 
 ### Schritt 4 — Was, wenn der Kreditnehmer nicht zurückzahlt?
 
@@ -179,15 +179,11 @@ es dann erneut listen oder zurück in sein Wallet beanspruchen.
 
 ---
 
-## Was schützt mich?
+## Was das Protokoll tut und welches Risiko bleibt
 
-Verleihen und Leihen auf Vaipakam ist nicht risikofrei. Aber das
-Protokoll hat mehrere eingebaute Schichten:
+Verleihen und Leihen auf Vaipakam ist mit Risiken verbunden: Fehler in Smart Contracts, Preisbewegungen und dünne Märkte können Sie Geld kosten. Das Protokoll hat mehrere eingebaute Schichten, und jede hat ihre Grenzen:
 
-- **Vault pro Nutzer.** Ihre Vermögenswerte liegen in
-  Ihrem eigenen Tresor. Das Protokoll bündelt sie nie mit Mitteln
-  anderer Nutzer. Das bedeutet, ein Bug, der einen anderen Nutzer
-  betrifft, kann Sie nicht leerräumen.
+- **Vault pro Nutzer.** Ihre Vermögenswerte liegen in Ihrem eigenen Tresor, einem Smart Contract, der Ihrer Wallet gehört, und werden nie mit Mitteln anderer Nutzer vermischt. Nur Sie können daraus abheben. Die Plattform bewegt, was er enthält, nur im Rahmen der Kredite und Angebote, denen Sie zustimmen, und jede Änderung am Code des Tresors wird mindestens 7 Tage vor ihrem Inkrafttreten angekündigt. Eine Pause, der Kontoschutz oder das Abhebungslimit können eine Abhebung verzögern.
 - **Health Factor-Durchsetzung.** Ein Kredit kann nur starten, wenn
   die Sicherheit mindestens das 1,5-fache des Kreditwertes bei der
   Erstellung wert ist. Bewegt sich der Preis mitten im Kredit gegen
@@ -225,22 +221,19 @@ nicht annehmen, bis Sie das Zustimmungskästchen ankreuzen.
 
 Zwei Gebühren, beide klein:
 
-- **Renditegebühr — `{liveValue:treasuryFeeBps}` %** der **Zinsen**,
+- **Zinsgebühr — `{liveValue:treasuryFeeBps}` %** der **Zinsen**,
   die Sie als Kreditgeber verdienen (nicht des Hauptbetrags). Bei
   einem 30-Tage-Kredit zu 8 % APR über 1.000 USDC verdient der
   Kreditgeber ~6,58 USDC Zinsen, davon sind ~0,132 USDC die
-  Renditegebühr beim Standard-Satz.
-- **Kreditinitiierungsgebühr** — ein Anteil des Verleihbetrags, der
-  von der Laufzeit des Kredits abhängt, vom Kreditnehmer bei der
-  Erstellung gezahlt: `{liveValue:loanInitiationFeeBps}` % für eine Laufzeit bis
-  `{liveValue:lifBaseTermDays}` Tage, gleichmäßig steigend auf `{liveValue:lifYearlyBps}` % bei
-  `{liveValue:lifYearDays}` Tagen, darüber hinaus `{liveValue:lifYearlyBps}` % je
-  `{liveValue:lifYearDays}` Tage Laufzeit, anteilig. Beim 30-Tage-Kredit über
-  1.000 USDC oben sind das `{liveValue:exampleInitiationFee}` USDC.
+  Zinsgebühr beim Standard-Satz.
+- **Kreditinitiierungsgebühr** — eine einmalige Gebühr auf den
+  Verleihbetrag, vom Kreditnehmer bei der Erstellung gezahlt. Ihr
+  Tarif wird vor dem Start überarbeitet. Beim 30-Tage-Kredit über
+  1.000 USDC oben sind das nach heutigen Einstellungen `{liveValue:exampleInitiationFee}` USDC.
 
 Beide Gebühren können um **bis zu `{liveValue:tier4DiscountBps}` %
 rabattiert** werden, indem Sie VPFI im Vault halten (siehe unten).
-Bei Default oder Liquidation wird keine Renditegebühr auf
+Bei Default oder Liquidation wird keine Zinsgebühr auf
 zurückgewonnene Zinsen erhoben — das Protokoll profitiert nicht von
 einem gescheiterten Kredit.
 
@@ -259,7 +252,7 @@ zwei Zahlen oben.
 > jedes anderen Tokens auf derselben Chain zahlen würden. Der Betrag
 > hängt von der Chain und der Netzwerk-Auslastung im Moment ab,
 > nicht von der Größe Ihres Kredits. Die obigen Protokollgebühren
-> (Renditegebühr `{liveValue:treasuryFeeBps}` %
+> (Zinsgebühr `{liveValue:treasuryFeeBps}` %
 > und Kreditinitiierungsgebühr)
 > sind vollständig getrennt vom Netzwerk-Gas und die einzigen, die
 > das Protokoll selbst erhebt.
@@ -331,7 +324,7 @@ Zwei Wege:
 
 Vaipakam läuft als unabhängige Bereitstellung auf jeder
 unterstützten Chain: **Ethereum**, **Base**, **Arbitrum**,
-**Optimism**, **Polygon**.
+**Optimism**, **Polygon**, **BNB Chain**.
 
 Ein auf Base eröffneter Kredit wird auf Base abgewickelt. Ein auf
 Arbitrum eröffneter Kredit wird auf Arbitrum abgewickelt. Es gibt
@@ -361,10 +354,10 @@ Wenn Sie **leihen** wollen:
 2. Durchsuchen Sie das **Angebotsbuch** nach einem Angebot, das zu
    Ihrer Sicherheit und dem APR passt, den Sie zahlen können.
 3. Klicken Sie auf **Annehmen**, unterschreiben Sie zwei
-   Transaktionen, und Sie erhalten den Kreditbetrag in Ihrem Wallet
+   Transaktionen, und Sie erhalten den Kreditbetrag in Ihrem eigenen Vault
    (abzüglich der Kreditinitiierungsgebühr).
 4. Zahlen Sie vor dem Fälligkeitsdatum plus Karenzzeit zurück. Ihre
-   Sicherheit wird zurück in Ihr Wallet entsperrt.
+   Sicherheit wird in Ihrem eigenen Vault entsperrt.
 
 Wenn Sie ein NFT **mieten oder listen** wollen:
 

@@ -47,6 +47,9 @@ export interface PartialReview {
   /** The effective due date; null when unread. */
   maturity: bigint | null;
   borrowerLock: number | null;
+  /** #4245 — whether the pending swap-to-repay order can no longer fill;
+   *  null when none is pending or unread. */
+  swapOrderDead: boolean | null;
   refinanceLive: boolean | null;
   /** The principal part chosen. */
   amount: bigint;
@@ -155,6 +158,7 @@ export async function readPartialReview(
       graceEnd: facts.graceEnd,
       chainNow: payoff.chainNow,
       borrowerLock: facts.borrowerLock,
+      swapOrderDead: facts.swapOrderDead,
       refinanceLive: facts.refinance ? facts.refinance.live : null,
     },
     account,
@@ -170,6 +174,7 @@ export async function readPartialReview(
     graceEnd: facts.graceEnd,
     maturity: facts.maturity,
     borrowerLock: facts.borrowerLock,
+    swapOrderDead: facts.swapOrderDead,
     refinanceLive: facts.refinance ? facts.refinance.live : null,
     amount,
     floor,
@@ -215,6 +220,7 @@ export function partialChanged(a: PartialReview, b: PartialReview, copy: Pick<Co
     a.lenderHolder !== b.lenderHolder ||
     a.borrowerHolder !== b.borrowerHolder ||
     a.borrowerLock !== b.borrowerLock ||
+    a.swapOrderDead !== b.swapOrderDead ||
     a.graceEnd !== b.graceEnd ||
     a.refinanceLive !== b.refinanceLive
   )

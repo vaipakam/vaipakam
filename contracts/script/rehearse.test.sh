@@ -34,10 +34,72 @@ echo "KEY ${DEPLOYER_PRIVATE_KEY:-unset}"
 mkdir -p "contracts/$VAIPAKAM_REHEARSAL_ROOT/$1"
 echo "{}" > "contracts/$VAIPAKAM_REHEARSAL_ROOT/$1/$3.json"
 [ -n "${STUB_FAIL_PHASE:-}" ] && [ "$3" = "$STUB_FAIL_PHASE" ] && { echo "phase failed"; exit 7; }
+# abi-sync builds the run's bundle in the scratch folder, as the real phase does.
+if [ "$3" = abi-sync ] && [ -z "${STUB_NO_BUNDLE:-}" ]; then
+  mkdir -p "contracts/$VAIPAKAM_REHEARSAL_ROOT/.bundle/contracts-pkg/src"
+  echo "{}" > "contracts/$VAIPAKAM_REHEARSAL_ROOT/.bundle/contracts-pkg/src/deployments.json"
+fi
 [ -n "${STUB_WRITE_OUTSIDE:-}" ] && echo x > "$STUB_WRITE_OUTSIDE"
 exit 0
 S
-chmod +x "$WORK/bin/stub-ok" "$WORK/deploy"
+# The off-chain runners' stubs (#3894): each records the env it saw and writes
+# the report the real runner writes; STUB_OFFCHAIN_FAIL=<chain>,
+# STUB_D1_FAIL and STUB_PUBLISH_FAIL make one fail.
+cat > "$WORK/bin/d1" <<'S'
+#!/usr/bin/env bash
+echo "D1 root=$VAIPAKAM_REHEARSAL_ROOT rehearsal=$VAIPAKAM_REHEARSAL"
+[ -n "${STUB_D1_FAIL:-}" ] && { echo "migration 0099 failed"; exit 1; }
+exit 0
+S
+cat > "$WORK/bin/offchain" <<'S'
+#!/usr/bin/env bash
+case "$VAIPAKAM_REHEARSAL_RPC_URL" in *:1) slug=base-sepolia ;; *:2) slug=arb-sepolia ;; *) slug=unknown ;; esac
+echo "OFFCHAIN rpc=$VAIPAKAM_REHEARSAL_RPC_URL root=$VAIPAKAM_REHEARSAL_ROOT desired=$VAIPAKAM_REHEARSAL_DESIRED_STATE"
+mkdir -p "$VAIPAKAM_REHEARSAL_ROOT/reports"
+passed=true; [ "${STUB_OFFCHAIN_FAIL:-}" = "$slug" ] && passed=false
+cat > "$VAIPAKAM_REHEARSAL_ROOT/reports/offchain-$slug.json" <<J
+{"passed":$passed,"keeper":{"passes":[{"pass":"graceDefault","result":"ran","ms":1},
+ {"pass":"assetRankings","result":"not-rehearsed","ms":1,"services":["api.coingecko.com"],"detail":null},
+ {"pass":"priceCheckpoint","result":"$([ "$passed" = true ] && echo ran || echo failed)","ms":1,"detail":"reverted"}]},
+ "failures":[],"forkChanges":{"blocksMined":3,"botKeys":{"funded":[{"address":"0x1","wei":"1"}],"roleGrants":[{"role":"KEEPER_ROLE"}]}}}
+J
+[ "$passed" = true ] || exit 1
+exit 0
+S
+cat > "$WORK/bin/publish" <<'S'
+#!/usr/bin/env bash
+mkdir -p "$VAIPAKAM_REHEARSAL_ROOT/reports"
+ok=true; [ -n "${STUB_PUBLISH_FAIL:-}" ] && ok=false
+echo "{\"results\":[{\"worker\":\"@vaipakam/keeper\",\"ok\":$ok,\"exit\":$([ $ok = true ] && echo 0 || echo 1)}],\"passed\":$ok}" \
+  > "$VAIPAKAM_REHEARSAL_ROOT/reports/publish-dry.json"
+[ "$ok" = true ]
+S
+# The smoke stage's stubs (#3896): cast answers the key, address, balance and
+# block calls offline; the module runner records what it was handed and
+# prints a test key, which the redactor must replace. STUB_SMOKE_FAIL=<module>
+# and STUB_FUND_FAIL make one fail.
+cat > "$WORK/bin/cast" <<'S'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "wallet new") printf '{"schema_version":1,"success":true,"data":[{"address":"0x0","private_key":"0x%064x"}]}\n' "$RANDOM$RANDOM$RANDOM" ;;
+  "wallet address") k="${4#0x}"; echo "0x${k: -40}" ;;
+  "block latest") echo 1700000000 ;;
+  rpc*) echo "$*" >> "$STUB_CAST_LOG"; [ -z "${STUB_FUND_FAIL:-}" ] ;;
+  *) exit 3 ;;
+esac
+S
+cat > "$WORK/bin/smoke" <<'S'
+#!/usr/bin/env bash
+echo "SMOKE url=$1 module=$2 clock=$STAGED_CLOCK_CMD urls=$RH_CLOCK_URLS root=$VAIPAKAM_REHEARSAL_ROOT"
+echo "LENDER KEY $SMOKE_LENDER_PRIVATE_KEY"
+[ "${STUB_SMOKE_FAIL:-}" = "$2" ] && { echo "stage reverted"; exit 1; }
+exit 0
+S
+mkdir -p "$WORK/flows"
+echo 'contract FlowsA is PositiveFlowsStaged {}' > "$WORK/flows/FlowsA.s.sol"
+echo 'contract FlowsB is PositiveFlowsStaged {}' > "$WORK/flows/FlowsB.s.sol"
+echo 'contract NotStaged {}' > "$WORK/flows/NotStaged.s.sol"
+chmod +x "$WORK/bin/stub-ok" "$WORK/deploy" "$WORK/bin/d1" "$WORK/bin/offchain" "$WORK/bin/publish" "$WORK/bin/cast" "$WORK/bin/smoke"
 printf 'DEPLOYER_ADDRESS=0x3333333333333333333333333333333333333333\nADMIN_ADDRESS=0x4444444444444444444444444444444444444444\nDEPLOYER_PRIVATE_KEY=0xnotloaded\nBASE_SEPOLIA_RPC_URL=https://p.example/v2/SECRETKEY\nCCIP_ROUTER_BASE_SEPOLIA="0x00000000000000000000000000000000000000a0" # the router\n' > "$WORK/.env"
 
 fails=0
@@ -54,6 +116,8 @@ drive() {
   OUT=$(env "$@" RH_SKIP_FORKS=1 RH_FAKE_FORKS="base-sepolia=http://127.0.0.1:1 arb-sepolia=http://127.0.0.1:2" \
     RH_FORGE="$WORK/bin/stub-ok" RH_PREDEPLOY="$WORK/bin/stub-ok" RH_LAYOUT_GUARD="$WORK/bin/stub-ok.mjs" \
     RH_NODE=node RH_DEPLOY_SCRIPT="$WORK/deploy" RH_ENV_FILE="$WORK/.env" RH_READBACK="$WORK/bin/readback.mjs" \
+    RH_CAST="$WORK/bin/cast" RH_SMOKE_RUN="$WORK/bin/smoke" RH_FLOWS_DIR="$WORK/flows" STUB_CAST_LOG="$WORK/cast.log" \
+    RH_INDEXER_DB="${RH_INDEXER_DB:-$WORK/bin/d1}" RH_OFFCHAIN="${RH_OFFCHAIN:-$WORK/bin/offchain}" RH_PUBLISH_DRY="${RH_PUBLISH_DRY:-$WORK/bin/publish}" \
     bash "$HERE/rehearse.sh" --plan "$WORK/plan-$name" --run "t-$name-$$" 2>&1)
   RC=$?
 }
@@ -76,7 +140,8 @@ chains base-sepolia arb-sepolia
 step base-sepolia preflight
 step base-sepolia contracts --confirm-i-have-multisig-ready
 step arb-sepolia contracts --confirm-i-have-multisig-ready
-step base-sepolia ccip-wire'
+step base-sepolia ccip-wire
+step base-sepolia abi-sync'
 
 drive good "$GOOD"
 [ "$RC" -eq 0 ] && ok "a good plan passes" || { bad "a good plan failed (rc $RC)"; echo "$OUT" | tail -20; }
@@ -102,6 +167,70 @@ rb="$RUNDIR/logs/readback.log"
 grep -q "ARGS $WORK/desired.json --records deployments/.forge-test/rehearsal/t-good-$$ --json $RUNDIR/readback.json --env-file $WORK/.env --rpc base-sepolia=http://127.0.0.1:1 --rpc arb-sepolia=http://127.0.0.1:2" "$rb" \
   && ok "the readback reads the plan's desired file, the scratch records and every fork" || bad "readback arguments: $(head -1 "$rb" 2>/dev/null)"
 grep -q "2 rows: 2 met or info" "$RUNDIR/report.md" && ok "the report carries the readback's summary" || bad "no readback summary in the report"
+
+# The off-chain stage (#3896 wiring the #3894 runners).
+grep -q "D1 root=deployments/.forge-test/rehearsal/t-good-$$ rehearsal=1" "$RUNDIR/logs/offchain-d1.log" \
+  && ok "the off-chain stage builds the indexer's local database under the run's root" || bad "d1: $(head -1 "$RUNDIR/logs/offchain-d1.log" 2>/dev/null)"
+grep -q "OFFCHAIN rpc=http://127.0.0.1:1 root=deployments/.forge-test/rehearsal/t-good-$$ desired=$WORK/desired.json" "$RUNDIR/logs/offchain-base-sepolia.log" \
+  && grep -q "OFFCHAIN rpc=http://127.0.0.1:2 " "$RUNDIR/logs/offchain-arb-sepolia.log" \
+  && ok "the off-chain runner runs once per fork, with the run's root and the desired file" || bad "offchain: $(cat "$RUNDIR"/logs/offchain-*-sepolia.log 2>/dev/null | head -2)"
+grep -q "## Off-chain stage" "$RUNDIR/report.md" && grep -q "base-sepolia: passed. Keeper passes: 2 ran, 0 not armed, 1 not rehearsed, 0 failed" "$RUNDIR/report.md" \
+  && ok "the report counts each chain's keeper passes" || bad "no off-chain section: $(grep -A3 'Off-chain' "$RUNDIR/report.md")"
+grep -q "not rehearsed: assetRankings, which reaches api.coingecko.com" "$RUNDIR/report.md" \
+  && ok "a pass that reaches an outside service is named as not rehearsed" || bad "not-rehearsed pass not named"
+grep -q "changed on the fork: 1 bot key(s) made for the run and funded, 1 role grant(s), 3 block(s) mined" "$RUNDIR/report.md" \
+  && ok "the report lists what the stage changed on the fork" || bad "fork changes not listed"
+grep -q "Publish dry runs: 1 of 1 Worker(s) built, nothing published" "$RUNDIR/report.md" \
+  && ok "the report carries the publish dry runs" || bad "publish dry runs not reported"
+! grep -q "the run stopped before the off-chain stage" "$RUNDIR/report.md" \
+  && ok "a run that reached the stage does not list it as not run" || bad "the stage is listed as not run"
+
+# The smoke stage (#3896).
+grep -q "SMOKE url=http://127.0.0.1:2 module=FlowsB clock=.*rehearsal-clock.sh urls=http://127.0.0.1:1 http://127.0.0.1:2 root=deployments/.forge-test/rehearsal/t-good-$$" "$RUNDIR/logs/smoke-arb-sepolia-FlowsB.log" \
+  && ok "each flow module runs on each fork, with the all-forks clock" || bad "smoke: $(head -1 "$RUNDIR/logs/smoke-arb-sepolia-FlowsB.log" 2>/dev/null)"
+[ ! -e "$RUNDIR/logs/smoke-base-sepolia-NotStaged.log" ] && ok "only the staged modules run" || bad "a module that is not staged ran"
+if grep -q "LENDER KEY \${SMOKE_LENDER_PRIVATE_KEY}" "$RUNDIR/logs/smoke-base-sepolia-FlowsA.log" && ! grep -rqE "LENDER KEY 0x[0-9a-f]{64}" "$RUNDIR"; then
+  ok "the actors' keys made for the run never reach a log"
+else
+  bad "an actor key reached a log: $(grep 'LENDER KEY' "$RUNDIR/logs/smoke-base-sepolia-FlowsA.log")"
+fi
+grep -q "| base-sepolia | FlowsA | passed |" "$RUNDIR/report.md" && grep -q "four test actors made for the run" "$RUNDIR/report.md" \
+  && ok "the report lists each flow's result and what the stage changed" || bad "no smoke section in the report"
+! grep -q "the run stopped before the smoke stage" "$RUNDIR/report.md" && ok "a run that reached the smoke stage does not list it as not run" || bad "smoke listed as not run"
+
+drive smokefail "$GOOD" STUB_SMOKE_FAIL=FlowsA
+[ "$RC" -ne 0 ] && grep -q '"failedStage": "smoke (base-sepolia:FlowsA arb-sepolia:FlowsA)"' "$RUNDIR/verdict.json" \
+  && [ -f "$RUNDIR/logs/smoke-arb-sepolia-FlowsB.log" ] \
+  && ok "a failing flow fails the run, named by chain and module, after every flow ran" || bad "a failing flow: rc $RC $(grep failedStage "$RUNDIR/verdict.json")"
+grep -q "| base-sepolia | FlowsA | \*\*failed\*\* |" "$RUNDIR/report.md" && ok "the report marks the failed flow" || bad "failed flow not marked"
+
+drive narrowed "$GOOD" RH_SMOKE_MODULES=FlowsA
+[ "$RC" -ne 0 ] && grep -q "the smoke stage ran only the modules RH_SMOKE_MODULES named (FlowsA)" "$RUNDIR/report.md" \
+  && [ ! -f "$RUNDIR/logs/smoke-base-sepolia-FlowsB.log" ] \
+  && ok "a narrowed smoke run runs only its modules and is never green" || bad "a narrowed smoke run passed: rc $RC"
+
+drive fundfail "$GOOD" STUB_FUND_FAIL=1
+[ "$RC" -ne 0 ] && grep -q '"failedStage": "smoke (funding' "$RUNDIR/verdict.json" \
+  && ok "an actor that cannot be funded stops the stage" || bad "a funding failure passed: rc $RC"
+
+drive offfail "$GOOD" STUB_OFFCHAIN_FAIL=base-sepolia
+[ "$RC" -ne 0 ] && grep -q '"failedStage": "offchain (base-sepolia)"' "$RUNDIR/verdict.json" \
+  && ok "a failing keeper pass on one fork fails the run, named by chain" || bad "an off-chain failure passed: rc $RC $(grep failedStage "$RUNDIR/verdict.json")"
+[ -f "$RUNDIR/logs/offchain-arb-sepolia.log" ] && grep -q "failed: priceCheckpoint: reverted" "$RUNDIR/report.md" \
+  && ok "every fork runs after a failed one, and the failed pass is named" || bad "later forks skipped or the failure unnamed"
+
+drive d1fail "$GOOD" STUB_D1_FAIL=1
+[ "$RC" -ne 0 ] && grep -q '"failedStage": "offchain (the indexer.s local database)"' "$RUNDIR/verdict.json" \
+  && [ ! -f "$RUNDIR/logs/offchain-base-sepolia.log" ] \
+  && ok "a database that does not build stops the stage before any fork" || bad "a failed database build: rc $RC"
+
+drive pubfail "$GOOD" STUB_PUBLISH_FAIL=1
+[ "$RC" -ne 0 ] && grep -q '"failedStage": "offchain (publish dry runs)"' "$RUNDIR/verdict.json" \
+  && ok "a publish dry run that fails fails the run" || bad "a failed dry run passed: rc $RC"
+
+drive nobundle "$GOOD" STUB_NO_BUNDLE=1
+[ "$RC" -ne 0 ] && grep -q "the plan built no deployments bundle" "$RUNDIR/report.md" \
+  && ok "a plan that builds no bundle leaves the off-chain stage not covered, never green" || bad "no bundle passed: rc $RC"
 
 drive rbfail "$GOOD" STUB_READBACK_FAIL=1
 [ "$RC" -ne 0 ] && grep -q '"failedStage": "readback' "$RUNDIR/verdict.json" \
@@ -151,7 +280,7 @@ echo "RELAY $*"
 exit 0
 S
 chmod +x "$WORK/bin/relay"
-RELAY_PLAN="$DESIRED_LINE"$'\nchains base-sepolia arb-sepolia\nrelay base-sepolia arb-sepolia'
+RELAY_PLAN="$DESIRED_LINE"$'\nchains base-sepolia arb-sepolia\nrelay base-sepolia arb-sepolia\nstep base-sepolia abi-sync'
 drive relay "$RELAY_PLAN" RH_RELAY="$WORK/bin/relay"
 [ "$RC" -eq 0 ] && grep -q "RELAY install --state $RUNDIR/relay base-sepolia=http://127.0.0.1:1@0 arb-sepolia=http://127.0.0.1:2@0" "$RUNDIR/logs/relay-install.log" \
   && ok "the relay is installed once across every fork before the steps" || { bad "relay install: rc $RC $(head -1 "$RUNDIR/logs/relay-install.log" 2>/dev/null)"; echo "$OUT" | tail -5; }

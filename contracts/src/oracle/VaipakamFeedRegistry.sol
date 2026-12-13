@@ -6,6 +6,7 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {IFeedRegistryPairBase} from "../interfaces/IFeedRegistryPairBase.sol";
+import {LibSafeRead} from "./LibSafeRead.sol";
 
 /**
  * @title  VaipakamFeedRegistry
@@ -712,11 +713,11 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     /// @dev `decimals()` answered with exactly one word that fits a uint8.
     function _readDecimals(address target) private view returns (bool ok, uint8 dec) {
         if (target.code.length == 0) return (false, 0);
-        (bool success, bytes memory ret) =
-            target.staticcall{gas: PROBE_GAS}(abi.encodeWithSignature("decimals()"));
-        if (!success || ret.length != 32) return (false, 0);
-        uint256 v = abi.decode(ret, (uint256));
-        if (v > type(uint8).max) return (false, 0);
+        (bool success, uint256 v) =
+            LibSafeRead.uintWord(target, abi.encodeWithSignature("decimals()"), PROBE_GAS, 8);
+        if (!success) return (false, 0);
+        // safe: `v` fits 8 bits, checked by the safe read.
+        // forge-lint: disable-next-line(unsafe-typecast)
         return (true, uint8(v));
     }
 
@@ -724,9 +725,12 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     ///      `pair`. The decode is bounds-checked by hand, so a malformed
     ///      reply reads as a mismatch instead of reverting the whole check.
     function _descriptionIs(address feed, string calldata pair) private view returns (bool) {
-        (bool success, bytes memory ret) =
-            feed.staticcall{gas: PROBE_GAS}(abi.encodeWithSignature("description()"));
-        if (!success || ret.length < 64) return false;
+        // A well-formed reply holding `pair` is exactly its offset, its
+        // length and its words; nothing past that length is copied.
+        uint256 want = 64 + ((bytes(pair).length + 31) / 32) * 32;
+        (bool success, uint256 size, bytes memory ret) =
+            LibSafeRead.readUpTo(feed, abi.encodeWithSignature("description()"), PROBE_GAS, want);
+        if (!success || size != want) return false;
         uint256 offset;
         uint256 len;
         assembly ("memory-safe") {
@@ -750,8 +754,8 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     ///      seconds ago.
     function _liveWithin(address feed, uint32 heartbeat) private view returns (bool) {
         (bool success, bytes memory ret) =
-            feed.staticcall{gas: PROBE_GAS}(abi.encodeWithSignature("latestRoundData()"));
-        if (!success || ret.length != 160) return false;
+            LibSafeRead.read(feed, abi.encodeWithSignature("latestRoundData()"), PROBE_GAS, 160);
+        if (!success) return false;
         // Decoded as five full words: a uint80 decode would REVERT on a
         // malformed round id instead of reading the feed as not live.
         (, int256 answer,, uint256 updatedAt,) = abi.decode(ret, (uint256, int256, uint256, uint256, uint256));

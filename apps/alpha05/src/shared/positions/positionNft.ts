@@ -6,9 +6,11 @@
  */
 import { DEPLOYMENTS } from '@vaipakam/contracts/deployments';
 import {
+  POSITION_ROUTE,
   PositionRetiredError,
   positionNftSurfaceForDiamond,
   positionRouteCall,
+  positionRouteDeadCall,
   readPositionOwner,
   type PositionNftSurface,
 } from '@vaipakam/lib/positionNft';
@@ -57,6 +59,35 @@ export async function readLiveHolderOrNull(
 /** The open route on `tokenId` (`positionRoute` on the Diamond). */
 export function positionRouteCallFor(diamond: string, tokenId: bigint) {
   return positionRouteCall(positionNftForDiamond(diamond), tokenId);
+}
+
+/** #4245 — whether the `reason` route on `tokenId` can no longer complete
+ *  (`isPositionRouteDead` on the Diamond). */
+export function positionRouteDeadCallFor(diamond: string, tokenId: bigint, reason: number) {
+  return positionRouteDeadCall(positionNftForDiamond(diamond), tokenId, reason);
+}
+
+/** The borrower position's open route (`lock`, a `POSITION_ROUTE`
+ *  ordinal) and, when that route is a pending swap-to-repay order, whether
+ *  the order can no longer fill because the position moved after it was
+ *  placed (`swapOrderDead`, #4245). Each null when the contract gave no
+ *  answer; `swapOrderDead` is also null when no order is pending. A failed
+ *  source throws, as every read on the own rail does. */
+export interface BorrowerRoute {
+  lock: number | null;
+  swapOrderDead: boolean | null;
+}
+
+export async function readBorrowerRoute(
+  client: { readContract: (args: any) => Promise<unknown> },
+  diamond: string,
+  tokenId: bigint,
+): Promise<BorrowerRoute> {
+  const raw = await answerOrNull(client.readContract(positionRouteCallFor(diamond, tokenId)));
+  const lock = raw === null ? null : Number(raw);
+  if (lock !== POSITION_ROUTE.SwapToRepayIntent) return { lock, swapOrderDead: null };
+  const dead = await answerOrNull(client.readContract(positionRouteDeadCallFor(diamond, tokenId, lock)) as Promise<boolean>);
+  return { lock, swapOrderDead: dead };
 }
 
 /** #3721 — the address `tokenId` is approved for transfer to (`getApproved`

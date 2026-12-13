@@ -186,10 +186,23 @@ export function MatchBand({
         throw new Error(text.noLongerMatchable);
       }
       // 3) The write.
-      await write('matchOffers', [
-        BigInt(pair!.lenderOfferId),
-        BigInt(pair!.borrowerOfferId),
-      ]);
+      // #4321 — the loan this match opens, for the network fee card: the
+      // matched amount the live preview just read, in the lender offer's
+      // lending asset.
+      const lenderRow = ladder.asks
+        .flatMap((l) => l.offers)
+        .find((o) => Number(o.offerId) === pair!.lenderOfferId);
+      await write(
+        'matchOffers',
+        [BigInt(pair!.lenderOfferId), BigInt(pair!.borrowerOfferId)],
+        {
+          loanStep: {
+            loan: lenderRow
+              ? { asset: lenderRow.lendingAsset as `0x${string}`, amount: livePreview.matchAmount }
+              : null,
+          },
+        },
+      );
       setDoneKey(pairKey);
       void queryClient.invalidateQueries({ queryKey: ['deskBook'] });
       void queryClient.invalidateQueries({ queryKey: ['deskMarkets'] });

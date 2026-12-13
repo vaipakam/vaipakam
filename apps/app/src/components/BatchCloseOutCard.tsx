@@ -26,6 +26,7 @@ import { copy } from '../content/copy';
 import { useActiveChain } from '../chain/useActiveChain';
 import { useMode } from '../app/ModeContext';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import { batchLoanFeeStep } from '../data/networkFeeConfirm';
 import {
   ensureAllowance,
   trackApproval,
@@ -196,7 +197,13 @@ export function BatchCloseOutCard({
           const { receipt } = await write(
             'multicall',
             [encodeBestEffort(ids.map((id) => ({ functionName, args: [BigInt(id)] })))],
-            { onSubmitted: (hash) => (submitted = hash) },
+            {
+              onSubmitted: (hash) => (submitted = hash),
+              // #4321 — the network fee card states the loans this send
+              // changes: their outstanding principal together (one lending
+              // asset per group) and how many there are.
+              loanStep: batchLoanFeeStep(ids.map((id) => byId.get(id)!)),
+            },
           );
           mined = { block: receipt.blockNumber, logs: receipt.logs };
         } catch (err) {

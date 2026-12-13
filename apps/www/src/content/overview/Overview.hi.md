@@ -78,7 +78,7 @@ Accept होते ही:
   वापस मिलना है"
 - Loan clock चलना शुरू हो जाता है
 
-Loaned amount से एक छोटी **Loan Initiation Fee** (loan की अवधि से तय; नीचे fees देखें) ली जाती है और
+Loaned amount से एक छोटी **Loan Initiation Fee** (नीचे fees देखें) ली जाती है और
 protocol treasury को भेजी जाती है। इसलिए borrower को 1,000 नहीं, `{liveValue:exampleBorrowerReceives}`
 USDC मिलते हैं। (**VPFI** रखने पर यह fee कम हो जाती है — बशर्ते borrower ने
 discount सेटिंग चालू कर रखी हो और उधार दिया गया asset liquid हो — इसलिए
@@ -98,18 +98,18 @@ Interest = 1,000 USDC × 8% × (30 / 365) = ~6.58 USDC
 USDC loan settlement में move होते हैं। इसमें से:
 
 - आपको **`{liveValue:exampleLenderNet}` USDC** मिलते हैं (principal + interest, interest
-  वाले हिस्से पर केवल `{liveValue:treasuryFeeBps}`% Yield Fee घटाकर)
-- Treasury को **`{liveValue:exampleTreasuryYieldFee}` USDC** Yield Fee के रूप में मिलते हैं
+  वाले हिस्से पर केवल `{liveValue:treasuryFeeBps}`% ब्याज शुल्क घटाकर)
+- Treasury को **`{liveValue:exampleTreasuryYieldFee}` USDC** ब्याज शुल्क के रूप में मिलते हैं
 - Borrower का WETH unlock हो जाता है
 
 ये आंकड़े cent तक round किए गए हैं। सटीक interest 6.575342 USDC है और
-सटीक Yield Fee `{liveValue:exampleTreasuryYieldFeeExact}` USDC, इसलिए एक round किए गए आंकड़े से दूसरा
+सटीक ब्याज शुल्क `{liveValue:exampleTreasuryYieldFeeExact}` USDC, इसलिए एक round किए गए आंकड़े से दूसरा
 घटाने पर आप एक cent दूर रह जाते हैं — protocol बिना round किए amounts
 पर settle करता है।
 
 आपके dashboard पर **Claim** button दिखता है। आप click करते हैं और
-`{liveValue:exampleLenderNet}` USDC settlement से आपके wallet में move हो जाते हैं।
-Borrower claim करता है, उसका WETH उसके wallet में लौटता है, और loan
+`{liveValue:exampleLenderNet}` USDC आपके अपने vault में move हो जाते हैं।
+Borrower claim करता है, उसका WETH उसके अपने vault में लौटता है, और loan
 close हो जाता है।
 
 ### Step 4 — अगर borrower repay नहीं करता तो?
@@ -167,15 +167,11 @@ claim back कर सकता है।
 
 ---
 
-## मेरी सुरक्षा कैसे होती है?
+## Protocol क्या करता है, और कौन-सा risk बाकी रहता है
 
-Vaipakam पर lending और borrowing risk-free नहीं है। लेकिन protocol
-में कई built-in protection layers हैं:
+Vaipakam पर lending और borrowing में risk है: smart-contract bugs, price moves और कम liquidity वाले markets, सभी से आपको पैसे का नुकसान हो सकता है। Protocol में कई built-in layers हैं, और हर एक की अपनी सीमाएँ हैं:
 
-- **Per-user vault.** आपके assets आपकी अपनी vault में रहते हैं।
-  Protocol उन्हें दूसरे users के funds के साथ pool नहीं करता। इसका
-  मतलब है कि किसी दूसरे user को affect करने वाला bug आपके funds drain
-  नहीं कर सकता।
+- **Per-user vault.** आपके assets आपकी अपनी vault में रहते हैं, जो आपके wallet का smart contract है, और वे कभी दूसरे users के funds के साथ नहीं मिलाए जाते। उसमें से सिर्फ़ आप withdraw कर सकते हैं। Platform उसमें रखी चीज़ें सिर्फ़ उन loans और offers के तहत move करता है जिन पर आप सहमत होते हैं, और vault के code में कोई भी बदलाव लागू होने से कम से कम 7 दिन पहले announce किया जाता है। Pause, account protection या withdrawal limit किसी withdrawal में देरी कर सकते हैं।
 - **Health Factor enforcement.** Loan तभी start हो सकता है जब
   origination पर collateral loan value का कम से कम 1.5× हो। अगर loan
   के बीच में price borrower के खिलाफ move करता है, तो collateral debt
@@ -211,20 +207,18 @@ accept नहीं करने देगा।
 
 सिर्फ दो fees हैं, और दोनों छोटी हैं:
 
-- **Yield Fee — `{liveValue:treasuryFeeBps}`%** उस **interest** का
+- **ब्याज शुल्क — `{liveValue:treasuryFeeBps}`%** उस **interest** का
   जो आप lender के रूप में कमाते हैं (principal का नहीं)। 1,000 USDC
   के 30-day 8% APR loan पर lender ~6.58 USDC interest कमाता है,
-  जिसमें से ~0.132 USDC default rate पर Yield Fee है।
-- **Loan Initiation Fee** — lending amount का हिस्सा, जो loan की
-  अवधि से तय होता है, origination पर borrower द्वारा paid: `{liveValue:lifBaseTermDays}`
-  दिन तक की अवधि के लिए `{liveValue:loanInitiationFeeBps}`%, फिर `{liveValue:lifYearDays}` दिन पर
-  `{liveValue:lifYearlyBps}`% तक समान रूप से बढ़ती है, और उसके बाद अवधि के हर
-  `{liveValue:lifYearDays}` दिन के लिए `{liveValue:lifYearlyBps}`%, अनुपात में। ऊपर के 30-दिन
-  1,000 USDC loan पर यह `{liveValue:exampleInitiationFee}` USDC है।
+  जिसमें से ~0.132 USDC default rate पर ब्याज शुल्क है।
+- **Loan Initiation Fee** — lending amount पर एक बार की fee, जो
+  origination पर borrower द्वारा paid होती है। इसकी दरें launch से पहले
+  update हो रही हैं। ऊपर के 30-दिन 1,000 USDC loan पर, आज की settings में,
+  यह `{liveValue:exampleInitiationFee}` USDC है।
 
 दोनों fees को vault में VPFI hold करके **`{liveValue:tier4DiscountBps}`%
 तक discount** किया जा सकता है (नीचे देखें)। Default या liquidation पर
-recovered interest पर कोई Yield Fee collect नहीं होती — protocol
+recovered interest पर कोई ब्याज शुल्क collect नहीं होती — protocol
 failed loan से profit नहीं करता।
 
 कोई withdrawal fees नहीं, कोई idle fees नहीं, कोई streaming fees
@@ -239,7 +233,7 @@ failed loan से profit नहीं करता।
 > को जाती है, **Vaipakam को नहीं** — यह वही fee है जो आप उसी chain
 > पर कोई भी token भेजने पर pay करते। यह amount chain और उस वक्त
 > की network congestion पर depend करती है, आपके loan के size पर
-> नहीं। ऊपर बताई गई protocol fees (Yield Fee
+> नहीं। ऊपर बताई गई protocol fees (ब्याज शुल्क
 > `{liveValue:treasuryFeeBps}`%, Loan Initiation Fee)
 > पूरी तरह network gas से अलग
 > हैं और सिर्फ यही दो charges protocol खुद collect करता है।
@@ -307,7 +301,7 @@ Reward pool पहले छह महीनों में सबसे बड
 ## किन chains पर?
 
 Vaipakam हर supported chain पर independent deployment के रूप में चलता
-है: **Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**।
+है: **Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**, **BNB Chain**।
 
 Base पर open हुआ loan Base पर ही settle होता है। Arbitrum पर open हुआ
 loan Arbitrum पर ही settle होता है। Cross-chain debt नहीं है। Chains
@@ -334,9 +328,9 @@ loan Arbitrum पर ही settle होता है। Cross-chain debt न�
 2. **Offer Book** में ऐसी offer browse करें जो आपके collateral और
    आपके pay कर सकने वाले APR से match करती हो।
 3. **Accept** पर click करें, दो transactions sign करें, और loan amount
-   आपके wallet में आ जाता है (Loan Initiation Fee घटाकर)।
+   आपके अपने vault में आ जाता है (Loan Initiation Fee घटाकर)।
 4. Due date plus grace period से पहले repay करें। आपका collateral
-   unlock होकर आपके wallet में वापस आ जाता है।
+   आपके अपने vault में unlock हो जाता है।
 
 अगर आप **NFT rent या list** करना चाहते हैं:
 

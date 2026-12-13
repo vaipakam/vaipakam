@@ -1,0 +1,23 @@
+.project-statement {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 0 0 28px;
+  padding: 16px 18px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--brand);
+  border-radius: var(--radius-md);
+}
+
+.project-statement p {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.project-statement-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand);
+}

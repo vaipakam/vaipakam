@@ -26,6 +26,7 @@ import { encodeWebAuthnSignature, packSafeSignatures, type OwnerSignature, type 
 import { addedOn, planOf, type PasskeyAccountRecord } from './store';
 import { cosigner } from './safeSetup';
 import { PasskeyRefusal } from './errors';
+import { readDelegation } from '../delegation';
 import { withOperationSlot } from './slot';
 import { type SentOperation } from './tracker';
 
@@ -98,6 +99,21 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
 
   const cosignerOn = (chainId: number) => cosigner(plan, addedOn(d.record, chainId));
 
+  /**
+   * #3434: the co-signer is a key wallet. One delegated to a contract its
+   * owner has not confirmed here signs nothing for the account. Read before
+   * the confirmation, so a delegation that could not be read is stated there.
+   */
+  async function cosignerDelegation(chainId: number): Promise<Address[]> {
+    const co = cosignerOn(chainId);
+    if (co === null) return [];
+    const s = await readDelegation((a) => d.client(chainId).getCode(a), chainId, co);
+    if (s.kind === 'unknown') {
+      throw new PasskeyRefusal(`The co-signing wallet is delegated to a contract you have not confirmed here (${s.delegate}), so nothing was signed. If you set it up, connect that wallet in this app and confirm it in the wallet notice.`);
+    }
+    return s.kind === 'unread' ? [co] : [];
+  }
+
   async function signers(chainId: number): Promise<OperationSigners> {
     const want = cosignerOn(chainId);
     const second = want === null ? null : await d.second(want);
@@ -128,8 +144,9 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
     const callGas = tx.gas !== undefined ? BigInt(tx.gas) : gasLimitFromEstimate(await c.estimateGas({ account, ...call }));
     const co = cosignerOn(chainId);
     const draft = await prepareOperation(c, { chainId, account, plan, calls: [call], deploy: false, routes, callGas, cosigner: co });
+    const unreadDelegation = await cosignerDelegation(chainId);
     const ui = confirmer();
-    if (!(await ui.operation({ draft, relayAvailable: routes.length > 0, second: co }))) throw new DeclinedInApp();
+    if (!(await ui.operation({ draft, relayAvailable: routes.length > 0, second: co, unreadDelegation }))) throw new DeclinedInApp();
     const signed = await signOperation(draft, await signers(chainId));
     const hash = userOperationHash(chainId, signed);
     const sent: SentOperation = { chainId, account, validUntil: draft.validity.validUntil, fromBlock };
@@ -171,7 +188,9 @@ export function createPasskeyProvider(d: PasskeyProviderDeps): PasskeyProvider {
   }
 
   async function confirmMessage(preview: string): Promise<void> {
-    if (!(await confirmer().message({ chainId: d.chainId(), preview }))) throw new DeclinedInApp();
+    const chainId = d.chainId();
+    const unreadDelegation = await cosignerDelegation(chainId);
+    if (!(await confirmer().message({ chainId, preview, unreadDelegation }))) throw new DeclinedInApp();
   }
 
   return {

@@ -444,6 +444,7 @@ contract OracleLiquidityORTest is Test {
         _mockPool(mockUniFactory, mockAsset, 3000, LIQUIDITY_PASSING);
         bytes memory crossCheck = abi.encodeWithSelector(
             OracleFacet.OracleCrossCheckDivergence.selector,
+            mockWeth,
             uint256(2_000_00000000),
             uint256(2_500_00000000),
             uint256(2_500),

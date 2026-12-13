@@ -11,6 +11,7 @@ import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
+import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
@@ -322,6 +323,7 @@ contract MeasuredDeliveryTest is SetupTest {
     ///         back to vault).
     /// @dev    Kills: the row, the snapshot or the lien naming the recorded
     ///         collateral, and the return deposit drawing on `OTHER`.
+    /// @custom:spec VLT-070 extra
     function test_FallbackEntry_CustodyIsWhatTheVaultHolds() public {
         _scaffold(true);
         _chargesFee(col, address(0));
@@ -412,6 +414,8 @@ contract MeasuredDeliveryTest is SetupTest {
     ///         lender's claim, at what that vault received, so the claim pays.
     /// @dev    Kills: the claim naming the recorded collateral, which the
     ///         lender's vault cannot pay (the claim reverts).
+    /// @custom:spec VLT-070 functional
+    /// @custom:spec VLT-070 extra
     function test_InKindDefault_LenderClaimIsWhatTheVaultReceived() public {
         _scaffold(false);
         _pastGrace();
@@ -616,8 +620,11 @@ contract MeasuredDeliveryTest is SetupTest {
         _chargesFee(mockERC20, address(diamond));
 
         vm.prank(address(diamond));
-        uint256 delivered = EncumbranceMutateFacet(address(diamond)).holdActiveLenderResident(
-            LOAN, mockERC20, amount, amount, amount
+        uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
+            LibVaipakam.LegTerms(LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, amount, 0),
+            borrower,
+            amount,
+            amount
         );
         assertEq(delivered, _less(amount), "reports what arrived");
     }
@@ -632,8 +639,11 @@ contract MeasuredDeliveryTest is SetupTest {
         vm.warp(block.timestamp + 1 days);
 
         vm.prank(address(diamond));
-        uint256 delivered = EncumbranceMutateFacet(address(diamond)).holdActiveLenderResident(
-            LOAN, mockERC20, amount, amount, amount
+        uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
+            LibVaipakam.LegTerms(LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, amount, 0),
+            borrower,
+            amount,
+            amount
         );
 
         assertEq(delivered, amount, "the whole payout arrived");
@@ -659,8 +669,11 @@ contract MeasuredDeliveryTest is SetupTest {
 
         vm.recordLogs();
         vm.prank(address(diamond));
-        uint256 delivered = EncumbranceMutateFacet(address(diamond)).holdActiveLenderResident(
-            LOAN, mockERC20, amount, amount, amount
+        uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
+            LibVaipakam.LegTerms(LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, amount, 0),
+            borrower,
+            amount,
+            amount
         );
 
         assertEq(delivered, _less(amount), "the vault received less than was sent");
@@ -706,8 +719,11 @@ contract MeasuredDeliveryTest is SetupTest {
 
         vm.recordLogs();
         vm.prank(address(diamond));
-        uint256 delivered = EncumbranceMutateFacet(address(diamond)).holdActiveLenderResident(
-            LOAN, mockERC20, amount, amount, amount
+        uint256 delivered = SettlementLegFacet(address(diamond)).holdLenderResidentOrPark(
+            LibVaipakam.LegTerms(LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, amount, 0),
+            borrower,
+            amount,
+            amount
         );
 
         assertEq(delivered, amount, "the whole payout arrived");
@@ -720,12 +736,12 @@ contract MeasuredDeliveryTest is SetupTest {
 
     // -- Voluntary flows refuse a short arrival at every hop ----------------
 
-    /// @notice #2440 (Codex r2) — the rental repayment's SECOND hop, Diamond to
-    ///         the lender's vault, is refused when it lands short, as its first
-    ///         hop is: the lender's claim names the whole share.
-    /// @dev    Only transfers out of the Diamond are charged, so the first hop
-    ///         (borrower vault to Diamond) and the treasury fee arrive in full
-    ///         and the refusal names exactly the second hop. Kills: the claim
+    /// @notice #2440 (Codex r2) — the rental repayment's lender share is
+    ///         refused when it lands short: the lender's claim names the whole
+    ///         share.
+    /// @dev    #3396 — the share moves vault to vault now (no Diamond hop), so
+    ///         transfers out of the borrower's vault are charged, and the
+    ///         refusal is not parked as a refused delivery. Kills: the claim
     ///         shrinking to what the vault received while the loan closes as
     ///         repaid in full.
     function test_RentalRepay_LenderCreditRefusedUnlessAllArrives() public {
@@ -739,7 +755,7 @@ contract MeasuredDeliveryTest is SetupTest {
         assertGt(share, 0, "fixture: the lender has a rental share");
         vm.revertToState(snap);
 
-        _chargesFee(mockERC20, address(diamond));
+        _chargesFee(mockERC20, _vault(borrower));
         vm.expectRevert(
             abi.encodeWithSelector(IVaipakamErrors.TokenDeliveryShort.selector, mockERC20, share, _less(share))
         );
@@ -761,7 +777,9 @@ contract MeasuredDeliveryTest is SetupTest {
             abi.encodeWithSelector(IVaipakamErrors.TokenDeliveryShort.selector, mockERC20, due, _less(due))
         );
         vm.prank(address(diamond));
-        EncumbranceMutateFacet(address(diamond)).freezeLenderProceeds(LOAN, due);
+        SettlementLegFacet(address(diamond)).freezeLenderProceedsOrPark(
+            LibVaipakam.LegTerms(LOAN, LENDER_TOKEN_ID, LibVaipakam.LegPurpose.Repayment, mockERC20, due, due)
+        );
     }
 
     /// @notice #2440 — the same swap-to-repay's principal surplus to the
@@ -931,6 +949,7 @@ contract MeasuredDeliveryTest is SetupTest {
 
     /// @notice A vault fee never refuses: the treasury accrues, and the host
     ///         returns, what reached it, while the vault gives up the whole fee.
+    /// @custom:spec VLT-070 unit
     function test_TreasuryFeeHost_VaultFeeAccruesWhatArrived() public {
         ERC20Mock(mockERC20).mint(bVault, 10 ether);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(borrower, mockERC20, 10 ether);

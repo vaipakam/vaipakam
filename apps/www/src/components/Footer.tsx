@@ -2,7 +2,7 @@ import { L as Link } from './L';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
 import { openConsentBanner } from '../lib/consent';
-import { appUrl } from '../lib/appUrl';
+import { appUrl, isAppDestinationLive } from '../lib/appUrl';
 import './Footer.css';
 import { isProtocolConsolePublic } from '../lib/protocolConsoleVisibility';
 
@@ -20,7 +20,7 @@ export default function Footer() {
         <div className="footer-grid">
           <div className="footer-brand">
             <img
-              src={theme === 'dark' ? '/logo-dark.png' : '/logo-light.png'}
+              src={theme === 'dark' ? '/logo-dark.svg' : '/logo-light.svg'}
               alt="Vaipakam"
               className="footer-logo"
               onError={(e) => {
@@ -48,7 +48,8 @@ export default function Footer() {
           <div className="footer-col">
             <h4>{t('footer.colResources')}</h4>
             <Link to="/help/overview">{t('footer.documentation')}</Link>
-            {/* Analytics, Protocol Console, and NFT Verifier are
+            <Link to="/for-projects">{t('footer.forProjects')}</Link>
+            {/* Analytics, Protocol Console, and the position lookup are
                 public-read tools hosted on the connected-app domain
                 — see Navbar for the rationale. Plain `<a>` with
                 `target="_blank"` so the marketing tab stays open. */}
@@ -79,13 +80,17 @@ export default function Footer() {
                 {t('footer.protocolConsole', 'Protocol Console')}
               </a>
             )}
-            <a
-              href={appUrl('nftVerifier')}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t('nav.nftVerifier')}
-            </a>
+            {/* Left out until the deployed app serves the page
+                (`isAppDestinationLive`, #4358). */}
+            {isAppDestinationLive('positionLookup') && (
+              <a
+                href={appUrl('positionLookup')}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t('nav.positionLookup')}
+              </a>
+            )}
             <Link to="/vpfi">{t('appNav.buyVpfi')}</Link>
           </div>
 

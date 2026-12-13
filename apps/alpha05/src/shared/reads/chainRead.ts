@@ -16,7 +16,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createPublicClient, type PublicClient } from 'viem';
 import { useAccount } from 'wagmi';
 import { DEFAULT_CHAIN, getSupportedChain, type SupportedChain } from '../../chain/chains';
-import { httpTransports } from '../../chain/wagmi';
+import { httpTransports } from '../../chain/readTransport';
 import { ownRefreshIntervalMs } from './refreshPolicy';
 import { useVisible } from './useVisible';
 

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
 import {ProtocolBroadcastFacet} from "../src/facets/ProtocolBroadcastFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../src/facets/VPFIDiscountAccumulatorFacet.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
@@ -67,6 +68,23 @@ contract ProtocolBroadcastFacetTest is SetupTest {
 
         vm.expectRevert(ProtocolBroadcastFacet.WithdrawToSelf.selector);
         _call().withdrawBudget(payable(address(diamond)), 0.5 ether);
+    }
+
+    /// @dev #3970 (PLT-100) — a plain coin transfer no step asked for is
+    ///      refused, naming the sender and the amount; a payable entry
+    ///      still takes coin with its call.
+    function test_3970_plainCoinTransferRefused_payableEntryStillTakesCoin() public {
+        address sender = makeAddr("coinSender");
+        vm.deal(sender, 1 ether);
+        vm.prank(sender);
+        (bool ok, bytes memory ret) = address(diamond).call{value: 0.1 ether}("");
+        assertFalse(ok, "plain transfer refused");
+        assertEq(ret, abi.encodeWithSelector(VaipakamDiamond.NativeCoinRefused.selector, sender, 0.1 ether));
+        assertEq(address(diamond).balance, 0, "nothing taken");
+
+        vm.prank(sender);
+        _call().topUpBroadcastBudget{value: 0.1 ether}();
+        assertEq(address(diamond).balance, 0.1 ether, "payable entry took the coin");
     }
 
     function test_Withdraw_RevertWhen_ZeroRecipient() public {

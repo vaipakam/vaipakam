@@ -202,7 +202,7 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
     ) external nonReentrant whenNotPaused {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (consent) {
-            LibVaipakam._assertNotSanctioned(msg.sender);
+            LibVaipakam.assertMayOpenScreen(msg.sender);
             LibProtectedAccount.requireCanOpen(msg.sender);
             if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) {
                 revert AdvanceSlotInactive();
@@ -363,9 +363,12 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
             _add(r, abi.encodeWithSelector(AdvancesDisabled.selector));
             if (_full(r)) return;
         }
-        if (LibVaipakam.isSanctionedAddress(caller)) {
-            _add(r, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, caller));
-            if (_full(r)) return;
+        {
+            bytes memory screen = LibVaipakam.openingScreenRefusal(caller);
+            if (screen.length != 0) {
+                _add(r, screen);
+                if (_full(r)) return;
+            }
         }
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address holder = LibPositionNFT.holderOrZero(loan.lenderTokenId);
@@ -512,9 +515,12 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
                 _add(r, abi.encodeWithSelector(AdvanceSameParty.selector, slotOwner));
                 if (_full(r)) return p;
             }
-            if (LibVaipakam.isSanctionedAddress(slotOwner)) {
-                _add(r, abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, slotOwner));
-                if (_full(r)) return p;
+            {
+                bytes memory screen = LibVaipakam.openingScreenRefusal(slotOwner);
+                if (screen.length != 0) {
+                    _add(r, screen);
+                    if (_full(r)) return p;
+                }
             }
             _try(r, abi.encodeCall(this.requireAdvanceParty, (slotOwner)));
             if (_full(r)) return p;
@@ -619,6 +625,15 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
 
         // The record first: the position is locked from here on.
         LibVaipakam.Advance storage a = s.advances[loanId];
+        // A closed earlier advance on this loan: keep its figures readable
+        // before the record starts again ({LibVaipakam.AdvancePast}).
+        if (a.openedAt != 0) {
+            LibVaipakam.AdvancePast storage past = s.advancePast[loanId];
+            past.count += 1;
+            past.advanced += a.advanced;
+            past.interestPaid += a.interestPaid;
+            past.shortfall += a.shortfall;
+        }
         delete s.advances[loanId];
         a.slotOwner = slotOwner;
         a.collateralAsset = coll;
@@ -637,7 +652,9 @@ contract LenderAdvanceFacet is DiamondReentrancyGuard, DiamondPausable, DiamondA
         // comes off by the whole amount, the fee goes to the treasury from the
         // owner's vault, the rest to the holder's vault as free balance.
         LibEncumbrance.unlienLendingBalance(slotOwner, lend, p.amount);
-        uint256 feePaid = p.fee == 0 ? 0 : LibFacet.vaultFeeToTreasury(slotOwner, lend, p.fee, LibFeeFloor.initiation(p.amount));
+        // #3396 — a fee the treasury refuses stays in the slot owner's vault
+        // under a lien for the treasury; `feePaid` is then 0.
+        uint256 feePaid = p.fee == 0 ? 0 : LibFacet.treasuryShareOrPark(1, slotOwner, lend, p.fee, LibFeeFloor.initiation(p.amount));
         uint256 send = p.amount - p.fee;
         LibAdvancePayAuth.authorize(loanId, LibAdvancePayAuth.TO_HOLDER, send);
         received = LibVaultOutflow.toAdvanceHolder(slotOwner, lend, send, loanId, loan.lenderTokenId);

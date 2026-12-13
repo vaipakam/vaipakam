@@ -2,11 +2,11 @@
 
 **Card:** #301 (synthesis of master-sweep #401 Cluster A + the aggregator/rate cards).
 **Status:** design (Stage 2 of the #401 program). **Scope:** ERC-20-on-ERC-20 lending only —
-**NFT-collateral lending stays pure P2P** (structurally correct for unique, oracle-less,
+**NFT-collateral lending stays offer-to-offer (one lender, one borrower)** (structurally correct for unique, oracle-less,
 non-fungible collateral; see `NFTCollateralSaleAndAuction.md`).
 
 This doc folds the five Stage-1 findings notes into one buildable, phased, audit-scoped design.
-It is **additive**: a new path that coexists with the current on-chain P2P offer book and never
+It is **additive**: a new path that coexists with the current on-chain offer book and never
 replaces it. Inputs:
 [#393](Research-393-SharedLiquidityAllocatorAndIntentRouting.md),
 [#396](Research-396-SignedOffChainOfferIntentLayer.md),
@@ -20,7 +20,7 @@ replaces it. Inputs:
 
 ## 1. Problem & thesis
 
-**Problem.** Offer-driven P2P matching means a posted lend/borrow offer **waits** for a
+**Problem.** Offer-driven matching means a posted lend/borrow offer **waits** for a
 counterparty; lender capital earns 0 until matched. That idle-capital window, plus the
 new-chain/new-pair bootstrap problem and the "I want to borrow *now*" borrower-UX gap, is our
 one structural disadvantage vs. pooled money-markets.
@@ -213,7 +213,7 @@ caps) uses the timelock-asymmetric pattern.
 | **v3** | **Backstop LP tranche** — opt-in first-loss-bounded LPs + slashing accounting | segregated opt-in tranche | v2.5 verdict + audit |
 
 Each phase ships independently and degrades gracefully (turn it off → the prior phase still
-works; turn the whole stack off → the current on-chain P2P book is untouched).
+works; turn the whole stack off → the current on-chain offer book is untouched).
 
 ## 6. TVL-uplift reasoning & audit scope
 
@@ -224,7 +224,7 @@ remove the per-offer gas cost, so the book can be orders-of-magnitude deeper (mo
 supply); (b) auto-roll collapses the *between-loans* idle window from days/weeks to seconds for
 active vaults — the single biggest realizable uplift, since it compounds over a vault's lifetime;
 (c) the aggregator adapter taps **external** aggregated capital that won't integrate a bespoke
-P2P book but will route into a standard ERC-4626 surface. A real quantified model needs live
+offer book but will route into a standard ERC-4626 surface. A real quantified model needs live
 match-latency + offer-lifetime telemetry from the indexer's loan/offer tables — an operator-data
 task flagged as a follow-up, not blocking the design.
 

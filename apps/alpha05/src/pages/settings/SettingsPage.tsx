@@ -19,6 +19,7 @@ import { Keepers } from './Keepers';
 import { DataRights } from './DataRights';
 import { RiskSettings } from './RiskSettings';
 import { PasskeySettings } from './PasskeySettings';
+import { ViewLinks } from './ViewLinks';
 
 const THEMES: readonly ThemePreference[] = ['system', 'light', 'dark'];
 const THEME_KEY = { system: 'settings.themeSystem', light: 'settings.themeLight', dark: 'settings.themeDark' } as const;
@@ -35,8 +36,8 @@ const LANGUAGES = Object.values(LOCALE_DISPLAY_CONFIG).filter((l) => l.visible);
  * installing the app in Advanced (`InstallApp`); then, for a
  * connected wallet, the Terms it has accepted on this network, the
  * fee-discount consent, its risk access (`RiskSettings`), its standing
- * approvals (`Approvals`), its keepers (`Keepers`), and where alerts are
- * set. What this build does
+ * approvals (`Approvals`), its keepers (`Keepers`), its read-only links (`ViewLinks`, #4207), and
+ * where alerts are set. What this build does
  * with the reader's data is stated, and the reader can download the app's
  * records or erase everything this site keeps (ACC-55, `DataRights`).
  */
@@ -136,6 +137,7 @@ export function SettingsPage() {
 
       {own && chain && <Approvals chain={chain} own={own} />}
       {own && chain && <Keepers chain={chain} own={own} />}
+      {own && chain && <ViewLinks chain={chain} own={own} />}
 
       <section className="home-section" aria-labelledby="settings-alerts" data-testid="settings-alerts">
         <h2 id="settings-alerts">{text('settings.alertsTitle')}</h2>

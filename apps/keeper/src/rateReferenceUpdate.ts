@@ -5,10 +5,11 @@
 //
 // The rate reference keeps, per asset, one or more series of a market lending
 // rate: the median of the series' agreeing sources, stepped and capped by the
-// series' own configuration. Nothing in the protocol writes a series by
+// series' own configuration. An asset has one live series at a time (#4173):
+// opening a newer one retires the last at once. Nothing in the protocol writes a series by
 // itself. `update(asset)` is permissionless and folds every source of each
-// series the asset has written (its newest series, each older one that still
-// has open loans, and a proposed one waiting to open) into the reference, its
+// series the asset has written (its newest series and a proposed one waiting
+// to open) into the reference, its
 // index and its hourly and daily checkpoints. The caller chooses nothing: it
 // only says WHEN. A series updated less than its minimum spacing ago is left
 // as it is, so an early or repeated call costs gas and changes nothing.
@@ -29,10 +30,10 @@
 //      are named and the chain is skipped.
 //   2. Which assets, from the reference itself: `seriesCount`, then every
 //      series (`seriesOf`), at the head block. Each asset with a Pending or
-//      Live series is a candidate. A Live series that has been retired (no
-//      longer newest and no open loans) keeps its state but is no longer
+//      Live series is a candidate. A Live series that has been retired (a
+//      newer one opened) keeps its state but is no longer
 //      written, so step 3 reads what an update would actually write.
-//   3. For each candidate, the series `update` would write (`liveSeries` and
+//   3. For each candidate, the series `update` would write (`newestSeries` and
 //      `pendingSeries`) and each one's spacing and interval (`configOf`).
 //      An asset is DUE when at least one written series is past its minimum
 //      spacing (otherwise the update would write nothing) and waiting for the
@@ -397,7 +398,7 @@ export async function updateOnce(chainId: number, diamond: Address, deps: RateRe
     assets,
     READ_CHUNK,
     (asset) => [
-      { address: reference, abi: ABI, functionName: 'liveSeries', args: [asset] },
+      { address: reference, abi: ABI, functionName: 'newestSeries', args: [asset] },
       { address: reference, abi: ABI, functionName: 'pendingSeries', args: [asset] },
     ],
     `rateReferenceUpdate assets chain=${chainId}`,
@@ -408,14 +409,14 @@ export async function updateOnce(chainId: number, diamond: Address, deps: RateRe
   const writtenBy = new Map<Address, number[]>();
   let assetsUnread = 0;
   for (const asset of assets) {
-    const [live, pending] = writtenReads.get(asset) ?? [];
-    if (live?.status !== 'success' || pending?.status !== 'success') {
+    const [newest, pending] = writtenReads.get(asset) ?? [];
+    if (newest?.status !== 'success' || pending?.status !== 'success') {
       assetsUnread += 1;
       continue;
     }
-    const list = (live.result as readonly (number | bigint)[]).map(Number);
+    const n = Number(newest.result as number | bigint);
     const p = Number(pending.result as number | bigint);
-    writtenBy.set(asset, p !== 0 ? [...list, p] : list);
+    writtenBy.set(asset, [n, p].filter((id) => id !== 0));
   }
   if (assetsUnread > 0) sender.noteUnread('assets', `the written series of ${assetsUnread} asset(s)`);
   const writtenIds = [...new Set([...writtenBy.values()].flat())];

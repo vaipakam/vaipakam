@@ -190,7 +190,7 @@ describe('the shared sender', () => {
         });
       },
       getTransactionCount: async () => 3,
-      waitForTransactionReceipt: async () => ({ status: 'success' }),
+      waitForTransactionReceipt: async ({ hash }: { hash: string }) => ({ transactionHash: hash, status: 'success' }),
     };
     const wallet = {
       account: { address: WALLET },

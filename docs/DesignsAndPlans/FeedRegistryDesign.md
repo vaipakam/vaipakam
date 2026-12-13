@@ -223,17 +223,34 @@ reviewed.
 
 ## 6. The service
 
-`ops/feed-registry/` follows `ops/sanctions/`: its own key, env file and units,
-installed from one release on the always-on machine. Once a day it:
-1. reads the merged bindings file at the release commit, the live registry at
-   the finalized block, and Chainlink's directory;
-2. proposes every difference between the bindings and the registry;
-3. executes every proposal whose delay has passed and that nobody vetoed;
+Built in #4228: `ops/feed-registry/` follows `ops/sanctions/`: its own key,
+env file and units, installed from one release on the always-on machine, and
+shipped disarmed (no proposer appointed, timer not enabled). The plan is
+`packages/contracts/scripts/feed-registry-diff.mjs`, which anyone can run
+read-only; the runner is `feed-registry-service.mjs`. Once a day, per chain
+with a bindings file in the release, it:
+1. refuses the chain unless its key is a proposer only (not owner, pending
+   owner or guardian), the registry is the one the price guard reads, and
+   every proposal is final;
+2. reads the merged bindings file at the release commit, the live registry
+   and every pending and vetoed proposal at the finalized block (change lists
+   from `ChangesProposed`, checked against the stored hash), and Chainlink's
+   directory, whose SHA-256 and fetch date go on chain with each proposal;
+3. withdraws its own pending proposals the plan no longer makes as proposed,
+   executes its own whose delay has passed, and proposes every remaining
+   difference, at most 64 changes a proposal, dropping one the registry
+   refuses on its own checks;
 4. reports per chain to the journal and the ops Telegram chat, including any
-   feed whose directory entry has a shutdown date or a moved proxy, so the
-   bindings file gets a replace before the feed stops.
+   bound feed whose directory entry has a shutdown date or a moved proxy, so
+   the bindings file gets a replace before the feed stops.
 
-It never proposes anything not in the merged bindings file.
+It never proposes anything not in the merged bindings file, and never again
+a change the Safe vetoed. It leaves for a person: anything outside a
+proposer's scope (for the owner), a change or removal of a token with open
+loans, read from the Diamond as pledged collateral or lent principal (for the
+multisig), and every removal when one run would propose more than a small
+cap (default 3). Adds are proposed whatever the token's loans: a loan's
+liquidity is fixed when it opens.
 
 ## 7. Launch readiness
 
@@ -262,7 +279,7 @@ reaches a chain uses it.
    `ConfigureOracle`, the mock rigs, the handover and its gate), tests and
    spec, and the launch-readiness check (section 7).
 2. Drafting tool and the first bindings files.
-3. Feed service.
+3. Feed service (#4228, `ops/feed-registry/`).
 4. #2745 on top: secondary oracle keys come from the registered feed's pair
    name. The registry publishes it as `pairBase(base, quote)` (the text
    before the pair's last " / ", zero when unregistered or longer than a

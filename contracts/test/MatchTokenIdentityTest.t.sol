@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -10,7 +11,6 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {ERC1155Mock} from "./mocks/ERC1155Mock.sol";
-import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 
 /**
  * @title  MatchTokenIdentityTest
@@ -26,7 +26,7 @@ contract MatchTokenIdentityTest is SetupTest {
         setupHelper();
         vm.prank(owner);
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
-        nft = new MockRentableNFT721();
+        nft = MockRentableNFT721(ArtifactDeploy.deploy(type(MockRentableNFT721).name));
         nft.mint(borrower, 42);
         mockOracleLiquidity(address(nft), LibVaipakam.LiquidityStatus.Illiquid);
         vm.prank(borrower);
@@ -81,7 +81,7 @@ contract MatchTokenIdentityTest is SetupTest {
     // ── ERC-1155 collateral: same token id, different quantity ──────────────
 
     function test_erc1155CollateralOfAnotherQuantityIsRefused() public {
-        ERC1155Mock coll = new ERC1155Mock();
+        ERC1155Mock coll = ERC1155Mock(ArtifactDeploy.deploy(type(ERC1155Mock).name));
         coll.mint(borrower, 7, 10);
         mockOracleLiquidity(address(coll), LibVaipakam.LiquidityStatus.Illiquid);
         vm.prank(borrower);
@@ -148,8 +148,11 @@ contract MatchTokenIdentityTest is SetupTest {
     function test_matchOffersRevertsForAnotherToken() public {
         uint256 borrowerOffer = _create(borrower, LibVaipakam.OfferType.Borrower, 42);
         uint256 lenderOffer = _create(lender, LibVaipakam.OfferType.Lender, 41);
-        LibTestTiming.waitOutTermsAge(address(diamond), lenderOffer);
-        LibTestTiming.waitOutTermsAge(address(diamond), borrowerOffer);
+        // Both offers were posted in this block: wait out the terms' minimum
+        // age with a plain warp. LibTestTiming's inlined offer read made
+        // solc stop on this suite with "Tag too large for reserved space".
+        vm.warp(vm.getBlockTimestamp() + ConfigFacet(address(diamond)).getMinTermsAgeSec());
+        vm.roll(block.number + 1);
 
         vm.expectRevert(LibOfferMatchExecute.AssetMismatch.selector);
         OfferMatchFacet(address(diamond)).matchOffers(lenderOffer, borrowerOffer);

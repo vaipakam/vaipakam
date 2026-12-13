@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { BaseError, ContractFunctionRevertedError } from 'viem';
 import { LenderIntentFacetABI } from '@vaipakam/contracts/abis';
-import { rollEstimateRefusal, rollStepFor, type RollableIntentLoan } from '../src/matcher';
+import { readRollOwnerKinds, rollEstimateRefusal, rollRouteFor, rollStepFor, type RollableIntentLoan } from '../src/matcher';
+import { multicallFromReads } from './helpers/multicallFromReads';
 
 /** An estimate that reverts with `errorName`, the way viem surfaces one. */
 function revert(errorName: string): Error {
@@ -58,5 +59,64 @@ describe('roll pass step per registry row (#3629)', () => {
 
   it('skips an open loan with nothing held', () => {
     expect(rollStepFor(row(true, 0n), true)).toBe('skip');
+  });
+});
+
+describe('roll pass route for an aggregator adapter\'s slot loans', () => {
+  const DIAMOND = '0x00000000000000000000000000000000000000d1';
+  const OWNER = '0x00000000000000000000000000000000000000a1';
+
+  it('sends a wallet owner\'s steps to the Diamond', () => {
+    expect(rollRouteFor('roll', 'wallet', OWNER, DIAMOND)).toMatchObject({ address: DIAMOND, functionName: 'rollIntentLoan' });
+    expect(rollRouteFor('recommit', 'wallet', OWNER, DIAMOND)).toMatchObject({ address: DIAMOND, functionName: 'recommitHeldToIntent' });
+  });
+
+  it('sends this keeper\'s adapter steps through the adapter\'s forwarders', () => {
+    expect(rollRouteFor('roll', 'adapter', OWNER, DIAMOND)).toMatchObject({ address: OWNER, functionName: 'rollLoan' });
+    expect(rollRouteFor('recommit', 'adapter', OWNER, DIAMOND)).toMatchObject({ address: OWNER, functionName: 'recommitHeld' });
+  });
+
+  it('sends nothing for another keeper\'s adapter or an owner not read', () => {
+    expect(rollRouteFor('recommit', 'otherAdapter', OWNER, DIAMOND)).toBeNull();
+    expect(rollRouteFor('roll', 'unread', OWNER, DIAMOND)).toBeNull();
+  });
+});
+
+describe('roll pass owner kinds', () => {
+  const SOLVER = '0x00000000000000000000000000000000000000aa';
+  const DIAMOND = '0x00000000000000000000000000000000000000d1';
+  const WALLET = '0x00000000000000000000000000000000000000a1';
+  const OURS = '0x00000000000000000000000000000000000000a2';
+  const THEIRS = '0x00000000000000000000000000000000000000a3';
+  const BROKEN = '0x00000000000000000000000000000000000000a4';
+  const MUTE = '0x00000000000000000000000000000000000000a5';
+
+  function ctx() {
+    const readContract = vi.fn(async (req: { address: string; functionName: string; args?: readonly unknown[] }) => {
+      if (req.functionName === 'isAggregatorAdapter') {
+        const o = String(req.args?.[0]).toLowerCase();
+        if (o === MUTE) throw new Error('reverted');
+        return o !== WALLET;
+      }
+      if (req.functionName === 'keeper') {
+        const a = req.address.toLowerCase();
+        if (a === BROKEN) throw new Error('reverted');
+        return a === OURS ? SOLVER : '0x00000000000000000000000000000000000000ee';
+      }
+      throw new Error(`unexpected read ${req.functionName}`);
+    });
+    const client = { readContract, multicall: multicallFromReads(readContract as never) };
+    return { client, diamond: DIAMOND, chainId: 84532 } as never;
+  }
+
+  it('tells wallets, this keeper\'s adapters, other keepers\' adapters and unread owners apart', async () => {
+    const kinds = await readRollOwnerKinds(ctx(), [WALLET, OURS, THEIRS, BROKEN, MUTE, OURS], SOLVER);
+    expect(Object.fromEntries(kinds)).toEqual({
+      [WALLET]: 'wallet',
+      [OURS]: 'adapter',
+      [THEIRS]: 'otherAdapter',
+      [BROKEN]: 'unread',
+      [MUTE]: 'unread',
+    });
   });
 });

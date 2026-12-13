@@ -5,6 +5,8 @@ import {
   describePauseCredit,
   graceSecondsFromBuckets,
   interestTermEnd,
+  lateFeeBpsAt,
+  lateFeeStartAt,
   loanDeadlines,
   minimumInterestSeconds,
   proRataInterestSeconds,
@@ -280,5 +282,39 @@ describe('readPauseLog', () => {
       },
     } as unknown as PublicClient;
     await expect(readPauseLog({ client: otherRevert, diamond })).rejects.toThrow();
+  });
+});
+
+describe('late fee, #4110: the contract mirror', () => {
+  const SCHEDULE = { firstDayBps: 100n, perDayBps: 50n, capBps: 500n };
+  const NO_OUTAGE = { downAt: 0n, windowEnd: 0n };
+  const M = 5_000_000n;
+
+  it('charges nothing at or before the start', () => {
+    expect(lateFeeBpsAt(M, M - 1n, SCHEDULE)).toBe(0n);
+    expect(lateFeeBpsAt(M, M, SCHEDULE)).toBe(0n);
+  });
+
+  it('charges the first-day rate, then the per-day rate per whole day, up to the cap', () => {
+    expect(lateFeeBpsAt(M, M + 1n, SCHEDULE)).toBe(100n);
+    expect(lateFeeBpsAt(M, M + DAY - 1n, SCHEDULE)).toBe(100n);
+    expect(lateFeeBpsAt(M, M + DAY, SCHEDULE)).toBe(150n);
+    expect(lateFeeBpsAt(M, M + 8n * DAY, SCHEDULE)).toBe(500n);
+    expect(lateFeeBpsAt(M, M + 40n * DAY, SCHEDULE)).toBe(500n);
+  });
+
+  it('starts at the due date where no outage overlaps the late time', () => {
+    expect(lateFeeStartAt(M, NO_OUTAGE, M + DAY)).toBe(M);
+    expect(lateFeeStartAt(M, { downAt: M - 200n, windowEnd: M - 100n }, M + DAY)).toBe(M);
+    expect(lateFeeStartAt(M, { downAt: M + 2n * DAY, windowEnd: M + 3n * DAY }, M + DAY)).toBe(M);
+  });
+
+  it('moves the start by the part of the outage after the due date and before asOf', () => {
+    // Outage straddles the due date: only the part after it counts.
+    expect(lateFeeStartAt(M, { downAt: M - 100n, windowEnd: M + 300n }, M + DAY)).toBe(M + 300n);
+    // Outage wholly inside the late time.
+    expect(lateFeeStartAt(M, { downAt: M + 100n, windowEnd: M + 400n }, M + DAY)).toBe(M + 300n);
+    // Outage still running at asOf: counted up to asOf only.
+    expect(lateFeeStartAt(M, { downAt: M + 100n, windowEnd: M + 10n * DAY }, M + 1_000n)).toBe(M + 900n);
   });
 });

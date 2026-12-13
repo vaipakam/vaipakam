@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {IAccessControl} from "@openzeppelin/contracts/access/IAccessControl.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {VaipakamTimelock} from "../src/governance/VaipakamTimelock.sol";
@@ -439,5 +440,68 @@ contract VaipakamTimelockTwoWaitsTest is Test {
         new VaipakamTimelock(
             RESTART, cap + 1, address(0), new address[](0), new address[](0), new address[](0), new address[](0)
         );
+    }
+
+    // ─── what the record shows (test gap report, #3880) ─────────────────
+
+    /// @dev The constructor announces the standard delay it starts with, and
+    ///      a change says old and new.
+    function testStandardDelayIsAnnouncedAtStartAndOnChange() public {
+        address[] memory proposers = new address[](1);
+        proposers[0] = proposer;
+        address[] memory executors = new address[](1);
+        address[] memory pausers = new address[](1);
+        pausers[0] = pauser;
+        vm.expectEmit(true, true, true, true);
+        emit VaipakamTimelock.StandardDelayChange(0, STANDARD);
+        VaipakamTimelock fresh =
+            new VaipakamTimelock(RESTART, STANDARD, address(target), proposers, executors, pausers, pausers);
+        assertEq(fresh.standardDelay(), STANDARD);
+
+        bytes memory raise = abi.encodeCall(VaipakamTimelock.updateStandardDelay, (10 days));
+        vm.prank(proposer);
+        tl.schedule(address(tl), 0, raise, bytes32(0), bytes32(0), STANDARD);
+        vm.warp(block.timestamp + STANDARD);
+        vm.expectEmit(true, true, true, true, address(tl));
+        emit VaipakamTimelock.StandardDelayChange(STANDARD, 10 days);
+        tl.execute(address(tl), 0, raise, bytes32(0), bytes32(0));
+    }
+
+    /// @dev An approval, its withdrawal and its use are each announced with
+    ///      the operation id (and who approved or withdrew).
+    function testUrgentApprovalLifecycleIsAnnounced() public {
+        bytes memory data = _setFee();
+        bytes32 id = _id(data);
+        vm.expectEmit(true, true, true, true, address(tl));
+        emit VaipakamTimelock.UrgentApproved(id, pauser);
+        vm.prank(pauser);
+        tl.approveUrgent(id);
+
+        vm.expectEmit(true, true, true, true, address(tl));
+        emit VaipakamTimelock.UrgentApprovalWithdrawn(id, pauser);
+        vm.prank(pauser);
+        tl.withdrawUrgentApproval(id);
+
+        vm.prank(pauser);
+        tl.approveUrgent(id);
+        vm.expectEmit(true, true, true, true, address(tl));
+        emit VaipakamTimelock.UrgentApprovalSpent(id);
+        _schedule(data, RESTART);
+    }
+
+    /// @dev A lapsed approval is cleared by the schedule that follows it but
+    ///      is not announced as spent: it shortened nothing.
+    function testLapsedApprovalIsNotAnnouncedAsSpent() public {
+        bytes memory data = _setFee();
+        bytes32 id = _id(data);
+        vm.prank(pauser);
+        tl.approveUrgent(id);
+        vm.warp(block.timestamp + tl.URGENT_APPROVAL_WINDOW() + 1);
+        vm.recordLogs();
+        _schedule(data, STANDARD);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            assertTrue(logs[i].topics[0] != VaipakamTimelock.UrgentApprovalSpent.selector, "not spent");
+        }
     }
 }

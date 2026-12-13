@@ -97,8 +97,13 @@ describe('ConsoleView', () => {
     const out = html(ready(s));
     expect(out).toContain('data-switch="partialFill" data-state="on"');
     expect(out).toContain('data-switch="keepersPaused" data-state="running"');
-    expect(out).toContain('data-switch="autoLend" data-state="unanswered"');
-    for (const dark of ['fullTariff', 'serviceCapacity', 'keeperReward', 'discountPriceSource', 'cutoverArming', 'horizon']) {
+    expect(out).toContain('data-switch="autoExtend" data-state="unanswered"');
+    // #3606 — the readers publish these now; this snapshot did not answer them.
+    for (const sw of ['fullTariff', 'serviceCapacity', 'keeperReward', 'internalMatch', 'prepayListing', 'riskAccessGate', 'horizon']) {
+      expect(out).toContain(`data-switch="${sw}" data-state="unanswered"`);
+    }
+    expect(out).toContain('data-switch="discountPriceSource" data-state="inSettings"');
+    for (const dark of ['discountedLiquidation', 'backstop', 'cutoverArming']) {
       expect(out).toContain(`data-switch="${dark}" data-state="notRead"`);
     }
     expect(out).toContain('Class 1a: new positions');

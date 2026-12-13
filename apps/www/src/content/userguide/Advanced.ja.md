@@ -128,11 +128,11 @@ withdraw する exploit pattern を防ぎます。どの rule が防いでいる
 外れます。loan 全体にわたる average ならそれを保持していました。今回
 の変更は短時間の top up への防御を強め、記憶を短くしたのです。
 
-**これは lender yield fee についての説明です。** 借り手の開始手数料の
+**これは lender 利息手数料 についての説明です。** 借り手の開始手数料の
 レートは loan の accept 時に一度だけ読み取られ、その後は withdraw も
 top up もそれを動かしません。
 
-discount は settlement 時の lender yield fee と borrower の
+discount は settlement 時の lender 利息手数料 と borrower の
 Loan Initiation Fee に適用されます。後者では、**lending asset で
 支払う手数料そのものの直接的な減額**として、loan の accept 時に
 適用されます。その手数料の支払いのために vault から VPFI が
@@ -147,7 +147,7 @@ Loan Initiation Fee に適用されます。後者では、**lending asset で
 > お金を待つことになります。
 
 > **Network gas は別物です。** 上記の discount は Vaipakam の
-> **protocol fees**（yield fee `{liveValue:treasuryFeeBps}`%、
+> **protocol fees**（利息手数料 `{liveValue:treasuryFeeBps}`%、
 > Loan Initiation Fee）に
 > 適用されます。すべての on-chain action に必要な **blockchain
 > network gas fee**（Base / Sepolia / Arbitrum などで offer
@@ -655,7 +655,7 @@ fill モードを自動的に `Aon` にピン留めします — parallel-sale
   時点での返済とまったく同じように決済します: ローンは返済済みになり;
   レンダーの受取分(ローンが `useFullTermInterest = true` で作成
   された場合はフルクーポン、それ以外はその時点までの発生利息、
-  それにレンダーの yield-fee 割引があればその分)はレンダーのボルトに
+  それにレンダーの interest-fee 割引があればその分)はレンダーのボルトに
   置かれ、通常のレンダー claim を通じて現在のレンダーポジション
   保有者に支払われ;トレジャリーはその割引を差し引いたカットを
   受け取り;残りは現在のボロワーポジション保有者のウォレットに
@@ -1026,7 +1026,7 @@ role に関係なく誰でも利用できる permissionless actions:
 - **Lender として claim** — terminal state のみ。Principal plus interest
   から、loan 作成時に固定された treasury cut (現在のレートで
   作成された loan は `{liveValue:treasuryFeeBps}`%) を差し引いて
-  返します (consent on の場合は time-weighted VPFI yield-fee
+  返します (consent on の場合は time-weighted VPFI interest-fee
   discount でさらに減ります)。
   Lender position NFT を burn します。
 - **Early withdrawal を開始** — 選んだ asking price で lender
@@ -1376,31 +1376,36 @@ Push channel publishing は現時点では channel creation まで stubbed
 
 ---
 
-<a id="chapter.nft-verifier"></a>
+<a id="chapter.position-lookup"></a>
 
-## NFT Verifier
+## ポジションを調べる
 
-<a id="nft-verifier.lookup"></a>
+<a id="position-lookup.check"></a>
 
-### NFT を検証する
+### ポジションを確認する
 
-NFT contract address と token id を指定すると、verifier は次を
-fetch します:
+*次回のアプリのリリースで利用可能になります。*
 
-- 現在の owner (または token がすでに burn されている場合は burn
-  signal)。
-- on-chain JSON metadata。
-- Protocol cross-check: metadata から underlying loan id を derive
-  し、state を confirm するために protocol から loan details を
-  読み取ります。
+Vaipakam のポジションはトークンで、マーケットプレイスに出てくることがあります。
+購入する前や、あるウォレットが何を持っているか知りたいときは、アプリの
+**ポジションを調べる**（`app.vaipakam.com/lookup`）を開いてください。
+ウォレットは不要で、署名を求められることもありません。
 
-表示される内容: Vaipakam が mint したものか? どの chain か?
-loan の status は? 現在の holder は? fake、すでに claimed (burned)
-の position、または loan が settled 済みで mid-claim の position
-を見分けられます。
+次のどちらかを貼り付けます。
 
-position NFT は bearer instrument です — secondary market で購入
-する前に verify してください。
+- **トークンへのマーケットプレイスまたはエクスプローラーのリンク。** アプリはその
+  トークンをブロックチェーン上で読み取り、Vaipakam のポジションかどうか、どの
+  ネットワークにあるか、そのローンやオファーの状態、現在の保有者を表示します。
+  ほかのコントラクトへのリンクは、当社のものではないと表示されます。
+- **ウォレットアドレス。** アプリは、そのウォレットが当社のすべてのネットワークで
+  保有する Vaipakam のポジションを一覧にし、表示する前にそれぞれをブロック
+  チェーン上で読み直します。一覧は当社の記録に基づき、ブロックチェーンより数分
+  遅れることがあります。1 つのトークンを確かめるには、そのリンクを貼り付けて
+  ください。
+
+ポジショントークンは、そのローンから受け取る権利そのものです。Vaipakam が
+ポジションを調べるためにウォレットの接続や署名を求めることはありません。
+それを求める照会ページは偽物です。
 
 ---
 
@@ -1747,7 +1752,7 @@ keeper に delegate することもできます。ただし initiate step
 
 ### リカバリのフロー
 
-1. [リカバリページ](https://defi.vaipakam.com/recover) にアクセスします。
+1. [リカバリページ](https://app.vaipakam.com/recover) にアクセスします。
 2. トークンのコントラクトアドレス、送金元のソースアドレス、および金額を入力します。
 3. 画面上の同意事項をよく読みます。
 4. "CONFIRM" と入力して、署名を有効にします。
@@ -1780,7 +1785,7 @@ canonical チェーンである Base 上の vault に VPFI を保有している
 
 割引の対象:
 
-- **貸し手として**は、得た利息からプロトコルが差し引くイールド手数料
+- **貸し手として**は、得た利息からプロトコルが差し引く利息手数料
   です。利息が settlement されるたびに（返済、preclose、refinance
   など）、loan 開始時ではなくその時点の tier で読み取られます。
 - **借り手として**は、loan 開始時に課される Loan Initiation Fee です。
@@ -2041,7 +2046,7 @@ factor を示し、価格のないものは件数を示します。
 
 ### Home: 手数料割引
 
-`setVPFIDiscountConsent` は、このチェーンの Diamond にウォレットごとのフラグを一つ設定します。オフなら保有ティア割引は 0 です。オンなら、借り手のローン開始手数料が受諾時に貸出資産で減額され（VPFI の価格経路が借り手側に関わることはありません）、貸し手のイールド手数料は決済のたびにその時点の実効ティアで割り引かれます。支払い方法は `getVPFIDiscountConfig` に従います。VPFI レートと参照資産の両方が設定されていれば、割引後の手数料は貸し手のボールトから VPFI で引き落とされ、貸し手は利息を全額受け取ります。そうでなければトレジャリー手数料そのものが減額され、VPFI は動きません。決済時にこの引き落としができない場合（有効な価格がない、ボールト内の追跡済みの自由な VPFI が足りない、またはその VPFI が担保としてロックされている）、その決済の手数料には保有ティア割引が適用されません。この呼び出しは `whenNotPaused` なので、グローバル一時停止中はどちらの方向にも閉じられます。オンにするには規約が必要でオフには不要、どちらもミラーへティアを送信しません。借り手の割引は受諾時に貸出資産が流動的な場合にのみ適用され（流動性のないローンは LIF を満額支払います）、どの割引も手数料の 50% が上限です。#3562 以降、あるローンでの貸し手の保有ティア割引は、保有者が貸し手ポジションを引き受けたときに記録された割引を超えることはありません（`lenderEntryDiscount`。貸し手トークンに保有者が付くたびに書き込まれ、通常の移転では記録済みの値と受取人の値のうち低いほうが残ります）。
+`setVPFIDiscountConsent` は、このチェーンの Diamond にウォレットごとのフラグを一つ設定します。オフなら保有ティア割引は 0 です。オンなら、借り手のローン開始手数料が受諾時に貸出資産で減額され（VPFI の価格経路が借り手側に関わることはありません）、貸し手の利息手数料は決済のたびにその時点の実効ティアで割り引かれます。支払い方法は `getVPFIDiscountConfig` に従います。VPFI レートと参照資産の両方が設定されていれば、割引後の手数料は貸し手のボールトから VPFI で引き落とされ、貸し手は利息を全額受け取ります。そうでなければトレジャリー手数料そのものが減額され、VPFI は動きません。決済時にこの引き落としができない場合（有効な価格がない、ボールト内の追跡済みの自由な VPFI が足りない、またはその VPFI が担保としてロックされている）、その決済の手数料には保有ティア割引が適用されません。この呼び出しは `whenNotPaused` なので、グローバル一時停止中はどちらの方向にも閉じられます。オンにするには規約が必要でオフには不要、どちらもミラーへティアを送信しません。借り手の割引は受諾時に貸出資産が流動的な場合にのみ適用され（流動性のないローンは LIF を満額支払います）、どの割引も手数料の 50% が上限です。#3562 以降、あるローンでの貸し手の保有ティア割引は、保有者が貸し手ポジションを引き受けたときに記録された割引を超えることはありません（`lenderEntryDiscount`。貸し手トークンに保有者が付くたびに書き込まれ、通常の移転では記録済みの値と受取人の値のうち低いほうが残ります）。
 
 <a id="home-rewards"></a>
 
@@ -2223,7 +2228,7 @@ Ethereum、BNB Chain、Polygon（および BNB Testnet と Polygon Amoy）では
 
 ### Lend: オファーのフル手数料タリフ
 
-貸し手のオプトインも同じ `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)` で、`createOffer` の後に送ります。オファーが全額引き受けられるか閉じると `OfferAlreadyAccepted` で拒否されます。一部がマッチしたオファーはまだ受け付け、以後のローンに適用されます。見積もりは `amount` と `amountMax` での `quoteCStar` で、上限の既定値は `amountMax` での見積もりです。各ローンは元本で価格付けされ、個別に `maxCStar` と照合され、条件はリクエストと同じです（`FeeEntitlementDisabled`、`FeeEntitlementFullOptInFailed`、`FeeEntitlementTariffAboveAuth`、または許可されている場合の格下げ）。貸し手の確認には保管庫の現在の空き VPFI を使います。タリフが取られるとローンの `lenderMode` が Full になり、以後の貸し手の利回り手数料の精算ごとに、プロトコルの取り分に対するポジション保有者の割引に `FULL_MODE_FEE_DISCOUNT_BONUS_BPS`（1000）が加わります。上限は `MAX_FEE_DISCOUNT_BPS`（5000）で、保有割引の同意の有無は問いません。その場での延長（`repriceFeeEntitlementOnExtension`）は、新しい期間についてこの記録を None にします。
+貸し手のオプトインも同じ `setOfferCreatorFullTariff(offerId, true, maxCStar, allowDowngrade)` で、`createOffer` の後に送ります。オファーが全額引き受けられるか閉じると `OfferAlreadyAccepted` で拒否されます。一部がマッチしたオファーはまだ受け付け、以後のローンに適用されます。見積もりは `amount` と `amountMax` での `quoteCStar` で、上限の既定値は `amountMax` での見積もりです。各ローンは元本で価格付けされ、個別に `maxCStar` と照合され、条件はリクエストと同じです（`FeeEntitlementDisabled`、`FeeEntitlementFullOptInFailed`、`FeeEntitlementTariffAboveAuth`、または許可されている場合の格下げ）。貸し手の確認には保管庫の現在の空き VPFI を使います。タリフが取られるとローンの `lenderMode` が Full になり、以後の貸し手の利息手数料の精算ごとに、プロトコルの取り分に対するポジション保有者の割引に `FULL_MODE_FEE_DISCOUNT_BONUS_BPS`（1000）が加わります。上限は `MAX_FEE_DISCOUNT_BPS`（5000）で、保有割引の同意の有無は問いません。その場での延長（`repriceFeeEntitlementOnExtension`）は、新しい期間についてこの記録を None にします。
 
 <a id="lend-offer-review"></a>
 
@@ -2633,7 +2638,7 @@ NFTはレンタルの間ずっとあなたのボールトに留まり、レン�
 
 ### プロトコルコンソール：読み取るスイッチ
 
-設定から読むもの：`partialFillEnabled`、`lenderIntentEnabled`、`autoLendEnabled`、`periodicInterestEnabled`（クラス 1a）、`autoExtendEnabled`、`autoRefinanceEnabled`（クラス 1b）、`keepersPaused`（クラス 4）。このバージョンでは名前のみで読まないもの：フル手数料タリフ、ソルバーの容量制限、内部マッチング清算と割引清算、担保売却のリスティング、バックストップへの参加、キーパー報酬、リスクアクセスゲート、手数料割引の価格ソース、報酬保管の切り替え、報酬請求の期限。値は実効値のゲッターから得るため、ガバナンスが設定していない箇所には既定値が適用されます。ゼロの金利モデル、アドレス、シンボル、ID は未設定、ゼロのダスト下限はオフ、空の猶予スケジュールは組み込みの既定、ゼロの `autoPauseAvailableAt` は「なし」と表示します。インデックスが変更を検知できない設定は、スナップショットから表示する際に注記されます。
+設定から読むもの：`partialFillEnabled`、`lenderIntentEnabled`、`periodicInterestEnabled`（クラス 1a）、`autoExtendEnabled`、`autoRefinanceEnabled`（クラス 1b）、`keepersPaused`（クラス 4）。このバージョンでは名前のみで読まないもの：フル手数料タリフ、ソルバーの容量制限、内部マッチング清算と割引清算、担保売却のリスティング、バックストップへの参加、キーパー報酬、リスクアクセスゲート、手数料割引の価格ソース、報酬保管の切り替え、報酬請求の期限。値は実効値のゲッターから得るため、ガバナンスが設定していない箇所には既定値が適用されます。ゼロの金利モデル、アドレス、シンボル、ID は未設定、ゼロのダスト下限はオフ、空の猶予スケジュールは組み込みの既定、ゼロの `autoPauseAvailableAt` は「なし」と表示します。インデックスが変更を検知できない設定は、スナップショットから表示する際に注記されます。
 
 <a id="recover-adopt"></a>
 

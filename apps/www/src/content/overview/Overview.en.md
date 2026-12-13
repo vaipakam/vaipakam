@@ -18,7 +18,7 @@ how do I use it" — keep reading.
 Vaipakam is for four kinds of people:
 
 - **Lenders** — you have an asset (USDC, ETH, USDT, etc.) sitting
-  idle. You'd like it to earn interest while staying safe. You post a
+  idle. You'd like it to earn interest on terms you set. You post a
   lender offer; a borrower accepts; you earn interest on your terms.
 - **Borrowers** — you need cash for a few days, weeks, or months and
   you don't want to sell your collateral (because you think it'll go
@@ -71,7 +71,7 @@ The instant they accept:
   - interest"; theirs says "I'm owed my WETH back when I repay"
 - The loan clock starts ticking
 
-A small **Loan Initiation Fee** (set by the loan's term; see the fees below) is taken from the loaned
+A small **Loan Initiation Fee** (see the fees below) is taken from the loaned
 amount and routed to the protocol treasury. So the borrower receives
 `{liveValue:exampleBorrowerReceives}` USDC, not 1,000. (Holding **VPFI** reduces this fee — provided
 the borrower has turned on the fee-discount setting and the lent asset is
@@ -90,18 +90,18 @@ They click **Repay**, sign a transaction, and 1,006.58 USDC moves
 into the loan settlement. From this:
 
 - You receive **`{liveValue:exampleLenderNet}` USDC** (principal + interest minus a `{liveValue:treasuryFeeBps}`%
-  Yield Fee on the interest portion only)
-- The treasury receives **`{liveValue:exampleTreasuryYieldFee}` USDC** as the Yield Fee
+  Interest Fee, the platform's share of the interest a lender receives, taken on the interest portion only)
+- The treasury receives **`{liveValue:exampleTreasuryYieldFee}` USDC** as the Interest Fee
 - The borrower's WETH is unlocked
 
 Those figures are rounded to the cent. The exact interest is
-6.575342 USDC and the exact Yield Fee `{liveValue:exampleTreasuryYieldFeeExact}` USDC, so subtracting
+6.575342 USDC and the exact Interest Fee `{liveValue:exampleTreasuryYieldFeeExact}` USDC, so subtracting
 one rounded number from another leaves you a cent off — the protocol
 settles on the unrounded amounts.
 
 You see a **Claim** button on your dashboard. You click it and the
-`{liveValue:exampleLenderNet}` USDC moves from settlement into your wallet. The borrower
-clicks claim and their WETH moves back to their wallet. The loan is
+`{liveValue:exampleLenderNet}` USDC moves into your own vault. The borrower
+clicks claim and their WETH moves back to their own vault. The loan is
 closed.
 
 ### Step 4 — What if the borrower doesn't repay?
@@ -146,25 +146,30 @@ Same flow as a loan, with two differences:
   rights" on the NFT for the rental window. Compatible games and apps
   read user rights, so the renter can play, log in, or use the NFT's
   utility without owning it.
-- **Daily fees auto-deduct** from a prepaid pool. The renter prepays
+- **Daily fees auto-deduct** from a prepaid balance. The renter prepays
   the entire rental upfront plus a 5% buffer. Each day the protocol
   releases that day's fee to the owner. If the renter wants to end
   early, the unused days refund.
 
 When the rental ends (by expiry or by default), the NFT returns to
-the owner's vault. The owner can then re-list it or claim it back to
+the owner's vault. The owner can then re-list it or withdraw it to
 their wallet.
 
 ---
 
-## What protects me?
+## What the protocol does, and what risk remains
 
-Lending and borrowing on Vaipakam isn't risk-free. But the protocol
-has several layers built in:
+Lending and borrowing on Vaipakam carries risk: smart-contract bugs,
+price moves and thin markets can all cost you money. The protocol has
+several layers built in, and each one has limits:
 
-- **Per-user vault.** Your assets sit in your own vault. The
-  protocol never pools them with other users' funds. This means a bug
-  affecting another user can't drain you.
+- **Per-user vault.** Your assets sit in your own vault, a smart
+  contract that belongs to your wallet, and they are never mixed with
+  other users' funds. Only you can withdraw from it. The platform moves
+  what it holds only under the loans and offers you agree to, and any
+  change to the vault's code is announced at least 7 days before it
+  applies. A pause, account protection or the withdrawal limit can
+  delay a withdrawal.
 - **Health Factor enforcement.** A loan can only start if collateral
   is at least 1.5× the loan value at origination. If the price moves
   against the borrower mid-loan, anyone can liquidate before the
@@ -183,8 +188,7 @@ has several layers built in:
   attackers can't use the stale-price window to grief you.
 - **Pause switches.** Every contract has emergency pause levers so
   the operator can stop new business in seconds if something looks
-  wrong, while letting existing users wind down their positions
-  safely.
+  wrong, while existing users can still wind down their positions.
 - **Audit pending before mainnet.** Mainnet deployment requires third-party security review before launch. Audit reports will be published when available. No bug bounty programme is offered.
 
 You should still understand what you're signing up for. Read the
@@ -199,24 +203,22 @@ tick the consent box.
 
 Two fees, both tiny:
 
-- **Yield Fee — `{liveValue:treasuryFeeBps}`%** of the **interest
-  and late fees** you earn as a lender (not of the principal — both
-  are lender yield, so both are in the fee base). On a 30-day 8% APR
-  loan of 1,000 USDC, the lender earns ~6.58 USDC of interest, of
-  which ~0.132 USDC is the Yield Fee at the default rate.
-- **Loan Initiation Fee** — a share of the lending amount set by
-  the loan's term, paid by the borrower at origination:
-  `{liveValue:loanInitiationFeeBps}`% for a term of up to `{liveValue:lifBaseTermDays}` days, rising
-  evenly to `{liveValue:lifYearlyBps}`% at `{liveValue:lifYearDays}` days, and beyond that
-  `{liveValue:lifYearlyBps}`% for every `{liveValue:lifYearDays}` days of term, pro rata.
-  On the 30-day 1,000 USDC loan above, that's `{liveValue:exampleInitiationFee}` USDC.
+- **Interest Fee — `{liveValue:treasuryFeeBps}`%**, the platform's share of the interest a lender receives. It is
+  taken from the **interest and late fees** you receive as a lender,
+  never from the principal. On a 30-day 8% APR
+  loan of 1,000 USDC, the lender receives ~6.58 USDC of interest, of
+  which ~0.132 USDC is the Interest Fee at the default rate.
+- **Loan Initiation Fee** — a one-time fee on the lending amount, paid
+  by the borrower at origination. Its schedule is being updated
+  before launch. On the 30-day 1,000 USDC loan above, at today's
+  settings, that's `{liveValue:exampleInitiationFee}` USDC.
 
 Both fees can be **discounted up to `{liveValue:tier4DiscountBps}`%** by holding VPFI in the vault
 (see below). On default or liquidation, recovered funds go toward
-the lender's principal first; the **Yield Fee** applies only to the
+the lender's principal first; the **Interest Fee** applies only to the
 interest / late-fee portion of what is actually recovered above
 that principal. If the recovery doesn't even cover the principal,
-no **Yield Fee** is taken at all. One separate charge does apply in
+no **Interest Fee** is taken at all. One separate charge does apply in
 that scenario: when collateral is sold on a market to cover the
 debt, a small **liquidation handling charge** (2% of the sale
 proceeds by default) is deducted before the proceeds are applied to
@@ -236,7 +238,7 @@ a forced collateral sale after a default or liquidation.
 > network, **not to Vaipakam** — it's the same fee you'd pay sending
 > any token on the same chain. The amount depends on the chain and
 > on network congestion at the moment, not on the size of your loan.
-> The platform fees above (Yield Fee `{liveValue:treasuryFeeBps}`%
+> The platform fees above (Interest Fee `{liveValue:treasuryFeeBps}`%
 > and the Loan Initiation Fee) are
 > entirely separate from network gas and are the only charges the
 > protocol itself collects.
@@ -278,14 +280,14 @@ sustained.
 
 ### 2. Platform interaction rewards
 
-Every day, a fixed pool of VPFI is distributed to lenders and
-borrowers proportional to the **interest** moved through the
-protocol. You earn a share if you earned interest as a lender, or
+Every day, a fixed allocation of VPFI is shared among lenders and
+borrowers in proportion to the **interest** on their own loans. You earn a share if you earned interest as a lender, or
 if you paid interest cleanly as a borrower (no late fees, no
 default).
 
-The reward pool is biggest in the first six months and tapers over
-seven years. Early users get the largest emissions.
+The daily allocation is largest in the first six months and tapers
+over seven years. These rewards are usage rebates sized by your own
+activity, not a return on holding VPFI.
 
 ### How to get VPFI
 
@@ -301,7 +303,7 @@ Two paths:
 ## Which chains?
 
 Vaipakam runs as an independent deployment on each supported chain:
-**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**.
+**Ethereum**, **Base**, **Arbitrum**, **Optimism**, **Polygon**, **BNB Chain**.
 
 A loan opened on Base settles on Base. A loan opened on Arbitrum
 settles on Arbitrum. There's no cross-chain debt. The only thing that
@@ -328,18 +330,18 @@ If you want to **borrow**:
 2. Browse the **Offer Book** for an offer that matches your
    collateral and the APR you can pay.
 3. Click **Accept**, sign two transactions, and you receive the loan
-   amount in your wallet (minus the Loan Initiation Fee).
+   amount in your own vault (minus the Loan Initiation Fee).
 4. Repay before the due date plus grace period. Your collateral
-   unlocks back to your wallet.
+   unlocks in your own vault.
 
 If you want to **rent or list an NFT**:
 
 Same flow, but on the **Create Offer** page you pick "NFT rental"
 instead of ERC-20 lending. The form will guide you.
 
-If you just want to **lower your protocol fees**, deposit VPFI into
-your vault on the **Dashboard** page. That's it — your fee-discount
-tier applies automatically from that moment.
+If you just want to **lower your protocol fees**, add VPFI to your
+vault on the **Dashboard** page. Your fee-discount tier starts to count
+after a short minimum holding period (three days by default).
 
 ---
 
@@ -351,11 +353,11 @@ A few things that other DeFi platforms do that we deliberately
 - **No pooled lending.** Every loan is between two specific wallets
   with terms they both signed up for. No shared liquidity pool, no
   utilization curve, no surprise rate spikes.
-- **No proxy custody.** Your assets sit in your own vault, not in a
-  shared vault. The protocol moves them only on actions you sign.
-- **No surprise upgrades.** Vault upgrades are gated; mandatory
-  upgrades show up in the app for you to apply explicitly. Nothing
-  rewrites your vault behind your back.
+- **No shared vault.** Your assets sit in your own vault, not in a
+  shared one. The platform moves them only under the loans and offers
+  you agree to.
+- **No unannounced upgrades.** Any change to the vault's code is
+  announced at least 7 days before it applies.
 
 ---
 

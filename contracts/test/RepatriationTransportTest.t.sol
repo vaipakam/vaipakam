@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
@@ -195,13 +196,10 @@ contract RepatriationTransportTest is SetupTest {
         VpfiReturnReceiver recvImpl = new VpfiReturnReceiver();
         returnReceiver = VpfiReturnReceiver(
             address(
-                new ERC1967Proxy(
-                    address(recvImpl),
-                    abi.encodeCall(
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(recvImpl), abi.encodeCall(
                         VpfiReturnReceiver.initialize,
                         (address(this), address(relay), address(diamond))
-                    )
-                )
+                    )))))
             )
         );
 
@@ -212,9 +210,7 @@ contract RepatriationTransportTest is SetupTest {
         VpfiReturnSender sendImpl = new VpfiReturnSender();
         returnSender = VpfiReturnSender(
             address(
-                new ERC1967Proxy(
-                    address(sendImpl),
-                    abi.encodeCall(
+                ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(sendImpl), abi.encodeCall(
                         VpfiReturnSender.initialize,
                         (
                             address(this),
@@ -223,8 +219,7 @@ contract RepatriationTransportTest is SetupTest {
                             address(vpfi),
                             DEST_GAS
                         )
-                    )
-                )
+                    )))))
             )
         );
         vm.deal(STRANGER, 100 ether);

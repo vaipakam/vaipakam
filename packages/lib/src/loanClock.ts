@@ -177,6 +177,55 @@ export function loanMaturity(
   return loanDeadlines(loan, 0n, log, at).maturity;
 }
 
+/** The late-fee schedule, in BPS of the principal the fee is based on: the
+ *  shape of `ConfigFacet.getLateFeeSchedule` (#2740). */
+export interface LateFeeSchedule {
+  /** Charged from the first second past the late-fee start. */
+  firstDayBps: bigint;
+  /** Added for each further whole day. */
+  perDayBps: bigint;
+  /** The rate never goes above this. */
+  capBps: bigint;
+}
+
+/** The latest sequencer outage and its recovery window, the shape of
+ *  `LoanClockFacet.getSequencerOutageWindow` (#3410). Both zero where no
+ *  sequencer feed is set. */
+export interface SequencerOutageWindow {
+  downAt: bigint;
+  windowEnd: bigint;
+}
+
+/**
+ * When the late fee starts counting, for a fee priced at `asOf`:
+ * `LibLoanClock.lateFeeStart` (#3410). The effective due date (`maturity`,
+ * already moved by the pause credit), moved later by the part of the latest
+ * sequencer outage window that falls between it and `asOf`: no late fee runs
+ * for time a borrower could not act in.
+ */
+export function lateFeeStartAt(
+  maturity: bigint,
+  outage: SequencerOutageWindow,
+  asOf: bigint,
+): bigint {
+  const lo = outage.downAt > maturity ? outage.downAt : maturity;
+  const hi = outage.windowEnd < asOf ? outage.windowEnd : asOf;
+  return hi > lo ? maturity + (hi - lo) : maturity;
+}
+
+/**
+ * The late-fee rate at `asOf` for a fee that starts at `start`:
+ * `LibVaipakam.lateFeeBpsAt`: 0 up to and including `start`, then the
+ * first-day rate, plus the per-day rate for each further whole day, never
+ * above the cap.
+ */
+export function lateFeeBpsAt(start: bigint, asOf: bigint, schedule: LateFeeSchedule): bigint {
+  if (asOf <= start) return 0n;
+  const daysLate = (asOf - start) / DAY;
+  const bps = schedule.firstDayBps + daysLate * schedule.perDayBps;
+  return bps > schedule.capBps ? schedule.capBps : bps;
+}
+
 /** A periodic-interest period, as the contract tracks it. */
 export interface PeriodicPeriod {
   /** The period's unmoved end, `lastPeriodicInterestSettledAt + interval`:

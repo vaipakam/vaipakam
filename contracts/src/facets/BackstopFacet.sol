@@ -360,7 +360,7 @@ contract BackstopFacet is
         // otherwise re-stage here; the downstream `backstopFill → matchIntent`
         // screens only the vault (solver + lender), never the offer creator. Screen
         // the caller (== the creator, enforced just below) at this opt-in.
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage o = s.offers[offerId];
         LibAuth.requireOfferHolder(o);
@@ -485,7 +485,7 @@ contract BackstopFacet is
         // opting in could still have a loan originated to them here; downstream
         // `matchIntent` screens only the solver / backstop vault, never
         // `o.creator`. Mirrors the shape re-assert already done above.
-        LibVaipakam._assertNotSanctioned(o.creator);
+        LibVaipakam.assertMayOpenScreen(o.creator);
         // #1219 (S-4) — the inner `matchIntent` sees the shared vault as its
         // caller; record the OUTER initiator in transient storage so the fill is
         // charged to their free tier, never to the vault (actor rule 3).

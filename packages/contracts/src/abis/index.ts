@@ -106,6 +106,12 @@ import ReferralFacetABI from './ReferralFacet.json';
 import LenderCashOutFacetABI from './LenderCashOutFacet.json';
 import PositionWorthFacetABI from './PositionWorthFacet.json';
 import FallbackMatchLegFacetABI from './FallbackMatchLegFacet.json';
+import OutflowLimitFacetABI from './OutflowLimitFacet.json';
+import OutflowLimitConfigABI from './OutflowLimitConfig.json';
+import SwapToRepaySettleFacetABI from './SwapToRepaySettleFacet.json';
+import TreasuryParkFacetABI from './TreasuryParkFacet.json';
+import CollateralSwapFacetABI from './CollateralSwapFacet.json';
+import CollateralSwapCheckFacetABI from './CollateralSwapCheckFacet.json';
 import LenderAdvanceFacetABI from './LenderAdvanceFacet.json';
 import LenderSideFacetABI from './LenderSideFacet.json';
 import RateLinkFacetABI from './RateLinkFacet.json';
@@ -121,6 +127,8 @@ import StandingInstructionPlanFacetABI from './StandingInstructionPlanFacet.json
 import ExitInstructionSettingsFacetABI from './ExitInstructionSettingsFacet.json';
 import EarlyWithdrawalSettleFacetABI from './EarlyWithdrawalSettleFacet.json';
 import RewardStagingViewFacetABI from './RewardStagingViewFacet.json';
+import FlashLoanFacetABI from './FlashLoanFacet.json';
+import VaultRepayFacetABI from './VaultRepayFacet.json';
 import ClaimFacetABI from './ClaimFacet.json';
 import ClaimViewFacetABI from './ClaimViewFacet.json';
 import LenderIntentViewFacetABI from './LenderIntentViewFacet.json';
@@ -211,6 +219,7 @@ import AccessControlFacetABI from './AccessControlFacet.json';
 import OwnershipFacetABI from './OwnershipFacet.json';
 import ReceiverFacetABI from './ReceiverFacet.json';
 import OfferAcceptFeeFacetABI from './OfferAcceptFeeFacet.json';
+import OfferAcceptTermsFacetABI from './OfferAcceptTermsFacet.json';
 import RewardClaimWalkFacetABI from './RewardClaimWalkFacet.json';
 // #2399 — the Diamond PROXY contract. Its errors and events (notably
 // `FunctionDoesNotExist`, the fallback's revert for an unrouted selector) are
@@ -343,6 +352,12 @@ export {
   LenderCashOutFacetABI,
   PositionWorthFacetABI,
   FallbackMatchLegFacetABI,
+  OutflowLimitFacetABI,
+  OutflowLimitConfigABI,
+  SwapToRepaySettleFacetABI,
+  TreasuryParkFacetABI,
+  CollateralSwapFacetABI,
+  CollateralSwapCheckFacetABI,
   LenderAdvanceFacetABI,
   LenderSideFacetABI,
   RateLinkFacetABI,
@@ -356,6 +371,8 @@ export {
   ExitInstructionSettingsFacetABI,
   EarlyWithdrawalSettleFacetABI,
   RewardStagingViewFacetABI,
+  FlashLoanFacetABI,
+  VaultRepayFacetABI,
   ClaimFacetABI,
   ClaimViewFacetABI,
   LenderIntentViewFacetABI,
@@ -423,6 +440,7 @@ export {
   OwnershipFacetABI,
   ReceiverFacetABI,
   OfferAcceptFeeFacetABI,
+  OfferAcceptTermsFacetABI,
   RewardClaimWalkFacetABI,
   VaipakamDiamondABI,
   RewardForfeitWalkFacetABI,

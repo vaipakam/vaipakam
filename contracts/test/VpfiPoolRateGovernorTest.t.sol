@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import {RateLimiter} from "@chainlink/contracts-ccip/contracts/libraries/RateLimiter.sol";
 
@@ -57,12 +58,9 @@ contract VpfiPoolRateGovernorTest is Test {
     function setUp() public {
         pool = new MockRateLimitPool();
         VpfiPoolRateGovernor impl = new VpfiPoolRateGovernor();
-        ERC1967Proxy proxy = new ERC1967Proxy(
-            address(impl),
-            abi.encodeCall(
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), abi.encodeCall(
                 VpfiPoolRateGovernor.initialize, (owner, address(pool))
-            )
-        );
+            )))));
         governor = VpfiPoolRateGovernor(address(proxy));
     }
 

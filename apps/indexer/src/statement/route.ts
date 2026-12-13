@@ -60,6 +60,9 @@ const SELLER_HISTORY_KINDS_JSON = JSON.stringify([
     // With the handovers, every change of the loan record's borrower: the
     // wallet a rental's fees leave from (build.ts recordBorrowerAt).
     'CollateralConsolidated',
+    // #4191 — a collateral swap changes the asset later rows name
+    // (build.ts openingAt).
+    'CollateralSwapped',
     ...SALE_RELEASE_CONTEXT_KINDS,
   ]),
 ]);

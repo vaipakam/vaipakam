@@ -19,6 +19,7 @@
 // races rather than faults, and the refusal a paused protocol gives.
 
 import type { Abi, Address, Hex, PublicClient, TransactionReceipt } from 'viem';
+import { ownReceipt } from './ownReceipt';
 import { PastRunDeadline } from './batchRead';
 import { classify, revertArgs, revertSelector, shortErr } from './callErrors';
 import { keeperTxPending } from './keeperSend';
@@ -352,7 +353,7 @@ export class StepSender {
     }
     console.log(`${label} value=${value} tx=${hash}`);
     try {
-      const receipt = await ctx.client.waitForTransactionReceipt({ hash, timeout: this.config.receiptTimeoutMs });
+      const receipt = await ownReceipt(ctx.client, { hash, timeout: this.config.receiptTimeoutMs });
       if (receipt.status !== 'success') {
         (this.refused as DeclineMap).setQuiet(key, `reverted on chain (tx ${hash})`);
         this.decide(key, 'failed', `${functionName} reverted on chain`, hash);

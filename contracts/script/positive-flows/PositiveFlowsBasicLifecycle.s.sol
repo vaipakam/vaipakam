@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {console} from "forge-std/console.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
+import {LibRiskAccess} from "../../src/libraries/LibRiskAccess.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../../src/facets/RepayFacet.sol";
@@ -38,6 +39,23 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
 
     function moduleName() public pure override returns (string memory) {
         return "PositiveFlowsBasicLifecycle";
+    }
+
+    /// @dev The illiquid pairs this module opens: PF-094 (illiquid ERC-20
+    ///      collateral), PF-092 (ERC-721 id 110), PF-093 (ERC-1155 id 1),
+    ///      PF-096 (both legs illiquid) and PF-095 (illiquid lending). The
+    ///      rentals tier off their USDC prepay and need no consent.
+    function _illiquidPairs() internal view override returns (LibRiskAccess.PairId[] memory pairs) {
+        pairs = new LibRiskAccess.PairId[](5);
+        pairs[0] = _erc20Pair(address(usdc), address(illiquidToken));
+        pairs[1] = _erc20Pair(address(usdc), address(nft721));
+        pairs[1].collType = LibVaipakam.AssetType.ERC721;
+        pairs[1].collTokenId = 110;
+        pairs[2] = _erc20Pair(address(usdc), address(nft1155));
+        pairs[2].collType = LibVaipakam.AssetType.ERC1155;
+        pairs[2].collTokenId = 1;
+        pairs[3] = _erc20Pair(address(illiquidLending), address(illiquidToken));
+        pairs[4] = _erc20Pair(address(illiquidToken), address(weth));
     }
 
     function scenarios() public pure override returns (Scenario[] memory list) {
@@ -108,7 +126,7 @@ contract PositiveFlowsBasicLifecycle is PositiveFlowsStaged {
         uint256 offerId = _kept(OFFER);
         uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
         console.log("Loan initiated, loanId:", loanId);
-        _repayInFull(adminKey, loanId);
+        _repayInFull(adminSigner, loanId);
         console.log("Admin (third party) repaid the loan");
         _claimBoth(lenderKey, borrowerKey, loanId);
     }

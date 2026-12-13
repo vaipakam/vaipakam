@@ -8,6 +8,7 @@ import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibDepositoryLedger} from "./LibDepositoryLedger.sol";
 import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibPausable} from "./LibPausable.sol";
+import {LibOutflowLimiter} from "./LibOutflowLimiter.sol";
 
 /// @dev #3379 B2 — the vault's own protected-mode record, as the Diamond reads it.
 interface IVaultProtectionRead {
@@ -154,7 +155,19 @@ library LibProtectedAccount {
     error OwnerCannotCancelWhileSignerLock();
     error AlreadyApproved();
     error AmountExceedsFree(uint256 requested, uint256 free);
-    error EscapeClosed();
+    /// @notice The escape route is not open: `escapeOpensAt` is when it opens
+    ///         under the current pause (0 when no administrative pause is in
+    ///         force, so there is no escape to wait for).
+    error EscapeClosed(uint256 escapeOpensAt);
+    /// @notice #3976 (VLT-090) — a movement out of a vault refused because the
+    ///         platform is paused, with the time the escape route opens
+    ///         (0 when the pause is not an administrative one, which opens no
+    ///         escape).
+    error PausedUntilEscape(uint256 escapeOpensAt);
+    /// @notice #3968 (PLT-040, VLT-090) — no new payout is queued while the
+    ///         platform is paused; one queued before waits for the pause to
+    ///         end or the escape route to open.
+    error NoPayoutQueuedInPause();
     /// @dev #3205 — the holder keeps its position NFTs under the PositionNFT
     ///      core's holder lock, so a protocol route does not take a position
     ///      out of it either (a lender sale).
@@ -189,6 +202,19 @@ library LibProtectedAccount {
         address indexed asset,
         uint256 amount,
         uint256 delivered,
+        address recipient
+    );
+    /// @notice #3206 — part of a queued payout was paid: the rooms of the
+    ///         withdrawal limit allowed `amount` now; `remaining` stays in the
+    ///         row with the time it already served.
+    /// @custom:event-category state-change/vault-mutation
+    event PayoutPartlyReleased(
+        address indexed account,
+        uint256 indexed id,
+        address indexed asset,
+        uint256 amount,
+        uint256 delivered,
+        uint256 remaining,
         address recipient
     );
     /// @notice A queued payout was cancelled; the asset stays in the vault.
@@ -573,11 +599,14 @@ library LibProtectedAccount {
     ///         returns true. It reads the pause's start and the escape period
     ///         in force when that pause began, and nothing about protected
     ///         mode, so every vault owner gets the same escape.
+    ///         A refusal under a pause is {PausedUntilEscape}, carrying the
+    ///         time the escape opens (#3976, VLT-090).
     /// @return escaping Whether the withdrawal runs through the escape (the
     ///         caller then pays a recovery address in force, see {recoveryOf}).
     function requireLiveOrEscape() internal view returns (bool escaping) {
         if (!LibPausable.paused()) return false;
-        if (!escapeOpen()) revert LibPausable.EnforcedPause();
+        uint256 opensAt = escapeOpensAt();
+        if (opensAt == 0 || block.timestamp < opensAt) revert PausedUntilEscape(opensAt);
         return true;
     }
 
@@ -660,10 +689,11 @@ library LibProtectedAccount {
         if (consumeRelease(account, asset, tokenId, amount, recipient)) return false;
         if (!allowlisted && recipient != account && recipient != c.manager) return false;
         // Held, never refused: a protocol settlement must not revert because
-        // the payee's account is locked or its queue is full. The asset stays
-        // in the vault, tracked and credited to the depository ledger, for the
+        // the payee's account is locked, its queue is full or the platform is
+        // paused (#3968: no payout is queued in a pause). The asset stays in
+        // the vault, tracked and credited to the depository ledger, for the
         // owner to withdraw later.
-        if (c.locked || openRows(account) >= MAX_OPEN_ROWS) {
+        if (c.locked || LibPausable.paused() || openRows(account) >= MAX_OPEN_ROWS) {
             LibDepositoryLedger.credit(account, asset, tokenId, amount);
             emit PayoutHeldInVault(account, asset, tokenId, amount);
             return true;
@@ -686,13 +716,39 @@ library LibProtectedAccount {
         uint256 amount,
         address recipient
     ) internal returns (uint256 id) {
+        return queuePayout(account, kind, asset, tokenId, amount, recipient, 0, 0, 0);
+    }
+
+    /// @notice {queuePayout}, with the withdrawal limit's hold (#3206): the
+    ///         row waits the later of the account's protected delay (when
+    ///         protected mode is on) and `limitDelay`, and carries the limit's
+    ///         `limitReason` and recorded value `limitValue` (whole units,
+    ///         already added to the account's reservation). For every
+    ///         account, protected or not; a full queue refuses
+    ///         ({TooManyPendingRows}).
+    function queuePayout(
+        address account,
+        uint8 kind,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        address recipient,
+        uint64 limitDelay,
+        uint8 limitReason,
+        uint128 limitValue
+    ) internal returns (uint256 id) {
+        // #3968 — a pause queues nothing, the escape included: an escape
+        // withdrawal pays the recovery address in force at once instead.
+        if (LibPausable.paused()) revert NoPayoutQueuedInPause();
         LibVaipakam.Storage storage s = _s();
         Core memory c = core(account);
         if (c.locked) revert ProtectedVaultLocked(account);
         if (!isAllowed(account, recipient)) revert RecipientNotAllowlisted(account, recipient);
         if (openRows(account) >= MAX_OPEN_ROWS) revert TooManyPendingRows();
         id = ++s.protectedRowSeq;
-        uint64 releaseAt = uint64(block.timestamp) + c.delay;
+        uint64 wait = c.enabled ? c.delay : 0;
+        if (limitDelay > wait) wait = limitDelay;
+        uint64 releaseAt = uint64(block.timestamp) + wait;
         s.pendingPayouts[id] = LibVaipakam.PendingPayout({
             user: account,
             kind: kind,
@@ -705,12 +761,19 @@ library LibProtectedAccount {
             amount: amount,
             delivered: 0,
             lockGen: c.lockCount,
-            destGen: recipient == c.manager ? 0 : IVaultProtectionRead(c.vault).allowEntry(recipient).gen
+            destGen: recipient == c.manager ? 0 : IVaultProtectionRead(c.vault).allowEntry(recipient).gen,
+            limitReason: limitReason,
+            limitValue: limitValue
         });
         s.pendingPayoutIds[account].add(id);
         s.openPayoutIds.add(id);
         LibVaultLedger.adjust(account, LibVaultLedger.HELD, asset, tokenId, amount, true);
         emit PayoutQueued(account, id, asset, kind, tokenId, amount, recipient, releaseAt);
+        if (limitReason != 0) {
+            emit LibOutflowLimiter.OutflowQueuedByLimit(
+                account, asset, id, amount, uint256(limitValue) * 1e18, limitReason, releaseAt
+            );
+        }
     }
     /// @notice Cancel queued payout `id`, releasing its earmark. The asset
     ///         never left the vault, so nothing moves. It is the owner's
@@ -726,15 +789,23 @@ library LibProtectedAccount {
         s.openPayoutIds.remove(id);
         LibVaultLedger.adjust(p.user, LibVaultLedger.HELD, p.asset, p.tokenId, p.amount, false);
         LibDepositoryLedger.credit(p.user, p.asset, p.tokenId, p.amount);
+        LibOutflowLimiter.unreserve(p.user, p.limitValue);
         emit PayoutCancelled(p.user, id, by);
     }
 
-    /// @notice Take queued payout `id` off the queue for its release: the
-    ///         earmark is lowered first, so the withdraw route's free-balance
-    ///         check sees the amount as free again, and the route is bound
-    ///         to this one payout. The caller then calls the route and
-    ///         records what was delivered with {recordReleased}.
-    function beginRelease(uint256 id) internal returns (LibVaipakam.PendingPayout storage p) {
+    /// @notice Take `part` of queued payout `id` for its release: the earmark
+    ///         is lowered first, so the withdraw route's free-balance check
+    ///         sees the amount as free again, and the route is bound to this
+    ///         one payment. When `part` is the whole row it leaves the queue;
+    ///         otherwise (#3206, the withdrawal limit's rooms allowed only a
+    ///         part) the row keeps the rest, its time and its place, and
+    ///         `limitShare` of its recorded value leaves it. The caller then
+    ///         calls the route and records what was delivered with
+    ///         {recordReleased}.
+    function beginRelease(uint256 id, uint256 part, uint128 limitShare)
+        internal
+        returns (LibVaipakam.PendingPayout storage p)
+    {
         LibVaipakam.Storage storage s = _s();
         p = s.pendingPayouts[id];
         if (p.state != ROW_QUEUED) revert RowNotQueued(id);
@@ -745,18 +816,29 @@ library LibProtectedAccount {
         // The account's own co-sign setting binds only while it has a signer
         // (removing the last one leaves nobody to co-sign, Codex #3489 r1).
         if (cosignNeeded(p.user, p.recipient) && !p.cosigned) revert CosignRequired(id);
-        p.state = ROW_RELEASED;
-        s.pendingPayoutIds[p.user].remove(id);
-        s.openPayoutIds.remove(id);
-        LibVaultLedger.adjust(p.user, LibVaultLedger.HELD, p.asset, p.tokenId, p.amount, false);
-        bindRelease(p.user, p.asset, p.tokenId, p.amount, p.recipient);
+        if (part >= p.amount) {
+            part = p.amount;
+            p.state = ROW_RELEASED;
+            s.pendingPayoutIds[p.user].remove(id);
+            s.openPayoutIds.remove(id);
+        } else {
+            p.amount -= part;
+            p.limitValue = p.limitValue > limitShare ? p.limitValue - limitShare : 0;
+        }
+        LibVaultLedger.adjust(p.user, LibVaultLedger.HELD, p.asset, p.tokenId, part, false);
+        bindRelease(p.user, p.asset, p.tokenId, part, p.recipient);
     }
 
-    /// @notice Record what a released payout delivered.
-    function recordReleased(uint256 id, uint256 delivered) internal {
+    /// @notice Record what the release of `part` of payout `id` delivered.
+    ///         A row still queued reports what is left in it.
+    function recordReleased(uint256 id, uint256 part, uint256 delivered) internal {
         LibVaipakam.PendingPayout storage p = _s().pendingPayouts[id];
-        p.delivered = delivered;
-        emit PayoutReleased(p.user, id, p.asset, p.amount, delivered, p.recipient);
+        p.delivered += delivered;
+        if (p.state == ROW_QUEUED) {
+            emit PayoutPartlyReleased(p.user, id, p.asset, part, delivered, p.amount, p.recipient);
+        } else {
+            emit PayoutReleased(p.user, id, p.asset, part, delivered, p.recipient);
+        }
     }
 
     /// @notice Cancel every queued row of `account` (a lock, a replacement,

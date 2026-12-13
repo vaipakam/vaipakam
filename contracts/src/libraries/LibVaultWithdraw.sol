@@ -7,6 +7,7 @@ import {LibProtectedAccount} from "./LibProtectedAccount.sol";
 import {LibDepositoryLedger} from "./LibDepositoryLedger.sol";
 import {LibReadyBalance} from "./LibReadyBalance.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
+import {LibOutflowLimiter} from "./LibOutflowLimiter.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 
 /**
@@ -102,17 +103,30 @@ library LibVaultWithdraw {
             (address recovery,) = LibProtectedAccount.recoveryOf(account);
             if (recovery != address(0)) {
                 LibVaipakam.assertRecipientNotBarred(recovery);
+                // #3206 — the escape never waits for the withdrawal limit;
+                // it is counted.
+                LibOutflowLimiter.hookWithdraw(account, kind, asset, amount, false, true);
                 LibVaultOutflow.toRecovery(account, kind, asset, tokenId, amount, OutflowReason.ESCAPE);
                 emit VaultWithdrawRequested(account, asset, kind, tokenId, amount, recovery, false);
                 return 0;
             }
         }
-        if (LibProtectedAccount.isProtected(account)) {
-            queuedId = LibProtectedAccount.queuePayout(account, kind, asset, tokenId, amount, recipient);
+        // #3206 — the withdrawal limit. A protected account's withdrawal is
+        // queued in any case and waits the later of its own delay and the
+        // limit's; anyone else's waits only when the limit holds it. Either
+        // way a waiting withdrawal is queued whole, never refused for the
+        // limit (a full queue still refuses, TooManyPendingRows).
+        bool protectedMode = LibProtectedAccount.isProtected(account);
+        if (!protectedMode && recipient != account) revert RecipientNotOwnWallet(account, recipient);
+        (uint8 reason, uint128 recorded, uint64 limitDelay) =
+            LibOutflowLimiter.hookWithdraw(account, kind, asset, amount, protectedMode, escaping);
+        if (protectedMode || reason != LibOutflowLimiter.REASON_NONE) {
+            queuedId = LibProtectedAccount.queuePayout(
+                account, kind, asset, tokenId, amount, recipient, limitDelay, reason, recorded
+            );
             emit VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, true);
             return queuedId;
         }
-        if (recipient != account) revert RecipientNotOwnWallet(account, recipient);
         LibVaultOutflow.toOwner(account, kind, asset, tokenId, amount, OutflowReason.WITHDRAW);
         emit VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, false);
     }

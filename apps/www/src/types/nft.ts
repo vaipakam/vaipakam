@@ -17,7 +17,7 @@ export interface NFTMetadata {
 }
 
 /**
- * Fully-resolved verifier response; `metadata` is null when `tokenURI()`
+ * Fully-resolved position-token read; `metadata` is null when `tokenURI()`
  * fails or returns a non-parseable URI (Vaipakam NFTs always encode JSON, so
  * a null here usually means the token isn't a Vaipakam NFT).
  */

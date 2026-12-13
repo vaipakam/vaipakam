@@ -55,6 +55,11 @@ export const CALLERS = [
     reason: 'An instant-market fill from a slot: _drawSlot runs the consent, the price limit and the slot rule first.',
   },
   {
+    site: 'src/facets/CollateralSwapFacet.sol:CollateralSwapFacet._rebase',
+    calls: 1,
+    reason: 'The collateral swap on a slot-held loan: the loan leaves the slot on the old pair and joins the slot that agreed on the new pair, with no capital moving; requireSwapOpen checks that slot\'s consent, and requireSwapAdmissible its terms, LTV and exposure, in the same step.',
+  },
+  {
     site: 'src/facets/InstantTakeoverFacet.sol:InstantTakeoverFacet._takeover',
     calls: 1,
     reason: 'The instant takeover: the incoming slot\'s terms, exposure, calm-price check and the new-loan risk check run first.',

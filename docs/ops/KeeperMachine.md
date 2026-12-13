@@ -18,6 +18,7 @@ before it does anything. Read §2 before starting anything.
 | --- | --- | --- |
 | `vaipakam-keeper.service` | a dynamic user, with the env file as a private credential | the keeper itself: one tick every UTC minute |
 | `vaipakam.slice` | (a slice, not a process) | the keeper's own top-level slice, so the keeper's memory protection takes effect |
+| `vaipakam-safety-relayer.service` | a dynamic user, with its own env file as a private credential | the fee relayer for signed safety steps (#4201, §4b): installed with every kit, never enabled by the install |
 | `vaipakam-keeper-update.timer` → `.service` | root, verifying in a throwaway sandbox | every 5 minutes: deploy main's latest keeper build if it is not running (`update.sh`) |
 
 Two other services share the machine and none of the keeper's state: the
@@ -233,9 +234,37 @@ current. Until then it logs `[keeper-host] tick declined: D1 migration(s) …
 not applied` (or the private database's own line) and runs nothing; the next
 tick after the indexer's deploy applies them runs normally.
 
+**The fence (#4320).** A tick's passes sign only while that tick's claim
+still holds. Before every signature the pass renews the lease under its own
+claim (same runner, same acquisition, unexpired by the database's clock) and
+refuses to sign if it cannot; a claim of a lapsed lease, even by the same
+runner, starts a new acquisition, so it does not license a pass begun under
+the old one. Before every broadcast the pass checks that at least 5 minutes of
+the lease remain, measured on the machine's monotonic clock from when that
+renewal was issued, and otherwise discards the signed bytes, sends nothing and
+releases the nonce. So a stalled pass (a hung RPC, a suspended machine) sends
+nothing once a successor could hold the lease, and any broadcast leaves at
+least 5 minutes before one could.
+
+**The takeover (#4320).** When a tick's claim starts a new acquisition (a
+standby taking a lapsed lease, or a runner re-claiming its own after a
+lapse), each network is marked pending in the private database
+(`keeper_nonce_takeover`). Before anything is signed there, the new holder
+reads the key's mined and pending nonce counts from at least two RPCs (the
+network's own and its entries in the `NONCE_CHECK_RPCS` secret, `<chainId>=<https
+URL>` entries), keeps the highest of each, clears the nonce-record rows below
+the mined count, and fills every nonce from the pending count up to the
+highest recorded one with a zero-value transfer to itself. A nonce the old
+holder's transaction still holds is refused as a replacement or replaced; both
+leave the record consistent. Until a network is done, every signature there is
+refused and an ops alert says why; a restart mid-takeover finds it still
+pending. A takeover on a network with fewer than two answering RPCs does not
+run, so set `NONCE_CHECK_RPCS` on every keeper machine. Every receipt wait
+refuses a replacement's receipt, so a pass never reads a cancelled send as
+landed.
+
 The lease is a guard, not the plan. It cannot tell two runners apart if they
-share a name, and a pass stuck for longer than 10 minutes could overlap a
-successor. So the procedure still holds:
+share a name. So the procedure still holds:
 
 1. **The Worker's schedule stays EMPTY** while any machine runs. Since
    #2497 the Worker's `scheduled` handler also declines every invocation by name
@@ -443,6 +472,84 @@ land between — a refused write changes nothing and is reported as `refused by
 its statement's guard`. So the minute between the indexer's move and the next
 declined tick is not a window in which an old pass can act.
 
+## 4b. The fee relayer for signed safety steps (#4201)
+
+A position holder may sign one typed message for one safety step on one loan
+(repay, add collateral, claim into the vault), and anyone may send it. The
+fee relayer is the process that sends such messages and pays the network fee
+from its own account, within limits the operator sets. The design is
+[`SignedSafetyStepDesign.md`](../DesignsAndPlans/SignedSafetyStepDesign.md).
+
+**What it is.** The keeper's own attested bundle, started as
+`keeper-host.mjs --safety-relayer` by `vaipakam-safety-relayer.service`, with
+its own env file (`/etc/vaipakam/safety-relayer.env`, template
+`safety-relayer.env.example`), its own key and its own lease
+(`safety-relayer`). The two processes never share a key: the relayer refuses
+to start while `KEEPER_PRIVATE_KEY` is in its environment, and the keeper
+refuses to start while `SAFETY_RELAYER_PRIVATE_KEY` is in its. The updater
+installs the unit with every kit and restarts it with the keeper when it is
+running; it never enables it.
+
+**What it sends today: nothing.** The calls it makes belong to the safety-step
+facet, whose interface is bound from the compiled facet once that facet
+exists. Until then every network reports "this build carries no SafetyStepFacet
+binding", and the agent's intake refuses to queue.
+
+**How it decides.** Each minute it confirms both databases' schemas, holds
+its lease, and then, per network:
+
+1. settles any message it sent from its receipt (landed, or failed on chain),
+   and a send whose record was lost only after the message's deadline, from
+   the message's nonce (`unknown` if it was used, `expired` if not);
+2. takes queued messages oldest first, re-checks each one with the same
+   admission rule the agent used (signature, deadline, unused nonce), and
+   refuses by name what fails;
+3. simulates the call, and refuses a message whose fee would pass the
+   per-send cap, today's spend cap, the balance it must keep, or the signer's
+   daily count;
+4. records the reservation in its private ledger, then sends, then records
+   the transaction hash. At most five sends per run.
+
+Every run rewrites the display copy the agent serves at
+`GET /safety-step/status`: address, balance, today's spend, the limits, and a
+note saying why it is idle (not armed, not bound, or no limits).
+
+**Limits.** In the keeper's private database, one row per network and
+Diamond in `safety_relayer_limits`, set by hand. No row means the network
+sends nothing. The row names the Diamond, so a fresh Diamond starts with no
+limits and the relayer sends nothing to it until they are set again.
+Setting or changing a row is a configuration change that needs the owner's
+OK, and so does arming:
+
+```bash
+( cd apps/keeper && wrangler d1 execute vaipakam-keeper-db --remote --command="\
+INSERT INTO safety_relayer_limits \
+  (chain_id, diamond, max_fee_per_send_wei, max_spend_per_day_wei, max_sends_per_signer, min_balance_wei, set_at, note) \
+VALUES (<chainId>, lower('<diamond>'), '<wei>', '<wei>', <count>, '<wei>', unixepoch(), '<who and why>') \
+ON CONFLICT (chain_id, diamond) DO UPDATE SET \
+  max_fee_per_send_wei = excluded.max_fee_per_send_wei, \
+  max_spend_per_day_wei = excluded.max_spend_per_day_wei, \
+  max_sends_per_signer = excluded.max_sends_per_signer, \
+  min_balance_wei = excluded.min_balance_wei, \
+  set_at = excluded.set_at, note = excluded.note" )
+```
+
+**Turning it on** (each step needs the owner's OK):
+
+1. Create a fresh account for the relayer and fund it only with what it may
+   spend on fees.
+2. Write `/etc/vaipakam/safety-relayer.env` from the template (root, mode
+   600), with the database settings and the RPCs of the networks to serve.
+3. Set the limits row for each network.
+4. `systemctl enable --now vaipakam-safety-relayer`, and confirm in
+   `journalctl -u vaipakam-safety-relayer` that it reports each network not
+   armed, and that `GET /safety-step/status` shows the same.
+5. Set `SAFETY_RELAYER_ENABLED=true` and restart the unit.
+
+To stop it, `systemctl disable --now vaipakam-safety-relayer`. Its display
+copy then goes stale, and after ten minutes the agent refuses new messages
+as "not running"; queued messages expire by their own deadline.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at
@@ -535,6 +642,13 @@ journalctl -u vaipakam-keeper -f
    `recordSequencerState` when the feed has just become unreadable or reads
    again, so the loan clock knows how long it could not be read; alerts the
    ops chat while it is unreadable, #4003),
+   `CROSS_CHECK_READING_ENABLED` (`crossCheckReading`, every minute: for
+   each asset of an active loan, calls the price guard's
+   `noteCrossCheckWait` when its cross-check source is silent and the
+   silence may be announced, and `noteCrossCheckDivergence` when a
+   divergence starts or ends; alerts the ops chat on both. While it is
+   unarmed nothing announces a silent source, so a close-out that needs a
+   counting reading waits for one, #4009),
    `EXIT_RUNNER_ENABLED` (`exitRunner`, every minute: runs a borrower's
    exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
    due with no skip; while it is unarmed an instruction does nothing and the
@@ -553,6 +667,14 @@ journalctl -u vaipakam-keeper -f
    the app's asset trust tiers read; off-chain only, it sends no
    transaction, and while it is unarmed the app shows no tier newer than the
    last list written),
+   `LIQUIDITY_TIER_ENABLED` (the `setKeeperTier` sends of
+   `liquidityConfidence`, the confidence-tier pass; it measures either way,
+   but a step is proven only by sends). **Arm it at every fresh deploy as
+   soon as the Diamond exists, not at launch**, so readings count from hour
+   0. Lending is announced only once each launch asset holds its first two
+   steps, about 48 clearing hours later (see "Warm-up before announcing
+   lending" in [`DeploymentRunbook.md`](DeploymentRunbook.md)). Its read-only
+   ops alert is `LIQUIDITY_TIER_ALERT_ENABLED`,
    `REWARD_STAGING_UPKEEP_ENABLED` (`rewardStagingUpkeep`, hourly at :51:
    moves held reward claim days on to payment; its unwind step also needs
    `REWARD_STAGING_UNWIND_ENABLED`), and
@@ -636,8 +758,9 @@ empty.
 
 ## 7. Not yet true
 
-- **The lease is not a fencing token** (§2). It stops a second runner from
-  starting ticks, not a pass that outlives the lease from finishing.
+- **The standby host is not yet drilled** (#4320). The fence and the takeover
+  are in place; a second machine runs only after the testnet failover drill
+  records the takeover time, the first send and a stalled pass.
 - **Batch atomicity over the D1 HTTP API is unverified, and nothing relies on
   it.** Both `batch` call sites ([`apps/keeper/src/hfBandNotifications.ts`](../../apps/keeper/src/hfBandNotifications.ts)) are idempotent
   and already run as two separate batches, so a partial write leaves the same

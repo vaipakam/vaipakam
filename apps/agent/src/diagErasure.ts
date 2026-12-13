@@ -88,6 +88,7 @@ import {
   validateLegalDocument,
 } from './diagLegalDoc';
 import { readFormBody, readJsonBody } from '@vaipakam/lib/requestBody';
+import { eraseViewLinks } from './viewLinks';
 
 /** A signed erasure or status request: a few fields plus a wallet
  *  signature, which for a smart account (ERC-6492) can run to a few
@@ -364,6 +365,11 @@ export async function handleDiagErasure(
       .bind(hash)
       .run();
   }
+
+  // #4207 — the wallet's read-only access links go with its records, in
+  // the same scope. Links are never held, so this does not branch the
+  // response either.
+  await eraseViewLinks(env.DB, parsed.req.wallet, verified.via === 'chain' ? verified.chainId : null);
 
   // INVARIANT 1: uniform response, no branching on RETENTION state,
   // no row counts. `scope` — and, on the chain scope, WHICH chain —

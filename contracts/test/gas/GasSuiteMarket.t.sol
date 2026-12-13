@@ -51,18 +51,21 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
         _instantBorrow(1);
     }
 
+    /// @dev Two fills need a 32M-gas network since #3851 stage 0 set the
+    ///      fill bound to one under EIP-7825, so this runs on Arbitrum's id.
     function test_gas_instant_borrow_2() public {
+        vm.chainId(42161);
         _instantBorrow(2);
     }
 
     /// @dev The protocol bounds the fills of one instant borrow by the
-    ///      network's per-transaction gas limit (#3811): two fills on an
-    ///      EIP-7825 network, five on a 32M one. Four fills are measured where
-    ///      they can happen, on Arbitrum's chain id; more than five never can,
-    ///      so no larger case is measured.
-    function test_gas_instant_borrow_4() public {
+    ///      network's per-transaction gas limit (#3811): since #3851 stage 0,
+    ///      one fill on an EIP-7825 network and three on a 32M one. Three
+    ///      fills are measured where they can happen, on Arbitrum's chain id;
+    ///      more never can, so no larger case is measured.
+    function test_gas_instant_borrow_3() public {
         vm.chainId(42161);
-        _instantBorrow(4);
+        _instantBorrow(3);
     }
 
     /// @dev `n` Auto-lend slots of {SLOT_SIZE}, each one rate step dearer,
@@ -95,16 +98,21 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
     }
 
     /// @dev One skipped source, then one fill. The skip refuses LATE: the
-    ///      slot's owner fails the Terms rule, which loan creation asks after
-    ///      the fill has sized the loan and materialized both offers. A skip
-    ///      costs what was spent before its refusal, so this is the dearer
-    ///      kind.
+    ///      slot's owner fails the opening rule (`requireMayOpen`, #3864),
+    ///      which loan creation asks after the fill has sized the loan and
+    ///      materialized both offers. A skip costs what was spent before its
+    ///      refusal, so this is the dearer kind. The mock names the rule loan
+    ///      creation asks today: when #3864 moved it from
+    ///      `requireCurrentTerms`, a mock left on the old name refused
+    ///      nothing, the "skipped" slot filled the whole request and this
+    ///      figure measured one plain fill. The asserts after the
+    ///      measurement keep that from passing silently again.
     function test_gas_instant_borrow_1_skip_late() public {
         address skipped = _newParty("gasSkipLate");
         _slot(skipped, 500, SLOT_SIZE, true);
         vm.mockCallRevert(
             address(diamond),
-            abi.encodeWithSignature("requireCurrentTerms(address)", skipped),
+            abi.encodeWithSignature("requireMayOpen(address)", skipped),
             abi.encodeWithSignature("TermsNotAccepted(address,uint32)", skipped, uint32(1))
         );
         _borrowAfterSkip("instant_borrow_1_skip_late", skipped);
@@ -123,6 +131,11 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
             abi.encodeCall(InstantMarketFacet.borrowInstant, (_req(SLOT_SIZE, SLOT_SIZE * 2, 510, SLOT_SIZE), srcs))
         );
         assertGt(m.gas, 0, "measured");
+        // The first source was skipped and the second filled: the skipped
+        // slot's money is untouched and the filler's is drawn.
+        LendingBalanceFacet lb = LendingBalanceFacet(address(diamond));
+        assertEq(lb.getLendingBalance(skipped, mockERC20), SLOT_SIZE, "the first source was skipped");
+        assertEq(lb.getLendingBalance(filler, mockERC20), 0, "the second source filled");
     }
 
     /// @dev The instant market's fill bound as the code holds it: the default
@@ -139,6 +152,7 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
             top = uint8(v);
         }
         string memory o = "instantConfig";
+        vm.serializeString(o, "forge", vm.getFoundryVersion());
         vm.serializeUint(o, "defaultBound", dflt);
         vm.serializeUint(o, "topBound", top);
         string memory json = vm.serializeUint(o, "maxSources", top);
@@ -176,6 +190,7 @@ contract GasSuiteMarketTest is GasSuiteBase, InstantMarketBase {
         }
         assertGt(least, 0, "measured");
         string memory o = "guardSuiteRead";
+        vm.serializeString(o, "forge", vm.getFoundryVersion());
         vm.serializeString(o, "read", leastName);
         string memory json = vm.serializeUint(o, "gas", least);
         vm.createDir(string.concat(OUT_DIR, "config/"), true);

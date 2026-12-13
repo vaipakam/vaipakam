@@ -82,9 +82,9 @@ function fakeCtx(opts: {
           throw new Error(`unexpected read ${req.functionName}`);
       }
     }),
-    waitForTransactionReceipt: vi.fn(async () => {
+    waitForTransactionReceipt: vi.fn(async ({ hash }: { hash: string }) => {
       const o = calls.fills[calls.fills.length - 1];
-      return { status: 'success', logs: opts.creditLog?.[o] ? [priorityFillLog(o)] : [] };
+      return { transactionHash: hash, status: 'success', logs: opts.creditLog?.[o] ? [priorityFillLog(o)] : [] };
     }),
   };
   Object.assign(client, { multicall: multicallFromReads(client.readContract) });

@@ -71,6 +71,7 @@ export interface DeploymentFacets {
    *  `offerAcceptFacet` for EIP-170 headroom. The two halves are one
    *  behaviour across a cross-facet call, so they refresh together. */
   offerAcceptFeeFacet?: HexAddress;
+  offerAcceptTermsFacet?: HexAddress;
   offerCreateFacet?: HexAddress;
   /** Pre-#67 deploys carried a single `offerFacet`; post-#67 deploys
    *  write `offerCreateFacet` + `offerAcceptFacet` instead. Kept so the
@@ -283,6 +284,13 @@ export interface DeploymentFacets {
   positionWorthFacet?: HexAddress;
   /** The fallback record's side of an internal match leg (EIP-170 split off the match facet). */
   fallbackMatchLegFacet?: HexAddress;
+  outflowLimitFacet?: HexAddress;
+  /** The partial swap-to-repay's settlement (EIP-170 split off the partial route). */
+  swapToRepaySettleFacet?: HexAddress;
+  /** #4191 — the whole collateral swap on an open loan. */
+  collateralSwapFacet?: HexAddress;
+  collateralSwapCheckFacet?: HexAddress;
+  treasuryParkFacet?: HexAddress;
   /** #3635 A / #3713 — the rate link and the warning band. */
   rateLinkFacet?: HexAddress;
   /** #3843 — the sale reads, split off riskPreviewFacet (EIP-170). */
@@ -304,6 +312,9 @@ export interface DeploymentFacets {
   earlyWithdrawalSettleFacet?: HexAddress;
   /** #3902 — the reward staging reads, split off rewardStagingDomainFacet. */
   rewardStagingViewFacet?: HexAddress;
+  /** #3748 — flash lending on a lender's lending balance. */
+  flashLoanFacet?: HexAddress;
+  vaultRepayFacet?: HexAddress;
   signedOfferFacet?: HexAddress;
   swapToRepayFacet?: HexAddress;
   /** #2416 — the partial swap-to-repay route, split off swapToRepayFacet. */
@@ -321,7 +332,8 @@ export const LAUNCH_LIST_ROW_IDS = [
   'platform-token-and-transport',
   'backstop',
   'rate-reference',
-  'floating-rate-loans',
+  'flash-lending',
+  'internal-match',
 ] as const;
 
 /** One launch list row id. */
@@ -379,6 +391,10 @@ export interface Deployment {
    *  reads, over the guard's storage. Fixed in the guard's code: a new
    *  reader means a new guard. Recorded so the pair is visible together. */
   priceGuardReader?: HexAddress;
+  /** #4376 PRC-115 — the SequencerOutageClock the reader pins and asks for
+   *  sequencer outage time (split from the reader for room). Fixed in the
+   *  reader's code: a new clock means a new reader and guard. */
+  sequencerOutageClock?: HexAddress;
   /** #3893: the aggregator adapter feature's shared implementation, deployed once per Diamond at configure. */
   aggregatorAdapterTemplate?: HexAddress;
   /** #3337 part 1 — the RateReference: the rate reference per series, read
@@ -391,6 +407,11 @@ export interface Deployment {
    *  the unusual state and the status. Read `READS()` on the reference in
    *  force rather than this key. Optional until the next fresh deploy. */
   rateReferenceReads?: HexAddress;
+  /** #3206 — the withdrawal limit settings (`OutflowLimitConfig`), read
+   *  through the registry's `OUTFLOW_LIMIT` pointer (read the pointer, not
+   *  this key, to find the settings in force). Optional until each chain's
+   *  next fresh deploy writes it. */
+  outflowLimitConfig?: HexAddress;
   treasury: HexAddress;
   admin: HexAddress;
   facets: DeploymentFacets;

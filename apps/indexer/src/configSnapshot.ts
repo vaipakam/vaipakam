@@ -104,7 +104,6 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   'MirrorTierMaxAgeSecSet',
   // AdminFacet / ProfileFacet protocol-globals
   'AutoExtendEnabledSet',
-  'AutoLendEnabledSet',
   'AutoRefinanceEnabledSet',
   'KYCEnforcementSet',
   'KYCThresholdsUpdated',

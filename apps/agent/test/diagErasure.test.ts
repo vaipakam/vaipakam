@@ -62,6 +62,8 @@ class FakeD1 {
   errors: ErrorRow[] = [];
   holds: HoldRow[] = [];
   audit: AuditRow[] = [];
+  /** #4207 — each read-only link delete the erasure made: its arguments. */
+  viewLinkDeletes: unknown[][] = [];
   prepare(sql: string) {
     return new FakeStmt(this, sql);
   }
@@ -180,6 +182,10 @@ class FakeStmt {
   }
 
   async all<T>(): Promise<{ results: T[] }> {
+    if (this.sql.includes('DELETE FROM view_links')) {
+      this.db.viewLinkDeletes.push([this.sql.includes('chain_id') ? 'chain' : 'wallet', ...this.args]);
+      return { results: [] };
+    }
     throw new Error('FakeD1: unhandled all(): ' + this.sql);
   }
 }
@@ -407,6 +413,8 @@ describe('handleDiagErasure', () => {
     // A's rows gone, B's untouched.
     expect(db.errors.filter((e) => e.id.startsWith(ACCOUNT_A.address))).toHaveLength(0);
     expect(db.errors.filter((e) => e.id.startsWith(ACCOUNT_B.address))).toHaveLength(2);
+    // #4207 — the wallet's read-only links go too, on every network.
+    expect(db.viewLinkDeletes).toEqual([['wallet', ACCOUNT_A.address.toLowerCase()]]);
   });
 
   it('INVARIANT: a legal hold retains records but the response is byte-identical', async () => {
@@ -547,6 +555,9 @@ describe('handleDiagErasure', () => {
     const remaining = db.errors.filter((e) => e.wallet_hash === hash);
     expect(remaining).toHaveLength(3);
     expect(remaining.every((e) => e.chain_id !== 84532)).toBe(true);
+    // #4207 — and only that network's read-only links.
+    expect(db.viewLinkDeletes.at(-1)?.slice(0, 1)).toEqual(['chain']);
+    expect(db.viewLinkDeletes.at(-1)).toContain(84532);
   });
 
   it('erases for an account not deployed yet (EIP-6492, #4203)', async () => {

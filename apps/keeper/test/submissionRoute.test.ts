@@ -31,6 +31,7 @@ import {
 } from '../src/submissionQueue';
 import { memoryNonceReservations, type NonceReservations } from '../src/privateNonce';
 import { armHeldFence } from './helpers/epochFence';
+import { LeaseLapsedBeforeBroadcast, runUnderLeaseFence } from '../src/signingGuard';
 
 const FAR = Number.MAX_SAFE_INTEGER;
 const URL_ETH = 'https://rpc.example.org/fast?key=SECRET';
@@ -702,5 +703,75 @@ describe('#3408 — the private broadcast over several endpoints', () => {
     expect(isSendPastDeadline(err)).toBe(false);
     expect(isDefinitiveRejection(err)).toBe(false);
     expect(s.calls.map((c) => c.name)).toEqual(['a']);
+  });
+});
+
+describe('#4320 — the lease is asked again at the broadcast seam (Codex #4331 r1)', () => {
+  /** A fence whose lease lapses when `lapse()` is called. */
+  function fence() {
+    let held = true;
+    return {
+      lapse: () => {
+        held = false;
+      },
+      fence: {
+        renew: async () => ({ held: true as const }),
+        beforeBroadcast: async () => (held ? { held: true as const } : { held: false as const, reason: 'the lease margin passed' }),
+      },
+    };
+  }
+
+  it('sends nothing when the lease lapses while the nonce record is read, and releases the row', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = fence();
+    const inner = memoryNonceReservations();
+    const slow: NonceReservations = {
+      read: async (c, a) => {
+        f.lapse();
+        return inner.read(c, a);
+      },
+      write: (c, a, n, t) => inner.write(c, a, n, t),
+      prune: (c, a, t) => inner.prune(c, a, t),
+    };
+    const s = setup({ fallback: true, priv: async () => keccak256(RAW), reservations: slow });
+    const err = await runUnderLeaseFence(f.fence, () => broadcastSigned(s.wallet, 1, RAW, FAR)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LeaseLapsedBeforeBroadcast);
+    expect(s.calls).toEqual([]);
+    expect(await inner.read(1, account.address)).toEqual([]);
+  });
+
+  it('tries no further endpoint and no public fallback once the lease lapses between attempts', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = fence();
+    const s = setupTwo({
+      fallback: true,
+      a: async () => {
+        f.lapse();
+        throw rpcRefusal();
+      },
+      b: async () => keccak256(RAW),
+    });
+    const err = await runUnderLeaseFence(f.fence, () => broadcastSigned(s.wallet, 1, RAW, FAR)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LeaseLapsedBeforeBroadcast);
+    expect(s.calls.map((c) => c.name)).toEqual(['a']);
+    expect(s.pubCalls).toEqual([]);
+  });
+
+  it('keeps the error of an attempt that may have relayed, not the lapse', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = fence();
+    const s = setupTwo({
+      fallback: true,
+      a: async () => {
+        f.lapse();
+        throw lost();
+      },
+      b: async () => keccak256(RAW),
+    });
+    const err = await runUnderLeaseFence(f.fence, () => broadcastSigned(s.wallet, 1, RAW, FAR)).catch((e: unknown) => e);
+    expect(err).not.toBeInstanceOf(LeaseLapsedBeforeBroadcast);
+    expect(isDefinitiveRejection(err)).toBe(false);
+    expect(s.calls.map((c) => c.name)).toEqual(['a']);
+    expect(s.pubCalls).toEqual([]);
   });
 });

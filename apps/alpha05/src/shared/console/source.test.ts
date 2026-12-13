@@ -6,12 +6,19 @@
 import { describe, expect, it } from 'vitest';
 import type { DirectRead } from './direct';
 import type { ConfigSnapshot } from './snapshot';
+import { BUNDLE_SETTING_KEYS, SETTINGS } from './catalogue';
 import { CLOCK_SKEW_SEC, SNAPSHOT_MAX_AGE_SEC, ageOf, judgeSnapshot, settleSettings } from './source';
 
 const NOW = 1_900_000_000;
+/** A snapshot that answers every setting the page shows except the price
+ *  guard, which it lists by name as unanswered. */
+const ALL_KEYS = Object.keys(SETTINGS);
+const COMPLETE_VALUES = Object.fromEntries(
+  ALL_KEYS.filter((k) => k !== 'priceGuard').map((k) => [k, k === 'treasuryFeeBps' ? '200' : '1']),
+);
 const snap = (over: Partial<Extract<ConfigSnapshot, { available: true }>> = {}): ConfigSnapshot => ({
   available: true,
-  values: { treasuryFeeBps: '200' },
+  values: COMPLETE_VALUES,
   unreported: ['priceGuard'],
   bundleUnreported: null,
   sourceBlock: 1_000,
@@ -46,6 +53,23 @@ describe('judgeSnapshot', () => {
     expect(judgeSnapshot(snap({ updatedAt: NOW + CLOCK_SKEW_SEC + 1 }), NOW)).toEqual({ use: false, reason: 'future' });
     expect(judgeSnapshot(snap({ updatedAt: NOW - SNAPSHOT_MAX_AGE_SEC - 1 }), NOW)).toEqual({ use: false, reason: 'old' });
   });
+  it('reads the chain when the snapshot leaves out a setting the page shows', () => {
+    // An older index that predates a newly published setting neither answers
+    // it nor lists it as unanswered.
+    const knob = ALL_KEYS.find((k) => k !== 'priceGuard' && !(BUNDLE_SETTING_KEYS as readonly string[]).includes(k));
+    expect(knob).toBeDefined();
+    const { [knob!]: _gone, ...withoutKnob } = COMPLETE_VALUES;
+    expect(judgeSnapshot(snap({ values: withoutKnob }), NOW)).toEqual({ use: false, reason: 'partial' });
+    // Listing that single-getter setting by name as unanswered accounts for it.
+    expect(judgeSnapshot(snap({ values: withoutKnob, unreported: ['priceGuard', knob!] }), NOW)).toEqual({ use: true });
+    // A bundle output is answered with the bundle or not at all: naming one
+    // unanswered does not account for it.
+    const { tierThresholds: _t, ...withoutBundleKey } = COMPLETE_VALUES;
+    expect(judgeSnapshot(snap({ values: withoutBundleKey, unreported: ['priceGuard', 'tierThresholds'] }), NOW)).toEqual({
+      use: false,
+      reason: 'partial',
+    });
+  });
   it('still uses a snapshot exactly a day old, or a little ahead of the device clock', () => {
     expect(judgeSnapshot(snap({ updatedAt: NOW - SNAPSHOT_MAX_AGE_SEC }), NOW)).toEqual({ use: true });
     expect(judgeSnapshot(snap({ updatedAt: NOW + CLOCK_SKEW_SEC }), NOW)).toEqual({ use: true });
@@ -68,7 +92,7 @@ describe('settleSettings', () => {
   it('takes the snapshot without reading the chain when it may be shown', async () => {
     let reads = 0;
     const out = await settleSettings({ snapshot: async () => snap(), direct: async () => (reads++, direct(2_000n)), nowSec });
-    expect(out).toEqual({ source: 'snapshot', values: { treasuryFeeBps: '200' }, unreported: ['priceGuard'], block: 1_000, asOf: NOW - 60 });
+    expect(out).toEqual({ source: 'snapshot', values: COMPLETE_VALUES, unreported: ['priceGuard'], block: 1_000, asOf: NOW - 60 });
     expect(reads).toBe(0);
   });
   it('reads the chain and keeps the index’s failure when the index does not answer', async () => {

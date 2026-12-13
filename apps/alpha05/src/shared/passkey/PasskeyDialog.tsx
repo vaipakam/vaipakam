@@ -10,6 +10,7 @@ import type { OperationDraft } from '../../chain/passkey/operation';
 import { accountAddress, type AccountPlan } from '../../chain/passkey/safeSetup';
 import { planOf, readPending, readRecord, recordOf, withAdded, writePending, writeRecord, type PasskeyAccountRecord } from '../../chain/passkey/store';
 import { readAddedOwner } from './ownerChange';
+import { requireKnownDelegation } from '../tx/delegation';
 import { isMainnetChain, rpcProxyOrigin } from '../../chain/endpoints';
 import { getSupportedChain, SUPPORTED_CHAINS } from '../../chain/chains';
 import { useCopy, type CopyKey } from '../copy/useCopy';
@@ -17,6 +18,8 @@ import { refusalFromError } from '../eligibility/refusal';
 import { useScreenChain } from '../reads/chainRead';
 import { Notice } from '../ui/Notice';
 import { deployAccount, deployDraft, findAccount, funded, passkeyControls, type Choice } from './setup';
+import { usePasskeySignupGate } from './signupGate';
+import { useTheme } from '../../app/ThemeContext';
 
 /** The weak points, in reading order (before creation and in Settings). */
 export const WEAK_POINTS: readonly CopyKey[] = [
@@ -56,6 +59,7 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 export function PasskeyDialog({ onClose }: { onClose: () => void }) {
   const { text, format } = useCopy();
+  const { resolved } = useTheme();
   const screen = useScreenChain();
   const known = readRecord();
   const pending = readPending();
@@ -74,6 +78,9 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
   const [second, setSecond] = useState<`0x${string}` | null>(null);
   const [ticked, setTicked] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The service's sign-up switch: it decides only whether a NEW account is
+  // offered. Continue, find and resume never read it.
+  const signup = usePasskeySignupGate();
   const routes = bundlerRoutes(chain.chainId, import.meta.env.VITE_PASSKEY_BUNDLERS, rpcProxyOrigin(import.meta.env), isMainnetChain(chain.chainId));
 
   useEffect(() => {
@@ -167,6 +174,12 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
     run(async () => {
       if (!client || choice === null) return;
       if (choice === 'second' && second === null) return;
+      // The switch may have closed while the choices were open: no new
+      // passkey is made then (nothing has been created or funded yet).
+      if (signup !== 'open') {
+        setStep({ kind: 'menu' });
+        return;
+      }
       const salt = randomSalt();
       const made = await createPasskey({ salt, second: choice === 'second' ? second : null, label: `Vaipakam ${chain.name}` });
       const plan: AccountPlan = { key: made.key, salt, second: choice === 'second' ? second : null };
@@ -232,7 +245,12 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
       const { plan, credentialId } = step;
       // Fees move while the coin arrives: the operation is built again now.
       const draft = await deployDraft(client, chain.chainId, plan, routes);
-      if (!(await confirmer().operation({ draft, relayAvailable: routes.length > 0, second: plan.second }))) return;
+      // #3434: no signature from a co-signer delegated to a contract not
+      // confirmed here; one whose code could not be read is stated in the
+      // confirmation.
+      const second = plan.second;
+      const unreadDelegation = second !== null && (await requireKnownDelegation((a) => client.getCode(a), chain.chainId, second)) ? [second] : [];
+      if (!(await confirmer().operation({ draft, relayAvailable: routes.length > 0, second: plan.second, unreadDelegation }))) return;
       setStep({ kind: 'deploying' });
       const outcome = await deployAccount({
         client,
@@ -242,7 +260,10 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
         routes,
         signers: {
           passkey: async (h) => (await assertPasskey(h, credentialId)).signature,
-          second: plan.second === null ? null : await injectedSecond(plan.second).then((s) => ({ address: s.address, signTypedData: (td) => s.signTypedData(td as never) })),
+          second:
+            plan.second === null
+              ? null
+              : await injectedSecond(plan.second).then((s) => ({ address: s.address, signTypedData: (td) => s.signTypedData(td as never) })),
         },
         selfSend: (req) => confirmer().selfSend({ chainId: chain.chainId, ...req }),
       });
@@ -262,6 +283,9 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
   const coin = chain.nativeGasSymbol;
   return (
     <dialog ref={dialog} className="terms-prompt" aria-labelledby="passkey-title" data-testid="passkey-dialog" onCancel={() => onClose()}>
+      {/* The stacked brand logo heads the sign-in card in the resolved
+          theme's colourway; the title below stays the dialog's name. */}
+      <img src={resolved === 'dark' ? '/logo-stacked-dark.svg' : '/logo-stacked-light.svg'} alt="" className="signin-logo" width={120} height={103} />
       <h2 id="passkey-title">{text('passkey.title')}</h2>
       {step.kind === 'menu' && (
         <>
@@ -291,10 +315,15 @@ export function PasskeyDialog({ onClose }: { onClose: () => void }) {
             <button type="button" className="btn" disabled={busy} onClick={() => void find()} data-testid="passkey-find">
               {text('passkey.find')}
             </button>
-            <button type="button" className="btn" disabled={busy} onClick={() => setStep({ kind: 'choose' })} data-testid="passkey-create">
-              {text('passkey.create')}
-            </button>
+            {signup === 'open' && (
+              <button type="button" className="btn" disabled={busy} onClick={() => setStep({ kind: 'choose' })} data-testid="passkey-create">
+                {text('passkey.create')}
+              </button>
+            )}
           </p>
+          {signup === 'checking' && <p className="tier-b" data-testid="passkey-signup-checking">{text('passkey.signupChecking')}</p>}
+          {signup === 'closed' && <p className="tier-a" data-testid="passkey-signup-closed">{text('passkey.signupClosed')}</p>}
+          {signup === 'unknown' && <p className="tier-a" data-testid="passkey-signup-unknown">{text('passkey.signupUnknown')}</p>}
         </>
       )}
       {step.kind === 'choose' && (

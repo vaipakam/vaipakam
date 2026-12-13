@@ -9,3 +9,30 @@
 /** Minutes between the ticks that do work. See the note at the top of
  *  `scheduled()` in `index.ts` for why five. */
 export const AGENT_TICK_CADENCE_MINUTES = 5;
+
+/**
+ * #3434 — the owner alert passes run in invocations of their own, on minutes
+ * the main tick leaves idle, so each has a whole invocation's subrequest and
+ * query allowance (`ownerAlertBudget.ts`) instead of sharing the main tick's,
+ * which the reminder pass already spends (`MAX_SUBREQUESTS_PER_INVOCATION`).
+ * The vault outflow pass runs two minutes after each main tick, the
+ * delegation watch three, and the vault code change alerts (#3422) four.
+ */
+export const OUTFLOW_TICK_OFFSET_MINUTES = 2;
+export const DELEGATION_TICK_OFFSET_MINUTES = 3;
+export const VAULT_CODE_TICK_OFFSET_MINUTES = 4;
+
+/** The owner alert passes, by the minute they run in. */
+export type OwnerAlertPass = 'outflow' | 'delegation' | 'vaultCode';
+
+/** Which owner alert pass this minute belongs to, or null. A missing or
+ *  unreadable schedule time is null: the main tick fails open on it
+ *  (`isTickDue`), and an owner alert pass must not take that tick's place. */
+export function ownerAlertPassAt(scheduledTimeMs: number | undefined): OwnerAlertPass | null {
+  if (typeof scheduledTimeMs !== 'number' || !Number.isFinite(scheduledTimeMs)) return null;
+  const minute = new Date(scheduledTimeMs).getUTCMinutes() % AGENT_TICK_CADENCE_MINUTES;
+  if (minute === OUTFLOW_TICK_OFFSET_MINUTES) return 'outflow';
+  if (minute === DELEGATION_TICK_OFFSET_MINUTES) return 'delegation';
+  if (minute === VAULT_CODE_TICK_OFFSET_MINUTES) return 'vaultCode';
+  return null;
+}

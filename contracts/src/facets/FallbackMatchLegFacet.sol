@@ -312,6 +312,9 @@ contract FallbackMatchLegFacet {
             // leg was already stamped at the `heldForLender +=` above.
             // The matched proceeds already exited; the lender's collateral
             // claim is the row's dust (zero when the row is empty).
+            // #3268 — this claim row (its amount is the row) and the row's
+            // `FallbackCustodyMoved` (ToLender) are the dust row's recorded
+            // amount: collateral TAKEN by the lender side, never a payment.
             // #3760 — through the one lender-side writer.
             LibLenderSide.setFinal(s, loan.id, LibVaipakam.ClaimInfo({
                 asset: loan.collateralAsset,

@@ -64,6 +64,10 @@ import {RewardCustodyCeremonyBase} from "./lib/RewardCustodyCeremonyBase.sol";
  *  - `stage()`  — STAGED, after governance handover: broadcasts nothing;
  *                 writes the calldata the Pauser Safe and the Timelock
  *                 execute (pause; VPFI approvals + row credits; activate).
+ *  - `fresh()`  — the FRESH DEPLOY's activation (#3971): run by the
+ *                 configure step while the Diamond is still in its born-in
+ *                 pause; refuses unless every figure above is zero, adds no
+ *                 pause of its own and writes the durable record directly.
  *  - `check()`  — validate a pending record and write nothing.
  *  - `record()` — after the transactions confirmed: verifies the chain
  *                 reports the custody ACTIVATED, keeps the record as
@@ -356,6 +360,87 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
         string memory json = _serialize(diamond, holder, f, a, "direct");
         _writeRecord(KIND, json, true);
         console.log("The Diamond is left PAUSED. Once record() has confirmed the activation, resume service by a fresh Unpauser decision, then fund forward through fundRewardPool.");
+    }
+
+    /// @notice The FRESH DEPLOY's activation (#3971), run by the configure
+    ///         step (`DiamondConfigSpell`) right after the reward role is set,
+    ///         while the Diamond is still in the pause it was born in.
+    /// @dev    A fresh Diamond's reward ledger is empty: every figure the
+    ///         ceremony reconciles is zero, so no row needs an answer and
+    ///         nothing is funded or relocated. This entry REQUIRES that and
+    ///         refuses otherwise: a chain whose ledger has moved goes through
+    ///         the ceremony (`run` / `stage`), where each figure gets an
+    ///         explicit answer. It adds no pause of its own (the born-in
+    ///         pause is the manual pause the activation needs, and a second
+    ///         one would only add a pause interval), and states the live
+    ///         pause epoch. Every refusal the chain would raise is read first
+    ///         by the ceremony's own preflight.
+    ///
+    ///         Idempotent for a re-run of the configure step: an activated
+    ///         chain is left alone. An Unconfigured deployment (no reward
+    ///         stack) keeps Diamond custody by design and is left alone too;
+    ///         the launch check states both.
+    ///         Signs through `Signers` (the one signing seam, #3891), so a
+    ///         deploy rehearsal runs it with the admin's address and no key.
+    function fresh() external returns (bool activated) {
+        return _fresh(Signers.role("ADMIN"));
+    }
+
+    /// @notice {fresh} with the signer's key passed in (tests, composed
+    ///         scripts that already hold it).
+    function freshWith(uint256 adminKey) public returns (bool activated) {
+        return _fresh(Signers.fromKey("ADMIN", adminKey));
+    }
+
+    function _fresh(Signer memory adminSigner) internal returns (bool activated) {
+        (address diamond, address holder) = _diamondAndBound();
+        require(holder != address(0), "ActivateRewardCustody: no holder is bound -- the fresh deploy binds one in DeployDiamond step 5d-ii");
+        if (RewardCustodyFacet(diamond).rewardCustodyActivated()) {
+            console.log("[ActivateRewardCustody] reward custody is already active on this chain -- nothing to do");
+            return false;
+        }
+        Figures memory f = _figures(diamond);
+        if (f.role == uint8(LibVaipakam.RewardRole.Unconfigured)) {
+            console.log("[ActivateRewardCustody] reward role Unconfigured -- this deployment keeps Diamond custody by design; nothing to activate");
+            return false;
+        }
+        _requireNoPendingRecord(KIND);
+        require(
+            AccessControlFacet(diamond).hasRole(LibAccessControl.ADMIN_ROLE, adminSigner.addr),
+            "ActivateRewardCustody: ADMIN_PRIVATE_KEY does not hold ADMIN_ROLE -- the fresh activation runs in the configure step, before the governance handover"
+        );
+        require(
+            f.received == 0 && f.paid == 0 && f.bucket == 0 && f.position == 0 && f.overage == 0 && f.heldTotal == 0
+                && f.rowLive == 0 && f.rowRecycled == 0 && f.rowRecovery == 0 && f.rowOverage == 0 && f.rowHeld == 0,
+            "ActivateRewardCustody: the reward ledger is not empty -- this is not a fresh deploy; activate through the ceremony (run / stage), which takes an explicit answer for every figure"
+        );
+        Answers memory a;
+        (, , , a.pauseEpoch) =
+            LibPausable.decodePausableSlot(vm.load(diamond, LibPausable.PAUSABLE_STORAGE_POSITION));
+        _preflight(diamond, f, a);
+
+        console.log("=== Reward custody activation (fresh deploy) ===");
+        console.log("Diamond:", diamond);
+        console.log("Holder: ", holder);
+        console.log("Role:   ", f.role);
+        console.log("Pause epoch (born-in pause):", a.pauseEpoch);
+
+        Signers.start(adminSigner);
+        RewardCustodyFacet(diamond).activateRewardCustody(a.pauseEpoch, false);
+        vm.stopBroadcast();
+        activated = true;
+
+        // The receipt, under the same name the ceremony's `record()` keeps:
+        // a fresh deploy activates in one step, so there is no pending record
+        // to reconcile, and every figure in it is the zero the chain read.
+        string memory durable = _recordPath(DURABLE_KIND);
+        if (Deployments.artifactWritesEnabled()) {
+            vm.writeJson(_serialize(diamond, holder, f, a, "fresh-deploy"), durable);
+            console.log("Durable activation record:", durable);
+        } else {
+            console.log("writes are off for this run -- durable activation record NOT written:", durable);
+        }
+        console.log("The Diamond stays PAUSED; fund forward through fundRewardPool, and launch through the launch phase.");
     }
 
     function _applyAnswers(address diamond, Answers memory a) internal {

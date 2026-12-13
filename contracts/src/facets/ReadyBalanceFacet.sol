@@ -87,7 +87,7 @@ contract ReadyBalanceFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         vault and to the depository ledger like any deposit.
     function depositToReady(address asset, uint256 amount) external nonReentrant whenNotPaused {
         if (amount == 0) revert ReadyAmountZero();
-        LibVaipakam._assertNotSanctioned(msg.sender);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
         LibReadyBalance.State memory st = _requireOwnerOpen(msg.sender);
         IReadyDepositRoute(address(this)).vaultDepositERC20(msg.sender, asset, amount);
         LibDepositoryLedger.credit(msg.sender, asset, 0, amount);

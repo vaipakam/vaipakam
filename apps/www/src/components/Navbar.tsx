@@ -14,15 +14,15 @@ import {
 } from 'lucide-react';
 import './Navbar.css';
 import { LanguagePicker } from './LanguagePicker';
-import { appUrl } from '../lib/appUrl';
+import { appUrl, isAppDestinationLive } from '../lib/appUrl';
 import { isProtocolConsolePublic } from '../lib/protocolConsoleVisibility';
 
 type NavLink = {
   labelKey: string;
   href: string;
   /** Open in a new browser tab. Used for the links that jump from the
-   *  public marketing site into the connected app (analytics, the NFT
-   *  verifier, the protocol console). */
+   *  public marketing site into the connected app (analytics, the
+   *  position lookup, the protocol console). */
   newTab?: boolean;
 };
 
@@ -40,8 +40,8 @@ interface NavGroup {
 /** Two grouped dropdowns replacing the previous 6-flat-link row.
  *
  *   - "Learn"  — explainer / about-us anchors on the landing page.
- *   - "Verify" — transparency tooling: Analytics dashboard, NFT
- *                Verifier, and the Security section (whose cards
+ *   - "Verify" — transparency tooling: Analytics dashboard, the
+ *                position lookup, and the Security section (whose cards
  *                each link to on-chain verification artifacts).
  *
  * Hash-anchor entries rely on the app-level ScrollToHash helper to
@@ -65,7 +65,7 @@ const NAV_GROUPS: NavGroup[] = [
     id: 'verify',
     labelKey: 'nav.verify',
     links: [
-      // Analytics, NFT Verifier and Protocol Console are public-read
+      // Analytics, the position lookup and Protocol Console are public-read
       // tools that live on the connected-app domain by industry
       // convention (Uniswap / Morpho / dYdX all keep
       // their `/markets` / `/explore` / governance dashboards on the
@@ -76,7 +76,10 @@ const NAV_GROUPS: NavGroup[] = [
       // through `appUrl(...)` and move together at the cutover. The old
       // two-helper split existed only while one deployment served them.
       { labelKey: 'nav.analytics', href: appUrl('analytics'), newTab: true },
-      { labelKey: 'nav.nftVerifier', href: appUrl('nftVerifier'), newTab: true },
+      // Left out until the deployed app serves the page (#4358).
+      ...(isAppDestinationLive('positionLookup')
+        ? [{ labelKey: 'nav.positionLookup', href: appUrl('positionLookup'), newTab: true }]
+        : []),
       // Conditional for the same reason the footer link is: with
       // `VITE_ADMIN_DASHBOARD_PUBLIC=false` both this link's destination
       // and the reference page behind it withhold themselves, so
@@ -148,7 +151,7 @@ export default function Navbar() {
       <div className="container navbar-inner">
         <Link to="/" className="navbar-brand" aria-label={t('nav.brandHome')}>
           <img
-            src={theme === 'dark' ? '/logo-dark.png' : '/logo-light.png'}
+            src={theme === 'dark' ? '/logo-dark.svg' : '/logo-light.svg'}
             alt="Vaipakam"
             className="navbar-logo navbar-logo--full"
             onError={(e) => {

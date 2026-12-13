@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "about": "Governed settings the launch check compares with the live chain (#3937; the seed of the #3953 settings list). Each setting names its expected value per class ('mainnet' covers every production chain, 'testnet' every test network), where present the cap the launch check holds it within (ceilingBps, at or below the contract's own limit), how it changes and the decision it comes from. Read by script/lib/LaunchSettings.sol.",
+  "settings": [
+    {
+      "id": "flash-fee-bounds",
+      "title": "The bounds of a lender's flash lending fee, in basis points",
+      "expected": {
+        "mainnet": {
+          "minBps": 5,
+          "maxBps": 5
+        },
+        "testnet": {
+          "minBps": 5,
+          "maxBps": 5
+        }
+      },
+      "ceilingBps": 100,
+      "change": "ADMIN_ROLE setter, which after the handover is a Timelock operation at the standard delay; a raise is a governed change and existing consents keep the fee they set",
+      "decision": "Owner, 2026-12-02 03:16 UTC: flash lending on at launch on every network, lender fee bounds 5/5 bps, within a 100 bps cap"
+    },
+    {
+      "id": "flash-platform-fee",
+      "title": "The platform's part of the flash lending fee, in basis points",
+      "expected": {
+        "mainnet": {
+          "bps": 0
+        },
+        "testnet": {
+          "bps": 0
+        }
+      },
+      "change": "ADMIN_ROLE setter (#4150), which after the handover is a Timelock operation at the standard delay",
+      "decision": "Owner, 2026-12-02 03:16 UTC: the platform takes no part of the flash fee at launch"
+    }
+  ]
+}

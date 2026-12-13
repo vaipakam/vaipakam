@@ -9,7 +9,7 @@
  * stay reachable by URL in both modes (they are deeper tools, not
  * disabled features).
  */
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   BadgeCheck,
@@ -45,7 +45,9 @@ import { NotificationBell } from './NotificationBell';
 import { EmptyState } from './EmptyState';
 import { LegalGate } from './LegalGate';
 import { DiagnosticsDrawer } from './DiagnosticsDrawer';
+import { getNetworkFeeConfirm, subscribeNetworkFeeConfirm } from '../data/networkFeeConfirm';
 import { NetworkBanner } from './NetworkBanner';
+import { DelegationBanner } from './DelegationBanner';
 import { SeoMeta } from './SeoMeta';
 // UX2-008 — SanctionsBanner is the shell's ONLY eager Diamond-ABI
 // consumer (it reads the on-chain sanctions oracle). Loading it lazily
@@ -58,6 +60,27 @@ import { SeoMeta } from './SeoMeta';
 const SanctionsBanner = lazy(() =>
   import('./SanctionsBanner').then((m) => ({ default: m.SanctionsBanner })),
 );
+
+// #4321 — the network fee card reads the Diamond ABI, so it is lazy too and
+// mounted only on a network whose chain setting turns it on (the only place
+// the write path asks for it).
+const NetworkFeeConfirmHost = lazy(() =>
+  import('./NetworkFeeConfirmHost').then((m) => ({ default: m.NetworkFeeConfirmHost })),
+);
+
+/** If the card's chunk cannot load, a waiting write must not hang: it is
+ *  answered as cancelled (nothing sent), which the step reports. */
+function NetworkFeeHostUnavailable() {
+  const request = useSyncExternalStore(
+    subscribeNetworkFeeConfirm,
+    getNetworkFeeConfirm,
+    getNetworkFeeConfirm,
+  );
+  useEffect(() => {
+    request?.answer(false);
+  }, [request]);
+  return null;
+}
 
 /** Nav labels are stored as KEYS into `copy.chrome.nav` and resolved
  *  at render time — resolving here at module scope would freeze the
@@ -92,7 +115,7 @@ const SECONDARY_NAV: NavItem[] = [
   { to: '/activity', labelKey: 'activity', icon: History, advancedOnly: true },
   // UX-032 — the trust tool for exactly the off-platform user must be
   // reachable without a deep link.
-  { to: '/nft', labelKey: 'nftVerifier', icon: BadgeCheck },
+  { to: '/lookup', labelKey: 'positionLookup', icon: BadgeCheck },
   { to: '/settings', labelKey: 'settings', icon: Settings },
   { to: '/help', labelKey: 'help', icon: CircleHelp },
 ];
@@ -207,7 +230,7 @@ export function AppShell() {
     '/desk',
     '/vpfi',
     '/activity',
-    '/nft',
+    '/lookup',
     '/settings',
     '/help',
     // Reached from Settings rather than the sheet, but the rule is the
@@ -316,6 +339,15 @@ export function AppShell() {
 
         <main className="shell-main" id="main-content" tabIndex={-1} ref={mainRef}>
           <NetworkBanner />
+          {/* #4339 — a wallet delegated (EIP-7702) to another contract's code
+              is named before anything is signed, on every page. It reads only
+              the wallet's code (no Diamond ABI), so it is not lazy; advisory,
+              so a crash in it degrades to no banner. */}
+          {isConnected ? (
+            <ErrorBoundary fallback={null}>
+              <DelegationBanner />
+            </ErrorBoundary>
+          ) : null}
           {/* UX2-008 — gate on connection, not just lazy render:
               `React.lazy` fetches the SanctionsBanner chunk (→ the ~761
               kB Diamond ABI) the moment it MOUNTS, so an unconditional
@@ -377,6 +409,14 @@ export function AppShell() {
           </div>
         </main>
       </div>
+
+      {walletChain?.networkFeeConfirm ? (
+        <ErrorBoundary fallback={<NetworkFeeHostUnavailable />}>
+          <Suspense fallback={null}>
+            <NetworkFeeConfirmHost />
+          </Suspense>
+        </ErrorBoundary>
+      ) : null}
 
       {/* Support drawer: connection health + report-a-problem, on
           every page (#1028 item 4). Fixed-positioned; probes run only

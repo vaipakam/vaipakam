@@ -40,6 +40,7 @@
 // keeper EOA holds the role would just burn reverts every tick.
 
 import { createPublicClient, http, type Abi, type Address, type PublicClient } from 'viem';
+import { ownReceipt } from './ownReceipt';
 import {
   RewardCommitmentFacetABI,
   RewardReporterFacetABI,
@@ -401,7 +402,7 @@ export async function submitSide(
       } as never);
       // Sequential batches share the ascending cursor — each must mine before
       // the next is even valid. Bounded wait, matching the remit pass.
-      receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 30_000 });
+      receipt = await ownReceipt(publicClient, { hash, timeout: 30_000 });
     } catch (err) {
       reportSendError(
         `[keeper] commitmentReport chain=${chainId} day=${day} side=${side}`,
@@ -526,7 +527,7 @@ async function sendReport(
     account: ctx.wallet.account ?? null,
   } as never);
   try {
-    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 30_000 });
+    const receipt = await ownReceipt(publicClient, { hash, timeout: 30_000 });
     if (receipt.status !== 'success') {
       console.warn(
         `[keeper] commitmentReport send day=${day} tx=${hash} REVERTED — re-evaluated next tick (send is CEI-retryable)`,

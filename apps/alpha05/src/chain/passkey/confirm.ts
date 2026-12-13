@@ -22,6 +22,9 @@ export interface ConfirmRequest {
   relayAvailable: boolean;
   /** The second signer of choice 3, who signs after the passkey. */
   second: Address | null;
+  /** #3434: wallets in this step whose EIP-7702 delegation could not be
+   *  read. The step goes on, and the confirmation says so. */
+  unreadDelegation: Address[];
 }
 
 /** Shown after signing when no relay sends it: the transaction any wallet
@@ -39,6 +42,8 @@ export interface MessageRequest {
   chainId: number;
   /** What the app shows: the decoded typed data or the message text. */
   preview: string;
+  /** #3434: as on an operation. */
+  unreadDelegation: Address[];
 }
 
 export interface Confirmer {

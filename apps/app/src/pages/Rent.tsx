@@ -35,6 +35,7 @@ import { SelectMenu } from '../components/SelectMenu';
 import { useActiveChain } from '../chain/useActiveChain';
 import { getSupportedChain } from '../chain/chains';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
+import { acceptLoanStep, NetworkFeeCancelledError } from '../data/networkFeeConfirm';
 import { SimulationPreview } from '../components/SimulationPreview';
 import type { TxSimInput } from '../contracts/useTxSimulation';
 import { PREVIEW_VALID_UNTIL, readTxValidUntil } from '../contracts/txDeadline';
@@ -1221,15 +1222,21 @@ function RentNftFlow() {
             // breaker, so a manual retry routes classic.
             stepper.next('send');
             try {
-              ({ hash } = await write('acceptOfferWithPermit', [
-                BigInt(selected.offerId),
-                terms,
-                signature,
-                permitSigned.permit,
-                permitSigned.signature,
-              ]));
+              ({ hash } = await write(
+                'acceptOfferWithPermit',
+                [
+                  BigInt(selected.offerId),
+                  terms,
+                  signature,
+                  permitSigned.permit,
+                  permitSigned.signature,
+                ],
+                { loanStep: acceptLoanStep(terms) },
+              ));
             } catch (permitErr) {
-              disablePermit2ForSession();
+              // #4321 — a cancel on the network fee card sent nothing, so
+              // it says nothing about Permit2.
+              if (!(permitErr instanceof NetworkFeeCancelledError)) disablePermit2ForSession();
               throw permitErr;
             }
           }
@@ -1246,11 +1253,9 @@ function RentNftFlow() {
           onPrompt: () => stepper.next('approve'),
         });
         stepper.next('send');
-        ({ hash } = await write('acceptOffer', [
-          BigInt(selected.offerId),
-          terms,
-          signature,
-        ]));
+        ({ hash } = await write('acceptOffer', [BigInt(selected.offerId), terms, signature], {
+          loanStep: acceptLoanStep(terms),
+        }));
       }
       setTxHash(hash);
       setStep('done');

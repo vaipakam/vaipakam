@@ -104,8 +104,7 @@ img { max-width: 100%; display: block; }
  * Same dual radial-glow pattern the in-app shell uses (see
  * `.app-layout::before/::after` in AppLayout.css). Applied via the
  * `.public-page-glow` co-class on the wrapping <main> of any public
- * page that wants the same depth: Buy VPFI, Analytics (PublicDashboard),
- * NFT Verifier. Position: fixed so the glow stays anchored to the
+ * page that wants the same depth: Buy VPFI, Analytics (PublicDashboard). Position: fixed so the glow stays anchored to the
  * viewport as the user scrolls. pointer-events: none so the user can
  * still click through to anything underneath. Theme-aware via the
  * dark-mode override below. */

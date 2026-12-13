@@ -14,6 +14,9 @@ Figures are named by parameter id and are in the parameters table (`parameters.m
 The amount is paid into a vault.
 It is free balance at once when the party's own step releases it.
 When someone else's step pays it, it is held for the position and its holder collects it.
+When someone else's step ends an offer's claim on what it set aside (a match, a fill, or the
+cleanup of an expired offer), the rest is free at once in the vault of the offer token's holder,
+or held for that token, to collect, where that holder cannot be paid.
 For an amount owed to a position, the party is whoever holds that position's token at that moment.
 
 - **Tests owed:** the defaults for a rule, and a place on every path that pays a party.
@@ -40,11 +43,14 @@ A caller's unspent network fee, sent with a call, is returned to that caller in 
 The caller is paid at their wallet, in the same step:
 one who liquidates, one who buys at a liquidation, one who matches, one who runs a keeper step.
 An inviter is paid a stated part of that one loan's opening fee, once, in the lending asset,
-at their wallet.
-An integrator's part of that fee, and an invited user's, is paid once into a vault.
+at their wallet. An integrator's part of that fee is paid once into a vault.
+An invited borrower's part is a reduction of the fee charged, and nothing is paid.
+A flagged inviter or integrator is paid nothing: its part stays with the platform's part of the
+fee, and the fee charged is the same.
 A payee whose account has protection on is credited in its vault instead.
 
-- **Tests owed:** the defaults for a rule.
+- **Tests owed:** the defaults for a rule, with a flagged inviter and a flagged integrator at a
+  loan's opening, and where each part goes.
 
 ### PLT-004 · never
 
@@ -66,11 +72,11 @@ The payee is read from the position's token, and from nothing the caller supplie
 **When:** a balance rests in a vault or in the treasury.
 
 The platform has no step that places such a balance with an outside venue by the platform's own
-choice.
-There are two exceptions, each from an amount set aside to lend and each chosen by its owner.
-One is a loan that returns in the same transaction, from the part not lent.
-The other is a holding in a venue from the platform's published list: the owner chose the venue
-and the amount, the shares rest in the owner's own vault, and they are the owner's alone.
+choice. There are two exceptions, each chosen by its owner, and neither places a loan's collateral.
+One is a loan that returns in the same transaction, from the part not lent of an amount set aside
+to lend. The other is a holding in a venue from the platform's published list, from an amount set
+aside to lend or from what backs the owner's open offer: the owner chose the venue and the amount,
+and the shares rest in the owner's own vault and are the owner's alone.
 The treasury's balance is never placed.
 A sale or a swap that completes in one transaction is not a placement.
 
@@ -175,7 +181,10 @@ A borrower can repay from their own funds, and can add collateral.
 - **By:** repay, add collateral.
 - **Except under:** an asset whose own code refuses or shortens the transfer (VLT-071),
   a flagged payer adding collateral (PLT-060),
-  and, while the loan's lien is split, a repayment of less than all the loan owes (VLT-155).
+  while the loan's lien is split, a repayment of less than all the loan owes (VLT-155),
+  a repayment from the borrower's own vault, which may wait (VLT-157),
+  and a repayment or collateral added from that vault while the account is locked (VLT-422);
+  from a wallet both stay open.
 - **Holds through:** paused; asset-paused; outage-window; price-not-vouched; no-price; protected;
   locked; cool-down; recovered; lien-split (a repayment of all the loan owes); flagged-party;
   flagged-caller (a repayment); screen-unreadable; terms-not-current.
@@ -248,13 +257,12 @@ the wallet acted for, the payer, the recipient and the position's holder are eac
 A flagged wallet that sends the step is refused as PLT-066 states.
 On a step that PLT-061 keeps open, PLT-062 and PLT-063 apply in place of this refusal.
 The platform's own issue, retirement and settlement of a position token that finish a loan
-still happen.
+still happen. A flagged inviter or integrator refuses no loan, and is paid nothing (PLT-003).
 
 - **Refused as:** the wallet is flagged, naming the wallet.
 - **Refused for:** flagged caller; flagged owner; flagged holder; flagged lender; flagged borrower;
   flagged seller; flagged incoming-lender; flagged leaving-holder; flagged filler; flagged
-  liquidator; flagged matcher; flagged inviter; flagged integrator; flagged destination; flagged
-  recovery-address.
+  liquidator; flagged matcher; flagged destination; flagged recovery-address.
 - **Tests owed:** the defaults for a refusal, on every such step.
 
 ### PLT-061 · always possible
@@ -348,6 +356,24 @@ other caller may.
   its own vault with what it is owed held, a default sent by a flagged party and by a flagged
   wallet that is no party, and a lot that leaves a listing-locker.
 
+### PLT-067 · rule
+
+**Who:** a wallet that a network's second screen flags and the platform's own list does not.
+**When:** the network's sanctions screen has a second screen beside the platform's own list.
+
+The wallet counts as flagged only for a step that opens a position, takes a new commitment,
+brings new money into a vault that is not a cure of an open loan, or buys from the platform
+(the steps PLT-065 refuses), and each such step is refused as PLT-060 states.
+On every other step it is not flagged: what a step owes it is paid as to any wallet, its own
+withdrawal stays open, and its position tokens move.
+Those steps never ask the second screen, so one that fails, stalls or answers wrongly cannot
+hold back a close-out, a claim or a withdrawal.
+PLT-065's "stays flagged" applies only to a flag from the platform's own list.
+
+- **Tests owed:** the defaults for a rule, with a wallet only the second screen flags on each
+  opening step and on a repayment, a liquidation, a claim, a withdrawal and a token move; and a
+  second screen that reverts, burns gas or answers malformed, on the same steps.
+
 ### PLT-070 · refusal
 
 **Who:** a wallet that is not current on the Terms.
@@ -410,26 +436,31 @@ reports it.
 No loan becomes defaultable inside an outage or the recovery window after it.
 An end of grace that falls inside moves to the window's end.
 Until then the borrower may repay from their own funds.
-No late fee is charged for time inside the latest outage and its recovery window.
+No late fee is charged for time after the due date inside any outage and its recovery window.
 A step that sells an asset waits for the window to end (PLT-080).
 Time in which the state cannot be read counts as an outage (PRC-135), for at most the cap
 [PRM-106] in one episode. Past the cap that episode protects no loan: deadlines run again and a
 loan may become defaultable, while prices stay distrusted until the state is read.
 
-- **Tests owed:** the defaults for a rule, a path with an outage across an end of grace, and an
-  unreadable state one second shorter and longer than the cap.
+- **Tests owed:** the defaults for a rule, a path with an outage across an end of grace, a late
+  loan with two outages after its due date, and an unreadable state one second shorter and
+  longer than the cap.
 
 ### PLT-091 · rule
 
 **Who:** nobody.
 **When:** a network's sequencer was down.
 
-An outage moves an end of grace and nothing else.
+An outage moves an end of grace, leaves its time out of a late fee (PLT-090), and nothing else.
 The due date and the interest are not moved, and a periodic interest deadline is not moved.
-Only the latest outage is known.
+Only the latest outage moves an end of grace, since an earlier one has already ended.
+A late fee leaves out every outage after the due date that the sequencer's record shows. Where
+the record is not read back as far as the due date, the time it does not reach counts as an
+outage.
 A network that reports no sequencer state is unaffected.
 
-- **Tests owed:** the defaults for a rule, with two outages in one loan's life.
+- **Tests owed:** the defaults for a rule, with two outages in one loan's life, and a record
+  read back fewer steps than the outages after a due date.
 
 ## 6. Assets sent to the platform's own address
 

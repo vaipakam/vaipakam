@@ -37,6 +37,8 @@ describe('partialRepayVerdict', () => {
   it('refuses past grace, a pending swap order, a live refinance request and a live offset', () => {
     expect(code({ chainNow: 2_001n })).toBe('RepaymentPastGracePeriod');
     expect(code({ borrowerLock: LOCK_SWAP_INTENT })).toBe('LiveIntentCommit');
+    expect(verdict({ borrowerLock: LOCK_SWAP_INTENT, swapOrderDead: null }).refusals[0]?.reason).toBe('repay.swapOrderUnread');
+    expect(verdict({ borrowerLock: LOCK_SWAP_INTENT, swapOrderDead: true }).refusals[0]?.reason).toBe('repay.swapOrderDead');
     expect(code({ refinanceLive: true })).toBe('RefinanceRequestLive');
     expect(code({ borrowerLock: LOCK_PRECLOSE_OFFSET })).toBe('OffsetLive');
   });

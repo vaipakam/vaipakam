@@ -18,7 +18,7 @@ interface FeatureSpec {
 }
 
 const FEATURES: FeatureSpec[] = [
-  { icon: <Repeat size={24} />, titleKey: 'features.p2pTitle', descKey: 'features.p2pDesc' },
+  { icon: <Repeat size={24} />, titleKey: 'features.vaultLendingTitle', descKey: 'features.vaultLendingDesc' },
   { icon: <Image size={24} />, titleKey: 'features.nftTitle', descKey: 'features.nftDesc' },
   { icon: <Wallet size={24} />, titleKey: 'features.vaultTitle', descKey: 'features.vaultDesc' },
   { icon: <Award size={24} />, titleKey: 'features.nftPositionTitle', descKey: 'features.nftPositionDesc' },

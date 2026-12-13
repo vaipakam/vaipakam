@@ -1,0 +1,14 @@
+# proof: VaultLienProof
+# check: check_freePayoutLeavesLiensCovered
+# breaks: the free balance no longer subtracts liened value
+--- a/contracts/src/libraries/LibEncumbrance.sol
++++ b/contracts/src/libraries/LibEncumbrance.sol
+@@ -1029,7 +1029,7 @@
+             uint256 raw = IERC20(asset).balanceOf(proxy);
+             if (raw < holding) holding = raw;
+         }
+-        uint256 enc = liened + heldBack;
++        uint256 enc = heldBack;
+         if (tokenId == 0) enc += LibRefinanceNetting.parkedOf(user, asset);
+         return holding > enc ? holding - enc : 0;
+     }

@@ -84,7 +84,7 @@ import { describeFailure, summarizeFailure } from '@vaipakam/lib/errorDescriptio
 import { gasLimitFromEstimate } from '@vaipakam/lib/gasLimit';
 import { SubrequestBudgetExhausted } from './subrequestBudget';
 import { assertEpochsHold } from './epochFence';
-import { signGuarded } from './signingGuard';
+import { LeaseLapsedBeforeBroadcast, requireLeaseForBroadcast, signGuarded } from './signingGuard';
 import { noteSend } from './decisionRecord';
 import {
   armedNonceReservations,
@@ -367,6 +367,9 @@ export function isDefinitiveRejection(err: unknown): boolean {
   // Refused before the nonce read, settings or the nonce record unreadable,
   // or the record not written before broadcast (#3240): nothing sent.
   if (chain.some((e) => e instanceof SubmissionRouteUnread)) return true;
+  // Discarded after signing because the lease no longer left the broadcast
+  // margin (#4320): checked before any network call, nothing sent.
+  if (chain.some((e) => e instanceof LeaseLapsedBeforeBroadcast)) return true;
   if (chain.some((e) => e instanceof TimeoutError || e instanceof HttpRequestError)) return false;
   if (chain.some((e) => NONCE_TAKEN.test(String((e as { message?: unknown }).message ?? '')))) {
     return false;
@@ -412,6 +415,12 @@ export async function broadcastSigned(
   // #3920 — every broadcast is recorded with the pass and subject that caused
   // it: accepted, or possibly relayed with no answer. A send that never left
   // (a deferral, an unreadable route, a node's outright refusal) is not one.
+  // #4320 — only while this pass's lease leaves the broadcast margin. Asked
+  // here first, so a lapsed lease touches no nonce record, and again by
+  // broadcastSignedOnce right before every send that leaves the process
+  // (Codex #4331 r1): the record's read and write can take long enough for
+  // the margin to pass.
+  await requireLeaseForBroadcast(chainId);
   try {
     const hash = await broadcastSignedOnce(wallet, chainId, serialized, notAfterMs, now);
     noteBroadcast(chainId, serialized, hash, true);
@@ -522,6 +531,8 @@ async function broadcastSignedOnce(
   }
 
   if (!isPrivate) {
+    const lapsed = await leaseLapsedBefore(chainId, [], release);
+    if (lapsed) throw lapsed;
     try {
       return await wallet.sendRawTransaction({ serializedTransaction: serialized });
     } catch (err) {
@@ -542,6 +553,9 @@ async function broadcastSignedOnce(
       const late = await deferIfLate(failures, notAfterMs, now, release, 'the next private endpoint');
       if (late) throw late;
     }
+    // And the lease, before every attempt (#4320, Codex #4331 r1).
+    const lapsed = await leaseLapsedBefore(chainId, failures, release);
+    if (lapsed) throw lapsed;
     try {
       const hash = await sendPrivately(wallet, endpoint, serialized);
       if (route.fallback && address && nonce !== undefined && reservedAtMs !== undefined) {
@@ -566,6 +580,8 @@ async function broadcastSignedOnce(
   }
   const late = await deferIfLate(failures, notAfterMs, now, release, 'the public fallback');
   if (late) throw late;
+  const lapsed = await leaseLapsedBefore(chainId, failures, release);
+  if (lapsed) throw lapsed;
   try {
     const hash = await wallet.sendRawTransaction({ serializedTransaction: serialized });
     const line = `every private endpoint failed, so the same signed transaction ${hash} was sent through the public RPC, as ${PRIVATE_TX_FALLBACK_VAR} allows`;
@@ -599,6 +615,29 @@ async function deferIfLate(
   const late = new SendPastDeadline(`send refused before ${next}: the run's deadline passed during the private attempt — next run`);
   await release(late);
   return late;
+}
+
+/**
+ * The lease check before one more broadcast of the same bytes (#4320): null
+ * to go on, else the error to throw. As in {@link deferIfLate}, when every
+ * earlier attempt was refused outright nothing has left, so the nonce row is
+ * released with the lease's refusal; when one may have relayed, its error is
+ * thrown instead and the reservation stands.
+ */
+async function leaseLapsedBefore(
+  chainId: number,
+  failures: readonly unknown[],
+  release: (err: unknown) => Promise<void>,
+): Promise<unknown> {
+  try {
+    await requireLeaseForBroadcast(chainId);
+    return null;
+  } catch (err) {
+    const relayed = failures.find((e) => !isDefinitiveRejection(e));
+    if (relayed !== undefined) return relayed;
+    await release(err);
+    return err;
+  }
 }
 
 /** One private endpoint's broadcast of `serialized`, through the sending
@@ -749,6 +788,7 @@ export function queuedWallet(
           await prepareTransactionRequest(base, { ...(args as object), account } as never),
         );
         const serialized = await signGuarded(chainId, account, request as object);
+        await requireLeaseForBroadcast(chainId);
         try {
           const hash = await sendRawTransaction(base, { serializedTransaction: serialized });
           noteBroadcast(chainId, serialized, hash, true);

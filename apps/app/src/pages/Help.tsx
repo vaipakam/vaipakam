@@ -39,8 +39,8 @@ export function Help() {
     copy.help.faq.alerts,
     copy.help.faq.claimCenter,
     copy.help.faq.wrongNetwork,
-    copy.help.faq.nftVerifier,
-    copy.help.faq.fakeVerifier,
+    copy.help.faq.positionLookup,
+    copy.help.faq.fakeLookup,
   ];
   const buildHash = import.meta.env.VITE_BUILD_HASH as string | undefined;
   const buildTime = import.meta.env.VITE_BUILD_TIME as string | undefined;
@@ -151,6 +151,20 @@ export function Help() {
                     <code>{c.positionNft.nft}</code>
                   </a>
                 </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        {/* #4321 — the per-network setting for the network fee card,
+            stated where the app lists what differs by network. */}
+        <section id="network-fee" className="card" data-testid="help-network-fee">
+          <h3>{copy.networkFee.helpTitle}</h3>
+          <p style={{ marginTop: 0 }}>{copy.networkFee.helpLede}</p>
+          <dl className="receipt" style={{ margin: 0 }}>
+            {SUPPORTED_CHAINS.map((c) => (
+              <div key={c.chainId} className="receipt-row">
+                <dt>{c.name}</dt>
+                <dd>{c.networkFeeConfirm ? copy.networkFee.helpOn : copy.networkFee.helpOff}</dd>
               </div>
             ))}
           </dl>

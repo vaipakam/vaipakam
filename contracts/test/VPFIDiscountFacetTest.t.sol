@@ -8,6 +8,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {defaultAdapterCalls} from "./helpers/AdapterCallHelpers.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 import {VPFIToken} from "../src/token/VPFIToken.sol";
@@ -112,7 +113,7 @@ contract VPFIDiscountFacetTest is SetupTest {
             VPFIToken.initialize,
             (address(this), address(this), address(this))
         );
-        ERC1967Proxy proxy = new ERC1967Proxy(address(impl), initData);
+        ERC1967Proxy proxy = ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(impl), initData))));
         vpfiToken = VPFIToken(address(proxy));
 
         // Register VPFI on the diamond + mark this chain as canonical. Fund
