@@ -3239,7 +3239,12 @@
         "SignedOfferCancelFloorRaised": "Ältere signierte Angebote storniert",
         "FlashConsentSet": "Flash-Kredit-Einstellung aktualisiert",
         "FlashLoan": "Flash-Kredit aufgenommen und zurückgezahlt",
-        "FlashLoanSource": "Ihr Guthaben wurde in einem Flash-Kredit verliehen"
+        "FlashLoanSource": "Ihr Guthaben wurde in einem Flash-Kredit verliehen",
+        "RateAuctionOpened": "Zinsauktion eröffnet",
+        "AuctionBidPlaced": "Gebot in einer Zinsauktion abgegeben",
+        "RateAuctionLoanOpened": "Kredit aus einer Zinsauktion eröffnet",
+        "AuctionFundsHeld": "Für eine Zinsauktion zurückgehalten",
+        "AuctionFundsReleased": "Aus einer Zinsauktion freigegeben"
       },
       "unavailableFallback": "Ihre aktuellen Kredite und Vermietungen sind jederzeit verfügbar auf",
       "positionsLink": "Meine Positionen"
@@ -5375,6 +5380,33 @@
     "VaultOwnBalanceShort": "Ihr eigener Vault-Bestand dieses Assets reicht für diese Zahlung nicht aus. Geld, das für einen Kredit, ein Angebot, eine Reserve oder eine andere Partei gehalten wird, kann nicht zahlen. Fügen Sie Ihrem Vault etwas hinzu oder zahlen Sie aus Ihrer Wallet.",
     "CrossCheckReadingNeeded": "Der Preis dieses Assets hat sich seit einiger Zeit nicht geändert und seine Gegenprüfungsquelle hat keine aktuelle Ablesung zur Bestätigung veröffentlicht, daher gilt der Preis für diesen Schritt nicht als verlässlich. Ein neuer Kredit oder eine Auszahlung wartet auf eine Ablesung; eine Liquidation oder ein Ausfall kann erfolgen, sobald die Stille on-chain angekündigt wurde und eine volle Wartezeit verstrichen ist. Versuchen Sie es in Kürze erneut.",
     "VaultRepayNeedsErc20Loan": "Nur ein Kredit in einem ERC-20-Asset kann aus Ihrem Vault zurückgezahlt werden. Zahlen Sie diesen Kredit aus Ihrer Wallet zurück.",
-    "ExternalUrlBaseInvalid": "Die Link-Basis für Positionstoken wurde abgelehnt. Sie darf nur der App-Ursprung sein: mit https:// beginnen, nur einfache druckbare Zeichen ohne Anführungszeichen, Backslash oder Leerzeichen verwenden und nicht mit einem Schrägstrich enden. Die angezeigte Position ist das erste fehlerhafte Zeichen. Es wurde nichts geändert."
+    "ExternalUrlBaseInvalid": "Die Link-Basis für Positionstoken wurde abgelehnt. Sie darf nur der App-Ursprung sein: mit https:// beginnen, nur einfache druckbare Zeichen ohne Anführungszeichen, Backslash oder Leerzeichen verwenden und nicht mit einem Schrägstrich enden. Die angezeigte Position ist das erste fehlerhafte Zeichen. Es wurde nichts geändert.",
+    "RateAuctionTooManyOpen": "Sie haben bereits so viele Zinsauktionen gleichzeitig offen, wie dieses Netzwerk erlaubt. Warten Sie, bis eine schließt, oder brechen Sie eine ab, bevor Sie eine weitere eröffnen.",
+    "RateAuctionNotBorrower": "Nur der Kreditnehmer, der diese Zinsauktion eröffnet hat, kann dies tun.",
+    "RateAuctionNotSettleable": "Kredite aus einer Zinsauktion werden erst nach ihrem Abschluss und vor ihrer Endzeit eröffnet. Schließen Sie zuerst die Auktion oder geben Sie nach der Endzeit das zurückgehaltene Geld und die Sicherheit frei.",
+    "AuctionStepFull": "Die Gebote zu diesem Zins und darunter decken bereits den ganzen gewünschten Betrag, daher würde ein neues Gebot hier nie bedient. Bieten Sie einen niedrigeren Zins oder, falls Platz angezeigt wird, einen kleineren Betrag.",
+    "RateAuctionEnded": "Die Endzeit dieser Zinsauktion ist vorbei. Daraus kann nichts mehr eröffnet werden, und noch zurückgehaltenes Geld oder Sicherheiten können in den Tresor ihres Eigentümers freigegeben werden.",
+    "RateAuctionNotOpen": "Diese Zinsauktion nimmt keine Gebote oder Änderungen mehr an: Sie ist geschlossen, verfallen oder abgebrochen.",
+    "RateAuctionSequencerOutage": "Der Sequencer des Netzwerks ist ausgefallen oder gerade erst wieder in Betrieb, daher wird aus einer Zinsauktion kein Kredit eröffnet, bis seine Erholungszeit endet. Versuchen Sie es nach der angezeigten Zeit erneut.",
+    "RateAuctionNotYetClosable": "Diese Zinsauktion kann nicht vor ihrer Schlusszeit geschlossen werden. Versuchen Sie es erneut, sobald die Schlusszeit vorbei ist.",
+    "AuctionNotBidder": "Nur die Wallet, die dieses Gebot abgegeben hat, kann es verbessern.",
+    "AuctionStepAlreadyBid": "Sie haben in dieser Auktion bereits ein Gebot zu diesem Zins. Verbessern Sie dieses Gebot, statt ein zweites abzugeben.",
+    "RateAuctionLoanCapTooLow": "Keine Zinsauktion kann eröffnet werden, solange eine Kreditgruppe nur einen Kredit enthalten darf: Das kleinste Gebot müsste das Doppelte des gewünschten Betrags sein. Das Limit der Plattform für Kredite in einer Gruppe muss mindestens zwei betragen.",
+    "RateAuctionClosed": "Die Schlusszeit dieser Zinsauktion ist vorbei, daher nimmt sie keine Gebote oder Verbesserungen mehr an.",
+    "AuctionBidNotToSettle": "Für dieses Gebot ist kein Kredit zu eröffnen: Der Abschluss hat es nicht bedient, es gehört zu einer anderen Auktion, oder sein Kredit ist bereits eröffnet.",
+    "AuctionBidNotFound": "Kein Gebot hat diese Nummer. Prüfen Sie den Link oder wählen Sie das Gebot aus der Liste der Auktion.",
+    "AuctionBidBelowSmallest": "Dieses Gebot liegt unter dem kleinsten Gebot, das der Kreditnehmer annimmt. Bieten Sie mindestens diesen Betrag.",
+    "RateAuctionCollateralNotReleasable": "Die Sicherheit der Auktion kann erst freigegeben werden, nachdem die Auktion verfallen ist, nachdem sie abgebrochen wurde oder ab ihrer Endzeit, und nur solange noch etwas zurückgehalten wird.",
+    "RateAuctionNotFound": "Keine Zinsauktion hat diese Nummer. Prüfen Sie den Link oder wählen Sie die Auktion aus der Liste.",
+    "RateAuctionBidStands": "In dieser Auktion steht bereits ein Gebot, daher kann sie nicht mehr abgebrochen werden. Sie läuft bis zu ihrer Schlusszeit.",
+    "AuctionBidNotReleasable": "Von diesem Gebot kann noch nichts freigegeben werden. Vor der Endzeit wird ein Gebot nur freigegeben, wenn die Auktion verfallen ist, das Gebot über der Abschlussstufe lag oder der Abschluss ihm nichts zugeteilt hat; ab der Endzeit kann alles nicht Verliehene freigegeben werden.",
+    "RateAuctionCollateralBelowRequired": "Die hinterlegte Sicherheit liegt unter dem, was die Auktion braucht: genug für den ganzen Betrag zum höchsten Zins, plus die Sicherheitsmarge. Fügen Sie Sicherheit hinzu oder verlangen Sie weniger.",
+    "RateAuctionDisabled": "Zinsauktionen sind in diesem Netzwerk ausgeschaltet. Sie können weiterhin ein Angebot einstellen oder am Sofortmarkt leihen.",
+    "AuctionSelfBid": "Sie können nicht in Ihrer eigenen Zinsauktion bieten.",
+    "RateAuctionSettleBatchTooLarge": "Ein Abwicklungsaufruf nimmt höchstens die angezeigte Zahl von Geboten, und mindestens eines. Fordern Sie so viele oder weniger an; der nächste Aufruf macht dort weiter, wo dieser aufgehört hat.",
+    "RateAuctionPairNotEligible": "Eine Zinsauktion braucht zwei verschiedene Token, die beide einen verlässlichen Preis und einen ausreichend tiefen Markt haben. Dieses Paar erfüllt das nicht, stellen Sie stattdessen ein Angebot ein.",
+    "AuctionImproveInvalid": "Eine Verbesserung muss den Zins senken, Geld hinzufügen oder beides, und der neue Zins muss auf der Leiter liegen. Ändern Sie Zins oder Betrag.",
+    "AuctionTooManyBids": "Sie haben bereits die meisten Gebote, die eine Wallet in einer Auktion abgeben darf. Verbessern Sie stattdessen ein bestehendes Gebot.",
+    "AuctionRateNotOnLadder": "Gebote müssen eine der Stufen der Auktion nutzen: höchstens der Höchstzins des Kreditnehmers, über null und eine ganze Zahl von Stufen unter dem Höchstwert. Wählen Sie einen Zins von der Leiter."
   }
 }
