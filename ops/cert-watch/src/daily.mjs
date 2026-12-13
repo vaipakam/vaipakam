@@ -20,7 +20,7 @@
  * `runDaily` takes everything that touches the network as a function, so the
  * tests drive it without one; `main` wires the real ones.
  */
-import { readFileSync, writeFileSync, existsSync, appendFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv, hkdfSync } from 'node:crypto';
 import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
@@ -339,7 +339,14 @@ async function main(env) {
   const test = env.CERT_WATCH_TEST === '1';
   const send = opsChat({ token: cfg.token, chatId: cfg.chatId });
   const key = stateKey(cfg.token);
-  const loaded = existsSync(cfg.stateFile) ? openState(readFileSync(cfg.stateFile, 'utf8'), key) : null;
+  // Read in one step: a missing file means no state from an earlier run.
+  let sealed = null;
+  try {
+    sealed = readFileSync(cfg.stateFile, 'utf8');
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  const loaded = sealed === null ? null : openState(sealed, key);
   const startMs = Date.now();
   const deadlineMs = startMs + SEARCH_BUDGET_MS;
   const { state, problems, counts, complete } = await runDaily({
