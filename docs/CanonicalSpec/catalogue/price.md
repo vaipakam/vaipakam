@@ -759,7 +759,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-554 unit` |  |
 | `PRC-554 functional` |  |
 | `PRC-554 process one-step-of-an-assets-confidence-tier.refused-hour-ends` |  |
-| `PRC-554 extra` | with a refused hour at the confidence age and at the time at depth, a refused hour among restoring hours, a refused and a recorded reading by the keeper in one hour, a refused reading by a stranger, and the alert one hour before and at the count |
+| `PRC-554 extra` | with a refused hour at the confidence age and at the time at depth, a refused hour among restoring hours, a refused and a recorded reading by the keeper in one hour, a refused reading by a stranger, hours of undecided readings among refused ones, and the alert one hour before and at the count |
 | `PRC-530 unit` |  |
 | `PRC-530 functional` |  |
 | `PRC-530 process` | on at least one path |

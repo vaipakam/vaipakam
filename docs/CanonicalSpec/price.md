@@ -3337,7 +3337,7 @@ Where it does not decide the tier, the reading is recorded and names the pool.
 
 An hour's verdict for an asset is read step by step. Only the keeper's readings count (PRC-528).
 An hour fails a step when two of them, in blocks at least the confirmation gap apart [PRM-116],
-are both below that step at the liquidity as it stands. The lesser loss of the two is its loss.
+are both below that step at the liquidity as it stands. Its loss is the steps it fails.
 An hour clears a step when two of them, the same gap apart, both clear it at the figure credited
 no more than the average depth, and none of them is below it at the liquidity as it stands.
 Otherwise the hour says nothing on that step: it adds nothing to any count and takes nothing from
@@ -3457,13 +3457,14 @@ window, measured against the deepest of the asset's pools.
 That hour is a refused hour. A refused hour keeps every held step from lapsing and from being
 lost by silence (PRC-527), and does nothing else: it clears no step, restores none, and adds
 nothing to any count. A refused reading by anyone else makes no hour refused.
-As many refused hours in a row as a loss needs [PRM-104] raise an alert
-(KOP owed: the alert for refused hours).
+As many hours in a row as a loss needs [PRM-104] in which the keeper's readings gave no verdict
+on a held step, because they were refused or because a size that decides the step was undecided
+(PRC-553), raise an alert (KOP owed: the alert for hours with no verdict).
 
 - **Tests owed:** the defaults for a rule, with a refused hour at the confidence age and at the
   time at depth, a refused hour among restoring hours, a refused and a recorded reading by the
-  keeper in one hour, a refused reading by a stranger, and the alert one hour before and at the
-  count.
+  keeper in one hour, a refused reading by a stranger, hours of undecided readings among refused
+  ones, and the alert one hour before and at the count.
 
 ### Model: one step of an asset's confidence tier
 
@@ -4119,9 +4120,9 @@ opened on.
 The loan opens only where the line it would record is no lower, and the discount of its tier no
 larger, than the borrower's bound for that opening, stated in the borrower's offer, the borrower's
 acceptance or the borrower's own call (PRC-620). A discounted route closed for the loan meets any
-bound. A collateral swap records new figures only inside the bound the holder states in it, and
-otherwise does not happen. So nobody can move these figures against the borrower: they can only
-stop the opening.
+bound on the discount; the bound on the line still holds. A collateral swap records new figures
+only inside the bound the holder states in it, and otherwise does not happen. So nobody can move
+these figures against the borrower: they can only stop the opening.
 
 - **Tests owed:** the defaults for a rule, with the line and the discount at the borrower's
   bound, one step outside it and inside it, on each route that opens a loan and on a collateral
