@@ -20,7 +20,8 @@ test('countFirstSeen keeps the first sighting of each domain within the window',
     { name_value: 'vaipakam.com\nexample.org', entry_timestamp: '2026-12-02T00:00:00' },
     { name_value: 'vaipakam-old.io', entry_timestamp: '2026-01-01T00:00:00' },
   ];
-  const { domains, perDay } = countFirstSeen(rows, ctx, Date.parse('2026-10-01T00:00:00Z'));
-  assert.deepEqual([...domains.keys()].sort(), ['vaipakam-x.io', 'vaipakan.org']);
-  assert.deepEqual(perDay, { '2026-11-20': 1, '2026-12-02': 1 });
+  const { domains, perDay, untimed } = countFirstSeen(rows, ctx, Date.parse('2026-10-01T00:00:00Z'));
+  assert.deepEqual([...domains.keys()].sort(), ['vaipakam-x.io']);
+  assert.deepEqual(perDay, { '2026-11-20': 1 });
+  assert.deepEqual(untimed, ['vaipakan.org'], 'a validity date is never taken as the logging time');
 });

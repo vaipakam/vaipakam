@@ -24,14 +24,22 @@ test('findMissed: a matching certificate the watch never reported, old enough an
     { name_value: 'vaipakam-old.io', entry_timestamp: at(now - 3 * 24 * H) },
     { name_value: 'example.org\nvaipakam.com', entry_timestamp: at(now - 10 * H) },
   ];
-  const missed = findMissed(rows, ctx, state, { now, lagMs: 2 * H });
+  const { missed } = findMissed(rows, ctx, state, { now, lagMs: 2 * H });
   assert.deepEqual(missed.map((m) => m.domain), ['vaipakam-missed.io']);
+});
+
+test('findMissed never dates a row by its validity: a row with no logging time is untimed', () => {
+  const state = stateStarted(now - 5 * 24 * H);
+  const rows = [{ name_value: 'vaipakam-nodate.io', not_before: at(now - 10 * H) }];
+  const { missed, untimed } = findMissed(rows, ctx, state, { now, lagMs: 2 * H });
+  assert.deepEqual(missed, []);
+  assert.deepEqual(untimed, ['vaipakam-nodate.io']);
 });
 
 test('findMissed ignores certificates logged before the watch started', () => {
   const state = stateStarted(now - 5 * H);
   const rows = [{ name_value: 'vaipakam-before.io', entry_timestamp: at(now - 10 * H) }];
-  assert.deepEqual(findMissed(rows, ctx, state, { now, lagMs: 2 * H }), []);
+  assert.deepEqual(findMissed(rows, ctx, state, { now, lagMs: 2 * H }), { missed: [], untimed: [] });
 });
 
 test('runCrossCheck tells the ops chat once per miss and when searches fail', async () => {

@@ -28,3 +28,19 @@ test('malformed input throws DerError', () => {
   assert.throws(() => readCertificate(Buffer.from([0x02, 0x01, 0x00])), DerError);
   assert.throws(() => readCertificate(der.subarray(0, 100)), DerError);
 });
+
+test('an empty extensions wrapper is DerError, never another error that would hold a log', () => {
+  const seq = (...parts) => Buffer.concat([Buffer.from([0x30, Buffer.concat(parts).length]), ...parts]);
+  const empty = Buffer.from([0x30, 0x00]);
+  const tbs = seq(
+    Buffer.from([0xa0, 0x03, 0x02, 0x01, 0x02]), // [0] version
+    Buffer.from([0x02, 0x01, 0x01]), // serial
+    empty, // signature algorithm
+    empty, // issuer
+    empty, // validity
+    empty, // subject
+    empty, // subjectPublicKeyInfo
+    Buffer.from([0xa3, 0x00]), // [3] extensions, empty
+  );
+  assert.throws(() => readCertificate(tbs, { tbs: true }), DerError);
+});

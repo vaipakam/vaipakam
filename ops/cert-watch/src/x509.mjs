@@ -32,8 +32,9 @@ function tlv(buf, off, limit = buf.length) {
   return { tag, start, end };
 }
 
-/** The children of a constructed value. */
+/** The children of a constructed value; a missing value is malformed input. */
 function children(buf, node) {
+  if (!node) throw new DerError('missing value');
   const out = [];
   for (let off = node.start; off < node.end; ) {
     const c = tlv(buf, off, node.end);
@@ -151,6 +152,18 @@ function readTbs(buf, tbs) {
  * @param {{tbs?: boolean}} [opts]
  */
 export function readCertificate(der, opts = {}) {
+  // Whatever goes wrong reading one certificate is that certificate's fault:
+  // it is reported as DerError, so the watch skips the entry and never
+  // stops on it (an error of any other kind would hold the log's position).
+  try {
+    return readCertificateOrThrow(der, opts);
+  } catch (e) {
+    if (e instanceof DerError) throw e;
+    throw new DerError(`unreadable (${e.name}: ${e.message})`);
+  }
+}
+
+function readCertificateOrThrow(der, opts) {
   const buf = der instanceof Buffer ? der : Buffer.from(der);
   const outer = tlv(buf, 0);
   if (outer.tag !== 0x30) throw new DerError('not a SEQUENCE');

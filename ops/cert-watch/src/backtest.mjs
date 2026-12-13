@@ -39,13 +39,14 @@ async function main(argv) {
     delayMs,
     onProgress: (n, of) => n % 50 === 0 && console.error(`[backtest] ${n}/${of} searches`),
   });
-  const { domains, perDay } = countFirstSeen(rows, ctx, Date.now() - days * 86_400_000);
+  const { domains, perDay, untimed } = countFirstSeen(rows, ctx, Date.now() - days * 86_400_000);
   for (const [domain, v] of [...domains].sort((a, b) => a[1].t - b[1].t)) {
     console.log(`${new Date(v.t).toISOString().slice(0, 10)}  ${v.step.padEnd(8)}  ${domain}  (${v.name})`);
   }
   const rate = domains.size / days;
   console.log(`\n${searches} searches, ${failed.length} failed; ${domains.size} look-alike domains first seen in ${days} days; ${rate.toFixed(2)} a day; busiest day ${Math.max(0, ...Object.values(perDay))}.`);
   console.log(rate > 1 ? 'Over 1 a day: apply the narrowing rule before arming.' : 'At most 1 a day: no narrowing needed by this count.');
+  if (untimed.length) console.log(`${untimed.length} look-alike domain(s) had no logging time in the search and are not counted: ${untimed.join(', ')}`);
   for (const f of failed) console.log(`failed search: ${f}`);
   return failed.length ? 1 : 0;
 }

@@ -221,7 +221,7 @@ function report(cfg, days) {
   console.log(`${keys.length} days, ${findings} new look-alike domains, ${perDay.toFixed(2)} a day${perDay > 1 ? ' (over 1 a day: apply the narrowing rule)' : ''}`);
 }
 
-async function main(argv, env) {
+export async function main(argv, env) {
   const cmd = argv[0] ?? 'run';
   if (cmd === '--check') {
     // Reached only once every module above has loaded; needs no settings and
@@ -238,13 +238,19 @@ async function main(argv, env) {
     );
     return 0;
   }
+  if (cmd === '--report') {
+    // Reads only the record, so it needs only the state directory: an
+    // operator's shell does not have the service's credential file.
+    if (!cfg.stateDir) {
+      console.error('[cert-watch] STATE_DIRECTORY is not set: set it to the watch\'s state directory');
+      return 2;
+    }
+    report(cfg, Number(argv[1] ?? 14));
+    return 0;
+  }
   if (errors.length) {
     for (const e of errors) console.error(`[cert-watch] ${e}`);
     return 2;
-  }
-  if (cmd === '--report') {
-    report(cfg, Number(argv[1] ?? 14));
-    return 0;
   }
   if (cmd !== 'run') {
     console.error(`[cert-watch] unknown argument ${cmd}`);

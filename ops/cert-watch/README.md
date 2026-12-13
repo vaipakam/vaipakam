@@ -111,7 +111,8 @@ How it is held apart from anything else on the machine:
 2. **14-day silent run.** With `CERT_WATCH_MODE=silent` the watch sends no
    finding, only health alerts; findings go to the journal and the daily
    counts. `node /opt/vaipakam-cert-watch/current/ops/cert-watch/src/main.mjs --report 14`
-   (with the service's state folder as `STATE_DIRECTORY`) prints them.
+   (with the service's state folder as `STATE_DIRECTORY`; no other setting
+   is needed) prints them.
 3. **The narrowing rule.** If either count is over 1 a day, the one-edit
    step is narrowed to registrable labels of 8 letters or more before
    arming.
@@ -163,7 +164,10 @@ away over the last 2 days, runs what it finds through the rule, and compares
 it with what the watch itself reported. A look-alike the search found and the
 watch did not (certificates logged since the watch started, and old enough
 for the watch to have read them) is sent as **"watch missed"**, in both
-modes, once per domain. A run in which searches failed says how many. The
+modes, once per domain. A run in which searches failed says how many. Only
+the search's logging time dates a result, never the certificate's start of
+validity: a look-alike the search gives no logging time for is named as
+"not known" rather than judged missed or not. The
 search shares the backtest's blind spot (letters as written only), so the
 check proves the reading, not the rule's reach. No third-party CT feed, free
 or paid, is used.
