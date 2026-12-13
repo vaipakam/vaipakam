@@ -1,4 +1,4 @@
-## Off-chain — one published support address
+## Off-chain — one published support address (PR #4472)
 
 The apps and the website now publish helpdesk@vaipakam.com as the only
 support address. The address lives in one place, a small contacts module in
