@@ -271,8 +271,16 @@ jobs:
           # runs the graph, because a skipped check must never be the
           # silent outcome of an API error.
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" != "refs/heads/main" ]; then
-            OPEN=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq 'length' 2>/dev/null || echo "unknown")
-            if [ "$OPEN" != "unknown" ] && [ "$OPEN" -gt 0 ]; then
+            # Suppress only when that PR's own run will happen: GitHub runs
+            # no pull_request workflow for a PR with a merge conflict, so a
+            # conflicted, still-computing or unreadable mergeable state keeps
+            # the push run.
+            PR=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=${GITHUB_REPOSITORY_OWNER}:${GITHUB_REF_NAME}" --jq '.[0].number // empty' 2>/dev/null || true)
+            MERGEABLE=""
+            if [ -n "$PR" ]; then
+              MERGEABLE=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq '.mergeable' 2>/dev/null || true)
+            fi
+            if [ "$MERGEABLE" = "true" ]; then
               echo "Branch ${GITHUB_REF_NAME} has an open PR; its PR run checks this commit. Skipping the push run."
               {
                 echo "pr_open=true"
