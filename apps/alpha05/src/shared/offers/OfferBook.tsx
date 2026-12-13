@@ -99,7 +99,13 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
   // chain reads differently is shown with the chain's answer and a notice,
   // never dropped. The chain-read book needs no second read.
   const checks = useBookChecks(chain, fromChain ? [] : kept);
-  const listed = kept.map((r) => checkRow(r, checks.data?.get(r.id.toString())));
+  const listed = kept.map((r): CheckedRow => {
+    // The chain-read book is the chain's own answer.
+    if (fromChain) return { row: r, status: 'checked', disagrees: [], chainState: null };
+    // A failed check read leaves every row unchecked, never pending forever.
+    const reading = checks.data ? (checks.data.get(r.id.toString()) ?? null) : checks.state === 'failed' ? null : undefined;
+    return checkRow(r, reading);
+  });
   const rows = listed.filter((c) => inBook(c.row, { tab, side, hide: hideMine ? viewer : null, token }));
   /** What this tab holds before the side and hide-mine filters: the book is
    *  empty only when this is, otherwise the filters hide what there is. */
@@ -169,6 +175,11 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
         </p>
       )}
       {!failed && book.data === undefined && <p className="tier-b">{text('offerBook.reading')}</p>}
+      {listed.some((c) => c.status === 'pending') && (
+        <p className="tier-b" data-testid="offer-book-checking">
+          {text('offerBook.chainChecking')}
+        </p>
+      )}
       {unread > 0 && <p className="tier-a">{format(fromChain ? 'offerBook.chainUnread' : 'offerBook.unread', { count: String(unread) })}</p>}
       {(book.data !== undefined || fromChain !== null) && (
         <>
@@ -301,6 +312,11 @@ function BookRowItem({ checked, viewer, meta, copy, expired }: { checked: Checke
         )}
       </p>
       {checked.disagrees.length > 0 && <Disagreement checked={checked} copy={copy} />}
+      {checked.status === 'unread' && (
+        <p className="tier-a" role="note" data-testid={`book-unchecked-${id}`}>
+          {text('offerBook.chainUncheckedRow')}
+        </p>
+      )}
     </li>
   );
 }

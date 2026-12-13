@@ -10,8 +10,9 @@
  * filled amount, its rates, its collateral, its term and its expiry). An expired
  * state on chain is not a disagreement by itself: expiry is lazy on chain
  * and the book already marks a lapsed offer from its expiry, which is
- * compared. A row whose chain records could not be read stays as the index
- * filed it, with no claim either way.
+ * compared. A row whose chain records could not be read, or are still being
+ * read, keeps the index's figures and says so: an unchecked row is never
+ * shown as if it agreed, even where an earlier read disagreed.
  */
 import type { PublicClient } from 'viem';
 import { useChainRead } from '../reads/chainRead';
@@ -33,12 +34,24 @@ export interface ChainOffer {
 export const BOOK_FIELDS = ['state', 'creator', 'amount', 'filled', 'rate', 'collateral', 'term', 'expiry'] as const;
 export type BookField = (typeof BOOK_FIELDS)[number];
 
+/** One offer's chain reading: its records, or null when they could not be
+ *  read. */
+export type ChainReading = ChainOffer | null;
+
+/** Whether a row was checked against the chain: `checked` (the chain was
+ *  read and `disagrees` says how it compares), `unread` (the read failed,
+ *  so the row is the index's record, unconfirmed) or `pending` (not read
+ *  yet). */
+export type CheckStatus = 'checked' | 'unread' | 'pending';
+
 /** A book row as the reader sees it, with what the chain says about it. */
 export interface CheckedRow {
   /** The chain's answer where it disagrees, else the index's row. */
   row: BookRow;
+  /** Whether the chain was read for this row. */
+  status: CheckStatus;
   /** The parts the index files differently from the chain; empty when they
-   *  agree or the chain could not be read. */
+   *  agree or the chain was not read (see `status`). */
   disagrees: BookField[];
   /** The chain's state when it is not open (a cancelled, filled or sold
    *  offer the index still files as open); null otherwise. */
@@ -104,34 +117,38 @@ export function bookFingerprint(rows: readonly BookRow[]): string[] {
   return rows.map((r) => [r.id.toString(), ...COMPARED.map((k) => norm(r[k]))].join(':')).sort();
 }
 
-/** The row to show for `row` given what the chain says (undefined: not read). */
-export function checkRow(row: BookRow, chain: ChainOffer | undefined): CheckedRow {
-  if (chain === undefined) return { row, disagrees: [], chainState: null };
+/** The row to show for `row` given what the chain says (undefined: not read
+ *  yet; null: the read failed). */
+export function checkRow(row: BookRow, chain: ChainReading | undefined): CheckedRow {
+  if (chain === undefined) return { row, status: 'pending', disagrees: [], chainState: null };
+  if (chain === null) return { row, status: 'unread', disagrees: [], chainState: null };
   // A deleted offer reads back as a zeroed record (id 0): the chain has no
   // figures to show, so keep the index's row and mark only its state.
-  if (chain.stored.id === 0n) return { row, disagrees: ['state'], chainState: chain.state === 'open' ? null : chain.state };
+  if (chain.stored.id === 0n) return { row, status: 'checked', disagrees: ['state'], chainState: chain.state === 'open' ? null : chain.state };
   const disagrees = indexDisagreement(row, chain);
   const chainState = chain.state === 'open' ? null : chain.state;
-  if (disagrees.length === 0) return { row, disagrees, chainState };
+  if (disagrees.length === 0) return { row, status: 'checked', disagrees, chainState };
   // The chain's figures, keeping what only the index knows (what the offer
   // is for, whether its position moved, the maker's Terms standing). The
   // Terms standing belongs to the index's creator, so it is unknown when the
   // chain names someone else.
   const makerTerms = disagrees.includes('creator') ? 'unknown' : row.makerTerms;
-  return { row: { ...chainBookRow(chain.stored), kind: row.kind, moved: row.moved, makerTerms }, disagrees, chainState };
+  return { row: { ...chainBookRow(chain.stored), kind: row.kind, moved: row.moved, makerTerms }, status: 'checked', disagrees, chainState };
 }
 
 /** Each offer as the chain reads it, keyed by its id as a decimal string. An
- *  offer whose records could not be read is left out of the map. */
-export async function readBookChecks(c: PublicClient, diamond: Hex, ids: readonly bigint[]): Promise<Map<string, ChainOffer>> {
-  const out = new Map<string, ChainOffer>();
+ *  offer whose records could not be read is entered as null, so the book
+ *  says it is unchecked rather than taking its absence for agreement. */
+export async function readBookChecks(c: PublicClient, diamond: Hex, ids: readonly bigint[]): Promise<Map<string, ChainReading>> {
+  const out = new Map<string, ChainReading>();
   await Promise.all(
     ids.map(async (id) => {
       try {
         const [stored, state] = await Promise.all([readOffer(c, diamond, id), readOfferState(c, diamond, id)]);
         out.set(id.toString(), { stored, state });
       } catch {
-        // Unread: the row stays as the index filed it, with no claim.
+        // Unread: the row keeps the index's figures and says they are unchecked.
+        out.set(id.toString(), null);
       }
     }),
   );

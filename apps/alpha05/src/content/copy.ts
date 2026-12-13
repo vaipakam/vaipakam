@@ -4631,6 +4631,8 @@ export const copy = {
     tagOffset: B('Early close of a running loan'),
     tagMoved: B('Can no longer complete'),
     indexDisagrees: A('Our index disagrees with the chain here, on: {{fields}}. What is shown is the chain’s answer.'),
+    chainUncheckedRow: A('We could not check this offer against the chain just now. What is shown is our index’s record, not confirmed by the chain.'),
+    chainChecking: B('Checking each offer against the chain. Until that is done, the figures shown are our index’s.'),
     fieldState: B('state'),
     fieldCreator: B('creator'),
     fieldAmount: B('amount'),

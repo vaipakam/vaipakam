@@ -135,16 +135,26 @@ describe('index disagreement (#4427 item 6)', () => {
     expect(indexDisagreement(filed, { stored: { ...o, collateralAssetType: o.collateralAssetType + 1 }, state: 'open' })).toEqual(['collateral']);
   });
 
-  it('leaves an unread row as the index filed it, claiming nothing', () => {
+  it('a row not read yet is pending, never shown as agreeing', () => {
     const filed = indexRow(offer(4n));
-    expect(checkRow(filed, undefined)).toEqual({ row: filed, disagrees: [], chainState: null });
+    expect(checkRow(filed, undefined)).toEqual({ row: filed, status: 'pending', disagrees: [], chainState: null });
+    expect(checkRow(filed, { stored: offer(4n), state: 'open' }).status).toBe('checked');
   });
 
-  it('reads each offer and its state, leaving out what could not be read', async () => {
+  it('a row whose read failed says it is unchecked, even where an earlier read disagreed', () => {
+    const filed = indexRow(offer(9n));
+    // An earlier poll found the chain's rate different...
+    expect(checkRow(filed, { stored: offer(9n, { interestRateBps: 700n, interestRateBpsMax: 700n }), state: 'open' }).disagrees).toEqual(['rate']);
+    // ...and this poll's read failed: the index's figures are shown as unchecked, not as agreement.
+    expect(checkRow(filed, null)).toEqual({ row: filed, status: 'unread', disagrees: [], chainState: null });
+  });
+
+  it('reads each offer and its state, entering what could not be read as unread', async () => {
     offers.set(5n, offer(5n));
     states.set(5n, 'accepted');
     const out = await readBookChecks({} as PublicClient, DIAMOND, [5n, 6n]);
-    expect([...out.keys()]).toEqual(['5']);
+    expect([...out.keys()].sort()).toEqual(['5', '6']);
     expect(out.get('5')?.state).toBe('accepted');
+    expect(out.get('6')).toBeNull();
   });
 });
