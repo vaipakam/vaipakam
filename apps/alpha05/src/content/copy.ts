@@ -3023,7 +3023,7 @@ export const copy = {
     notDue: A('The waiting change is due at {{at}}.'),
     locked: A('Your account is locked, so it cannot ask for a version change until it is unlocked.'),
     cooldown: A('A new controller’s cool-down runs until {{at}}; no version change can be asked before then.'),
-    paused: A('The protocol is paused, so a version change cannot be asked now. Cancelling a waiting one still works.'),
+    pausedOpen: A('The protocol is paused. A version change is a safety setting, so it stays open during a pause.'),
     nothingToChange: A('Your vault already runs as this change would leave it.'),
     titlePin: B('Keep your vault on version {{version}}'),
     titleUpdate: B('Update your vault to version {{version}}'),
