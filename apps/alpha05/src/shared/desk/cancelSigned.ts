@@ -10,13 +10,16 @@
  * gas. A fill already on its way can still land first: whichever the chain
  * includes first wins.
  *
- * The review is read at one block: each order's standing, the pause, and the
+ * None of the three is stopped by the protocol's pause: a cancel never
+ * moves funds, and it is the step an incident most needs (#4427).
+ *
+ * The review is read at one block: each order's standing (or, for every
+ * order, the signer's cancel floor), and the
  * protocol's own dry run of the cancel from this wallet. The outcome is
  * measured from the transaction's own logs (`SignedOfferCancelled` /
  * `SignedOfferNonceBurned`), never assumed from its inclusion.
  */
-import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { AdminFacetABI } from '@vaipakam/contracts/abis';
+import { parseEventLogs, type Log, type PublicClient } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
@@ -32,25 +35,46 @@ import { lapsesAt, SIGNED_LENDER, signedCeiling, signedStake, signedStakeLeft, t
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
 
-const ADMIN = AdminFacetABI as Abi;
-
-/** One order, or every order under one nonce. */
-export type CancelTarget = { kind: 'order'; order: MySignedOrder } | { kind: 'nonce'; nonce: string; orders: readonly MySignedOrder[] };
+/** One order, every order under one nonce, or (#4427 B3) every order this
+ *  app signed for the wallet, which needs no list of them: the app draws
+ *  each nonce as the signer's cancel floor plus a random number below
+ *  2^128 (`nonceAboveFloor`), so raising the floor by 2^128 passes them
+ *  all. It is the cancel that still works when the offer book cannot
+ *  list the wallet's orders. */
+export type CancelTarget = { kind: 'order'; order: MySignedOrder } | { kind: 'nonce'; nonce: string; orders: readonly MySignedOrder[] } | { kind: 'all' };
 
 export function targetKey(t: CancelTarget): string {
-  return t.kind === 'order' ? `order:${t.order.orderHash}` : `nonce:${t.nonce}`;
+  return t.kind === 'order' ? `order:${t.order.orderHash}` : t.kind === 'nonce' ? `nonce:${t.nonce}` : 'all';
 }
 
-/** The orders a target names (for a nonce, the ones this book listed). */
+/** The orders a target names (for a nonce, the ones this book listed; for
+ *  every order, none: the cancel does not need them listed). */
 export function targetOrders(t: CancelTarget): readonly MySignedOrder[] {
-  return t.kind === 'order' ? [t.order] : t.orders;
+  return t.kind === 'order' ? [t.order] : t.kind === 'nonce' ? t.orders : [];
 }
 
-/** The contract call a target sends. */
-export function cancelCall(t: CancelTarget): { functionName: 'cancelSignedOffer' | 'invalidateSignedOfferNonce'; args: readonly unknown[] } {
-  return t.kind === 'order'
-    ? { functionName: 'cancelSignedOffer', args: [typedMessage(t.order.order)] }
-    : { functionName: 'invalidateSignedOfferNonce', args: [BigInt(t.nonce)] };
+/** How far a cancel of every order raises the floor: past every nonce this
+ *  app draws above the current floor. */
+export const FLOOR_STEP = 1n << 128n;
+const MAX_UINT256 = (1n << 256n) - 1n;
+
+/** The floor a cancel of every order sets, from the current one; null when
+ *  the floor is already at the top and cannot be raised. */
+export function nextCancelFloor(current: bigint): bigint | null {
+  if (current >= MAX_UINT256) return null;
+  return MAX_UINT256 - current >= FLOOR_STEP ? current + FLOOR_STEP : MAX_UINT256;
+}
+
+/** The contract call a target sends; a cancel of every order sends the
+ *  floor its review read (`floorNext`). */
+export function cancelCall(
+  t: CancelTarget,
+  floorNext: string | null = null,
+): { functionName: 'cancelSignedOffer' | 'invalidateSignedOfferNonce' | 'cancelSignedOffersBelow'; args: readonly unknown[] } {
+  if (t.kind === 'order') return { functionName: 'cancelSignedOffer', args: [typedMessage(t.order.order)] };
+  if (t.kind === 'nonce') return { functionName: 'invalidateSignedOfferNonce', args: [BigInt(t.nonce)] };
+  if (floorNext === null) throw new Error('no cancel floor read');
+  return { functionName: 'cancelSignedOffersBelow', args: [BigInt(floorNext)] };
 }
 
 export interface SignedCancelReview {
@@ -61,15 +85,25 @@ export interface SignedCancelReview {
   /** Each listed order's cumulative fill on the chain, as decimal text
    *  (absent where the read was refused). */
   filled: Readonly<Record<Hex, string>>;
-  paused: boolean | null;
   dryRun: Refusal | null | 'unread';
+  /** For a cancel of every order: the signer's cancel floor now and the one
+   *  the cancel sets (null when unread, or `floorNext` null when the floor
+   *  cannot be raised). Null for the other targets. */
+  floor: { now: string; next: string | null } | 'unread' | null;
   readAt: number;
 }
 
 /** What stops the cancel, in words (empty when nothing does), most
  *  fundamental first. */
-export function signedCancelBlockers(r: Pick<SignedCancelReview, 'target' | 'standings' | 'paused' | 'dryRun'>, viewer: Hex, copy: Copy): string[] {
+export function signedCancelBlockers(r: Pick<SignedCancelReview, 'target' | 'standings' | 'dryRun' | 'floor'>, viewer: Hex, copy: Copy): string[] {
   const { text, format } = copy;
+  if (r.target.kind === 'all') {
+    if (r.floor === null || r.floor === 'unread') return [text('signedCancel.floorUnread')];
+    if (r.floor.next === null) return [text('signedCancel.floorAtTop')];
+    if (r.dryRun === 'unread') return [text('signedCancel.dryRunUnread')];
+    if (r.dryRun !== null) return [format('signedCancel.dryRunRefused', { reason: r.dryRun.reason })];
+    return [];
+  }
   const orders = targetOrders(r.target);
   const states = orders.map((o) => r.standings[o.orderHash] ?? 'unread');
   if (orders.some((o) => o.order.signer !== viewer.toLowerCase())) return [text('signedCancel.notSigner')];
@@ -89,8 +123,6 @@ export function signedCancelBlockers(r: Pick<SignedCancelReview, 'target' | 'sta
       ),
     ];
   }
-  if (r.paused === null) return [text('signedCancel.pauseUnread')];
-  if (r.paused) return [text('signedCancel.paused')];
   if (r.dryRun === 'unread') return [text('signedCancel.dryRunUnread')];
   if (r.dryRun !== null) return [format('signedCancel.dryRunRefused', { reason: r.dryRun.reason })];
   return [];
@@ -104,20 +136,28 @@ export async function readSignedCancelReview(
   copy: Copy,
 ): Promise<SignedCancelReview> {
   const viewer = own.account;
-  const { standings, filled, paused } = await own
+  const { standings, filled, floor } = await own
     .read(async (c: PublicClient) => {
       const read = await readSignedStandings(c, diamond, targetOrders(target));
-      const pausedNow = await answerOrNull(c.readContract({ address: diamond, abi: ADMIN, functionName: 'paused', args: [] }) as Promise<boolean>);
+      const floorNow =
+        target.kind === 'all'
+          ? await answerOrNull(c.readContract({ address: diamond, abi: SIGNED_OFFER, functionName: 'signedOfferCancelFloor', args: [viewer] }) as Promise<bigint>)
+          : null;
       return {
         standings: Object.fromEntries(read.standings) as Record<Hex, SignedStanding>,
         filled: Object.fromEntries([...read.filled].map(([h, v]) => [h, v.toString()])) as Record<Hex, string>,
-        paused: pausedNow,
+        floor:
+          target.kind !== 'all'
+            ? null
+            : floorNow === null
+              ? ('unread' as const)
+              : { now: floorNow.toString(), next: nextCancelFloor(floorNow)?.toString() ?? null },
       };
     })
     .then((x) => x.value);
-  const base: SignedCancelReview = { identity, target, standings, filled, paused, dryRun: null, readAt: Date.now() };
+  const base: SignedCancelReview = { identity, target, standings, filled, dryRun: null, floor, readAt: Date.now() };
   if (signedCancelBlockers(base, viewer, copy).length > 0) return base;
-  const call = cancelCall(target);
+  const call = cancelCall(target, floor !== null && floor !== 'unread' ? floor.next : null);
   const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: SIGNED_OFFER, ...call, account: viewer }));
   return { ...base, dryRun: dry.kind === 'answered' ? null : dry.kind === 'reverted' ? refusalFromError(dry.error) : 'unread', readAt: Date.now() };
 }
@@ -128,7 +168,7 @@ export function signedCancelChanged(a: SignedCancelReview, b: SignedCancelReview
   for (const o of targetOrders(a.target)) {
     if (a.standings[o.orderHash] !== b.standings[o.orderHash] || a.filled[o.orderHash] !== b.filled[o.orderHash]) return text('signedCancel.changedOrder');
   }
-  if (a.paused !== b.paused) return text('signedCancel.changedPause');
+  if (JSON.stringify(a.floor) !== JSON.stringify(b.floor)) return text('signedCancel.changedFloor');
   if ((a.dryRun === null) !== (b.dryRun === null) || (a.dryRun === 'unread') !== (b.dryRun === 'unread')) return text('signedCancel.changedVerdict');
   return null;
 }
@@ -178,6 +218,11 @@ export function signedCancelReceipt(r: SignedCancelReview, amount: AmountWords, 
     });
     rows.push({ label: text('signedCancel.rowLapses'), value: { kind: 'text', text: lapseText(o, copy) }, binding: false });
     rows.push({ label: text('signedCancel.rowDoes'), value: { kind: 'text', text: text('signedCancel.doesOrder') }, binding: true });
+  } else if (r.target.kind === 'all') {
+    const floor = r.floor !== null && r.floor !== 'unread' ? r.floor : null;
+    rows.push({ label: text('signedCancel.rowFloorNow'), value: { kind: 'text', text: floor?.now ?? text('signedCancel.unknown') }, binding: false });
+    rows.push({ label: text('signedCancel.rowFloorNext'), value: { kind: 'text', text: floor?.next ?? text('signedCancel.unknown') }, binding: true });
+    rows.push({ label: text('signedCancel.rowDoes'), value: { kind: 'text', text: text('signedCancel.doesAll') }, binding: true });
   } else {
     rows.push({ label: text('signedCancel.rowNonce'), value: { kind: 'text', text: r.target.nonce }, binding: true });
     rows.push({
@@ -190,6 +235,7 @@ export function signedCancelReceipt(r: SignedCancelReview, amount: AmountWords, 
   rows.push({ label: text('signedCancel.rowMoves'), value: { kind: 'text', text: text('signedCancel.movesNothing') }, binding: false });
   const consequences: string[] = [text('signedCancel.onlyWay'), text('signedCancel.race')];
   if (r.target.kind === 'nonce') consequences.push(text('signedCancel.nonceReach'));
+  if (r.target.kind === 'all') consequences.push(text('signedCancel.allReach'));
   // What a fill would have drawn had it landed: said so the reader knows
   // what the cancel stops, never as something the cancel returns.
   // A partly filled order is stated as such, with only the rest it could
@@ -212,7 +258,7 @@ export function signedCancelReceipt(r: SignedCancelReview, amount: AmountWords, 
     }
   }
   return {
-    title: text(r.target.kind === 'order' ? 'signedCancel.titleOrder' : 'signedCancel.titleNonce'),
+    title: text(r.target.kind === 'order' ? 'signedCancel.titleOrder' : r.target.kind === 'nonce' ? 'signedCancel.titleNonce' : 'signedCancel.titleAll'),
     rows,
     consequences,
     prompts: 1,
@@ -235,6 +281,18 @@ export function measureSignedCancel(r: SignedCancelReview, logs: readonly Log[],
       done
         ? { status: 'done', label: text('signedCancel.legOrder') }
         : { status: 'not-done', label: text('signedCancel.legOrder'), reason: text('signedCancel.legMissing') },
+    ];
+  }
+  if (r.target.kind === 'all') {
+    const next = r.floor !== null && r.floor !== 'unread' && r.floor.next !== null ? BigInt(r.floor.next) : null;
+    const raised = events.some((e) => {
+      const a = e.args as { signer?: string; floor?: bigint };
+      return e.eventName === 'SignedOfferCancelFloorRaised' && a.signer?.toLowerCase() === me && next !== null && a.floor === next;
+    });
+    return [
+      raised
+        ? { status: 'done', label: text('signedCancel.legAll') }
+        : { status: 'not-done', label: text('signedCancel.legAll'), reason: text('signedCancel.legMissing') },
     ];
   }
   const nonce = BigInt(r.target.nonce);

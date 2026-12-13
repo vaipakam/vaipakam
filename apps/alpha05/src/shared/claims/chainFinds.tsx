@@ -1,0 +1,118 @@
+/**
+ * #4427 A1 + A2 — what the claims lists read from the chain when the index
+ * cannot name a wallet's loans (it failed, this build reads none, or it
+ * listed only the most recent history).
+ *
+ * Two sources, each only widening what is read (every row is still read
+ * from the chain as its withdrawal reads it): the position tokens the
+ * wallet holds (`positionWalk.ts`), and the numbers this browser has shown
+ * the wallet before (`rememberedIds.ts`). The note says what was read and
+ * what this way cannot find, so a missing row is never read as "nothing
+ * owed".
+ */
+import { useEffect, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { PublicClient } from 'viem';
+import type { OwnStateClient } from '../../chain/ownRail';
+import type { SupportedChain } from '../../chain/chains';
+import { useCopy } from '../copy/useCopy';
+import { ownKey } from '../reads/identityKey';
+import { mapLimit } from '../reads/mapLimit';
+import { borrowedLoanIds, soldLoanIds, walkComplete, walkPositionTokens, type PositionWalk } from '../reads/positionWalk';
+import { recallIds, rememberIds, type RememberedKind, type RememberScope } from '../reads/rememberedIds';
+import { readBorrowingOf } from './reserve';
+
+type Hex = `0x${string}`;
+
+/** How often the walk is read again while the index is short. */
+const WALK_POLL_MS = 120_000;
+/** Borrowings looked up at once. */
+const BORROWING_READS = 12;
+
+export interface ChainWalkResult {
+  walk: PositionWalk;
+  /** The numbers the walk names for this list: sold loans, or borrowings. */
+  ids: bigint[];
+  /** Borrower loans whose borrowing the chain gave no answer for. */
+  unanswered: number;
+}
+
+/** The walk, turned into the list's numbers. */
+export async function readChainWalk(c: PublicClient, kind: RememberedKind, diamond: Hex, wallet: Hex): Promise<ChainWalkResult> {
+  const walk = await walkPositionTokens(c, diamond, wallet);
+  if (kind === 'sold') return { walk, ids: soldLoanIds(walk), unanswered: 0 };
+  const borrowings = await mapLimit(borrowedLoanIds(walk), BORROWING_READS, (loanId) => readBorrowingOf(c, diamond, loanId));
+  const ids = [...new Set(borrowings.filter((b): b is bigint => b !== null && b > 0n).map(String))].map(BigInt);
+  return { walk, ids, unanswered: borrowings.filter((b) => b === null).length };
+}
+
+export interface ChainFinds {
+  /** Whether the chain is being read in place of (or beside) the index. */
+  active: boolean;
+  /** The numbers found on the chain and in this browser, to read. */
+  ids: bigint[];
+  walk: ChainWalkResult | null;
+  walkError: string | null;
+  remembered: number;
+}
+
+/** The scope this browser keeps a list's numbers under. */
+function useScope(kind: RememberedKind, own: OwnStateClient, chain: SupportedChain): RememberScope {
+  return useMemo(() => ({ kind, chainId: chain.chainId, diamond: chain.diamondAddress, wallet: own.account }), [kind, chain.chainId, chain.diamondAddress, own.account]);
+}
+
+/** Keeps the numbers a list shows something for now, so they are read from
+ *  the chain the next time the index cannot name them. */
+export function useRememberShown(kind: RememberedKind, own: OwnStateClient, chain: SupportedChain, shownIds: readonly bigint[]): void {
+  const scope = useScope(kind, own, chain);
+  const shownKey = shownIds.map(String).join(',');
+  useEffect(() => {
+    if (shownKey !== '') rememberIds(scope, shownKey.split(',').map(BigInt));
+  }, [scope, shownKey]);
+}
+
+/** The chain's finds for one list, read only while `indexShort`. */
+export function useChainFinds(kind: RememberedKind, own: OwnStateClient, chain: SupportedChain, indexShort: boolean): ChainFinds {
+  const scope = useScope(kind, own, chain);
+  const remembered = useMemo(() => (indexShort ? recallIds(scope) : []), [scope, indexShort]);
+  const walk = useQuery({
+    queryKey: ownKey({ chainId: own.chainId, account: own.account }, 'positionWalk', kind, chain.diamondAddress),
+    queryFn: async () => (await own.read((c) => readChainWalk(c, kind, chain.diamondAddress, own.account))).value,
+    enabled: indexShort,
+    refetchInterval: WALK_POLL_MS,
+    refetchIntervalInBackground: false,
+    staleTime: WALK_POLL_MS / 2,
+    retry: 1,
+  });
+  const ids = indexShort ? [...new Set([...(walk.data?.ids ?? []), ...remembered].map(String))].map(BigInt) : [];
+  return {
+    active: indexShort,
+    ids,
+    walk: indexShort ? (walk.data ?? null) : null,
+    walkError: indexShort && walk.status === 'error' ? ((walk.error as Error | null)?.message ?? '') : null,
+    remembered: remembered.length,
+  };
+}
+
+/** What the chain read found, and what it cannot find. `prefix` is the
+ *  list's copy block (`sellerClaim` or `reserve`). */
+export function ChainFindsNote({ finds, prefix, testId }: { finds: ChainFinds; prefix: 'sellerClaim' | 'reserve'; testId: string }) {
+  const { text, format } = useCopy();
+  if (!finds.active) return null;
+  if (finds.walkError !== null) {
+    return (
+      <p className="tier-a" data-testid={testId}>
+        {format(`${prefix}.chainFailed`, { reason: finds.walkError, remembered: String(finds.remembered) })}
+      </p>
+    );
+  }
+  if (finds.walk === null) return <p className="tier-b">{text(`${prefix}.chainReading`)}</p>;
+  const { walk, unanswered } = finds.walk;
+  const partial = !walkComplete(walk) || unanswered > 0;
+  return (
+    <div data-testid={testId}>
+      <p className="tier-a">{format(`${prefix}.chainFound`, { read: String(walk.read), remembered: String(finds.remembered) })}</p>
+      {partial && <p className="tier-a">{format(`${prefix}.chainPartial`, { held: String(walk.held), read: String(walk.read), unanswered: String(walk.unanswered + unanswered) })}</p>}
+    </div>
+  );
+}
