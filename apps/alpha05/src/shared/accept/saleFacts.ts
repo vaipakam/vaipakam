@@ -15,7 +15,8 @@
 import type { Abi, Log, PublicClient } from 'viem';
 import { parseEventLogs } from 'viem';
 import { DAYS_PER_YEAR } from '../offers/model';
-import { EarlyWithdrawalSettleFacetABI, LoanClockFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI, VaipakamNFTFacetABI } from '@vaipakam/contracts/abis';
+import { EarlyWithdrawalSettleFacetABI, LoanClockFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
+import { readPositionOwnerFor } from '../positions/positionNft';
 
 type Hex = `0x${string}`;
 
@@ -25,7 +26,6 @@ const WORTH = PositionWorthFacetABI as Abi;
 const ADMISSION = SaleAdmissionFacetABI as Abi;
 const SETTLE = EarlyWithdrawalSettleFacetABI as Abi;
 const SELLER = SellerClaimFacetABI as Abi;
-const NFT = VaipakamNFTFacetABI as Abi;
 
 /** `LibVaipakam.LoanStatus.Active`. */
 const LOAN_ACTIVE = 0;
@@ -149,7 +149,9 @@ export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigin
     >,
     c.readContract({ address: diamond, abi: SELLER, functionName: 'getInterestLedger', args: [loanId], ...at }) as Promise<readonly [bigint, bigint, number, readonly unknown[]]>,
     c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId], ...at }) as Promise<readonly [bigint, bigint, bigint, bigint]>,
-    c.readContract({ address: diamond, abi: NFT, functionName: 'ownerOf', args: [loan.borrowerTokenId], ...at }) as Promise<Hex>,
+    // Owners live at the PositionNFT, not the Diamond (#3205): the one door
+    // reads it there, refusing a retired token.
+    readPositionOwnerFor(c, diamond, loan.borrowerTokenId, blockNumber) as Promise<Hex>,
   ]);
   const [recorded, minSellerNet, maxHeld, expiry, heldNow] = bounds;
   const [, pauseCredit, maturity, graceEnd] = deadlines;

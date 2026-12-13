@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeEventTopics, type Abi, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { DEPLOYMENTS } from '@vaipakam/contracts/deployments';
 import type { PublicClient } from 'viem';
 import { readSaleFacts, saleCompleted, saleFactsKey, saleInterestToDue, saleTopUp, type SaleFacts } from './saleFacts';
 
@@ -87,9 +88,14 @@ describe('saleInterestToDue', () => {
 
 describe('readSaleFacts', () => {
   const HOLDER: Hex = '0x00000000000000000000000000000000000000f7';
+  // A recorded chain, so the owner read can find its PositionNFT (#3205).
+  const record = Object.values(DEPLOYMENTS as Record<string, { diamond: Hex; positionNFT: Hex }>)[0]!;
+  const LIVE = record.diamond;
+  const asked: { address: string; functionName: string }[] = [];
   const client = (deadlines: readonly [bigint, bigint, bigint, bigint], worthDue: bigint, worthGrace: bigint) =>
     ({
-      readContract: async ({ functionName }: { functionName: string }) => {
+      readContract: async ({ address, functionName }: { address: string; functionName: string }) => {
+        asked.push({ address, functionName });
         switch (functionName) {
           case 'getLoanDetails':
             return {
@@ -129,20 +135,25 @@ describe('readSaleFacts', () => {
             return deadlines;
           case 'ownerOf':
             return HOLDER;
+          case 'isPositionRetired':
+            return false;
           default:
             throw new Error(functionName);
         }
       },
     }) as unknown as PublicClient;
   it('reads the borrower position holder and the dates from the loan clock', async () => {
-    const f = await readSaleFacts(client([90n, 5n, 100n, 200n], 100n, 200n), DIAMOND, 9n);
+    asked.length = 0;
+    const f = await readSaleFacts(client([90n, 5n, 100n, 200n], 100n, 200n), LIVE, 9n);
     expect(f.borrowerHolder).toBe(HOLDER);
+    // The owner is asked of the PositionNFT, never the Diamond (#4440 CI).
+    expect(asked.find((a) => a.functionName === 'ownerOf')?.address.toLowerCase()).toBe(record.positionNFT.toLowerCase());
     expect(f.dueAt).toBe(100);
     expect(f.graceEnd).toBe(200);
     expect(f.pauseCredit).toBe(5n);
   });
   it('refuses when the position read could not read the loan clock (Codex #4440 r7)', async () => {
-    await expect(readSaleFacts(client([90n, 5n, 100n, 200n], 0n, 0n), DIAMOND, 9n)).rejects.toThrow('loan clock');
-    await expect(readSaleFacts(client([0n, 0n, 0n, 0n], 0n, 0n), DIAMOND, 9n)).rejects.toThrow('loan clock');
+    await expect(readSaleFacts(client([90n, 5n, 100n, 200n], 0n, 0n), LIVE, 9n)).rejects.toThrow('loan clock');
+    await expect(readSaleFacts(client([0n, 0n, 0n, 0n], 0n, 0n), LIVE, 9n)).rejects.toThrow('loan clock');
   });
 });
