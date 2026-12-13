@@ -294,6 +294,13 @@ export const ACTIVITY_LABELS: Record<string, ActivityLabel> = {
   BorrowingReserveFunded: { label: 'Borrowing reserve funded', category: 'loan-modify', priority: 40 },
   BorrowingReserveWithdrawn: { label: 'Borrowing reserve withdrawn', category: 'loan-modify', priority: 40 },
   BorrowingOpened: { label: 'Borrowing opened', category: 'loan-modify', priority: 40 },
+  // #4132 — a rate auction: opened by the borrower, a lender's bid, each loan
+  // its settle opens, and the owner's own money held for it or released.
+  RateAuctionOpened: { label: 'Rate auction opened', category: 'offer', priority: 50 },
+  AuctionBidPlaced: { label: 'Rate auction bid placed', category: 'offer', priority: 50 },
+  RateAuctionLoanOpened: { label: 'Loan opened from a rate auction', category: 'loan-modify', priority: 60 },
+  AuctionFundsHeld: { label: 'Held for a rate auction', category: 'offer', priority: 40 },
+  AuctionFundsReleased: { label: 'Released from a rate auction', category: 'offer', priority: 40 },
   BorrowingLoanAdded: { label: 'Loan added to a borrowing', category: 'loan-modify', priority: 40 },
   BorrowingLoanDropped: { label: 'Loan left a borrowing', category: 'loan-modify', priority: 40 },
   BorrowingLoanSeparated: { label: 'Loan separated from its borrowing', category: 'loan-modify', priority: 40 },

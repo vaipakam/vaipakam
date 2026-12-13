@@ -2209,6 +2209,13 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   PartialRepayLateFee: 'A part of the interest already shown: the late fee is inside the gross the payment’s LoanInterestPaid states.',
   // Borrowings: a grouping of the owner's loans; nothing moves when it changes.
   BorrowingOpened: 'A grouping of loans opened; moves nothing.',
+  // Rate auctions (#4132): the loans a settle opens are rows through their own
+  // loan events; the auction's own events move nothing out of the vault.
+  RateAuctionOpened: 'An auction request; moves nothing until a loan opens.',
+  AuctionBidPlaced: 'A bid; moves nothing until a loan opens.',
+  RateAuctionLoanOpened: 'The auction’s side of a loan whose own LoanInitiated is the row.',
+  AuctionFundsHeld: 'Money set aside under a hold in the owner’s own vault (any wallet part arrives there first); nothing leaves the vault.',
+  AuctionFundsReleased: 'A hold lifted in the owner’s own vault; nothing moves.',
   BorrowingLoanAdded: 'A loan added to a grouping; moves nothing.',
   BorrowingLoanDropped: 'A loan taken off a grouping’s list; moves nothing.',
   BorrowingLoanSeparated: 'A loan taken out of a grouping; moves nothing.',
