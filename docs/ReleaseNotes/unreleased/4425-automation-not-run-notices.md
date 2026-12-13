@@ -15,6 +15,10 @@ the contract's answer at the moment the notice goes: the network switch, the
 lender's consent, the extension preview's refusal, the funding of the
 holder's vault, an unfilled refinance request, or the payment plan's skip.
 A reason that cannot be read is said to be unread. No amount is named.
+Where the keeper's own pass for a step is not running on that network (the
+keeper off, or the extension or payment pass not armed), the notice says the
+step is not being tried there and the holder can act themselves, instead of
+promising another try.
 
 "Has not run" is read from the loan as it stands: an extension moves the due
 date, which makes a new notice key, and a refinance or repayment closes the

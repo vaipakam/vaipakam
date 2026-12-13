@@ -292,6 +292,11 @@ export interface DueNoticeDeps {
   loanIds: readonly bigint[];
   /** The loans whose auto-refinance caps the watcher read as enabled. */
   refinanceOn: ReadonlySet<bigint>;
+  /** Whether the keeper's own pass for each step would run now (the keeper
+   *  enabled and the step's arming flag on). A step whose pass is off is
+   *  told as `notRunning`, never as something tried again (Codex #4449 r1).
+   *  Refinance has no such pass here: any matcher completes it. */
+  running: { extend: boolean; repay: boolean };
   subsByWallet: ReadonlyMap<string, UserThresholds>;
   store: DueNoticeStore;
   notify: NotifyDue;
@@ -443,7 +448,7 @@ export async function automationNoticesOnce(chainId: number, diamond: Address, d
   if (todo.length === 0) return report;
 
   // 5. Each step's reason, as the contract states it now.
-  const reasons = await readReasons(d.client, diamond, todo.map((t) => ({ loanId: t.s.loanId, holder: t.holder, steps: t.s.steps, borrowingId: borrowingOf.get(t.s.loanId) ?? 0n })), label);
+  const reasons = await readReasons(d.client, diamond, todo.map((t) => ({ loanId: t.s.loanId, holder: t.holder, steps: t.s.steps, borrowingId: borrowingOf.get(t.s.loanId) ?? 0n })), d.running, label);
 
   // 6. Send; a notice is stamped once a channel took it, or none can on
   // another try.
@@ -474,10 +479,19 @@ async function readReasons(
   client: ReadClient,
   diamond: Address,
   loans: readonly { loanId: bigint; holder: Address; steps: readonly AutoStep[]; borrowingId: bigint }[],
+  running: DueNoticeDeps['running'],
   label: string,
 ): Promise<Map<bigint, Map<AutoStep, AutoStepReason>>> {
   const out = new Map<bigint, Map<AutoStep, AutoStepReason>>();
   for (const l of loans) out.set(l.loanId, new Map());
+
+  // A step whose keeper pass is off on this network is not being tried, so
+  // that is what the holder is told, whatever the contract would say (the
+  // contract's reasons are read only for steps that are being tried).
+  for (const l of loans) {
+    if (!running.extend && l.steps.includes('extend')) out.get(l.loanId)!.set('extend', 'notRunning');
+    if (!running.repay && l.steps.includes('repay')) out.get(l.loanId)!.set('repay', 'notRunning');
+  }
 
   // Refinance: it completes inside the accept or match that fills the
   // borrower's request, so a loan still open is one no offer has filled.
@@ -485,7 +499,7 @@ async function readReasons(
 
   // Extension: the switch once, then per loan the lender's consent, the
   // preview's refusal and the funding of the holder's vault.
-  const ext = loans.filter((l) => l.steps.includes('extend'));
+  const ext = running.extend ? loans.filter((l) => l.steps.includes('extend')) : [];
   if (ext.length > 0) {
     const [sw] = await batchedRead(client, [{ address: diamond, abi: ADMIN_ABI, functionName: 'getAutoExtendEnabled', args: [] }], `${label} switch`);
     const switchOn = ok(sw) ? Boolean(sw.result) : null;
@@ -517,7 +531,7 @@ async function readReasons(
   }
 
   // Repayment from the reserve: the payment plan's skips, once per borrowing.
-  const rep = loans.filter((l) => l.steps.includes('repay') && l.borrowingId !== 0n);
+  const rep = running.repay ? loans.filter((l) => l.steps.includes('repay') && l.borrowingId !== 0n) : [];
   const bIds = [...new Set(rep.map((l) => l.borrowingId))];
   if (bIds.length > 0) {
     const reads = await chunkedRead(

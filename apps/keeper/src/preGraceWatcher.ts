@@ -97,7 +97,7 @@ import {
   notifyDue,
   repaymentStepsOpenAt,
 } from './automationNotice';
-import { subStepArmed } from './keeper';
+import { passWouldRun, subStepArmed } from './keeper';
 import { AlertDelivery, worthRetrying } from './alertDelivery';
 // #1722 — the warning's wording lives once, in the catalogue the agent
 // renders Telegram from, so the Push body and the chat message match.
@@ -285,6 +285,10 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery, n
       client: publicClient,
       loanIds,
       refinanceOn: new Set(optedIn),
+      running: {
+        extend: passWouldRun(env, 'AUTO_EXTEND_ENABLED'),
+        repay: passWouldRun(env, 'STANDING_PAYMENTS_ENABLED'),
+      },
       subsByWallet,
       store: d1DueNoticeStore(env.KEEPER_DB),
       notify: notifyDue(alerts, chain, subsByWallet, env.FRONTEND_ORIGIN ?? ''),

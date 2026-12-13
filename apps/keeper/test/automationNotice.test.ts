@@ -205,6 +205,7 @@ async function run(
     subs?: Map<string, UserThresholds>;
     skips?: unknown[];
     now?: bigint;
+    running?: { extend: boolean; repay: boolean };
   } = {},
 ) {
   const { client, read } = fakeClient(loans, { skips: o.skips });
@@ -214,6 +215,7 @@ async function run(
     client,
     loanIds: [...loans.keys()],
     refinanceOn: new Set(o.refinanceOn ?? []),
+    running: o.running ?? { extend: true, repay: true },
     subsByWallet: o.subs ?? new Map(),
     store,
     notify: async (n) => {
@@ -268,6 +270,21 @@ describe('automationNoticesOnce', () => {
       { step: 'refinance', reason: 'noMatch' },
       { step: 'repay', reason: 'reserveShort' },
     ]);
+  });
+
+  it('says a step is not being run when its keeper pass is off, and reads no reason for it', async () => {
+    const plan = { borrowing: 5n, repayAtDue: true, extend: true };
+    const { sent, read } = await run(new Map([[1n, due(NOW - HOUR, plan)]]), {
+      skips: [{ loanId: 1n, reason: 3, instruction: 3 }],
+      running: { extend: false, repay: false },
+    });
+    expect(sent[0].steps).toEqual([
+      { step: 'extend', reason: 'notRunning' },
+      { step: 'repay', reason: 'notRunning' },
+    ]);
+    expect(read).not.toContain('previewExtension');
+    expect(read).not.toContain('getAutoExtendEnabled');
+    expect(read).not.toContain('previewPayments');
   });
 
   it('sends nothing once a step ran: the loan closed, or its token retired', async () => {

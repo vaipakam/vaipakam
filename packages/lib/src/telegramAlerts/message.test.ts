@@ -499,6 +499,18 @@ describe('the automatic-step notice (#4425)', () => {
     expect(text).not.toMatch(/\d+(\.\d+)? (USDC|ETH|WETH)/);
   });
 
+  it('says a step the automation service is not running is not being tried, never that it may still run', () => {
+    const off = [{ step: 'extend', reason: 'notRunning' }];
+    const { text } = renderTelegramAlert(parseAddressedAlert(ns({ steps: off })) as AddressedAlert, ctx);
+    expect(text).toContain("Automatic extension: the platform's automation service is not running this step");
+    expect(text).toContain('nothing will run by itself');
+    expect(text).not.toContain('may still run');
+    expect(text).not.toContain('tried again');
+    const mixed = [...off, { step: 'refinance', reason: 'noMatch' }];
+    const m = renderTelegramAlert(parseAddressedAlert(ns({ steps: mixed })) as AddressedAlert, ctx);
+    expect(m.text).toContain('It may still run');
+  });
+
   it('says at the due date that the loan is in grace and can be defaulted after it', () => {
     const steps = [
       { step: 'refinance', reason: 'noMatch' },
