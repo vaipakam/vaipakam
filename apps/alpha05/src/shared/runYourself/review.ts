@@ -109,6 +109,10 @@ export interface RunGate {
    *  from the dry run's own `ForcedSaleSettled`; 0 when no forced sale
    *  ran; null when unknown. */
   handlingFee: bigint | null;
+  /** What the sale is for and what the lender side receives from it, from
+   *  the dry run's own `ForcedSaleSettled`: 'none' when no forced sale ran,
+   *  null when unknown. A sale may recover less than it is for. */
+  recovery: SaleRecovery;
   /** The end of the period a settlement would settle at this block, or
    *  'unread'; null for a default. Another caller's settlement moves it on,
    *  and the call itself is not bound to a period, so a moved period ends
@@ -216,24 +220,37 @@ async function simulate(c: PublicClient, diamond: Hex, account: Hex, q: RunQuote
   }
 }
 
+/** What a forced sale is for (`debt`: the whole balance and late fee for
+ *  a default, the period's interest shortfall for a settlement) and what
+ *  the lender side received toward it. */
+export type SaleRecovery = { owed: bigint; lenderPaid: bigint } | 'none' | null;
+
+/** What a forced sale left unrecovered: 0 when it covered what it was for. */
+export function saleShortfall(r: { owed: bigint; lenderPaid: bigint }): bigint {
+  return r.owed > r.lenderPaid ? r.owed - r.lenderPaid : 0n;
+}
+
 /** What a run's `ForcedSaleSettled` for this loan says: the caller's
- *  bonus (0 unless the caller is the one named) and the handling fee paid
- *  to the treasury. Both are 0 when no forced sale ran, null when the logs
- *  were not given. */
+ *  bonus (0 unless the caller is the one named), the handling fee paid
+ *  to the treasury and the lender side's recovery. The figures are 0 (the
+ *  recovery 'none') when no forced sale ran, null when the logs were not
+ *  given. */
 export function saleFromLogs(
   logs: readonly Log[] | null,
   diamond: Hex,
   loanId: bigint,
   account: Hex,
-): { bonus: bigint | null; handlingFee: bigint | null } {
-  if (logs === null) return { bonus: null, handlingFee: null };
+): { bonus: bigint | null; handlingFee: bigint | null; recovery: SaleRecovery } {
+  if (logs === null) return { bonus: null, handlingFee: null, recovery: null };
   const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
   const sales = parseEventLogs({ abi: FORCED_SALE, logs: own, eventName: 'ForcedSaleSettled', strict: false }) as unknown as { args: Record<string, unknown> }[];
   const hit = sales.find((e) => BigInt(e.args.loanId as bigint) === loanId);
-  if (!hit) return { bonus: 0n, handlingFee: 0n };
+  if (!hit) return { bonus: 0n, handlingFee: 0n, recovery: 'none' };
   const bonus = String(hit.args.keeper).toLowerCase() === account.toLowerCase() ? BigInt(hit.args.keeperBonus as bigint) : 0n;
   const handlingFee = hit.args.handlingFee === undefined ? null : BigInt(hit.args.handlingFee as bigint);
-  return { bonus, handlingFee };
+  const recovery: SaleRecovery =
+    typeof hit.args.debt === 'bigint' && typeof hit.args.lenderPaid === 'bigint' ? { owed: hit.args.debt, lenderPaid: hit.args.lenderPaid } : null;
+  return { bonus, handlingFee, recovery };
 }
 
 /** The caller's bonus from a run's logs (see `saleFromLogs`). */
@@ -302,7 +319,7 @@ async function readRunGateThrough(own: OwnStateClient, diamond: Hex, quote: RunQ
       const quoteAccepted = quote.sell === 0n ? true : plan === null ? 'unread' : forcedSaleQuoteAccepted(plan, quote.sell);
       const sim = await simulate(c, diamond, account, quote, block);
       if (sim.kind === 'reverted') {
-        return { block, quoteAccepted, saleDue, dryRun: refusalFromError(sim.error), ending: 'unknown', defaulted: false, bonus: null, handlingFee: null, periodEnd };
+        return { block, quoteAccepted, saleDue, dryRun: refusalFromError(sim.error), ending: 'unknown', defaulted: false, bonus: null, handlingFee: null, recovery: null, periodEnd };
       }
       if (quote.step === 'default') {
         const detail = await previewCloseOutDetail({ client: c, diamond, account, loanId: quote.loanId, sellAmount: quote.sell, calls: quote.calls, blockNumber: block });
@@ -466,6 +483,7 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
                   : { kind: 'text' as const, text: format('runYourself.handlingFeeValue', { amount: amount(g.handlingFee) }) },
             binding: false,
           },
+          ...recoveryRows(r, amount, copy),
           {
             label: text('runYourself.rowTreasuryShare'),
             value: { kind: 'unknown' as const, why: text('runYourself.treasuryShareWhy') },
@@ -480,6 +498,9 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
       text(r.step === 'default' ? 'runYourself.loseDefault' : stamp ? 'runYourself.loseStamp' : 'runYourself.loseSettle'),
       ...(!stamp ? [text('runYourself.loseHandlingFee'), text('runYourself.loseTreasuryShare')] : []),
       ...(!stamp && g.bonus !== null && g.bonus > 0n ? [text('runYourself.loseBonusFirst')] : []),
+      ...(!stamp && g.recovery !== null && g.recovery !== 'none' && saleShortfall(g.recovery) > 0n
+        ? [text(r.step === 'default' ? 'runYourself.loseShortDefault' : 'runYourself.loseShortSettle')]
+        : []),
       text(r.step === 'default' ? 'runYourself.loseOthers' : 'runYourself.loseOthersSettle'),
       ...(r.step === 'default' ? [text('runYourself.loseEndingMayDiffer')] : []),
       text('runYourself.loseGasLost'),
@@ -487,6 +508,52 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
     prompts: 1,
     readAt: r.readAt,
   };
+}
+
+/** The lender side's recovery from the sale, and what it leaves unpaid, as
+ *  receipt rows. Unknown when the dry run's record was not given; none when
+ *  no sale ran. */
+function recoveryRows(r: RunReview, amount: (v: bigint) => string, copy: Copy): ReceiptRow[] {
+  const { text, format } = copy;
+  const rec = r.gate.recovery;
+  if (rec === 'none') return [];
+  if (rec === null)
+    return [{ label: text('runYourself.rowLenderRecovery'), value: { kind: 'unknown', why: text('runYourself.recoveryUnknown') }, binding: false }];
+  const short = saleShortfall(rec);
+  return [
+    {
+      label: text('runYourself.rowLenderRecovery'),
+      value: { kind: 'text', text: format('runYourself.recoveryValue', { paid: amount(rec.lenderPaid), owed: amount(rec.owed) }) },
+      binding: false,
+    },
+    {
+      label: text('runYourself.rowUnrecovered'),
+      value:
+        short === 0n
+          ? { kind: 'text', text: text('runYourself.unrecoveredNone') }
+          : { kind: 'text', text: format(r.step === 'default' ? 'runYourself.unrecoveredDefault' : 'runYourself.unrecoveredSettle', { amount: amount(short) }) },
+      binding: false,
+    },
+  ];
+}
+
+/** The receipt's own recovery for this loan, as outcome legs: what the
+ *  lender side received and any part left unrecovered. */
+function recoveryLegs(step: SaleStep, logs: readonly Log[], diamond: Hex, loanId: bigint, account: Hex, amount: (v: bigint) => string, copy: Copy): LegOutcome[] {
+  const rec = saleFromLogs(logs, diamond, loanId, account).recovery;
+  if (rec === 'none') return [];
+  if (rec === null) return [{ status: 'unknown', label: copy.text('runYourself.legRecovery'), reason: copy.text('runYourself.recoveryUnknown') }];
+  const legs: LegOutcome[] = [
+    { status: 'done', label: copy.format('runYourself.legRecoveryValue', { paid: amount(rec.lenderPaid), owed: amount(rec.owed) }) },
+  ];
+  const short = saleShortfall(rec);
+  if (short > 0n)
+    legs.push({
+      status: 'not-done',
+      label: copy.format(step === 'default' ? 'runYourself.unrecoveredDefault' : 'runYourself.unrecoveredSettle', { amount: amount(short) }),
+      reason: copy.text(step === 'default' ? 'runYourself.loseShortDefault' : 'runYourself.loseShortSettle'),
+    });
+  return legs;
 }
 
 type Parsed = { eventName: string; args: Record<string, unknown> };
@@ -551,7 +618,8 @@ export function measureRun(
 
   if (r.step === 'default') {
     const own = events(DEFAULTED, logs, diamond);
-    if (own.some((e) => e.eventName === 'LoanDefaulted' && forLoan(e))) return [{ status: 'done', label }, ...bonusLeg];
+    if (own.some((e) => e.eventName === 'LoanDefaulted' && forLoan(e)))
+      return [{ status: 'done', label }, ...recoveryLegs(r.step, logs, diamond, loanId, account, amount, copy), ...bonusLeg];
     if (own.some((e) => e.eventName === 'LoanFallbackPending' && forLoan(e)))
       return [{ status: 'done', label: format('runYourself.legFallback', { id }) }, { status: 'not-done', label, reason: text('runYourself.notDefaultedFallback') }];
     const matched = events(MATCH, logs, diamond).some(
@@ -600,7 +668,7 @@ export function measureRun(
       ];
     return [{ status: 'unknown', label, reason: text('runYourself.endingNotRead') }];
   }
-  const legs: LegOutcome[] = [{ status: 'done', label }, ...bonusLeg];
+  const legs: LegOutcome[] = [{ status: 'done', label }, ...recoveryLegs(r.step, logs, diamond, loanId, account, amount, copy), ...bonusLeg];
   const ends = settled.map((e) => e.args.periodEndAt).filter((v): v is bigint => typeof v === 'bigint');
   if (r.quote.periodEnd !== null && ends.length > 0 && !ends.includes(r.quote.periodEnd)) {
     legs.push({ status: 'done', label: format('runYourself.legOtherPeriod', { at: formatUtc(Number(ends[0])) }) });
