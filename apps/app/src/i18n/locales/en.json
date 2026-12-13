@@ -5319,6 +5319,7 @@
     "CrossCheckReadingNeeded": "This asset's price has not changed for a while and its cross-check source has published no recent reading to confirm it, so the price is not trusted for this step. A new borrow or withdrawal waits for a reading; a liquidation or default may go ahead once the silence has been announced on-chain and a full wait has passed. Try again shortly.",
     "ConfidenceStepLapsed": "This token's confidence step has lapsed or is still being restored, so no hour counts toward the next step. Readings must resume and clear for several hours in a row first.",
     "SwapInTermPastSlot": "The loan runs past the longest term the lender's slot for the new asset accepts, so the lender has not agreed to this swap.",
+    "SourceRegisterUnreadable": "The register of price feeds could not be read, so whether this token's price source is still registered is not known. Its confidence record is left as it was; try again once the register answers.",
     "PledgeRecordShort": "New loans against this collateral asset are stopped: a release once took more than the platform's record of the total pledged in it held, so the record is short until it is corrected by a count of the live liens (anyone may run it) or by governance. Loans already open are not affected, and nothing was sent.",
     "OfferCreationFailed": "Offer creation failed — please retry.",
     "VaultAssetUnpricedNeedsConsent": "One of these tokens has no price now. State the least you will accept in the lending asset and agree to sell without a price, or choose another token.",
