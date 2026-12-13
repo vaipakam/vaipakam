@@ -116,6 +116,13 @@ describe('stampBoundToSign', () => {
       stampBoundToSign({ ...base, reviewed: null, collateralIlliquidNow: true }),
     ).resolves.toEqual(NO_STAMP_BOUND);
   });
+  it('keeps the reviewed bound when the collateral turned illiquid since the review', async () => {
+    const read = vi.fn(async () => STAMP);
+    await expect(
+      stampBoundToSign({ ...base, collateralIlliquidNow: true, readLive: read }),
+    ).resolves.toEqual(boundFromStamp(base.reviewed!));
+    expect(read).not.toHaveBeenCalled();
+  });
   it('no bound is 0 / 10000', () => {
     expect(NO_STAMP_BOUND).toEqual({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 });
   });

@@ -116,7 +116,8 @@ export interface StampBoundInput {
   /** The stamp the review showed; null when it showed none. */
   reviewed: OpeningStamp | null;
   /** The collateral reads illiquid now. Such a collateral stamps neither
-   *  figure and meets any bound, so none is signed for it; the signers'
+   *  figure and meets any bound, so nothing is read; the reviewed bound, if
+   *  any, is kept (see {@link stampBoundToSign}). The signers'
    *  own illiquid-leg checks refuse one the review did not show as
    *  illiquid. */
   collateralIlliquidNow: boolean;
@@ -130,7 +131,14 @@ export interface StampBoundInput {
  *  new figures instead of signing a bound the loan cannot meet. A failed
  *  live read propagates: nothing is signed on an unknown. */
 export async function stampBoundToSign(input: StampBoundInput): Promise<StampBound> {
-  if (!input.binds || input.collateralIlliquidNow) return NO_STAMP_BOUND;
+  if (!input.binds) return NO_STAMP_BOUND;
+  // Collateral that reads illiquid now stamps nothing and meets any bound,
+  // so nothing is read. A bound the review showed is still signed: it costs
+  // nothing while the collateral is illiquid, and if it turns liquid again
+  // before the loan opens the borrower keeps the limits they were shown.
+  if (input.collateralIlliquidNow) {
+    return input.reviewed === null ? NO_STAMP_BOUND : boundFromStamp(input.reviewed);
+  }
   if (input.reviewed === null) throw new Error(copy.match.termsChanged);
   const live = await input.readLive();
   if (stampMovedAgainst(input.reviewed, live)) throw new Error(copy.match.termsChanged);

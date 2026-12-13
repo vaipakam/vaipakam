@@ -406,7 +406,11 @@ async function refinanceOpeningStamp(
     asset: liveLoan.collateralAsset,
     failClosed: true,
   });
-  if (illiquid) return null;
+  // Illiquid collateral stamps nothing and meets any bound. A send keeps
+  // the bound its review showed (Codex #4486 r2): dropping it would let a
+  // loan opened after the collateral turns liquid again fall outside the
+  // limits the borrower was shown.
+  if (illiquid) return reviewed ? reviewed.openingStamp : null;
   const live = await readOpeningStamp(publicClient, diamond, liveLoan.collateralAsset);
   if (!reviewed) return live;
   if (reviewed.openingStamp === null || stampMovedAgainst(reviewed.openingStamp, live)) {

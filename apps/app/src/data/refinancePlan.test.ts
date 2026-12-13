@@ -588,6 +588,19 @@ describe('the opening-stamp bound on a refinance request (#4475)', () => {
     });
   });
 
+  it('keeps the reviewed bound when the collateral turned illiquid before the send', async () => {
+    const review = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES)) as RefinanceRequestReady;
+    reads.illiquid = true;
+    const send = (await checkRefinanceRequest(ctx, LOAN, TERMS, FEES, {
+      requestExpiry: review.requestExpiry,
+      openingStamp: review.openingStamp,
+    })) as RefinanceRequestReady;
+    expect(send.kind).toBe('ready');
+    expect(send.payload).toMatchObject({
+      stampBound: { minLiquidationLtvBps: 8000, maxLiqDiscountBps: 500 },
+    });
+  });
+
   it('states the stamp in the batch notes', async () => {
     const plan = (await planRefinanceForBatch(ctx, LOAN, TERMS, FEES)) as Ready;
     expect(plan.notes.at(-1)).toBe(copy.acceptTerms.stampSummary('80%', '5%'));
