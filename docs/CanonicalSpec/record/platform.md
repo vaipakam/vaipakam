@@ -49,7 +49,7 @@ FL `docs/DesignsAndPlans/FlashLendingDesign.md`.
 | PLT-072 | K | TA "3.2", "A run of a standing instruction", and "3.1", "A refused fill does not cancel anything". Owner ruling 2026-11-20. | e7ed2e105a3c51ba |
 | PLT-080 | K | `docs/DesignsAndPlans/PriceGuardDesign.md`. PR "A Distrusted Price Refuses The Close-Out; It Never Gives The Lender Everything" (owner decision 2026-10-22) | 1bad4ed4dc829725 |
 | PLT-090 | C | Kept: PR "Loan Deadlines Wait Out An L2 Sequencer Outage (#3410, owner decision 2026-11-09)". The release note of 2026-11-11. Changed: no late fee for time after the due date inside any outage and its recovery window, where it said the latest. Raised by #4404; the owner approved the text on 2026-12-10, 08:14 UTC. | f4e5a0af7efd6d9a |
-| PLT-091 | C | Kept: the same paragraph of #3410: the due date, the interest and a periodic deadline are not moved. Changed: only the latest outage moves an end of grace; a late fee leaves out every outage after the due date that the sequencer's record shows, and time a bounded read does not reach counts as an outage. Raised by #4404; the owner approved the text on 2026-12-10, 08:14 UTC. | d7bb4e4a7c4f404e |
+| PLT-091 | C | Kept: the same paragraph of #3410: the due date, the interest and a periodic deadline are not moved; only the latest outage moves an end of grace; a late fee leaves out every outage after the due date (#4404). Changed: the platform keeps its own record of outages from its deployment on, which anyone may bring up to date, and time neither record reaches counts as an outage for at most PRM-106. Raised by #4455; the owner approved on 2026-12-13, 07:31 UTC. | d85dd9c492e15748 |
 | PLT-100 | N | New. Raised by mistakes VLT-M13, PLT-M01. Approved by the owner on 2026-11-22, 09:17 UTC. | 25bc07ffdec6a7dc |
 | PLT-101 | N | New. Raised by mistake VLT-M14. Approved by the owner on 2026-11-22, 09:17 UTC. | 69a275ed34d08d81 |
 | PLT-102 | N | New. Raised by mistake VLT-M14. Approved by the owner on 2026-11-22, 09:17 UTC. | 751c493b45e45da6 |
@@ -124,6 +124,12 @@ owner's confirmation. Each was read for conflict before it was entered.
   over counts as an outage, so a fee only comes out lower. An end of grace still moves by the
   latest outage only. Raised by #4404, the same shape as the price guard's wait (PRC-115); the
   owner approved on 2026-12-10, 08:14 UTC.
+- PLT-091 adds the platform's own record of sequencer outages, kept from its deployment on, which
+  anyone may bring up to date, and caps the time neither record reaches at PRM-106. The sequencer's
+  own record can lose its history after a due date (a new version of it, a change of the record
+  the platform reads, or more outages than one read walks back), and that time then counted in
+  full. PRM-106 now also bounds such a span. Raised by #4455; the owner approved on 2026-12-13,
+  07:31 UTC.
 
 ## Mistakes answered
 
