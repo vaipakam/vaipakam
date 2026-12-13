@@ -18,6 +18,10 @@ match, signed-offer and collection routes reach by one self-call each.
 This brings the accept, match and collection facets back under the
 contract size limit.
 
+The curated facet refresh refuses a Diamond from before this stage: it
+refreshes loan creation but not the accept or the fill hosts, so the
+crossing is a fresh deploy or the all-facets refresh.
+
 Advances #3851 (stage 2 of 5).
 
-> Caveat: Slot and instant fills no longer emit offer-creation events, so the indexer reads their loans from the opening record.
+> Caveat: Slot and instant fills no longer emit offer-creation events; a reader that followed those fills through offers sees only the loan and its opening record.
