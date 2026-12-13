@@ -136,9 +136,10 @@ contract SequencerOutageClock {
     ///      read, such as the first round of a phase), the time from `since`
     ///      to the oldest round read counts as outage (PLT-091), one rule on
     ///      both branches: a wait opens later, never sooner, and a late fee
-    ///      starts later, never sooner. All of that unread time counts:
-    ///      PLT-090's `unknownCap` bounds only the current unreadable
-    ///      episode, never history the walk did not reach. A latest round
+    ///      starts later, never sooner. That unread time counts for at most
+    ///      `unknownCap` (PRM-106) back from the oldest round read (#4455);
+    ///      every window the walk did read counts in full, and the current
+    ///      unreadable episode keeps its own cap (PLT-090). A latest round
     ///      with a missing or future start is a broken feed, down from now:
     ///      nothing of it is behind now yet.
     function outageBetween(
@@ -175,11 +176,12 @@ contract SequencerOutageClock {
                 if (!earlier) {
                     // PLT-091: the record is not read back as far as `since`
                     // (the walk's bound, or an earlier round that cannot be
-                    // read). All the time it does not reach counts as down,
-                    // on either branch alike. PLT-090's cap is about the
-                    // feed's present state (the current episode), not about
-                    // history the walk did not reach, so it does not apply.
-                    (a, b, total) = _mergeWindow(a, b, since, lo, since, until, total);
+                    // read). The time it does not reach counts as down, on
+                    // either branch alike, for at most `unknownCap` (PRM-106)
+                    // back from the oldest round read (#4455). Windows the
+                    // walk did read stay uncapped.
+                    uint256 from = lo > unknownCap && lo - unknownCap > since ? lo - unknownCap : since;
+                    (a, b, total) = _mergeWindow(a, b, from, lo, since, until, total);
                     break;
                 }
                 next = lo;
