@@ -74,6 +74,34 @@ export function recallIds(s: RememberScope, store: Storage | null = storage()): 
   }
 }
 
+const listeners = new Set<() => void>();
+
+/** Calls `onChange` whenever a remembered list changes, in this tab (a
+ *  `rememberIds` write) or in another (the browser's storage event), so a
+ *  reader during an outage picks up numbers remembered after it first read.
+ *  Returns the unsubscribe. */
+export function subscribeRemembered(onChange: () => void): () => void {
+  listeners.add(onChange);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key.startsWith(PREFIX)) onChange();
+  };
+  if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
+  return () => {
+    listeners.delete(onChange);
+    if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage);
+  };
+}
+
+/** The scope's stored list as raw text (null when none or unreadable): a
+ *  stable snapshot for `useSyncExternalStore`, parsed by the caller. */
+export function rememberedRaw(s: RememberScope, store: Storage | null = storage()): string | null {
+  try {
+    return store?.getItem(rememberKey(s)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Adds `ids` to the scope's list; writes nothing when none is new. */
 export function rememberIds(s: RememberScope, ids: readonly bigint[], store: Storage | null = storage()): void {
   if (store === null || ids.length === 0) return;
@@ -82,6 +110,7 @@ export function rememberIds(s: RememberScope, ids: readonly bigint[], store: Sto
     const known = new Set(kept.map(String));
     if (ids.every((i) => known.has(i.toString()))) return;
     store.setItem(rememberKey(s), JSON.stringify(withRemembered(kept, ids).map(String)));
+    for (const l of [...listeners]) l();
   } catch {
     // A browser that refuses storage remembers nothing; the page still works.
   }

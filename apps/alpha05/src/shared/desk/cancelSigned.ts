@@ -59,10 +59,13 @@ export const FLOOR_STEP = 1n << 128n;
 const MAX_UINT256 = (1n << 256n) - 1n;
 
 /** The floor a cancel of every order sets, from the current one; null when
- *  the floor is already at the top and cannot be raised. */
+ *  no floor passes every nonce this app may have drawn. The chain stops only
+ *  a nonce BELOW the floor, and near the top `nonceAboveFloor` can draw the
+ *  uint256 maximum itself, which no floor passes: there the cancel of every
+ *  order is refused rather than sent with a promise it cannot keep. */
 export function nextCancelFloor(current: bigint): bigint | null {
-  if (current >= MAX_UINT256) return null;
-  return MAX_UINT256 - current >= FLOOR_STEP ? current + FLOOR_STEP : MAX_UINT256;
+  if (MAX_UINT256 - current < FLOOR_STEP) return null;
+  return current + FLOOR_STEP;
 }
 
 /** The contract call a target sends; a cancel of every order sends the
@@ -99,7 +102,7 @@ export function signedCancelBlockers(r: Pick<SignedCancelReview, 'target' | 'sta
   const { text, format } = copy;
   if (r.target.kind === 'all') {
     if (r.floor === null || r.floor === 'unread') return [text('signedCancel.floorUnread')];
-    if (r.floor.next === null) return [text('signedCancel.floorAtTop')];
+    if (r.floor.next === null) return [text('signedCancel.floorTooHigh')];
     if (r.dryRun === 'unread') return [text('signedCancel.dryRunUnread')];
     if (r.dryRun !== null) return [format('signedCancel.dryRunRefused', { reason: r.dryRun.reason })];
     return [];

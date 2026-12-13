@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRemembered, recallIds, rememberIds, rememberKey, REMEMBER_MAX, withRemembered, type RememberScope } from './rememberedIds';
+import { parseRemembered, recallIds, rememberedRaw, rememberIds, rememberKey, REMEMBER_MAX, subscribeRemembered, withRemembered, type RememberScope } from './rememberedIds';
 
 const scope: RememberScope = { kind: 'sold', chainId: 84532, diamond: '0x00000000000000000000000000000000000000AA', wallet: '0x00000000000000000000000000000000000000Bb' };
 
@@ -55,5 +55,19 @@ describe('numbers this browser remembers', () => {
     expect(() => rememberIds(scope, [1n], refusing)).not.toThrow();
     expect(recallIds(scope, refusing)).toEqual([]);
     expect(recallIds(scope, null)).toEqual([]);
+  });
+
+  it('tells a reader when a number is remembered during the outage, and only when one is new', () => {
+    const store = memory();
+    let calls = 0;
+    const stop = subscribeRemembered(() => void calls++);
+    rememberIds(scope, [7n], store);
+    expect(calls).toBe(1);
+    expect(parseRemembered(rememberedRaw(scope, store))).toEqual([7n]);
+    rememberIds(scope, [7n], store);
+    expect(calls).toBe(1);
+    stop();
+    rememberIds(scope, [8n], store);
+    expect(calls).toBe(1);
   });
 });

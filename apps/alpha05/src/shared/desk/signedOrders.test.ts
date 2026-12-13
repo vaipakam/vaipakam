@@ -272,7 +272,10 @@ describe('cancelling every order signed in this app (#4427)', () => {
     expect(nextCancelFloor(5n)).toBe(5n + FLOOR_STEP);
     // Every draw the app makes is the floor plus a number below 2^128.
     expect(5n + FLOOR_STEP - 1n < nextCancelFloor(5n)!).toBe(true);
-    expect(nextCancelFloor(MAX - 3n)).toBe(MAX);
+    // Near the top an app nonce can be MAX itself, which no floor passes.
+    expect(nextCancelFloor(MAX - 3n)).toBeNull();
+    expect(nextCancelFloor(MAX - FLOOR_STEP)).toBe(MAX);
+    expect(nextCancelFloor(MAX - FLOOR_STEP + 1n)).toBeNull();
     expect(nextCancelFloor(MAX)).toBeNull();
   });
 
@@ -284,7 +287,7 @@ describe('cancelling every order signed in this app (#4427)', () => {
 
   it('needs no listed order, only a floor it can raise', () => {
     expect(signedCancelBlockers(all('unread'), ME as Hex, copy)).toEqual(['signedCancel.floorUnread']);
-    expect(signedCancelBlockers(all({ now: MAX.toString(), next: null }), ME as Hex, copy)).toEqual(['signedCancel.floorAtTop']);
+    expect(signedCancelBlockers(all({ now: MAX.toString(), next: null }), ME as Hex, copy)).toEqual(['signedCancel.floorTooHigh']);
     expect(signedCancelBlockers(all({ now: '0', next: FLOOR_STEP.toString() }, { dryRun: 'unread' }), ME as Hex, copy)).toEqual(['signedCancel.dryRunUnread']);
     expect(signedCancelBlockers(all({ now: '0', next: FLOOR_STEP.toString() }), ME as Hex, copy)).toEqual([]);
   });

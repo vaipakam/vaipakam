@@ -4788,7 +4788,7 @@ export const copy = {
     doesAll: A('Cancels every order this wallet signed with a nonce below the new floor, on every market, listed or not. This app signs each order with a nonce between your floor and the new one.'),
     allReach: A('An order signed with another tool may carry a nonce above the new floor, and this cancel does not reach it. Orders you sign here afterwards are not affected.'),
     floorUnread: A('Your cancel floor could not be read from the chain, so this cancel cannot be sent yet.'),
-    floorAtTop: A('Your cancel floor is already at its highest value, so no order of yours can be filled and there is nothing to cancel.'),
+    floorTooHigh: A('Your cancel floor is so close to its highest value that no new floor passes every nonce this app may have signed with: one can be the highest value itself, which the chain never treats as below a floor. Cancel your orders one at a time or by nonce instead.'),
     changedFloor: B('Your cancel floor'),
     legAll: B('Every order you signed in this app cancelled on the chain'),
     rowOrder: B('Order'),

@@ -10,7 +10,7 @@
  * what this way cannot find, so a missing row is never read as "nothing
  * owed".
  */
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { PublicClient } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -19,7 +19,7 @@ import { useCopy } from '../copy/useCopy';
 import { ownKey } from '../reads/identityKey';
 import { mapLimit } from '../reads/mapLimit';
 import { borrowedLoanIds, soldLoanIds, walkComplete, walkPositionTokens, type PositionWalk } from '../reads/positionWalk';
-import { recallIds, rememberIds, type RememberedKind, type RememberScope } from '../reads/rememberedIds';
+import { parseRemembered, rememberedRaw, rememberIds, subscribeRemembered, type RememberedKind, type RememberScope } from '../reads/rememberedIds';
 import { readBorrowingOf } from './reserve';
 
 type Hex = `0x${string}`;
@@ -74,7 +74,15 @@ export function useRememberShown(kind: RememberedKind, own: OwnStateClient, chai
 /** The chain's finds for one list, read only while `indexShort`. */
 export function useChainFinds(kind: RememberedKind, own: OwnStateClient, chain: SupportedChain, indexShort: boolean): ChainFinds {
   const scope = useScope(kind, own, chain);
-  const remembered = useMemo(() => (indexShort ? recallIds(scope) : []), [scope, indexShort]);
+  // Read through the store's own change signal, so a number remembered while
+  // the index stays down (a row just shown, a claim the walk just found) is
+  // read too, not only those kept when the outage began.
+  const raw = useSyncExternalStore(
+    subscribeRemembered,
+    () => (indexShort ? rememberedRaw(scope) : null),
+    () => null,
+  );
+  const remembered = useMemo(() => parseRemembered(raw), [raw]);
   const walk = useQuery({
     queryKey: ownKey({ chainId: own.chainId, account: own.account }, 'positionWalk', kind, chain.diamondAddress),
     queryFn: async () => (await own.read((c) => readChainWalk(c, kind, chain.diamondAddress, own.account))).value,
