@@ -560,8 +560,14 @@ contract OfferPreviewFacet {
         }
 
         // #4475 — loan creation stamps the collateral inside the bound a
-        // borrower's offer carries (the host answers false for any other).
-        if (CollateralConcentrationFacet(address(this)).openingStampOutsideBound(offerId)) {
+        // borrower's offer carries, read from the offer's values so a signed
+        // order (not stored, `offerId` 0) is checked as a stored one is.
+        if (
+            offer.offerType == LibVaipakam.OfferType.Borrower && _saleLoanId == 0
+                && CollateralConcentrationFacet(address(this)).openingStampOutsideBoundOf(
+                    offer.collateralAsset, offer.assetType, offer.minLiquidationLtvBps, offer.maxLiqDiscountBps
+                )
+        ) {
             preview.errorCode = OfferAcceptFacet.AcceptError.OpeningStampOutsideBound;
             return preview;
         }
@@ -771,6 +777,8 @@ contract OfferPreviewFacet {
         offer.refinanceTargetLoanId = params.refinanceTargetLoanId;
         offer.linkKind = params.linkKind;
         offer.linkMarginBps = params.linkMarginBps;
+        offer.minLiquidationLtvBps = params.minLiquidationLtvBps; // #4475
+        offer.maxLiqDiscountBps = params.maxLiqDiscountBps;
         offer.creatorRiskAndTermsConsent = true;
     }
 

@@ -230,6 +230,40 @@
   },
   {
     "type": "function",
+    "name": "openingStampOutsideBoundOf",
+    "inputs": [
+      {
+        "name": "collateralAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "assetType",
+        "type": "uint8",
+        "internalType": "enum LibVaipakam.AssetType"
+      },
+      {
+        "name": "minLine",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "maxDiscount",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "setAssetConcentrationConfig",
     "inputs": [
       {

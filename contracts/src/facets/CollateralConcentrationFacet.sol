@@ -222,13 +222,37 @@ contract CollateralConcentrationFacet is DiamondAccessControl {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage o = s.offers[offerId];
         if (o.offerType != LibVaipakam.OfferType.Borrower || s.saleOfferToLoanId[offerId] != 0) return false;
-        // Loan creation's own liquidity read for the collateral.
+        return _outside(o.collateralAsset, o.assetType, o.minLiquidationLtvBps, o.maxLiqDiscountBps);
+    }
+
+    /// @notice #4475 — the same check on a borrower's terms that are not
+    ///         stored (a signed order the accept preview reads from its
+    ///         values): whether a loan lending an `assetType` asset against
+    ///         `collateralAsset` would stamp outside (`minLine`,
+    ///         `maxDiscount`). The caller decides that the terms are a
+    ///         borrower's and not a sale vehicle's.
+    function openingStampOutsideBoundOf(
+        address collateralAsset,
+        LibVaipakam.AssetType assetType,
+        uint16 minLine,
+        uint16 maxDiscount
+    ) external view returns (bool) {
+        return _outside(collateralAsset, assetType, minLine, maxDiscount);
+    }
+
+    /// @dev #4475 — loan creation's own liquidity read for the collateral,
+    ///      then the stamp's own rule against the bound.
+    function _outside(address collateralAsset, LibVaipakam.AssetType assetType, uint16 minLine, uint16 maxDiscount)
+        private
+        view
+        returns (bool)
+    {
         if (
-            o.assetType != LibVaipakam.AssetType.ERC20
-                || OracleFacet(address(this)).checkLiquidity(o.collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
+            assetType != LibVaipakam.AssetType.ERC20
+                || OracleFacet(address(this)).checkLiquidity(collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
         ) return false;
-        (uint16 line, uint16 discount) = _openingStamp(o.collateralAsset);
-        return line < o.minLiquidationLtvBps || discount > o.maxLiqDiscountBps;
+        (uint16 line, uint16 discount) = _openingStamp(collateralAsset);
+        return line < minLine || discount > maxDiscount;
     }
 
     /// @dev #4475 — the stamp's own rule, read without writing.

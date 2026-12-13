@@ -12,6 +12,8 @@ import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {SignedOfferFacet} from "../src/facets/SignedOfferFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
+import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
@@ -657,6 +659,26 @@ contract SignedOfferMatcherTest is SetupTest {
         vm.expectRevert(LibSignedOffer.SignedOfferBadSignature.selector);
         vm.prank(keeper);
         SignedOfferMatchFacet(address(diamond)).matchSignedOffer(o, sig, _alone(), lenderOfferId, PRINCIPAL, _noAuth());
+    }
+
+    /// @notice The signed-order accept preview reads the bound from the
+    ///         order's own values (it is not stored), so a fill the bound
+    ///         would refuse is reported, and one at the bound is not.
+    function test_4475_signedBorrower_acceptPreviewReportsTheBound() public {
+        (uint16 line, uint16 discount) =
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+        (LibSignedOffer.SignedOffer memory o, bytes memory sig,) = _signedBorrowerWithBound(4478, line + 1, discount);
+        assertEq(
+            uint8(OfferPreviewFacet(address(diamond)).previewSignedOfferAccept(o, sig, _alone(), lender, _noAuth()).accept.errorCode),
+            uint8(OfferAcceptFacet.AcceptError.OpeningStampOutsideBound),
+            "outside the bound"
+        );
+        (o, sig,) = _signedBorrowerWithBound(4479, line, discount);
+        assertTrue(
+            OfferPreviewFacet(address(diamond)).previewSignedOfferAccept(o, sig, _alone(), lender, _noAuth()).accept.errorCode
+                != OfferAcceptFacet.AcceptError.OpeningStampOutsideBound,
+            "at the bound"
+        );
     }
 
     // ─── #3621 — the lender's "either" marks on the signed path ────────────
