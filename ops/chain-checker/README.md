@@ -72,8 +72,8 @@ repository is public.
 
 | Name | Where | What |
 | --- | --- | --- |
-| `CHAIN_CHECKER_RPC_URLS` | repository secret | JSON object, chain id to the checker's own node URL, from a second provider (not the indexer's). Never printed. A chain with no entry is reported as not checked. |
-| `TG_OPS_BOT_TOKEN`, `TG_OPS_CHAT_ID` | repository secrets | The ops chat, shared with the other probes. |
+| `CHAIN_CHECKER_RPC_URLS` | secret in the `main-only` environment (never a repository secret, ProjectProcedures §7.7) | JSON object, chain id to the checker's own node URL, from a second provider (not the indexer's). Never printed. A chain with no entry is reported as not checked. |
+| `TG_OPS_BOT_TOKEN`, `TG_OPS_CHAT_ID` | secrets in the `main-only` environment | The ops chat, shared with the other probes; read by the shared alert job, which runs in that environment. |
 | `INDEXER_ORIGIN` | workflow | The indexer's public origin. |
 | `CHAIN_CHECKER_DESIRED` | workflow | The desired-state files whose `keeper.armed` lists say which passes each chain arms. |
 
