@@ -15,6 +15,7 @@ import { reviewIdentity } from '../ui/ActionFlow';
 import { FormField } from '../ui/FormField';
 import { OwnStamp } from '../ui/OwnStamp';
 import { readPaused } from './sellerClaim';
+import { ChainFindsNote, chainFindsNoteFacts, useChainFinds, useRememberShown } from './chainFinds';
 import { discoverReserveBorrowings, readBorrowingOf, readReserveRow, reserveDrawable, reserveRowShown, reserveVerdict, type ReserveRow } from './reserve';
 import type { ReserveReview } from './reserveReview';
 import type { FrozenState } from '../sanctions/posture';
@@ -43,7 +44,7 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   const configured = world.indexer.origin !== null;
   const discovery = useQuery({
     queryKey: worldKey(chain.chainId, 'reserveBorrowings', wallet.toLowerCase()),
-    queryFn: () => discoverReserveBorrowings(world.indexer, chain.chainId, wallet),
+    queryFn: () => discoverReserveBorrowings(world.indexerFor(chain.chainId), chain.chainId, wallet),
     enabled: configured,
     refetchInterval: DISCOVERY_POLL_MS,
     refetchIntervalInBackground: false,
@@ -56,8 +57,12 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   // The borrowing a looked-up loan counts in now (0: none).
   const lookedUp = useOwnRead(['reserveLookup', diamond, lookup?.toString() ?? ''], (c) => readBorrowingOf(c, diamond, lookup ?? 0n), { enabled: lookup !== null });
   const lookupBorrowing = lookup !== null && lookedUp.data !== null && lookedUp.data !== undefined && lookedUp.data > 0n ? lookedUp.data : null;
+  // #4427: when the index cannot name every borrowing, the chain is read
+  // too (the wallet's position tokens and the borrowings this browser showed it).
+  const indexShort = !configured || discovery.status === 'error' || discovery.data?.complete === false;
+  const chainFinds = useChainFinds('borrowing', own, chain, indexShort);
   const found = discovery.data?.borrowingIds ?? [];
-  const ids = [...new Set([...found, ...(lookupBorrowing !== null ? [lookupBorrowing] : [])].map((i) => i.toString()))].map((s) => BigInt(s)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const ids = [...new Set([...found, ...chainFinds.ids, ...(lookupBorrowing !== null ? [lookupBorrowing] : [])].map((i) => i.toString()))].map((s) => BigInt(s)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const rows = useOwnRead(
     ['reserve', diamond, ids.join(',')],
     async (c) => {
@@ -69,6 +74,7 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
   );
   const list = rows.data?.list ?? [];
   const shown = list.filter((r) => reserveRowShown(r));
+  useRememberShown('borrowing', own, chain, shown.map((r) => r.borrowingId));
   const drawn = new Set(shown.map((r) => r.borrowingId.toString()));
   const held = useHeldReserveFlows(reviewIdentity(own)).filter((h) => !drawn.has(h.borrowingId.toString()));
   const assets = list.flatMap((r) => (r.reserve ? [r.reserve.asset] : []));
@@ -108,6 +114,7 @@ export function Reserves({ own, chain, frozen }: { own: OwnStateClient; chain: S
         </p>
       )}
       {discovery.data?.complete === false && <p className="tier-a">{text('reserve.discoveryIncomplete')}</p>}
+      <ChainFindsNote finds={chainFindsNoteFacts(chainFinds)} prefix="reserve" testId="reserve-chain" />
       {rows.state === 'failed' && rows.data === null && <p className="tier-a">{format('reserve.rowsFailed', { reason: rows.error ?? '' })}</p>}
       {shown.length + held.length > 0 && (
         <ul className="rows" data-testid="reserve-rows">

@@ -12,6 +12,8 @@ import { useWorldRail } from '../reads/world/WorldRailContext';
 import { formatUtc, shortAddress } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { listedInBook, useBookLinks } from './bookLinks';
+import { readChainBook } from './chainBook';
+import { useChainRead } from '../reads/chainRead';
 import { BOOK_SIDES, BOOK_TABS, inBook, lapsed, readBookPage, type BookKind, type BookRow, type BookSide, type BookTab } from './book';
 import { collateralWords } from './collateralWords';
 import { offerLine } from './offerLine';
@@ -75,20 +77,28 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
     staleTime: BOOK_POLL_MS / 2,
     retry: 1,
   });
+  const failed = world.indexer.origin === null || book.status === 'error';
+  // #4427 A3: with the index down and nothing cached from it, the book is
+  // read from the protocol's own list of open offers instead of showing
+  // nothing. That read already leaves out loan-bound and takeover offers.
+  const chainBook = useChainRead(['chainBook', chain.diamondAddress], (c) => readChainBook(c, chain.diamondAddress as Hex), {
+    chain,
+    enabled: failed && book.data === undefined,
+  });
+  const fromChain = failed && book.data === undefined ? chainBook.data : null;
   const pages = book.data?.pages ?? [];
-  const all = pages.flatMap((p) => p.rows);
-  const unread = pages.reduce((n, p) => n + p.unread, 0);
+  const all = fromChain ? fromChain.rows : pages.flatMap((p) => p.rows);
+  const unread = fromChain ? fromChain.unread : pages.reduce((n, p) => n + p.unread, 0);
   // The chain's own records keep a loan-bound offer or a takeover request
   // (#3844) out of the book, whatever the index returned.
-  const links = useBookLinks(chain, all);
+  const links = useBookLinks(chain, fromChain ? [] : all);
   const listed = all.filter((r) => listedInBook(links.data?.get(r.id.toString())));
-  const hidden = all.length - listed.length;
+  const hidden = fromChain ? fromChain.heldBack : all.length - listed.length;
   const rows = listed.filter((r) => inBook(r, { tab, side, hide: hideMine ? viewer : null, token }));
   /** What this tab holds before the side and hide-mine filters: the book is
    *  empty only when this is, otherwise the filters hide what there is. */
   const inTab = listed.filter((r) => inBook(r, { tab, side: 'all', hide: null, token })).length;
   const meta = useTokenMeta(all.flatMap((r) => [r.lendingAsset, r.collateralAsset, r.prepayAsset])).data;
-  const failed = world.indexer.origin === null || book.status === 'error';
   const reason = world.indexer.origin === null ? text('offerBook.noIndex') : indexReason(book.error, text);
   const nowSec = useNow() / 1000;
 
@@ -126,17 +136,44 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
         <input type="checkbox" checked={hideMine} onChange={(e) => setHideMine(e.target.checked)} data-testid="offer-book-hide-mine" />
         <span>{text('offerBook.hideMine')}</span>
       </label>
-      {failed && (
+      {failed && fromChain === null && (
         <p className="tier-a" data-testid="offer-book-failed">
           {format(book.data ? 'offerBook.failedCached' : 'offerBook.failed', { reason })}
         </p>
       )}
+      {failed && book.data === undefined && chainBook.state === 'reading' && <p className="tier-b">{text('offerBook.chainReading')}</p>}
+      {failed && book.data === undefined && chainBook.state === 'failed' && (
+        <p className="tier-a" data-testid="offer-book-chain-failed">
+          {text('offerBook.chainFailed')}
+        </p>
+      )}
+      {fromChain !== null && (
+        <p className="tier-a" data-testid="offer-book-from-chain">
+          {format('offerBook.fromChain', { reason, block: fromChain.block.toString() })}
+        </p>
+      )}
+      {fromChain !== null && (
+        <p className="tier-a" data-testid="offer-book-chain-unchecked">
+          {text('offerBook.chainUnchecked')}
+        </p>
+      )}
+      {fromChain !== null && chainBook.error !== null && (
+        <p className="tier-a" data-testid="offer-book-chain-stale">
+          {format('offerBook.chainRefreshFailed', { block: fromChain.block.toString() })}
+        </p>
+      )}
       {!failed && book.data === undefined && <p className="tier-b">{text('offerBook.reading')}</p>}
-      {unread > 0 && <p className="tier-a">{format('offerBook.unread', { count: String(unread) })}</p>}
-      {book.data !== undefined && (
+      {unread > 0 && <p className="tier-a">{format(fromChain ? 'offerBook.chainUnread' : 'offerBook.unread', { count: String(unread) })}</p>}
+      {(book.data !== undefined || fromChain !== null) && (
         <>
           <p className="tier-b" data-testid="offer-book-count">
-            {format(book.hasNextPage ? 'offerBook.countMore' : 'offerBook.countAll', { shown: String(rows.length), read: String(all.length) })}
+            {fromChain
+              ? format(fromChain.notRead > 0n ? 'offerBook.chainCountMore' : 'offerBook.chainCountAll', {
+                  shown: String(rows.length),
+                  total: fromChain.total.toString(),
+                  notRead: fromChain.notRead.toString(),
+                })
+              : format(book.hasNextPage ? 'offerBook.countMore' : 'offerBook.countAll', { shown: String(rows.length), read: String(all.length) })}
           </p>
           {hidden > 0 && (
             <p className="tier-b" data-testid="offer-book-held-back">
@@ -145,7 +182,7 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
           )}
           {/* "Nothing listed" only from a complete, current read with every
               record understood; otherwise the failure or unread notice stands. */}
-          {rows.length === 0 && !book.hasNextPage && !failed && unread === 0 && inTab === 0 && (token !== null ? (
+          {rows.length === 0 && !book.hasNextPage && (!failed || (fromChain !== null && fromChain.notRead === 0n && chainBook.error === null)) && unread === 0 && inTab === 0 && (token !== null ? (
             <p className="tier-b" data-testid="offer-book-token-none">
               {format('offerBook.tokenNone', { chain: chain.name })}
             </p>

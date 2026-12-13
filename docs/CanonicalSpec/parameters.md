@@ -94,7 +94,7 @@ The ids are permanent.
 | PRM-101 | The time at depth of the top step of a confidence tier | 7 | days | At least 7 | Governance | The delay of the setting | PRC-521 |
 | PRM-102 | The proving time of the top step | 30 | days | To be stated. Never below the time at depth of the top step | Governance | The delay of the setting | PRC-542 |
 | PRM-103 | The reading window: the average a reading is taken around | 1 | hour | At least 1, and never below the averaging window (PRM-062) | Governance | The delay of the setting | PRC-544, PRC-549 |
-| PRM-104 | The hours a loss of a step needs, and a restoring | 3 | ended hours | At least 3 | Governance | The delay of the setting | PRC-527, PRC-546 |
+| PRM-104 | The hours a loss of a step needs, and a restoring | 3 | ended hours | At least 3 | Governance | The delay of the setting | PRC-527, PRC-546, PRC-554 |
 | PRM-105 | The silent time of an outside source | 7 | days | To be stated | Governance | The delay of the setting | PRC-548 |
 | PRM-106 | The longest one episode of unreadable sequencer state, or one span neither outage record reaches, counts as an outage | 7 | days | To be stated | Governance | The delay of the setting | PLT-090, PLT-091 |
 | PRM-107 | The withdrawal threshold: what a vault may withdraw to a wallet within the limit's window before a withdrawal waits | 1,000 | units of account | 100 to 50,000 | Governance | A tightening applies when made. A loosening waits 3 days more | VLT-054, VLT-059 |
@@ -106,6 +106,7 @@ The ids are permanent.
 | PRM-113 | The trusted withdrawal addresses a vault may hold | 5 | addresses | 1 to 10 | Governance | A lowering applies when made and removes no address already trusted. A raising waits 3 days more | VLT-095, VLT-098 |
 | PRM-114 | The cross-check silence wait | 1 | hours | 30 minutes to 6 hours | The guard's owner | The guard's delay | PRC-113, PRC-115 |
 | PRM-115 | The share of the deepest pool's depth at which a pool priced apart refuses a reading | 50 | percent of the depth of the asset's deepest pool | Fixed in the platform's code | Nobody. A new figure needs a code change | None | PRC-552 |
+| PRM-116 | The confirmation gap: the least time between the two readings by the keeper that fail or clear a step in one hour | 5 | minutes | Fixed in the platform's code | Nobody. A new figure needs a code change | None | PRC-545 |
 
 The sale slippage setting that lies inside PRM-003, and the liquidation discount of each tier
 that lies inside PRM-004, are other parameters. They are owed by the close-out rules.
