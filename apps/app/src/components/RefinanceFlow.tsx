@@ -54,6 +54,7 @@ import { parseEventLogs } from 'viem';
 import { copy } from '../content/copy';
 import { isPositiveDecimal, captureTxError } from '../lib/errors';
 import { flowDisabled } from '../lib/killSwitch';
+import { idleAware } from '../lib/idle';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
 import { ensureAllowance, restoreAllowance } from '../contracts/erc20';
@@ -245,6 +246,9 @@ export function RefinanceFlow({
     ],
     enabled: Boolean(publicClient && walletChain) && stampBinds,
     staleTime: 30_000,
+    // Polled like the stamp itself, so a collateral that turns liquid while
+    // the form is open shows the figures its request must carry.
+    refetchInterval: idleAware(60_000),
     queryFn: () =>
       isAssetIlliquidLive({
         publicClient: publicClient!,
@@ -442,6 +446,10 @@ export function RefinanceFlow({
         // above all, #3311) quotes the current block.
         void queryClient.invalidateQueries({ queryKey: ['loanLive'] });
         void queryClient.invalidateQueries({ queryKey: ['refinancePayoffQuote'] });
+        // #4475 — a stamp refusal (the liquidity or the figures moved) is
+        // shown again with the current answer (Codex #4486 r3).
+        void queryClient.invalidateQueries({ queryKey: ['refinanceStampLiquidity'] });
+        void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
         setError(plan.reason);
         return;
       }
