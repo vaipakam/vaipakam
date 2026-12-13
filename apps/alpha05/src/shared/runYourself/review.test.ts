@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { DefaultedFacetABI, ForcedSaleFacetABI, RepayPeriodicFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
-import { bonusFromLogs, measureRun, runBlockers, runChanged, runReceipt, type RunGate, type RunReview } from './review';
+import { bonusFromLogs, EndingUnreadAtSource, readRunGate, measureRun, runBlockers, runChanged, runReceipt, type RunGate, type RunReview } from './review';
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
@@ -109,14 +109,15 @@ describe('run it yourself: the receipt', () => {
     const r = runReceipt(review(), amount, copy);
     expect(r.rows.find((x) => x.label === 'runYourself.rowHandlingFee')?.value).toEqual({ kind: 'text', text: 'runYourself.handlingFeeValue{"amount":"3"}' });
     expect(r.rows.find((x) => x.label === 'runYourself.rowTreasuryShare')?.value.kind).toBe('unknown');
-    expect(r.consequences).toContain('runYourself.loseTreasuryFirst');
+    expect(r.consequences).toContain('runYourself.loseHandlingFee');
+    expect(r.consequences).toContain('runYourself.loseTreasuryShare');
     expect(runReceipt(review({}, { handlingFee: null }), amount, copy).rows.find((x) => x.label === 'runYourself.rowHandlingFee')?.value.kind).toBe('unknown');
   });
   it('a period stamp sells nothing: its own consequence, no fee or bonus lines', () => {
     const q = { step: 'settle' as const, loanId: 7n, sell: 0n, calls: [], route: 'none' as const, periodEnd: 500n };
     const r = runReceipt(review({ step: 'settle', quote: q }, { ending: 'stamp', saleDue: false, defaulted: false, bonus: 0n, handlingFee: 0n, periodEnd: 500n }), amount, copy);
     expect(r.consequences[0]).toBe('runYourself.loseStamp');
-    expect(r.consequences).not.toContain('runYourself.loseTreasuryFirst');
+    expect(r.consequences).not.toContain('runYourself.loseHandlingFee');
     expect(r.consequences).not.toContain('runYourself.loseBonusFirst');
     expect(r.rows.some((x) => x.label === 'runYourself.rowHandlingFee')).toBe(false);
   });
@@ -164,5 +165,18 @@ describe('run it yourself: what the send did', () => {
     expect(part[1]).toMatchObject({ status: 'not-done', reason: 'runYourself.notDefaultedMatchedPart' });
     expect(measureRun(review(), [log], DIAMOND, ME, amount, copy, null)[0].status).toBe('unknown');
     expect(measureRun(review(), [log], DIAMOND, ME, amount, copy, { status: 1, principal: 0n })[0].label).toBe('runYourself.legMatched{"id":"7"}');
+  });
+});
+
+describe('readRunGate: a source that cannot show the ending passes to the next', () => {
+  const quote = { step: 'default' as const, loanId: 7n, sell: 10n, calls: [], route: 'none' as const, periodEnd: null };
+  const own = (err: unknown) => ({ chainId: 1, account: '0x00000000000000000000000000000000000000aa' as const, read: () => Promise.reject(err) }) as never;
+  it('uses the carried answer only when every source failed to show it', async () => {
+    const g = gate({ ending: 'unknown' });
+    await expect(readRunGate(own(new EndingUnreadAtSource(g)), '0x00000000000000000000000000000000000000dd', quote)).resolves.toBe(g);
+    await expect(readRunGate(own(new Error('down', { cause: [new EndingUnreadAtSource(g)] })), '0x00000000000000000000000000000000000000dd', quote)).resolves.toBe(g);
+  });
+  it('rethrows a read that no source answered', async () => {
+    await expect(readRunGate(own(new Error('down')), '0x00000000000000000000000000000000000000dd', quote)).rejects.toThrow('down');
   });
 });

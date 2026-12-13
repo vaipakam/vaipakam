@@ -1995,7 +1995,8 @@ export const copy = {
     loseDefault: A('The loan becomes Defaulted. The borrower can no longer repay it, and each side collects what the settlement leaves it with its own claim.'),
     loseSettle: A('Collateral is sold to pay the overdue interest. The loan stays open on its remaining collateral.'),
     loseStamp: A('Nothing is sold. Only the period’s checkpoint moves on, and you pay the network fee.'),
-    loseTreasuryFirst: A('A sale pays the treasury’s handling fee and its share of the recovered interest before the lender side and the borrower.'),
+    loseHandlingFee: A('The treasury’s handling fee comes only from what the sale raises beyond the debt, so it never cuts what the lender side recovers.'),
+    loseTreasuryShare: A('Separately, the treasury takes its share of the interest the sale recovers, at the loan’s own rate, from the lender side’s interest.'),
     loseBonusFirst: A('The caller’s share is paid from the sale first. When the sale covers the debt the lender is still paid in full and the share comes out of the handling fee and what is left for the borrower; only a sale short of the debt leaves the lender side that much less.'),
     loseOthers: A('The step is the same whoever sends it. If someone else sends it first, yours is refused and only its network fee is lost.'),
     loseOthersSettle: A(

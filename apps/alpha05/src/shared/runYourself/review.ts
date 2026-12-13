@@ -241,8 +241,44 @@ export function bonusFromLogs(logs: readonly Log[] | null, diamond: Hex, loanId:
   return saleFromLogs(logs, diamond, loanId, account).bonus;
 }
 
-/** The gate at one block, from one source. */
+/** A source ran the default but could not show how it ends (no
+ *  `eth_simulateV1`, or no logs). It carries the gate that source read, so
+ *  the next source is tried first and this answer is used only when no
+ *  source can show the ending. */
+export class EndingUnreadAtSource extends Error {
+  readonly gate: RunGate;
+  constructor(gate: RunGate) {
+    super('this source cannot show how the default ends');
+    this.gate = gate;
+  }
+}
+
+/** The first `EndingUnreadAtSource` among a failed read's errors. */
+function endingUnreadIn(e: unknown): RunGate | null {
+  if (e instanceof EndingUnreadAtSource) return e.gate;
+  if (e instanceof Error && Array.isArray(e.cause)) {
+    for (const c of e.cause) {
+      const g = endingUnreadIn(c);
+      if (g) return g;
+    }
+  }
+  return null;
+}
+
+/** The gate at one block, from one source. A source that cannot show a
+ *  default's ending passes to the next; only when none can is the ending
+ *  stated as unknown. */
 export async function readRunGate(own: OwnStateClient, diamond: Hex, quote: RunQuote): Promise<RunGate> {
+  try {
+    return await readRunGateThrough(own, diamond, quote);
+  } catch (e) {
+    const gate = endingUnreadIn(e);
+    if (gate) return gate;
+    throw e;
+  }
+}
+
+async function readRunGateThrough(own: OwnStateClient, diamond: Hex, quote: RunQuote): Promise<RunGate> {
   const account = own.account;
   return own
     .read(async (c): Promise<RunGate> => {
@@ -271,7 +307,7 @@ export async function readRunGate(own: OwnStateClient, diamond: Hex, quote: RunQ
       if (quote.step === 'default') {
         const detail = await previewCloseOutDetail({ client: c, diamond, account, loanId: quote.loanId, sellAmount: quote.sell, calls: quote.calls, blockNumber: block });
         const logs = detail.logs === undefined ? sim.logs : (detail.logs as unknown as Log[]);
-        return {
+        const gate: RunGate = {
           block,
           quoteAccepted,
           saleDue,
@@ -281,6 +317,8 @@ export async function readRunGate(own: OwnStateClient, diamond: Hex, quote: RunQ
           ...saleFromLogs(logs, diamond, quote.loanId, account),
           periodEnd,
         };
+        if (detail.preview === 'unknown') throw new EndingUnreadAtSource(gate);
+        return gate;
       }
       return {
         block,
@@ -440,7 +478,7 @@ export function runReceipt(r: RunReview, amount: (v: bigint) => string, copy: Co
     rows,
     consequences: [
       text(r.step === 'default' ? 'runYourself.loseDefault' : stamp ? 'runYourself.loseStamp' : 'runYourself.loseSettle'),
-      ...(!stamp ? [text('runYourself.loseTreasuryFirst')] : []),
+      ...(!stamp ? [text('runYourself.loseHandlingFee'), text('runYourself.loseTreasuryShare')] : []),
       ...(!stamp && g.bonus !== null && g.bonus > 0n ? [text('runYourself.loseBonusFirst')] : []),
       text(r.step === 'default' ? 'runYourself.loseOthers' : 'runYourself.loseOthersSettle'),
       ...(r.step === 'default' ? [text('runYourself.loseEndingMayDiffer')] : []),
