@@ -3,6 +3,7 @@ import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
 import { EnglishOnlyNotice } from '../components/EnglishOnlyNotice';
 import { usePageMeta } from '../lib/usePageMeta';
+import { isProtocolConsolePublic } from '../lib/protocolConsoleVisibility';
 import { APP_URL, DISCORD_SHORT_PATH, SITE_URL, X_URL } from '../lib/officialContacts';
 import './LegalPage.css';
 
@@ -60,11 +61,17 @@ export default function IncidentsPage() {
             </li>
           </ul>
           <p>
-            Whether the platform is paused is also public on chain. The
-            app&apos;s{' '}
-            <a href={`${APP_URL}/protocol-console`}>protocol console</a>{' '}
-            reads it there and shows it for each network, with no wallet
-            needed. If a post and the chain disagree, the chain is right.
+            Whether the platform is paused is also public on chain: anyone
+            can read the platform contract&apos;s <code>paused</code> value
+            on each network&apos;s block explorer, with no wallet needed.
+            {isProtocolConsolePublic() && (
+              <>
+                {' '}The app&apos;s{' '}
+                <a href={`${APP_URL}/protocol-console`}>protocol console</a>{' '}
+                reads the same value and shows it for each network.
+              </>
+            )}{' '}
+            If a post and the chain disagree, the chain is right.
           </p>
         </section>
 
@@ -82,7 +89,8 @@ export default function IncidentsPage() {
           <ul>
             <li>
               <strong>Repaying.</strong> A borrower can repay a loan in
-              full or in part from their own funds.
+              full from their own funds, or in part where the loan&apos;s
+              terms allow part repayment.
             </li>
             <li>
               <strong>Adding collateral.</strong> A borrower can add
