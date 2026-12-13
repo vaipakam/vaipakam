@@ -24,7 +24,7 @@
  * last word, and the send re-reads both and sends nothing when the step is
  * no longer due. The caller is paid nothing: the wallet pays the gas.
  */
-import { parseEventLogs, zeroAddress, type Abi, type Log, type PublicClient } from 'viem';
+import { formatUnits, parseEventLogs, zeroAddress, type Abi, type Log, type PublicClient } from 'viem';
 import {
   BorrowingFacetABI,
   LoanFacetABI,
@@ -33,6 +33,7 @@ import {
   StandingInstructionFacetABI,
   StandingInstructionPlanFacetABI,
   TreasuryParkFacetABI,
+  VPFIDiscountFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
@@ -55,6 +56,7 @@ const LOAN = LoanFacetABI as Abi;
 const PERIODIC = RepayPeriodicFacetABI as Abi;
 const SETTLEMENT_LEG = SettlementLegFacetABI as Abi;
 const TREASURY_PARK = TreasuryParkFacetABI as Abi;
+const VPFI_DISCOUNT = VPFIDiscountFacetABI as Abi;
 
 export const ONE_DAY = 86_400n;
 
@@ -339,7 +341,7 @@ export function standingReceipt(r: StandingReview, amount: (asset: Hex, v: bigin
         value: { kind: 'amount', asset: p.paymentAsset, amount: it.amount },
         binding: true,
       });
-    consequences.push(text('runYourself.losePaymentsReserve'), text('runYourself.losePaymentsWalk'));
+    consequences.push(text('runYourself.losePaymentsReserve'), text('runYourself.losePaymentsWalk'), text('runYourself.loseVpfiFee'));
     if (p.paymentSkips.length > 0) consequences.push(text('runYourself.losePaymentsSkips'));
   } else if (r.step === 'topUp' && p !== null) {
     for (const it of p.topUps)
@@ -357,7 +359,7 @@ export function standingReceipt(r: StandingReview, amount: (asset: Hex, v: bigin
     // buffer, which becomes the borrower's claim.
     const last = d.daysLeft === 1n;
     rows.push({ label: text(last ? 'runYourself.rowBufferLeft' : 'runYourself.rowPrepayLeft'), value: { kind: 'text', text: amount(d.asset, d.prepay - d.dayFee) }, binding: false });
-    consequences.push(text('runYourself.loseDeduct'));
+    consequences.push(text('runYourself.loseDeduct'), text('runYourself.loseVpfiFee'));
     if (last) consequences.push(text('runYourself.loseDeductFinal'));
   }
   rows.push({ label: text('runYourself.rowWho'), value: { kind: 'text', text: text('runYourself.anyone') }, binding: false });
@@ -390,6 +392,7 @@ export function measureStanding(r: StandingReview, logs: readonly Log[], diamond
     return [
       { status: 'done', label: format('runYourself.legDeduct', { id: r.read.loanId.toString(), amount: amount(asset, BigInt(ev.args.dayFeeDeducted as bigint)) }) },
       ...parkedLegs(own, amount, copy),
+      ...vpfiFeeLegs(own, copy),
     ];
   }
   const names =
@@ -412,7 +415,7 @@ export function measureStanding(r: StandingReview, logs: readonly Log[], diamond
       legs.push({ status: 'not-done', label: format('runYourself.legSkipped', { id }), reason: text('runYourself.attemptFailed') });
   }
   if (legs.length === 0) return [{ status: 'not-done', label: format(TITLE[r.step], { id: r.read.loanId.toString() }), reason: text('runYourself.notRun') }];
-  return [...legs, ...parkedLegs(own, amount, copy)];
+  return [...legs, ...parkedLegs(own, amount, copy), ...vpfiFeeLegs(own, copy)];
 }
 
 /** Every leg the token refused in this transaction, stated as waiting where
@@ -439,4 +442,21 @@ export function parkedLegs(own: readonly Log[], amount: (asset: Hex, v: bigint) 
       reason: text('runYourself.treasuryParkedWhy'),
     });
   return out;
+}
+
+/**
+ * The lender's VPFI fee debit (Codex #4470 r2). Where the lender turned on the
+ * VPFI fee discount, a payment to them can also take VPFI from the lender's
+ * vault (`VPFIYieldFeeDiscountApplied.vpfiDeducted`). That moves the lender's
+ * own VPFI, not the payer's, so each one is stated as its own leg with the
+ * amount the event names. VPFI has 18 decimals on every network.
+ */
+export function vpfiFeeLegs(own: readonly Log[], copy: Copy): LegOutcome[] {
+  const evs = parseEventLogs({ abi: VPFI_DISCOUNT, logs: [...own], eventName: 'VPFIYieldFeeDiscountApplied', strict: false }) as unknown as Parsed[];
+  return evs
+    .filter((e) => BigInt(e.args.vpfiDeducted as bigint) > 0n)
+    .map((e) => ({
+      status: 'done' as const,
+      label: copy.format('runYourself.legVpfiFee', { id: String(e.args.loanId), amount: formatUnits(BigInt(e.args.vpfiDeducted as bigint), 18) }),
+    }));
 }

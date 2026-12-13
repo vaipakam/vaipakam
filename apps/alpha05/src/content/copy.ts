@@ -2086,6 +2086,10 @@ export const copy = {
     legLenderParked: B('Loan #{{id}}: {{amount}} waits for the lender side'),
     lenderParkedWhy: A('The token refused the move, so this amount stays held in the payer’s vault for the lender side until it is released.'),
     legTreasuryParked: B('{{amount}} waits for the treasury'),
+    legVpfiFee: B('Loan #{{id}}: {{amount}} VPFI taken from the lender’s vault for their fee'),
+    loseVpfiFee: A(
+      'If the lender turned on the VPFI fee discount, part of their fee may be taken in VPFI from the lender’s own vault. The result lists any VPFI taken.',
+    ),
     treasuryParkedWhy: A('The token refused the treasury, so this share stays held in the payer’s vault for the treasury until it is released.'),
     losePaymentsReserve: A('Every amount above comes from the borrower’s payment reserve, never from your wallet.'),
     losePaymentsWalk: A(

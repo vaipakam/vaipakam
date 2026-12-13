@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
-import { RepayPeriodicFacetABI, SettlementLegFacetABI, StandingInstructionFacetABI, TreasuryParkFacetABI } from '@vaipakam/contracts/abis';
+import { RepayPeriodicFacetABI, SettlementLegFacetABI, StandingInstructionFacetABI, TreasuryParkFacetABI, VPFIDiscountFacetABI } from '@vaipakam/contracts/abis';
 import { ASSET_ERC20, LOAN_STATUS_ACTIVE } from '../positions/model';
 import {
   measureStanding,
@@ -162,6 +162,20 @@ describe('run it yourself part 2: refused legs and the last rental day', () => {
     expect(legs.map((l) => l.status)).toEqual(['done', 'not-done', 'not-done']);
     expect(legs[1]!.label).toContain('runYourself.legLenderParked');
     expect(legs[2]!.label).toContain('runYourself.legTreasuryParked');
+  });
+
+  it('states VPFI taken from the lender for their fee, and discloses it before signing', () => {
+    const rental = { dueAt: 1n, dayFee: 10n, prepay: 50n, asset: PAY, daysLeft: 2n };
+    const r: StandingReview = { identity: 'x', step: 'deduct', read: read({ rental }), dryRun: null, readAt: 1 };
+    const logs = [
+      eventLog(RepayPeriodicFacetABI, 'AutoDailyDeducted', { loanId: 7n, dayFeeDeducted: 10n }),
+      eventLog(VPFIDiscountFacetABI, 'VPFIYieldFeeDiscountApplied', { loanId: 7n, lendingAsset: PAY, vpfiDeducted: 2n * 10n ** 18n }),
+    ];
+    const legs = measureStanding(r, logs, DIAMOND, amount, copy);
+    expect(legs.map((l) => l.status)).toEqual(['done', 'done']);
+    expect(legs[1]!.label).toContain('runYourself.legVpfiFee');
+    expect(legs[1]!.label).toContain('"amount":"2"');
+    expect(standingReceipt(r, amount, copy).consequences).toContain('runYourself.loseVpfiFee');
   });
 
   it('says the last day closes the rental, and names the buffer', () => {

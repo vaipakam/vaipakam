@@ -304,6 +304,7 @@ function StandingFlow({ loanId, step, chain, own, meta, onClose }: { loanId: big
         next={null}
         gate={gate}
         onClose={close}
+        publicQueue
       />
     </div>
   );
