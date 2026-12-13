@@ -5255,6 +5255,7 @@
     "AdvanceBelowSlotMinimum": "预付款小于该槽位的最低成交额。请至少申请该最低额，或选择其他槽位。",
     "AdvancePayeeFlagged": "此预付款的槽位所有者被制裁检查标记。在标记解除之前，其资金将一直为其预留。",
     "NotLenderPosition": "此代币不是有效贷款的出借人头寸。",
+    "ReadingRefused": "此代币的一个较大市场此刻无法按其平均价格读取（其价格偏离该平均值过远），因此不进行流动性读取，也不记录任何内容。请在之后的区块中重试。",
     "AdvanceReceivedBelowLeast": "扣除费用后到达你 vault 的金额低于你表示可接受的最低金额。未发生任何转移。",
     "AdvanceRateOutOfRange": "预付款利率超出平台允许的范围。",
     "AdvanceCapitalShort": "槽位所有者在此资产中的出借余额少于预付款。请减少金额，或选择其他槽位。",

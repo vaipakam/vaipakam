@@ -5255,6 +5255,7 @@
     "AdvanceBelowSlotMinimum": "L'avance est inférieure au remplissage minimum de l'emplacement. Demandez au moins ce minimum ou choisissez un autre emplacement.",
     "AdvancePayeeFlagged": "Le propriétaire de l'emplacement de cette avance est signalé par le contrôle des sanctions. Son argent reste mis de côté pour lui jusqu'à la levée du signalement.",
     "NotLenderPosition": "Ce jeton n'est pas la position prêteur d'un prêt en cours.",
+    "ReadingRefused": "L’un des plus grands marchés de ce jeton n’a pas pu être lu à son prix moyen à l’instant (son prix s’est trop éloigné de cette moyenne) : aucune lecture de liquidité n’est prise et rien n’est enregistré. Réessayez dans un bloc ultérieur.",
     "AdvanceReceivedBelowLeast": "Ce qui arriverait dans votre vault après les frais est inférieur au minimum que vous avez dit accepter. Rien n'a bougé.",
     "AdvanceRateOutOfRange": "Le taux de l'avance est hors de la plage autorisée par la plateforme.",
     "AdvanceCapitalShort": "Le solde de prêt du propriétaire de l'emplacement dans cet actif est inférieur à l'avance. Demandez moins ou choisissez un autre emplacement.",

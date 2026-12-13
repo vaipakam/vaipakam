@@ -5255,6 +5255,7 @@
     "AdvanceBelowSlotMinimum": "Der Vorschuss ist kleiner als die Mindestfüllung des Slots. Verlangen Sie mindestens dieses Minimum oder wählen Sie einen anderen Slot.",
     "AdvancePayeeFlagged": "Der Slot-Inhaber dieses Vorschusses ist von der Sanktionsprüfung markiert. Sein Geld bleibt für ihn zurückgelegt, bis die Markierung aufgehoben ist.",
     "NotLenderPosition": "Dieser Token ist nicht die Kreditgeberposition eines laufenden Kredits.",
+    "ReadingRefused": "Einer der größeren Märkte dieses Tokens konnte gerade nicht zu seinem Durchschnittspreis gelesen werden (sein Preis hat sich zu weit von diesem Durchschnitt entfernt), daher wird keine Liquiditätsmessung vorgenommen und nichts aufgezeichnet. Versuchen Sie es in einem späteren Block erneut.",
     "AdvanceReceivedBelowLeast": "Was nach der Gebühr in Ihrem Vault ankäme, ist weniger als das Minimum, das Sie akzeptieren wollten. Es wurde nichts bewegt.",
     "AdvanceRateOutOfRange": "Der Zinssatz des Vorschusses liegt außerhalb des Bereichs, den die Plattform erlaubt.",
     "AdvanceCapitalShort": "Das Verleihguthaben des Slot-Inhabers in diesem Wert ist kleiner als der Vorschuss. Verlangen Sie weniger oder wählen Sie einen anderen Slot.",

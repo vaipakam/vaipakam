@@ -5255,6 +5255,7 @@
     "AdvanceBelowSlotMinimum": "El anticipo es menor que el mínimo de llenado del espacio. Pide al menos ese mínimo o elige otro espacio.",
     "AdvancePayeeFlagged": "El propietario del espacio de este anticipo está marcado por la comprobación de sanciones. Su dinero queda reservado para él hasta que se retire la marca.",
     "NotLenderPosition": "Este token no es la posición prestamista de un préstamo vigente.",
+    "ReadingRefused": "Uno de los mercados más grandes de este token no se pudo leer a su precio medio en este momento (su precio se ha alejado demasiado de esa media), así que no se toma ninguna lectura de liquidez y no se registra nada. Inténtalo de nuevo en un bloque posterior.",
     "AdvanceReceivedBelowLeast": "Lo que llegaría a tu vault después de la comisión es menor que el mínimo que dijiste aceptar. No se movió nada.",
     "AdvanceRateOutOfRange": "La tasa del anticipo está fuera del rango que permite la plataforma.",
     "AdvanceCapitalShort": "El saldo de préstamo del propietario del espacio en este activo es menor que el anticipo. Pide menos o elige otro espacio.",
