@@ -385,9 +385,9 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(ticks[1]);
         mark = LibPoolRange.assetDepth(liquidity[1], sqrtMean, assetIsToken0) << 8;
         int24 spacing = LibPoolRange.spacingOf(pool);
-        uint8 layout = LibPoolRange.LAYOUT_UNISWAP_V3;
+        uint8 poolLayout = LibPoolRange.LAYOUT_UNISWAP_V3;
         (bool ok, bool budget, uint256 level) = LibPoolRange.levelAtMean(
-            pool, layout, spacing, ticks[0], liquidity[0], ticks[1], LibVaipakam.cfgTwapConsistencyBps()
+            pool, poolLayout, spacing, ticks[0], liquidity[0], ticks[1], LibVaipakam.cfgTwapConsistencyBps()
         );
         // A spent budget is no answer, and anyone can spend one: every size
         // is undecided here, and the reading decides whether that matters
@@ -398,7 +398,7 @@ contract ConfidenceTierFacet is DiamondAccessControl, IConfidenceTierCap {
         if (!ok) return (mark | LibPoolRange.NOTE_UNREAD, impacts);
         uint256 limit = LibVaipakam.cfgLiquiditySlippageBps();
         LibPoolRange.Path memory p = LibPoolRange.salePath(
-            pool, layout, spacing, ticks[1], level, liquidity[1], assetIsToken0, LibPoolRange.saleRangeTicks(limit)
+            pool, poolLayout, spacing, ticks[1], level, liquidity[1], assetIsToken0, LibPoolRange.saleRangeTicks(limit)
         );
         uint256 undecided;
         for (uint256 i; i < 4; ++i) {

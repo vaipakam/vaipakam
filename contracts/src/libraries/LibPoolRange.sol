@@ -176,7 +176,7 @@ library LibPoolRange {
     /// @return level  The level at `meanTick`.
     function levelAtMean(
         address pool,
-        uint8 layout,
+        uint8 poolLayout,
         int24 spacing,
         int24 curTick,
         uint256 curLiquidity,
@@ -185,7 +185,7 @@ library LibPoolRange {
     ) internal view returns (bool ok, bool budget, uint256 level) {
         int256 d = int256(curTick) - int256(meanTick);
         if ((d < 0 ? -d : d) > int256(band)) return (false, false, 0);
-        if (layout != LAYOUT_UNISWAP_V3 || spacing <= 0) return (curTick == meanTick, false, curLiquidity);
+        if (poolLayout != LAYOUT_UNISWAP_V3 || spacing <= 0) return (curTick == meanTick, false, curLiquidity);
         level = curLiquidity;
         bool down = meanTick < curTick;
         int24 t = curTick;
@@ -241,7 +241,7 @@ library LibPoolRange {
     ///         pool's token0).
     function salePath(
         address pool,
-        uint8 layout,
+        uint8 poolLayout,
         int24 spacing,
         int24 meanTick,
         uint256 levelAtMeanTick,
@@ -259,7 +259,7 @@ library LibPoolRange {
         p.end = sqrtPriceX96AtTick(end);
         p.cap = meanLiquidity;
         uint256 level = levelAtMeanTick;
-        if (layout != LAYOUT_UNISWAP_V3 || spacing <= 0) {
+        if (poolLayout != LAYOUT_UNISWAP_V3 || spacing <= 0) {
             // Nothing past the average tick can be verified.
             p.stopped = true;
             return p;
