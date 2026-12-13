@@ -223,3 +223,17 @@ test('a catch-up keeps the two-day overlap behind the last complete run', async 
   assert.equal(c.sent.length, 1);
   assert.match(c.sent[0], /vaipakam-late\.io/);
 });
+
+test('sending stops at the run\'s time limit, keeps the rest and says so, so the progress is saved', async () => {
+  const rows = [OWN, ...Array.from({ length: 300 }, (_, i) => look(`vaipakam-${String(i).padStart(3, '0')}.io`, NOW - 3600_000 + i))];
+  let t = 0;
+  const sent = [];
+  const send = async (text) => { sent.push(text); t += 10; return true; };
+  const r = await run({ search: rowsSearch(rows), send, clock: () => t, sendUntilMs: 20 });
+  assert.equal(sent.length, 2, 'no message is started after the limit');
+  assert.ok(r.state.pending.length > 0);
+  assert.equal(r.counts.told + r.state.pending.length, 300);
+  const d = r.problems.find((p) => p.key === 'delivery');
+  assert.match(d.text, /time for sending ran out/);
+  assert.doesNotMatch(d.text, /vaipakam-/);
+});

@@ -38,6 +38,13 @@ export const LOOKBACK_DAYS = 30;
 export const BEHIND_AFTER_MS = 2 * DAY_MS;
 /** How long the searches may take in all, inside the workflow's 60-minute limit. */
 export const SEARCH_BUDGET_MS = 40 * 60_000;
+/**
+ * How long after the start alerts may still be sent. It leaves about ten
+ * minutes of the workflow's 60 for the last message (a rate-limit wait is at
+ * most a minute) and for writing the state, so the progress a long backlog
+ * made is always saved and the next run carries on from there.
+ */
+export const SEND_BUDGET_MS = 50 * 60_000;
 /** The name the manual test alert uses; `.invalid` can never be registered. */
 export const TEST_NAME = 'vaipakam-drill.invalid';
 
@@ -97,12 +104,20 @@ export function alertBatches(found, limit = MESSAGE_LIMIT) {
  * run carries on from there instead of sending the same first messages again.
  * Returns how many were told.
  */
-async function deliver(found, send, state, today) {
+async function deliver(found, send, state, today, problems, { sendUntilMs = Infinity, clock = Date.now } = {}) {
   let told = 0;
   const batches = alertBatches(found);
   for (let i = 0; i < batches.length; i++) {
-    if (!send || !(await send(alertText(batches[i])))) {
+    const outOfTime = clock() >= sendUntilMs;
+    if (outOfTime || !send || !(await send(alertText(batches[i])))) {
       state.pending = batches.slice(i).flat();
+      // Kept in the state, which is encrypted, and sent first next run.
+      problems.push({
+        key: 'delivery',
+        text: outOfTime
+          ? `The run's time for sending ran out with ${state.pending.length} look-alike domain(s) not yet told; they are kept and sent first on the next run.`
+          : `The ops chat did not take the alert for ${state.pending.length} look-alike domain(s); they are kept and sent again on the next run.`,
+      });
       return told;
     }
     for (const f of batches[i]) state.seen[f.domain] = today;
@@ -126,8 +141,11 @@ async function deliver(found, send, state, today) {
  * @param {((text: string) => Promise<boolean>)|null} d.send the ops chat, or null when it is not set up
  * @param {boolean} d.armed whether findings are sent (silent records them only)
  * @param {boolean} [d.test] add the test name and send it as a TEST alert
+ * @param {number} [d.sendUntilMs] no alert message is started after this time
+ * @param {() => number} [d.clock]
  */
-export async function runDaily({ cfg, state: loaded, now, lists, search, probeCert, send, armed, test = false }) {
+export async function runDaily({ cfg, state: loaded, now, lists, search, probeCert, send, armed, test = false, sendUntilMs = Infinity, clock = Date.now }) {
+  const timing = { sendUntilMs, clock };
   const state = loaded ?? emptyState();
   const today = dayOf(now);
   const problems = [];
@@ -200,11 +218,7 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
     }
     if (found.length) {
       if (armed) {
-        counts.told = await deliver(found, send, state, today);
-        if (state.pending.length) {
-          // Kept in the state, which is encrypted, and sent again next run.
-          problems.push({ key: 'delivery', text: `The ops chat did not take the alert for ${state.pending.length} look-alike domain(s); they are kept and sent again on the next run.` });
-        }
+        counts.told = await deliver(found, send, state, today, problems, timing);
       } else {
         // Silent: recorded, never sent, so arming does not replay the backlog.
         for (const f of found) state.seen[f.domain] = today;
@@ -218,10 +232,7 @@ export async function runDaily({ cfg, state: loaded, now, lists, search, probeCe
   if (!ctx && armed && state.pending.length) {
     const waiting = state.pending.filter((f) => !state.seen[f.domain]);
     if (waiting.length) {
-      counts.told = await deliver(waiting, send, state, today);
-      if (state.pending.length) {
-        problems.push({ key: 'delivery', text: `The ops chat did not take the alert for ${state.pending.length} look-alike domain(s); they are kept and sent again on the next run.` });
-      }
+      counts.told = await deliver(waiting, send, state, today, problems, timing);
     } else {
       state.pending = [];
     }
@@ -329,7 +340,8 @@ async function main(env) {
   const send = opsChat({ token: cfg.token, chatId: cfg.chatId });
   const key = stateKey(cfg.token);
   const loaded = existsSync(cfg.stateFile) ? openState(readFileSync(cfg.stateFile, 'utf8'), key) : null;
-  const deadlineMs = Date.now() + SEARCH_BUDGET_MS;
+  const startMs = Date.now();
+  const deadlineMs = startMs + SEARCH_BUDGET_MS;
   const { state, problems, counts, complete } = await runDaily({
     cfg,
     state: loaded,
@@ -340,6 +352,7 @@ async function main(env) {
     send,
     armed: cfg.armed,
     test,
+    sendUntilMs: startMs + SEND_BUDGET_MS,
   });
   writeFileSync(cfg.stateFile, sealState(state, key));
   // Counts only: the log is public.

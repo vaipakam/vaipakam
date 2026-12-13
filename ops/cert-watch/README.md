@@ -89,7 +89,9 @@ issue closes itself on the first run with nothing wrong.
   so its silence proves nothing; the run is incomplete.
 - **blind**: a day since the first run with no complete run. Each such day
   is named once, by date.
-- **delivery**: the ops chat did not take an alert. Findings go one message
+- **delivery**: the ops chat did not take an alert, or the run's 50 minutes
+  for sending ran out first (no message is started after that, so there is
+  always time left to save the state). Findings go one message
   at a time, paced under the chat's rate limit (a rate-limit answer is
   waited out once, up to a minute), and each message the chat takes is
   recorded as told at once. The findings not yet told are kept in the state
