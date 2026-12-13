@@ -13,6 +13,7 @@
 // failure banner, a failure banner without the mail escape hatch, or
 // the pre-send disclosure missing the stored page/network mention.
 import { launch, visit } from './driver.mjs';
+import { SUPPORT_EMAIL } from '@vaipakam/lib/contacts';
 
 const { page, done, shot } = await launch({ role: 'lender' });
 let fails = 0;
@@ -34,7 +35,7 @@ if (preText.includes('The support inbox isn’t connected in this build')) {
   // Honest not-configured state (VITE_AGENT_ORIGIN absent) — assert
   // the mail path is still offered, then stop: nothing to send.
   const mail = await dialog.getByRole('link', { name: /email support/i }).getAttribute('href');
-  check('not-configured state offers mailto', (mail ?? '').startsWith('mailto:support@vaipakam.com'));
+  check('not-configured state offers mailto', (mail ?? '').startsWith(`mailto:${SUPPORT_EMAIL}`));
   await shot('support-ticket-live');
   console.log(fails === 0 ? 'ALL PASS' : `${fails} FAILURES`);
   await done();
@@ -80,7 +81,7 @@ if (ticket) {
     /couldn’t take the message right now|didn’t go through|wait a minute and try again/.test(banner),
   );
   const mail = await dialog.getByRole('link', { name: /email support/i }).getAttribute('href');
-  check('failure branch ends at mailto', (mail ?? '').startsWith('mailto:support@vaipakam.com'));
+  check('failure branch ends at mailto', (mail ?? '').startsWith(`mailto:${SUPPORT_EMAIL}`));
 }
 
 await shot('support-ticket-live');

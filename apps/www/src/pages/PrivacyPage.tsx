@@ -4,6 +4,7 @@ import Footer from '../components/Footer';
 import { EnglishOnlyNotice } from '../components/EnglishOnlyNotice';
 import { openConsentBanner } from '../lib/consent';
 import { usePageMeta } from '../lib/usePageMeta';
+import { SUPPORT_EMAIL } from '@vaipakam/lib/contacts';
 import './LegalPage.css';
 
 /**
@@ -178,7 +179,7 @@ export default function PrivacyPage() {
             verified on one network at a time, so a single request
             covers the records captured on the network that verified
             it. To cover the others, repeat the request on each, or
-            email support@vaipakam.com and we will process it for your
+            email {SUPPORT_EMAIL} and we will process it for your
             wallet everywhere. An ordinary wallet's signature is not
             network-bound and needs no repetition. To make this
             possible a one-way keyed hash of your wallet address is
@@ -209,7 +210,7 @@ export default function PrivacyPage() {
             or email address — so Telegram processes only that
             metadata. Support tickets are deleted automatically no
             later than 12 months after submission; write to
-            support@vaipakam.com to have a
+            {SUPPORT_EMAIL} to have a
             ticket's contents erased earlier (we may keep the bare
             ticket number where the law requires). Like our other
             off-chain operational records, tickets are included in
@@ -234,7 +235,7 @@ export default function PrivacyPage() {
             connection; your alert preferences and the delivery
             dedupe records (no Telegram identity in either) stay, so
             re-linking restores your setup — erasable on request via
-            support@vaipakam.com.
+            {SUPPORT_EMAIL}.
           </p>
 
           <p>
@@ -508,7 +509,7 @@ export default function PrivacyPage() {
               chat connection immediately; alert preferences and
               delivery dedupe records (which carry no Telegram
               identity) are kept so re-linking restores your setup,
-              and can be erased on request via support@vaipakam.com.
+              and can be erased on request via {SUPPORT_EMAIL}.
             </li>
             <li>
               Support tickets: deleted automatically no later than 12
@@ -546,7 +547,7 @@ export default function PrivacyPage() {
           <p>
             Privacy-specific questions: via the public Discord link
             in the footer. Support tickets — including early-erasure
-            requests for a ticket's contents: support@vaipakam.com.
+            requests for a ticket's contents: {SUPPORT_EMAIL}.
           </p>
         </section>
       </main>
