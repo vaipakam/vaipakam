@@ -1,0 +1,27 @@
+## alpha05 — the borrower signs the liquidation line and discount they were shown (PR #<n>)
+
+A loan on priced collateral fixes two figures at opening: its liquidation
+line and the discount a liquidator may buy the collateral at. The contracts
+now let the borrower set a bound on both, and refuse an opening outside it.
+Until now alpha05 signed the bound that accepts anything.
+
+Each borrower review in alpha05 now reads those two figures as the protocol
+would record them now, states them in plain words as binding rows, and signs
+exactly them as the bound. That covers taking a lender's offer, posting a
+borrow request, Borrow now, and a borrower's signed order on the rate desk.
+A closed discounted sale is signed as "no discount", so the loan opens only
+if it is still closed. If either figure moves before signing, the review
+names it as a change.
+
+Collateral with no market price records neither figure, and the review says
+the line does not apply. A lender's offer or acceptance, a rental and an NFT
+request sign no bound, since no borrower's figures are in question there.
+
+The bound is the exact figure shown, with no tolerance. If the figures get
+worse between the review and the transaction, the step fails rather than
+open on terms the borrower did not see. A posted request or a signed order
+keeps the figures it was made with.
+
+Advances #4475.
+
+> Caveat: a long-lived request or signed order stops filling if its collateral's figures worsen after posting; the borrower posts again to accept the new ones.

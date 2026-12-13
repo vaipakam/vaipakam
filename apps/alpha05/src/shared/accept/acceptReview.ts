@@ -51,6 +51,7 @@ import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { allowanceSteps } from '../tx/approval';
 import { formatAge, shortAddress } from '../ui/format';
 import { readLateFeeSchedule, readPriceRisk, type LateFeeSchedule, type PriceRisk } from '../whatIf/whatIf';
+import { boundFromStamp, NO_STAMP_BOUND, readOpeningStamp, sameStamp, stampApplies, type OpeningStamp, type StampBound } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
 
@@ -137,7 +138,19 @@ export interface AcceptReview {
   /** The protocol's late-fee schedule, for the same section; null when
    *  unread. */
   lateFee: LateFeeSchedule | null;
+  /** #4475 — for a borrower whose collateral may be priced, the liquidation
+   *  line and discount the loan would fix at opening, which the acceptance
+   *  signs as its bound; null for a lender, or for collateral with no market
+   *  price (which carries neither). A failed read fails the review, as every
+   *  binding figure's does. */
+  stamp: OpeningStamp | null;
   readAt: number;
+}
+
+/** #4475 — the bound this acceptance signs: the stamp the borrower
+ *  reviewed, or none where no borrower's stamp is in question. */
+export function acceptStampBound(r: Pick<AcceptReview, 'role' | 'stamp'>): StampBound {
+  return r.role === 'borrower' ? boundFromStamp(r.stamp) : NO_STAMP_BOUND;
 }
 
 export async function readAcceptReview(
@@ -203,7 +216,7 @@ export async function readAcceptReview(
     ]);
   const value = (asset: Hex, amount: bigint, leg: ValueLeg, cls: AssetClass) =>
     r<NumeraireEquivalent>((c) => readEquivalentFor(c, diamond, asset, amount, leg, cls)).catch(() => null);
-  const [principalValue, collateralValue, unit, priceRisk, lateFee] = await Promise.all([
+  const [principalValue, collateralValue, unit, priceRisk, lateFee, stamp] = await Promise.all([
     value(offer.lendingAsset, preview.effectivePrincipal, 'debt', lendingClass),
     value(offer.collateralAsset, preview.collateralAmount, 'collateral', collateralClass),
     r<string | null>((c) => readNumeraireSymbol(c, diamond)).catch(() => null),
@@ -211,6 +224,7 @@ export async function readAcceptReview(
       readPriceRisk(c, diamond, offer.lendingAsset, preview.effectivePrincipal, offer.collateralAsset, preview.collateralAmount, [lendingClass, collateralClass]),
     ).catch((): PriceRisk => ({ kind: 'unread' })),
     r<LateFeeSchedule | null>((c) => readLateFeeSchedule(c, diamond)).catch(() => null),
+    role === 'borrower' && stampApplies(collateralClass) ? r<OpeningStamp>((c) => readOpeningStamp(c, diamond, offer.collateralAsset)) : Promise.resolve(null),
   ]);
   const termsAge = preview.error === 'TermsTooFresh' && stored ? await r<TermsAge>((c) => readTermsAge(c, diamond, id)).catch(() => null) : null;
   const pay = payLeg(role, offer, preview).amount;
@@ -246,6 +260,7 @@ export async function readAcceptReview(
     termsAge,
     priceRisk,
     lateFee,
+    stamp,
     readAt: Date.now(),
   };
 }
@@ -456,5 +471,7 @@ export function changedBetween(a: AcceptReview, b: AcceptReview, copy: Pick<Copy
   )
     return copy.text('accept.changedFunds');
   if (a.vault.toLowerCase() !== b.vault.toLowerCase()) return copy.text('accept.changedVault');
+  // #4475 — the bound the signature carries is the stamp the receipt shows.
+  if (!sameStamp(a.stamp, b.stamp)) return copy.text('openingStamp.changed');
   return null;
 }

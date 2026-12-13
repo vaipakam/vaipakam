@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { OFFER_BORROWER } from '../offers/acceptTerms';
 import { ACCEPT_ERRORS, termsWaitSec } from '../offers/reads';
 import { BORROWER, offer } from '../offers/testOffer';
-import { changedBetween, promptCount, reviewBlockers, type AcceptReview } from './acceptReview';
+import { acceptStampBound, changedBetween, promptCount, reviewBlockers, type AcceptReview } from './acceptReview';
 import { acceptReceipt } from './receipt';
 
 type Hex = `0x${string}`;
@@ -36,6 +36,7 @@ function review(over: Partial<AcceptReview> = {}): AcceptReview {
     riskTermsHash: `0x${'ab'.repeat(32)}` as Hex,
     lendingClass: 'liquid',
     collateralClass: 'liquid',
+    stamp: null,
     graceSeconds: 86_400n,
     lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n },
     matcher: { bps: 100n, floorBps: 10n },
@@ -152,6 +153,24 @@ describe('changedBetween', () => {
   it("treats a change in the lender's own block as a change", () => {
     expect(changedBetween(review(), review({ creatorGate: 1 }), copy)).toBe('accept.changedClass');
     expect(changedBetween(review(), review(), copy)).toBeNull();
+  });
+});
+
+describe('#4475 — the opening stamp, signed as the borrower’s bound', () => {
+  const stamp = { lineBps: 8_000, discountBps: 350 };
+  it('signs the stamp the review read for a borrower, and none for a lender', () => {
+    expect(acceptStampBound(review({ stamp }))).toEqual({ minLiquidationLtvBps: 8_000, maxLiqDiscountBps: 350 });
+    expect(acceptStampBound(review({ role: 'lender', stamp }))).toEqual({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 });
+    expect(acceptStampBound(review({ stamp: null }))).toEqual({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 });
+  });
+  it('shows both figures on the borrower’s receipt, as binding rows', () => {
+    const rows = acceptReceipt(review({ stamp }), null, copy).rows;
+    expect(rows.find((r) => r.label === 'openingStamp.rowLine')).toMatchObject({ binding: true });
+    expect(rows.find((r) => r.label === 'openingStamp.rowDiscount')).toMatchObject({ binding: true });
+  });
+  it('names a moved stamp as a change, since the signature carries it', () => {
+    expect(changedBetween(review({ stamp }), review({ stamp: { ...stamp, discountBps: 400 } }), copy)).toBe('openingStamp.changed');
+    expect(changedBetween(review({ stamp }), review({ stamp }), copy)).toBeNull();
   });
 });
 

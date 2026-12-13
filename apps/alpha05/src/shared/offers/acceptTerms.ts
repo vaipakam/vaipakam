@@ -13,6 +13,7 @@
 import type { AcceptTerms } from '../abi/contractStructs';
 import { encodeAbiParameters, keccak256 } from 'viem';
 import { TX_DEADLINE_SECONDS } from '@vaipakam/lib/txDeadline';
+import { NO_STAMP_BOUND, type StampBound } from '../risk/stampBound';
 
 type Hex = `0x${string}`;
 
@@ -166,6 +167,10 @@ export interface AcceptContext {
   /** #3773 — the integrator a kit link named and the reader kept. Absent
    *  names none. The protocol reads it only from a borrower's acceptance. */
   integrator?: Hex;
+  /** #4475 — a borrower acceptor's bound on the opening stamp, from the
+   *  stamp the review showed (`boundFromStamp`). Absent signs no bound: a
+   *  lender acceptor binds nobody's stamp. */
+  stampBound?: StampBound;
 }
 
 /** The message, from the offer as stored and the review's context. The Full
@@ -209,8 +214,8 @@ export function buildAcceptTerms(o: StoredOffer, ctx: AcceptContext): AcceptTerm
     acceptorAllowFullDowngrade: false,
     integrator: ctx.integrator ?? ZERO_ADDRESS,
     rateFarFromAverageAcknowledged: false,
-    minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
-    maxLiqDiscountBps: 10_000,
+    minLiquidationLtvBps: (ctx.stampBound ?? NO_STAMP_BOUND).minLiquidationLtvBps,
+    maxLiqDiscountBps: (ctx.stampBound ?? NO_STAMP_BOUND).maxLiqDiscountBps,
   };
 }
 

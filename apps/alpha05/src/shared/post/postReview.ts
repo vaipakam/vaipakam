@@ -40,6 +40,7 @@ import { readPostTariff, tariffBlockers, tariffKey, type PostTariff } from './ta
 import { postCall, readGuardPriced } from './guardPost';
 import { probeTransfer, type TransferProbe } from '../nft/transferProbe';
 import { diamondMayMove, holds, readErc1155, readErc721, type Erc1155State, type Erc721State } from '../nft/nft';
+import { boundFromStamp, readOpeningStamp, sameStamp, stampApplies, type OpeningStamp } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
 
@@ -123,6 +124,11 @@ export interface PostReview {
    *  for this term. Outside it, the post needs the creator's second
    *  confirmation, which sets the acknowledgement the protocol asks for. */
   rateBand: PostRateBand;
+  /** #4475 — for a request on collateral that may be priced, the
+   *  liquidation line and discount a loan would fix at opening now, which
+   *  the request posts as its bound; null for a lending offer, an NFT, or
+   *  collateral with no market price. */
+  stamp: OpeningStamp | null;
   readAt: number;
 }
 
@@ -345,7 +351,6 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   const account = own.account;
   const r = <T>(fn: Parameters<OwnStateClient['read']>[0]) => own.read(fn).then((x) => x.value as T);
   const { pair, parsed } = draft;
-  const params = createParams(parsed, pair, draft.expiresAt, draft.side, draft.integrator);
   const leg = pair.leg;
   const stake = stakeOf(draft.side, parsed, pair);
   const [lendingClass, collateralClass, maxDurationDays, graceSeconds, lif, vault, held, protocolShareBps] = await Promise.all([
@@ -363,6 +368,13 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     // Today's share: stated as such, so a failed read is said, not guessed.
     draft.side === 'lender' ? r<bigint>((c) => readTreasuryFeeBps(c, diamond)).catch(() => null) : Promise.resolve(null),
   ]);
+  // #4475 — a request binds its borrower's stamp: the bound posted is the
+  // stamp this review shows, so a loan never opens on worse figures.
+  const stamp =
+    draft.side === 'borrower' && leg.kind === 'erc20' && stampApplies(collateralClass)
+      ? await r<OpeningStamp>((c) => readOpeningStamp(c, diamond, pair.collateral))
+      : null;
+  const params = createParams(parsed, pair, draft.expiresAt, draft.side, draft.integrator, boundFromStamp(stamp));
   let holding: Holding;
   if (leg.kind === 'erc721') {
     holding = { kind: 'erc721', tokenId: leg.tokenId, state: held as Erc721State };
@@ -467,6 +479,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     verdict,
     lendingClass,
     collateralClass,
+    stamp,
     risk,
     maxDurationDays,
     graceSeconds,
@@ -647,6 +660,8 @@ export function changedBetween(a: PostReview, b: PostReview, copy: Pick<CopyAcce
     return copy.text(a.holding.kind === 'erc20' ? 'accept.changedFunds' : 'request.changedToken');
   if (a.vault.toLowerCase() !== b.vault.toLowerCase()) return copy.text('accept.changedVault');
   if (bandKey(a.rateBand) !== bandKey(b.rateBand)) return copy.text('termAverage.changedBand');
+  // #4475 — the bound the request posts is the stamp the receipt shows.
+  if (!sameStamp(a.stamp, b.stamp)) return copy.text('openingStamp.changed');
   return null;
 }
 

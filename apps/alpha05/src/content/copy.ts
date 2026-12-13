@@ -8120,6 +8120,17 @@ export const copy = {
     rowCollateral: B('Collateral’s value now'),
     rowUnread: B('Not read, so not shown'),
   },
+  /** #4475 — the two figures a loan fixes at opening, and the bound the
+   *  borrower signs on them. */
+  openingStamp: {
+    rowLine: B('Liquidation line, fixed at opening'),
+    line: B('{{pct}}% loan-to-value; past it, anyone may liquidate. The loan opens only at this line or higher.'),
+    rowDiscount: B('Discounted sale, fixed at opening'),
+    discount: B('A liquidator may buy your collateral at up to {{pct}}% off. The loan opens only at this or less.'),
+    discountNone: B('Closed for this collateral now. The loan opens only if it is still closed.'),
+    notLiquid: B('Does not apply: this collateral has no market price.'),
+    changed: B('The liquidation line or the discounted sale'),
+  },
   approval: {
     step: B('approve exactly {{amount}} for the protocol to lock.'),
     stepZero: B('Set the approval to 0 first, as this token requires'),

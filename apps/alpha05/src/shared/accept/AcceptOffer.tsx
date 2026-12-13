@@ -37,7 +37,7 @@ import { erc20Pair, needFromAcceptCode, needFromRefusal, riskRefusalActor, type 
 import { signedFillCall, signedFillFrom } from '../desk/signedFill';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
-import { changedBetween, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
+import { acceptStampBound, changedBetween, paid, promptCount, readAcceptReview, reviewBlockers, type AcceptReview } from './acceptReview';
 import { indexerPositionFlowReader } from '../offers/positionFlow';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { acceptReceipt } from './receipt';
@@ -174,6 +174,8 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, onClose,
         // A signed order's fill binds the terms to the order's hash.
         ...(r.source.kind === 'signed' ? { offerKey: r.source.order.orderHash } : {}),
         ...(integrator !== null ? { integrator } : {}),
+        // #4475 — a borrower signs the stamp the receipt showed as its bound.
+        stampBound: acceptStampBound(r),
       });
       say(text('accept.stepSign'));
       const signature = await signTypedDataFor(config, chain.chainId, {

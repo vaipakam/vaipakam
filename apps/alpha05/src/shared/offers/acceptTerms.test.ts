@@ -67,6 +67,13 @@ describe('the signed accept terms', () => {
       acceptorMaxCStar: 0n,
     });
     expect(Object.keys(m).sort()).toEqual(ACCEPT_TERMS_TYPES.AcceptTerms.map((f) => f.name).sort());
+    // #4475 — a borrower acceptor's bound rides in the signed terms; none
+    // given signs none.
+    expect(m).toMatchObject({ minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 });
+    expect(buildAcceptTerms(offer(), { ...ctx, stampBound: { minLiquidationLtvBps: 8_000, maxLiqDiscountBps: 350 } })).toMatchObject({
+      minLiquidationLtvBps: 8_000,
+      maxLiqDiscountBps: 350,
+    });
     const shown = buildAcceptTerms(offer(), { ...ctx, illiquidCollateral: true });
     expect(shown.acknowledgedIlliquidCollateralAsset).toBe(TLIQ);
     expect(shown.acknowledgedIlliquidLendingAsset).toBe(ZERO_ADDRESS);

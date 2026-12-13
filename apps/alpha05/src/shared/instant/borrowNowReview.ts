@@ -39,6 +39,9 @@ import {
   type InstantSource,
 } from './borrowNow';
 
+import { boundFromStamp, readOpeningStamp, type OpeningStamp } from '../risk/openingStamp';
+import type { StampBound } from '../risk/stampBound';
+
 type Hex = `0x${string}`;
 
 /** How many of the pair's offers are looked at as sources. */
@@ -103,9 +106,10 @@ export async function askPlan(
   sources: readonly InstantSource[],
   override: StateOverride | undefined,
   blockNumber?: bigint,
+  bound?: StampBound,
 ): Promise<BorrowNowState> {
   const asked = await askThrough(own, async (c) => {
-    const req = instantRequest(t, 0n, await chainValidUntil(c, 'borrowInstant'));
+    const req = instantRequest(t, 0n, await chainValidUntil(c, 'borrowInstant'), bound);
     return c.simulateContract({ address: diamond, ...borrowNowCall(req, sources), account: own.account, stateOverride: override, blockNumber });
   });
   if (asked.kind === 'answered') {
@@ -123,7 +127,7 @@ export async function askPlan(
 export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, given: BorrowNowTerms, identity: string): Promise<BorrowNowReview> {
   const t = withOrder(given);
   const account = own.account;
-  const [config, found, free, allowance, walletHas, risk, lif] = await Promise.all([
+  const [config, found, free, allowance, walletHas, risk, lif, stamp] = await Promise.all([
     own.read((c) => readInstantConfig(c, diamond)).then((x) => x.value),
     own.read((c) => readSources(c, diamond, t, account)).then((x) => x.value),
     own.read((c) => readFreeCollateral(c, diamond, account, t.collateral)).then((x) => x.value),
@@ -134,7 +138,11 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
       (x) => x.value,
       () => null,
     ),
+    // #4475 — what each loan would fix at opening; a failed read fails the
+    // review, as the borrow signs it as its bound.
+    own.read((c) => readOpeningStamp(c, diamond, t.collateral)).then((x) => x.value as OpeningStamp),
   ]);
+  const bound = boundFromStamp(stamp);
   const { complete: searchComplete } = found;
   // The list names no more sources than this network lets one borrow name
   // (#3985), and the estimate stops where the fill bound stops (#4067), so
@@ -150,7 +158,7 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
     ? (await allowanceSteps({ accepts: (amount) => own.read((c) => tokenAcceptsApproval(c, t.collateral, account, diamond, amount)).then((x) => x.value) }, allowance, walletPart))
         .length
     : 0;
-  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, readAt: Date.now() };
+  const base = { terms: t, sources, searchComplete, choice, maxFills: config.maxFills, walletPart, allowance, approvalNeeded, approvalSteps, identity, risk, lif, stamp, readAt: Date.now() };
   if (!config.enabled) return { ...base, state: { kind: 'market-off' } };
   if (sources.length === 0) return { ...base, state: { kind: searchComplete ? 'no-source' : 'none-found' } };
   // A wallet short of the whole collateral may still cover a part fill: each
@@ -164,11 +172,11 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
     // first, unless the wallet holds none of the collateral at all.
     if (found === null) {
       if (short !== null && walletHas === 0n) return { ...base, state: short };
-      return { ...base, state: { kind: 'needs-approval', preview: await readBorrowPreview(own, diamond, t, sources) } };
+      return { ...base, state: { kind: 'needs-approval', preview: await readBorrowPreview(own, diamond, t, sources, bound) } };
     }
     override = found;
   }
-  const asked = await askPlan(own, diamond, t, sources, override);
+  const asked = await askPlan(own, diamond, t, sources, override, undefined, bound);
   // Nothing filled from what was read is "none known" only when the search
   // saw every source.
   const state: BorrowNowState = asked.kind === 'no-source' && !searchComplete ? { kind: 'none-found' } : asked;
@@ -179,11 +187,17 @@ export async function readBorrowNowReview(own: OwnStateClient, diamond: Hex, giv
  *  when it cannot be read (the review then says the figure waits for the
  *  approval, as before). A request-level refusal is the borrow's own and is
  *  read again by the simulation after the approval. */
-export async function readBorrowPreview(own: OwnStateClient, diamond: Hex, t: BorrowNowTerms, sources: readonly InstantSource[]): Promise<BorrowPreview | null> {
+export async function readBorrowPreview(
+  own: OwnStateClient,
+  diamond: Hex,
+  t: BorrowNowTerms,
+  sources: readonly InstantSource[],
+  bound?: StampBound,
+): Promise<BorrowPreview | null> {
   try {
     return (
       await own.read(async (c) => {
-        const req = instantRequest(t, 0n, await chainValidUntil(c, 'borrowInstant'));
+        const req = instantRequest(t, 0n, await chainValidUntil(c, 'borrowInstant'), bound);
         const r = await c.readContract({ address: diamond, ...previewBorrowCall(req, sources, own.account) });
         return previewFrom(r, sources);
       })
@@ -200,5 +214,5 @@ export function borrowNowKey(r: BorrowNowReview): string {
     `${p.total}:${p.collateralLocked}:${p.fills.map((f) => `${f.amount}@${f.rateBps}`).join(',')}`;
   const state = s.kind === 'plan' ? `plan:${fills(s.plan)}` : s.kind === 'needs-approval' && s.preview !== null ? `needs-approval:${fills(s.preview.plan)}` : s.kind;
   const lif = r.lif === null ? 'lif?' : `lif:${r.lif.baseBps}:${r.lif.baseTermDays}:${r.lif.yearlyBps}:${r.lif.yearDays}`;
-  return [state, r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif].join('|');
+  return [state, r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif, `stamp:${r.stamp.lineBps}:${r.stamp.discountBps}`].join('|');
 }

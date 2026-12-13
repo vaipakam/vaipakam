@@ -11,6 +11,7 @@ import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../
 import { loanRiskKey } from '../risk/keyRisks';
 import { formatBps } from '../ui/format';
 import { lifFeeOf, lifRateText } from '../offers/initiationFee';
+import { stampRows } from '../risk/openingStamp';
 import { coverage, planOf, restOf, walletDrawCeiling, type BorrowNowReview } from './borrowNow';
 
 type Hex = `0x${string}`;
@@ -118,6 +119,9 @@ export function borrowNowReceipt(r: BorrowNowReview, diamond: Hex, meta: TokenMe
     { label: text('borrowNow.rowTerm'), value: { kind: 'text', text: format('borrowNow.termValue', { days: String(t.termDays) }) }, binding: true },
     { label: text('borrowNow.rowInterest'), value: { kind: 'text', text: text('borrowNow.interestValue') }, binding: true },
     { label: text('borrowNow.rowPartial'), value: { kind: 'text', text: text(t.allowsPartialRepay ? 'borrowNow.partialYes' : 'borrowNow.partialNo') }, binding: true },
+    // #4475 — the instant market fills only collateral it prices, so both
+    // figures apply to each loan the borrow opens.
+    ...stampRows('liquid', r.stamp, copy),
   );
 
   const consequences: ReceiptText[] = [

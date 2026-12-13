@@ -33,7 +33,7 @@ const ctx: TicketContext = {
 };
 const NOW = 1_000_000n;
 /** #3327 — the live fees and the signer's cancel floor a review signs against. */
-const TERMS = { treasuryFeeBps: 200n, lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n }, cancelFloor: 0n };
+const TERMS = { treasuryFeeBps: 200n, lif: { baseBps: 20n, baseTermDays: 30n, yearlyBps: 50n, yearDays: 365n }, cancelFloor: 0n, stamp: null };
 
 function draftOf(patch: Partial<TicketInput> = {}) {
   const input: TicketInput = { ...DEFAULT_TICKET, amount: '0.5', collateral: '250', rate: '6', mode: 'sign', ...patch };
@@ -112,6 +112,13 @@ describe('signedOrderFrom', () => {
   it('carries a borrower’s whole collateral as one figure', () => {
     const o = signedOrderFrom(draftOf({ side: 'borrower' }), ME, 1n, TERMS);
     expect(o).toMatchObject({ offerType: '1', collateralAmount: '250000000', collateralAmountMax: '250000000', amount: o.amountMax });
+  });
+
+  it('#4475 — a borrower’s order signs the stamp read with its terms; a lender’s signs none', () => {
+    const stamp = { lineBps: 8_000, discountBps: 350 };
+    expect(signedOrderFrom(draftOf({ side: 'borrower' }), ME, 1n, { ...TERMS, stamp })).toMatchObject({ minLiquidationLtvBps: '8000', maxLiqDiscountBps: '350' });
+    expect(signedOrderFrom(draftOf({ side: 'borrower' }), ME, 1n, TERMS)).toMatchObject({ minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000' });
+    expect(signedOrderFrom(draftOf({ side: 'lender' }), ME, 1n, { ...TERMS, stamp })).toMatchObject({ minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000' });
   });
 
   it('refuses every shape a signed order cannot carry', () => {
