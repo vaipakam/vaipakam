@@ -1142,7 +1142,11 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             }
           : null
         : { binds: postStampBinds, collateralAsset: form.collateralAsset },
-    reviewIlliquidLegs.collateral,
+    // The LIVE answer decides whether a stamp is recorded, as it does in
+    // the signers: the indexer's stored flag stays in the disclosure's
+    // union above, but an offer posted against collateral that is liquid
+    // now must still show (and bind) the figures (Codex #4486 r1).
+    legLiquidity.data?.collateral === true,
   );
 
   // The liquidity query resolves asynchronously — if the illiquid
