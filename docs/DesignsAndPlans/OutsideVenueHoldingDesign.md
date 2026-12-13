@@ -1,6 +1,6 @@
 # Waiting money held in an outside venue: design
 
-**Status:** owner decisions 2026-12-02: a lender may choose to hold their own waiting money in an outside lending venue, and it is brought back when a loan needs it. It is a phase 1 feature, built before the baseline tag. The owner also approved that the first build covers the lending balance only (not a posted offer's backing) and that it includes the standing plan run by a keeper. The security review's conditions of the same day are built in (4.4, 4.5, 4.7, 4.8, 6, 13); its condition on marking down is met by having no mark down that an outsider can cause (4.3, 4.8). Design first, no code yet. Reaches a chain by fresh deploy. Cards: #4168 (contracts), #4169 (keeper passes), #4170 (indexer and app), #4171 (venue list, admission and launch row).
+**Status:** owner decisions 2026-12-02: a lender may choose to hold their own waiting money in an outside lending venue, and it is brought back when a loan needs it. It is a phase 1 feature, built before the baseline tag. The owner also approved that the first build covers the lending balance only (not a posted offer's backing) and that it includes the standing plan run by a keeper. The security review's conditions of the same day are built in (4.4, 4.5, 4.7, 4.8, 6, 13); its condition on marking down is met by having no mark down that an outsider can cause (4.3, 4.8). Design first, no code yet. **Owner decision 2026-12-13:** more venues, so lenders have a choice. Every venue that meets the published criteria may be admitted at launch, several for one asset, each through the timelock with its own low cap; and each lending balance uses one venue at a time, with no split across venues in the first build (2, 4.1, 4.2, 4.7, 4.12). Reaches a chain by fresh deploy. Cards: #4168 (contracts), #4169 (keeper passes), #4170 (indexer and app), #4171 (venue list, admission and launch row).
 **Related:** `LendingBalanceDesign.md` (the one lending balance), `StandardLendingClassesDesign.md` (turn-taking), `InstantMarketDesign.md`, `RateAuctionDesign.md`, `FlashLendingDesign.md`, `VaultOutflowPolicyDesign.md`, `AuditReadinessDesign.md`.
 **Base:** read on main at `1e20e8ce66`.
 
@@ -15,7 +15,8 @@ The lender could do this by hand today: withdraw, place the money in a venue, wa
 ## 2. The rule
 
 1. **The lender chooses, per lending asset.** Nothing is chosen for them and nothing is pre-selected. Off until chosen.
-2. **The venue comes from a short public list.** Each venue is admitted for one asset on one network by a governed, delayed step against published criteria. A user never supplies a venue address.
+2. **The venue comes from a public list.** Each venue is admitted for one asset on one network by a governed, delayed step against published criteria. Several venues may be admitted for one asset, so the lender has a choice. A user never supplies a venue address.
+2a. **One venue at a time.** A lender's lending balance in one asset is held in at most one venue at a time. Moving to another venue is one step. There is no split of one balance across venues in the first build.
 3. **The lender's own vault holds the lender's own shares.** No contract of the platform holds two lenders' shares, and no figure of one lender's holding is ever read for another's fill.
 4. **Only the lending balance may be placed.** Not free balance, not Ready balance, not collateral, not a reserve, not a posted offer's backing, not a bid's held funds.
 5. **A fill brings back exactly what it needs, and measures it.** If the venue does not return that amount in that transaction, that lender's money is skipped with the reason stated. A fill is never made up from anyone else's money, and never from the platform's.
@@ -53,7 +54,13 @@ A venue is a contract that follows the tokenized vault share standard (ERC-4626)
 - It has been reviewed by outside reviewers and has been live for a stated time with a clean record of honouring withdrawals.
 - The measured gas of bringing money back from it is within the allowance of 5.
 
-The criteria and each venue's record against them are published before the proposal's delay starts. The list of venues is published with them. At launch there is at most one venue per asset per network.
+The criteria and each venue's record against them are published before the proposal's delay starts. The list of venues is published with them, each venue named factually.
+
+**Several venues for one asset.** Every venue that meets the criteria may be admitted at launch, each through its own timelock proposal and with its own low cap. Three limits keep the list bounded:
+
+- **A venue appears once per asset** (checked): an entry that repeats a venue already listed for that asset is refused.
+- **At most 8 venues per asset per network**, bounded in code. Every walk over a vault's holdings (a recovery route, a lender's statement) and the keeper's readings then stay bounded.
+- **A venue that places money into another venue on the list** says so in its admission record. The share-of-venue bound counts only what the platform's lenders placed directly, so governance sets both caps with the combined amount in view.
 
 **Settings of a venue**, each bounded in code:
 
@@ -86,18 +93,18 @@ All steps are the owner's own, or a signer's where the account has signers.
 | --- | --- |
 | Place | Moves an amount of the lender's lending balance into an admitted venue. The vault receives the shares. |
 | Bring back | Turns shares back into the asset, into the lender's vault, into the lending balance it came from. Any amount, at any time. |
-| Move | A bring back from one venue and a placement in another, in one transaction. |
+| Move | Brings the whole holding back from its venue and places the amount the lender states in another venue, in one transaction. What is not placed stays in the lending balance. If the bring back is short, the whole Move reverts and nothing changes. |
 | Release the shares | Takes shares out of the holding and leaves them in the vault as the owner's free balance of the share token. From there the owner's ordinary withdrawal applies. This is the way out when a venue does not honour withdrawals. |
 | Set or clear a standing plan | 4.7. |
 
-- A lender may hold one asset in **at most 2 venues** (governed, 1 to 3). Lowering the bound never cuts a holding.
+- **One venue at a time.** A lending balance in one asset has at most one holding, in one venue. A placement into a second venue while a holding in another is open is refused by name; Move is the way to switch. Where the old venue does not return, the lender releases the shares first: the holding is then zero, and a placement in another venue is open.
 - **Placing is an opening step.** It asks the opening rule (the network is open and the Terms are current), the sanctions screen for the owner and the caller, the platform's pause, the asset's pause, and a lock on the account. It is refused while the screen cannot be read. A lock on the account also ends the standing plan (4.7).
 - **Bringing back and releasing ask none of those.** A flagged owner's money still returns to the vault, where the rules for a flagged wallet hold it.
 - The choice is per lending asset, not per slot, because a slot holds no money (#3811).
 
 ### 4.3 The record of a holding
 
-Per owner, asset and venue the platform keeps three figures:
+Per owner and asset the platform keeps one holding: its venue and three figures:
 
 - **Shares**: the shares of this holding in the owner's vault, as measured when they arrived.
 - **Placed**: the amount that went in, for the owner's own record.
@@ -112,7 +119,7 @@ Rules:
    - the venue's **haircut**, set at once by the pauser or the admin, lowers what every holding in it counts for;
    - a return at a fill is **measured**, so a holding that cannot give its counted figure is skipped, and the shares that leave are capped at the holding (4.4), so no more is ever drawn than the holding has;
    - the lender's own bring back writes the measured result.
-5. **Fillable** is the lender's lending balance plus, for each holding whose venue is not marked "not counted", its counted figure less the venue's haircut. It is computed from stored figures only.
+5. **Fillable** is the lender's lending balance plus, where the lender's holding in that asset is in a venue not marked "not counted", its counted figure less the venue's haircut. It is computed from stored figures only.
 
 The margin exists because a venue's exit can round, charge a named fee, or return slightly less than a preview says. With it, a holding whose venue is sound always covers its counted figure.
 
@@ -135,7 +142,7 @@ Every step runs under the Diamond's one reentrancy guard, so a call back into th
 There is one place where a fill asks a lender's balance for money. Today it reads "take the amount from the lending balance, or refuse". It becomes:
 
 1. If the lending balance covers the amount, nothing else happens. A lender with no holding pays no more gas than today.
-2. Otherwise the shortfall is brought back from the lender's holdings, in the lender's own order (the plan's order, or the order of placement), each venue asked for no more than its counted figure and handed no more than its return gas.
+2. Otherwise the shortfall is brought back from the lender's one holding in that asset, asked for no more than its counted figure and handed no more than its venue's return gas. A source makes at most one return.
    - **Before each return the fill checks the gas it has left.** Where less remains than the venue's return gas plus the cost of finishing the fill, the whole call reverts with a named error and no source is skipped. Otherwise whoever sends the transaction could choose which lender is passed over by setting the gas, and in a class line could spend a head's looks at will. A skip is only ever the venue's own answer with its full return gas in hand.
    - **The fill's prices are read first.** The one price read per asset of the transaction (#3987) is taken before the first venue call, so venue code cannot move a price the fill reads afterwards. The liquidity probe still reads live state, which is why admission requires fixed or delayed venue code.
 3. If the shortfall arrived in full, measured, it joins the lending balance and the fill goes on exactly as today.
@@ -173,11 +180,11 @@ What a refused draw means depends on the route, and is what each route already d
 
 Without a plan, money that comes back from a repaid loan waits in the vault until the lender places it again by hand.
 
-- A lender may set, per asset, **a plan**: up to the allowed number of venues, the part each takes, and an amount to keep in the vault.
-- **Anyone may run it** (`runVenuePlan(owner, asset)`): it places what the lending balance holds above the kept amount, in the stated parts. It runs at most once an hour for one lender and asset, and only when there is at least a venue's smallest placement to place.
-- **A run that cannot go ahead is skipped with a reason and never reverts**: the venue is stopped, a cap is reached, the owner is flagged, the Terms are not current, the platform or the asset is paused.
+- A lender may set, per asset, **a plan**: one venue and an amount to keep in the vault. Setting a plan whose venue differs from an open holding's venue is refused by name; the owner moves the holding first.
+- **Anyone may run it** (`runVenuePlan(owner, asset)`): it places what the lending balance holds above the kept amount, in the plan's venue. It runs at most once an hour for one lender and asset, and only when there is at least a venue's smallest placement to place.
+- **A run that cannot go ahead is skipped with a reason and never reverts**: the venue is stopped, not counted or removed, a cap is reached, the owner is flagged, the Terms are not current, the platform or the asset is paused.
 - **A lock on the account ends the plan**, as it ends priced settings. A lock usually means a key is suspected, and a plan set by that key must not start again by itself when the lock lifts. The owner sets it again.
-- **The plan never moves money between venues and never brings money back.** Only the owner does that.
+- **The plan never moves money between venues, never changes its venue and never brings money back.** Only the owner does that.
 - **It never runs inside a repayment, a claim or any close-out.** No step that ends a loan calls a venue. Money returns to the vault, and the plan is a separate transaction that the keeper sends.
 - On a protected account, setting a plan or changing it so that more can be placed waits the account's own delay. Clearing it is immediate.
 
@@ -214,11 +221,29 @@ Without a plan, money that comes back from a repaid loan waits in the vault unti
 - One event each for a plan set, cleared and skipped (with its reason), for a reading, and for every change to the list or to a venue's settings (with who and why).
 - Views: a holding's three figures; a lender's holdings; the list with each venue's settings, state and last reading; fillable. A display view may ask the venue what the shares would fetch now. It is marked as an estimate, and no rule reads it.
 
+### 4.12 Several venues, and what each one costs
+
+One venue per lending balance keeps everything a fill does as it was designed for one venue: a source makes at most one return, the record is one holding per owner and asset, and the gas bounds of 5 hold as measured. Several venues for one asset add no code. The holding host, the list, the adapter and the return are the same for every venue, and a fill asks only the venue of the source it fills, so the number of venues on the list changes nothing a fill reads or pays.
+
+What each venue added does cost, per network:
+
+| Part | Cost per venue | Who |
+| --- | --- | --- |
+| The admission record | The published record against each criterion of 4.1: outside reviews, time live and its withdrawal record, proxy, implementation and upgrade delay, its fee and rounding against the margin, the supply floor, and the measured return gas on a fork of the network. Then one timelock proposal and one settings row. Estimate: one to two days of governance work | Governance (#4171) |
+| Readings | One `readVenue` when due: every 15 minutes for a venue with holdings, hourly for one without. Estimate 50,000 to 120,000 gas a reading, by the venue's own cost; at the 15-minute pace, at most 96 a day. Small on the rollups; on Ethereum it is the line to watch, and the keeper's pace there is a setting | Keeper (#4169) |
+| The upgrade watch | For a venue that is a proxy: a watch of its scheduled upgrades, read off chain, no gas. An alert, and a fresh run of the venue's tests below, before an upgrade takes effect | Keeper (#4169) |
+| Failed-return alerts | One alert stream per venue | Keeper (#4169) |
+| Tests | A fork test per venue: place, bring back, a return at a fill within its return gas, an exit at the margin's edge; and its gas-suite row, from which its return gas is set. Repeated when the venue's implementation changes | Contracts (#4168), governance runs it for admission |
+| The app and the indexer | A list row with the venue's own rate source and time, its terms link, and a check of its brand rules before its name or any logo appears | Indexer and app (#4170) |
+| Operations | The pauser's runbook names each venue's stop, haircut and "not counted" steps | Governance |
+
+**Not per venue:** the contracts, the audit scope (one standard interface, one adapter), a fill's gas and reads, and the lender's record.
+
 ## 5. Gas
 
 Estimates from today's measured figures. The gas suite measures them before the bound of any network is set, and the bound follows the measurement.
 
-- **A fill that needs nothing from a venue costs what it costs today**, plus one comparison.
+- **A fill that needs nothing from a venue costs what it costs today**, plus one comparison. A source makes at most one return (one venue per lending balance), however many venues the list holds.
 - **A return at a fill** costs the platform's own part, about 100,000 to 130,000 gas (the call to the host, the vault's swap with its four balance reads and two allowances, the adapter, the two record writes and the event), plus the venue's own withdrawal. A simple lending venue withdraws for about 150,000 to 300,000; a venue that spreads money over several markets costs more. Admission requires a measured return within the venue's return gas, which is at most 600,000.
 - **Against the budgets.** The gas rule is the suite's own: the measured cost of the route, plus the 500,000 of one price read kept in hand, must be within 80% of the smallest transaction limit, which is 13,421,772 on the networks with a limit of 16,777,216. A return adds its full return gas, because the fill must hold it in hand before the call (4.5), plus the platform's own part.
   - **Two sources:** 12,621,000 + 500,000 leaves about 300,000. No return fits, at any admissible venue.
@@ -246,16 +271,19 @@ Estimates from today's measured figures. The gas suite measures them before the 
 | Fills keep being sized against a venue that has lost value, until the pauser acts | Each such fill is skipped on the measured return and costs the sender a look, never a lender's money. The keeper alerts on a fall and on repeated failed returns |
 | Bringing back adds the venue's earnings to the lending balance without the lender going to the back of a line | True, and bounded by what the venue earned on that lender's own money. Stated |
 | The platform's lenders together are too large a part of a venue | The share-of-venue bound refuses the placement |
+| Several venues for one asset | A fill asks only the venue of the source it fills, so one venue failing never touches a lender in another. Each venue has its own cap, haircut, stop and readings |
+| A venue that places money into another venue on the list | Its admission record says so, and governance sets both caps with the combined amount in view. A loss in the inner venue shows in both venues' readings and stops both for new placements |
+| More venues to watch | The list is bounded at 8 per asset per network. Each venue has its own readings, upgrade watch and alerts (4.12) |
 
 **What stays true.** After any sequence of placements, returns, bring backs and releases: each vault's shares of a venue are at least the sum of its holdings' shares; no holding's counted figure is above what was placed in it; nothing rests in the Diamond or in the adapter; no counted figure points at shares the vault no longer holds, whatever route they left by (13); and no lender's holding changed in a transaction that was not that lender's own step, that lender's own fill, or a run of that lender's own plan.
 
 ## 7. Size, time, who builds, and the switch
 
-- **Size (estimate).** About 1,300 lines of contract: the holding facet with its internal return, the list and settings facet, one library, the adapter, storage, and the changes at the draw, the previews, the ledger and the feed. That is about 2.4% on top of the phase 1 scope. No change to the vault's code.
+- **Size (estimate).** About 1,250 lines of contract (one venue per lending balance takes the split across venues and its order out): the holding facet with its internal return, the list and settings facet, one library, the adapter, storage, and the changes at the draw, the previews, the ledger and the feed. That is about 2.4% on top of the phase 1 scope. No change to the vault's code.
 - **Time (estimate).** Two to three weeks for the contracts with their tests and review rounds. The keeper passes, the indexer and the app run beside it.
 - **The baseline tag.** By itself this feature adds two to three builder-weeks before the tag. The owner's decision of the same day that floating-rate loans are not adopted for now takes more than that out of the same builders' queue (the floating loan core, its Auto-lend part, make room and notice to leave), so the estimate for the tag stays at early to mid February 2027.
 - **Who builds.** The contracts: the Auto-lend builder, who owns the lending balance and the slot fill. The two keeper passes: the keeper builder. The lender's screens and the holdings in the statement: the indexer and app builder. The published criteria, the admission proposals and the launch row: governance.
-- **The switch.** Recommended: **on at mainnet**, with the contract's own default off so a deployment that misses its configuration fails closed, and a row in the launch check. The switch alone does nothing: a network offers the choice only where a venue has been admitted through the timelock against the published criteria. Caps start low and are raised by governance. On a testnet the list holds a plain test venue over a test asset, named as a test venue.
+- **The switch.** Recommended: **on at mainnet**, with the contract's own default off so a deployment that misses its configuration fails closed, and a row in the launch check. The switch alone does nothing: a network offers the choice only where a venue has been admitted through the timelock against the published criteria. Every venue that meets the criteria may be admitted, each with a low cap that governance raises. On a testnet the list holds a plain test venue over a test asset, named as a test venue.
 
 ## 8. What the app must say
 
@@ -267,8 +295,10 @@ These are rules for the app and the user guide, part of the definition of done o
 4. Show, for each holding: the shares, what was placed, what counts toward a fill, and what the shares would fetch now, marked as an estimate with its time.
 5. Show what the choice costs: the margin, and the smaller amount available for a loan of one transaction.
 6. Venues are named factually and never as partners. No venue's logo without its brand rules allowing it.
-7. Nothing is pre-selected: no venue, no split, no plan.
+7. Nothing is pre-selected: no venue and no plan.
 8. The lender's copy never says "deposit", "yield" or "pool". It says where the money is held, under whose terms, and what was received.
+9. **The list of venues for an asset** shows every admitted venue as facts: its name, its rate as its own figure with source and time, its terms link, the four risks, and the room left under its cap. It is in a neutral order (by name), and the lender may sort by a column. No venue is marked best, recommended or default, and none is put first by the platform's choice.
+10. A lender with an open holding is offered Move, not a second placement, and the app says that a lending balance uses one venue at a time.
 
 ## 9. Statements
 
@@ -295,7 +325,10 @@ Drafted for the owner's approval, as text, in the specification drafts. In summa
 12. A venue marked "not counted": its lenders' fillable falls, no return is attempted, a member below the class's smallest amount leaves the line by the ordinary ground, and bringing back still works.
 13. Bringing back works while the platform is paused, while the asset is paused, for a flagged owner, for a stopped venue, for a removed venue and on a closing network.
 14. Releasing the shares lowers the holding in proportion and leaves the shares as the owner's free balance.
-15. A plan run places the parts stated above the kept amount; a second run within the hour is skipped; each skip reason is reached; a run never reverts.
+15. A plan run places what is above the kept amount in the plan's one venue; a second run within the hour is skipped; each skip reason is reached, including a plan's venue that is stopped, not counted or removed; a run never reverts. A plan whose venue differs from an open holding's venue is refused.
+26. One venue at a time: a placement into a second venue while a holding is open is refused by name. Move brings the whole holding back and places the stated amount in the new venue in one transaction, and a short bring back reverts the whole Move. After a release of the shares, a placement in another venue is open.
+27. Two venues for one asset, one lender in each: a fill of one lender asks only that lender's venue, and a failed return from one venue never touches the other lender.
+28. The list: an entry that repeats a venue already listed for the asset is refused, and so is a ninth venue for one asset.
 16. A reading below the last one stops the venue; a rise above the bound stops it; a rise within the bound does not. No reading, and no sequence of readings, changes any counted figure, and no step open to anyone lowers one. A stop caused by a rise lifts after two readings inside the band; one caused by a fall does not.
 17. The two bounds: on a network where both are 1, a second source after a return, and a source needing a return after another source was filled, are each skipped with that reason; a borrow from one source with one return fills.
 18. The balance statement of section 6 holds after a random sequence of every step.
@@ -321,13 +354,16 @@ Drafted for the owner's approval, as text, in the specification drafts. In summa
 9. **Cover a posted lender offer's backing as well.** Not in the first build (owner, 2026-12-02): each posted offer has its own lien, and its accept path sits in a facet with no room left. A lender who wants this lends through a slot, which serves the same borrowers.
 10. **Take a referral fee or a share of what the venue pays.** Refused: the platform would then earn from where a user's money is held.
 11. **Let the lender name any venue.** Refused: a user-supplied address is a call to unknown code from inside a fill.
+12. **At most one venue per asset per network at launch** (the earlier recommendation). Replaced by the owner's decision of 2026-12-13: more venues give lenders a choice. Each venue adds the costs of 4.12, not code.
+13. **Split one lending balance across several venues** (the earlier design allowed two, with a plan stating each part). Not in the first build (owner, 2026-12-13): a source would make more than one return, a fill would need an order across venues, and the record would hold several holdings per asset. A lender switches venue with Move.
 
 ## 12. Recommendation
 
-Build it as designed: one standard interface, the lender's own shares in the lender's own vault, a stored counted figure with a margin, the return at the one draw with a skip on failure, and a standing plan run by a keeper. Switch it on at mainnet with at most one venue per asset per network, admitted through the timelock, with low caps.
+Build it as designed: one standard interface, the lender's own shares in the lender's own vault, a stored counted figure with a margin, the return at the one draw with a skip on failure, and a standing plan run by a keeper. Switch it on at mainnet with every venue that meets the published criteria, several for one asset where they qualify, each admitted through the timelock with its own low cap, and one venue at a time for each lending balance.
 
 ## 13. Settled with the security review, and what stays open
 
 1. **Recovery routes of a secured vault (settled).** A holding is treated as the lending balance it came from: it is brought back first, and where the venue does not return it the shares move with the vault's other assets. Whatever the route, the holding record ends at zero for any shares that leave the vault, so a counted figure never points at shares the vault no longer holds. Each route is tested (test 23). The wording goes into the vault's recovery statements before the contracts merge.
 2. **A lock on the account (settled).** A lock ends the plan (4.7).
 3. **Posted offers** (alternative 9) stay out of the first build. If the owner wants them covered later, it is a separate card.
+4. **Several venues (settled 2026-12-13).** The security conditions were read against several venues for one asset. Each was already per venue or per movement, and none assumed a single venue. Two follow from the change and are built in: the bound of 8 venues per asset keeps every walk over a vault's holdings bounded, including a recovery route's, with the detached holdings of `OutsideVenueOfferBackingDesign.md` kept one per owner, asset and venue (its 4.6); and a venue that places into another listed venue is named in its admission record (4.1). One venue per lending balance removes the case of several returns from one source.
