@@ -13,7 +13,7 @@ import { erc20Abi, parseEther, type Hex } from 'viem';
 import { WETH, postLenderOffer } from '@vaipakam/anvil-harness/lending';
 import type { Page } from '@playwright/test';
 import { increaseTime, mine } from '../lib/anvil';
-import { scenario } from '../lib/chain';
+import { holdBelowBlueChip, scenario } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
 
@@ -45,6 +45,8 @@ test('taking an offer the risk level does not cover: the review raises it in pla
   const offerId = await postLenderOffer(sc, { lender: 'lender', principalWeth: '0.3', collateralTliq: '1500', rateBps: 500, days: 30 });
   await sc.diamondWrite('lender', 'setVaultRiskTier', [1]);
   await sc.diamondWrite('admin', 'setRiskAccessGateEnabled', [true]);
+  // #4083 — tLIQ held below blue-chip, so the pair needs the broad-liquid level.
+  await holdBelowBlueChip(sc, tliq);
   expect(
     Number(
       await sc.read('pairRequiredRiskLevel', [
@@ -108,6 +110,7 @@ test("posting a request while a raise waits out the protocol's waiting period: t
   const borrower = accountFor('borrower').address;
   await sc.diamondWrite('admin', 'setRiskAccessGateEnabled', [true]);
   await sc.diamondWrite('admin', 'setRiskAccessUnlockCooldown', [3600n]);
+  await holdBelowBlueChip(sc, tliq);
   await sc.write('borrower', tliq, MINT_ABI, 'mint', [borrower, parseEther('1000')]);
   await sc.write('borrower', tliq, erc20Abi, 'approve', [sc.diamond, 0n]);
 
@@ -141,6 +144,10 @@ test("posting a request while a raise waits out the protocol's waiting period: t
   // Once the period has passed on chain, the review clears by itself.
   await increaseTime(3601);
   await mine(2);
+  // The clock move stamped the fixture's top tier again (lib/anvil.ts); hold
+  // tLIQ below blue-chip once more, so the review clears because the level
+  // took effect and not because the pair stopped needing it.
+  await holdBelowBlueChip(sc, tliq);
   await expect(flow.getByTestId('risk-gate')).toHaveCount(0, { timeout: 60_000 });
   await expect(flow.getByTestId('request-consent')).toBeVisible();
 });

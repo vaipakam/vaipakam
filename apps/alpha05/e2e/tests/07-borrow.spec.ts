@@ -19,6 +19,7 @@ async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
+const BURN = '0x000000000000000000000000000000000000dEaD';
 const MINT_ABI = [{ type: 'function', name: 'mint', stateMutability: 'nonpayable', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [] }] as const;
 
 async function pickPair(page: Page, lending: Hex, collateral: Hex): Promise<void> {
@@ -128,10 +129,16 @@ test('a borrower takes a lender offer whole: signed terms, an exact approval, an
 test('a wallet without the collateral is told the shortfall and cannot confirm, until it is funded', async ({ launchWallet }) => {
   const sc = scenario();
   const tliq = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).liquidToken;
-  // More collateral than the wallet holds now, whatever earlier specs left it.
+  // More collateral than the wallet holds. #4164: the offer must stay inside
+  // the platform's pledged-total limit for tLIQ, so it cannot simply ask for
+  // millions more than whatever earlier specs left the wallet. The wallet's
+  // tLIQ is sent away first (the chain is reverted after the test), and the
+  // offer asks for an amount that fits the limit.
   const visitor = accountFor('visitor').address;
-  const held = (await sc.pub.readContract({ address: tliq, abi: erc20Abi, functionName: 'balanceOf', args: [visitor] })) / 10n ** 18n;
-  const needed = held + 9_000_000n;
+  const held = await sc.pub.readContract({ address: tliq, abi: erc20Abi, functionName: 'balanceOf', args: [visitor] });
+  if (held > 0n) await scenario({ borrower: 'visitor' }).write('borrower', tliq, erc20Abi, 'transfer', [BURN, held]);
+  expect(await sc.pub.readContract({ address: tliq, abi: erc20Abi, functionName: 'balanceOf', args: [visitor] })).toBe(0n);
+  const needed = 1_500n;
   const offerId = await postLenderOffer(sc, { lender: 'lender', principalWeth: '0.05', collateralTliq: needed.toString(), rateBps: 300, days: 7 });
   const { page, flags } = await launchWallet('visitor');
   await page.goto('/borrow');

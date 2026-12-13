@@ -22,13 +22,12 @@
  * after each test.
  */
 import { erc20Abi, parseEther, type Hex } from 'viem';
-import { stampFixtureConfidence } from '@vaipakam/anvil-harness/fixture';
 import { WETH } from '@vaipakam/anvil-harness/lending';
 import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
 import { NO_COLLECTION, NO_RATE_LINK } from '@vaipakam/lib/signedOfferWire';
 import { orderHashOf, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from '../../src/shared/desk/signedOrder';
-import { scenario } from '../lib/chain';
+import { holdBelowBlueChip, scenario } from '../lib/chain';
 import { postSignedOrder } from '../lib/stub';
 import { accountFor, type Role } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
@@ -205,15 +204,8 @@ test('a fill the risk level does not cover: the protocol’s preview names whose
   const head = await sc.pub.getBlock({ blockTag: 'latest' });
   const until = String(Math.max(Number(head.timestamp), Math.floor(Date.now() / 1000)) + 7 * 86_400);
 
-  // #4083 — the fixture gives tLIQ the top confidence tier, under which its
-  // deep pools read as blue-chip and every vault's level covers the pair.
-  // Held and proven one step lower, tLIQ is a liquid asset that is not
-  // blue-chip, so the pair needs the broad-liquid level this test is about
-  // (the chain is reverted after the test, so no other spec sees it).
-  await stampFixtureConfidence(sc.node.url, sc.diamond, [tliq], 2);
-  const tier = Number(await sc.read('getEffectiveLiquidityTier', [tliq]));
-  expect(tier).toBeGreaterThanOrEqual(1);
-  expect(tier).toBeLessThan(3);
+  // #4083 — tLIQ held below blue-chip, so the pair needs the broad-liquid level.
+  await holdBelowBlueChip(sc, tliq);
 
   // Neither the maker's level nor the taker's covers the pair at first.
   const free = parseEther('0.05');
