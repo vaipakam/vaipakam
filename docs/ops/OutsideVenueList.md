@@ -1,0 +1,124 @@
+# Outside venues: admission criteria and the venue list
+
+A lender may hold waiting money in an outside venue from this list (design:
+[`OutsideVenueHoldingDesign.md`](../DesignsAndPlans/OutsideVenueHoldingDesign.md),
+4.1 and section 7). This page publishes the criteria a venue must meet and
+each candidate's record against them. It is published before any admission
+is proposed, and every admission goes through the timelock with its own low
+cap. A venue is named here by what it is; naming it is not a recommendation
+to any user.
+
+Status of this page: **review of candidates, no venue admitted yet.** No
+admission proposal has been queued. A record marked "to confirm on chain" is
+not yet known and is not assumed.
+
+## 1. The criteria
+
+A venue is admitted for one asset on one network. More than one venue may be
+admitted for the same asset on a network, so that lenders have a choice
+(owner decision 2026-12-13); each venue still offers one asset.
+
+| # | Criterion | How it is checked |
+| --- | --- | --- |
+| C1 | The venue follows the tokenized vault share standard (ERC-4626) and its underlying asset is exactly the lending asset | Checked by the admission step |
+| C2 | The asset is one the instant market admits (the top-tier set a flash loan uses) | Checked by the admission step |
+| C3 | Placing and bringing back are immediate: no queue, no waiting period, no lockup | Record; a withdrawal limited by the venue's free liquidity is stated as such |
+| C4 | No fee on entry or exit, or a fee the record names and the margin covers | Record |
+| C5 | Shares do not rebase and carry no transfer hook | Record |
+| C6 | The venue's code is fixed, or changes only after a delay at least as long as the platform's own standard delay (7 days). A proxy's implementation and upgrade delay are recorded | Record; the admitted code is checked at every placement and return |
+| C7 | Total assets and share supply above a stated floor | Checked at admission and at each placement |
+| C8 | Reviewed by outside reviewers, and live for a stated time with a clean record of honouring withdrawals | Record |
+| C9 | The measured gas of bringing money back is within the return gas, at most 600,000 | Measured by the gas suite before the proposal |
+
+A venue whose money can be taken to absorb another party's losses is out,
+whatever else it meets.
+
+## 2. Candidates
+
+The networks are the mainnet set: Ethereum, Base, Polygon, Arbitrum,
+Optimism and BNB Chain. For every candidate, the venue address, the
+implementation behind a proxy, the size against the floor (C7) and the
+measured return gas (C9) are **to confirm on chain** before a proposal, and
+are filled in here when they are.
+
+### 2.1 Aave v3, through its ERC-4626 wrapper ("wrapped aToken", stataToken)
+
+| Criterion | Record |
+| --- | --- |
+| C1 | Yes: the wrapper is an ERC-4626 vault over one aToken. Per asset and network, to confirm on chain |
+| C3 | No queue. Bringing back is limited by the free liquidity of the Aave market; at full use a return fails and the fill skips that source |
+| C4 | No entry or exit fee. Aave keeps a reserve share of the interest |
+| C5 | The wrapper's shares do not rebase (the aToken underneath does) |
+| C6 | **Not met as the criterion is written.** The wrapper is an upgradeable proxy owned by Aave governance (Level 1). A Level 1 change needs a 1-day voting delay, a 3-day vote and a 1-day timelock, so about 5 days pass from proposal to execution, under the platform's 7 |
+| C8 | Formal verification of the wrapper is published; Aave v3 has run since 2022 |
+| Networks | Aave v3 runs on all six; each wrapper address to confirm on chain |
+| **Status** | **Held.** Admissible only if the delay criterion is read as "a public change notice at least as long as the platform's reaction time", with the upgrade watch and the pauser's "not counted" step. That reading is a design question, raised with the design thread; it is not assumed here |
+
+### 2.2 Morpho vaults (MetaMorpho v1.1)
+
+| Criterion | Record |
+| --- | --- |
+| C1 | Yes: each vault is an ERC-4626 vault over one asset |
+| C3 | No queue. Bringing back is limited by the free liquidity of the markets the vault lends to |
+| C4 | No entry or exit fee. The vault owner may take a performance fee of up to 50% of the interest |
+| C5 | Shares do not rebase |
+| C6 | Met for the code: vaults are immutable instances. The vault's curator can change where money is lent: adding a market or raising a cap waits the vault's own timelock (1 day to 2 weeks, set per vault); lowering a cap and reallocating are immediate. **Only a vault whose timelock is at least 7 days is a candidate**, so its lending cannot widen faster than the platform can react |
+| C8 | The vault code is reviewed by outside reviewers and formally verified; each vault's own time live and record to confirm |
+| Networks | Ethereum and Base confirmed; Polygon, Arbitrum and Optimism are named by Morpho for vault deployments, to confirm on chain; BNB Chain not found |
+| **Status** | **Candidate per vault.** No vault is picked yet. Each needs its curator, timelock, markets and size recorded before a proposal |
+
+### 2.3 Euler v2 vaults (Euler Vault Kit)
+
+| Criterion | Record |
+| --- | --- |
+| C1 | Yes: each vault is an ERC-4626 vault over one asset |
+| C3 | No queue. Bringing back is limited by the vault's free liquidity |
+| C4 | No entry or exit fee; an interest fee per vault to record |
+| C5 | Shares do not rebase |
+| C6 | Depends on the vault. A vault is created upgradeable or immutable. **Only an immutable vault, or one whose upgrade admin and governor both act only through a timelock of at least 7 days, is a candidate.** A vault governor's emergency roles may only tighten (lower caps, pause) |
+| C8 | The vault kit is reviewed by outside reviewers; each vault's time live and record to confirm |
+| Networks | To confirm on chain for each of the six |
+| **Status** | **Candidate per vault.** No vault is picked yet |
+
+### 2.4 Sky and Spark savings (USDS and DAI only)
+
+| Criterion | Record |
+| --- | --- |
+| C1 | On Ethereum, sUSDS (over USDS) and sDAI (over DAI) are ERC-4626 vaults. On Base and Arbitrum, sUSDS is a plain bridged token with no ERC-4626 functions, and the Optimism savings deployment is withdrawal-only |
+| C2 | Whether USDS and DAI are in the instant market's top-tier set is checked at admission; if not, there is nothing to admit |
+| C3 | No queue on Ethereum |
+| C4 | No entry or exit fee |
+| C5 | Shares do not rebase |
+| C6 | sUSDS is an upgradeable contract governed by Sky governance; its upgrade delay is to confirm against the 7-day criterion. sDAI's upgradeability is to confirm |
+| C8 | To record |
+| Networks | Ethereum only. Out on Base, Polygon, Arbitrum, Optimism and BNB Chain |
+| **Status** | **Candidate on Ethereum**, subject to C2 and C6 |
+
+### 2.5 Compound III
+
+Compound III's market token is not an ERC-4626 vault, so it is considered
+only through a reviewed ERC-4626 wrapper. The wrapper published by Compound
+(CometWrapper) is ERC-4626 and sits behind an upgradeable proxy governed by
+Compound governance; its mainnet deployments are listed by its authors as
+upcoming, and no outside review is named.
+
+**Status: out until** a wrapper is deployed on a network, reviewed by
+outside reviewers, and its upgrade path meets C6.
+
+### 2.6 Not admissible
+
+| Venue | Reason |
+| --- | --- |
+| Liquity stability pool | Deposits absorb liquidations, so a lender's money can be taken for another party's loss; not an ERC-4626 vault |
+
+## 3. What happens next
+
+1. On chain, for each candidate: the address, the proxy and implementation,
+   the upgrade or vault timelock, the size against the floor, and the
+   asset's tier. Each record above is filled in.
+2. The gas suite measures the return gas of each candidate (C9).
+3. Each venue that meets every criterion gets its own admission proposal
+   through the timelock, with a low cap, published here before its delay
+   starts.
+4. On testnets the list holds a plain test venue over a test asset, named
+   as a test venue.
