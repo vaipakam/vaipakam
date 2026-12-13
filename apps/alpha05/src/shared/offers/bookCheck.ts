@@ -158,6 +158,15 @@ export async function readBookChecks(c: PublicClient, diamond: Hex, ids: readonl
   return out;
 }
 
+/** One row's reading from the check's result: undefined while it is first
+ *  read, null when the read (or its latest refresh) failed, so a failed
+ *  refresh never leaves an older answer standing as if it were current. */
+export function readingFor(checks: { data: Map<string, ChainReading> | null; state: 'reading' | 'ready' | 'failed'; error: string | null }, id: bigint): ChainReading | undefined {
+  if (checks.error !== null || checks.state === 'failed') return null;
+  if (checks.data === null) return undefined;
+  return checks.data.get(id.toString()) ?? null;
+}
+
 /** Every offer in `rows` as the chain reads it, on `chain`. */
 export function useBookChecks(chain: SupportedChain, rows: readonly BookRow[]) {
   const ids = [...new Set(rows.map((r) => r.id.toString()))].sort();

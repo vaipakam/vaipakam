@@ -12,7 +12,7 @@ import { useWorldRail } from '../reads/world/WorldRailContext';
 import { formatUtc, shortAddress } from '../ui/format';
 import { useNow } from '../ui/useNow';
 import { listedInBook, useBookLinks } from './bookLinks';
-import { checkRow, useBookChecks, type BookField, type CheckedRow } from './bookCheck';
+import { checkRow, readingFor, useBookChecks, type BookField, type CheckedRow } from './bookCheck';
 import { readChainBook } from './chainBook';
 import { useChainRead } from '../reads/chainRead';
 import { BOOK_SIDES, BOOK_TABS, inBook, lapsed, readBookPage, type BookKind, type BookSide, type BookTab } from './book';
@@ -102,9 +102,7 @@ export function OfferBook({ viewer, rentals = false, empty, token = null, onShow
   const listed = kept.map((r): CheckedRow => {
     // The chain-read book is the chain's own answer.
     if (fromChain) return { row: r, status: 'checked', disagrees: [], chainState: null };
-    // A failed check read leaves every row unchecked, never pending forever.
-    const reading = checks.data ? (checks.data.get(r.id.toString()) ?? null) : checks.state === 'failed' ? null : undefined;
-    return checkRow(r, reading);
+    return checkRow(r, readingFor(checks, r.id));
   });
   const rows = listed.filter((c) => inBook(c.row, { tab, side, hide: hideMine ? viewer : null, token }));
   /** What this tab holds before the side and hide-mine filters: the book is

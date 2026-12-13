@@ -64,7 +64,7 @@ vi.mock('./reads', () => ({
 }));
 
 const { chainBookRow } = await import('./chainBook');
-const { bookFingerprint, checkRow, indexDisagreement, readBookChecks } = await import('./bookCheck');
+const { bookFingerprint, checkRow, indexDisagreement, readBookChecks, readingFor } = await import('./bookCheck');
 
 /** The index's row for an offer the chain stores as `o`. */
 const indexRow = (o: StoredOffer) => ({ ...chainBookRow(o), kind: 'plain' as const, moved: false, makerTerms: 'current' as const });
@@ -153,6 +153,15 @@ describe('index disagreement (#4427 item 6)', () => {
     expect(checkRow(filed, { stored: offer(9n, { interestRateBps: 700n, interestRateBpsMax: 700n }), state: 'open' }).disagrees).toEqual(['rate']);
     // ...and this poll's read failed: the index's figures are shown as unchecked, not as agreement.
     expect(checkRow(filed, null)).toEqual({ row: filed, status: 'unread', disagrees: [], chainState: null });
+  });
+
+  it('a failed refresh marks rows unread even where an older answer is kept', () => {
+    const data = new Map([['3', { stored: offer(3n), state: 'open' as const }]]);
+    expect(readingFor({ data, state: 'ready', error: null }, 3n)).toEqual({ stored: offer(3n), state: 'open' });
+    expect(readingFor({ data, state: 'ready', error: 'rpc down' }, 3n)).toBeNull();
+    expect(readingFor({ data: null, state: 'failed', error: 'rpc down' }, 3n)).toBeNull();
+    expect(readingFor({ data: null, state: 'reading', error: null }, 3n)).toBeUndefined();
+    expect(readingFor({ data, state: 'ready', error: null }, 4n)).toBeNull();
   });
 
   it('reads each offer and its state, entering what could not be read as unread', async () => {
