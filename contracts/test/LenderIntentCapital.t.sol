@@ -31,6 +31,7 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
@@ -783,6 +784,32 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         LenderIntentFacet(address(diamond)).rollIntentLoan(loanId);
         assertGt(_capital(), PRINCIPAL, "the owner always may");
+    }
+
+    /// @dev #3934 (K3), PLT-065 — turning "lend again what comes back" on
+    ///      widens the slot's standing commitment, so it asks the strict
+    ///      screen; turning it off narrows it and stays open while the screen
+    ///      cannot be read.
+    function test_relendReturns_onAsksTheStrictScreen() public {
+        _setIntent();
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setRevertOnRead(true);
+
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, false);
+        (bool on,) = LenderIntentViewFacet(address(diamond)).getRelendReturns(lender, mockERC20, mockCollateralERC20, 0);
+        assertFalse(on, "off is set while the screen is unreadable");
+
+        vm.prank(lender);
+        vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, true);
+
+        m.setRevertOnRead(false);
+        vm.prank(lender);
+        LendingBalanceFacet(address(diamond)).setRelendReturns(mockERC20, mockCollateralERC20, 0, true);
+        (on,) = LenderIntentViewFacet(address(diamond)).getRelendReturns(lender, mockERC20, mockCollateralERC20, 0);
+        assertTrue(on, "on is set once the screen reads clean");
     }
 
     /// @dev #3934 (K3) — the choice survives a terms change and is cleared by

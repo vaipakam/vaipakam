@@ -179,6 +179,12 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (!s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot].active) revert LenderIntentFacet.LenderIntentNotActive();
+        // PLT-065 — turning it on lets anyone lend again what comes back, a
+        // wider standing commitment, so it asks the strict screen; turning it
+        // off narrows the slot and takes the fail-open one. An explicit "on"
+        // is widening even where the unset default was already on: it holds
+        // across a later change of the slot's end date.
+        LibVaipakam.assertSettingScreen(msg.sender, enabled);
         s.relendReturns[msg.sender][lendingAsset][collateralAsset][slot] =
             enabled ? LibIntentTerms.RELEND_ON : LibIntentTerms.RELEND_OFF;
         emit RelendReturnsSet(msg.sender, lendingAsset, collateralAsset, slot, enabled);
