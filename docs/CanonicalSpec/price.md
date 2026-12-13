@@ -3991,13 +3991,12 @@ recorded.
 **When:** it reads a figure the loan did not record.
 
 These are read at that moment, for every loan: the prices, at the loan's price version (PRC-253);
-whether collateral can be sold, and the depth a sale meets (PRC-514, PRC-534); the tier and the
-calm test that a tight floor reads (PRC-641, PRC-650); and every figure of the liquidity test
-(PRC-550).
-They describe the market of that moment, so a sale respects the depth there is.
-Three settings are read at the sale as well, for every loan: the calm bound [PRM-080], the
-coverage [PRM-081] and the tight floor of each tier [PRM-082].
-A change of any of these reaches an open loan only inside the bound of PRC-622.
+whether collateral can be sold, and the depth a sale meets (PRC-514, PRC-534); the tier of that
+moment, which can only tighten a sale's floor, and the calm test (PRC-641, PRC-650); and every
+figure of the liquidity test (PRC-550). They describe the market of that moment, so a sale respects
+the depth there is. Three settings are read at the sale as well, for every loan: the calm bound
+[PRM-080], the coverage [PRM-081] and the tight floor of each tier [PRM-082]. A change of any of
+these reaches an open loan only inside the bound of PRC-622.
 
 - **Tests owed:** the defaults for a rule, with each figure and each of the three settings changed
   between a loan's opening and its close-out, and the floor of a sale for a loan that opened with
@@ -4331,18 +4330,19 @@ A slot that is missing never reads as calm (PRC-642).
 **Who:** any forced sale of collateral.
 **When:** its least output is set.
 
-A forced sale loses no more to the market than the full floor
-(FCL owed: the most a forced sale may lose).
-It is held to the tight floor of its collateral's tier [PRM-082] only where both of these hold:
-the pair is calm (PRC-641), and the collateral is worth at least the coverage figure [PRM-081] of
-all the loan owes.
-The tier is the effective tier of that moment, with depth read as a close-out reads it (PRC-514,
-PRC-522). Collateral with no tier has the full floor. No tight floor is set below its least
-[PRM-082].
+A forced sale loses no more to the market than the full floor (FCL owed: the most a forced sale may
+lose). It is held to the tight floor of its collateral's tier [PRM-082] only where both of these
+hold: the pair is calm (PRC-641), and the collateral is worth at least the coverage figure
+[PRM-081] of all the loan owes. The tier is the higher of the effective tier the loan recorded at
+its opening (PRC-620) and the effective tier of that moment, with depth read as a close-out reads
+it (PRC-514, PRC-522). So nothing after the opening widens a loan's floor. Collateral with neither
+tier has the full floor. No tight floor is set below its least [PRM-082].
 
 - **Tests owed:** the defaults for a rule, with each condition failing alone, the coverage one
-  smallest part either side of its figure, a sale of each tier and of none, and a tight floor set
-  below its least.
+  smallest part either side of its figure, a sale of each tier and of none, the tier of that moment
+  above and below the recorded one (a confidence tier lowered, a hold placed and the measured tier
+  fallen after the opening, and each raised), a loan that recorded no tier on an asset that later
+  earned one, and a tight floor set below its least.
 
 ### PRC-651 · never
 

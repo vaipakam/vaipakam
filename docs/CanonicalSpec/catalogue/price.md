@@ -929,7 +929,7 @@ start of a test title elsewhere. The design is CanonicalSpecDesign section 10.
 | `PRC-650 unit` |  |
 | `PRC-650 functional` |  |
 | `PRC-650 process` | on at least one path |
-| `PRC-650 extra` | with each condition failing alone, the coverage one smallest part either side of its figure, a sale of each tier and of none, and a tight floor set below its least |
+| `PRC-650 extra` | with each condition failing alone, the coverage one smallest part either side of its figure, a sale of each tier and of none, the tier of that moment above and below the recorded one (a confidence tier lowered, a hold placed and the measured tier fallen after the opening, and each raised), a loan that recorded no tier on an asset that later earned one, and a tight floor set below its least |
 | `PRC-651 invariant` | held through random walks |
 | `PRC-651 abuse PRC-T37` |  |
 | `PRC-651 extra` | with each input missing alone on each kind of forced sale |
