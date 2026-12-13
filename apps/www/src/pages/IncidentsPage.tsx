@@ -16,7 +16,10 @@ import './LegalPage.css';
  * withdrawal (VLT-091, escape period PRM-001). How a pause ends follows the
  * contracts: the automatic pause ends at the end of its window (at most two
  * hours), and any other pause is lifted only by the unpause role, which the
- * timelock holds, after its restart delay (48 hours by default at deploy).
+ * timelock holds, after its restart delay (at least 48 hours on main
+ * networks). On today's test networks the admin can restart at once, and
+ * the page says so (disclosure rule: a deployment's own configuration that
+ * changes what a user may rely on is stated, never implied).
  * Who places a pause is not stated here: the canonical statement for it is
  * still owed, so the page says only what a user can see and rely on.
  */
@@ -138,9 +141,10 @@ export default function IncidentsPage() {
             </li>
             <li>
               <strong>Any other pause</strong> is lifted only through the
-              platform&apos;s timelock, after its restart delay (48 hours
-              by default). The waiting restart is public on chain for the
-              whole delay before it can take effect.
+              platform&apos;s timelock, after its restart delay, at least
+              48 hours on main networks. The waiting restart is public on
+              chain for the whole delay before it can take effect. On test
+              networks the admin can restart at once.
             </li>
           </ul>
         </section>
