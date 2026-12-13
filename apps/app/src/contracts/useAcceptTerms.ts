@@ -40,7 +40,7 @@ import { readLiveProtocolFees } from '../data/fees';
 import { readSignedOfferCancelFloor, signedTakerRefusalMessage } from '../data/signedTakerRefusal';
 import { isAssetIlliquidLive, isMissingSelectorError } from './preflights';
 import { linkedOfferKind } from './linkedOfferKind';
-import { readOpeningStamp, stampBoundToSign } from './openingStamp';
+import { acceptorBindsStamp, readOpeningStamp, stampBoundToSign } from './openingStamp';
 import {
   illiquidAcknowledgements,
   illiquidLegUnreviewed,
@@ -534,9 +534,11 @@ export function useAcceptTermsSigning() {
       // A lender acceptor, or a collateral that stamps nothing, binds none.
       // The live read fails CLOSED: nothing is signed on an unknown.
       const stampBound = await stampBoundToSign({
-        offerType: Number(o.offerType),
-        collateralAssetType: Number(o.collateralAssetType),
-        collateralAsset,
+        binds: acceptorBindsStamp({
+          offerType: Number(o.offerType),
+          collateralAssetType: Number(o.collateralAssetType),
+          collateralAsset,
+        }),
         reviewed: input.expected.openingStamp,
         collateralIlliquidNow: collateralIlliquid,
         readLive: () => readOpeningStamp(publicClient, diamondAddr, collateralAsset),
@@ -864,9 +866,11 @@ export function useSignedOfferAcceptTermsSigning() {
       // moved against the taker since. A lender taker binds none (the
       // borrower's signed order carries its own bound).
       const stampBound = await stampBoundToSign({
-        offerType: Number(o.offerType),
-        collateralAssetType: Number(o.collateralAssetType),
-        collateralAsset,
+        binds: acceptorBindsStamp({
+          offerType: Number(o.offerType),
+          collateralAssetType: Number(o.collateralAssetType),
+          collateralAsset,
+        }),
         reviewed: input.reviewed.openingStamp,
         collateralIlliquidNow: collateralIlliquid,
         readLive: () => readOpeningStamp(publicClient, diamondAddr, collateralAsset),

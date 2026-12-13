@@ -51,6 +51,7 @@ import { ConsentWithdrawnNote } from '../ConsentWithdrawnNote';
 import { LifecycleTermsList } from '../LifecycleTermsList';
 import { OpeningStampList } from '../OpeningStampList';
 import { useOpeningStampReview } from '../../contracts/useOpeningStampReview';
+import { acceptorBindsStamp } from '../../contracts/openingStamp';
 import { reviewedTermsFromOrder } from '../../contracts/acceptReview';
 import { screenTargets, useTokenScreen } from '../../contracts/acceptTokenScreen';
 import { TokenScreenBanner } from '../TokenScreenBanner';
@@ -102,8 +103,11 @@ export function SignedFillConfirm({
   // card shows no leg as illiquid (the signer refuses an illiquid pair).
   const openingStamp = useOpeningStampReview(
     {
-      offerType: Number(o.offerType),
-      collateralAssetType: Number(o.collateralAssetType),
+      binds: acceptorBindsStamp({
+        offerType: Number(o.offerType),
+        collateralAssetType: Number(o.collateralAssetType),
+        collateralAsset: o.collateralAsset,
+      }),
       collateralAsset: o.collateralAsset,
     },
     false,

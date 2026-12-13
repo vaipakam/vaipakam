@@ -1,22 +1,17 @@
 /**
- * #4475 — the opening stamp an accept review shows: the liquidation line
- * and discount a loan on the offer's collateral would record if it opened
- * now. Read only when the acceptor's signature binds it (a borrower
- * accepting a lender's offer, on an ERC-20 collateral the review does not
- * show as illiquid); the signer signs exactly these figures as the
- * borrower's bound and refuses if they have moved against the borrower
- * since (`stampBoundToSign`).
+ * #4475 — the opening stamp a review shows: the liquidation line and
+ * discount a loan on the collateral would record if it opened now. Read
+ * only when the borrower's signature binds it (a borrower accepting a
+ * lender's offer, or posting a borrower offer or refinance request, on an
+ * ERC-20 collateral the review does not show as illiquid); the signer signs
+ * exactly these figures as the borrower's bound and refuses if they have
+ * moved against the borrower since (`stampBoundToSign`).
  */
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { useActiveChain } from '../chain/useActiveChain';
 import { idleAware } from '../lib/idle';
-import {
-  acceptorBindsStamp,
-  readOpeningStamp,
-  type OpeningStamp,
-  type StampBindingFields,
-} from './openingStamp';
+import { readOpeningStamp, type OpeningStamp } from './openingStamp';
 
 export interface OpeningStampReview {
   /** The review shows a stamp (and the signature binds it). */
@@ -32,20 +27,22 @@ export interface OpeningStampReview {
 }
 
 /**
- * @param fields             The offer's type and collateral, or null while
- *                           no offer is chosen.
+ * @param subject            Whether the signing party binds a stamp
+ *                           (`acceptorBindsStamp` / `makerBindsStamp`) and
+ *                           the collateral, or null while there is nothing
+ *                           to review yet.
  * @param collateralIlliquid The review shows the collateral as illiquid:
  *                           such a collateral stamps neither figure, so
  *                           nothing is shown or bound.
  */
 export function useOpeningStampReview(
-  fields: StampBindingFields | null,
+  subject: { binds: boolean; collateralAsset: string } | null,
   collateralIlliquid: boolean,
 ): OpeningStampReview {
   const { readChain } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
-  const shown = fields !== null && acceptorBindsStamp(fields) && !collateralIlliquid;
-  const asset = (fields?.collateralAsset ?? '') as `0x${string}`;
+  const shown = subject !== null && subject.binds && !collateralIlliquid;
+  const asset = (subject?.collateralAsset ?? '') as `0x${string}`;
   const q = useQuery({
     queryKey: ['openingStamp', readChain.chainId, asset.toLowerCase()],
     enabled: shown && Boolean(client),

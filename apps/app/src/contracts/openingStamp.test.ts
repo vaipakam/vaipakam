@@ -5,6 +5,7 @@ import {
   NO_STAMP_BOUND,
   acceptorBindsStamp,
   boundFromStamp,
+  makerBindsStamp,
   openingStampRows,
   readOpeningStamp,
   stampBoundToSign,
@@ -36,6 +37,17 @@ describe('acceptorBindsStamp (#4475)', () => {
   });
 });
 
+describe('makerBindsStamp (#4475)', () => {
+  it('binds a borrower offer on ERC-20 collateral', () => {
+    expect(makerBindsStamp({ ...LENDER_OFFER, offerType: 1 })).toBe(true);
+  });
+  it('binds nothing for a lender offer, NFT collateral or no collateral', () => {
+    expect(makerBindsStamp(LENDER_OFFER)).toBe(false);
+    expect(makerBindsStamp({ ...LENDER_OFFER, offerType: 1, collateralAssetType: 2 })).toBe(false);
+    expect(makerBindsStamp({ ...LENDER_OFFER, offerType: 1, collateralAsset: ZERO })).toBe(false);
+  });
+});
+
 describe('stampMovedAgainst', () => {
   it('is false for the same or a better stamp', () => {
     expect(stampMovedAgainst(STAMP, STAMP)).toBe(false);
@@ -54,7 +66,7 @@ describe('stampMovedAgainst', () => {
 describe('stampBoundToSign', () => {
   const readLive = vi.fn(async () => STAMP);
   const base = {
-    ...LENDER_OFFER,
+    binds: true,
     reviewed: STAMP,
     collateralIlliquidNow: false,
     readLive,
@@ -92,10 +104,10 @@ describe('stampBoundToSign', () => {
       }),
     ).rejects.toThrow('rpc down');
   });
-  it('signs no bound for a lender acceptor, without reading', async () => {
+  it('signs no bound for a party that binds none, without reading', async () => {
     const read = vi.fn(async () => STAMP);
     await expect(
-      stampBoundToSign({ ...base, offerType: 1, reviewed: null, readLive: read }),
+      stampBoundToSign({ ...base, binds: false, reviewed: null, readLive: read }),
     ).resolves.toEqual(NO_STAMP_BOUND);
     expect(read).not.toHaveBeenCalled();
   });

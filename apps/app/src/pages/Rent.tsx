@@ -87,6 +87,7 @@ import {
   initialOfferForm,
   toCreateOfferPayload,
   validateOfferForm,
+  NO_STAMP_BOUND,
   type OfferFormState,
 } from '../lib/offerSchema';
 import { AssetType } from '../lib/types';
@@ -292,7 +293,7 @@ function ListNftFlow() {
           functionName: 'createOffer',
           // Advisory dry run, never sent: the send carries the deadline
           // read from chain time at submit (#3412).
-          args: [toCreateOfferPayload(form, {}), PREVIEW_VALID_UNTIL],
+          args: [toCreateOfferPayload(form, {}, {}, NO_STAMP_BOUND), PREVIEW_VALID_UNTIL],
         }),
         value: 0n,
         allowNftApprovalRevert: true,
@@ -438,7 +439,9 @@ function ListNftFlow() {
       // approval mined, immediately before the send.
       const validUntil = await readTxValidUntil(publicClient);
       stepper.next('send');
-      const payload = toCreateOfferPayload(form, {});
+      // #4475 — a rental listing is a lender's offer with no collateral, so
+      // it carries no stamp bound.
+      const payload = toCreateOfferPayload(form, {}, {}, NO_STAMP_BOUND);
       const { hash } = await write('createOffer', [payload, validUntil]);
       setTxHash(hash);
       setStep('done');

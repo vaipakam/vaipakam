@@ -4153,7 +4153,9 @@
       "stampDiscountLabel": "Liquidationsabschlag",
       "stampDiscount": "{{pct}}. Eine Liquidation mit Abschlag darf die Sicherheit so weit unter ihrem Preis kaufen.",
       "stampDiscountNone": "Keiner. Die Liquidation mit Abschlag ist für diese Sicherheit geschlossen.",
-      "stampBoundNote": "Beide bleiben für die gesamte Laufzeit des Kredits fest. Ihre Signatur akzeptiert diese Schwelle oder eine höhere und diesen Abschlag oder einen niedrigeren. Bewegt sich einer der beiden vor der Eröffnung in die andere Richtung, wird der Kredit nicht eröffnet."
+      "stampBoundNote": "Beide bleiben für die gesamte Laufzeit des Kredits fest. Ihre Signatur akzeptiert diese Schwelle oder eine höhere und diesen Abschlag oder einen niedrigeren. Bewegt sich einer der beiden vor der Eröffnung in die andere Richtung, wird der Kredit nicht eröffnet.",
+      "stampSummary": "Bei Eröffnung des neuen Kredits festgehalten und für seine Laufzeit fest: Liquidationsschwelle {{line}} des Werts der Sicherheit, Liquidationsabschlag {{discount}}. Ihre Anfrage akzeptiert diese Schwelle oder eine höhere und diesen Abschlag oder einen niedrigeren; bewegt sich einer der beiden vorher in die andere Richtung, wird der Kredit nicht eröffnet.",
+      "stampSummaryNoDiscount": "Bei Eröffnung des neuen Kredits festgehalten und für seine Laufzeit fest: Liquidationsschwelle {{line}} des Werts der Sicherheit und kein Liquidationsabschlag (die Liquidation mit Abschlag ist für diese Sicherheit geschlossen). Ihre Anfrage akzeptiert diese Schwelle oder eine höhere und keinen Abschlag; bewegt sich einer der beiden vorher in die andere Richtung, wird der Kredit nicht eröffnet."
     },
     "batchSale": {
       "title": "Deine Kreditgeber-Positionen aus Angebot #{{offerId}}",

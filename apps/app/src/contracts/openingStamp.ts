@@ -14,13 +14,16 @@
  *
  * The review reads the figures the loan would record now
  * (`CollateralConcentrationFacet.getOpeningStamp`), shows them, and the
- * signer signs exactly those as the bound. A lender accepting a borrower's
- * offer binds nothing here: the borrower's own offer carries their bound.
+ * signer signs exactly those as the bound. The same holds for a borrower
+ * posting an offer (on chain or signed) or a refinance request: the offer
+ * carries the figures its review showed. A lender binds nothing: the
+ * borrower on the other side carries the bound.
  */
 import type { Address, PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { copy } from '../content/copy';
 import { formatBpsAsPercent } from '../lib/format';
+import { NO_STAMP_BOUND, type StampBound } from '../lib/offerSchema';
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const OFFER_TYPE_LENDER = 0; // LibVaipakam.OfferType.Lender
@@ -35,34 +38,39 @@ export interface OpeningStamp {
   liqDiscountBps: number;
 }
 
-/** The two signed `AcceptTerms` fields that carry the bound. */
-export interface StampBound {
-  minLiquidationLtvBps: number;
-  maxLiqDiscountBps: number;
-}
+// The bound's shape lives with the offer payload it is carried in.
+export { NO_STAMP_BOUND, type StampBound } from '../lib/offerSchema';
 
-/** The bound that accepts any stamp. Signed whenever the acceptor binds
- *  nothing (a lender acceptor, a collateral that stamps nothing). */
-export const NO_STAMP_BOUND: StampBound = { minLiquidationLtvBps: 0, maxLiqDiscountBps: 10_000 };
-
-/** The offer fields that decide whether the acceptor's bound is read. */
+/** The offer fields that decide whether a party's bound is read. */
 export interface StampBindingFields {
   offerType: number | bigint;
   collateralAssetType: number | bigint;
   collateralAsset: string;
 }
 
-/** True when the acceptor's bound is the one the loan's stamp is checked
- *  against: the acceptor is the borrower (the offer is a lender's) and the
- *  collateral is an ERC-20, the only kind of collateral that can be liquid
- *  and so stamp a line and a discount. A rental names no collateral, so it
- *  binds nothing either. */
-export function acceptorBindsStamp(t: StampBindingFields): boolean {
+/** True when the collateral can stamp a line and a discount at all: an
+ *  ERC-20, the only kind of collateral that can be liquid. NFT collateral
+ *  and a rental (which names no collateral) stamp neither. */
+function collateralCanStamp(t: Pick<StampBindingFields, 'collateralAssetType' | 'collateralAsset'>): boolean {
   return (
-    Number(t.offerType) === OFFER_TYPE_LENDER &&
     Number(t.collateralAssetType) === ASSET_TYPE_ERC20 &&
     t.collateralAsset.toLowerCase() !== ZERO_ADDRESS
   );
+}
+
+/** True when the ACCEPTOR's bound is the one the loan's stamp is checked
+ *  against: the acceptor is the borrower (the offer is a lender's) and the
+ *  collateral can stamp. */
+export function acceptorBindsStamp(t: StampBindingFields): boolean {
+  return Number(t.offerType) === OFFER_TYPE_LENDER && collateralCanStamp(t);
+}
+
+/** True when the MAKER's bound is the one the loan's stamp is checked
+ *  against: the offer is a borrower's (posted on chain, signed, or a
+ *  refinance request) and the collateral can stamp. A lender's offer
+ *  carries no bound; the borrower who accepts it signs theirs. */
+export function makerBindsStamp(t: StampBindingFields): boolean {
+  return Number(t.offerType) !== OFFER_TYPE_LENDER && collateralCanStamp(t);
 }
 
 /** True when the live stamp is worse for the borrower than the reviewed one
@@ -100,26 +108,29 @@ export async function readOpeningStamp(
   return { liquidationLtvBps: Number(line), liqDiscountBps: Number(discount) };
 }
 
-/** What the accept signers need to decide the bound. */
-export interface StampBoundInput extends StampBindingFields {
+/** What a signer or a poster needs to decide the bound. */
+export interface StampBoundInput {
+  /** The party signing is the borrower whose bound the stamp is checked
+   *  against (`acceptorBindsStamp` / `makerBindsStamp`). */
+  binds: boolean;
   /** The stamp the review showed; null when it showed none. */
   reviewed: OpeningStamp | null;
   /** The collateral reads illiquid now. Such a collateral stamps neither
-   *  figure and meets any bound, so the signer signs none for it; the
-   *  signers' own illiquid-leg check refuses one the review did not show
-   *  as illiquid. */
+   *  figure and meets any bound, so none is signed for it; the signers'
+   *  own illiquid-leg checks refuse one the review did not show as
+   *  illiquid. */
   collateralIlliquidNow: boolean;
-  /** Reads the live stamp. Called only when the acceptor binds one. */
+  /** Reads the live stamp. Called only when a bound is signed. */
   readLive: () => Promise<OpeningStamp>;
 }
 
 /** The bound to sign, or a refusal. Refuses (`termsChanged`) when the
- *  acceptor binds a stamp the review did not show, and when the live stamp
+ *  party binds a stamp the review did not show, and when the live stamp
  *  has moved against the one shown, so the review is shown again with the
  *  new figures instead of signing a bound the loan cannot meet. A failed
  *  live read propagates: nothing is signed on an unknown. */
 export async function stampBoundToSign(input: StampBoundInput): Promise<StampBound> {
-  if (!acceptorBindsStamp(input) || input.collateralIlliquidNow) return NO_STAMP_BOUND;
+  if (!input.binds || input.collateralIlliquidNow) return NO_STAMP_BOUND;
   if (input.reviewed === null) throw new Error(copy.match.termsChanged);
   const live = await input.readLive();
   if (stampMovedAgainst(input.reviewed, live)) throw new Error(copy.match.termsChanged);
@@ -148,4 +159,14 @@ export function openingStampRows(stamp: OpeningStamp): OpeningStampRow[] {
           : t.stampDiscount(formatBpsAsPercent(stamp.liqDiscountBps)),
     },
   ];
+}
+
+/** The stamp as one sentence, for a plan's notes (a refinance request),
+ *  in the same figures the review rows show. */
+export function openingStampSummary(stamp: OpeningStamp): string {
+  const t = copy.acceptTerms;
+  const line = formatBpsAsPercent(stamp.liquidationLtvBps);
+  return stamp.liqDiscountBps === 0
+    ? t.stampSummaryNoDiscount(line)
+    : t.stampSummary(line, formatBpsAsPercent(stamp.liqDiscountBps));
 }

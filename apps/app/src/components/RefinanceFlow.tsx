@@ -58,7 +58,10 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite, useTermsBlockNonExitWrites } from '../contracts/diamond';
 import { ensureAllowance, restoreAllowance } from '../contracts/erc20';
 import { TxNotSettledError } from '../contracts/ownReceipt';
-import { assertErc20BalanceLive } from '../contracts/preflights';
+import { assertErc20BalanceLive, isAssetIlliquidLive } from '../contracts/preflights';
+import { makerBindsStamp } from '../contracts/openingStamp';
+import { useOpeningStampReview } from '../contracts/useOpeningStampReview';
+import { OpeningStampList } from './OpeningStampList';
 import { readTxValidUntil } from '../contracts/txDeadline';
 import { loanEndTimeOf, type LoanLive } from '../contracts/loanLive';
 import type { PermitAttachProgress } from '../data/refinancePending';
@@ -225,6 +228,37 @@ export function RefinanceFlow({
   });
   const quote = quoteQuery.data;
   const quoteReady = quote !== undefined;
+  // #4475 — the request is a borrower's offer, so it carries the bound on
+  // the new loan's opening stamp: the figures shown here, re-read at send
+  // (checkRefinanceRequest). Collateral that reads illiquid stamps nothing;
+  // until its liquidity is known the review shows nothing and cannot post.
+  const stampBinds = makerBindsStamp({
+    offerType: 1,
+    collateralAssetType: live.collateralAssetType,
+    collateralAsset: live.collateralAsset,
+  });
+  const stampLiquidity = useQuery({
+    queryKey: [
+      'refinanceStampLiquidity',
+      walletChain?.chainId,
+      live.collateralAsset.toLowerCase(),
+    ],
+    enabled: Boolean(publicClient && walletChain) && stampBinds,
+    staleTime: 30_000,
+    queryFn: () =>
+      isAssetIlliquidLive({
+        publicClient: publicClient!,
+        diamondAddress: walletChain!.diamondAddress,
+        asset: live.collateralAsset,
+        failClosed: true,
+      }),
+  });
+  const stampLiquidityKnown = !stampBinds || (stampLiquidity.data !== undefined && !stampLiquidity.isError);
+  const openingStamp = useOpeningStampReview(
+    stampLiquidityKnown ? { binds: stampBinds, collateralAsset: live.collateralAsset } : null,
+    stampLiquidity.data === true,
+  );
+  const stampReady = stampLiquidityKnown && openingStamp.known;
   // #1189/#1236 — the payoff is time-aware: past maturity it carries
   // the grace-window late fee the accept-time pull now includes.
   const payoff = quote?.payoff ?? 0n;
@@ -282,6 +316,8 @@ export function RefinanceFlow({
     walletTopUp,
     payoffHeadroom,
     lifPct,
+    openingStamp.stamp?.liquidationLtvBps,
+    openingStamp.stamp?.liqDiscountBps,
     fees.treasuryFeeBps,
     graceReady,
     expiryGraceClamped,
@@ -387,13 +423,13 @@ export function RefinanceFlow({
       // receipt's figures were quoted at, so the bound below is compared
       // at the same deadline, and the request posts with that expiry. A
       // review too old in chain time is refused there (re-review).
-      if (!quote || !fees.lifTerms) throw new Error(copy.match.termsChanged);
+      if (!quote || !fees.lifTerms || !stampReady) throw new Error(copy.match.termsChanged);
       const plan = await checkRefinanceRequest(
         { publicClient, diamond: walletChain.diamondAddress, holder: address },
         row,
         { rateBps, durationDays },
         { ...fees, lifTerms: fees.lifTerms },
-        { requestExpiry: quote.requestExpiry },
+        { requestExpiry: quote.requestExpiry, openingStamp: openingStamp.stamp ?? null },
       );
       if (plan.kind === 'refused') {
         if (plan.feesMoved) {
@@ -795,6 +831,26 @@ export function RefinanceFlow({
               <span>{copy.refinance.consentLabel}</span>
             </label>
             <ConsentWithdrawnNote consent={consent} />
+            {stampBinds && !stampLiquidityKnown ? (
+              stampLiquidity.isError ? (
+                <div className="banner banner-warn" role="alert" style={{ margin: '8px 0' }}>
+                  <span className="banner-body">{copy.acceptTerms.stampCheckFailed}</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void stampLiquidity.refetch()}
+                  >
+                    {copy.offerFlow.retry}
+                  </button>
+                </div>
+              ) : (
+                <p className="muted" style={{ margin: '8px 0' }}>
+                  {copy.acceptTerms.stampChecking}
+                </p>
+              )
+            ) : (
+              <OpeningStampList review={openingStamp} />
+            )}
             <ConfirmReceipt
               busy={busy}
               confirmLabel={copy.refinance.confirm}
@@ -807,6 +863,7 @@ export function RefinanceFlow({
                 !consent.given ||
                 !graceReady ||
                 !quoteReady ||
+                !stampReady ||
                 flowDisabled('post-offer')
               }
               data={{

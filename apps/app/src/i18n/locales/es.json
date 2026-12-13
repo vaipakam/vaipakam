@@ -4153,7 +4153,9 @@
       "stampDiscountLabel": "Descuento de liquidación",
       "stampDiscount": "{{pct}}. Una liquidación con descuento puede comprar la garantía hasta esta distancia por debajo de su precio.",
       "stampDiscountNone": "Ninguno. La liquidación con descuento está cerrada para esta garantía.",
-      "stampBoundNote": "Ambos quedan fijos durante toda la vida del préstamo. Su firma acepta este umbral o uno más alto, y este descuento o uno menor. Si alguno se mueve en sentido contrario antes de que se abra el préstamo, el préstamo no se abre."
+      "stampBoundNote": "Ambos quedan fijos durante toda la vida del préstamo. Su firma acepta este umbral o uno más alto, y este descuento o uno menor. Si alguno se mueve en sentido contrario antes de que se abra el préstamo, el préstamo no se abre.",
+      "stampSummary": "Se registran al abrir el nuevo préstamo y quedan fijos durante toda su vida: umbral de liquidación {{line}} del valor de la garantía, descuento de liquidación {{discount}}. Su solicitud acepta este umbral o uno más alto, y este descuento o uno menor; si alguno se mueve antes en sentido contrario, el préstamo no se abre.",
+      "stampSummaryNoDiscount": "Se registran al abrir el nuevo préstamo y quedan fijos durante toda su vida: umbral de liquidación {{line}} del valor de la garantía, y ningún descuento de liquidación (la liquidación con descuento está cerrada para esta garantía). Su solicitud acepta este umbral o uno más alto, sin descuento; si alguno se mueve antes en sentido contrario, el préstamo no se abre."
     },
     "batchSale": {
       "title": "Tus posiciones de prestamista de la oferta #{{offerId}}",

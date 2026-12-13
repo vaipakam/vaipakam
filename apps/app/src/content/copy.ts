@@ -1575,6 +1575,14 @@ const copySource = {
     stampDiscountNone: 'None. The discounted liquidation is closed for this collateral.',
     stampBoundNote:
       'Both stay fixed for the life of the loan. Your signature accepts this line or higher and this discount or lower. If either moves the other way before the loan opens, the loan does not open.',
+    stampSummary: tmpl(
+      'Recorded when the new loan opens and fixed for its life: liquidation line {{line}} of the collateral’s value, liquidation discount {{discount}}. Your request accepts this line or higher and this discount or lower; if either moves the other way first, the loan does not open.',
+      ['line', 'discount'],
+    ),
+    stampSummaryNoDiscount: tmpl(
+      'Recorded when the new loan opens and fixed for its life: liquidation line {{line}} of the collateral’s value, and no liquidation discount (the discounted liquidation is closed for this collateral). Your request accepts this line or higher and no discount; if either moves the other way first, the loan does not open.',
+      ['line'],
+    ),
   },
 
   match: {

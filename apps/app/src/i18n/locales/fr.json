@@ -4153,7 +4153,9 @@
       "stampDiscountLabel": "Décote de liquidation",
       "stampDiscount": "{{pct}}. Une liquidation avec décote peut acheter la garantie jusqu’à cet écart sous son prix.",
       "stampDiscountNone": "Aucune. La liquidation avec décote est fermée pour cette garantie.",
-      "stampBoundNote": "Les deux restent fixes pendant toute la durée du prêt. Votre signature accepte ce seuil ou plus haut, et cette décote ou moins. Si l’un des deux évolue dans l’autre sens avant l’ouverture du prêt, le prêt ne s’ouvre pas."
+      "stampBoundNote": "Les deux restent fixes pendant toute la durée du prêt. Votre signature accepte ce seuil ou plus haut, et cette décote ou moins. Si l’un des deux évolue dans l’autre sens avant l’ouverture du prêt, le prêt ne s’ouvre pas.",
+      "stampSummary": "Enregistrés à l’ouverture du nouveau prêt et fixes pendant toute sa durée : seuil de liquidation {{line}} de la valeur de la garantie, décote de liquidation {{discount}}. Votre demande accepte ce seuil ou plus haut, et cette décote ou moins ; si l’un des deux évolue d’abord dans l’autre sens, le prêt ne s’ouvre pas.",
+      "stampSummaryNoDiscount": "Enregistrés à l’ouverture du nouveau prêt et fixes pendant toute sa durée : seuil de liquidation {{line}} de la valeur de la garantie, et aucune décote de liquidation (la liquidation avec décote est fermée pour cette garantie). Votre demande accepte ce seuil ou plus haut, sans décote ; si l’un des deux évolue d’abord dans l’autre sens, le prêt ne s’ouvre pas."
     },
     "batchSale": {
       "title": "Vos positions de prêteur issues de l’offre #{{offerId}}",

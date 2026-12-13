@@ -19,7 +19,7 @@ import { CircleCheck } from 'lucide-react';
 import { useModal } from 'connectkit';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
-import { encodeFunctionData } from 'viem';
+import { encodeFunctionData, isAddress } from 'viem';
 import { copy } from '../../content/copy';
 import { useActiveChain } from '../../chain/useActiveChain';
 import {
@@ -86,7 +86,22 @@ import {
   wireFromCreatePayload,
 } from '../../lib/signedOffer';
 import { ServiceReference } from '../ServiceReference';
+import { OpeningStampList } from '../OpeningStampList';
+import { useOpeningStampReview } from '../../contracts/useOpeningStampReview';
+import {
+  makerBindsStamp,
+  readOpeningStamp,
+  stampBoundToSign,
+} from '../../contracts/openingStamp';
+import { NO_STAMP_BOUND, type StampBound } from '../../lib/offerSchema';
 import { noteReference, referenceOf } from '../../lib/serviceRequest';
+
+/** #4475 — the stamp bound every PREVIEW of an order carries (the fee
+ *  summary, the dry runs, the tariff quote). `createOffer` only stores the
+ *  bound, so no preview depends on it; what is posted or signed carries the
+ *  reviewed bound. */
+const PREVIEW_STAMP_BOUND = NO_STAMP_BOUND;
+const ZERO_ADDR = '0x0000000000000000000000000000000000000000';
 
 /** LibVaipakam.FillMode (#125): Partial default, Aon, Ioc. */
 const FILL_PARTIAL = 0;
@@ -384,6 +399,34 @@ export function OrderTicket({
   // EFFECTIVE mode, so it judges the order that would actually be posted.
   const iocNeedsExpiry = effectiveFillMode === FILL_IOC && expiry === 'gtc';
 
+  // ---- opening stamp (#4475) ------------------------------------------
+  // A borrower order carries the liquidation line and discount the loan
+  // would record now as the borrower's bound, shown below before consent.
+  // A lender order carries none (the borrower who takes it signs theirs).
+  const stampBinds = makerBindsStamp({
+    offerType: side === 'lender' ? 0 : 1,
+    collateralAssetType: 0,
+    collateralAsset: isAddress(collateralAsset) ? collateralAsset : ZERO_ADDR,
+  });
+  const openingStamp = useOpeningStampReview(
+    isAddress(collateralAsset) ? { binds: stampBinds, collateralAsset } : null,
+    false,
+  );
+  /** The bound to post or sign: the figures shown, refused if they moved
+   *  against the borrower since. The desk names liquid markets only, so a
+   *  collateral that turned illiquid is left to the contract, which ignores
+   *  the bound for it. */
+  const liveStampBound = (
+    client: NonNullable<typeof publicClient>,
+    diamond: `0x${string}`,
+  ): Promise<StampBound> =>
+    stampBoundToSign({
+      binds: stampBinds,
+      reviewed: openingStamp.stamp ?? null,
+      collateralIlliquidNow: false,
+      readLive: () => readOpeningStamp(client, diamond, collateralAsset as `0x${string}`),
+    });
+
   // ---- consent ---------------------------------------------------------
   // The risk-and-terms consent, keyed on every term the order carries and
   // the summary shows (#1696, the one rule every signing review follows):
@@ -412,6 +455,9 @@ export function OrderTicket({
     fees.lifTerms,
     address,
     walletChain?.chainId,
+    // #4475 — new figures withdraw a consent given against the old ones.
+    openingStamp.stamp?.liquidationLtvBps,
+    openingStamp.stamp?.liqDiscountBps,
   ]);
 
   // ---- form + payload -------------------------------------------------
@@ -454,6 +500,9 @@ export function OrderTicket({
   const buildPayload = (
     consentGiven: boolean,
     now: number,
+    /** #4475 — {@link PREVIEW_STAMP_BOUND} for a preview, the reviewed
+     *  bound (`liveStampBound`) for what is posted or signed. */
+    stampBound: StampBound,
   ): CreateOfferPayload | null => {
     if (!fieldsComplete) return null;
     const expiresAt = resolveExpiresAt(now);
@@ -466,6 +515,7 @@ export function OrderTicket({
           collateral: collateralMeta.data?.decimals,
         },
         bookFloor,
+        stampBound,
       );
       return {
         ...base,
@@ -495,7 +545,7 @@ export function OrderTicket({
   const simTx = useMemo((): TxSimInput | null => {
     if (postMode !== 'onchain') return null;
     if (!walletChain || !consent.given || !decimalsReady) return null;
-    const payload = buildPayload(true, nowSec);
+    const payload = buildPayload(true, nowSec, PREVIEW_STAMP_BOUND);
     if (!payload) return null;
     try {
       return {
@@ -529,7 +579,7 @@ export function OrderTicket({
     if (side !== 'borrower' || !walletChain || !decimalsReady || !fieldsComplete) {
       return null;
     }
-    const payload = buildPayload(true, nowSec);
+    const payload = buildPayload(true, nowSec, PREVIEW_STAMP_BOUND);
     if (!payload) return null;
     try {
       return {
@@ -607,6 +657,8 @@ export function OrderTicket({
     !killed &&
     !busy &&
     !makerFullInvalid &&
+    // #4475 — the stamp a borrower order binds is read and shown.
+    openingStamp.known &&
     (postMode === 'onchain' || gaslessReady);
 
   // ---- submit — same sequence as OfferFlow.submitPost -----------------
@@ -658,7 +710,10 @@ export function OrderTicket({
       // phase. Reading a ticking value here would be the regression --
       // it would post a deadline up to one tick stale.
       // eslint-disable-next-line react-hooks/purity
-      const payload = buildPayload(consent.given, Math.floor(Date.now() / 1000));
+      const nowSec = Math.floor(Date.now() / 1000);
+      // #4475 — the reviewed stamp bound, re-read live.
+      const stampBound = await liveStampBound(publicClient, walletChain.diamondAddress);
+      const payload = buildPayload(consent.given, nowSec, stampBound);
       if (!payload) {
         throw new Error(
           customExpiryTooFar()
@@ -880,7 +935,13 @@ export function OrderTicket({
       // collateral is single-value by invariant. Collapse here —
       // structurally, not just via the fill-mode chip state — so the
       // signed wire order can never publish unmatchable partial depth.
-      const built = buildPayload(consent.given, Math.floor(Date.now() / 1000));
+      // #4475 — the reviewed stamp bound, re-read live first.
+      const stampBound = await liveStampBound(publicClient, walletChain.diamondAddress);
+      const built = buildPayload(
+        consent.given,
+        Math.floor(Date.now() / 1000),
+        stampBound,
+      );
       const payload = built === null ? null : collapseForSignedPost(built);
       if (!payload) {
         throw new Error(
@@ -1120,7 +1181,7 @@ export function OrderTicket({
   // partial fill — the basis the on-chain creator's arming form uses too.
   const makerFullPrincipal = useMemo((): bigint | undefined => {
     if (postMode !== 'gasless' || !fieldsComplete || !decimalsReady) return undefined;
-    const payload = buildPayload(false, nowSec);
+    const payload = buildPayload(false, nowSec, PREVIEW_STAMP_BOUND);
     if (!payload) return undefined;
     return payload.amountMax > payload.amount ? payload.amountMax : payload.amount;
     // Not keyed on `nowSec`: the size does not move with the clock, and the
@@ -1130,7 +1191,7 @@ export function OrderTicket({
 
   const feePreview = useMemo((): { commit: string; fee: string; capNote: string | null } | null => {
     if (!fieldsComplete || !decimalsReady || !fees.ready || !fees.lifTerms) return null;
-    const payload = buildPayload(false, nowSec);
+    const payload = buildPayload(false, nowSec, PREVIEW_STAMP_BOUND);
     if (!payload) return null;
     const lendDec = lendingMeta.data?.decimals ?? 18;
     const collDec = collateralMeta.data?.decimals ?? 18;
@@ -1526,6 +1587,8 @@ export function OrderTicket({
           {feePreview.capNote ? <p>{feePreview.capNote}</p> : null}
         </div>
       ) : null}
+
+      <OpeningStampList review={openingStamp} />
 
       {/* #1949 — the maker's Full tariff opt-in, signed into a gasless order. */}
       {postMode === 'gasless' && pair && fieldsComplete ? (

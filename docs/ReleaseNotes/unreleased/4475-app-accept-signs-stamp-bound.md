@@ -1,4 +1,4 @@
-## Indexer, agent and app — the app signs the borrower's bound on the opening stamp (PR #<n>)
+## Indexer, agent and app — the app signs and posts the borrower's bound on the opening stamp (PR #<n>)
 
 A loan on liquid collateral records its liquidation line and liquidation
 discount when it opens and keeps them for its whole life. Since #4475 a
@@ -21,11 +21,14 @@ fails, so the review is shown again rather than signing a bound the loan
 cannot meet or one the borrower never saw. New figures withdraw a consent
 given against the old ones.
 
-A lender accepting a borrower's offer binds nothing here, because the
-borrower's own offer carries their bound. NFT collateral, collateral the
-review shows as not liquid, and rentals record neither figure, so they sign
-"no bound" (0 and 10000) as before.
+A borrower posting an offer from the app now carries the same bound: the
+guided borrow form, the desk order ticket (on chain and as a signed order)
+and a refinance request, on its own page and in a batch, show the figures the
+new loan would record and post them as the bound, re-read just before the
+post with the same refusals. A refinance request states the figures in its
+notes. A lender's offer binds nothing, because the borrower who accepts it
+signs their own bound. NFT collateral, collateral that reads as not liquid,
+and rentals record neither figure, so they carry "no bound" (0 and 10000) as
+before.
 
 Advances #4475.
-
-> Caveat: a borrower offer posted from the app, signed or on chain, still carries "no bound"; filling that bound from the preview is separate follow-up work.
